@@ -1,0 +1,14 @@
+# The engine: everything that makes sound, with no JUCE and no GUI (ADR 0004).
+# It must stay testable without a window or an audio device.
+
+add_library(evenflow_engine
+    src/version.cpp
+)
+add_library(evenflow::engine ALIAS evenflow_engine)
+
+target_include_directories(evenflow_engine PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_compile_features(evenflow_engine PUBLIC cxx_std_20)
+target_compile_definitions(evenflow_engine PRIVATE EVENFLOW_VERSION="${PROJECT_VERSION}")
+evenflow_target_defaults(evenflow_engine)
