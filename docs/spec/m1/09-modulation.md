@@ -1,0 +1,43 @@
+# Modulation and the LFO
+
+The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); this file says how it behaves. Milestone 1 has one Modulator, the LFO; the others come in milestone 2.
+
+## Values
+
+- **MOD-1** A Destination's value is its Base Value plus the sum of its Offset Amounts, clamped to its range. The Base Value comes from its Range mapping if it has one, otherwise from its control. (Automation joins in milestone 3, between the Range mapping and the control.)
+- **MOD-2** An Offset Amount is a signed fraction of the Destination's full range, −100 % to +100 %, applied to the Source's output, which runs from −1 to +1 for bipolar Sources and 0 to 1 for unipolar ones.
+- **MOD-3** A Range mapping has a minimum and a maximum in the Destination's own units; the Source's lowest output gives the minimum and its highest the maximum. The minimum may be above the maximum to invert.
+- **MOD-4** Each Amount has a curve that bends the Source's output before scaling: −100 % to +100 %, default 0 (straight) *(proposed)*.
+- **MOD-5** A Destination has at most one Range mapping. While it has one, its own control is shown as driven and cannot be moved.
+- **MOD-6** A parameter shows distinct marks for *modulated* (Offsets present) and *driven* (Range mapping), and shows its current value moving.
+- **MOD-7** Every Amount is itself a Destination (its strength), so a Source can modulate another Source's Amount.
+- **MOD-8** A Destination with discrete values (a switch, a list) moves in steps: the modulated value is rounded to the nearest step.
+- **MOD-9** There is no limit to the number of Amounts on a Source or a Destination.
+
+## Making mappings
+
+- **MOD-10** To map, the user picks a Source and then clicks a parameter, the touched parameter of a plugin ([PLG-21](06-plugins.md)), or a CV output device's level. A new mapping from a Macro is a Range mapping; from any other Source, an Offset. Either can be switched afterwards.
+- **MOD-11** A Source on one track may drive Destinations on any track; a Source on the Project may drive anything.
+- **MOD-12** Removing a Source removes its Amounts; removing a Destination removes the Amounts that reach it. Both are undoable.
+
+## Timing
+
+- **MOD-13** Modulation is computed at audio rate. Internal Destinations follow it sample by sample; plugins receive it as fast as their format allows ([PLG-23](06-plugins.md)); CV outputs carry it sample by sample.
+- **MOD-14** A Modulator whose output depends only on time (LFO, step sequencer) is evaluated at the latency-compensated time of each Destination, so the result lines up with the audio there. Sources derived from audio on another track are not compensated in milestone 1.
+- **MOD-15** A loop of Sources modulating each other is resolved with a one-block delay at the point where the loop closes.
+
+## LFO
+
+- **LFO-1** An LFO is a Modulator on a Track or on the Project (Stacks come in milestone 2). It is bipolar.
+- **LFO-2** Waveforms: sine, triangle, ramp up, ramp down, square, and random (a new random value each cycle).
+- **LFO-3** *Rate*: free from 0.01 Hz to 40 Hz, with a ×10 range up to 400 Hz; or synced, from 1/64 note to 8 bars, including dotted and triplet values. Default 1 bar synced *(proposed)*.
+- **LFO-4** *Shape*: −100 % to +100 %, skewing the waveform; not available for random. *Steps*: off or 2–24 levels, quantizing the output; not available for random and square.
+- **LFO-5** *Jitter*: 0–100 %, adds randomness to the output. *Smooth*: 0–100 %, slews sudden changes, including square edges and random steps.
+- **LFO-6** *Level*: 0–100 %, default 100 %, scales the output for every Amount at once. *Bias*: −100 % to +100 %, default 0, shifts the output's centre.
+- **LFO-7** *Phase*: 0–360°, the cycle's starting point. A synced LFO takes its phase from the transport position, so it stays locked across stop and start and follows MIDI clock.
+- **LFO-8** *Retrigger*: a control that restarts a free-running LFO at its Phase; free LFOs also restart when the transport starts *(proposed)*. Restarting on notes comes with per-voice modulation in milestone 2.
+- **LFO-9** *Hold*: freezes the output while held; releasing continues from the held value.
+
+## Open points
+
+1. **Unipolar mappings.** The reference lets each mapping choose whether a bipolar Source swings both ways or one way. Recommendation: add a per-Amount *unipolar* switch that maps a bipolar Source's −1…+1 to 0…1 before scaling.
