@@ -1,0 +1,38 @@
+# Plugins
+
+How plugins are hosted is set by [ADR 0005](../../adr/0005-plugins-in-sandboxes-hosted-directly.md); this file says how it behaves.
+
+## Finding plugins
+
+- **PLG-1** Evenflow finds VST3 and CLAP plugins in the standard folders for each format (on Linux `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3`, `~/.clap`, `/usr/lib/clap` and the folders in `CLAP_PATH`) and in folders the user adds. Each folder can be switched off.
+- **PLG-2** Scanning runs in separate processes, so a plugin that crashes or hangs while being scanned fails alone. A plugin that crashes the scan twice is disabled until its file changes; the user can re-enable it.
+- **PLG-3** Scan results are cached in the user's settings and refreshed for files whose modification time changed. A *clean rescan* drops the cache and scans everything again.
+- **PLG-4** Instruments can be placed only in the Instrument position of a MIDI Track; effects anywhere effects go.
+
+## Sandboxes
+
+- **PLG-10** The Sandbox mode is set in the plugin settings: *Shared* (default), *By vendor* or *Each plugin alone*. Any single plugin can be set to run alone.
+- **PLG-11** Each audio block, the engine hands a Sandbox its plugins' input and collects their output within the same block, so a Sandbox adds CPU time but no latency *(proposed)*.
+- **PLG-12** A Sandbox that crashes or misses its deadline repeatedly: its plugins output silence and are shown as crashed; the rest of the Project keeps playing. The user can reload them, which restores their state from the last save or autosave ([PRJ-13](08-project.md)).
+- **PLG-13** Plugins are loaded off the audio thread and swapped into the render graph once ready.
+
+## Parameters
+
+- **PLG-20** Every parameter a plugin publishes is listed in a generic, searchable panel, and every one is a Destination. Parameters the plugin marks hidden or read-only are not listed.
+- **PLG-21** Touching a control in the plugin's own editor (the format's begin-gesture event) makes that parameter the *touched parameter*, ready to be mapped or modulated.
+- **PLG-22** The generic panel and the plugin's editor stay in step both ways.
+- **PLG-23** Parameter changes and modulation reach a plugin sample-accurately: CLAP plugins receive parameter and modulation events at their sample offsets, and modulation uses the format's non-destructive modulation events where offered. VST3 plugins receive parameter changes as several points per block, at least one every 32 samples while a value moves *(proposed)*.
+- **PLG-24** Notes reach a plugin at their sample offsets, with note ids where the format has them.
+
+## Editors
+
+- **PLG-30** A plugin's editor opens in its own floating window titled with the track and plugin names. Several editors can be open at once. A command hides or shows all of them.
+- **PLG-31** On Linux, editors run under X11 or XWayland; a plugin whose editor needs X11 works in a Wayland session through XWayland.
+
+## Latency
+
+- **PLG-40** A plugin's reported latency is compensated ([LAT-1](01-engine-and-audio-io.md)). When a plugin changes its latency, compensation is recomputed ([LAT-2](01-engine-and-audio-io.md)).
+
+## State
+
+- **PLG-50** A plugin's state is saved to its own file in the Project ([PRJ-13](08-project.md)) and restored on open. A missing plugin keeps its state file and its place in the chain, plays silence, and is shown as missing, so the Project survives opening on a machine without it.

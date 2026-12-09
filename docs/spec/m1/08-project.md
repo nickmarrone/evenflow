@@ -1,0 +1,34 @@
+# Projects, saving and undo
+
+The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this file says how it behaves.
+
+## The Project folder
+
+- **PRJ-1** A Project is a folder holding one document, `project.json`, a `media/` folder, a `state/` folder of plugin state files and an `autosave/` folder.
+- **PRJ-2** `project.json` has a schema version. A newer Evenflow opens an older document by migrating it in memory, and asks before saving over it. An older Evenflow refuses a newer document with a clear message.
+- **PRJ-3** Keys are written in a stable order and each note, Anchor or automation point takes one line, so saving an unchanged Project produces an identical file and small edits produce small diffs.
+- **PRJ-4** Every media reference is a path relative to the Project folder, or an absolute path for files referenced in place.
+- **PRJ-5** Calibration, device settings, plugin scan results and caches are never stored in a Project; they belong to the user's settings ([CV-3](07-cv-and-sync.md)).
+
+## Saving
+
+- **PRJ-10** Save writes each changed file to a temporary name, flushes it to disk, then renames it over the old one, so a crash during save leaves either the old or the new Project, never a mixture.
+- **PRJ-11** *Save As* creates a new Project folder and copies the media into it *(proposed; hard links where the file system allows)*.
+- **PRJ-12** *Collect* copies every file referenced in place into `media/` and updates the references.
+- **PRJ-13** Plugin state is written to `state/<id>.bin` when the Project is saved and when autosaved. A plugin whose state cannot be read is loaded with its defaults and flagged.
+
+## Autosave and recovery
+
+- **PRJ-20** While a Project has unsaved changes, Evenflow writes a recovery copy into `autosave/` every 60 seconds *(proposed)*, using the same crash-safe write, without blocking the audio thread or the UI.
+- **PRJ-21** On opening a Project whose recovery copy is newer than its last save, Evenflow offers to restore it, open the saved version, or show both.
+- **PRJ-22** Autosave never replaces the user's saved document by itself.
+
+## Undo
+
+- **PRJ-30** Every change to the document is undoable, including parameter moves; one drag or one continuous gesture is one undo step. Selection changes, view changes, transport and clip launches are not undoable.
+- **PRJ-31** The history lives in memory only, starts empty when a Project opens, and has no fixed limit.
+- **PRJ-32** A history list lets the user jump to any earlier or later step.
+
+## Open points
+
+1. **Save As and media.** Copying media on Save As keeps each Project self-contained but uses disk space; the reference instead keeps several documents in one folder sharing media. Recommendation: one document per folder, copying media with hard links where possible.

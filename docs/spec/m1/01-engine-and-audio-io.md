@@ -1,0 +1,41 @@
+# Engine and audio I/O
+
+## Audio device
+
+- **IO-1** On Linux, Evenflow talks to the JACK API, which PipeWire provides; plain ALSA is the fallback when no JACK server is reachable.
+- **IO-2** Evenflow uses one audio device at a time. Several interfaces are combined by the operating system (PipeWire's graph, a macOS aggregate device), not by Evenflow.
+- **IO-3** Supported sample rates: 44.1, 48, 88.2, 96, 176.4 and 192 kHz. Supported buffer sizes: whatever the device offers from 16 to 4096 frames.
+- **IO-4** The user names input and output channels and pairs them into stereo channels; tracks choose from these names. CV outputs are marked here ([CV-1](07-cv-and-sync.md)).
+- **IO-5** Changing the device, sample rate or buffer size while playing stops the transport, reconfigures, and keeps the Project intact; plugins are told the new rate and size.
+- **IO-6** Under JACK, Evenflow appears as one client whose ports carry the channel names, so other applications such as VCV Rack can be linked to it.
+
+## Real-time rules
+
+- **RT-1** The audio thread never allocates or frees memory, takes a lock, waits on another thread, performs I/O, or calls into code that might. Debug and CI builds check this with RealtimeSanitizer.
+- **RT-2** Edits reach the audio thread as a newly compiled render graph swapped in atomically ([ADR 0007](../../adr/0007-one-process-immutable-render-graph.md)). An edit never causes a click: removed parts fade out over a few milliseconds, added parts fade in.
+- **RT-3** The render graph runs on a worker pool, by default one thread per core less one left for the UI *(proposed)*; the user can lower it. Tracks with no dependency on each other process in parallel.
+- **RT-4** A buffer that misses its deadline is counted and shown to the user (dropout counter); the engine never stops itself because of one.
+- **RT-5** Every parameter accepts a new value at any sample within a block; internal devices apply modulation at audio rate.
+
+## Signal
+
+- **SIG-1** Audio is 32-bit floating point between devices. Internal processing may use 64-bit where precision matters (filter state, time keeping).
+- **SIG-2** The signal is not clipped inside Evenflow. Levels above 0 dBFS are shown as clipping on meters and are clipped only by the audio device.
+- **SIG-3** A track or device with no input and nothing playing produces exact digital silence, and may skip processing when its output is provably silent.
+
+## Latency compensation
+
+- **LAT-1** Every path is delayed so that signals produced for the same musical time arrive at Main, and at every hardware output including CV, together. This covers audio, notes, CV, and (from milestone 2) Sends and sidechains.
+- **LAT-2** A plugin that changes its latency while running is compensated again without stopping the transport, accepting a short glitch on that path.
+- **LAT-3** The total output latency (device plus compensation) is shown in the I/O settings.
+
+## Performance targets *(proposed)*
+
+- **PERF-1** On the development machine (16 cores) at 48 kHz and 128-frame buffers, 64 stereo Audio Tracks each playing a Rubber Band–stretched clip play without dropouts.
+- **PERF-2** An LFO driving 256 Destinations at audio rate costs less than 5 % of one core.
+- **PERF-3** Opening a Project with 64 tracks takes under 3 seconds, excluding plugin loading.
+
+## Platforms
+
+- **PLAT-1** Milestone 1 must run on Linux under PipeWire and under X11 or XWayland.
+- **PLAT-2** Every commit builds and runs the automated tests on Linux, Windows and macOS in CI, including sanitizer builds (address, undefined behaviour, thread, realtime) on Linux.

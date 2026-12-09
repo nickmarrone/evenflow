@@ -1,0 +1,55 @@
+# Roadmap
+
+Each milestone ends with something usable and a set of acceptance tests. Linux is the daily platform; Windows and macOS build and run the test suite in CI from the first commit, and ship as releases from milestone 6. The order after milestone 1 is a proposal for review.
+
+## Milestone 1: first sound from the Grid
+
+A plain UI on Linux, Grid only. Detailed in [m1/](m1/README.md).
+
+- Audio Tracks and MIDI Tracks into Main; volume, pan, mute, solo.
+- Audio clips stretched to tempo (Repitch and one high-quality mode) and launched from Slots and Scenes.
+- MIDI clips from `.mid` import and a minimal note editor, driving a VST3 or CLAP instrument in a Sandbox.
+- An LFO Modulator reaching any parameter, plugin parameter or CV output, in Offset or Range mode.
+- Polyphonic pitch/gate CV, CV modulation, clock and reset out, with two-point calibration per output.
+- MIDI clock in and out, with a timing offset per MIDI port.
+- Projects saved as folders, with crash-safe autosave and undo.
+- Tested against VCV Rack (locally) and the UltraLite mk3.
+
+## Milestone 2: mixing and devices
+
+- Groups, Returns, Sends, sidechain inputs, track output routing to hardware outputs.
+- Stacks with Layers and Macros.
+- The remaining Modulators: envelope, follower, step sequencer; per-voice modulation.
+- First built-in effects: utility, EQ, parametric EQ, compressor, filter, delay, reverb.
+- Next Actions.
+
+## Milestone 3: Timeline and automation
+
+- The Timeline view, and how tracks switch between Grid clips and the Timeline.
+- Track automation; Clip Automation and Clip Modulation.
+- Tempo and time-signature changes over time.
+- Export of the Main mix and of individual tracks.
+
+## Milestone 4: recording
+
+- Audio and MIDI recording into Slots and the Timeline, with monitoring and count-in.
+- Takes and comping.
+- Automatic transient and tempo detection; a slice Stretch mode for drums; final names for the Stretch modes.
+- External instrument and external effect devices.
+- The oscillator tuner, calibrating a whole CV chain per voice.
+
+## Milestone 5: performance and the rest of the toolbox
+
+- MIDI mapping with takeover modes.
+- Grooves, tunings, MPE, tempo sync over the network (Link, shown as tempo sync).
+- The remaining audio effects (limiter, gate, saturator, distortion, chorus, phaser, flanger), all MIDI effects, CV input and the remaining CV tools.
+- Freeze and bounce; the browser.
+
+## Milestone 6: release 1.0
+
+- Releases for Linux, Windows and macOS; AU plugins.
+- User documentation, installers, update checks.
+
+## After 1.0
+
+LV2 plugins; our own Stretch engine, made default only if it wins blind listening tests; audio to MIDI; video; stem separation; built-in instruments (sampler, drum sampler, two-oscillator synth); a scripting API for controllers; docking plugin editors on Linux.

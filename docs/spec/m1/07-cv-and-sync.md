@@ -1,0 +1,62 @@
+# CV and MIDI sync
+
+CV leaves the computer through DC-coupled outputs of the audio interface. Milestone 1 sends CV; CV input is milestone 5.
+
+## CV outputs
+
+- **CV-1** The user marks any output channel of the audio device as a CV output in the I/O settings. A CV output cannot also be chosen as a track's audio output.
+- **CV-2** Each CV output has a *span*: the voltage the interface produces at digital full scale. Default 10 V *(proposed)*, which matches VCV Rack and the common DC-coupled eurorack interfaces. The UltraLite mk3 line outputs need about 1 V.
+- **CV-3** Each CV output has a two-point calibration. Evenflow holds the output at a low and a high test level (defaults 0 V and the lesser of +5 V and 90 % of the span *(proposed)*, so the UltraLite calibrates within its range), the user types the voltage a meter reads for each, and Evenflow derives an offset and gain. Calibration belongs to the computer and interface, not to a Project: it is stored in the user's settings by device and channel name, and a Project refers to CV outputs by name.
+- **CV-4** A requested voltage beyond what the calibrated output can produce is clamped, and the output shows that it is clipping.
+- **CV-5** CV is written at the audio sample rate, sample-accurately, with no smoothing, filtering or dither added after the device that produces it.
+- **CV-6** CV reaches the output at the same moment as audio produced for the same musical time: latency compensation treats CV paths like audio paths.
+- **CV-7** When the audio engine stops or the device is removed, gates go to 0 V at once; pitch and modulation outputs hold their last value until the engine stops, then go to 0 V.
+
+## Pitch and gate device
+
+An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, polyphonically.
+
+- **CV-10** It has N voices, 1 to 16, default 1. Each voice has a pitch output and a gate output; each may also have a velocity output. Each is assigned to a CV output; an unassigned output is simply not sent.
+- **CV-11** Pitch is 1 V per octave. A *reference note* produces 0 V; default MIDI note 60 *(proposed)*, configurable. Transpose (±48 semitones) and fine tune (±100 cents) offset the pitch.
+- **CV-12** Pitch bend moves the pitch of every voice by up to a configurable range, default ±2 semitones.
+- **CV-13** A gate is high (default +5 V *(proposed)*, configurable 1–10 V) while its note is held and 0 V otherwise. When a voice moves straight from one note to another, its gate drops for a *retrigger gap* (default 2 ms *(proposed)*, 0 disables) so envelopes retrigger.
+- **CV-14** Velocity, when used, maps 1–127 onto 0 V to a configurable maximum, default +5 V *(proposed)*.
+- **CV-15** Voice allocation modes:
+  - *Rotate* (default): each new note takes the next free voice in turn.
+  - *Reuse*: a note goes to the voice that last played the same pitch, if free, so repeated notes land on the same oscillator.
+  - *Lowest*: each new note takes the lowest-numbered free voice.
+- **CV-16** When all voices are busy, a new note steals the voice held longest. With one voice, the device is monophonic with last-note priority: releasing a note returns to the most recent still-held note without a gate gap.
+- **CV-17** Each voice's pitch, gate and velocity are Modulation Sources, and each voice's pitch is also a Destination, so a Modulator can add vibrato to the voltage (the per-voice model of [ADR 0010](../../adr/0010-modulation-offset-and-range.md)).
+
+## CV modulation output device
+
+- **CV-20** A device on any track that sends a voltage to one CV output. Its *level* parameter, in volts across the output's span, is a Destination like any other, so Modulators, automation and Range mappings drive it.
+- **CV-21** It passes the track's audio and notes through unchanged.
+
+## Clock and reset output device
+
+- **CV-30** A device on any track that sends clock pulses to one CV output while the transport runs, aligned so a pulse lands on every beat subdivision, starting on the downbeat when the transport starts.
+- **CV-31** Rate: 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note, default 4 *(proposed)*. Pulse width: a percentage of the pulse period (default 50 %) or a fixed time in milliseconds (default 5 ms when chosen).
+- **CV-32** An optional reset output sends one pulse (default 10 ms) when the transport starts and when the song position is moved while playing. An optional run output is high while the transport runs.
+- **CV-33** No pulses are sent while the transport is stopped.
+
+## MIDI clock out
+
+- **SYNC-1** Any MIDI output port can send clock. It sends 24 clock messages per quarter note while playing, Start when playback starts from the beginning, Continue when it resumes elsewhere, Stop on stop, and Song Position before Continue.
+- **SYNC-2** Clock messages are timestamped ahead of time, so each tick leaves the port when the matching audio leaves the speakers.
+- **SYNC-3** Each MIDI input port and each MIDI output port has its own timing offset, −100 ms to +100 ms in 0.1 ms steps (default 0). It applies to everything on that port, clock and notes alike, to line up external gear.
+- **SYNC-4** Each MIDI port has separate switches for notes (*Track*), clock (*Sync*) and, later, control mapping (*Remote*). New input ports have Track on; everything else starts off *(proposed)*.
+- **SYNC-5** Clock out keeps running while Evenflow follows an incoming clock. A port cannot be both the clock source and a clock destination.
+- **SYNC-6** Incoming MIDI is placed at the sample it arrived, using the driver's timestamps, never at the start of the block. MIDI played live through an Instrument is delayed by one buffer, so timing jitter becomes a fixed latency.
+
+## MIDI clock in
+
+- **SYNC-10** The user may choose one MIDI input port as the clock source. While following it, Evenflow's tempo is derived from the incoming clock and the tempo control is shown read-only.
+- **SYNC-11** The derived tempo is smoothed so small timing jitter does not move it, while a real tempo change is followed within about one beat *(proposed)*. Stretched clips follow the smoothed tempo.
+- **SYNC-12** Start, Stop, Continue and Song Position from the source control Evenflow's transport. Song Position sets the musical position used for launch quantization.
+- **SYNC-13** If the clock stops arriving for more than one second while playing, Evenflow keeps playing at the last tempo and shows that sync is lost; clock resuming re-locks without restarting.
+
+## Open points
+
+1. **Reference note for 0 V.** Interfaces and modules disagree (C4, C3, C0). Recommendation: default MIDI 60, configurable per device.
+2. **Gate level default.** +5 V suits nearly all modules; some prefer +10 V. Recommendation: +5 V.
