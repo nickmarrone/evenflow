@@ -1,0 +1,128 @@
+# Evenflow
+
+A digital audio workstation for composing, performing and recording, with deep modulation and first-class eurorack and MIDI integration.
+
+## Language
+
+### Project and views
+
+**Project**:
+One piece of work: its tracks, clips, devices and media.
+_Avoid_: Set, session, song
+
+**Timeline**:
+The linear view, where clips sit at positions in time.
+_Avoid_: Arrangement
+
+**Grid**:
+The performance view, where clips are launched live rather than placed in time.
+_Avoid_: Session view
+
+**Scene**:
+A row of the Grid whose clips launch together.
+
+**Slot**:
+One cell of the Grid, holding at most one clip.
+_Avoid_: Clip slot
+
+**Next Action**:
+A rule for what plays after a clip in the Grid.
+_Avoid_: Follow action
+
+### Tracks and clips
+
+**Audio Track**:
+A track whose clips hold audio.
+
+**MIDI Track**:
+A track whose clips hold notes, played by an Instrument or sent to MIDI hardware.
+
+**Group**:
+A track that contains other tracks and sums their output.
+
+**Return**:
+A track fed by Sends from other tracks, typically holding shared effects.
+_Avoid_: Return track, aux, FX channel
+
+**Send**:
+An adjustable copy of a track's signal routed to a Return.
+
+**Main**:
+The track every other track's output reaches last, feeding the speakers.
+_Avoid_: Master
+
+**Clip**:
+A piece of audio or notes that sits in a Slot or on the Timeline.
+
+**Clip Automation**:
+An envelope inside a Grid clip that sets a parameter's Base Value while the clip plays.
+
+**Clip Modulation**:
+An envelope inside a clip that is a Modulation Source, offsetting a parameter while the clip plays.
+_Avoid_: Clip envelope (ambiguous between the two kinds)
+
+### Devices
+
+**Device**:
+An instrument or an effect, used only when either is meant.
+_Avoid_: Plugin (a plugin is a third-party device)
+
+**Instrument**:
+Something in a track's chain that turns notes into sound.
+
+**Effect**:
+Something in a track's chain that changes audio or notes already there.
+
+**Stack**:
+Parallel Layers with shared macros, used in a chain as a single item.
+_Avoid_: Rack
+
+**Layer**:
+One parallel chain inside a Stack.
+
+**Plugin**:
+A third-party Device in VST3, CLAP, AU or LV2 format.
+
+**Sandbox**:
+A separate process that runs plugins, so a crashing plugin cannot take the app down.
+
+### Modulation
+
+**Modulation Source**:
+Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input.
+
+**Modulator**:
+A Modulation Source that generates its own signal: LFO, envelope, follower or step sequencer. It belongs to a Track, a Stack or the Project.
+
+**Macro**:
+A control on a Stack that is a Modulation Source for many parameters at once.
+
+**Destination**:
+A parameter, plugin parameter, CV output or Modulation Amount that a Modulation Source drives.
+
+**Modulation Amount**:
+The signed strength, curve and mode (Offset or Range) of one Source's effect on one Destination. A negative amount inverts the Source.
+_Avoid_: Depth
+
+**Offset**:
+The Modulation Amount mode that adds to a Destination's Base Value. Several can stack.
+
+**Range**:
+The Modulation Amount mode that sets a Destination's Base Value absolutely, between a minimum and a maximum. A Destination has at most one.
+_Avoid_: Macro mapping (Range is not limited to Macros)
+
+**Base Value**:
+The value of a parameter before Offset modulation, as set by its control, its automation, or a Range mapping.
+
+**CV**:
+A control voltage leaving or entering the computer through an audio interface.
+
+### Audio
+
+**Stretch**:
+Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing.
+_Avoid_: Warp
+
+**Anchor**:
+A point tying a moment in a clip's audio to a musical position.
+_Avoid_: Warp marker
