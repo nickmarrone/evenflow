@@ -52,7 +52,3 @@
 ## Missing media
 
 - **AUD-50** A Project whose media is missing still opens. Clips with missing media are marked offline and play silence. The user can point Evenflow at the file, or at folders to search; a single match is accepted, several are offered to the user.
-
-## Open points
-
-1. **Summing precision.** The reference sums in 64-bit at every mix point. We chose 32-bit audio (decided in the interview). Summing into a 64-bit accumulator at mix points costs little and keeps mixes of many tracks exact. Recommendation: sum in 64-bit at mix points, keep 32-bit everywhere else.

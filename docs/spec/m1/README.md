@@ -20,13 +20,11 @@ A plain UI on Linux, Grid only, no recording. Audio clips stretched to tempo and
 
 Timeline, automation, Clip Automation and Clip Modulation; recording of any kind; Groups, Returns, Sends and sidechains; Stacks and Macros; Modulators other than the LFO; built-in effects and MIDI effects; Next Actions and launch modes other than trigger; CV input; MIDI mapping; grooves, tunings, MPE, Link; freeze, bounce and export; the browser; Windows and macOS releases.
 
-## Open points
+## Decided in review
 
-Each file ends with its open points. In summary:
-
-1. 64-bit summing at mix points ([03](03-audio-clips.md)). Recommendation: yes.
-2. Save As copies media into a new folder ([08](08-project.md)). Recommendation: yes, with hard links where possible.
-3. Per-Amount unipolar switch ([09](09-modulation.md)). Recommendation: yes.
-4. Reference note for 0 V and default gate level ([07](07-cv-and-sync.md)). Recommendation: MIDI 60 and +5 V.
+1. Mix points sum in 64-bit accumulators ([SIG-4](01-engine-and-audio-io.md)).
+2. Save As makes a new Project folder, copying media with hard links where possible ([PRJ-11](08-project.md)).
+3. Each Amount has a unipolar switch ([MOD-16](09-modulation.md)).
+4. 0 V is MIDI note 60 by default, and gates are +5 V by default ([CV-11, CV-13](07-cv-and-sync.md)).
 
 Values marked *(proposed)* throughout were chosen while writing and are open to change in review.

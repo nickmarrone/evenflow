@@ -20,6 +20,7 @@
 ## Signal
 
 - **SIG-1** Audio is 32-bit floating point between devices. Internal processing may use 64-bit where precision matters (filter state, time keeping).
+- **SIG-4** Every mix point (each track's sum into Main, and later Groups and Returns) adds its inputs in 64-bit accumulators, so a mix of many tracks is exact.
 - **SIG-2** The signal is not clipped inside Evenflow. Levels above 0 dBFS are shown as clipping on meters and are clipped only by the audio device.
 - **SIG-3** A track or device with no input and nothing playing produces exact digital silence, and may skip processing when its output is provably silent.
 
