@@ -13,7 +13,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 ## Saving
 
 - **PRJ-10** Save writes each changed file to a temporary name, flushes it to disk, then renames it over the old one, so a crash during save leaves either the old or the new Project, never a mixture.
-- **PRJ-11** *Save As* creates a new Project folder and copies the media into it *(proposed; hard links where the file system allows)*.
+- **PRJ-11** *Save As* creates a new Project folder holding one document, and copies the media into it, using hard links where the file system allows.
 - **PRJ-12** *Collect* copies every file referenced in place into `media/` and updates the references.
 - **PRJ-13** Plugin state is written to `state/<id>.bin` when the Project is saved and when autosaved. A plugin whose state cannot be read is loaded with its defaults and flagged.
 
@@ -28,7 +28,3 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 - **PRJ-30** Every change to the document is undoable, including parameter moves; one drag or one continuous gesture is one undo step. Selection changes, view changes, transport and clip launches are not undoable.
 - **PRJ-31** The history lives in memory only, starts empty when a Project opens, and has no fixed limit.
 - **PRJ-32** A history list lets the user jump to any earlier or later step.
-
-## Open points
-
-1. **Save As and media.** Copying media on Save As keeps each Project self-contained but uses disk space; the reference instead keeps several documents in one folder sharing media. Recommendation: one document per folder, copying media with hard links where possible.

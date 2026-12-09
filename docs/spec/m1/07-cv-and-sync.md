@@ -17,9 +17,9 @@ CV leaves the computer through DC-coupled outputs of the audio interface. Milest
 An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, polyphonically.
 
 - **CV-10** It has N voices, 1 to 16, default 1. Each voice has a pitch output and a gate output; each may also have a velocity output. Each is assigned to a CV output; an unassigned output is simply not sent.
-- **CV-11** Pitch is 1 V per octave. A *reference note* produces 0 V; default MIDI note 60 *(proposed)*, configurable. Transpose (±48 semitones) and fine tune (±100 cents) offset the pitch.
+- **CV-11** Pitch is 1 V per octave. A *reference note* produces 0 V; default MIDI note 60, configurable per device. Transpose (±48 semitones) and fine tune (±100 cents) offset the pitch.
 - **CV-12** Pitch bend moves the pitch of every voice by up to a configurable range, default ±2 semitones.
-- **CV-13** A gate is high (default +5 V *(proposed)*, configurable 1–10 V) while its note is held and 0 V otherwise. When a voice moves straight from one note to another, its gate drops for a *retrigger gap* (default 2 ms *(proposed)*, 0 disables) so envelopes retrigger.
+- **CV-13** A gate is high (default +5 V, configurable 1–10 V) while its note is held and 0 V otherwise. When a voice moves straight from one note to another, its gate drops for a *retrigger gap* (default 2 ms *(proposed)*, 0 disables) so envelopes retrigger.
 - **CV-14** Velocity, when used, maps 1–127 onto 0 V to a configurable maximum, default +5 V *(proposed)*.
 - **CV-15** Voice allocation modes:
   - *Rotate* (default): each new note takes the next free voice in turn.
@@ -55,8 +55,3 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 - **SYNC-11** The derived tempo is smoothed so small timing jitter does not move it, while a real tempo change is followed within about one beat *(proposed)*. Stretched clips follow the smoothed tempo.
 - **SYNC-12** Start, Stop, Continue and Song Position from the source control Evenflow's transport. Song Position sets the musical position used for launch quantization.
 - **SYNC-13** If the clock stops arriving for more than one second while playing, Evenflow keeps playing at the last tempo and shows that sync is lost; clock resuming re-locks without restarting.
-
-## Open points
-
-1. **Reference note for 0 V.** Interfaces and modules disagree (C4, C3, C0). Recommendation: default MIDI 60, configurable per device.
-2. **Gate level default.** +5 V suits nearly all modules; some prefer +10 V. Recommendation: +5 V.

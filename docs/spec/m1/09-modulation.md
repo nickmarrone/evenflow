@@ -13,6 +13,7 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 - **MOD-7** Every Amount is itself a Destination (its strength), so a Source can modulate another Source's Amount.
 - **MOD-8** A Destination with discrete values (a switch, a list) moves in steps: the modulated value is rounded to the nearest step.
 - **MOD-9** There is no limit to the number of Amounts on a Source or a Destination.
+- **MOD-16** Each Amount has a *unipolar* switch, off by default. When on, a bipolar Source's −1…+1 is mapped to 0…1 before scaling, so the Destination moves in one direction only.
 
 ## Making mappings
 
@@ -37,7 +38,3 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 - **LFO-7** *Phase*: 0–360°, the cycle's starting point. A synced LFO takes its phase from the transport position, so it stays locked across stop and start and follows MIDI clock.
 - **LFO-8** *Retrigger*: a control that restarts a free-running LFO at its Phase; free LFOs also restart when the transport starts *(proposed)*. Restarting on notes comes with per-voice modulation in milestone 2.
 - **LFO-9** *Hold*: freezes the output while held; releasing continues from the held value.
-
-## Open points
-
-1. **Unipolar mappings.** The reference lets each mapping choose whether a bipolar Source swings both ways or one way. Recommendation: add a per-Amount *unipolar* switch that maps a bipolar Source's −1…+1 to 0…1 before scaling.
