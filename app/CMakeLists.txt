@@ -8,6 +8,7 @@ add_library(evenflow_app_ui
     ui/src/audio_session.cpp
     ui/src/audio_settings.cpp
     ui/src/control_model.cpp
+    ui/src/grid_model.cpp
     ui/src/status_model.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)
@@ -71,6 +72,7 @@ if(EVENFLOW_WITH_JACK)
         src/audio_controller.cpp
         src/audio_settings_page.cpp
         src/juce_audio_backend.cpp
+        src/grid_view.cpp
         src/main.cpp
         src/status_area.cpp
         src/transport_bar.cpp

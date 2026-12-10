@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Evenflow application: a window, the engine, and the JACK client that
-// connects the engine to the audio device (IO-1). Closing the window stops
-// the JACK client, which releases the engine, before the app exits.
+// The Evenflow application: a window, the Project, the engine, and the JACK
+// client that connects the engine to the audio device (IO-1). Closing the
+// window stops the JACK client, which releases the engine, before the app
+// exits.
 
 #include "audio_controller.hpp"
+#include "grid_view.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
+#include <evenflow/app/grid_model.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -22,7 +27,7 @@ namespace {
 
 const juce::String application_name = "Evenflow";
 
-// Says whether audio is running.
+// One line saying whether audio is running.
 class StatusView final : public juce::Component {
 public:
     explicit StatusView(juce::String status) : status_(std::move(status))
@@ -40,15 +45,16 @@ public:
 
     void resized() override
     {
-        settings_.setBounds(getLocalBounds().removeFromTop(40).removeFromRight(160).reduced(6));
+        settings_.setBounds(getLocalBounds().removeFromRight(160).reduced(2));
     }
 
     void paint(juce::Graphics& g) override
     {
         g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
-        g.setColour(juce::Colours::white);
-        g.setFont(juce::FontOptions(16.0f));
-        g.drawFittedText(status_, getLocalBounds().reduced(20), juce::Justification::centred, 4);
+        g.setColour(juce::Colours::lightgrey);
+        g.setFont(juce::FontOptions(14.0f));
+        g.drawFittedText(status_, getLocalBounds().reduced(8, 2),
+                         juce::Justification::centredLeft, 1);
     }
 
 private:
@@ -56,17 +62,21 @@ private:
     juce::TextButton settings_{"Audio settings..."};
 };
 
-// The window's content: the transport bar at the top (UI-1), the audio status
-// in the middle and the problems status area (UI-22) at the bottom.
+// The window's content: the transport bar at the top (UI-1), the Grid in the
+// middle, then a line saying whether audio runs, and the problems status
+// area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
     static constexpr int status_area_height = 90;
+    static constexpr int audio_status_height = 28;
 
-    MainView(engine::Engine& engine, AudioController& audio)
-        : audio_(audio), transport_bar_(engine.transport()), status_(audio.status_line()),
+    MainView(engine::Engine& engine, GridModel& grid, AudioController& audio)
+        : audio_(audio), transport_bar_(engine.transport()), grid_(grid),
+          status_(audio.status_line()),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
+        addAndMakeVisible(grid_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
         status_.settings_button().onClick = [&audio] { audio.show_settings(); };
@@ -85,28 +95,30 @@ public:
         auto area = getLocalBounds();
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
-        status_.setBounds(area);
+        status_.setBounds(area.removeFromBottom(audio_status_height));
+        grid_.setBounds(area);
     }
 
 private:
     AudioController& audio_;
     TransportBar transport_bar_;
+    GridView grid_;
     StatusView status_;
     StatusArea problems_;
 };
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, AudioController& audio)
+    MainWindow(engine::Engine& engine, GridModel& grid, AudioController& audio)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, audio), false);
+        setContentOwned(new MainView(engine, grid, audio), false);
         setResizable(true, true);
-        centreWithSize(800, 500);
+        centreWithSize(800, 600);
         setVisible(true);
     }
 
@@ -127,8 +139,9 @@ public:
 
     void initialise(const juce::String&) override
     {
+        open_project();
         audio_.start();
-        window_ = std::make_unique<MainWindow>(engine_, audio_);
+        window_ = std::make_unique<MainWindow>(engine_, *grid_, audio_);
     }
 
     void shutdown() override
@@ -137,16 +150,39 @@ public:
         // goes away.
         window_.reset();
         audio_.stop();
+        grid_.reset();
+        // Nothing saves a Project yet (#28), so its folder goes with the app.
+        project_folder_.deleteRecursively();
     }
 
     void systemRequestedQuit() override { quit(); }
 
 private:
+    // A new Project with one Audio Track. Until Projects can be saved and
+    // opened (#28), its folder, which receives imported media (AUD-2), is a
+    // new folder in the temporary directory.
+    void open_project()
+    {
+        project_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                              .getNonexistentChildFile("Evenflow Project", "", false);
+        (void)project_folder_.createDirectory();
+        const juce::String folder = project_folder_.getFullPathName();
+        project_ = std::make_unique<engine::Project>(
+            std::filesystem::path(reinterpret_cast<const char8_t*>(folder.toRawUTF8())));
+        (void)project_->add_audio_track("Audio 1");
+        engine_.update(*project_);
+        grid_ = std::make_unique<GridModel>(*project_, engine_);
+    }
+
+    juce::File project_folder_;
+    std::unique_ptr<engine::Project> project_;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
+    std::unique_ptr<GridModel> grid_;
     AudioController audio_{engine_, application_name.toStdString()};
     std::unique_ptr<MainWindow> window_;
 };
+
 
 } // namespace
 } // namespace evenflow::app

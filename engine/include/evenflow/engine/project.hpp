@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/audio_data.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace evenflow::engine {
+
+// Stable identities for tracks and clips. They never change while the
+// Project is open, whatever moves, so the engine can follow a playing clip
+// through edits.
+enum class TrackId : std::uint64_t {};
+enum class ClipId : std::uint64_t {};
+
+// A clip of audio in a Slot.
+struct AudioClip {
+    ClipId id{};
+    // The file's name without its extension (AUD-45).
+    std::string name;
+    // The media file, relative to the Project folder (PRJ-4).
+    std::filesystem::path file;
+    // The file's audio, held in memory so a launch never waits for the disk
+    // (GRID-20). Clips of the same media file share it.
+    std::shared_ptr<const AudioData> audio;
+};
+
+// One cell of the Grid, holding at most one clip (GRID-1).
+struct Slot {
+    std::optional<AudioClip> clip;
+};
+
+// A column of the Grid: one Slot for each Scene, top to bottom (GRID-1).
+struct AudioTrack {
+    TrackId id{};
+    std::string name;
+    std::vector<Slot> slots;
+};
+
+// The document: the Project's tracks, Scenes and clips, kept on the UI
+// thread. The engine plays it once compiled (Engine::update()); nothing here
+// is touched by the audio thread.
+//
+// So far it holds Audio Tracks and their Slots; Scenes are the rows of Slots.
+class Project {
+public:
+    // The number of Scenes a new Project starts with (proposed).
+    static constexpr std::size_t default_scene_count = 8;
+
+    // An empty Project kept in `folder` (PRJ-1), with `scene_count` Scenes
+    // and no tracks. Nothing is written until media is imported.
+    explicit Project(std::filesystem::path folder,
+                     std::size_t scene_count = default_scene_count);
+
+    [[nodiscard]] const std::filesystem::path& folder() const noexcept { return folder_; }
+    [[nodiscard]] std::size_t scene_count() const noexcept { return scene_count_; }
+    // Left to right.
+    [[nodiscard]] const std::vector<AudioTrack>& tracks() const noexcept { return tracks_; }
+    // Throws std::out_of_range if there is no such track.
+    [[nodiscard]] const AudioTrack& track(TrackId id) const;
+
+    // Adds an Audio Track with an empty Slot for each Scene, after the others.
+    TrackId add_audio_track(std::string name);
+
+    // Imports `file` into the Slot of `track` in Scene `scene`: reads it
+    // (AUD-1), copies it into the Project folder (AUD-2), and puts a new clip
+    // holding its audio in the Slot, replacing any clip there (GRID-1). One
+    // media file imported into several Slots is stored and held in memory
+    // once.
+    //
+    // Throws std::out_of_range if there is no such track or Scene,
+    // AudioFileError if the file cannot be read as audio, and
+    // std::filesystem::filesystem_error if it cannot be copied; the Project is
+    // then unchanged. Reads the whole file on the calling thread.
+    const AudioClip& import_audio_clip(TrackId track, std::size_t scene,
+                                       const std::filesystem::path& file);
+
+    // Empties the Slot of `track` in Scene `scene`. Throws std::out_of_range
+    // if there is no such track or Scene.
+    void remove_clip(TrackId track, std::size_t scene);
+
+private:
+    Slot& slot(TrackId track, std::size_t scene);
+    std::shared_ptr<const AudioData> loaded(const std::filesystem::path& file) const;
+
+    std::filesystem::path folder_;
+    std::size_t scene_count_;
+    std::vector<AudioTrack> tracks_;
+    std::uint64_t next_id_ = 1;
+};
+
+} // namespace evenflow::engine
