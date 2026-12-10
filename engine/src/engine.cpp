@@ -31,7 +31,8 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
-    fade_frames_ = std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
+    fade_frames_ =
+        std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
     const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
@@ -108,7 +109,8 @@ bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
     if (!transport_.play()) {
         return false;
     }
-    return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::launch, .track = track, .clip = clip});
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::launch, .track = track, .clip = clip});
 }
 
 bool Engine::stop_track(TrackId track) noexcept

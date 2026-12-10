@@ -30,6 +30,8 @@ pw-jack build/debug/app/evenflow_app_artefacts/Debug/Evenflow
 
 It appears in the audio graph as `Evenflow`, with ports `Main L` and `Main R`. With no JACK server it opens without audio.
 
+The window shows the Grid with one Audio Track. Click an empty Slot (or drop a WAV file on one) to import a file into it, click a filled Slot to launch its clip, and use the Stop button under the track to stop it; right-click a Slot to remove its clip. Projects cannot be saved yet: imported files are copied into a temporary Project folder that is removed when the app quits.
+
 ## Licence
 
 Evenflow is free software under the [GNU Affero General Public License v3](LICENSE) ([why](docs/adr/0001-license-agplv3.md)).

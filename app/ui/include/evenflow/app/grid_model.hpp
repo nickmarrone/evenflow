@@ -35,7 +35,8 @@ public:
 
     // Imports `file` into a Slot, replacing its clip. Returns an empty string,
     // or a message for the user saying why the file was not imported.
-    std::string import_file(std::size_t track, std::size_t scene, const std::filesystem::path& file);
+    std::string import_file(std::size_t track, std::size_t scene,
+                            const std::filesystem::path& file);
     // Empties a Slot; a clip playing there fades out.
     void remove_clip(std::size_t track, std::size_t scene);
 
