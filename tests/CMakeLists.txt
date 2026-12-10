@@ -3,10 +3,19 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     engine/version_test.cpp
+    third_party/clap_test.cpp
+    third_party/rubberband_test.cpp
+    third_party/vst3_test.cpp
 )
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}")
-target_link_libraries(evenflow_tests PRIVATE evenflow::engine Catch2::Catch2WithMain)
+target_link_libraries(evenflow_tests PRIVATE
+    evenflow::engine
+    Catch2::Catch2WithMain
+    evenflow::third_party::clap
+    evenflow::third_party::rubberband
+    evenflow::third_party::vst3
+)
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
@@ -22,3 +31,20 @@ add_test(NAME engine.without-juce
         -P "${PROJECT_SOURCE_DIR}/cmake/check_engine_without_juce.cmake"
 )
 set_tests_properties(engine.without-juce PROPERTIES LABELS "engine")
+
+# JUCE is for the app only (ADR 0004), so its smoke test is a separate program,
+# never linked into the test runner.
+# JUCE compiles its module sources into the consuming target, so our strict
+# warnings (evenflow_target_defaults) would apply to JUCE's code: leave them off.
+add_executable(evenflow_juce_smoke third_party/juce_smoke.cpp)
+target_compile_definitions(evenflow_juce_smoke PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+target_link_libraries(evenflow_juce_smoke PRIVATE juce::juce_core)
+add_test(NAME third-party.juce COMMAND evenflow_juce_smoke)
+set_tests_properties(third-party.juce PROPERTIES LABELS "third_party;ADR-0004")
+
+# Every submodule must have a licence row in THIRD_PARTY_NOTICES.md.
+add_test(NAME third-party.notices
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/check_third_party_notices.cmake"
+)
+set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")

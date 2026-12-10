@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(Evenflow
     VERSION 0.1.0
     DESCRIPTION "A digital audio workstation for composing, performing and recording"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 set(CMAKE_CXX_STANDARD 20)
@@ -34,6 +34,8 @@ endif()
 if(EVENFLOW_BUILD_TESTS)
     add_subdirectory(third_party/Catch2 SYSTEM EXCLUDE_FROM_ALL)
 endif()
+
+include(ThirdParty)
 
 add_subdirectory(engine)
 add_subdirectory(app)

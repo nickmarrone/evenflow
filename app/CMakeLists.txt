@@ -1,3 +1,4 @@
 # The application: JUCE audio device I/O and GUI around the engine (ADR 0004).
-# JUCE arrives as a submodule in a later ticket; until then there is nothing
-# to build here. Only the app may depend on JUCE, never the engine.
+# JUCE is a submodule (third_party/JUCE, wired in cmake/ThirdParty.cmake); the
+# app itself arrives in a later ticket, so there is nothing to build here yet.
+# Only the app may depend on JUCE, never the engine.
