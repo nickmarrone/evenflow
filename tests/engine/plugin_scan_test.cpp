@@ -538,6 +538,221 @@ TEST_CASE("A scanner whose answer cannot be read is a failure, not a plugin list
     CHECK(scan.plugins.empty());
 }
 
+// ---- Disabling a plugin that crashes the scan (PLG-2, PLG-3) ---------------
+
+namespace {
+
+bool lists_file(const std::vector<ScanFailure>& list, const fs::path& file)
+{
+    return std::any_of(list.begin(), list.end(),
+                       [&](const ScanFailure& failure) { return failure.file == file; });
+}
+
+// A folder holding the crash test plugin beside one that behaves.
+struct CrashFixture
+{
+    TempFolder folder;
+    fs::path crashing = folder.add_plugin("crash");
+    fs::path effect = folder.add_plugin("recorder-effect");
+    std::vector<ScanFolder> folders{{folder.path(), true}};
+    ScanCache cache;
+
+    // Scans with the crash plugin crashing ("crash"), hanging ("hang") or
+    // behaving (nullptr) when it is loaded.
+    ScanReport scan(const char* behaviour,
+                    std::chrono::milliseconds timeout = std::chrono::seconds(30))
+    {
+        if (behaviour == nullptr) {
+            return scan_clap_plugins(folders, cache, real_scanner(timeout));
+        }
+        const ScanBehaviour misbehave(behaviour);
+        return scan_clap_plugins(folders, cache, real_scanner(timeout));
+    }
+};
+
+const std::set<std::string> crash_and_effect_ids{"org.evenflow.test.crash",
+                                                 "org.evenflow.test.recorder-effect"};
+
+} // namespace
+
+TEST_CASE("The crashing test plugin is disabled after two scans and re-enabled by touching its file",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2]")
+{
+    CrashFixture f;
+
+    const ScanReport first = f.scan("crash");
+    CHECK(lists_file(first.failures, f.crashing));
+    CHECK(first.disabled.empty());
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+
+    const ScanReport second = f.scan("crash");
+    REQUIRE(lists_file(second.failures, f.crashing));
+    CHECK(f.cache.is_disabled(f.crashing));
+    REQUIRE(second.disabled.size() == 1);
+    CHECK(second.disabled[0].file == f.crashing);
+    CHECK(second.disabled[0].kind == ScanFailureKind::crashed);
+    CHECK_FALSE(second.disabled[0].detail.empty());
+
+    // Disabled: not scanned again, so it cannot crash again, but still listed.
+    const ScanReport third = f.scan("crash");
+    CHECK(third.failures.empty());
+    CHECK(third.files_found == 2);
+    CHECK(third.files_scanned == 0);
+    CHECK(third.files_cached == 1);
+    REQUIRE(third.disabled.size() == 1);
+    CHECK(third.disabled[0].file == f.crashing);
+    CHECK(ids_of(third) == std::set<std::string>{"org.evenflow.test.recorder-effect"});
+
+    // A new version of the file is scanned again, and found once it behaves.
+    touch(f.crashing);
+    const ScanReport after_touch = f.scan(nullptr);
+    CHECK(after_touch.failures.empty());
+    CHECK(after_touch.disabled.empty());
+    CHECK(after_touch.files_scanned == 1);
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+    CHECK(ids_of(after_touch) == crash_and_effect_ids);
+}
+
+TEST_CASE("A new version that crashes once is not disabled by the old version's crash",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2]")
+{
+    CrashFixture f;
+    f.scan("crash");
+    touch(f.crashing);
+    const ScanReport report = f.scan("crash");
+    CHECK(lists_file(report.failures, f.crashing));
+    CHECK(report.disabled.empty());
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+}
+
+TEST_CASE("The user can re-enable a disabled plugin, which gives it two more scans",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2]")
+{
+    CrashFixture f;
+    f.scan("crash");
+    f.scan("crash");
+    REQUIRE(f.cache.is_disabled(f.crashing));
+    REQUIRE(f.cache.disabled().size() == 1);
+    CHECK(f.cache.disabled()[0].file == f.crashing);
+
+    f.cache.enable(f.crashing);
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+    CHECK(f.cache.disabled().empty());
+
+    // Scanned again; one more crash is not enough to disable it.
+    const ScanReport once = f.scan("crash");
+    CHECK(once.files_scanned == 1);
+    CHECK(lists_file(once.failures, f.crashing));
+    CHECK(once.disabled.empty());
+
+    f.scan("crash");
+    CHECK(f.cache.is_disabled(f.crashing));
+
+    // Re-enabled while it behaves, it is found.
+    f.cache.enable(f.crashing);
+    CHECK(ids_of(f.scan(nullptr)) == crash_and_effect_ids);
+}
+
+TEST_CASE("A plugin that hangs the scan twice is disabled too",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2]")
+{
+    CrashFixture f;
+    f.scan("hang", std::chrono::milliseconds(1000));
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+    const ScanReport second = f.scan("hang", std::chrono::milliseconds(1000));
+    REQUIRE(second.disabled.size() == 1);
+    CHECK(second.disabled[0].kind == ScanFailureKind::timed_out);
+    CHECK(f.cache.is_disabled(f.crashing));
+}
+
+TEST_CASE("A file that fails to load is tried every time, never disabled",
+          "[engine][plugins][PLG-2]")
+{
+    TempFolder folder;
+    const fs::path broken = folder.path() / "broken.clap";
+    {
+        std::ofstream out{broken, std::ios::binary};
+        out << "this is not a shared library";
+    }
+    const std::vector<ScanFolder> folders{{folder.path(), true}};
+    ScanCache cache;
+
+    for (int i = 0; i < 3; ++i) {
+        const ScanReport report = scan_clap_plugins(folders, cache, real_scanner());
+        CHECK(report.files_scanned == 1);
+        CHECK(lists_file(report.failures, broken));
+        CHECK(report.disabled.empty());
+    }
+    CHECK_FALSE(cache.is_disabled(broken));
+}
+
+TEST_CASE("A clean rescan scans disabled plugins again",
+          "[engine][plugins][test_plugins][TEST-5][PLG-3]")
+{
+    CrashFixture f;
+    f.scan("crash");
+    f.scan("crash");
+    REQUIRE(f.cache.is_disabled(f.crashing));
+
+    f.cache.clear();
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+    CHECK(f.cache.disabled().empty());
+    const ScanReport rescan = f.scan(nullptr);
+    CHECK(rescan.files_scanned == 2);
+    CHECK(rescan.disabled.empty());
+    CHECK(ids_of(rescan) == crash_and_effect_ids);
+}
+
+TEST_CASE("Crashes are remembered across a restart, so two app runs disable a plugin",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2][PLG-3]")
+{
+    CrashFixture f;
+    f.scan("crash");
+    f.cache = ScanCache::from_text(f.cache.to_text());
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+    f.scan("crash");
+    REQUIRE(f.cache.is_disabled(f.crashing));
+
+    const ScanCache reloaded = ScanCache::from_text(f.cache.to_text());
+    CHECK(reloaded.is_disabled(f.crashing));
+    REQUIRE(reloaded.disabled().size() == 1);
+    CHECK(reloaded.disabled()[0].file == f.crashing);
+    CHECK(reloaded.disabled()[0].kind == ScanFailureKind::crashed);
+    CHECK(reloaded.disabled()[0].detail == f.cache.disabled()[0].detail);
+}
+
+TEST_CASE("Crash records with awkward text survive the text form",
+          "[engine][plugins][PLG-2][PLG-3]")
+{
+    ScanCache cache;
+    const fs::path file = fs::path{"/plugins"} / "odd\tname.clap";
+    cache.record_crash(file, FileStamp{-7, 3}, ScanFailureKind::timed_out, "line one\nline\ttwo\\");
+    CHECK_FALSE(cache.is_disabled(file));
+    cache.record_crash(file, FileStamp{-7, 3}, ScanFailureKind::crashed, "second\ttime");
+    REQUIRE(cache.is_disabled(file));
+
+    const ScanCache reloaded = ScanCache::from_text(cache.to_text());
+    REQUIRE(reloaded.disabled().size() == 1);
+    CHECK(reloaded.disabled()[0].file == file);
+    CHECK(reloaded.disabled()[0].kind == ScanFailureKind::crashed);
+    CHECK(reloaded.disabled()[0].detail == "second\ttime");
+    CHECK(reloaded.to_text() == cache.to_text());
+}
+
+TEST_CASE("Crash records of files that are gone are forgotten",
+          "[engine][plugins][test_plugins][TEST-5][PLG-2]")
+{
+    CrashFixture f;
+    f.scan("crash");
+    f.scan("crash");
+    REQUIRE(f.cache.is_disabled(f.crashing));
+    fs::remove_all(f.crashing);
+    const ScanReport report = f.scan(nullptr);
+    CHECK(report.disabled.empty());
+    CHECK(f.cache.disabled().empty());
+    CHECK_FALSE(f.cache.is_disabled(f.crashing));
+}
+
 // ---- What counts as the file changing (PLG-2, PLG-3) -----------------------
 
 TEST_CASE("A bundle's stamp changes when any file in it changes, or the bundle is touched",

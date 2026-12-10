@@ -185,7 +185,25 @@ bool for_each_line(std::string_view text, std::string_view header, Visit&& visit
 }
 
 constexpr std::string_view scanner_header = "evenflow-scan 1";
-constexpr std::string_view cache_header = "evenflow-scan-cache 1";
+// Version 2 added crash records and keeps times in the file clock's own ticks.
+constexpr std::string_view cache_header = "evenflow-scan-cache 2";
+
+// The kinds of failure a crash record can hold, as words in the text form.
+std::string_view crash_kind_word(ScanFailureKind kind)
+{
+    return kind == ScanFailureKind::timed_out ? "timed-out" : "crashed";
+}
+
+std::optional<ScanFailureKind> crash_kind_from_word(std::string_view word)
+{
+    if (word == "crashed") {
+        return ScanFailureKind::crashed;
+    }
+    if (word == "timed-out") {
+        return ScanFailureKind::timed_out;
+    }
+    return std::nullopt;
+}
 
 // ---- Files ------------------------------------------------------------------
 
@@ -559,6 +577,61 @@ void ScanCache::drop_missing()
         const bool gone = !fs::exists(it->first, error) && !error;
         it = gone ? entries_.erase(it) : std::next(it);
     }
+    for (auto it = crashes_.begin(); it != crashes_.end();) {
+        std::error_code error;
+        const bool gone = !fs::exists(it->first, error) && !error;
+        it = gone ? crashes_.erase(it) : std::next(it);
+    }
+}
+
+void ScanCache::record_crash(const fs::path& file, const FileStamp& stamp, ScanFailureKind kind,
+                             std::string detail)
+{
+    Crashes& crashes = crashes_[file];
+    if (crashes.count == 0 || crashes.stamp != stamp) {
+        crashes = Crashes{stamp, 0, kind, {}};
+    }
+    if (crashes.count < scan_crashes_to_disable) {
+        ++crashes.count;
+    }
+    crashes.kind = kind;
+    crashes.detail = std::move(detail);
+}
+
+void ScanCache::forget_crashes(const fs::path& file)
+{
+    crashes_.erase(file);
+}
+
+bool ScanCache::is_disabled(const fs::path& file) const
+{
+    const auto found = crashes_.find(file);
+    return found != crashes_.end() && found->second.count >= scan_crashes_to_disable;
+}
+
+bool ScanCache::is_disabled(const fs::path& file, const FileStamp& stamp) const
+{
+    return is_disabled(file) && crashes_.at(file).stamp == stamp;
+}
+
+std::optional<ScanFailure> ScanCache::why_disabled(const fs::path& file) const
+{
+    if (!is_disabled(file)) {
+        return std::nullopt;
+    }
+    const Crashes& crashes = crashes_.at(file);
+    return failure_of(file, crashes.kind, crashes.detail);
+}
+
+std::vector<ScanFailure> ScanCache::disabled() const
+{
+    std::vector<ScanFailure> files;
+    for (const auto& [file, crashes] : crashes_) {
+        if (crashes.count >= scan_crashes_to_disable) {
+            files.push_back(failure_of(file, crashes.kind, crashes.detail));
+        }
+    }
+    return files;
 }
 
 std::string ScanCache::to_text() const
@@ -573,6 +646,18 @@ std::string ScanCache::to_text() const
         for (const PluginInfo& plugin : entry.plugins) {
             append_plugin_line(text, plugin);
         }
+    }
+    for (const auto& [file, crashes] : crashes_) {
+        text += "crashed\t";
+        append_field(text, utf8_from_path(file));
+        text += '\t' + std::to_string(crashes.stamp.modified);
+        text += '\t' + std::to_string(crashes.stamp.size);
+        text += '\t' + std::to_string(crashes.count);
+        text += '\t';
+        text += crash_kind_word(crashes.kind);
+        text += '\t';
+        append_field(text, crashes.detail);
+        text += '\n';
     }
     text += "end\n";
     return text;
@@ -597,6 +682,20 @@ ScanCache ScanCache::from_text(std::string_view text)
             current = path_from_utf8((*fields)[1]);
             have_file = true;
             cache.entries_[current] = std::move(entry);
+            return true;
+        }
+        if ((*fields)[0] == "crashed") {
+            have_file = false;  // plugin lines belong to a "file" line only
+            Crashes crashes;
+            const auto kind = fields->size() == 7 ? crash_kind_from_word((*fields)[5]) : std::nullopt;
+            if (!kind || !parse_integer((*fields)[2], crashes.stamp.modified) ||
+                !parse_integer((*fields)[3], crashes.stamp.size) ||
+                !parse_integer((*fields)[4], crashes.count) || crashes.count == 0) {
+                return false;
+            }
+            crashes.kind = *kind;
+            crashes.detail = (*fields)[6];
+            cache.crashes_[path_from_utf8((*fields)[1])] = std::move(crashes);
             return true;
         }
         auto plugin = plugin_from_fields(*fields);
@@ -633,14 +732,29 @@ ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cac
                                   cached->plugins.end());
             continue;
         }
+        if (cache.is_disabled(file)) {
+            if (cache.is_disabled(file, *stamp)) {
+                report.disabled.push_back(*cache.why_disabled(file));
+                continue;
+            }
+            cache.forget_crashes(file);  // a new version, which gets its own chances
+        }
 
         ++report.files_scanned;
         FileScan scan = scan_clap_file(file, options);
         if (scan.failure) {
             cache.erase(file);  // what was known of an older version no longer holds
+            const ScanFailureKind kind = scan.failure->kind;
+            if (kind == ScanFailureKind::crashed || kind == ScanFailureKind::timed_out) {
+                cache.record_crash(file, *stamp, kind, scan.failure->detail);
+                if (cache.is_disabled(file)) {
+                    report.disabled.push_back(*cache.why_disabled(file));
+                }
+            }
             report.failures.push_back(std::move(*scan.failure));
             continue;
         }
+        cache.forget_crashes(file);
         report.plugins.insert(report.plugins.end(), scan.plugins.begin(), scan.plugins.end());
         cache.store(file, {*stamp, std::move(scan.plugins)});
     }
