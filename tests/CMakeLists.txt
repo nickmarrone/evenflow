@@ -79,10 +79,19 @@ if(EVENFLOW_SANITIZER)
     set(evenflow_test_properties
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
 endif()
+# Tests tagged [serial] measure real time, so they run alone: with the rest of
+# the suite running beside them on every core, a busy machine makes them fail.
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
+    TEST_SPEC "~[serial]"
     PROPERTIES ${evenflow_test_properties}
+)
+catch_discover_tests(evenflow_tests
+    ADD_TAGS_AS_LABELS
+    DISCOVERY_MODE PRE_TEST
+    TEST_SPEC "[serial]"
+    PROPERTIES RUN_SERIAL TRUE ${evenflow_test_properties}
 )
 
 add_test(NAME engine.without-juce
