@@ -145,7 +145,7 @@ TEST_CASE("A sum of 64 tracks is bit-exact against a 64-bit reference",
         for (std::size_t t = 0; t < track_count; ++t) {
             reference_left += centre * static_cast<double>(left[t][n]);
             reference_right += centre * static_cast<double>(right[t][n]);
-            narrow_left += centred(left[t][n]);
+            narrow_left += centred(static_cast<double>(left[t][n]));
         }
         REQUIRE(played[0][n] == static_cast<float>(reference_left));
         REQUIRE(played[1][n] == static_cast<float>(reference_right));
@@ -192,7 +192,7 @@ TEST_CASE("A track at its defaults plays its clip 3 dB down on both sides",
     const auto played = renderer.render(4);
     std::vector<float> expected;
     for (const float sample : samples) {
-        expected.push_back(centred(sample));
+        expected.push_back(centred(static_cast<double>(sample)));
     }
     CHECK(played[0] == expected);
     CHECK(played[1] == expected);
