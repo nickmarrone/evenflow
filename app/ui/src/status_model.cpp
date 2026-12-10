@@ -3,6 +3,7 @@
 #include <evenflow/app/status_model.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -22,11 +23,18 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "Lost the external sync source";
     case engine::ProblemKind::cv_clipping:
         return "A CV output is clipping (output " + subject + ")";
+    case engine::ProblemKind::audio_device:
+        return "The audio device is not working";
     }
     return "Unknown problem";
 }
 
 void StatusModel::report(const engine::Problem& problem)
+{
+    report(problem, describe(problem));
+}
+
+void StatusModel::report(const engine::Problem& problem, std::string message)
 {
     const auto same = std::ranges::find_if(entries_, [&](const Entry& entry) {
         return entry.problem.kind == problem.kind && entry.problem.subject == problem.subject;
@@ -34,10 +42,10 @@ void StatusModel::report(const engine::Problem& problem)
     if (same != entries_.end()) {
         ++same->count;
         same->problem = problem;
-        same->message = describe(problem);
+        same->message = std::move(message);
         return;
     }
-    entries_.push_back({next_id_++, problem, describe(problem), 1});
+    entries_.push_back({next_id_++, problem, std::move(message), 1});
 }
 
 std::size_t StatusModel::drain(engine::Engine& engine)
@@ -53,6 +61,13 @@ std::size_t StatusModel::drain(engine::Engine& engine)
 void StatusModel::dismiss(int id)
 {
     std::erase_if(entries_, [id](const Entry& entry) { return entry.id == id; });
+}
+
+void StatusModel::resolve(engine::ProblemKind kind, std::uint32_t subject)
+{
+    std::erase_if(entries_, [&](const Entry& entry) {
+        return entry.problem.kind == kind && entry.problem.subject == subject;
+    });
 }
 
 std::string StatusModel::summary() const

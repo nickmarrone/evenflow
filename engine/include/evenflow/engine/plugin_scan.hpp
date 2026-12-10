@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Finding Plugins (PLG-1) and remembering what was found (PLG-3).
+//
+// A scan looks through folders for plugin files and asks a separate process
+// about each one, so a plugin that crashes or hangs while it is scanned fails
+// alone (PLG-2). What a file held is cached against its modification time, so
+// a file that has not changed is not scanned again.
+//
+// Only CLAP is scanned so far; the types here are not CLAP-specific.
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace evenflow::engine {
+
+enum class PluginFormat
+{
+    clap,
+};
+
+// One Plugin a file offers. A file can offer several.
+struct PluginInfo
+{
+    PluginFormat format = PluginFormat::clap;
+    std::filesystem::path file;  // the file or bundle it came from
+    std::string id;              // stable, unique per plugin (reverse-domain for CLAP)
+    std::string name;
+    std::string vendor;
+    std::string version;
+    std::string description;
+    std::vector<std::string> features;  // the format's feature tags, e.g. "instrument"
+
+    friend bool operator==(const PluginInfo&, const PluginInfo&) = default;
+};
+
+// ---- Where to look ----------------------------------------------------------
+
+struct ScanFolder
+{
+    std::filesystem::path path;
+    bool enabled = true;  // a folder can be switched off without being forgotten
+
+    friend bool operator==(const ScanFolder&, const ScanFolder&) = default;
+};
+
+// What the standard folders are built from. Taken from the process by
+// scan_environment_from_process(); tests build their own.
+struct ScanEnvironment
+{
+    std::filesystem::path home;                  // the user's home folder
+    std::filesystem::path local_app_data;        // Windows: %LOCALAPPDATA%
+    std::filesystem::path common_program_files;  // Windows: %COMMONPROGRAMFILES%
+    std::string clap_path;                       // CLAP_PATH: folders separated by ':' (';' on Windows)
+};
+
+ScanEnvironment scan_environment_from_process();
+
+// The folders CLAP plugins are looked for in by default, each enabled: the
+// platform's standard folders (on Linux `~/.clap` and `/usr/lib/clap`), then
+// the folders in CLAP_PATH. A user's own folders are appended by the caller.
+std::vector<ScanFolder> standard_clap_folders(const ScanEnvironment& environment);
+
+// Every CLAP plugin file in the enabled folders, searched recursively and
+// without repeats, in a stable order. A folder that does not exist is skipped.
+// Plugins are files named `*.clap` (on macOS, bundles named `*.clap`).
+std::vector<std::filesystem::path> find_clap_files(std::span<const ScanFolder> folders);
+
+// The file inside a CLAP plugin that is loaded: the file itself, or on macOS
+// the executable inside the bundle.
+std::filesystem::path clap_module_path(const std::filesystem::path& file);
+
+// ---- Asking one file --------------------------------------------------------
+
+enum class ScanFailureKind
+{
+    scanner_unavailable,  // the scanner process could not be started
+    load_failed,          // the file is not a loadable CLAP plugin
+    crashed,              // the scanner process died or exited abnormally
+    timed_out,            // the scanner process did not finish in time and was killed
+    bad_output,           // the scanner finished but its answer could not be read
+};
+
+struct ScanFailure
+{
+    std::filesystem::path file;
+    ScanFailureKind kind = ScanFailureKind::crashed;
+    std::string detail;  // human-readable; for the log and the plugin list
+};
+
+struct ScanOptions
+{
+    // The scanner executable, `evenflow-plugin-scanner`, built next to the app.
+    std::filesystem::path scanner;
+    // A scan that takes longer is killed and reported as timed out.
+    std::chrono::milliseconds timeout{30'000};
+};
+
+struct FileScan
+{
+    std::vector<PluginInfo> plugins;    // empty when `failure` is set
+    std::optional<ScanFailure> failure;
+};
+
+// Scans one file in a new process. Never throws and never crashes the caller,
+// whatever the plugin does.
+FileScan scan_clap_file(const std::filesystem::path& file, const ScanOptions& options);
+
+// ---- The cache --------------------------------------------------------------
+
+// What identifies a version of a file: when it was last written and how big it is.
+struct FileStamp
+{
+    std::int64_t modified_ns = 0;  // since the file clock's epoch
+    std::uint64_t size = 0;
+
+    friend bool operator==(const FileStamp&, const FileStamp&) = default;
+};
+
+// The stamp of the plugin file (for a macOS bundle, of the executable inside),
+// or nothing if it cannot be read.
+std::optional<FileStamp> stamp_of(const std::filesystem::path& file);
+
+// What earlier scans found, per file. Kept in the user's settings: to_text()
+// and from_text() are the whole of how it is stored.
+class ScanCache
+{
+public:
+    struct Entry
+    {
+        FileStamp stamp;
+        std::vector<PluginInfo> plugins;
+    };
+
+    const Entry* find(const std::filesystem::path& file) const;
+    void store(const std::filesystem::path& file, Entry entry);
+    void erase(const std::filesystem::path& file);
+    // Forgets entries for files that no longer exist.
+    void drop_missing();
+    // A clean rescan starts from here (PLG-3).
+    void clear() { entries_.clear(); }
+
+    std::size_t size() const { return entries_.size(); }
+    bool empty() const { return entries_.empty(); }
+
+    std::string to_text() const;
+    // Text that cannot be read (damaged, or from another version) gives an
+    // empty cache, which only costs a rescan.
+    static ScanCache from_text(std::string_view text);
+
+private:
+    std::map<std::filesystem::path, Entry> entries_;
+};
+
+// ---- Scanning folders -------------------------------------------------------
+
+struct ScanReport
+{
+    std::vector<PluginInfo> plugins;    // everything found, new and cached
+    std::vector<ScanFailure> failures;  // files that could not be scanned this time
+    std::size_t files_found = 0;
+    std::size_t files_scanned = 0;  // files a scanner process was started for
+    std::size_t files_cached = 0;   // files answered from the cache
+};
+
+// Finds the CLAP plugins in `folders`. A file whose stamp matches the cache is
+// answered from it; any other file is scanned in its own process and the
+// cache updated. A file that fails is reported and left out of the cache, so
+// it is tried again next time.
+ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
+                             const ScanOptions& options);
+
+// ---- The scanner's wire format ---------------------------------------------
+
+// What the scanner process writes for its parent, and what the cache is made
+// of. Exposed so the scanner executable and the library share one codec.
+struct ScannerOutput
+{
+    std::vector<PluginInfo> plugins;
+    std::optional<std::string> error;  // set when the file could not be loaded
+};
+
+std::string encode_scanner_output(const ScannerOutput& output);
+// Nothing for text that is not complete, such as output cut off by a crash.
+std::optional<ScannerOutput> decode_scanner_output(std::string_view text);
+
+// Exit codes of the scanner executable. Any other nonzero code, or death by a
+// signal, counts as a crash.
+inline constexpr int scanner_exit_ok = 0;
+inline constexpr int scanner_exit_usage = 2;
+inline constexpr int scanner_exit_load_failed = 20;
+
+} // namespace evenflow::engine

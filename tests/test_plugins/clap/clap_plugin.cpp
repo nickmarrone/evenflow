@@ -10,10 +10,13 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <thread>
 
 #ifndef EVENFLOW_TEST_PLUGIN_KIND
 #error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
@@ -432,8 +435,42 @@ const clap_plugin_t* factory_create(const clap_plugin_factory_t*, const clap_hos
 
 const clap_plugin_factory_t factory = {factory_count, factory_descriptor, factory_create};
 
+// The crash plugin can also fail while a host only scans it (PLG-2): with the
+// environment variable EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR set to "crash" it
+// aborts when its library is initialised, and with "hang" it never returns.
+void misbehave_when_scanned()
+{
+    if constexpr (plugin_kind == Kind::crash) {
+#ifdef _WIN32
+        char* owned = nullptr;
+        std::size_t length = 0;
+        if (_dupenv_s(&owned, &length, "EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR") != 0 ||
+            owned == nullptr) {
+            return;
+        }
+        const std::string behaviour_text{owned};
+        std::free(owned);
+        const char* behaviour = behaviour_text.c_str();
+#else
+        const char* behaviour = std::getenv("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
+        if (behaviour == nullptr) {
+            return;
+        }
+#endif
+        if (std::strcmp(behaviour, "crash") == 0) {
+            std::abort();
+        }
+        if (std::strcmp(behaviour, "hang") == 0) {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        }
+    }
+}
+
 bool entry_init(const char*)
 {
+    misbehave_when_scanned();
     return true;
 }
 void entry_deinit() {}

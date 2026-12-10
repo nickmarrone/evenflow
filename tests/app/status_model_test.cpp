@@ -40,7 +40,8 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
 {
     for (const auto kind : {ProblemKind::test, ProblemKind::missing_media,
                             ProblemKind::missing_plugin, ProblemKind::sandbox_crash,
-                            ProblemKind::lost_sync, ProblemKind::cv_clipping}) {
+                            ProblemKind::lost_sync, ProblemKind::cv_clipping,
+                            ProblemKind::audio_device}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
     }
 }
@@ -86,4 +87,31 @@ TEST_CASE("The status area has a one-line summary", "[app][UI-22]")
     CHECK(status.summary() == status.entries().front().message);
     status.report({ProblemKind::cv_clipping, 2, 0});
     CHECK(status.summary() == "2 problems");
+}
+
+TEST_CASE("Device trouble is listed with its reason, never as a dialog", "[app][IO-1][UI-22]")
+{
+    StatusModel status;
+    const Problem problem{ProblemKind::audio_device, 0, 0};
+    status.report(problem, "No audio: JACK: no server; ALSA: device busy");
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].message == "No audio: JACK: no server; ALSA: device busy");
+
+    // The same trouble again is counted, with the latest reason.
+    status.report(problem, "No audio: ALSA: device busy");
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].count == 2);
+    CHECK(status.entries()[0].message == "No audio: ALSA: device busy");
+}
+
+TEST_CASE("A problem that is dealt with leaves the status area", "[app][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::audio_device, 0, 0}, "No audio");
+    status.report({ProblemKind::missing_media, 3, 0});
+    status.resolve(ProblemKind::audio_device);
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].problem.kind == ProblemKind::missing_media);
+    status.resolve(ProblemKind::audio_device); // not listed: nothing happens
+    CHECK(status.entries().size() == 1);
 }

@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/audio_settings.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using evenflow::app::AudioSettings;
+using evenflow::app::ChannelLayout;
+
+namespace {
+
+// A fresh directory under the system's temporary one, removed on scope exit.
+class TempDir {
+public:
+    TempDir()
+    {
+        std::random_device random;
+        path_ = std::filesystem::temp_directory_path()
+                / ("evenflow-settings-test-" + std::to_string(random()));
+        std::filesystem::create_directories(path_);
+    }
+    ~TempDir()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    [[nodiscard]] const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+AudioSettings customised()
+{
+    AudioSettings settings;
+    settings.device = "hw:CARD=USB,DEV=0";
+    settings.sample_rate = 96000.0;
+    settings.buffer_frames = 128;
+    settings.inputs.set_count(4, "In");
+    REQUIRE(settings.inputs.rename_channel(0, "Mic"));
+    REQUIRE(settings.inputs.rename_channel(1, "Guitar"));
+    REQUIRE(settings.inputs.make_pair(2, 3, "Synth"));
+    settings.outputs.set_count(4, "Out");
+    REQUIRE(settings.outputs.rename_channel(2, "Cue\tleft\\"));
+    REQUIRE(settings.outputs.rename_channel(3, "Cue right"));
+    REQUIRE(settings.outputs.make_pair(2, 3, "Cue\nmix"));
+    return settings;
+}
+
+} // namespace
+
+TEST_CASE("Channels have unique, non-empty names", "[app][IO-4]")
+{
+    ChannelLayout layout("In", 3);
+    CHECK(layout.names() == std::vector<std::string>{"In 1", "In 2", "In 3"});
+
+    CHECK(layout.rename_channel(0, "  Mic  "));
+    CHECK(layout.names()[0] == "Mic");
+    CHECK_FALSE(layout.rename_channel(1, ""));
+    CHECK_FALSE(layout.rename_channel(1, "   "));
+    CHECK_FALSE(layout.rename_channel(1, "Mic"));
+    CHECK_FALSE(layout.rename_channel(9, "Nowhere"));
+    CHECK(layout.names()[1] == "In 2");
+    // Keeping its own name is fine.
+    CHECK(layout.rename_channel(0, "Mic"));
+}
+
+TEST_CASE("Channels pair into stereo channels that tracks can choose", "[app][IO-4]")
+{
+    ChannelLayout layout("Out", 4);
+    REQUIRE(layout.make_pair(0, 1, "Main"));
+    REQUIRE(layout.pairs().size() == 1);
+    CHECK(layout.pairs()[0].name == "Main");
+    CHECK(layout.is_paired(0));
+    CHECK(layout.is_paired(1));
+    CHECK_FALSE(layout.is_paired(2));
+
+    // Tracks choose the pair, not its halves.
+    CHECK(layout.selectable_names() == std::vector<std::string>{"Main", "Out 3", "Out 4"});
+
+    // A channel is in one pair only, a pair needs two channels, names stay unique.
+    CHECK_FALSE(layout.make_pair(1, 2, "Overlap"));
+    CHECK_FALSE(layout.make_pair(2, 2, "Same"));
+    CHECK_FALSE(layout.make_pair(2, 9, "Missing"));
+    CHECK_FALSE(layout.make_pair(2, 3, "Main"));
+    CHECK_FALSE(layout.make_pair(2, 3, "Out 3"));
+    CHECK(layout.make_pair(3, 2, "Cue"));
+    CHECK(layout.selectable_names() == std::vector<std::string>{"Main", "Cue"});
+
+    CHECK(layout.rename_pair(1, "Phones"));
+    CHECK_FALSE(layout.rename_pair(1, "Main"));
+    CHECK_FALSE(layout.rename_pair(5, "x"));
+
+    // Unpairing gives the channels back under their own names.
+    layout.remove_pair(0);
+    CHECK(layout.selectable_names() == std::vector<std::string>{"Out 1", "Out 2", "Phones"});
+    CHECK_FALSE(layout.problem());
+}
+
+TEST_CASE("Changing the channel count keeps names and drops broken pairs", "[app][IO-4]")
+{
+    ChannelLayout layout("Out", 4);
+    REQUIRE(layout.rename_channel(0, "Out 5"));
+    REQUIRE(layout.make_pair(2, 3, "Cue"));
+
+    layout.set_count(6, "Out");
+    CHECK(layout.count() == 6);
+    CHECK(layout.names()[0] == "Out 5");
+    // New names skip the ones taken.
+    CHECK(layout.names()[4] != "Out 5");
+    CHECK(layout.names()[5] != layout.names()[4]);
+    CHECK_FALSE(layout.problem());
+
+    layout.set_count(3, "Out");
+    CHECK(layout.count() == 3);
+    CHECK(layout.pairs().empty());
+    CHECK_FALSE(layout.problem());
+}
+
+TEST_CASE("The default settings are usable", "[app][IO-3][IO-4]")
+{
+    const AudioSettings settings;
+    CHECK_FALSE(settings.problem());
+    CHECK(settings.outputs.count() == 2);
+    // A stereo Main pair is there from the start, so a track has somewhere to go.
+    CHECK(settings.outputs.selectable_names() == std::vector<std::string>{"Main"});
+}
+
+TEST_CASE("Only supported sample rates and buffer sizes are accepted", "[app][IO-3]")
+{
+    for (const double rate : {44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0}) {
+        CHECK(evenflow::app::is_supported_sample_rate(rate));
+    }
+    CHECK_FALSE(evenflow::app::is_supported_sample_rate(22050.0));
+    CHECK_FALSE(evenflow::app::is_supported_sample_rate(47999.0));
+
+    CHECK(evenflow::app::is_supported_buffer_size(16));
+    CHECK(evenflow::app::is_supported_buffer_size(4096));
+    CHECK(evenflow::app::is_supported_buffer_size(100));
+    CHECK_FALSE(evenflow::app::is_supported_buffer_size(15));
+    CHECK_FALSE(evenflow::app::is_supported_buffer_size(4097));
+
+    AudioSettings settings;
+    settings.sample_rate = 22050.0;
+    CHECK(settings.problem());
+    settings.sample_rate = 48000.0;
+    settings.buffer_frames = 8;
+    CHECK(settings.problem());
+
+    const std::vector<double> offered = {96000, 8000, 44100, 44100, 12345, 192000};
+    CHECK(evenflow::app::supported_rates_among(offered)
+          == std::vector<double>{44100, 96000, 192000});
+    const std::vector<std::uint32_t> sizes = {512, 8, 64, 8192, 64};
+    CHECK(evenflow::app::supported_buffer_sizes_among(sizes)
+          == std::vector<std::uint32_t>{64, 512});
+}
+
+TEST_CASE("Settings survive a round trip through their text", "[app][IO-4]")
+{
+    const AudioSettings settings = customised();
+    std::string error;
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings), &error);
+    REQUIRE(loaded);
+    CHECK(error.empty());
+    CHECK(*loaded == settings);
+}
+
+TEST_CASE("Channel names and stereo pairs persist in the user's settings file",
+          "[app][IO-4]")
+{
+    const TempDir dir;
+    const auto file = dir.path() / "config" / "audio.conf";
+    const AudioSettings settings = customised();
+
+    std::string error;
+    REQUIRE(evenflow::app::save_audio_settings(file, settings, &error));
+    CHECK(error.empty());
+    CHECK(std::filesystem::exists(file));
+
+    const auto loaded = evenflow::app::load_audio_settings(file, &error);
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+    CHECK(loaded->inputs.selectable_names()
+          == std::vector<std::string>{"Mic", "Guitar", "Synth"});
+    CHECK(loaded->outputs.pairs().at(1).name == "Cue\nmix");
+
+    // Saving again replaces the file, and leaves no temporary file behind.
+    AudioSettings changed = settings;
+    changed.buffer_frames = 512;
+    REQUIRE(evenflow::app::save_audio_settings(file, changed));
+    CHECK(evenflow::app::load_audio_settings(file)->buffer_frames == 512);
+    std::size_t files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(file.parent_path())) {
+        (void)entry;
+        ++files;
+    }
+    CHECK(files == 1);
+}
+
+TEST_CASE("A missing settings file is not an error, a broken one is", "[app][IO-4]")
+{
+    const TempDir dir;
+    std::string error = "stale";
+    CHECK_FALSE(evenflow::app::load_audio_settings(dir.path() / "none.conf", &error));
+    CHECK(error.empty());
+
+    const auto broken = dir.path() / "broken.conf";
+    std::ofstream(broken) << "this is not settings\n";
+    CHECK_FALSE(evenflow::app::load_audio_settings(broken, &error));
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("Settings text that breaks the rules is rejected", "[app][IO-3][IO-4]")
+{
+    std::string error;
+    const std::string head = "evenflow-audio-settings\t1\n";
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "rate\t12345\n", &error));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "buffer\t4\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "rate\tfast\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "input\tA\ninput\tA\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(
+        head + "output\tA\noutput\tB\noutput_pair\t0\t5\tP\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text("evenflow-audio-settings\t99\n"));
+}
+
+TEST_CASE("Unknown lines and missing keys are tolerated", "[app][IO-4]")
+{
+    const auto loaded = evenflow::app::audio_settings_from_text(
+        "evenflow-audio-settings\t1\nfuture\tthing\nbuffer\t1024\n");
+    REQUIRE(loaded);
+    CHECK(loaded->buffer_frames == 1024);
+    // Not stated, so the default.
+    CHECK(loaded->sample_rate == 48000.0);
+    CHECK(loaded->outputs == AudioSettings{}.outputs);
+}
