@@ -11,7 +11,7 @@ cmake --build --preset debug && ctest --preset debug   # iterate
 ctest --preset debug -L PLAT-2            # tests covering one requirement
 ```
 
-Presets: `debug`, `release`, `asan`. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `debug` and `release` workflows on Linux with GCC 14; keep it green.
+Presets: `debug`, `release`, `asan`. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `debug` and `release` workflows on Linux (GCC 14), Windows (MSVC) and macOS (Apple clang); keep it green. Windows and macOS can only be checked in CI.
 
 ## Layout
 

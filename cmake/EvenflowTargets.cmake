@@ -9,7 +9,7 @@ function(evenflow_target_defaults target)
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
             -Wold-style-cast -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-qual
             -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough -Wundef>
-        $<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->
+        $<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive- /utf-8 /Zc:__cplusplus>
     )
     if(EVENFLOW_WARNINGS_AS_ERRORS)
         set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ON)
