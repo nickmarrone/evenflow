@@ -7,6 +7,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
+#include <stdexcept>
 
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
@@ -55,4 +56,26 @@ TEST_CASE("An engine can be prepared again after release", "[engine][SIG-3]")
             REQUIRE(sample == 0.0f);
         }
     }
+}
+
+TEST_CASE("The engine runs its transport with every block it renders", "[engine][TR-1]")
+{
+    Engine engine;
+    REQUIRE(engine.transport().play());
+
+    // One second at 120 BPM: two quarter notes, whether or not anything plays.
+    const AudioFormat format{.sample_rate = 48000.0, .max_block_frames = 333};
+    (void)evenflow::engine::render_offline(engine, format, 48000);
+
+    const auto state = engine.transport().state();
+    CHECK(state.playing);
+    CHECK(state.tick == 2 * evenflow::engine::ticks_per_quarter_note);
+}
+
+TEST_CASE("The engine refuses a sample rate it cannot keep time at", "[engine][TR-6]")
+{
+    Engine engine;
+    CHECK_THROWS_AS(engine.prepare(AudioFormat{.sample_rate = 0.0}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.prepare(AudioFormat{.sample_rate = -48000.0}), std::invalid_argument);
+    CHECK_NOTHROW(engine.prepare(AudioFormat{.sample_rate = 44100.0}));
 }
