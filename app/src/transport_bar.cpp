@@ -23,7 +23,13 @@ juce::String format_position(engine::Tick tick)
 
 } // namespace
 
-TransportBar::TransportBar(engine::Transport& transport) : transport_(transport)
+TransportBar::TransportBar(engine::Transport& transport)
+    : transport_(transport),
+      tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
+              .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
+              .default_value = engine::Tempo{}.bpm(),
+              .unit = "BPM",
+              .decimals = 2})
 {
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
@@ -48,8 +54,6 @@ TransportBar::TransportBar(engine::Transport& transport) : transport_(transport)
     tempo_.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
     tempo_.setRange(engine::Tempo::min_hundredths_of_bpm / 100.0,
                     engine::Tempo::max_hundredths_of_bpm / 100.0, 0.01);
-    tempo_.setNumDecimalPlacesToDisplay(2);
-    tempo_.setTextValueSuffix(" BPM");
     tempo_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 110, 28);
     tempo_.setValue(transport_.state().tempo.bpm(), juce::dontSendNotification);
     tempo_.onValueChange = [this] {

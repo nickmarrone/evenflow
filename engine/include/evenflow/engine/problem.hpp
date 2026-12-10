@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+
+namespace evenflow::engine {
+
+// What went wrong, as far as the user is concerned (UI-22).
+enum class ProblemKind : std::uint32_t {
+    test,           // posted on request, to check the path to the status area
+    missing_media,  // a clip's file cannot be found
+    missing_plugin, // a plugin is not installed
+    sandbox_crash,  // a Sandbox died
+    lost_sync,      // an external clock or sync source went away
+    cv_clipping,    // a CV output is driven past its range
+};
+
+// One problem that needs the user. Fixed size and plain bytes, so the audio
+// thread can post one without allocating or formatting text (RT-1): the UI
+// turns kind, subject and detail into words.
+struct Problem {
+    ProblemKind kind = ProblemKind::test;
+    // Which thing it concerns (a track, clip, plugin or port), as its numeric
+    // id; 0 when the problem is not about one thing.
+    std::uint32_t subject = 0;
+    // Kind-specific extra number, such as an error code.
+    std::int64_t detail = 0;
+};
+
+} // namespace evenflow::engine

@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/status_model.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/problem.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+using evenflow::app::StatusModel;
+using evenflow::engine::AudioFormat;
+using evenflow::engine::Engine;
+using evenflow::engine::Problem;
+using evenflow::engine::ProblemKind;
+
+TEST_CASE("A problem posted from the engine appears in the status area", "[app][UI-22]")
+{
+    const AudioFormat format{.sample_rate = 48000.0, .max_block_frames = 128};
+    Engine engine;
+    StatusModel status;
+    CHECK(status.drain(engine) == 0);
+    CHECK(status.entries().empty());
+
+    engine.request_test_problem();
+    (void)evenflow::engine::render_offline(engine, format, 1000);
+
+    CHECK(status.drain(engine) == 1);
+    REQUIRE(status.entries().size() == 1);
+    const auto& entry = status.entries().front();
+    CHECK(entry.problem.kind == ProblemKind::test);
+    CHECK_FALSE(entry.message.empty());
+    CHECK(entry.count == 1);
+
+    // Drained once, not twice.
+    CHECK(status.drain(engine) == 0);
+    CHECK(status.entries().size() == 1);
+}
+
+TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
+{
+    for (const auto kind : {ProblemKind::test, ProblemKind::missing_media,
+                            ProblemKind::missing_plugin, ProblemKind::sandbox_crash,
+                            ProblemKind::lost_sync, ProblemKind::cv_clipping}) {
+        CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
+    }
+}
+
+TEST_CASE("The same problem repeated is one entry with a count", "[app][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::missing_media, 3, 0});
+    status.report({ProblemKind::missing_plugin, 3, 0});
+    status.report({ProblemKind::missing_media, 3, 0});
+    status.report({ProblemKind::missing_media, 4, 0});
+
+    REQUIRE(status.entries().size() == 3);
+    CHECK(status.entries()[0].count == 2);
+    CHECK(status.entries()[1].count == 1);
+    CHECK(status.entries()[2].count == 1);
+}
+
+TEST_CASE("The status area keeps a problem until the user dismisses it", "[app][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::lost_sync, 0, 0});
+    status.report({ProblemKind::cv_clipping, 2, 0});
+    REQUIRE(status.entries().size() == 2);
+
+    status.dismiss(status.entries()[0].id);
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].problem.kind == ProblemKind::cv_clipping);
+
+    // A dismissed problem that happens again comes back.
+    status.report({ProblemKind::lost_sync, 0, 0});
+    CHECK(status.entries().size() == 2);
+
+    status.clear();
+    CHECK(status.entries().empty());
+}
+
+TEST_CASE("The status area has a one-line summary", "[app][UI-22]")
+{
+    StatusModel status;
+    CHECK(status.summary() == "No problems");
+    status.report({ProblemKind::lost_sync, 0, 0});
+    CHECK(status.summary() == status.entries().front().message);
+    status.report({ProblemKind::cv_clipping, 2, 0});
+    CHECK(status.summary() == "2 problems");
+}
