@@ -5,6 +5,8 @@
 # What the widgets present: control conventions and the status area's state.
 # JUCE-free and GUI-free, so it builds and is tested on every platform.
 add_library(evenflow_app_ui
+    ui/src/audio_session.cpp
+    ui/src/audio_settings.cpp
     ui/src/control_model.cpp
     ui/src/status_model.cpp
 )
