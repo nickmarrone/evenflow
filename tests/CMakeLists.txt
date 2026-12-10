@@ -11,6 +11,7 @@ add_executable(evenflow_tests
     engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
     engine/spsc_queue_test.cpp
+    engine/transport_test.cpp
     engine/version_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
