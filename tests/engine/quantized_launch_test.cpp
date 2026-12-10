@@ -41,8 +41,11 @@ namespace {
 
 constexpr std::int64_t sample_rate = 48000;
 // 64-frame blocks: boundaries mostly fall inside a block, not at its start.
-const AudioFormat stereo{.sample_rate = sample_rate, .max_block_frames = 64, .output_channels = 2};
-const auto fade_frames = static_cast<std::size_t>(std::lround(sample_rate * Engine::fade_seconds));
+const AudioFormat stereo{.sample_rate = static_cast<double>(sample_rate),
+                         .max_block_frames = 64,
+                         .output_channels = 2};
+const auto fade_frames = static_cast<std::size_t>(
+    std::lround(static_cast<double>(sample_rate) * Engine::fade_seconds));
 constexpr std::size_t silent_after = 480; // 10 ms: every fade is over
 constexpr Tick bar = 4 * ticks_per_quarter_note; // 4/4
 
