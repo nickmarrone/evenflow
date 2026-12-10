@@ -101,6 +101,19 @@ void Project::set_main_volume(double volume_db)
     main_volume_db_ = checked_volume(volume_db);
 }
 
+void Project::take_mixer_from(const Project& other) noexcept
+{
+    for (AudioTrack& track : tracks_) {
+        for (const AudioTrack& source : other.tracks_) {
+            if (source.id == track.id) {
+                track.mixer = source.mixer;
+                break;
+            }
+        }
+    }
+    main_volume_db_ = other.main_volume_db_;
+}
+
 TrackId Project::add_audio_track(std::string name)
 {
     const TrackId id{next_id_++};

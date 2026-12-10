@@ -195,6 +195,10 @@ void Engine::update_mixer(const Project& project) noexcept
     // taken in between is then found in the second, and one taken before is
     // found in the first, so no change is lost. Only this thread frees
     // graphs, so both stay valid for this call.
+    // The copy a new device rate recompiles from (prepare()) keeps up too.
+    if (compiled_project_) {
+        compiled_project_->take_mixer_from(project);
+    }
     if (RenderGraph* waiting = pending_.load(std::memory_order_acquire)) {
         waiting->set_mixer(project);
     }

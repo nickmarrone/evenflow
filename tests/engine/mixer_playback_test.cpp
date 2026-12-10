@@ -530,3 +530,22 @@ TEST_CASE("A clip that fades out after an edit fades through its track's strip",
     CHECK(after[0][0] == Approx(before[0].back()).epsilon(0.05));
     CHECK(after[0].back() == 0.0f);
 }
+
+TEST_CASE("A mixer change survives the graph being rebuilt for a new device rate",
+          "[engine][MIX-1][AUD-5]")
+{
+    Mix mix;
+    (void)mix.add({constant(48000, 0.5f)});
+    mix.start();
+    // Turned down with update_mixer() alone, before the device starts...
+    mix.project.set_track_volume(mix.tracks[0], -inf);
+    mix.engine.update_mixer(mix.project);
+    // ...then the device starts at a rate that makes the engine compile the
+    // Project again: the fader must still be down.
+    const AudioFormat other_rate{.sample_rate = 44100.0, .max_block_frames = 64, .output_channels = 2};
+    OfflineRenderer renderer(mix.engine, other_rate);
+    mix.launch_all();
+    const auto played = renderer.render(2000);
+    CHECK(all_equal(played[0], 0, 2000, 0.0f));
+    CHECK(all_equal(played[1], 0, 2000, 0.0f));
+}

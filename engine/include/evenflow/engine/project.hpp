@@ -143,6 +143,11 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return main_volume_db_; }
     void set_main_volume(double volume_db);
 
+    // Takes every mixer setting from `other`: each track's strip (for the
+    // tracks both have, matched by id) and Main's volume. Never allocates, so
+    // the engine can keep a copy of the Project in step with update_mixer().
+    void take_mixer_from(const Project& other) noexcept;
+
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
