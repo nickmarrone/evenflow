@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/engine.hpp>
 
+#include <evenflow/engine/resample.hpp>
+
 #include "render_graph.hpp"
 
 #include <algorithm>
@@ -31,11 +33,17 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    const auto new_rate = static_cast<std::uint32_t>(rate);
+    const bool rate_changed = new_rate != device_rate_;
+    device_rate_ = new_rate;
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
     const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
+    if (rate_changed && compiled_project_) {
+        compile(*compiled_project_);
+    }
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -94,7 +102,39 @@ void Engine::release() noexcept {}
 
 void Engine::update(const Project& project)
 {
-    auto graph = std::make_unique<RenderGraph>(project);
+    compiled_project_ = project;
+    compile(project);
+}
+
+std::shared_ptr<const AudioData>
+Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
+{
+    if (!audio || device_rate_ == 0 || audio->sample_rate() == device_rate_) {
+        return audio;
+    }
+    for (Converted& entry : converted_) {
+        if (entry.source == audio) {
+            entry.used = true;
+            return entry.audio;
+        }
+    }
+    converted_.push_back(Converted{
+        .source = audio,
+        .audio = std::make_shared<const AudioData>(resample(*audio, device_rate_)),
+        .used = true});
+    return converted_.back().audio;
+}
+
+void Engine::compile(const Project& project)
+{
+    for (Converted& entry : converted_) {
+        entry.used = false;
+    }
+    auto graph = std::make_unique<RenderGraph>(
+        project, [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); });
+    // Copies of audio no clip holds any more are dropped (the graphs that
+    // still play them keep them alive until the audio thread is done).
+    std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
     // A graph handed over before and not taken yet was never seen by the
     // audio thread: free it here.

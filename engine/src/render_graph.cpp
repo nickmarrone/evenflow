@@ -102,7 +102,7 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames) noexce
     }
 }
 
-RenderGraph::RenderGraph(const Project& project) : tracks_(project.tracks().size())
+RenderGraph::RenderGraph(const Project& project, const AudioSelector& select) : tracks_(project.tracks().size())
 {
     for (std::size_t t = 0; t < tracks_.size(); ++t) {
         const AudioTrack& track = project.tracks()[t];
@@ -110,7 +110,7 @@ RenderGraph::RenderGraph(const Project& project) : tracks_(project.tracks().size
         node.id = track.id;
         for (const Slot& slot : track.slots) {
             if (slot.clip) {
-                node.clips.push_back(ClipNode{.id = slot.clip->id, .audio = slot.clip->audio});
+                node.clips.push_back(ClipNode{.id = slot.clip->id, .audio = select(slot.clip->audio)});
             }
         }
     }

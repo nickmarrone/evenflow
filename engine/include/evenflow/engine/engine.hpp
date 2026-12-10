@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -50,6 +51,12 @@ struct TrackPlayback {
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
+// A clip whose file is at another sample rate than the device's plays from a
+// copy converted to the device rate with high-quality interpolation (AUD-5),
+// made on the UI thread in update() (and again in prepare() if the rate
+// changed), never on the audio thread. The copy is kept for as long as the
+// Project holds the clip.
+//
 // Edits never click (RT-2): a clip that is removed, replaced, or stopped
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
 //
@@ -71,7 +78,10 @@ public:
 
     // Throws std::invalid_argument unless format.sample_rate rounds to a whole
     // number of samples a second that fits in 32 bits: the transport's exact
-    // time keeping needs one, and every supported rate is (IO-3).
+    // time keeping needs one, and every supported rate is (IO-3). If the rate
+    // differs from the one the last update() compiled for, the Project is
+    // compiled again for the new rate (so call it from the UI thread, not
+    // while update() runs).
     void prepare(const AudioFormat& format) override;
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
@@ -130,6 +140,11 @@ private:
         std::size_t frames_left = 0;
     };
 
+    // UI thread. Compiles `project` for the device rate and hands it over.
+    void compile(const Project& project);
+    // UI thread. The audio a clip holding `audio` plays at the device rate.
+    std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
+
     // Audio thread only.
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
@@ -149,6 +164,17 @@ private:
     // UI thread to audio thread.
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
+
+    // UI thread only: what update() last compiled, to compile it again if the
+    // device's rate changes, and the converted audio made for it.
+    struct Converted {
+        std::shared_ptr<const AudioData> source; // keeps the key's address unique
+        std::shared_ptr<const AudioData> audio;
+        bool used = false;
+    };
+    std::optional<Project> compiled_project_;
+    std::uint32_t device_rate_ = 0; // 0 until prepare()
+    std::vector<Converted> converted_;
 
     // Audio thread to UI thread.
     SpscQueue<RenderGraph*, 32> retired_;

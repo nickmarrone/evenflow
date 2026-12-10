@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -77,10 +78,16 @@ struct TrackNode {
     static_assert(std::atomic<std::size_t>::is_always_lock_free);
 };
 
+// Gives the audio a clip plays: the clip's own, or a copy converted to the
+// device's sample rate (AUD-5).
+using AudioSelector =
+    std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
+
 class RenderGraph {
 public:
-    // Compiles the Project's tracks and clips. UI thread; allocates.
-    explicit RenderGraph(const Project& project);
+    // Compiles the Project's tracks and clips; each clip plays the audio
+    // `select` returns for its own. UI thread; allocates.
+    RenderGraph(const Project& project, const AudioSelector& select);
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
