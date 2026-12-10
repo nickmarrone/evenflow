@@ -11,13 +11,20 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 using evenflow::app::GridModel;
+using evenflow::app::launch_quantization_choices;
+using evenflow::app::launch_quantization_name;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
+using evenflow::engine::LaunchQuantization;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
+using evenflow::engine::QuantizationGrid;
 using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
@@ -112,4 +119,77 @@ TEST_CASE("Removing a playing clip empties its Slot and silences it", "[app][GRI
     CHECK_FALSE(grid.slot(0, 0).filled);
     CHECK_FALSE(grid.slot(0, 0).playing);
     CHECK(after[0][999] == 0.0f);
+}
+
+TEST_CASE("A launched Slot shows as pending until its boundary, then as playing",
+          "[app][GRID-5][UI-3]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    grid.set_launch_quantization({.grid = QuantizationGrid::quarter_note});
+    CHECK(grid.launch_quantization() == LaunchQuantization{.grid = QuantizationGrid::quarter_note});
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    REQUIRE(grid.import_file(0, 1, file).empty());
+    OfflineRenderer renderer(app.engine, stereo);
+    REQUIRE(app.engine.transport().play());
+    (void)renderer.render(1000); // 120 BPM: the next quarter note is at 24 000
+
+    grid.launch(0, 0);
+    (void)renderer.render(1000);
+    CHECK(grid.slot(0, 0).pending);
+    CHECK_FALSE(grid.slot(0, 0).playing);
+
+    // Another launch on the track replaces the pending one (GRID-5).
+    grid.launch(0, 1);
+    (void)renderer.render(1000);
+    CHECK_FALSE(grid.slot(0, 0).pending);
+    CHECK(grid.slot(0, 1).pending);
+
+    (void)renderer.render(22'000);
+    CHECK_FALSE(grid.slot(0, 1).pending);
+    CHECK(grid.slot(0, 1).playing);
+}
+
+TEST_CASE("A clip's launch quantization is Global until set", "[app][TR-11]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    REQUIRE(grid.import_file(0, 2, file).empty());
+    CHECK_FALSE(grid.clip_launch_quantization(0, 2).has_value());
+
+    // The clip's own value is heard at once: here, a bar instead of None.
+    grid.set_clip_launch_quantization(0, 2, LaunchQuantization{});
+    CHECK(grid.clip_launch_quantization(0, 2) == LaunchQuantization{});
+    OfflineRenderer renderer(app.engine, stereo);
+    REQUIRE(app.engine.transport().play());
+    (void)renderer.render(1000);
+    grid.launch(0, 2);
+    (void)renderer.render(1000);
+    CHECK(grid.slot(0, 2).pending);
+
+    grid.set_clip_launch_quantization(0, 2, std::nullopt);
+    CHECK_FALSE(grid.clip_launch_quantization(0, 2).has_value());
+}
+
+TEST_CASE("Every launch quantization value can be chosen by name", "[app][TR-10][UI-2]")
+{
+    const auto choices = launch_quantization_choices();
+    // None, four bar and five note values, and a triplet of each of the nine.
+    CHECK(choices.size() == 19);
+    CHECK(choices.front() == LaunchQuantization::none());
+    std::set<std::string> names;
+    for (const LaunchQuantization& choice : choices) {
+        names.insert(launch_quantization_name(choice));
+    }
+    CHECK(names.size() == choices.size());
+    CHECK(launch_quantization_name(LaunchQuantization::none()) == "None");
+    CHECK(launch_quantization_name({.grid = QuantizationGrid::one_bar}) == "1 bar");
+    CHECK(launch_quantization_name({.grid = QuantizationGrid::eight_bars}) == "8 bars");
+    CHECK(launch_quantization_name({.grid = QuantizationGrid::sixteenth_note}) == "1/16");
+    CHECK(launch_quantization_name({.grid = QuantizationGrid::eighth_note, .triplet = true})
+          == "1/8 triplet");
 }
