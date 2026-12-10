@@ -229,3 +229,18 @@ TEST_CASE("A tempo change keeps the position exact", "[engine][TR-4][TR-6]")
     CHECK(position.fraction * denominator
           == (numerator % denominator) * fast.fraction_denominator());
 }
+
+TEST_CASE("A tick reads as bars, beats and ticks, counted from 1", "[engine][UI-2]")
+{
+    using evenflow::engine::bar_beat_tick;
+    using evenflow::engine::BarBeatTick;
+    constexpr Tick beat = ticks_per_quarter_note;
+
+    CHECK(bar_beat_tick(0, 4) == BarBeatTick{1, 1, 0});
+    CHECK(bar_beat_tick(1, 4) == BarBeatTick{1, 1, 1});
+    CHECK(bar_beat_tick(beat - 1, 4) == BarBeatTick{1, 1, beat - 1});
+    CHECK(bar_beat_tick(beat, 4) == BarBeatTick{1, 2, 0});
+    CHECK(bar_beat_tick(4 * beat, 4) == BarBeatTick{2, 1, 0});
+    CHECK(bar_beat_tick(4 * beat * 99 + 3 * beat + 7, 4) == BarBeatTick{100, 4, 7});
+    CHECK(bar_beat_tick(3 * beat, 3) == BarBeatTick{2, 1, 0});
+}

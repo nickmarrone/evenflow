@@ -11,6 +11,27 @@ namespace evenflow::engine {
 using Tick = std::int64_t;
 inline constexpr Tick ticks_per_quarter_note = 80'640;
 
+// A tick as the transport bar shows it: bar and beat counted from 1, and the
+// ticks into the beat counted from 0.
+struct BarBeatTick {
+    std::int64_t bar = 1;
+    std::int32_t beat = 1;
+    Tick tick = 0;
+
+    friend constexpr bool operator==(const BarBeatTick&, const BarBeatTick&) noexcept = default;
+};
+
+// Splits tick t (>= 0) into bars of `beats_per_bar` (> 0) quarter-note beats.
+// TODO(#12): take the Project's time signature, whose beat need not be a
+// quarter note (TR-5).
+[[nodiscard]] constexpr BarBeatTick bar_beat_tick(Tick t, std::int32_t beats_per_bar) noexcept
+{
+    const Tick beats = t / ticks_per_quarter_note;
+    return BarBeatTick{.bar = beats / beats_per_bar + 1,
+                       .beat = static_cast<std::int32_t>(beats % beats_per_bar) + 1,
+                       .tick = t % ticks_per_quarter_note};
+}
+
 // A tempo, between 20 and 999 BPM in steps of 0.01 BPM, default 120 (TR-4).
 // Kept as a whole number of hundredths of a BPM, so every tempo the user can
 // set is exact and converts to samples without rounding (see TickRate).
