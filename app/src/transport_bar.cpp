@@ -19,10 +19,21 @@ juce::String format_position(engine::Tick tick, const engine::TimeSignature& sig
            + juce::String(position.tick).paddedLeft('0', 5);
 }
 
+juce::String format_dropouts(std::uint64_t count)
+{
+    return "Dropouts " + juce::String(static_cast<juce::int64>(count));
+}
+
+juce::String format_cpu_load(double load)
+{
+    return "CPU " + juce::String(juce::roundToInt(load * 100.0)) + "%";
+}
+
 } // namespace
 
 TransportBar::TransportBar(engine::Engine& engine, engine::Project& project)
     : engine_(engine), project_(project), transport_(engine.transport()),
+      performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
@@ -51,6 +62,13 @@ TransportBar::TransportBar(engine::Engine& engine, engine::Project& project)
     position_.setJustificationType(juce::Justification::centred);
     position_.setTooltip("Position: bar.beat.tick");
     addAndMakeVisible(position_);
+
+    dropouts_.setJustificationType(juce::Justification::centredRight);
+    dropouts_.setTooltip("Buffers that missed their deadline");
+    addAndMakeVisible(dropouts_);
+    cpu_.setJustificationType(juce::Justification::centredRight);
+    cpu_.setTooltip("CPU load: time used over time available per buffer");
+    addAndMakeVisible(cpu_);
 
     tempo_caption_.setText("Tempo", juce::dontSendNotification);
     tempo_caption_.setJustificationType(juce::Justification::centredRight);
@@ -126,7 +144,10 @@ void TransportBar::resized()
     area.removeFromLeft(6);
     stop_.setBounds(area.removeFromLeft(70));
     area.removeFromLeft(16);
-    position_.setBounds(area.removeFromLeft(150));
+    position_.setBounds(area.removeFromLeft(160));
+    cpu_.setBounds(area.removeFromRight(90));
+    dropouts_.setBounds(area.removeFromRight(120));
+    area.removeFromRight(8);
     tempo_.setBounds(area.removeFromRight(170));
     tempo_caption_.setBounds(area.removeFromRight(50));
     area.removeFromRight(8);
@@ -150,6 +171,8 @@ void TransportBar::show_state()
     play_.setToggleState(state.playing, juce::dontSendNotification);
     position_.setText(format_position(state.tick, project_.time_signature()),
                       juce::dontSendNotification);
+    dropouts_.setText(format_dropouts(performance_.dropouts()), juce::dontSendNotification);
+    cpu_.setText(format_cpu_load(performance_.cpu_load()), juce::dontSendNotification);
 }
 
 void TransportBar::change_time_signature()
