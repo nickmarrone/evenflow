@@ -32,6 +32,7 @@ void Engine::prepare(const AudioFormat& format)
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
     metronome_.prepare(static_cast<std::uint32_t>(rate));
+    performance_.prepare(rate);
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
     const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
@@ -41,6 +42,14 @@ void Engine::prepare(const AudioFormat& format)
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    // A block that overruns is counted and nothing more (RT-4).
+    const std::int64_t begin = performance_.begin_block();
+    process_block(block);
+    performance_.end_block(begin, block.frames);
+}
+
+void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     // The transport runs whether or not anything plays (TR-1).
     const TransportBlock transport = transport_.process(block.frames);

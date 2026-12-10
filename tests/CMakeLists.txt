@@ -18,6 +18,7 @@ add_executable(evenflow_tests
     engine/metronome_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/performance_monitor_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_test.cpp
