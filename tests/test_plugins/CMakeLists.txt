@@ -24,9 +24,13 @@ function(evenflow_add_test_plugin format slug kind)
     target_compile_features(${target} PRIVATE cxx_std_20)
     target_compile_definitions(${target} PRIVATE
         EVENFLOW_TEST_PLUGIN_KIND=evenflow::test_plugins::Kind::${kind})
+    # The CLAP and VST3 builds of a plugin share a name, so on Windows each
+    # gets its own folder for the import library (.lib, .exp) the linker
+    # writes; sharing one, parallel links fail to open each other's .exp.
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${base_name}"
         PREFIX ""
+        ARCHIVE_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/implib/${target}>"
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON)
     # Only the entry points are exported (hidden visibility by default), and a
