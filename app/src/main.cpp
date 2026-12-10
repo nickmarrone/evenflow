@@ -5,12 +5,12 @@
 // window stops the JACK client, which releases the engine, before the app
 // exits.
 
+#include "audio_controller.hpp"
 #include "grid_view.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
 #include <evenflow/app/grid_model.hpp>
-#include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
@@ -30,7 +30,23 @@ const juce::String application_name = "Evenflow";
 // One line saying whether audio is running.
 class StatusView final : public juce::Component {
 public:
-    explicit StatusView(juce::String status) : status_(std::move(status)) {}
+    explicit StatusView(juce::String status) : status_(std::move(status))
+    {
+        addAndMakeVisible(settings_);
+    }
+
+    void set_status(juce::String status)
+    {
+        status_ = std::move(status);
+        repaint();
+    }
+
+    juce::TextButton& settings_button() { return settings_; }
+
+    void resized() override
+    {
+        settings_.setBounds(getLocalBounds().removeFromRight(160).reduced(2));
+    }
 
     void paint(juce::Graphics& g) override
     {
@@ -43,6 +59,7 @@ public:
 
 private:
     juce::String status_;
+    juce::TextButton settings_{"Audio settings..."};
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
@@ -53,14 +70,24 @@ public:
     static constexpr int status_area_height = 90;
     static constexpr int audio_status_height = 28;
 
-    MainView(engine::Engine& engine, GridModel& grid, juce::String status)
-        : transport_bar_(engine.transport()), grid_(grid), status_(std::move(status)),
+    MainView(engine::Engine& engine, GridModel& grid, AudioController& audio)
+        : audio_(audio), transport_bar_(engine.transport()), grid_(grid),
+          status_(audio.status_line()),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
+        status_.settings_button().onClick = [&audio] { audio.show_settings(); };
+        audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
+        audio.set_status_area(&problems_);
+    }
+
+    ~MainView() override
+    {
+        audio_.on_status_changed = nullptr;
+        audio_.set_status_area(nullptr);
     }
 
     void resized() override
@@ -73,6 +100,7 @@ public:
     }
 
 private:
+    AudioController& audio_;
     TransportBar transport_bar_;
     GridView grid_;
     StatusView status_;
@@ -81,14 +109,14 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, GridModel& grid, const juce::String& status)
+    MainWindow(engine::Engine& engine, GridModel& grid, AudioController& audio)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, grid, status), false);
+        setContentOwned(new MainView(engine, grid, audio), false);
         setResizable(true, true);
         centreWithSize(800, 600);
         setVisible(true);
@@ -112,16 +140,16 @@ public:
     void initialise(const juce::String&) override
     {
         open_project();
-        const juce::String status = start_audio();
-        window_ = std::make_unique<MainWindow>(engine_, *grid_, status);
+        audio_.start();
+        window_ = std::make_unique<MainWindow>(engine_, *grid_, audio_);
     }
 
     void shutdown() override
     {
         // Stops the audio thread and releases the engine before anything else
         // goes away.
-        jack_.reset();
         window_.reset();
+        audio_.stop();
         grid_.reset();
         // Nothing saves a Project yet (#28), so its folder goes with the app.
         project_folder_.deleteRecursively();
@@ -146,29 +174,12 @@ private:
         grid_ = std::make_unique<GridModel>(*project_, engine_);
     }
 
-    juce::String start_audio()
-    {
-        JackClientOptions options;
-        options.client_name = application_name.toStdString();
-        try {
-            jack_ = std::make_unique<JackClient>(engine_, options);
-        } catch (const JackError& error) {
-            // The ALSA fallback (IO-1) comes later; until then, run silent.
-            juce::Logger::writeToLog(juce::String("No audio: ") + error.what());
-            return juce::String("No audio: ") + error.what();
-        }
-        const auto& format = jack_->format();
-        return juce::String("Playing through JACK as \"") + jack_->name() + "\" at "
-               + juce::String(format.sample_rate, 0) + " Hz, "
-               + juce::String(format.max_block_frames) + " frames";
-    }
-
     juce::File project_folder_;
     std::unique_ptr<engine::Project> project_;
-    // Declared before the JACK client, so it outlives the client's callbacks.
+    // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
     std::unique_ptr<GridModel> grid_;
-    std::unique_ptr<JackClient> jack_;
+    AudioController audio_{engine_, application_name.toStdString()};
     std::unique_ptr<MainWindow> window_;
 };
 

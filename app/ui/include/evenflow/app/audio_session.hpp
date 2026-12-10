@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/audio_settings.hpp>
+#include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/transport.hpp>
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// An open audio device (or JACK client) driving an AudioCallback. Destroying it
+// stops the audio thread and releases the callback. The concrete kinds are the
+// JACK client and the ALSA fallback; this interface keeps the choosing and
+// reconfiguring logic free of both (and of JUCE).
+class AudioBackend {
+public:
+    AudioBackend() = default;
+    AudioBackend(const AudioBackend&) = delete;
+    AudioBackend& operator=(const AudioBackend&) = delete;
+    AudioBackend(AudioBackend&&) = delete;
+    AudioBackend& operator=(AudioBackend&&) = delete;
+    virtual ~AudioBackend() = default;
+
+    // What the user is told: "JACK client "Evenflow" at 48000 Hz, 256 frames".
+    [[nodiscard]] virtual std::string description() const = 0;
+    // The format the callback was prepared with.
+    [[nodiscard]] virtual const engine::AudioFormat& format() const noexcept = 0;
+};
+
+// One way to reach audio. `open` prepares and starts the callback, and throws
+// (any std::exception, its what() says why) if it cannot, leaving the callback
+// unprepared.
+struct BackendCandidate {
+    std::string name; // "JACK", "ALSA"
+    std::function<std::unique_ptr<AudioBackend>(engine::AudioCallback&, const AudioSettings&)>
+        open;
+};
+
+struct BackendOpenResult {
+    std::unique_ptr<AudioBackend> backend; // null if every candidate failed
+    std::string backend_name;              // the candidate that opened
+    // One line per candidate that failed before the one that opened (or all of
+    // them), such as "JACK: no JACK server is running".
+    std::vector<std::string> failures;
+};
+
+// Tries the candidates in order and keeps the first that opens: JACK, then
+// ALSA when no JACK server is reachable (IO-1).
+[[nodiscard]] BackendOpenResult open_first_available(std::span<const BackendCandidate> candidates,
+                                                     engine::AudioCallback& callback,
+                                                     const AudioSettings& settings);
+
+// What opening or reconfiguring the audio ended in.
+struct SessionOutcome {
+    bool open = false;
+    std::string backend_name;
+    std::string description; // of the open backend, if any
+    // Set when something went wrong, in words for the status area (UI-22):
+    // nothing could be opened, or the new settings failed and the old ones were
+    // restored.
+    std::optional<std::string> trouble;
+    // The new settings failed and the previous ones are in use again.
+    bool reverted = false;
+};
+
+// The audio the app runs on: chooses a backend, and changes the settings while
+// the app is playing (IO-5). UI thread only. The callback and transport must
+// outlive it.
+class AudioSession {
+public:
+    AudioSession(engine::AudioCallback& callback, engine::Transport& transport,
+                 std::vector<BackendCandidate> candidates);
+    ~AudioSession();
+
+    AudioSession(const AudioSession&) = delete;
+    AudioSession& operator=(const AudioSession&) = delete;
+    AudioSession(AudioSession&&) = delete;
+    AudioSession& operator=(AudioSession&&) = delete;
+
+    // How long reconfigure() waits for the audio thread to take a stop before
+    // closing the device anyway.
+    void set_stop_timeout(std::chrono::milliseconds timeout) noexcept { stop_timeout_ = timeout; }
+
+    // Closes whatever is open and opens audio with these settings.
+    SessionOutcome start(const AudioSettings& settings);
+
+    // Changes the device, rate, buffer size or channels (IO-5): if the
+    // transport is playing, stops it where it is and waits for the audio
+    // thread to take that; closes the backend; opens it with the new settings
+    // (so the engine is prepared again with the new rate and size). The engine
+    // and its Project are untouched and the transport stays stopped. If the new
+    // settings do not open, the previous ones are opened again.
+    SessionOutcome reconfigure(const AudioSettings& settings);
+
+    // Stops the audio and releases the callback.
+    void close() noexcept;
+
+    [[nodiscard]] bool is_open() const noexcept { return backend_ != nullptr; }
+    // The settings in use; meaningful while is_open().
+    [[nodiscard]] const AudioSettings& settings() const noexcept { return settings_; }
+    [[nodiscard]] const AudioBackend* backend() const noexcept { return backend_.get(); }
+
+private:
+    SessionOutcome open_with(const AudioSettings& settings);
+    void stop_transport_and_wait();
+
+    engine::AudioCallback& callback_;
+    engine::Transport& transport_;
+    std::vector<BackendCandidate> candidates_;
+    std::chrono::milliseconds stop_timeout_{250};
+    std::unique_ptr<AudioBackend> backend_;
+    std::string backend_name_;
+    AudioSettings settings_;
+};
+
+} // namespace evenflow::app

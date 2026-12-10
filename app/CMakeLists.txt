@@ -5,6 +5,8 @@
 # What the widgets present: control conventions and the status area's state.
 # JUCE-free and GUI-free, so it builds and is tested on every platform.
 add_library(evenflow_app_ui
+    ui/src/audio_session.cpp
+    ui/src/audio_settings.cpp
     ui/src/control_model.cpp
     ui/src/grid_model.cpp
     ui/src/status_model.cpp
@@ -25,6 +27,7 @@ if(EVENFLOW_WITH_JACK)
     pkg_check_modules(JACK REQUIRED IMPORTED_TARGET GLOBAL jack)
 
     add_library(evenflow_app_jack
+        jack/src/jack_backend.cpp
         jack/src/jack_client.cpp
     )
     add_library(evenflow::app_jack ALIAS evenflow_app_jack)
@@ -32,7 +35,7 @@ if(EVENFLOW_WITH_JACK)
         "${CMAKE_CURRENT_SOURCE_DIR}/jack/include"
     )
     target_link_libraries(evenflow_app_jack
-        PUBLIC evenflow::engine
+        PUBLIC evenflow::engine evenflow::app_ui
         PRIVATE PkgConfig::JACK
     )
     evenflow_target_defaults(evenflow_app_jack)
@@ -47,7 +50,7 @@ if(EVENFLOW_WITH_JACK)
     # their headers and definitions to the app.
     add_library(evenflow_juce_gui STATIC)
     target_link_libraries(evenflow_juce_gui
-        PRIVATE juce::juce_gui_basics
+        PRIVATE juce::juce_gui_basics juce::juce_audio_devices
         PUBLIC juce::juce_recommended_config_flags
     )
     target_compile_definitions(evenflow_juce_gui PUBLIC
@@ -66,6 +69,9 @@ if(EVENFLOW_WITH_JACK)
         NEEDS_CURL FALSE
     )
     target_sources(evenflow_app PRIVATE
+        src/audio_controller.cpp
+        src/audio_settings_page.cpp
+        src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp
         src/status_area.cpp

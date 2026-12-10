@@ -4,6 +4,7 @@
 // need a running JACK server and skip without one (as in CI). Under PipeWire,
 // run them with its libjack: `pw-jack ctest --preset debug -L jack`.
 
+#include <evenflow/app/jack_backend.hpp>
 #include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 
@@ -237,4 +238,30 @@ TEST_CASE("Duplicate port names are refused", "[app][jack][IO-6]")
         CHECK(error.reason() == JackError::Reason::ports);
     }
     CHECK_FALSE(callback.prepared);
+}
+
+TEST_CASE("The JACK candidate names its ports after the user's channels", "[app][jack][IO-1][IO-4]")
+{
+    const Probe probe;
+    ConstantCallback callback(0.0f);
+    evenflow::app::AudioSettings settings;
+    REQUIRE(settings.outputs.rename_channel(0, "Cue L"));
+    REQUIRE(settings.outputs.rename_channel(1, "Cue R"));
+    const std::string name = unique_name("evenflow-test");
+    const auto candidate = evenflow::app::jack_candidate(name);
+    CHECK(candidate.name == "JACK");
+
+    if (!probe.server_reachable()) {
+        // Without a server (as in CI) the candidate fails with a reason, so the
+        // session moves on to ALSA, and the callback is left alone.
+        CHECK_THROWS(candidate.open(callback, settings));
+        CHECK_FALSE(callback.prepared);
+        return;
+    }
+    const auto backend = candidate.open(callback, settings);
+    REQUIRE(backend);
+    CHECK(callback.prepared);
+    const std::set<std::string> expected = {name + ":Cue L", name + ":Cue R", name + ":In 1",
+                                            name + ":In 2"};
+    CHECK(probe.ports_of(name, expected) == expected);
 }

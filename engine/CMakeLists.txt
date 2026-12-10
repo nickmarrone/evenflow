@@ -13,6 +13,8 @@ add_library(evenflow_engine
     src/media.cpp
     src/musical_time.cpp
     src/offline_renderer.cpp
+    src/plugin_scan.cpp
+    src/process.cpp
     src/render_graph.cpp
     src/resample.cpp
     src/sha256.cpp
@@ -32,4 +34,16 @@ evenflow_target_defaults(evenflow_engine)
 target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
     evenflow::third_party::samplerate
+)
+
+# The scanner: one short-lived process per plugin file, so a plugin that crashes
+# or hangs while it is scanned takes down only that process (PLG-2). It is
+# found by the app next to its own executable.
+add_executable(evenflow_plugin_scanner scanner/clap_scanner_main.cpp)
+evenflow_target_defaults(evenflow_plugin_scanner)
+set_target_properties(evenflow_plugin_scanner PROPERTIES OUTPUT_NAME "evenflow-plugin-scanner")
+target_link_libraries(evenflow_plugin_scanner PRIVATE
+    evenflow::engine
+    evenflow::third_party::clap
+    ${CMAKE_DL_LIBS}
 )

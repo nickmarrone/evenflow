@@ -5,6 +5,8 @@ add_subdirectory(test_plugins)
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    app/audio_session_test.cpp
+    app/audio_settings_test.cpp
     app/control_model_test.cpp
     app/grid_model_test.cpp
     app/status_model_test.cpp
@@ -18,6 +20,7 @@ add_executable(evenflow_tests
     engine/media_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_test.cpp
     engine/realtime_test.cpp
@@ -37,8 +40,9 @@ evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
-    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
-add_dependencies(evenflow_tests evenflow_test_plugin_probe)
+    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
+    EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>")
+add_dependencies(evenflow_tests evenflow_test_plugin_probe evenflow_plugin_scanner)
 find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
