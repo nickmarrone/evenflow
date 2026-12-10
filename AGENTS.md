@@ -18,6 +18,7 @@ Presets: `debug`, `release`, `asan`. Builds go to `build/<preset>/`. CI (`.githu
 - `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
 - `app/`: the application. The only place JUCE may be used.
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
+- `tests/test_plugins/`: test-only CLAP and VST3 plugins (recorder instrument, recorder effect, crash-on-command), written against the CLAP headers and VST3 SDK and built only with the tests, plus the glue that loads them. A plugin writes what it receives to the file named by `EVENFLOW_TEST_PLUGIN_LOG`; the format is documented in `tests/test_plugins/common/recorder_log.hpp`. Plugin tests carry the tags `[test_plugins]` and `[TEST-5]`.
 - `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's pinned version and licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (the CTest `third-party.notices` fails if a submodule is missing there); wire it up in `cmake/ThirdParty.cmake`.
 - `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.
 

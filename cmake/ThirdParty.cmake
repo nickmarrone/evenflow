@@ -125,6 +125,7 @@ set_target_properties(evenflow_third_party_vst3_plugin PROPERTIES
     CXX_VISIBILITY_PRESET hidden)
 target_link_libraries(evenflow_third_party_vst3_plugin PUBLIC evenflow::third_party::vst3)
 if(APPLE)
+    target_link_libraries(evenflow_third_party_vst3_plugin INTERFACE "-framework CoreFoundation")
     # Export only the module entry points.
     target_link_options(evenflow_third_party_vst3_plugin INTERFACE
         "LINKER:-exported_symbols_list,${vst3_root}/public.sdk/source/main/macexport.exp")

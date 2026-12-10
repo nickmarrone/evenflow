@@ -42,10 +42,13 @@ struct ProbeResult
 ProbeResult run_probe(Format format, std::string_view slug, const std::string& scenario,
                       bool null_write = false)
 {
-    const std::string command = std::string{"\""} + EVENFLOW_TEST_PROBE + "\" " +
-                                (format == Format::clap ? "clap" : "vst3") + " \"" +
-                                plugin_bundle(format, slug).string() + "\" " + scenario +
-                                (null_write ? " null-write" : "");
+    std::string command = std::string{"\""} + EVENFLOW_TEST_PROBE + "\" " +
+                          (format == Format::clap ? "clap" : "vst3") + " \"" +
+                          plugin_bundle(format, slug).string() + "\" " + scenario +
+                          (null_write ? " null-write" : "");
+#ifdef _WIN32
+    command = "\"" + command + "\"";  // cmd.exe strips one pair of outer quotes
+#endif
     const int status = std::system(command.c_str());
     ProbeResult result;
 #ifdef _WIN32
