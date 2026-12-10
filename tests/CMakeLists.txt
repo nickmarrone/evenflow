@@ -13,6 +13,7 @@ add_executable(evenflow_tests
     engine/audio_file_test.cpp
     engine/clip_playback_test.cpp
     engine/engine_test.cpp
+    engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
     engine/metronome_test.cpp
