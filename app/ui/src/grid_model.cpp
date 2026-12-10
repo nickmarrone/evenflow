@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/audio_file.hpp>
 
+#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
@@ -77,9 +78,18 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     if (playback.clip == clip->id) {
         view.playing = true;
         const auto frames = clip->audio->frames();
-        view.progress = frames == 0 ? 1.0
-                                    : static_cast<double>(playback.position)
-                                          / static_cast<double>(frames);
+        // Through the part that plays (AUD-40); the position is a fraction
+        // of the whole file, whatever rate it was played at.
+        const double whole = frames == 0 ? 1.0
+                                         : static_cast<double>(playback.position)
+                                               / static_cast<double>(frames);
+        const double first = frames == 0 ? 0.0
+                                         : static_cast<double>(clip->start)
+                                               / static_cast<double>(frames);
+        const double last = frames == 0 ? 1.0
+                                        : static_cast<double>(clip->region_end())
+                                              / static_cast<double>(frames);
+        view.progress = last > first ? std::clamp((whole - first) / (last - first), 0.0, 1.0) : 1.0;
     }
     return view;
 }

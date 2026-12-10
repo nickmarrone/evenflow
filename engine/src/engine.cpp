@@ -327,6 +327,9 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     case ClipCommand::Kind::launch:
         for (const ClipNode& clip : track->clips) {
             if (clip.id == command.clip) {
+                if (!clip.active) {
+                    break; // an inactive clip does not play (AUD-46)
+                }
                 if (clip.launch_step == 0) {
                     track->player.launch(clip, fade_frames_);
                 } else {
