@@ -98,10 +98,11 @@ TEST_CASE("Xruns the device reports join the dropout count", "[engine][RT-4]")
     CHECK(monitor.dropouts() == 2);
 }
 
-TEST_CASE("The default clock gives no dropout on a quiet engine", "[engine][RT-4]")
+TEST_CASE("The default clock gives no dropout on a quiet engine", "[engine][RT-4][serial]")
 {
-    // This one runs against the real clock, so a busy machine (a shared CI
-    // runner) can make any single run miss a 100 ms deadline. A quiet engine
+    // This one runs against the real clock, so it runs alone ([serial]), and
+    // even then a busy machine (a shared CI runner) can make a single run miss
+    // a 100 ms deadline. A quiet engine
     // that misses deadlines because of a bug misses them every time, so it is
     // enough that one of a few runs is clean.
     constexpr int attempts = 3;
