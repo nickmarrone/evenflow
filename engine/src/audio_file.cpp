@@ -7,7 +7,7 @@
 
 #include <evenflow/engine/audio_file.hpp>
 
-#include "path_text.hpp"
+#include "audio_file_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <span>
 #include <new>
 #include <string>
 #include <string_view>
@@ -25,16 +26,7 @@
 namespace evenflow::engine {
 namespace {
 
-// The file's name for messages.
-std::string display_name(const std::filesystem::path& path)
-{
-    return "\"" + utf8(path.filename()) + "\"";
-}
-
-[[noreturn]] void fail(const std::filesystem::path& path, std::string_view problem)
-{
-    throw AudioFileError(display_name(path) + " " + std::string(problem));
-}
+using detail::fail;
 
 std::uint32_t u16_at(const std::uint8_t* bytes) noexcept
 {
@@ -102,8 +94,7 @@ SampleFormat parse_format(const std::filesystem::path& path, const std::vector<s
         fail(path, "has no channels.");
     }
     if (format.channels > 2) {
-        fail(path, "has " + std::to_string(format.channels)
-                       + " channels. Evenflow imports mono and stereo files only.");
+        detail::fail_too_many_channels(path, format.channels);
     }
     if (format.sample_rate == 0) {
         fail(path, "is damaged: its sample rate is 0.");
@@ -264,7 +255,24 @@ private:
 
 AudioData read_audio_file(const std::filesystem::path& path)
 {
-    return WavReader(path).read();
+    std::array<std::uint8_t, 12> head{};
+    std::size_t got = 0;
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            fail(path, "could not be opened.");
+        }
+        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+        got = static_cast<std::size_t>(in.gcount());
+    }
+    const auto kind = detect_audio_file_kind(std::span(head).first(got));
+    if (!kind) {
+        fail(path, "is not an audio file Evenflow can read (WAV, AIFF, FLAC, Ogg Vorbis or MP3).");
+    }
+    if (*kind == AudioFileKind::wav) {
+        return WavReader(path).read();
+    }
+    return detail::decode_bytes(path, *kind, detail::read_whole_file(path));
 }
 
 } // namespace evenflow::engine
