@@ -1,0 +1,671 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/project_file.hpp>
+
+#include <evenflow/engine/audio_file.hpp>
+
+#include "json.hpp"
+#include "path_text.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace evenflow::engine {
+namespace {
+
+namespace fs = std::filesystem;
+using json::Value;
+
+// What the document's "format" says: this is an Evenflow Project.
+constexpr std::string_view format_name = "evenflow-project";
+// How -infinity dB (silence) is written: JSON has no infinity.
+constexpr std::string_view minus_infinity_text = "-inf";
+
+// The launch quantization grids by name, in the order of QuantizationGrid.
+constexpr std::array<std::string_view, 10> grid_names = {
+    "none",       "eight_bars",   "four_bars",   "two_bars",       "one_bar",
+    "half_note",  "quarter_note", "eighth_note", "sixteenth_note", "thirty_second_note",
+};
+static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1 ==
+              grid_names.size());
+
+// ---- Writing --------------------------------------------------------------
+
+Value decibels_value(double db)
+{
+    if (std::isinf(db) && db < 0) {
+        return Value::string(std::string(minus_infinity_text));
+    }
+    return Value::number(db);
+}
+
+Value colour_value(const std::optional<Colour>& colour)
+{
+    if (!colour) {
+        return {};
+    }
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string text = "#";
+    for (const std::uint8_t part : {colour->red, colour->green, colour->blue}) {
+        text += hex[part >> 4];
+        text += hex[part & 0xf];
+    }
+    return Value::string(std::move(text));
+}
+
+Value time_signature_value(TimeSignature signature)
+{
+    Value value = Value::object(true);
+    value.add("numerator", Value::integer(static_cast<std::uint64_t>(signature.numerator)));
+    value.add("denominator", Value::integer(static_cast<std::uint64_t>(signature.denominator)));
+    return value;
+}
+
+Value quantization_value(LaunchQuantization quantization)
+{
+    Value value = Value::object(true);
+    value.add("grid", Value::string(std::string(grid_names[static_cast<std::size_t>(quantization.grid)])));
+    value.add("triplet", Value::boolean(quantization.triplet));
+    return value;
+}
+
+// The tempo in BPM, exactly: its whole hundredths written as a decimal
+// ("120", "120.5", "98.76"), never through a double.
+Value tempo_value(Tempo tempo)
+{
+    const std::int32_t hundredths = tempo.hundredths_of_bpm();
+    std::string text = std::to_string(hundredths / 100);
+    if (const std::int32_t fraction = hundredths % 100; fraction != 0) {
+        text += '.';
+        text += static_cast<char>('0' + fraction / 10);
+        if (fraction % 10 != 0) {
+            text += static_cast<char>('0' + fraction % 10);
+        }
+    }
+    return Value::number_text(std::move(text));
+}
+
+// A media path as written: UTF-8 with '/' between names on every platform.
+Value path_value(const fs::path& path)
+{
+    const std::u8string text = path.generic_u8string();
+    return Value::string(std::string(text.begin(), text.end()));
+}
+
+Value id_value(auto id)
+{
+    return Value::integer(static_cast<std::uint64_t>(id));
+}
+
+Value clip_value(const AudioClip& clip, SceneId scene)
+{
+    Value value = Value::object();
+    value.add("id", id_value(clip.id));
+    value.add("scene", id_value(scene));
+    value.add("name", Value::string(clip.name));
+    value.add("file", path_value(clip.file));
+    value.add("start", Value::integer(clip.start));
+    value.add("end", clip.end ? Value::integer(*clip.end) : Value{});
+    value.add("gain_db", decibels_value(clip.gain_db));
+    value.add("declick", Value::boolean(clip.declick));
+    value.add("active", Value::boolean(clip.active));
+    value.add("colour", colour_value(clip.colour));
+    value.add("time_signature",
+              clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
+    value.add("launch_quantization",
+              clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
+    // Anchors (and, in MIDI clips, notes) will follow here, one per line.
+    return value;
+}
+
+Value track_value(const Track& track, const std::vector<Scene>& scenes)
+{
+    Value value = Value::object();
+    value.add("id", id_value(track.id));
+    value.add("kind", Value::string(track.kind == TrackKind::audio ? "audio" : "midi"));
+    value.add("name", Value::string(track.name));
+    value.add("colour", colour_value(track.colour));
+    Value& mixer = value.add("mixer", Value::object(true));
+    mixer.add("volume_db", decibels_value(track.mixer.volume_db));
+    mixer.add("pan", Value::number(track.mixer.pan));
+    mixer.add("mute", Value::boolean(track.mixer.mute));
+    mixer.add("solo", Value::boolean(track.mixer.solo));
+    // Clips name their Scene by id, so moving a Scene changes only the
+    // Scenes' order, not every track.
+    Value& clips = value.add("clips", Value::array());
+    for (std::size_t n = 0; n < track.slots.size() && n < scenes.size(); ++n) {
+        if (track.slots[n].clip) {
+            clips.push(clip_value(*track.slots[n].clip, scenes[n].id));
+        }
+    }
+    return value;
+}
+
+// ---- Reading --------------------------------------------------------------
+
+[[noreturn]] void invalid(const Value& at, const std::string& message)
+{
+    throw ProjectFileError("line " + std::to_string(at.line()) + ": " + message);
+}
+
+const Value& member(const Value& object, std::string_view key)
+{
+    if (object.kind() != Value::Kind::object) {
+        invalid(object, "expected an object holding \"" + std::string(key) + "\"");
+    }
+    const Value* value = object.find(key);
+    if (value == nullptr) {
+        invalid(object, "\"" + std::string(key) + "\" is missing");
+    }
+    return *value;
+}
+
+std::string quoted(std::string_view key)
+{
+    return "\"" + std::string(key) + "\"";
+}
+
+std::uint64_t whole_number(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    std::uint64_t number = 0;
+    if (value.kind() != Value::Kind::number || !json::to_unsigned(value.text(), number)) {
+        invalid(value, quoted(key) + " must be a whole number");
+    }
+    return number;
+}
+
+std::optional<std::uint64_t> optional_whole_number(const Value& object, std::string_view key)
+{
+    if (member(object, key).is_null()) {
+        return std::nullopt;
+    }
+    return whole_number(object, key);
+}
+
+double number(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    double number = 0.0;
+    if (value.kind() != Value::Kind::number || !json::to_double(value.text(), number)) {
+        invalid(value, quoted(key) + " must be a number");
+    }
+    return number;
+}
+
+bool boolean(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.kind() != Value::Kind::boolean) {
+        invalid(value, quoted(key) + " must be true or false");
+    }
+    return value.as_boolean();
+}
+
+const std::string& text(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.kind() != Value::Kind::string) {
+        invalid(value, quoted(key) + " must be text in quotes");
+    }
+    return value.text();
+}
+
+const std::vector<Value>& array(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.kind() != Value::Kind::array) {
+        invalid(value, quoted(key) + " must be a list in [ ]");
+    }
+    return value.items();
+}
+
+// Decibels from -infinity up to `most`.
+double decibels(const Value& object, std::string_view key, double most)
+{
+    const Value& value = member(object, key);
+    if (value.kind() == Value::Kind::string && value.text() == minus_infinity_text) {
+        return -std::numeric_limits<double>::infinity();
+    }
+    if (value.kind() != Value::Kind::number) {
+        invalid(value, quoted(key) + " must be a number of decibels or \"-inf\"");
+    }
+    const double db = number(object, key);
+    if (db > most) {
+        invalid(value, quoted(key) + " must be at most " + std::to_string(static_cast<int>(most)) +
+                           " dB");
+    }
+    return db;
+}
+
+std::optional<Colour> colour(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.is_null()) {
+        return std::nullopt;
+    }
+    const auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        return -1;
+    };
+    if (value.kind() == Value::Kind::string && value.text().size() == 7 && value.text()[0] == '#') {
+        std::array<int, 6> digits{};
+        bool good = true;
+        for (std::size_t n = 0; n < digits.size(); ++n) {
+            digits[n] = hex(value.text()[n + 1]);
+            good = good && digits[n] >= 0;
+        }
+        if (good) {
+            return Colour{.red = static_cast<std::uint8_t>(digits[0] * 16 + digits[1]),
+                          .green = static_cast<std::uint8_t>(digits[2] * 16 + digits[3]),
+                          .blue = static_cast<std::uint8_t>(digits[4] * 16 + digits[5])};
+        }
+    }
+    invalid(value, quoted(key) + " must be a colour such as \"#ff8000\", or null");
+}
+
+std::optional<TimeSignature> time_signature(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.is_null()) {
+        return std::nullopt;
+    }
+    const std::uint64_t numerator = whole_number(value, "numerator");
+    const std::uint64_t denominator = whole_number(value, "denominator");
+    const TimeSignature signature{
+        .numerator = static_cast<std::int32_t>(std::min<std::uint64_t>(numerator, 1'000)),
+        .denominator = static_cast<std::int32_t>(std::min<std::uint64_t>(denominator, 1'000))};
+    if (!signature.valid()) {
+        invalid(value, "a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
+    }
+    return signature;
+}
+
+std::optional<LaunchQuantization> quantization(const Value& object, std::string_view key)
+{
+    const Value& value = member(object, key);
+    if (value.is_null()) {
+        return std::nullopt;
+    }
+    const std::string& grid = text(value, "grid");
+    for (std::size_t n = 0; n < grid_names.size(); ++n) {
+        if (grid == grid_names[n]) {
+            return LaunchQuantization{.grid = static_cast<QuantizationGrid>(n),
+                                      .triplet = boolean(value, "triplet")};
+        }
+    }
+    invalid(member(value, "grid"), "\"" + grid + "\" is not a launch quantization");
+}
+
+fs::path path(const Value& object, std::string_view key)
+{
+    const std::string& name = text(object, key);
+    if (name.empty()) {
+        invalid(member(object, key), quoted(key) + " must name a file");
+    }
+    return detail::path_from_utf8(name);
+}
+
+// Every id in the document, which must differ and be below next_id.
+class Ids {
+public:
+    explicit Ids(std::uint64_t next) : next_(next) {}
+
+    std::uint64_t take(const Value& object)
+    {
+        const std::uint64_t id = whole_number(object, "id");
+        if (id == 0 || id >= next_) {
+            invalid(member(object, "id"), "an id must be from 1 to below \"next_id\"");
+        }
+        if (!seen_.insert(id).second) {
+            invalid(member(object, "id"), "the id " + std::to_string(id) + " is used twice");
+        }
+        return id;
+    }
+
+private:
+    std::uint64_t next_;
+    std::set<std::uint64_t> seen_;
+};
+
+std::string read_whole(const fs::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        throw fs::filesystem_error("could not read the file", file,
+                                   std::make_error_code(std::errc::io_error));
+    }
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Writes `text` to `file` under a temporary name, then renames it over the
+// old one; does nothing if `file` already holds exactly `text`. (Flushing to
+// disk before the rename, PRJ-10, is the crash-safe save's.)
+void write_if_changed(const fs::path& file, const std::string& text)
+{
+    std::error_code ignored;
+    if (fs::is_regular_file(file, ignored) && fs::file_size(file, ignored) == text.size()) {
+        try {
+            if (read_whole(file) == text) {
+                return;
+            }
+        } catch (const fs::filesystem_error&) {
+            // Unreadable: written again below.
+        }
+    }
+    fs::path temporary = file.parent_path() / ".";
+    temporary += file.filename();
+    temporary += ".part";
+    try {
+        {
+            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+            out.write(text.data(), static_cast<std::streamsize>(text.size()));
+            out.close();
+            if (!out) {
+                throw fs::filesystem_error("could not write the Project document", temporary,
+                                           std::make_error_code(std::errc::io_error));
+            }
+        }
+        fs::rename(temporary, file);
+    } catch (...) {
+        fs::remove(temporary, ignored);
+        throw;
+    }
+}
+
+// Writes the document for `project` into `folder` (PRJ-1).
+void save_into(const Project& project, const fs::path& folder)
+{
+    const std::string document = project_document(project);
+    for (const char* sub : {"media", "state", "autosave"}) {
+        fs::create_directories(folder / sub);
+    }
+    write_if_changed(folder / project_document_name, document);
+}
+
+} // namespace
+
+namespace detail {
+
+// Reads and writes the Project's private state for the document.
+struct ProjectFileAccess {
+    static std::uint64_t next_id(const Project& project) noexcept { return project.next_id_; }
+
+    static void move_to(Project& project, fs::path folder) { project.folder_ = std::move(folder); }
+
+    static Project read(const Value& root, fs::path folder, MediaServices services)
+    {
+        if (root.kind() != Value::Kind::object) {
+            invalid(root, "the document must be an object in { }");
+        }
+        const Value* format = root.find("format");
+        if (format == nullptr || format->kind() != Value::Kind::string ||
+            format->text() != format_name) {
+            invalid(root, "this is not an Evenflow Project document");
+        }
+        const std::uint64_t version = whole_number(root, "schema_version");
+        if (version > static_cast<std::uint64_t>(project_schema_version)) {
+            throw NewerProjectError(static_cast<int>(
+                std::min<std::uint64_t>(version, std::numeric_limits<int>::max())));
+        }
+        // Documents of older versions are migrated here, in memory, one
+        // version at a time (PRJ-2); version 1 is the first.
+        if (version < 1) {
+            invalid(member(root, "schema_version"), "unknown schema version " + std::to_string(version));
+        }
+        if (whole_number(root, "ticks_per_quarter_note") !=
+            static_cast<std::uint64_t>(ticks_per_quarter_note)) {
+            invalid(member(root, "ticks_per_quarter_note"),
+                    "\"ticks_per_quarter_note\" must be " + std::to_string(ticks_per_quarter_note));
+        }
+
+        Project project(std::move(folder), 0, std::move(services));
+        project.next_id_ = whole_number(root, "next_id");
+        Ids ids(project.next_id_);
+
+        const double bpm = number(root, "tempo");
+        if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
+              bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
+            invalid(member(root, "tempo"), "the tempo must be from 20 to 999 BPM");
+        }
+        project.tempo_ = Tempo::from_bpm(bpm);
+        if (member(root, "time_signature").is_null()) {
+            invalid(member(root, "time_signature"), "\"time_signature\" must be given");
+        }
+        project.time_signature_ = *time_signature(root, "time_signature");
+        if (member(root, "launch_quantization").is_null()) {
+            invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
+        }
+        project.launch_quantization_ = *quantization(root, "launch_quantization");
+        project.main_volume_db_ =
+            decibels(member(root, "main"), "volume_db", MixerStrip::max_volume_db);
+
+        for (const Value& scene : array(root, "scenes")) {
+            project.scenes_.push_back(Scene{.id = SceneId{ids.take(scene)},
+                                            .name = text(scene, "name"),
+                                            .colour = colour(scene, "colour")});
+        }
+        for (const Value& track : array(root, "tracks")) {
+            project.tracks_.push_back(read_track(track, project.scenes_, ids));
+        }
+
+        // The audio, once every clip is in its Slot, so clips of one file
+        // share it.
+        for (Track& track : project.tracks_) {
+            for (Slot& slot : track.slots) {
+                if (slot.clip) {
+                    load(project, *slot.clip);
+                }
+            }
+        }
+        return project;
+    }
+
+private:
+    static Track read_track(const Value& value, const std::vector<Scene>& scenes, Ids& ids)
+    {
+        Track track;
+        track.id = TrackId{ids.take(value)};
+        const std::string& kind = text(value, "kind");
+        if (kind == "audio") {
+            track.kind = TrackKind::audio;
+        } else if (kind == "midi") {
+            track.kind = TrackKind::midi;
+        } else {
+            invalid(member(value, "kind"), "a track's kind is \"audio\" or \"midi\"");
+        }
+        track.name = text(value, "name");
+        track.colour = colour(value, "colour");
+
+        const Value& mixer = member(value, "mixer");
+        track.mixer.volume_db = decibels(mixer, "volume_db", MixerStrip::max_volume_db);
+        track.mixer.pan = number(mixer, "pan");
+        if (!(track.mixer.pan >= MixerStrip::min_pan && track.mixer.pan <= MixerStrip::max_pan)) {
+            invalid(member(mixer, "pan"), "a pan is from -1 to 1");
+        }
+        track.mixer.mute = boolean(mixer, "mute");
+        track.mixer.solo = boolean(mixer, "solo");
+
+        track.slots.resize(scenes.size());
+        for (const Value& clip : array(value, "clips")) {
+            if (!accepts_audio_clips(track.kind)) {
+                invalid(clip, "an audio clip cannot go on a MIDI Track");
+            }
+            const std::uint64_t scene = whole_number(clip, "scene");
+            std::size_t row = 0;
+            while (row < scenes.size() && scenes[row].id != SceneId{scene}) {
+                ++row;
+            }
+            if (row == scenes.size()) {
+                invalid(member(clip, "scene"), "there is no Scene " + std::to_string(scene));
+            }
+            if (track.slots[row].clip) {
+                invalid(clip, "two clips in one Slot");
+            }
+            track.slots[row].clip = read_clip(clip, ids);
+        }
+        return track;
+    }
+
+    static AudioClip read_clip(const Value& value, Ids& ids)
+    {
+        AudioClip clip;
+        clip.id = ClipId{ids.take(value)};
+        clip.name = text(value, "name");
+        clip.file = path(value, "file");
+        clip.start = static_cast<std::size_t>(whole_number(value, "start"));
+        if (const auto end = optional_whole_number(value, "end")) {
+            clip.end = static_cast<std::size_t>(*end);
+        }
+        clip.gain_db = decibels(value, "gain_db", AudioClip::max_gain_db);
+        clip.declick = boolean(value, "declick");
+        clip.active = boolean(value, "active");
+        clip.colour = colour(value, "colour");
+        clip.time_signature = time_signature(value, "time_signature");
+        clip.launch_quantization = quantization(value, "launch_quantization");
+        return clip;
+    }
+
+    static void load(Project& project, AudioClip& clip)
+    {
+        try {
+            project.load_media(clip);
+        } catch (const std::exception& error) {
+            throw ProjectFileError("the media file \"" + utf8(clip.file) +
+                                   "\" of the clip \"" + clip.name +
+                                   "\" could not be read: " + error.what());
+        }
+        if (clip.start >= clip.region_end() || clip.region_end() > clip.audio->frames()) {
+            throw ProjectFileError("the clip \"" + clip.name + "\" plays a part of \"" +
+                                   utf8(clip.file) + "\" that is not in the file");
+        }
+    }
+};
+
+} // namespace detail
+
+NewerProjectError::NewerProjectError(int version)
+    : ProjectFileError("This Project was saved by a newer version of Evenflow (document version " +
+                       std::to_string(version) + "); this version opens documents up to version " +
+                       std::to_string(project_schema_version) + "."),
+      version_(version)
+{
+}
+
+std::string project_document(const Project& project)
+{
+    Value root = Value::object();
+    root.add("format", Value::string(std::string(format_name)));
+    root.add("schema_version", Value::integer(static_cast<std::uint64_t>(project_schema_version)));
+    root.add("ticks_per_quarter_note",
+             Value::integer(static_cast<std::uint64_t>(ticks_per_quarter_note)));
+    root.add("next_id", Value::integer(detail::ProjectFileAccess::next_id(project)));
+    root.add("tempo", tempo_value(project.tempo()));
+    root.add("time_signature", time_signature_value(project.time_signature()));
+    root.add("launch_quantization", quantization_value(project.launch_quantization()));
+    Value& main = root.add("main", Value::object(true));
+    main.add("volume_db", decibels_value(project.main_volume_db()));
+    Value& scenes = root.add("scenes", Value::array());
+    for (const Scene& scene : project.scenes()) {
+        Value& value = scenes.push(Value::object(true));
+        value.add("id", id_value(scene.id));
+        value.add("name", Value::string(scene.name));
+        value.add("colour", colour_value(scene.colour));
+    }
+    Value& tracks = root.add("tracks", Value::array());
+    for (const Track& track : project.tracks()) {
+        tracks.push(track_value(track, project.scenes()));
+    }
+    return json::write(root);
+}
+
+Project read_project_document(std::string_view document, std::filesystem::path folder,
+                              MediaServices services)
+{
+    Value root;
+    try {
+        root = json::parse(document);
+    } catch (const json::ParseError& error) {
+        throw ProjectFileError(std::string("the document is not valid JSON: ") + error.what());
+    }
+    return detail::ProjectFileAccess::read(root, std::move(folder), std::move(services));
+}
+
+void save_project(const Project& project)
+{
+    save_into(project, project.folder());
+}
+
+void save_project_as(Project& project, const std::filesystem::path& folder)
+{
+    std::error_code ignored;
+    const bool existed = fs::exists(folder);
+    if (existed && !(fs::is_directory(folder) && fs::is_empty(folder))) {
+        throw fs::filesystem_error("a new Project needs a new or empty folder", folder,
+                                   std::make_error_code(std::errc::directory_not_empty));
+    }
+    try {
+        fs::create_directories(folder);
+        std::set<fs::path> copied;
+        for (const Track& track : project.tracks()) {
+            for (const Slot& slot : track.slots) {
+                if (!slot.clip || slot.clip->file.is_absolute() ||
+                    !copied.insert(slot.clip->file).second) {
+                    continue;
+                }
+                const fs::path from = project.folder() / slot.clip->file;
+                const fs::path to = folder / slot.clip->file;
+                fs::create_directories(to.parent_path());
+                std::error_code link_error;
+                fs::create_hard_link(from, to, link_error);
+                if (link_error) {
+                    fs::copy_file(from, to);
+                }
+            }
+        }
+        save_into(project, folder);
+    } catch (...) {
+        if (existed) {
+            for (const auto& entry : fs::directory_iterator(folder, ignored)) {
+                fs::remove_all(entry.path(), ignored);
+            }
+        } else {
+            fs::remove_all(folder, ignored);
+        }
+        throw;
+    }
+    detail::ProjectFileAccess::move_to(project, folder);
+}
+
+Project open_project(const std::filesystem::path& folder, MediaServices services)
+{
+    const fs::path file = folder / project_document_name;
+    std::string document;
+    try {
+        document = read_whole(file);
+    } catch (const fs::filesystem_error&) {
+        throw ProjectFileError("there is no Project document (" +
+                               std::string(project_document_name) + ") in \"" + utf8(folder) +
+                               "\"");
+    }
+    return read_project_document(document, folder, std::move(services));
+}
+
+} // namespace evenflow::engine

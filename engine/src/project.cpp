@@ -432,12 +432,30 @@ const AudioClip* Project::loaded(const std::filesystem::path& file) const
 {
     for (const auto& track : tracks_) {
         for (const auto& slot : track.slots) {
-            if (slot.clip && slot.clip->file == file) {
+            if (slot.clip && slot.clip->audio && slot.clip->file == file) {
                 return &*slot.clip;
             }
         }
     }
     return nullptr;
+}
+
+void Project::load_media(AudioClip& clip)
+{
+    if (const AudioClip* shared = loaded(clip.file)) {
+        clip.audio = shared->audio;
+        clip.overview = shared->overview;
+        return;
+    }
+    if (!services_.cache) {
+        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
+    }
+    // An absolute path (a file referenced in place, PRJ-4) replaces the
+    // folder.
+    const std::filesystem::path file = folder_ / clip.file;
+    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    clip.overview = start_overview(file, audio);
+    clip.audio = std::move(audio);
 }
 
 std::shared_ptr<const WaveformOverview>

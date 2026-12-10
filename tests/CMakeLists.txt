@@ -30,6 +30,7 @@ add_executable(evenflow_tests
     engine/performance_monitor_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
+    engine/project_file_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/realtime_test.cpp

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Saving and opening a Project folder (PRJ-1..5, ADR 0008).
+//
+// A Project folder holds the document `project.json`, the `media/` folder of
+// imported files, and the `state/` and `autosave/` folders (PRJ-1). The
+// document is JSON in one fixed layout, so saving an unchanged Project writes
+// the same bytes on every machine, and small edits make small diffs (PRJ-3):
+//
+// - two-space indents, `\n` line endings, and a final newline;
+// - every object's keys in one fixed order (the order below, not sorted);
+// - each Scene, mixer strip, time signature and launch quantization on one
+//   line; tracks and clips one key per line. When clips gain Anchors and
+//   MIDI clips gain notes, each will take one line of its clip's array;
+// - numbers in the shortest form that reads back exactly; -infinity (a
+//   silent fader or clip) as the string "-inf"; colours as "#rrggbb"; an
+//   empty optional as null.
+//
+// The document holds only the Project: never device settings, calibration,
+// plugin scan results or caches (PRJ-5). Clip audio is not in it: each clip
+// names its file (PRJ-4), and opening the Project loads the file again.
+//
+// All of this does file I/O: call it on the UI thread, never the audio thread.
+
+#include <evenflow/engine/project.hpp>
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace evenflow::engine {
+
+// The version of the document this Evenflow writes (PRJ-2). It goes up by one
+// with every change to the layout an older Evenflow could not read.
+inline constexpr int project_schema_version = 1;
+
+// The document's name inside a Project folder (PRJ-1).
+inline constexpr std::string_view project_document_name = "project.json";
+
+// A document that cannot be opened: not JSON, not an Evenflow Project, a value
+// out of range, or media that cannot be read. The message says what and where
+// for the user.
+class ProjectFileError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// A document written by a newer Evenflow, with a schema version this one does
+// not know (PRJ-2). It is refused, never half read.
+class NewerProjectError : public ProjectFileError {
+public:
+    explicit NewerProjectError(int version);
+    [[nodiscard]] int version() const noexcept { return version_; }
+
+private:
+    int version_;
+};
+
+// The document for `project`, as save_project() writes it (PRJ-3).
+[[nodiscard]] std::string project_document(const Project& project);
+
+// Reads a document into a Project kept in `folder`, loading each clip's audio
+// from its file through `services`, as an import does (GRID-20, AUD-3), and
+// starting its overview on the background worker (AUD-4). Throws
+// NewerProjectError for a newer schema version, and ProjectFileError for
+// anything else that stops it from being read, including a media file that
+// cannot be read (finding missing media is #29).
+[[nodiscard]] Project read_project_document(std::string_view document,
+                                            std::filesystem::path folder,
+                                            MediaServices services = {});
+
+// Writes the Project's document into its folder, making the folder and its
+// `media/`, `state/` and `autosave/` folders if they are missing (PRJ-1). The
+// document is written under a temporary name and renamed over the old one;
+// if the folder already holds exactly these bytes, nothing is written.
+// Throws std::filesystem::filesystem_error if it cannot be written.
+void save_project(const Project& project);
+
+// Save As (PRJ-11): makes `folder`, which must not exist or be empty, a new
+// Project folder holding the Project's document and its media. Each media
+// file inside the old Project folder is hard-linked into the new one where
+// the file system allows, and copied where it does not; files referenced in
+// place (absolute paths, PRJ-4) stay where they are. The Project is then kept
+// in `folder`. Throws std::filesystem::filesystem_error if `folder` is not
+// empty or anything cannot be written; the Project is then unchanged and
+// nothing is left in `folder`.
+void save_project_as(Project& project, const std::filesystem::path& folder);
+
+// Opens the Project in `folder`: reads its document with
+// read_project_document(). Throws ProjectFileError (or NewerProjectError) if
+// it cannot, including when `folder` holds no document.
+[[nodiscard]] Project open_project(const std::filesystem::path& folder,
+                                   MediaServices services = {});
+
+} // namespace evenflow::engine
