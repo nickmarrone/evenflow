@@ -2,6 +2,7 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
     engine/version_test.cpp
     third_party/clap_test.cpp
