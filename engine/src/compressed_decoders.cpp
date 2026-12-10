@@ -41,7 +41,6 @@ public:
         try {
             for (std::size_t c = 0; c < channels_.size(); ++c) {
                 auto& channel = channels_[c];
-                channel.reserve(channel.size() + count);
                 for (std::size_t n = 0; n < count; ++n) {
                     channel.push_back(frames[n * channels_.size() + c]);
                 }
