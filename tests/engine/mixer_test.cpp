@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 using Catch::Approx;
@@ -49,7 +50,8 @@ TEST_CASE("Volume runs from -inf to +6 dB and starts at 0 dB, which is exactly u
     CHECK(db_to_gain(-20.0) == Approx(0.1).epsilon(1e-12));
 }
 
-TEST_CASE("Pan at the centre is 3 dB below hard left or hard right", "[engine][MIX-2]")
+TEST_CASE("Pan at the centre is 3 dB below hard left or hard right, which are unity",
+          "[engine][MIX-2]")
 {
     const auto centre = pan_gains(0.0);
     const auto left = pan_gains(-1.0);
@@ -61,9 +63,11 @@ TEST_CASE("Pan at the centre is 3 dB below hard left or hard right", "[engine][M
     // ...and each end is silent on the far side.
     CHECK(left.right == 0.0);
     CHECK(right.left == 0.0);
-    // The default strip passes a signal unchanged.
-    CHECK(centre.left == 1.0);
-    CHECK(centre.right == 1.0);
+    // Hard left and right pass their side at unity; the centre is 1/sqrt(2).
+    CHECK(left.left == 1.0);
+    CHECK(right.right == 1.0);
+    CHECK(centre.left == Approx(std::numbers::sqrt2 / 2.0).epsilon(1e-15));
+    CHECK(centre.right == Approx(std::numbers::sqrt2 / 2.0).epsilon(1e-15));
 }
 
 TEST_CASE("Pan is constant power and symmetric", "[engine][MIX-2]")
@@ -71,7 +75,7 @@ TEST_CASE("Pan is constant power and symmetric", "[engine][MIX-2]")
     for (double pan = -1.0; pan <= 1.0; pan += 0.05) {
         CAPTURE(pan);
         const auto gains = pan_gains(pan);
-        CHECK(gains.left * gains.left + gains.right * gains.right == Approx(2.0).epsilon(1e-12));
+        CHECK(gains.left * gains.left + gains.right * gains.right == Approx(1.0).epsilon(1e-12));
         const auto mirrored = pan_gains(-pan);
         CHECK(mirrored.left == Approx(gains.right).margin(1e-12));
         CHECK(mirrored.right == Approx(gains.left).margin(1e-12));
@@ -89,7 +93,7 @@ TEST_CASE("Pan is constant power and symmetric", "[engine][MIX-2]")
     // Out of range is the end; NaN is the centre.
     CHECK(pan_gains(5.0).left == pan_gains(1.0).left);
     CHECK(pan_gains(-5.0).right == pan_gains(-1.0).right);
-    CHECK(pan_gains(std::numeric_limits<double>::quiet_NaN()).left == 1.0);
+    CHECK(pan_gains(std::numeric_limits<double>::quiet_NaN()).left == pan_gains(0.0).left);
 }
 
 TEST_CASE("A track is silent when muted, or when it is not soloed while another is",

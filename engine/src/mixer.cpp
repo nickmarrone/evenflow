@@ -15,19 +15,19 @@ double db_to_gain(double db) noexcept
 
 PanGains pan_gains(double pan) noexcept
 {
+    constexpr double centre = std::numbers::sqrt2 / 2.0; // -3 dB
     if (std::isnan(pan) || pan == 0.0) {
-        return {};
+        return {.left = centre, .right = centre};
     }
     // The ends are exact, so a hard-panned track is silent on the far side.
     if (pan <= MixerStrip::min_pan) {
-        return {.left = std::numbers::sqrt2, .right = 0.0};
+        return {.left = 1.0, .right = 0.0};
     }
     if (pan >= MixerStrip::max_pan) {
-        return {.left = 0.0, .right = std::numbers::sqrt2};
+        return {.left = 0.0, .right = 1.0};
     }
     const double angle = (pan + 1.0) * std::numbers::pi / 4.0;
-    return {.left = std::numbers::sqrt2 * std::cos(angle),
-            .right = std::numbers::sqrt2 * std::sin(angle)};
+    return {.left = std::cos(angle), .right = std::sin(angle)};
 }
 
 } // namespace evenflow::engine

@@ -47,6 +47,15 @@ constexpr std::size_t settled_after = 960; // 20 ms
 
 using Channels = std::vector<std::vector<float>>;
 
+// A centred track's gain on each side: 3 dB below hard left or right (MIX-2).
+const double centre = pan_gains(0.0).left;
+
+// What a centred track at 0 dB makes of `level`, as the engine computes it.
+float centred(double level)
+{
+    return static_cast<float>(level * centre);
+}
+
 std::vector<float> constant(std::size_t frames, float value)
 {
     return std::vector<float>(frames, value);
@@ -134,9 +143,9 @@ TEST_CASE("A sum of 64 tracks is bit-exact against a 64-bit reference",
         double reference_right = 0.0;
         float narrow_left = 0.0f;
         for (std::size_t t = 0; t < track_count; ++t) {
-            reference_left += static_cast<double>(left[t][n]);
-            reference_right += static_cast<double>(right[t][n]);
-            narrow_left += left[t][n];
+            reference_left += centre * static_cast<double>(left[t][n]);
+            reference_right += centre * static_cast<double>(right[t][n]);
+            narrow_left += centred(left[t][n]);
         }
         REQUIRE(played[0][n] == static_cast<float>(reference_left));
         REQUIRE(played[1][n] == static_cast<float>(reference_right));
@@ -156,19 +165,23 @@ TEST_CASE("Nothing clips inside the mix", "[engine][SIG-2][SIG-4]")
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const auto played = renderer.render(2000);
-    // Four 0.9 sums to 3.6, well past 0 dBFS, and reaches the device intact.
-    CHECK(all_equal(played[0], 0, 2000, 3.6f));
-    CHECK(all_equal(played[1], 0, 2000, 3.6f));
+    // Four 0.9 at the centre sum to 2.55, well past 0 dBFS, and reach the
+    // device intact.
+    const float sum = centred(4.0 * static_cast<double>(0.9f));
+    CHECK(sum > 2.5f);
+    CHECK(all_equal(played[0], 0, 2000, sum));
+    CHECK(all_equal(played[1], 0, 2000, sum));
 
     // Main's volume works on the whole sum, so turning it down brings the
     // peak back under: the loud mix was never clipped on the way.
     mix.project.set_main_volume(-12.0);
     mix.engine.update_mixer(mix.project);
     const auto lowered = renderer.render(2000);
-    CHECK(lowered[0].back() == Approx(3.6 * db_to_gain(-12.0)).epsilon(1e-6));
+    CHECK(lowered[0].back() == Approx(static_cast<double>(sum) * db_to_gain(-12.0)).epsilon(1e-6));
 }
 
-TEST_CASE("A track at its defaults plays unchanged", "[engine][MIX-1][MIX-2][TRK-4]")
+TEST_CASE("A track at its defaults plays its clip 3 dB down on both sides",
+          "[engine][MIX-1][MIX-2][TRK-4]")
 {
     Mix mix;
     const std::vector<float> samples{0.5f, -0.25f, 0.125f, 0.75f};
@@ -177,8 +190,12 @@ TEST_CASE("A track at its defaults plays unchanged", "[engine][MIX-1][MIX-2][TRK
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const auto played = renderer.render(4);
-    CHECK(played[0] == samples);
-    CHECK(played[1] == samples);
+    std::vector<float> expected;
+    for (const float sample : samples) {
+        expected.push_back(centred(sample));
+    }
+    CHECK(played[0] == expected);
+    CHECK(played[1] == expected);
 }
 
 TEST_CASE("Volume scales a track from -inf to +6 dB", "[engine][MIX-1]")
@@ -197,18 +214,19 @@ TEST_CASE("Volume scales a track from -inf to +6 dB", "[engine][MIX-1]")
         return renderer.render(64);
     };
     const auto six = level(6.0);
-    CHECK(six[0].back() == Approx(0.25 * db_to_gain(6.0)).epsilon(1e-6));
+    CHECK(six[0].back() == Approx(0.25 * centre * db_to_gain(6.0)).epsilon(1e-6));
     CHECK(six[1].back() == six[0].back());
     const auto minus_six = level(-6.0);
-    CHECK(minus_six[0].back() == Approx(0.25 * db_to_gain(-6.0)).epsilon(1e-6));
+    CHECK(minus_six[0].back() == Approx(0.25 * centre * db_to_gain(-6.0)).epsilon(1e-6));
     const auto silent = level(-inf);
     CHECK(all_equal(silent[0], 0, 64, 0.0f));
     CHECK(all_equal(silent[1], 0, 64, 0.0f));
     const auto back = level(0.0);
-    CHECK(all_equal(back[0], 0, 64, 0.25f));
+    CHECK(all_equal(back[0], 0, 64, centred(0.25)));
 }
 
-TEST_CASE("Pan at the centre is -3 dB relative to hard left or right", "[engine][MIX-2]")
+TEST_CASE("Pan at the centre is -3 dB relative to hard left or right, which are unity",
+          "[engine][MIX-2]")
 {
     Mix mix;
     const std::size_t track = mix.add({constant(48000, 0.1f)});
@@ -222,20 +240,21 @@ TEST_CASE("Pan at the centre is -3 dB relative to hard left or right", "[engine]
         (void)renderer.render(settled_after);
         return renderer.render(64);
     };
-    const auto centre = render_at(0.0);
+    const auto middle = render_at(0.0);
     const auto left = render_at(-1.0);
     const auto right = render_at(1.0);
 
     // Hard left puts the signal on the left alone, hard right on the right.
     CHECK(all_equal(left[1], 0, 64, 0.0f));
     CHECK(all_equal(right[0], 0, 64, 0.0f));
-    CHECK(left[0].back() == Approx(0.1 * pan_gains(-1.0).left).epsilon(1e-6));
-    CHECK(right[1].back() == Approx(0.1 * pan_gains(1.0).right).epsilon(1e-6));
+    // A hard-panned side passes the signal unchanged.
+    CHECK(all_equal(left[0], 0, 64, 0.1f));
+    CHECK(all_equal(right[1], 0, 64, 0.1f));
     // The centre is 3 dB down on either side.
     const double centre_db_left =
-        20.0 * std::log10(static_cast<double>(centre[0].back()) / static_cast<double>(left[0].back()));
+        20.0 * std::log10(static_cast<double>(middle[0].back()) / static_cast<double>(left[0].back()));
     const double centre_db_right = 20.0
-        * std::log10(static_cast<double>(centre[1].back()) / static_cast<double>(right[1].back()));
+        * std::log10(static_cast<double>(middle[1].back()) / static_cast<double>(right[1].back()));
     CHECK(centre_db_left == Approx(-3.0103).margin(1e-3));
     CHECK(centre_db_right == Approx(-3.0103).margin(1e-3));
 
@@ -244,7 +263,7 @@ TEST_CASE("Pan at the centre is -3 dB relative to hard left or right", "[engine]
     const auto q_left = static_cast<double>(quarter[0].back());
     const auto q_right = static_cast<double>(quarter[1].back());
     const double power = q_left * q_left + q_right * q_right;
-    CHECK(power == Approx(2.0 * 0.1 * 0.1).epsilon(1e-5));
+    CHECK(power == Approx(0.1 * 0.1).epsilon(1e-5));
 }
 
 TEST_CASE("Mute silences a track and un-muting restores it", "[engine][MIX-3]")
@@ -255,21 +274,22 @@ TEST_CASE("Mute silences a track and un-muting restores it", "[engine][MIX-3]")
     mix.start();
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
-    CHECK(all_equal(renderer.render(settled_after)[0], settled_after - 1, settled_after, 0.75f));
+    CHECK(all_equal(renderer.render(settled_after)[0], settled_after - 1, settled_after,
+                    centred(0.75)));
 
     mix.project.set_track_mute(mix.tracks[first], true);
     mix.engine.update_mixer(mix.project);
     (void)renderer.render(settled_after);
     const auto muted = renderer.render(64);
-    CHECK(all_equal(muted[0], 0, 64, 0.5f));
-    CHECK(all_equal(muted[1], 0, 64, 0.5f));
+    CHECK(all_equal(muted[0], 0, 64, centred(0.5)));
+    CHECK(all_equal(muted[1], 0, 64, centred(0.5)));
     // A muted clip still plays on, silently: the mute is not a stop.
     CHECK(mix.engine.playback(mix.tracks[first]).clip == mix.clips[first]);
 
     mix.project.set_track_mute(mix.tracks[first], false);
     mix.engine.update_mixer(mix.project);
     (void)renderer.render(settled_after);
-    CHECK(all_equal(renderer.render(64)[0], 0, 64, 0.75f));
+    CHECK(all_equal(renderer.render(64)[0], 0, 64, centred(0.75)));
 }
 
 TEST_CASE("Exclusive solo plays only the soloed track; modifier solo adds tracks",
@@ -289,24 +309,24 @@ TEST_CASE("Exclusive solo plays only the soloed track; modifier solo adds tracks
         (void)renderer.render(settled_after);
         return renderer.render(64)[0].back();
     };
-    CHECK(heard() == 0.875f); // nothing soloed: everything plays
+    CHECK(heard() == centred(0.875)); // nothing soloed: everything plays
 
     mix.project.set_track_solo(mix.tracks[0], true);
-    CHECK(heard() == 0.125f);
+    CHECK(heard() == centred(0.125));
     // Soloing another un-soloes the first.
     mix.project.set_track_solo(mix.tracks[2], true);
-    CHECK(heard() == 0.5f);
+    CHECK(heard() == centred(0.5));
     // With the modifier, both are heard.
     mix.project.set_track_solo(mix.tracks[1], true, false);
-    CHECK(heard() == 0.75f);
+    CHECK(heard() == centred(0.75));
     // Mute still silences a soloed track.
     mix.project.set_track_mute(mix.tracks[2], true);
-    CHECK(heard() == 0.25f);
+    CHECK(heard() == centred(0.25));
     mix.project.set_track_mute(mix.tracks[2], false);
     // Un-soloing the last soloed track brings every track back.
     mix.project.set_track_solo(mix.tracks[1], false);
     mix.project.set_track_solo(mix.tracks[2], false);
-    CHECK(heard() == 0.875f);
+    CHECK(heard() == centred(0.875));
 }
 
 TEST_CASE("Main's volume scales the whole mix, from -inf to +6 dB", "[engine][MIX-7]")
@@ -325,8 +345,8 @@ TEST_CASE("Main's volume scales the whole mix, from -inf to +6 dB", "[engine][MI
         (void)renderer.render(settled_after);
         return renderer.render(64);
     };
-    CHECK(heard(6.0)[1].back() == Approx(0.5 * db_to_gain(6.0)).epsilon(1e-6));
-    CHECK(heard(-20.0)[0].back() == Approx(0.05).epsilon(1e-6));
+    CHECK(heard(6.0)[1].back() == Approx(0.5 * centre * db_to_gain(6.0)).epsilon(1e-6));
+    CHECK(heard(-20.0)[0].back() == Approx(0.05 * centre).epsilon(1e-6));
     const auto silent = heard(-inf);
     CHECK(all_equal(silent[0], 0, 64, 0.0f));
     CHECK(all_equal(silent[1], 0, 64, 0.0f));
@@ -368,13 +388,13 @@ TEST_CASE("A fader move ramps: no step larger than the ramp allows", "[engine][M
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const auto before = renderer.render(1000);
-    REQUIRE(before[0].back() == 0.5f);
+    REQUIRE(before[0].back() == centred(0.5));
 
     mix.project.set_track_volume(mix.tracks[0], -inf);
     mix.engine.update_mixer(mix.project);
     const auto after = renderer.render(2000);
 
-    // From 0.5 to 0 in a few milliseconds, in even steps.
+    // From the centred 0.5 to 0 in a few milliseconds, in even steps.
     std::size_t ramp_frames = 0;
     while (ramp_frames < after[0].size() && after[0][ramp_frames] != 0.0f) {
         ++ramp_frames;
@@ -385,7 +405,7 @@ TEST_CASE("A fader move ramps: no step larger than the ramp allows", "[engine][M
     for (std::size_t n = 1; n < after[0].size(); ++n) {
         largest = std::max(largest, std::abs(after[0][n] - after[0][n - 1]));
     }
-    CHECK(largest <= 0.5f / static_cast<float>(ramp_frames) * 1.05f);
+    CHECK(largest <= centred(0.5) / static_cast<float>(ramp_frames) * 1.05f);
     CHECK(all_equal(after[0], ramp_frames, 2000, 0.0f));
     CHECK(after[0] == after[1]);
 }
@@ -407,19 +427,20 @@ TEST_CASE("Mute and solo ramp too", "[engine][MIX-3][MIX-4][RT-2]")
         }
         return largest;
     };
-    // Muting one of two: from 1.0 down to 0.5, no jump of 0.5 at once.
+    // Muting one of two: from 1.0 down to 0.5 (each 3 dB down at the centre),
+    // no jump of 0.5 at once.
     mix.project.set_track_mute(mix.tracks[0], true);
     mix.engine.update_mixer(mix.project);
     const auto muted = renderer.render(2000);
-    CHECK(largest_step(muted[0], 1.0f) < 0.05f);
-    CHECK(muted[0].back() == 0.5f);
+    CHECK(largest_step(muted[0], centred(1.0)) < 0.05f);
+    CHECK(muted[0].back() == centred(0.5));
 
     // Soloing the muted track silences the other one, and the muted one stays
     // silent (mute wins): the mix ramps from 0.5 down to nothing.
     mix.project.set_track_solo(mix.tracks[0], true);
     mix.engine.update_mixer(mix.project);
     const auto soloed = renderer.render(2000);
-    CHECK(largest_step(soloed[0], 0.5f) < 0.05f);
+    CHECK(largest_step(soloed[0], centred(0.5)) < 0.05f);
     CHECK(soloed[0].back() == 0.0f);
 }
 
@@ -485,7 +506,7 @@ TEST_CASE("A mixer change handed over before the engine has taken the graph is n
     // Launch the new track's clip: only it is heard, at Main's level.
     REQUIRE(mix.engine.launch_clip(mix.tracks[1], mix.clips[1]));
     (void)renderer.render(settled_after);
-    CHECK(renderer.render(64)[0].back() == Approx(0.25 * db_to_gain(-6.0)).epsilon(1e-6));
+    CHECK(renderer.render(64)[0].back() == Approx(0.25 * centre * db_to_gain(-6.0)).epsilon(1e-6));
 }
 
 TEST_CASE("A clip that fades out after an edit fades through its track's strip", "[engine][MIX-1][RT-2]")

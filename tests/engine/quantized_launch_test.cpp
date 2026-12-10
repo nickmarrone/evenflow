@@ -4,6 +4,7 @@
 // musical grid and then take effect on its exact sample, rendered offline
 // through the engine.
 
+#include "unity_level.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -80,7 +81,7 @@ struct Grid {
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    TrackId track = project.add_audio_track("Audio 1");
+    TrackId track = evenflow::test::add_unity_track(project, "Audio 1");
     Engine engine;
     std::optional<OfflineRenderer> renderer;
     std::uint64_t played = 0; // frames rendered since the transport started

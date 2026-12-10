@@ -45,12 +45,11 @@ struct PanGains {
 };
 
 // The pan law (MIX-2): constant power. With the pan position p from -1 to +1,
-// the angle is a = (p + 1) * pi / 4, and the gains are sqrt(2) * cos(a) on the
-// left and sqrt(2) * sin(a) on the right. Hard left is (sqrt(2), 0), hard
-// right (0, sqrt(2)) and the centre (1, 1), which is 3 dB (a factor of
-// sqrt(2)) below either side. The power left^2 + right^2 is 2 everywhere, so a
-// sweep keeps its loudness, and a strip at its defaults passes a signal
-// unchanged. `pan` is clamped to [-1, 1]; NaN is taken as the centre.
+// the angle is a = (p + 1) * pi / 4, and the gains are cos(a) on the left and
+// sin(a) on the right. Hard left is (1, 0) and hard right (0, 1), so a
+// hard-panned side passes at unity; the centre is (1/sqrt(2), 1/sqrt(2)), 3 dB
+// below either side. The power left^2 + right^2 is 1 everywhere, so a sweep
+// keeps its loudness. `pan` is clamped to [-1, 1]; NaN is taken as the centre.
 [[nodiscard]] PanGains pan_gains(double pan) noexcept;
 
 // Whether a track is silent: muted (MIX-3), or not soloed while some track is

@@ -6,6 +6,7 @@
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -154,5 +155,7 @@ TEST_CASE("A fader move reaches the running engine without a new graph", "[app][
 
     mixer.set_volume_db(0, 0.0);
     (void)renderer.render(1000);
-    CHECK(renderer.render(64)[0].back() == 0.5f);
+    // Back at 0 dB, and 3 dB down at the centre (MIX-2).
+    CHECK(renderer.render(64)[0].back()
+          == static_cast<float>(0.5 * evenflow::engine::pan_gains(0.0).left));
 }
