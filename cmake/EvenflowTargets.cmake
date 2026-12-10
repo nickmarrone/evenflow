@@ -2,14 +2,16 @@
 
 option(EVENFLOW_WARNINGS_AS_ERRORS "Treat compiler warnings in Evenflow's own code as errors" ON)
 
-# Warnings (and -Werror) for one of our targets.
+# Warnings (and -Werror) for one of our targets. MSVC's C4324 only reports
+# that alignas() padded a type, which is what alignas is for (the real-time
+# queues keep their counters on separate cache lines), so it is off.
 function(evenflow_target_defaults target)
     target_compile_options(${target} PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
             -Wold-style-cast -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-qual
             -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough -Wundef>
-        $<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive- /utf-8 /Zc:__cplusplus>
+        $<$<CXX_COMPILER_ID:MSVC>:/W4 /wd4324 /permissive- /utf-8 /Zc:__cplusplus>
     )
     if(EVENFLOW_WARNINGS_AS_ERRORS)
         set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ON)
