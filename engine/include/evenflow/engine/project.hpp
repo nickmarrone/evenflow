@@ -2,9 +2,12 @@
 #pragma once
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/background_worker.hpp>
+#include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/waveform_overview.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -32,9 +35,25 @@ struct AudioClip {
     // The file's audio, held in memory so a launch never waits for the disk
     // (GRID-20). Clips of the same media file share it.
     std::shared_ptr<const AudioData> audio;
+    // The waveform overview of the audio, filled in by a background thread
+    // after the import (AUD-4): the clip plays before it is complete. Shared
+    // with the clips that share the audio.
+    std::shared_ptr<const WaveformOverview> overview;
     // The clip's own launch quantization (TR-11); empty for Global, the
     // default, which follows the Project's.
     std::optional<LaunchQuantization> launch_quantization{};
+};
+
+// What the Project uses to read and analyse media. Both are optional; tests
+// and the application pass their own.
+struct MediaServices {
+    // Where decoded audio and overviews are cached (AUD-3); null: a cache in
+    // DecodeCache::default_folder(), made on the first import.
+    std::shared_ptr<DecodeCache> cache{};
+    // The thread that computes overviews; null: one is started on the first
+    // import. A worker shared with other Projects, or one a test keeps busy,
+    // goes here.
+    std::shared_ptr<BackgroundWorker> worker{};
 };
 
 // One cell of the Grid, holding at most one clip (GRID-1).
@@ -64,7 +83,8 @@ public:
     // An empty Project kept in `folder` (PRJ-1), with `scene_count` Scenes
     // and no tracks. Nothing is written until media is imported.
     explicit Project(std::filesystem::path folder,
-                     std::size_t scene_count = default_scene_count);
+                     std::size_t scene_count = default_scene_count,
+                     MediaServices services = {});
 
     [[nodiscard]] const std::filesystem::path& folder() const noexcept { return folder_; }
     [[nodiscard]] std::size_t scene_count() const noexcept { return scene_count_; }
@@ -126,8 +146,9 @@ public:
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
-    // Imports `file` into the Slot of `track` in Scene `scene`: reads it
-    // (AUD-1), copies it into the Project folder (AUD-2), and puts a new clip
+    // Imports `file` (WAV, AIFF, FLAC, Ogg Vorbis or MP3) into the Slot of
+    // `track` in Scene `scene`: reads it (AUD-1; compressed files are decoded
+    // once into the cache outside the Project, AUD-3), copies it into the Project folder (AUD-2), and puts a new clip
     // holding its audio in the Slot, replacing any clip there (GRID-1). One
     // media file imported into several Slots is stored and held in memory
     // once.
@@ -135,7 +156,9 @@ public:
     // Throws std::out_of_range if there is no such track or Scene,
     // AudioFileError if the file cannot be read as audio, and
     // std::filesystem::filesystem_error if it cannot be copied; the Project is
-    // then unchanged. Reads the whole file on the calling thread.
+    // then unchanged. Reads the whole file on the calling thread; the clip's
+    // overview is computed on the background worker, and the clip is ready to
+    // launch without it (AUD-4). Nothing is written beside `file`.
     const AudioClip& import_audio_clip(TrackId track, std::size_t scene,
                                        const std::filesystem::path& file);
 
@@ -145,7 +168,9 @@ public:
 
 private:
     Slot& slot(TrackId track, std::size_t scene);
-    std::shared_ptr<const AudioData> loaded(const std::filesystem::path& file) const;
+    const AudioClip* loaded(const std::filesystem::path& file) const;
+    std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
+                                                           const std::shared_ptr<const AudioData>& audio);
 
     std::filesystem::path folder_;
     std::size_t scene_count_;
@@ -154,6 +179,7 @@ private:
     LaunchQuantization launch_quantization_;
     double main_volume_db_ = MixerStrip::default_volume_db;
     std::uint64_t next_id_ = 1;
+    MediaServices services_;
 };
 
 } // namespace evenflow::engine

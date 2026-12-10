@@ -250,7 +250,7 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
     }
 }
 
-RenderGraph::RenderGraph(const Project& project)
+RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
@@ -266,7 +266,7 @@ RenderGraph::RenderGraph(const Project& project)
                 const LaunchQuantization quantization =
                     slot.clip->launch_quantization.value_or(project.launch_quantization());
                 node.clips.push_back(ClipNode{.id = slot.clip->id,
-                                              .audio = slot.clip->audio,
+                                              .audio = select(slot.clip->audio),
                                               .launch_step = quantization.step(ticks_per_bar)});
             }
         }

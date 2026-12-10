@@ -3,7 +3,11 @@
 
 add_library(evenflow_engine
     src/audio_data.cpp
+    src/background_worker.cpp
+    src/aiff_reader.cpp
     src/audio_file.cpp
+    src/compressed_decoders.cpp
+    src/decode_cache.cpp
     src/engine.cpp
     src/loopback_device.cpp
     src/media.cpp
@@ -15,9 +19,12 @@ add_library(evenflow_engine
     src/plugin_scan.cpp
     src/process.cpp
     src/render_graph.cpp
+    src/resample.cpp
+    src/sha256.cpp
     src/project.cpp
     src/transport.cpp
     src/version.cpp
+    src/waveform_overview.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
 
@@ -27,6 +34,10 @@ target_include_directories(evenflow_engine PUBLIC
 target_compile_features(evenflow_engine PUBLIC cxx_std_20)
 target_compile_definitions(evenflow_engine PRIVATE EVENFLOW_VERSION="${PROJECT_VERSION}")
 evenflow_target_defaults(evenflow_engine)
+target_link_libraries(evenflow_engine PRIVATE
+    evenflow::third_party::audio_decoders
+    evenflow::third_party::samplerate
+)
 
 # The scanner: one short-lived process per plugin file, so a plugin that crashes
 # or hangs while it is scanned takes down only that process (PLG-2). It is
