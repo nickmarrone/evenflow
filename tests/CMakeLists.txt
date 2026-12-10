@@ -8,6 +8,7 @@ add_executable(evenflow_tests
     app/control_model_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
+    engine/clip_playback_test.cpp
     engine/engine_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp

@@ -38,7 +38,7 @@ void Transport::prepare(std::uint32_t sample_rate) noexcept
     publish();
 }
 
-TransportBlock Transport::process(std::uint32_t frames) noexcept
+TransportBlock Transport::process(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
     while (const auto command = commands_.try_pop()) {
         apply(*command);
