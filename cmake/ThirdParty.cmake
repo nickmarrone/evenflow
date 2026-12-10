@@ -52,6 +52,10 @@ target_include_directories(evenflow_third_party_vst3 SYSTEM PUBLIC "${vst3_root}
 target_compile_definitions(evenflow_third_party_vst3 PUBLIC
     $<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>)
 target_compile_features(evenflow_third_party_vst3 PUBLIC cxx_std_17)
+# On macOS the base library makes strings and UIDs with CoreFoundation.
+if(APPLE)
+    target_link_libraries(evenflow_third_party_vst3 PUBLIC "-framework CoreFoundation")
+endif()
 unset(vst3_root)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
@@ -61,3 +65,9 @@ add_library(evenflow_third_party_rubberband STATIC
 add_library(evenflow::third_party::rubberband ALIAS evenflow_third_party_rubberband)
 target_include_directories(evenflow_third_party_rubberband SYSTEM PUBLIC
     "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
+# The defines Rubber Band's own build uses on Windows: without NOMINMAX,
+# <windows.h> turns std::min and std::max into macros and MSVC rejects them.
+if(WIN32)
+    target_compile_definitions(evenflow_third_party_rubberband PRIVATE
+        NOMINMAX _USE_MATH_DEFINES)
+endif()
