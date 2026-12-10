@@ -31,11 +31,13 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    metronome_.prepare(static_cast<std::uint32_t>(rate));
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
     const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
+    click_.assign(capacity, 0.0);
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -57,20 +59,39 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 
     const std::size_t capacity = left_.size();
+    // Read once a block, so one block never splits between outputs.
+    const std::int32_t click_channel = metronome_.output();
     for (std::size_t done = 0; done < block.frames;) {
         const std::size_t count =
             capacity == 0 ? std::size_t{block.frames} - done
                           : std::min(capacity, std::size_t{block.frames} - done);
         if (capacity != 0) {
             render(count);
+            // The metronome follows the signature of the graph in play (TR-5).
+            metronome_.render(transport,
+                              current_ != nullptr ? current_->time_signature() : TimeSignature{},
+                              done, count, click_.data());
+            if (click_channel < 0) {
+                for (std::size_t n = 0; n < count; ++n) {
+                    left_[n] += click_[n];
+                    right_[n] += click_[n];
+                }
+            }
         }
         for (std::size_t c = 0; c < block.outputs.size(); ++c) {
             float* output = block.outputs[c] + done;
             if (c < 2 && capacity != 0) {
                 // Main goes to the first two outputs (TRK-13).
                 const double* sum = c == 0 ? left_.data() : right_.data();
+                // The metronome, if it has this channel to itself, joins what
+                // Main puts there.
+                const bool click = static_cast<std::int32_t>(c) == click_channel;
                 for (std::size_t n = 0; n < count; ++n) {
-                    output[n] = static_cast<float>(sum[n]);
+                    output[n] = static_cast<float>(click ? sum[n] + click_[n] : sum[n]);
+                }
+            } else if (capacity != 0 && static_cast<std::int32_t>(c) == click_channel) {
+                for (std::size_t n = 0; n < count; ++n) {
+                    output[n] = static_cast<float>(click_[n]);
                 }
             } else {
                 std::fill_n(output, count, 0.0f);

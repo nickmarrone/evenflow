@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/musical_time.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -65,6 +66,13 @@ public:
     // Throws std::out_of_range if there is no such track.
     [[nodiscard]] const AudioTrack& track(TrackId id) const;
 
+    // The Project's one time signature (TR-5), 4/4 until set. The engine plays
+    // it once handed the Project with Engine::update().
+    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    // Throws std::invalid_argument unless the signature is valid
+    // (TimeSignature::valid()); the Project is then unchanged.
+    void set_time_signature(TimeSignature signature);
+
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
@@ -92,6 +100,7 @@ private:
     std::filesystem::path folder_;
     std::size_t scene_count_;
     std::vector<AudioTrack> tracks_;
+    TimeSignature time_signature_;
     std::uint64_t next_id_ = 1;
 };
 

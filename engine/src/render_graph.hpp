@@ -83,6 +83,8 @@ public:
     explicit RenderGraph(const Project& project);
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // The Project's time signature when compiled (TR-5).
+    [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;
 
@@ -97,6 +99,7 @@ public:
 private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    TimeSignature time_signature_;
 };
 
 } // namespace evenflow::engine

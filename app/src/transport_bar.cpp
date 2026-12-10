@@ -11,25 +11,33 @@ namespace evenflow::app {
 namespace {
 
 constexpr int refreshes_per_second = 30;
-// Until the time signature arrives (#12, TR-5), bars are four quarter notes.
-constexpr std::int32_t beats_per_bar = 4;
 
-juce::String format_position(engine::Tick tick)
+juce::String format_position(engine::Tick tick, const engine::TimeSignature& signature)
 {
-    const auto position = engine::bar_beat_tick(tick, beats_per_bar);
+    const auto position = engine::bar_beat_tick(tick, signature);
     return juce::String(position.bar) + "." + juce::String(position.beat) + "."
            + juce::String(position.tick).paddedLeft('0', 5);
 }
 
 } // namespace
 
-TransportBar::TransportBar(engine::Transport& transport)
-    : transport_(transport),
+TransportBar::TransportBar(engine::Engine& engine, engine::Project& project)
+    : engine_(engine), project_(project), transport_(engine.transport()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
               .unit = "BPM",
-              .decimals = 2})
+              .decimals = 2}),
+      numerator_({.min = engine::TimeSignature::min_numerator,
+                  .max = engine::TimeSignature::max_numerator,
+                  .default_value = static_cast<double>(engine::TimeSignature{}.numerator),
+                  .unit = "",
+                  .decimals = 0}),
+      metronome_volume_({.min = 0.0,
+                         .max = 100.0,
+                         .default_value = engine::Metronome::default_volume * 100.0,
+                         .unit = "%",
+                         .decimals = 0})
 {
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
@@ -61,6 +69,42 @@ TransportBar::TransportBar(engine::Transport& transport)
     };
     addAndMakeVisible(tempo_);
 
+    // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
+    signature_caption_.setText("Signature", juce::dontSendNotification);
+    signature_caption_.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(signature_caption_);
+    numerator_.setSliderStyle(juce::Slider::IncDecButtons);
+    numerator_.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
+    numerator_.setRange(engine::TimeSignature::min_numerator, engine::TimeSignature::max_numerator,
+                        1.0);
+    numerator_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 28);
+    numerator_.setValue(project_.time_signature().numerator, juce::dontSendNotification);
+    numerator_.onValueChange = [this] { change_time_signature(); };
+    addAndMakeVisible(numerator_);
+    over_.setText("/", juce::dontSendNotification);
+    over_.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(over_);
+    for (const int denominator : {1, 2, 4, 8, 16}) {
+        denominator_.addItem(juce::String(denominator), denominator);
+    }
+    denominator_.setSelectedId(project_.time_signature().denominator, juce::dontSendNotification);
+    denominator_.onChange = [this] { change_time_signature(); };
+    addAndMakeVisible(denominator_);
+
+    // Metronome (TR-7): on or off, and its own volume.
+    metronome_.setToggleState(engine_.metronome().enabled(), juce::dontSendNotification);
+    metronome_.onClick = [this] { engine_.metronome().set_enabled(metronome_.getToggleState()); };
+    addAndMakeVisible(metronome_);
+    metronome_volume_.setSliderStyle(juce::Slider::LinearHorizontal);
+    metronome_volume_.setRange(0.0, 100.0, 1.0);
+    metronome_volume_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 28);
+    metronome_volume_.setValue(engine_.metronome().volume() * 100.0, juce::dontSendNotification);
+    metronome_volume_.setTooltip("Metronome volume");
+    metronome_volume_.onValueChange = [this] {
+        engine_.metronome().set_volume(metronome_volume_.getValue() / 100.0);
+    };
+    addAndMakeVisible(metronome_volume_);
+
     show_state();
     startTimerHz(refreshes_per_second);
 }
@@ -82,9 +126,17 @@ void TransportBar::resized()
     area.removeFromLeft(6);
     stop_.setBounds(area.removeFromLeft(70));
     area.removeFromLeft(16);
-    position_.setBounds(area.removeFromLeft(160));
+    position_.setBounds(area.removeFromLeft(150));
     tempo_.setBounds(area.removeFromRight(170));
-    tempo_caption_.setBounds(area.removeFromRight(60));
+    tempo_caption_.setBounds(area.removeFromRight(50));
+    area.removeFromRight(8);
+    metronome_volume_.setBounds(area.removeFromRight(130));
+    metronome_.setBounds(area.removeFromRight(100));
+    area.removeFromRight(8);
+    denominator_.setBounds(area.removeFromRight(56));
+    over_.setBounds(area.removeFromRight(16));
+    numerator_.setBounds(area.removeFromRight(90));
+    signature_caption_.setBounds(area.removeFromRight(64));
 }
 
 void TransportBar::timerCallback()
@@ -96,7 +148,19 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
-    position_.setText(format_position(state.tick), juce::dontSendNotification);
+    position_.setText(format_position(state.tick, project_.time_signature()),
+                      juce::dontSendNotification);
+}
+
+void TransportBar::change_time_signature()
+{
+    const engine::TimeSignature signature{.numerator = static_cast<std::int32_t>(numerator_.getValue()),
+                                          .denominator = denominator_.getSelectedId()};
+    if (!signature.valid() || signature == project_.time_signature()) {
+        return;
+    }
+    project_.set_time_signature(signature);
+    engine_.update(project_);
 }
 
 } // namespace evenflow::app

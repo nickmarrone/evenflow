@@ -53,8 +53,9 @@ public:
     static constexpr int status_area_height = 90;
     static constexpr int audio_status_height = 28;
 
-    MainView(engine::Engine& engine, GridModel& grid, juce::String status)
-        : transport_bar_(engine.transport()), grid_(grid), status_(std::move(status)),
+    MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
+             juce::String status)
+        : transport_bar_(engine, project), grid_(grid), status_(std::move(status)),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
@@ -81,16 +82,17 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, GridModel& grid, const juce::String& status)
+    MainWindow(engine::Engine& engine, engine::Project& project, GridModel& grid,
+               const juce::String& status)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, grid, status), false);
+        setContentOwned(new MainView(engine, project, grid, status), false);
         setResizable(true, true);
-        centreWithSize(800, 600);
+        centreWithSize(1000, 600);
         setVisible(true);
     }
 
@@ -113,7 +115,7 @@ public:
     {
         open_project();
         const juce::String status = start_audio();
-        window_ = std::make_unique<MainWindow>(engine_, *grid_, status);
+        window_ = std::make_unique<MainWindow>(engine_, *project_, *grid_, status);
     }
 
     void shutdown() override

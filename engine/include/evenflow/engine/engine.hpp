@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -79,6 +80,11 @@ public:
     // The transport, for the UI to send commands to and read the state of.
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
 
+    // The metronome (TR-7): its on/off, volume and output are set from any
+    // thread. It follows the time signature of the Project last handed over
+    // by update() (TR-5).
+    [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
+
     // ---- UI thread ----------------------------------------------------------
 
     // Compiles `project` into a new render graph and hands it to the audio
@@ -142,6 +148,7 @@ private:
     static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
+    Metronome metronome_;
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
@@ -165,6 +172,7 @@ private:
     std::size_t fade_frames_ = 1;
     std::vector<double> left_;
     std::vector<double> right_;
+    std::vector<double> click_; // the metronome, mono
 };
 
 } // namespace evenflow::engine

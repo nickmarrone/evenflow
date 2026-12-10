@@ -37,6 +37,14 @@ const AudioTrack& Project::track(TrackId id) const
     return find_track(tracks_, id);
 }
 
+void Project::set_time_signature(TimeSignature signature)
+{
+    if (!signature.valid()) {
+        throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
+    }
+    time_signature_ = signature;
+}
+
 TrackId Project::add_audio_track(std::string name)
 {
     const TrackId id{next_id_++};
