@@ -8,6 +8,7 @@ add_executable(evenflow_tests
     engine/audio_file_test.cpp
     engine/engine_test.cpp
     engine/loopback_device_test.cpp
+    engine/media_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
