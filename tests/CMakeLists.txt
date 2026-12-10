@@ -1,8 +1,12 @@
 include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 
+# Test-only CLAP and VST3 plugins, and the glue that loads them.
+add_subdirectory(test_plugins)
+
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     engine/version_test.cpp
+    plugins/recorder_log_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp
     third_party/vst3_test.cpp
@@ -15,6 +19,7 @@ target_link_libraries(evenflow_tests PRIVATE
     evenflow::third_party::clap
     evenflow::third_party::rubberband
     evenflow::third_party::vst3
+    evenflow_test_plugin_host
 )
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
