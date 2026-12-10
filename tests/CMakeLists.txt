@@ -19,6 +19,7 @@ add_executable(evenflow_tests
     engine/clip_rate_test.cpp
     engine/decode_cache_test.cpp
     engine/engine_test.cpp
+    engine/grid_editing_test.cpp
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp

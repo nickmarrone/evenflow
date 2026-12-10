@@ -282,7 +282,7 @@ void TrackPlayer::render_voices(double* left, double* right, std::size_t frames)
 void RenderGraph::set_mixer(const Project& project) noexcept
 {
     for (TrackNode& node : tracks_) {
-        for (const AudioTrack& track : project.tracks()) {
+        for (const Track& track : project.tracks()) {
             if (track.id == node.id) {
                 node.mixer.gain.store(db_to_gain(track.mixer.volume_db),
                                       std::memory_order_relaxed);
@@ -371,15 +371,21 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
 }
 
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
-    : tracks_(project.tracks().size()),
+    : tracks_(static_cast<std::size_t>(std::count_if(
+          project.tracks().begin(), project.tracks().end(),
+          [](const Track& track) { return track.kind == TrackKind::audio; }))),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
-    for (std::size_t t = 0; t < tracks_.size(); ++t) {
-        const AudioTrack& track = project.tracks()[t];
-        TrackNode& node = tracks_[t];
+    // MIDI Tracks play nothing yet, so the graph holds only Audio Tracks.
+    std::size_t next = 0;
+    for (const Track& track : project.tracks()) {
+        if (track.kind != TrackKind::audio) {
+            continue;
+        }
+        TrackNode& node = tracks_[next++];
         node.id = track.id;
         for (const Slot& slot : track.slots) {
             if (slot.clip) {

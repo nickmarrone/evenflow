@@ -21,7 +21,7 @@ engine::TrackId MixerModel::id(std::size_t track) const
 
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
-    const engine::AudioTrack& column = project_.tracks().at(track);
+    const engine::Track& column = project_.tracks().at(track);
     return {.name = column.name,
             .volume_db = column.mixer.volume_db,
             .pan = column.mixer.pan,
@@ -67,7 +67,7 @@ void MixerModel::poll_meters(double seconds)
     // (added, removed or moved) starts from silence.
     std::vector<engine::TrackId> ids;
     ids.reserve(tracks.size());
-    for (const engine::AudioTrack& track : tracks) {
+    for (const engine::Track& track : tracks) {
         ids.push_back(track.id);
     }
     if (ids != metered_) {

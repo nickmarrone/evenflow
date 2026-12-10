@@ -6,7 +6,9 @@
 // A scan looks through folders for plugin files and asks a separate process
 // about each one, so a plugin that crashes or hangs while it is scanned fails
 // alone (PLG-2). What a file held is cached against its modification time, so
-// a file that has not changed is not scanned again.
+// a file that has not changed is not scanned again. A file that crashes or
+// hangs the scan twice is disabled, and skipped, until it changes or the user
+// re-enables it (PLG-2).
 //
 // Only CLAP is scanned so far; the types here are not CLAP-specific.
 
@@ -120,18 +122,27 @@ FileScan scan_clap_file(const std::filesystem::path& file, const ScanOptions& op
 // What identifies a version of a file: when it was last written and how big it is.
 struct FileStamp
 {
-    std::int64_t modified_ns = 0;  // since the file clock's epoch
+    // In the file clock's own ticks since its epoch, which differ by platform
+    // (on Windows, 100 ns since 1601): only ever compared, never converted.
+    std::int64_t modified = 0;
     std::uint64_t size = 0;
 
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
-// The stamp of the plugin file (for a macOS bundle, of the executable inside),
-// or nothing if it cannot be read.
+// The stamp of a plugin file, or nothing if it cannot be read. A plugin that
+// is a folder (a macOS bundle) is stamped as a whole: the latest time of the
+// folder and of everything in it, and the total size of its files. So
+// replacing any part of it, or touching the bundle, makes a new version.
 std::optional<FileStamp> stamp_of(const std::filesystem::path& file);
 
-// What earlier scans found, per file. Kept in the user's settings: to_text()
-// and from_text() are the whole of how it is stored.
+// A plugin file is disabled once scanning it has crashed this many times, all
+// with the same version of the file (PLG-2). A scan that hangs counts too.
+inline constexpr std::uint32_t scan_crashes_to_disable = 2;
+
+// What earlier scans found, per file, and which files crashed their scans.
+// Kept in the user's settings: to_text() and from_text() are the whole of how
+// it is stored.
 class ScanCache
 {
 public:
@@ -144,13 +155,40 @@ public:
     const Entry* find(const std::filesystem::path& file) const;
     void store(const std::filesystem::path& file, Entry entry);
     void erase(const std::filesystem::path& file);
-    // Forgets entries for files that no longer exist.
+    // Forgets entries and crash records for files that no longer exist.
     void drop_missing();
-    // A clean rescan starts from here (PLG-3).
-    void clear() { entries_.clear(); }
+    // A clean rescan starts from here (PLG-3): everything is forgotten, crash
+    // records included, so every file is scanned again.
+    void clear()
+    {
+        entries_.clear();
+        crashes_.clear();
+    }
 
+    // Files with plugins cached; crash records are not counted.
     std::size_t size() const { return entries_.size(); }
-    bool empty() const { return entries_.empty(); }
+    bool empty() const { return entries_.empty() && crashes_.empty(); }
+
+    // ---- Scans that crashed (PLG-2) ----
+
+    // Notes that scanning `file` at `stamp` crashed or hung (`kind` and
+    // `detail` say how). Crashes of another version are forgotten first.
+    void record_crash(const std::filesystem::path& file, const FileStamp& stamp,
+                      ScanFailureKind kind, std::string detail);
+    // Forgets the crashes of `file`, as when a scan of it succeeds.
+    void forget_crashes(const std::filesystem::path& file);
+    // The user re-enables a disabled file: it is scanned next time, and is
+    // disabled again only if it crashes the scan twice more.
+    void enable(const std::filesystem::path& file) { forget_crashes(file); }
+    // Whether `file` is disabled.
+    bool is_disabled(const std::filesystem::path& file) const;
+    // Whether `file` is disabled and still at `stamp`: a disabled file that
+    // has changed since is scanned again.
+    bool is_disabled(const std::filesystem::path& file, const FileStamp& stamp) const;
+    // Why `file` is disabled (the last crash counted), or nothing if it is not.
+    std::optional<ScanFailure> why_disabled(const std::filesystem::path& file) const;
+    // The disabled files, in path order, each with the last crash counted.
+    std::vector<ScanFailure> disabled() const;
 
     std::string to_text() const;
     // Text that cannot be read (damaged, or from another version) gives an
@@ -158,7 +196,16 @@ public:
     static ScanCache from_text(std::string_view text);
 
 private:
+    struct Crashes
+    {
+        FileStamp stamp;          // the version whose scans crashed
+        std::uint32_t count = 0;  // how many did
+        ScanFailureKind kind = ScanFailureKind::crashed;  // the latest crash
+        std::string detail;
+    };
+
     std::map<std::filesystem::path, Entry> entries_;
+    std::map<std::filesystem::path, Crashes> crashes_;
 };
 
 // ---- Scanning folders -------------------------------------------------------
@@ -167,15 +214,21 @@ struct ScanReport
 {
     std::vector<PluginInfo> plugins;    // everything found, new and cached
     std::vector<ScanFailure> failures;  // files that could not be scanned this time
+    // Files found that are disabled once this scan is done (PLG-2), each with
+    // the last crash counted: those skipped, and any this scan's crash
+    // disabled (also in `failures`). The user can re-enable them.
+    std::vector<ScanFailure> disabled;
     std::size_t files_found = 0;
     std::size_t files_scanned = 0;  // files a scanner process was started for
     std::size_t files_cached = 0;   // files answered from the cache
 };
 
 // Finds the CLAP plugins in `folders`. A file whose stamp matches the cache is
-// answered from it; any other file is scanned in its own process and the
-// cache updated. A file that fails is reported and left out of the cache, so
-// it is tried again next time.
+// answered from it, and a disabled file that has not changed is skipped; any
+// other file is scanned in its own process and the cache updated. A file that
+// fails is reported and left out of the cache, so it is tried again next
+// time, unless it crashed or hung: the second such scan of the same version
+// disables it (PLG-2).
 ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
                              const ScanOptions& options);
 

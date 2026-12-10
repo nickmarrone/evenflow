@@ -52,6 +52,41 @@ public:
     // Empties a Slot; a clip playing there fades out.
     void remove_clip(std::size_t track, std::size_t scene);
 
+    // Editing (GRID-6). Tracks and Scenes are addressed by position. Each
+    // edit reaches the engine as a new render graph, so it works while
+    // playing: clips it does not touch play on, and what it removes fades
+    // out. Positions out of range throw std::out_of_range.
+    void add_audio_track(const std::string& name);
+    void add_midi_track(const std::string& name);
+    void remove_track(std::size_t track);
+    void duplicate_track(std::size_t track);
+    void rename_track(std::size_t track, const std::string& name);
+    void set_track_colour(std::size_t track, std::optional<engine::Colour> colour);
+    // Moves a track to position `to`.
+    void move_track(std::size_t track, std::size_t to);
+
+    void add_scene(const std::string& name = {});
+    void remove_scene(std::size_t scene);
+    void duplicate_scene(std::size_t scene);
+    void rename_scene(std::size_t scene, const std::string& name);
+    void set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour);
+    [[nodiscard]] std::string scene_name(std::size_t scene) const;
+    void move_scene(std::size_t scene, std::size_t to);
+
+    void rename_clip(std::size_t track, std::size_t scene, const std::string& name);
+    void set_clip_colour(std::size_t track, std::size_t scene,
+                         std::optional<engine::Colour> colour);
+    // Copies a clip into the next empty Slot below it; does nothing if there
+    // is none.
+    void duplicate_clip(std::size_t track, std::size_t scene);
+    // Move or copy a clip to another Slot, replacing any clip there. Return
+    // an empty string, or a message for the user saying why the clip was
+    // refused (an audio clip on a MIDI Track).
+    std::string move_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
+                          std::size_t to_scene);
+    std::string copy_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
+                          std::size_t to_scene);
+
     // A filled Slot's launch control (GRID-3); does nothing for an empty one.
     void launch(std::size_t track, std::size_t scene);
     // A track's stop control (GRID-3).
@@ -76,6 +111,8 @@ public:
     void refresh() noexcept { engine_.reclaim(); }
 
 private:
+    [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
+
     engine::Project& project_;
     engine::Engine& engine_;
 };
