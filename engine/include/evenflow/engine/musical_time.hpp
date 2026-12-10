@@ -21,15 +21,49 @@ struct BarBeatTick {
     friend constexpr bool operator==(const BarBeatTick&, const BarBeatTick&) noexcept = default;
 };
 
-// Splits tick t (>= 0) into bars of `beats_per_bar` (> 0) quarter-note beats.
-// TODO(#12): take the Project's time signature, whose beat need not be a
-// quarter note (TR-5).
-[[nodiscard]] constexpr BarBeatTick bar_beat_tick(Tick t, std::int32_t beats_per_bar) noexcept
+// A time signature (TR-5): `numerator` beats to a bar, each beat a
+// 1/`denominator` note. The numerator is 1 to 99 and the denominator 1, 2, 4,
+// 8 or 16; the default is 4/4.
+struct TimeSignature {
+    static constexpr std::int32_t min_numerator = 1;
+    static constexpr std::int32_t max_numerator = 99;
+
+    std::int32_t numerator = 4;
+    std::int32_t denominator = 4;
+
+    [[nodiscard]] static constexpr bool valid_denominator(std::int32_t denominator) noexcept
+    {
+        return denominator == 1 || denominator == 2 || denominator == 4 || denominator == 8
+               || denominator == 16;
+    }
+    [[nodiscard]] constexpr bool valid() const noexcept
+    {
+        return numerator >= min_numerator && numerator <= max_numerator
+               && valid_denominator(denominator);
+    }
+
+    // One beat, in ticks: a whole note is four quarter notes.
+    [[nodiscard]] constexpr Tick ticks_per_beat() const noexcept
+    {
+        return 4 * ticks_per_quarter_note / denominator;
+    }
+    [[nodiscard]] constexpr Tick ticks_per_bar() const noexcept
+    {
+        return numerator * ticks_per_beat();
+    }
+
+    friend constexpr bool operator==(const TimeSignature&, const TimeSignature&) noexcept = default;
+};
+
+// Splits tick t (>= 0) into bars of the time signature, counted from tick 0
+// (TR-12). `tick` is the ticks into the beat.
+[[nodiscard]] constexpr BarBeatTick bar_beat_tick(Tick t, const TimeSignature& signature) noexcept
 {
-    const Tick beats = t / ticks_per_quarter_note;
-    return BarBeatTick{.bar = beats / beats_per_bar + 1,
-                       .beat = static_cast<std::int32_t>(beats % beats_per_bar) + 1,
-                       .tick = t % ticks_per_quarter_note};
+    const Tick per_beat = signature.ticks_per_beat();
+    const Tick beats = t / per_beat;
+    return BarBeatTick{.bar = beats / signature.numerator + 1,
+                       .beat = static_cast<std::int32_t>(beats % signature.numerator) + 1,
+                       .tick = t % per_beat};
 }
 
 // A tempo, between 20 and 999 BPM in steps of 0.01 BPM, default 120 (TR-4).

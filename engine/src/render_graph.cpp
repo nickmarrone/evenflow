@@ -102,7 +102,8 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames) noexce
     }
 }
 
-RenderGraph::RenderGraph(const Project& project) : tracks_(project.tracks().size())
+RenderGraph::RenderGraph(const Project& project)
+    : tracks_(project.tracks().size()), time_signature_(project.time_signature())
 {
     for (std::size_t t = 0; t < tracks_.size(); ++t) {
         const AudioTrack& track = project.tracks()[t];

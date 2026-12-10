@@ -230,17 +230,46 @@ TEST_CASE("A tempo change keeps the position exact", "[engine][TR-4][TR-6]")
           == (numerator % denominator) * fast.fraction_denominator());
 }
 
-TEST_CASE("A tick reads as bars, beats and ticks, counted from 1", "[engine][UI-2]")
+TEST_CASE("A tick reads as bars, beats and ticks, counted from 1", "[engine][UI-2][TR-5]")
 {
     using evenflow::engine::bar_beat_tick;
     using evenflow::engine::BarBeatTick;
+    using evenflow::engine::TimeSignature;
+    constexpr Tick beat = ticks_per_quarter_note;
+    constexpr TimeSignature four_four{4, 4};
+
+    CHECK(bar_beat_tick(0, four_four) == BarBeatTick{1, 1, 0});
+    CHECK(bar_beat_tick(1, four_four) == BarBeatTick{1, 1, 1});
+    CHECK(bar_beat_tick(beat - 1, four_four) == BarBeatTick{1, 1, beat - 1});
+    CHECK(bar_beat_tick(beat, four_four) == BarBeatTick{1, 2, 0});
+    CHECK(bar_beat_tick(4 * beat, four_four) == BarBeatTick{2, 1, 0});
+    CHECK(bar_beat_tick(4 * beat * 99 + 3 * beat + 7, four_four) == BarBeatTick{100, 4, 7});
+    CHECK(bar_beat_tick(3 * beat, TimeSignature{3, 4}) == BarBeatTick{2, 1, 0});
+    // The beat is a 1/denominator note.
+    CHECK(bar_beat_tick(3 * beat, TimeSignature{6, 8}) == BarBeatTick{2, 1, 0});
+    CHECK(bar_beat_tick(3 * beat, TimeSignature{3, 8}) == BarBeatTick{3, 1, 0});
+    CHECK(bar_beat_tick(beat / 4 * 5 + 2, TimeSignature{4, 16}) == BarBeatTick{2, 2, 2});
+    CHECK(bar_beat_tick(7 * beat, TimeSignature{1, 2}) == BarBeatTick{4, 1, beat});
+}
+
+TEST_CASE("A time signature is 1 to 99 over 1, 2, 4, 8 or 16, default 4/4", "[engine][TR-5]")
+{
+    using evenflow::engine::TimeSignature;
     constexpr Tick beat = ticks_per_quarter_note;
 
-    CHECK(bar_beat_tick(0, 4) == BarBeatTick{1, 1, 0});
-    CHECK(bar_beat_tick(1, 4) == BarBeatTick{1, 1, 1});
-    CHECK(bar_beat_tick(beat - 1, 4) == BarBeatTick{1, 1, beat - 1});
-    CHECK(bar_beat_tick(beat, 4) == BarBeatTick{1, 2, 0});
-    CHECK(bar_beat_tick(4 * beat, 4) == BarBeatTick{2, 1, 0});
-    CHECK(bar_beat_tick(4 * beat * 99 + 3 * beat + 7, 4) == BarBeatTick{100, 4, 7});
-    CHECK(bar_beat_tick(3 * beat, 3) == BarBeatTick{2, 1, 0});
+    CHECK(TimeSignature{} == TimeSignature{4, 4});
+    CHECK(TimeSignature{1, 1}.valid());
+    CHECK(TimeSignature{99, 16}.valid());
+    CHECK_FALSE(TimeSignature{0, 4}.valid());
+    CHECK_FALSE(TimeSignature{100, 4}.valid());
+    CHECK_FALSE(TimeSignature{4, 3}.valid());
+    CHECK_FALSE(TimeSignature{4, 32}.valid());
+    CHECK_FALSE(TimeSignature{4, 0}.valid());
+
+    CHECK(TimeSignature{4, 4}.ticks_per_beat() == beat);
+    CHECK(TimeSignature{6, 8}.ticks_per_beat() == beat / 2);
+    CHECK(TimeSignature{3, 16}.ticks_per_beat() == beat / 4);
+    CHECK(TimeSignature{3, 2}.ticks_per_beat() == 2 * beat);
+    CHECK(TimeSignature{1, 1}.ticks_per_bar() == 4 * beat);
+    CHECK(TimeSignature{7, 8}.ticks_per_bar() == 7 * beat / 2);
 }

@@ -164,3 +164,20 @@ TEST_CASE("Edits name an existing track and Scene", "[engine][GRID-1]")
     // Nothing was copied for the refused imports.
     CHECK_FALSE(fs::exists(folder.path() / "media" / "kick.wav"));
 }
+
+TEST_CASE("A Project has one time signature, 4/4 until set, and refuses invalid ones",
+          "[engine][TR-5]")
+{
+    using evenflow::engine::TimeSignature;
+    TempFolder folder;
+    Project project(folder.path());
+
+    CHECK(project.time_signature() == TimeSignature{4, 4});
+    project.set_time_signature({7, 8});
+    CHECK(project.time_signature() == TimeSignature{7, 8});
+
+    CHECK_THROWS_AS(project.set_time_signature({0, 4}), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_time_signature({100, 4}), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_time_signature({4, 3}), std::invalid_argument);
+    CHECK(project.time_signature() == TimeSignature{7, 8});
+}
