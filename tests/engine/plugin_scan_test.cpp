@@ -97,8 +97,10 @@ private:
 };
 
 // Moves a file's modification time on, as a rebuild or an update would.
-void touch(const fs::path& file)
+void touch(const fs::path& plugin)
 {
+    // The file that is loaded: inside the bundle on macOS, where the bundle's own time is not it.
+    const fs::path file = clap_module_path(plugin);
     fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
 }
 
@@ -520,7 +522,7 @@ TEST_CASE("A scanner whose answer cannot be read is a failure, not a plugin list
 #ifdef _WIN32
     const fs::path not_a_scanner = "C:\\Windows\\System32\\whoami.exe";
 #else
-    const fs::path not_a_scanner = "/bin/true";
+    const fs::path not_a_scanner = fs::exists("/bin/true") ? "/bin/true" : "/usr/bin/true";
 #endif
     if (!fs::exists(not_a_scanner)) {
         SKIP("no stand-in executable on this machine");

@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <thread>
 
 #ifndef EVENFLOW_TEST_PLUGIN_KIND
@@ -440,10 +441,22 @@ const clap_plugin_factory_t factory = {factory_count, factory_descriptor, factor
 void misbehave_when_scanned()
 {
     if constexpr (plugin_kind == Kind::crash) {
+#ifdef _WIN32
+        char* owned = nullptr;
+        std::size_t length = 0;
+        if (_dupenv_s(&owned, &length, "EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR") != 0 ||
+            owned == nullptr) {
+            return;
+        }
+        const std::string behaviour_text{owned};
+        std::free(owned);
+        const char* behaviour = behaviour_text.c_str();
+#else
         const char* behaviour = std::getenv("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
         if (behaviour == nullptr) {
             return;
         }
+#endif
         if (std::strcmp(behaviour, "crash") == 0) {
             std::abort();
         }
