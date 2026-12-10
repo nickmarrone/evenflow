@@ -3,6 +3,7 @@
 // Editing the Grid (GRID-6): the Project's operations on tracks, Scenes and
 // clips, and what they do to clips playing at the time, rendered offline.
 
+#include "unity_level.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -60,9 +61,9 @@ struct Playing {
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    TrackId a = project.add_audio_track("A");
-    TrackId b = project.add_audio_track("B");
-    TrackId empty = project.add_audio_track("Empty");
+    TrackId a = evenflow::test::add_unity_track(project, "A");
+    TrackId b = evenflow::test::add_unity_track(project, "B");
+    TrackId empty = evenflow::test::add_unity_track(project, "Empty");
     std::vector<float> tone = sine(48000, 440.0, 0.25);
     ClipId clip_a{};
     ClipId clip_b{};
@@ -137,8 +138,8 @@ TEST_CASE("Tracks are added, renamed, coloured, duplicated, moved and deleted", 
 {
     TempFolder folder;
     Project project(folder.path(), 3);
-    const TrackId one = project.add_audio_track("One");
-    const TrackId two = project.add_audio_track("Two");
+    const TrackId one = evenflow::test::add_unity_track(project, "One");
+    const TrackId two = evenflow::test::add_unity_track(project, "Two");
     const TrackId midi = project.add_midi_track("Notes");
     CHECK(project.track(midi).kind == TrackKind::midi);
     CHECK(project.track(midi).slots.size() == 3);

@@ -19,3 +19,12 @@
 [submodule "third_party/JUCE"]
 	path = third_party/JUCE
 	url = https://github.com/juce-framework/JUCE.git
+[submodule "third_party/dr_libs"]
+	path = third_party/dr_libs
+	url = https://github.com/mackron/dr_libs.git
+[submodule "third_party/stb"]
+	path = third_party/stb
+	url = https://github.com/nothings/stb.git
+[submodule "third_party/libsamplerate"]
+	path = third_party/libsamplerate
+	url = https://github.com/libsndfile/libsamplerate.git

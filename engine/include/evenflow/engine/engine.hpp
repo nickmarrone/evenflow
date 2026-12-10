@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -57,6 +58,21 @@ struct TrackPlayback {
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
+// Each track's mixer strip (volume, pan, mute, solo) and Main's volume come
+// from the Project (MIX-1..4, MIX-7) and sit between a track's clips and
+// Main: the track's stereo output is scaled by its strip, and the products are
+// added to Main, in track order, without limiting (SIG-2). A fader move does
+// not recompile the graph: update_mixer() stores the Project's mixer values
+// in atomics the graph owns, the audio thread reads them at the start of each
+// block, and it moves each gain to its new value in a straight line over
+// mixer_ramp_seconds, so mute, solo and faders never click.
+//
+// A clip whose file is at another sample rate than the device's plays from a
+// copy converted to the device rate with high-quality interpolation (AUD-5),
+// made on the UI thread in update() (and again in prepare() if the rate
+// changed), never on the audio thread. The copy is kept for as long as the
+// Project holds the clip.
+//
 // Edits never click (RT-2): a clip that is removed, replaced, or stopped
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
 //
@@ -68,6 +84,9 @@ public:
     // How long a removed, replaced or stopped clip takes to fade out: a few
     // milliseconds (RT-2; proposed).
     static constexpr double fade_seconds = 0.004;
+    // How long a gain takes to reach a new mixer value: a few milliseconds,
+    // short enough to feel immediate and long enough not to click (proposed).
+    static constexpr double mixer_ramp_seconds = 0.005;
 
     Engine() = default;
     // With another time source for the dropout and CPU load measurement
@@ -81,7 +100,10 @@ public:
 
     // Throws std::invalid_argument unless format.sample_rate rounds to a whole
     // number of samples a second that fits in 32 bits: the transport's exact
-    // time keeping needs one, and every supported rate is (IO-3).
+    // time keeping needs one, and every supported rate is (IO-3). If the rate
+    // differs from the one the last update() compiled for, the Project is
+    // compiled again for the new rate (so call it from the UI thread, not
+    // while update() runs).
     void prepare(const AudioFormat& format) override;
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
@@ -104,6 +126,13 @@ public:
     // thread, which plays it from the start of its next block (RT-2). A graph
     // handed over earlier and not yet taken is dropped. Allocates.
     void update(const Project& project);
+
+    // Hands the mixer's settings in `project` (each track's volume, pan, mute
+    // and solo, and Main's volume) to the audio thread without compiling a
+    // new graph, for a fader move (MIX-1..4, MIX-7). Cheap, never allocates.
+    // Only changes to tracks the engine already has take effect; a track added
+    // since needs update(), which carries the mixer settings too.
+    void update_mixer(const Project& project) noexcept;
 
     // Launches `clip` on `track`, replacing the clip the track was playing
     // (GRID-2, GRID-3). Counted from the start of the next block, it takes
@@ -155,6 +184,11 @@ private:
         std::size_t frames_left = 0;
     };
 
+    // UI thread. Compiles `project` for the device rate and hands it over.
+    void compile(const Project& project);
+    // UI thread. The audio a clip holding `audio` plays at the device rate.
+    std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
+
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
@@ -179,6 +213,17 @@ private:
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
 
+    // UI thread only: what update() last compiled, to compile it again if the
+    // device's rate changes, and the converted audio made for it.
+    struct Converted {
+        std::shared_ptr<const AudioData> source; // keeps the key's address unique
+        std::shared_ptr<const AudioData> audio;
+        bool used = false;
+    };
+    std::optional<Project> compiled_project_;
+    std::uint32_t device_rate_ = 0; // 0 until prepare()
+    std::vector<Converted> converted_;
+
     // Audio thread to UI thread.
     SpscQueue<RenderGraph*, 32> retired_;
     std::atomic<RenderGraph*> adopted_{nullptr}; // the graph the audio thread plays
@@ -194,6 +239,9 @@ private:
     std::size_t fade_frames_ = 1;
     std::vector<double> left_;
     std::vector<double> right_;
+    std::vector<double> track_left_;  // one track's output, before its strip
+    std::vector<double> track_right_;
+    std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
 };
 

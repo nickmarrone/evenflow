@@ -10,17 +10,26 @@
 // Launch quantization is resolved when compiling: each clip carries the
 // distance between its launch boundaries in ticks, and the graph the one for
 // stopping a track, so the audio thread only counts ticks.
+//
+// The mixer's settings (MIX-1..4, MIX-7) are not part of that structure: each
+// track node and the graph hold them as atomics, which the UI thread writes
+// (RenderGraph::set_mixer()) and the audio thread reads once per block, so a
+// fader move needs no new graph. The audio thread smooths what it reads with
+// GainRamps, and those, like the players, are carried over to the next graph.
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/transport.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -95,6 +104,14 @@ public:
     // The clip playing (not fading out); audio is nullptr if none.
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
     [[nodiscard]] const PendingAction& pending() const noexcept { return pending_; }
+    // Nothing sounds, and nothing starts in the block begun: rendering adds
+    // nothing (SIG-3).
+    [[nodiscard]] bool idle() const noexcept
+    {
+        return playing_.audio == nullptr && due_in_ == not_due
+               && std::all_of(fading_.begin(), fading_.end(),
+                              [](const Voice& voice) { return voice.audio == nullptr; });
+    }
 
 private:
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
@@ -113,10 +130,35 @@ private:
     std::size_t due_in_ = not_due;
 };
 
+// A track's mixer strip as the UI thread sets it and the audio thread reads
+// it. Each field is its own atomic, so a block may see a pan from a moment
+// after its volume; the ramps hide that.
+struct MixerSettings {
+    std::atomic<double> gain{1.0}; // volume as a linear gain (MIX-1)
+    std::atomic<double> pan{0.0};  // -1 to +1 (MIX-2)
+    std::atomic<bool> mute{false}; // MIX-3
+    std::atomic<bool> solo{false}; // MIX-4
+    static_assert(std::atomic<double>::is_always_lock_free);
+    static_assert(std::atomic<bool>::is_always_lock_free);
+};
+
+// Where a mix is built: Main's 64-bit accumulators, and room for one track's
+// output at a time. Each holds at least `frames` samples.
+struct MixBus {
+    double* left = nullptr;
+    double* right = nullptr;
+    double* track_left = nullptr;
+    double* track_right = nullptr;
+};
+
 struct TrackNode {
     TrackId id{};
     std::vector<ClipNode> clips;
     TrackPlayer player;
+    MixerSettings mixer;
+    // The gains actually applied to the track's left and right output.
+    GainRamp left_gain;
+    GainRamp right_gain;
     // Published by the audio thread after each block, for the UI: the id of
     // the clip playing (0 for none; Project ids start at 1), its position,
     // and the id of the clip waiting to launch (0 for none).
@@ -127,10 +169,16 @@ struct TrackNode {
     static_assert(std::atomic<std::size_t>::is_always_lock_free);
 };
 
+// Gives the audio a clip plays: the clip's own, or a copy converted to the
+// device's sample rate (AUD-5).
+using AudioSelector =
+    std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
+
 class RenderGraph {
 public:
-    // Compiles the Project's tracks and clips. UI thread; allocates.
-    explicit RenderGraph(const Project& project);
+    // Compiles the Project's tracks and clips; each clip plays the audio
+    // `select` returns for its own. UI thread; allocates.
+    RenderGraph(const Project& project, const AudioSelector& select);
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // The Project's time signature when compiled (TR-5).
@@ -138,6 +186,26 @@ public:
     // Ticks between the boundaries a track's stop control waits for: the
     // Project's launch quantization (GRID-3); 0 for at once.
     [[nodiscard]] Tick stop_step() const noexcept { return stop_step_; }
+    // Copies the mixer's settings from `project` to this graph's tracks, found
+    // by id, and to Main. UI thread, any time, even while the graph plays: it
+    // only stores to atomics. A track the graph does not have is skipped (it
+    // needs a new graph first, see Engine::update()).
+    void set_mixer(const Project& project) noexcept;
+    // Audio thread: whether any track is soloed (MIX-4).
+    [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
+
+    // Audio thread: renders `frames` frames of every track and adds them to
+    // `bus.left` and `bus.right`, each through its strip's volume, pan, mute
+    // and solo (`any_solo` is the answer for the graph in play). The tracks are
+    // added in order, each product and sum in 64 bits (SIG-4); nothing is
+    // limited (SIG-2). Gains change over `ramp_frames` frames.
+    void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
+                    std::size_t fade_frames, std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: scales the first `frames` frames of Main's sum by Main's
+    // volume (MIX-7).
+    void apply_main_volume(double* left, double* right, std::size_t frames,
+                           std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;
 
@@ -152,6 +220,8 @@ public:
 private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    std::atomic<double> main_gain_{1.0};
+    GainRamp main_ramp_;
     TimeSignature time_signature_;
     Tick stop_step_ = 0;
 };

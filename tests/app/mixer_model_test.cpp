@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/app/control_model.hpp>
+#include <evenflow/app/mixer_model.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+using Catch::Approx;
+using evenflow::app::ControlModel;
+using evenflow::app::MixerModel;
+using evenflow::engine::AudioFormat;
+using evenflow::engine::Engine;
+using evenflow::engine::OfflineRenderer;
+using evenflow::engine::Project;
+using evenflow::test::float_wav_file;
+using evenflow::test::TempFolder;
+
+namespace {
+
+constexpr double inf = std::numeric_limits<double>::infinity();
+const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+
+struct App {
+    TempFolder sources;
+    TempFolder folder;
+    Project project{folder.path(), 2};
+    Engine engine;
+    App()
+    {
+        project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
+        (void)project.add_audio_track("Audio 1");
+        (void)project.add_audio_track("Audio 2");
+    }
+};
+
+} // namespace
+
+TEST_CASE("The mixer shows a strip for each track, and Main", "[app][UI-1][MIX-7]")
+{
+    App app;
+    const MixerModel mixer(app.project, app.engine);
+    REQUIRE(mixer.track_count() == 2);
+    const auto strip = mixer.strip(1);
+    CHECK(strip.name == "Audio 2");
+    CHECK(strip.volume_db == 0.0);
+    CHECK(strip.pan == 0.0);
+    CHECK_FALSE(strip.mute);
+    CHECK_FALSE(strip.solo);
+    CHECK(mixer.main_volume_db() == 0.0);
+    CHECK_THROWS_AS((void)mixer.strip(2), std::out_of_range);
+}
+
+TEST_CASE("The mixer's controls change the Project's strips", "[app][MIX-1][MIX-2][MIX-3]")
+{
+    App app;
+    MixerModel mixer(app.project, app.engine);
+    mixer.set_volume_db(0, -9.0);
+    mixer.set_pan(0, 0.5);
+    mixer.set_mute(1, true);
+    mixer.set_main_volume_db(-2.0);
+
+    CHECK(app.project.tracks()[0].mixer.volume_db == -9.0);
+    CHECK(app.project.tracks()[0].mixer.pan == 0.5);
+    CHECK(app.project.tracks()[1].mixer.mute);
+    CHECK(app.project.main_volume_db() == -2.0);
+    CHECK(mixer.strip(0).volume_db == -9.0);
+    CHECK(mixer.main_volume_db() == -2.0);
+    CHECK_THROWS_AS(mixer.set_volume_db(5, 0.0), std::out_of_range);
+}
+
+TEST_CASE("Solo is exclusive, and adds with the modifier", "[app][MIX-4]")
+{
+    App app;
+    MixerModel mixer(app.project, app.engine);
+    mixer.toggle_solo(0, false);
+    CHECK(mixer.strip(0).solo);
+    mixer.toggle_solo(1, false);
+    CHECK_FALSE(mixer.strip(0).solo);
+    CHECK(mixer.strip(1).solo);
+    mixer.toggle_solo(0, true);
+    CHECK(mixer.strip(0).solo);
+    CHECK(mixer.strip(1).solo);
+    // The button toggles: pressed on a soloed track, it un-soloes it and
+    // leaves the others as they are.
+    mixer.toggle_solo(1, false);
+    CHECK_FALSE(mixer.strip(1).solo);
+    CHECK(mixer.strip(0).solo);
+}
+
+TEST_CASE("The volume control runs from -inf dB to +6 dB and resets to 0 dB",
+          "[app][UI-21][MIX-1]")
+{
+    ControlModel volume(MixerModel::volume_control());
+    CHECK(volume.value() == 0.0);
+    CHECK(volume.spec().max == 6.0);
+    CHECK(volume.spec().unit == "dB");
+
+    // The bottom of the control is silence.
+    volume.set_value(-1000.0);
+    CHECK(volume.display() == "-inf dB");
+    CHECK(MixerModel::volume_from_control(volume.value()) == -inf);
+    CHECK(MixerModel::volume_from_control(-12.0) == -12.0);
+    CHECK(MixerModel::control_from_volume(-inf) == volume.spec().min);
+    CHECK(MixerModel::control_from_volume(-3.0) == -3.0);
+    volume.reset();
+    REQUIRE(volume.set_text("-inf"));
+    CHECK(MixerModel::volume_from_control(volume.value()) == -inf);
+    volume.reset();
+    CHECK(volume.is_default());
+}
+
+TEST_CASE("The pan control goes from 100% left to 100% right and resets to the centre",
+          "[app][UI-21][MIX-2]")
+{
+    ControlModel pan(MixerModel::pan_control());
+    CHECK(pan.value() == 0.0);
+    CHECK(pan.spec().min == -100.0);
+    CHECK(pan.spec().max == 100.0);
+    CHECK(MixerModel::pan_from_control(50.0) == Approx(0.5));
+    CHECK(MixerModel::control_from_pan(-1.0) == -100.0);
+    pan.set_value(30.0);
+    pan.reset();
+    CHECK(pan.is_default());
+}
+
+TEST_CASE("A fader move reaches the running engine without a new graph", "[app][MIX-1]")
+{
+    App app;
+    const std::vector<float> samples(48000, 0.5f);
+    const auto file = app.sources.write("level.wav", float_wav_file(48000, {samples}));
+    const auto track = app.project.tracks()[0].id;
+    const auto clip = app.project.import_audio_clip(track, 0, file).id;
+    app.engine.update(app.project);
+    OfflineRenderer renderer(app.engine, stereo);
+    REQUIRE(app.engine.launch_clip(track, clip));
+    (void)renderer.render(100);
+
+    MixerModel mixer(app.project, app.engine);
+    mixer.set_volume_db(0, MixerModel::volume_from_control(-1000.0)); // silence
+    (void)renderer.render(1000);
+    const auto silent = renderer.render(64);
+    CHECK(silent[0].back() == 0.0f);
+
+    mixer.set_volume_db(0, 0.0);
+    (void)renderer.render(1000);
+    // Back at 0 dB, and 3 dB down at the centre (MIX-2).
+    CHECK(renderer.render(64)[0].back()
+          == static_cast<float>(0.5 * evenflow::engine::pan_gains(0.0).left));
+}

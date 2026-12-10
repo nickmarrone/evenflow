@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/unity_level.hpp"
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/grid_model.hpp>
@@ -41,7 +42,7 @@ struct App {
     Engine engine;
     App()
     {
-        (void)project.add_audio_track("Audio 1");
+        (void)evenflow::test::add_unity_track(project, "Audio 1");
         // At once, so the tests need not wait for a bar line.
         project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
     }
