@@ -22,3 +22,39 @@ if(EVENFLOW_WITH_JACK)
     )
     evenflow_target_defaults(evenflow_app_jack)
 endif()
+
+# ---- The Evenflow app -----------------------------------------------------
+# Linux only for now: the other platforms build and test the engine but have
+# no audio device yet (milestone 1).
+if(EVENFLOW_WITH_JACK)
+    # JUCE compiles its module sources into the target that links them. Build
+    # them in a library of their own, without our strict warnings, and pass on
+    # their headers and definitions to the app.
+    add_library(evenflow_juce_gui STATIC)
+    target_link_libraries(evenflow_juce_gui
+        PRIVATE juce::juce_gui_basics
+        PUBLIC juce::juce_recommended_config_flags
+    )
+    target_compile_definitions(evenflow_juce_gui PUBLIC
+        JUCE_STANDALONE_APPLICATION=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+    )
+    target_include_directories(evenflow_juce_gui SYSTEM INTERFACE
+        $<TARGET_PROPERTY:evenflow_juce_gui,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(evenflow_juce_gui INTERFACE
+        $<TARGET_PROPERTY:evenflow_juce_gui,COMPILE_DEFINITIONS>)
+
+    juce_add_gui_app(evenflow_app
+        PRODUCT_NAME "Evenflow"
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE
+    )
+    target_sources(evenflow_app PRIVATE src/main.cpp)
+    target_link_libraries(evenflow_app PRIVATE
+        evenflow_juce_gui
+        evenflow::engine
+        evenflow::app_jack
+    )
+    evenflow_target_defaults(evenflow_app)
+endif()

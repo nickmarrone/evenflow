@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Evenflow application: a window, the engine, and the JACK client that
+// connects the engine to the audio device (IO-1). Closing the window stops
+// the JACK client, which releases the engine, before the app exits.
+
+#include <evenflow/app/jack_client.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/version.hpp>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <memory>
+#include <string>
+
+namespace evenflow::app {
+namespace {
+
+const juce::String application_name = "Evenflow";
+
+// For now the window only says whether audio is running.
+class StatusView final : public juce::Component {
+public:
+    explicit StatusView(juce::String status) : status_(std::move(status)) {}
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+        g.setColour(juce::Colours::white);
+        g.setFont(juce::FontOptions(16.0f));
+        g.drawFittedText(status_, getLocalBounds().reduced(20), juce::Justification::centred, 4);
+    }
+
+private:
+    juce::String status_;
+};
+
+class MainWindow final : public juce::DocumentWindow {
+public:
+    explicit MainWindow(const juce::String& status)
+        : DocumentWindow(application_name,
+                         juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
+                             juce::ResizableWindow::backgroundColourId),
+                         DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar(true);
+        setContentOwned(new StatusView(status), false);
+        setResizable(true, true);
+        centreWithSize(800, 500);
+        setVisible(true);
+    }
+
+    void closeButtonPressed() override
+    {
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+};
+
+class Application final : public juce::JUCEApplication {
+public:
+    const juce::String getApplicationName() override { return application_name; }
+    const juce::String getApplicationVersion() override
+    {
+        return juce::String(std::string(engine::version()));
+    }
+    bool moreThanOneInstanceAllowed() override { return true; }
+
+    void initialise(const juce::String&) override
+    {
+        window_ = std::make_unique<MainWindow>(start_audio());
+    }
+
+    void shutdown() override
+    {
+        // Stops the audio thread and releases the engine before anything else
+        // goes away.
+        jack_.reset();
+        window_.reset();
+    }
+
+    void systemRequestedQuit() override { quit(); }
+
+private:
+    juce::String start_audio()
+    {
+        JackClientOptions options;
+        options.client_name = application_name.toStdString();
+        try {
+            jack_ = std::make_unique<JackClient>(engine_, options);
+        } catch (const JackError& error) {
+            // The ALSA fallback (IO-1) comes later; until then, run silent.
+            juce::Logger::writeToLog(juce::String("No audio: ") + error.what());
+            return juce::String("No audio: ") + error.what();
+        }
+        const auto& format = jack_->format();
+        return juce::String("Playing through JACK as \"") + jack_->name() + "\" at "
+               + juce::String(format.sample_rate, 0) + " Hz, "
+               + juce::String(format.max_block_frames) + " frames";
+    }
+
+    // Declared before the JACK client, so it outlives the client's callbacks.
+    engine::Engine engine_;
+    std::unique_ptr<JackClient> jack_;
+    std::unique_ptr<MainWindow> window_;
+};
+
+} // namespace
+} // namespace evenflow::app
+
+START_JUCE_APPLICATION(evenflow::app::Application)

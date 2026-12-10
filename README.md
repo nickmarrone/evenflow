@@ -14,11 +14,21 @@ cd evenflow
 cmake --workflow --preset debug
 ```
 
-The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and the sanitizer builds `asan` (AddressSanitizer), `ubsan` (UndefinedBehaviorSanitizer), `tsan` (ThreadSanitizer) and `rtsan` (RealtimeSanitizer, which needs clang 20 or newer). On Linux, configuring builds JUCE's helper tool, which needs the FreeType and Fontconfig development packages (Debian and Ubuntu: `libfreetype-dev libfontconfig1-dev`; the app will need more, see the CI workflow). In an existing clone without submodules, run `git submodule update --init --recursive` first.
+The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and the sanitizer builds `asan` (AddressSanitizer), `ubsan` (UndefinedBehaviorSanitizer), `tsan` (ThreadSanitizer) and `rtsan` (RealtimeSanitizer, which needs clang 20 or newer). On Linux, configuring builds JUCE's helper tool, which needs the FreeType and Fontconfig development packages (Debian and Ubuntu: `libfreetype-dev libfontconfig1-dev`; the app needs more, see the CI workflow, including the JACK headers: `libjack-jackd2-dev`). In an existing clone without submodules, run `git submodule update --init --recursive` first.
 
 To rebuild and test after a change: `cmake --build --preset debug && ctest --preset debug`.
 
 To run the tests under a sanitizer, use its preset the same way, for example `cmake --workflow --preset asan` or `cmake --workflow --preset rtsan`. CI runs all four on every push. See [AGENTS.md](AGENTS.md#sanitizers) for what each checks and how to mark real-time code.
+
+## Run
+
+On Linux, Evenflow is a JACK client. Under PipeWire, start it through PipeWire's JACK library unless your distribution already makes that the default:
+
+```sh
+pw-jack build/debug/app/evenflow_app_artefacts/Debug/Evenflow
+```
+
+It appears in the audio graph as `Evenflow`, with ports `Main L` and `Main R`. With no JACK server it opens without audio.
 
 ## Licence
 
