@@ -21,3 +21,5 @@ To rebuild and test after a change: `cmake --build --preset debug && ctest --pre
 ## Licence
 
 Evenflow is free software under the [GNU Affero General Public License v3](LICENSE) ([why](docs/adr/0001-license-agplv3.md)).
+
+Third-party code and its licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
