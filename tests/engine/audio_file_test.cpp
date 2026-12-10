@@ -269,7 +269,7 @@ TEST_CASE("Files that are not readable WAV files are refused with a message", "[
         append_tag(text, "This is not a sound file at all.");
         const auto file = folder.write("notes.txt", text);
         CHECK_THROWS_WITH(read_audio_file(file), ContainsSubstring("notes.txt")
-                                                     && ContainsSubstring("not a WAV file"));
+                                                     && ContainsSubstring("not an audio file"));
     }
     SECTION("a compressed encoding")
     {

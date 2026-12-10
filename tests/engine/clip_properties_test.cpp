@@ -139,17 +139,29 @@ TEST_CASE("Without an end a clip plays to the end of the file", "[engine][AUD-40
     CHECK(silent(played[0], 1000, 2000));
 }
 
-TEST_CASE("A region keeps its frames when the file's rate differs from the engine's",
-          "[engine][AUD-40]")
+TEST_CASE("A region is in frames of the file, whatever rate the engine plays at",
+          "[engine][AUD-5][AUD-40]")
 {
-    // Start and end are frames of the file: 24 kHz frames 100..300 of the file
-    // are 200..600 at 48 kHz, as a converted copy would have them.
-    Grid grid(ramp(1000));
-    CHECK(grid.project.track(grid.track).slots[0].clip->region_end() == 1000);
-    grid.project.set_clip_region(grid.track, 0, 100, 300);
-    const AudioClip& clip = *grid.project.track(grid.track).slots[0].clip;
-    CHECK(clip.start == 100);
-    CHECK(clip.region_end() == 300);
+    // 24 kHz file frames 1000..2000 are 2000..4000 at the engine's 48 kHz.
+    TempFolder sources;
+    TempFolder folder;
+    Project project(folder.path());
+    project.set_launch_quantization(LaunchQuantization::none());
+    const TrackId track = project.add_audio_track("Audio 1");
+    const auto file = sources.write("slow.wav", float_wav_file(24000, {Samples(6000, 0.5f)}));
+    const ClipId clip = project.import_audio_clip(track, 0, file).id;
+    project.set_clip_region(track, 0, 1000, 2000);
+    project.set_clip_declick(track, 0, false);
+    Engine engine;
+    OfflineRenderer renderer(engine, stereo);
+    engine.update(project);
+
+    REQUIRE(engine.launch_clip(track, clip));
+    const auto played = renderer.render(6000);
+    const auto loud = static_cast<std::size_t>(std::count_if(
+        played[0].begin(), played[0].end(), [](float s) { return std::abs(s) > 0.1f; }));
+    CHECK(loud >= 1990);
+    CHECK(loud <= 2010);
 }
 
 TEST_CASE("Region properties refuse values that make no sense", "[engine][AUD-40][AUD-42]")

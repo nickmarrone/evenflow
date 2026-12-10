@@ -11,8 +11,11 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
+    engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
+    engine/clip_rate_test.cpp
+    engine/decode_cache_test.cpp
     engine/engine_test.cpp
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
@@ -26,6 +29,7 @@ add_executable(evenflow_tests
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/realtime_test.cpp
+    engine/resample_test.cpp
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
@@ -39,6 +43,7 @@ add_executable(evenflow_tests
 )
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
+    EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
     EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>")

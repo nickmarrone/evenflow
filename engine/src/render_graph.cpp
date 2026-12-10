@@ -284,7 +284,7 @@ void TrackPlayer::render_voices(double* left, double* right, std::size_t frames)
     }
 }
 
-RenderGraph::RenderGraph(const Project& project)
+RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
@@ -302,14 +302,15 @@ RenderGraph::RenderGraph(const Project& project)
                 const AudioClip& clip = *slot.clip;
                 // The clip's region is in frames of its file; the audio the
                 // graph plays may be at another rate.
-                const AudioData& played = *clip.audio;
+                const auto audio = select(clip.audio);
+                const AudioData& played = *audio;
                 const auto frames_here = [&](std::size_t frames) {
                     return frames_at_rate(frames, clip.audio->sample_rate(), played.sample_rate(),
                                           played.frames());
                 };
                 node.clips.push_back(ClipNode{
                     .id = clip.id,
-                    .audio = clip.audio,
+                    .audio = audio,
                     .settings = {.start = frames_here(clip.start),
                                  .end = frames_here(clip.region_end()),
                                  .gain = db_to_gain(clip.gain_db),
