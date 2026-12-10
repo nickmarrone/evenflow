@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 
 #include <atomic>
@@ -110,8 +111,7 @@ public:
     // Applies the commands and tempo sent since the last block, then plays (or
     // not) `frames` samples, advancing the position. Returns what happened
     // over the block. Never allocates, locks or waits (RT-1).
-    // TODO(#88): mark with EVENFLOW_REALTIME.
-    [[nodiscard]] TransportBlock process(std::uint32_t frames) noexcept;
+    [[nodiscard]] TransportBlock process(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
 
 private:
     enum class Command : std::uint8_t { play, stop };
