@@ -37,6 +37,14 @@ jobs:
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
 
+      # JUCE (#5) builds a helper tool while configuring, which needs these
+      # headers. Harmless before JUCE lands.
+      - name: Install JUCE build dependencies
+        run: >
+          sudo apt-get install -y libfreetype-dev libfontconfig1-dev
+          libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+          libasound2-dev libgl-dev
+
       # The runner's default address-space randomisation is wider than
       # ThreadSanitizer and AddressSanitizer can map.
       - name: Lower address-space randomisation
@@ -71,6 +79,14 @@ jobs:
           sudo apt-get install -y "libclang-rt-$LLVM_VERSION-dev"
           # The rtsan preset asks for plain `clang++`.
           sudo ln -sf "$(command -v "clang++-$LLVM_VERSION")" /usr/local/bin/clang++
+
+      # JUCE (#5) builds a helper tool while configuring, which needs these
+      # headers. Harmless before JUCE lands.
+      - name: Install JUCE build dependencies
+        run: >
+          sudo apt-get install -y libfreetype-dev libfontconfig1-dev
+          libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+          libasound2-dev libgl-dev
 
       - name: Tool versions
         run: |
