@@ -16,13 +16,17 @@ add_executable(evenflow_tests
     engine/clip_rate_test.cpp
     engine/decode_cache_test.cpp
     engine/engine_test.cpp
+    engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
+    engine/metronome_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/performance_monitor_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_test.cpp
+    engine/quantized_launch_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/spsc_queue_test.cpp

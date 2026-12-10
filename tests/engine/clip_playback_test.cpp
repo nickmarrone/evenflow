@@ -27,6 +27,7 @@ using evenflow::engine::AudioData;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
 using evenflow::engine::Engine;
+using evenflow::engine::LaunchQuantization;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::RenderedChannels;
@@ -85,13 +86,16 @@ std::vector<float> joined(const std::vector<float>& a, const std::vector<float>&
     return both;
 }
 
-// A Project with one Audio Track, and an engine playing it.
+// A Project with one Audio Track, and an engine playing it. Launches and
+// stops take effect at once: launch quantization has tests of its own.
 struct Grid {
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
     TrackId track = project.add_audio_track("Audio 1");
     Engine engine;
+
+    Grid() { project.set_launch_quantization(LaunchQuantization::none()); }
 
     // Imports a 48 kHz float WAV file holding `channels` into a Slot.
     ClipId import(std::size_t scene, const std::string& name, const Channels& channels)

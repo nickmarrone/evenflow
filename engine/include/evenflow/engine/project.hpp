@@ -4,6 +4,8 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <cstddef>
@@ -36,6 +38,9 @@ struct AudioClip {
     // after the import (AUD-4): the clip plays before it is complete. Shared
     // with the clips that share the audio.
     std::shared_ptr<const WaveformOverview> overview;
+    // The clip's own launch quantization (TR-11); empty for Global, the
+    // default, which follows the Project's.
+    std::optional<LaunchQuantization> launch_quantization{};
 };
 
 // What the Project uses to read and analyse media. Both are optional; tests
@@ -85,6 +90,30 @@ public:
     // Throws std::out_of_range if there is no such track.
     [[nodiscard]] const AudioTrack& track(TrackId id) const;
 
+    // The Project's one time signature (TR-5), 4/4 until set. The engine plays
+    // it once handed the Project with Engine::update().
+    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    // Throws std::invalid_argument unless the signature is valid
+    // (TimeSignature::valid()); the Project is then unchanged.
+    void set_time_signature(TimeSignature signature);
+
+    // The global launch quantization (TR-10), one bar until set.
+    [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
+    {
+        return launch_quantization_;
+    }
+    void set_launch_quantization(LaunchQuantization quantization) noexcept
+    {
+        launch_quantization_ = quantization;
+    }
+
+    // Sets the launch quantization of the clip in the Slot of `track` in
+    // Scene `scene` (TR-11): empty for Global. Throws std::out_of_range if
+    // there is no such track or Scene, and std::invalid_argument if the Slot
+    // is empty.
+    void set_clip_launch_quantization(TrackId track, std::size_t scene,
+                                      std::optional<LaunchQuantization> quantization);
+
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
@@ -117,6 +146,8 @@ private:
     std::filesystem::path folder_;
     std::size_t scene_count_;
     std::vector<AudioTrack> tracks_;
+    TimeSignature time_signature_;
+    LaunchQuantization launch_quantization_;
     std::uint64_t next_id_ = 1;
     MediaServices services_;
 };

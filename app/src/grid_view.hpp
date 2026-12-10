@@ -17,10 +17,12 @@ namespace evenflow::app {
 //
 //   - Click a filled Slot to launch its clip.
 //   - Click an empty Slot, or drop a WAV file on any Slot, to import into it.
-//   - Right-click a Slot to import into it or remove its clip.
+//   - Right-click a Slot to import into it, remove its clip, or set the
+//     clip's launch quantization (TR-11).
 //
 // The playing Slot is highlighted, with a bar showing how far through the
-// clip it is. A file that cannot be imported is explained under the Grid,
+// clip it is; a launched Slot blinks until its quantization boundary
+// (GRID-5). A file that cannot be imported is explained under the Grid,
 // never in a dialog (UI-22).
 //
 // The model must outlive the view.

@@ -14,8 +14,8 @@ namespace {
 class JackBackend final : public AudioBackend {
 public:
     JackBackend(engine::AudioCallback& callback, const AudioSettings& settings,
-                const std::string& client_name)
-        : client_(callback, options(settings, client_name))
+                const std::string& client_name, engine::PerformanceMonitor* monitor)
+        : client_(callback, options(settings, client_name, monitor))
     {
     }
 
@@ -32,12 +32,14 @@ public:
     }
 
 private:
-    static JackClientOptions options(const AudioSettings& settings, const std::string& client_name)
+    static JackClientOptions options(const AudioSettings& settings, const std::string& client_name,
+                                     engine::PerformanceMonitor* monitor)
     {
         JackClientOptions options;
         options.client_name = client_name;
         options.input_names = settings.inputs.names();
         options.output_names = settings.outputs.names();
+        options.monitor = monitor;
         return options;
     }
 
@@ -46,12 +48,13 @@ private:
 
 } // namespace
 
-BackendCandidate jack_candidate(std::string client_name)
+BackendCandidate jack_candidate(std::string client_name, engine::PerformanceMonitor* monitor)
 {
-    return {"JACK", [client_name = std::move(client_name)](engine::AudioCallback& callback,
-                                                         const AudioSettings& settings)
-                        -> std::unique_ptr<AudioBackend> {
-                        return std::make_unique<JackBackend>(callback, settings, client_name);
+    return {"JACK", [client_name = std::move(client_name), monitor](
+                         engine::AudioCallback& callback, const AudioSettings& settings)
+                         -> std::unique_ptr<AudioBackend> {
+                        return std::make_unique<JackBackend>(callback, settings, client_name,
+                                                             monitor);
                     }};
 }
 

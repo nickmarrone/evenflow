@@ -11,25 +11,44 @@ namespace evenflow::app {
 namespace {
 
 constexpr int refreshes_per_second = 30;
-// Until the time signature arrives (#12, TR-5), bars are four quarter notes.
-constexpr std::int32_t beats_per_bar = 4;
 
-juce::String format_position(engine::Tick tick)
+juce::String format_position(engine::Tick tick, const engine::TimeSignature& signature)
 {
-    const auto position = engine::bar_beat_tick(tick, beats_per_bar);
+    const auto position = engine::bar_beat_tick(tick, signature);
     return juce::String(position.bar) + "." + juce::String(position.beat) + "."
            + juce::String(position.tick).paddedLeft('0', 5);
 }
 
+juce::String format_dropouts(std::uint64_t count)
+{
+    return "Dropouts " + juce::String(static_cast<juce::int64>(count));
+}
+
+juce::String format_cpu_load(double load)
+{
+    return "CPU " + juce::String(juce::roundToInt(load * 100.0)) + "%";
+}
+
 } // namespace
 
-TransportBar::TransportBar(engine::Transport& transport)
-    : transport_(transport),
+TransportBar::TransportBar(engine::Engine& engine, engine::Project& project, GridModel& grid)
+    : engine_(engine), project_(project), transport_(engine.transport()),
+      performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
               .unit = "BPM",
-              .decimals = 2})
+              .decimals = 2}),
+      numerator_({.min = engine::TimeSignature::min_numerator,
+                  .max = engine::TimeSignature::max_numerator,
+                  .default_value = static_cast<double>(engine::TimeSignature{}.numerator),
+                  .unit = "",
+                  .decimals = 0}),
+      metronome_volume_({.min = 0.0,
+                         .max = 100.0,
+                         .default_value = engine::Metronome::default_volume * 100.0,
+                         .unit = "%",
+                         .decimals = 0})
 {
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
@@ -43,6 +62,13 @@ TransportBar::TransportBar(engine::Transport& transport)
     position_.setJustificationType(juce::Justification::centred);
     position_.setTooltip("Position: bar.beat.tick");
     addAndMakeVisible(position_);
+
+    dropouts_.setJustificationType(juce::Justification::centredRight);
+    dropouts_.setTooltip("Buffers that missed their deadline");
+    addAndMakeVisible(dropouts_);
+    cpu_.setJustificationType(juce::Justification::centredRight);
+    cpu_.setTooltip("CPU load: time used over time available per buffer");
+    addAndMakeVisible(cpu_);
 
     tempo_caption_.setText("Tempo", juce::dontSendNotification);
     tempo_caption_.setJustificationType(juce::Justification::centredRight);
@@ -60,6 +86,65 @@ TransportBar::TransportBar(engine::Transport& transport)
         transport_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()));
     };
     addAndMakeVisible(tempo_);
+
+    // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
+    signature_caption_.setText("Signature", juce::dontSendNotification);
+    signature_caption_.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(signature_caption_);
+    numerator_.setSliderStyle(juce::Slider::IncDecButtons);
+    numerator_.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
+    numerator_.setRange(engine::TimeSignature::min_numerator, engine::TimeSignature::max_numerator,
+                        1.0);
+    numerator_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 28);
+    numerator_.setValue(project_.time_signature().numerator, juce::dontSendNotification);
+    numerator_.onValueChange = [this] { change_time_signature(); };
+    addAndMakeVisible(numerator_);
+    over_.setText("/", juce::dontSendNotification);
+    over_.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(over_);
+    for (const int denominator : {1, 2, 4, 8, 16}) {
+        denominator_.addItem(juce::String(denominator), denominator);
+    }
+    denominator_.setSelectedId(project_.time_signature().denominator, juce::dontSendNotification);
+    denominator_.onChange = [this] { change_time_signature(); };
+    addAndMakeVisible(denominator_);
+
+    // Metronome (TR-7): on or off, and its own volume.
+    metronome_.setToggleState(engine_.metronome().enabled(), juce::dontSendNotification);
+    metronome_.onClick = [this] { engine_.metronome().set_enabled(metronome_.getToggleState()); };
+    addAndMakeVisible(metronome_);
+    metronome_volume_.setSliderStyle(juce::Slider::LinearHorizontal);
+    metronome_volume_.setRange(0.0, 100.0, 1.0);
+    metronome_volume_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 28);
+    metronome_volume_.setValue(engine_.metronome().volume() * 100.0, juce::dontSendNotification);
+    metronome_volume_.setTooltip("Metronome volume");
+    metronome_volume_.onValueChange = [this] {
+        engine_.metronome().set_volume(metronome_volume_.getValue() / 100.0);
+    };
+    addAndMakeVisible(metronome_volume_);
+
+    // The global launch quantization (TR-10); clips follow it unless given
+    // their own (TR-11).
+    quantization_caption_.setText("Launch", juce::dontSendNotification);
+    quantization_caption_.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(quantization_caption_);
+    const auto choices = launch_quantization_choices();
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        const std::string name = launch_quantization_name(choices[i]);
+        // ComboBox ids start at 1.
+        quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
+        if (choices[i] == grid.launch_quantization()) {
+            quantization_.setSelectedId(static_cast<int>(i) + 1, juce::dontSendNotification);
+        }
+    }
+    quantization_.setTooltip("Global launch quantization");
+    quantization_.onChange = [this, &grid, choices] {
+        const int id = quantization_.getSelectedId();
+        if (id >= 1 && static_cast<std::size_t>(id) <= choices.size()) {
+            grid.set_launch_quantization(choices[static_cast<std::size_t>(id) - 1]);
+        }
+    };
+    addAndMakeVisible(quantization_);
 
     show_state();
     startTimerHz(refreshes_per_second);
@@ -83,8 +168,21 @@ void TransportBar::resized()
     stop_.setBounds(area.removeFromLeft(70));
     area.removeFromLeft(16);
     position_.setBounds(area.removeFromLeft(160));
+    quantization_caption_.setBounds(area.removeFromLeft(60));
+    quantization_.setBounds(area.removeFromLeft(120).reduced(0, 4));
+    cpu_.setBounds(area.removeFromRight(90));
+    dropouts_.setBounds(area.removeFromRight(120));
+    area.removeFromRight(8);
     tempo_.setBounds(area.removeFromRight(170));
-    tempo_caption_.setBounds(area.removeFromRight(60));
+    tempo_caption_.setBounds(area.removeFromRight(50));
+    area.removeFromRight(8);
+    metronome_volume_.setBounds(area.removeFromRight(130));
+    metronome_.setBounds(area.removeFromRight(100));
+    area.removeFromRight(8);
+    denominator_.setBounds(area.removeFromRight(56));
+    over_.setBounds(area.removeFromRight(16));
+    numerator_.setBounds(area.removeFromRight(90));
+    signature_caption_.setBounds(area.removeFromRight(64));
 }
 
 void TransportBar::timerCallback()
@@ -96,7 +194,21 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
-    position_.setText(format_position(state.tick), juce::dontSendNotification);
+    position_.setText(format_position(state.tick, project_.time_signature()),
+                      juce::dontSendNotification);
+    dropouts_.setText(format_dropouts(performance_.dropouts()), juce::dontSendNotification);
+    cpu_.setText(format_cpu_load(performance_.cpu_load()), juce::dontSendNotification);
+}
+
+void TransportBar::change_time_signature()
+{
+    const engine::TimeSignature signature{.numerator = static_cast<std::int32_t>(numerator_.getValue()),
+                                          .denominator = denominator_.getSelectedId()};
+    if (!signature.valid() || signature == project_.time_signature()) {
+        return;
+    }
+    project_.set_time_signature(signature);
+    engine_.update(project_);
 }
 
 } // namespace evenflow::app

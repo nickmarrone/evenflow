@@ -6,6 +6,7 @@ name: Sanitizers
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:

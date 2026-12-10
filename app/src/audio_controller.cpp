@@ -13,10 +13,11 @@ namespace evenflow::app {
 
 namespace {
 
-std::vector<BackendCandidate> candidates(const std::string& client_name)
+std::vector<BackendCandidate> candidates(const std::string& client_name,
+                                         engine::PerformanceMonitor* monitor)
 {
     std::vector<BackendCandidate> list;
-    list.push_back(jack_candidate(client_name));
+    list.push_back(jack_candidate(client_name, monitor));
     list.push_back(alsa_candidate());
     return list;
 }
@@ -53,7 +54,7 @@ AudioController::AudioController(engine::Engine& engine, std::string client_name
     : settings_file_(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                          .getChildFile("Evenflow")
                          .getChildFile("audio.conf")),
-      session_(engine, engine.transport(), candidates(client_name))
+      session_(engine, engine.transport(), candidates(client_name, &engine.performance()))
 {
 }
 

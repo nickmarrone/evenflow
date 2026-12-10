@@ -2,6 +2,8 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -35,6 +37,9 @@ struct TrackPlayback {
     std::optional<ClipId> clip;
     // Frames of the clip played so far.
     std::size_t position = 0;
+    // The clip launched to play from the next quantization boundary, if any
+    // (GRID-5).
+    std::optional<ClipId> pending;
 };
 
 // The engine: everything that makes sound, driven block by block by an audio
@@ -46,8 +51,10 @@ struct TrackPlayback {
 // over; the audio thread swaps it in at the start of its next block, carrying
 // each track's playback over, and hands the graph it replaced back to be
 // freed on the UI thread by reclaim(). Launch and stop are commands through a
-// lock-free queue, applied at the start of the next block (launch
-// quantization comes with #15). The tracks sum into Main, on the first two
+// lock-free queue, read at the start of the next block; there they take
+// effect at once or wait, pending, for the next boundary of their launch
+// quantization, and then take effect on its exact sample (TR-10..12,
+// GRID-5). The tracks sum into Main, on the first two
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
@@ -70,6 +77,9 @@ public:
     static constexpr double fade_seconds = 0.004;
 
     Engine() = default;
+    // With another time source for the dropout and CPU load measurement
+    // (RT-4), so a test can stall a block deterministically.
+    explicit Engine(PerformanceMonitor::Clock clock) : performance_(clock) {}
     ~Engine() override;
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -86,8 +96,17 @@ public:
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
 
+    // Dropouts and CPU load (RT-4); a device reports its own xruns here too.
+    [[nodiscard]] PerformanceMonitor& performance() noexcept { return performance_; }
+    [[nodiscard]] const PerformanceMonitor& performance() const noexcept { return performance_; }
+
     // The transport, for the UI to send commands to and read the state of.
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
+
+    // The metronome (TR-7): its on/off, volume and output are set from any
+    // thread. It follows the time signature of the Project last handed over
+    // by update() (TR-5).
+    [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
 
     // ---- UI thread ----------------------------------------------------------
 
@@ -96,15 +115,21 @@ public:
     // handed over earlier and not yet taken is dropped. Allocates.
     void update(const Project& project);
 
-    // Launches `clip` on `track` at the start of the next block, replacing the
-    // clip the track was playing (GRID-2, GRID-3). A launch while the
-    // transport is stopped starts it (TR-3). Ignored if the track, as last
-    // handed over by update(), does not hold the clip. Returns false if too
-    // many commands are already waiting (nothing is sent).
+    // Launches `clip` on `track`, replacing the clip the track was playing
+    // (GRID-2, GRID-3). Counted from the start of the next block, it takes
+    // effect on the next boundary of the clip's launch quantization, or of
+    // the Project's if the clip follows it (TR-11, TR-12); until then it is
+    // pending (playback()), and a later launch or stop on the track replaces
+    // it (GRID-5). Transport Stop drops it. A launch while the transport is
+    // stopped starts it (TR-3); the boundary is counted from where it
+    // stands. Ignored if the track, as last handed over by update(), does
+    // not hold the clip. Returns false if too many commands are already
+    // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
 
-    // Stops the clip `track` is playing at the start of the next block
-    // (GRID-3). Returns false if too many commands are waiting.
+    // Stops the clip `track` is playing at the next boundary of the
+    // Project's launch quantization (GRID-3), in place of a pending launch.
+    // Returns false if too many commands are waiting.
     bool stop_track(TrackId track) noexcept;
 
     // Frees the graphs the audio thread has finished with, and with them the
@@ -146,10 +171,12 @@ private:
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
 
     // Audio thread only.
+    void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
-    void apply_commands(bool playing) noexcept EVENFLOW_REALTIME;
-    void apply(const ClipCommand& command) noexcept EVENFLOW_REALTIME;
+    void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
+    void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
     void render(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
@@ -157,6 +184,8 @@ private:
     static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
+    Metronome metronome_;
+    PerformanceMonitor performance_;
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
@@ -191,6 +220,7 @@ private:
     std::size_t fade_frames_ = 1;
     std::vector<double> left_;
     std::vector<double> right_;
+    std::vector<double> click_; // the metronome, mono
 };
 
 } // namespace evenflow::engine

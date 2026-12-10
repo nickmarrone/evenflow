@@ -39,6 +39,14 @@ const AudioTrack& Project::track(TrackId id) const
     return find_track(tracks_, id);
 }
 
+void Project::set_time_signature(TimeSignature signature)
+{
+    if (!signature.valid()) {
+        throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
+    }
+    time_signature_ = signature;
+}
+
 TrackId Project::add_audio_track(std::string name)
 {
     const TrackId id{next_id_++};
@@ -70,6 +78,16 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
                             .audio = std::move(audio),
                             .overview = std::move(overview)};
     return *target.clip;
+}
+
+void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
+                                           std::optional<LaunchQuantization> quantization)
+{
+    auto& clip = slot(track, scene).clip;
+    if (!clip) {
+        throw std::invalid_argument("Project: the Slot holds no clip");
+    }
+    clip->launch_quantization = quantization;
 }
 
 void Project::remove_clip(TrackId track, std::size_t scene)
