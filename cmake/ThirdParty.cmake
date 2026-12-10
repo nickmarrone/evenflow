@@ -70,6 +70,9 @@ set_target_properties(evenflow_third_party_vst3 PROPERTIES
 # the host-side event list, parameter changes and process data.
 if(WIN32)
     set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_win32.cpp")
+    # The SDK passes path::u8string() as a std::string, which C++20's char8_t breaks.
+    set_source_files_properties("${vst3_module_source}" PROPERTIES
+        COMPILE_OPTIONS "/Zc:char8_t-")
 elseif(APPLE)
     set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_mac.mm")
     # Our projects enable only C and C++, so compile the Objective-C++ file as

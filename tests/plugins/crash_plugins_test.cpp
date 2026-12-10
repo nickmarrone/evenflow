@@ -49,7 +49,8 @@ ProbeResult run_probe(Format format, std::string_view slug, const std::string& s
 #ifdef _WIN32
     command = "\"" + command + "\"";  // cmd.exe strips one pair of outer quotes
 #endif
-    const int status = std::system(command.c_str());
+    // Not const: the POSIX wait macros cast its address to int*.
+    int status = std::system(command.c_str());
     ProbeResult result;
 #ifdef _WIN32
     result.exit_code = status;
