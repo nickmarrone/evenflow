@@ -4,6 +4,7 @@
 // connects the engine to the audio device (IO-1). Closing the window stops
 // the JACK client, which releases the engine, before the app exits.
 
+#include "status_area.hpp"
 #include "transport_bar.hpp"
 
 #include <evenflow/app/jack_client.hpp>
@@ -38,38 +39,44 @@ private:
     juce::String status_;
 };
 
-// The window's content: the transport bar at the top (UI-1), the status below.
+// The window's content: the transport bar at the top (UI-1), the audio status
+// in the middle and the problems status area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
-    MainView(engine::Transport& transport, juce::String status)
-        : transport_bar_(transport), status_(std::move(status))
+    static constexpr int status_area_height = 90;
+
+    MainView(engine::Engine& engine, juce::String status)
+        : transport_bar_(engine.transport()), status_(std::move(status)), problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(status_);
+        addAndMakeVisible(problems_);
     }
 
     void resized() override
     {
         auto area = getLocalBounds();
         transport_bar_.setBounds(area.removeFromTop(48));
+        problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area);
     }
 
 private:
     TransportBar transport_bar_;
     StatusView status_;
+    StatusArea problems_;
 };
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Transport& transport, const juce::String& status)
+    MainWindow(engine::Engine& engine, const juce::String& status)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(transport, status), false);
+        setContentOwned(new MainView(engine, status), false);
         setResizable(true, true);
         centreWithSize(800, 500);
         setVisible(true);
@@ -93,7 +100,7 @@ public:
     void initialise(const juce::String&) override
     {
         const juce::String status = start_audio();
-        window_ = std::make_unique<MainWindow>(engine_.transport(), status);
+        window_ = std::make_unique<MainWindow>(engine_, status);
     }
 
     void shutdown() override

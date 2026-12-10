@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "value_slider.hpp"
+
 #include <evenflow/engine/transport.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -36,7 +38,7 @@ private:
     juce::TextButton stop_{"Stop"};
     juce::Label position_;
     juce::Label tempo_caption_;
-    juce::Slider tempo_;
+    ValueSlider tempo_;
 };
 
 } // namespace evenflow::app
