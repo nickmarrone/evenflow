@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/audio_callback.hpp>
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// Why a JackClient could not be opened.
+class JackError : public std::runtime_error {
+public:
+    enum class Reason {
+        no_server,  // no JACK server is reachable (Evenflow never starts one)
+        client,     // the server refused the client
+        ports,      // a port could not be registered, e.g. a duplicate name
+        activation, // the server would not start processing the client
+    };
+
+    JackError(Reason reason, const std::string& message);
+
+    [[nodiscard]] Reason reason() const noexcept { return reason_; }
+
+private:
+    Reason reason_;
+};
+
+struct JackClientOptions {
+    // The name the client asks for in the JACK graph. If another client
+    // already has it, JACK picks a unique variant: see JackClient::name().
+    std::string client_name = "Evenflow";
+    // One audio port per channel, named after it (IO-4, IO-6).
+    std::vector<std::string> input_names;
+    std::vector<std::string> output_names = {"Main L", "Main R"};
+};
+
+// Evenflow's client in the JACK graph (IO-1, IO-6): one audio port per named
+// channel, and an AudioCallback driven from JACK's real-time thread. Talks to
+// libjack directly rather than through JUCE (ADR 0011), and never uses JUCE.
+//
+// Not copyable or movable; the callback must outlive it.
+class JackClient {
+public:
+    // Connects to a running JACK server (never starts one), registers the
+    // ports, prepares `callback` with the server's sample rate and buffer size,
+    // and starts processing. Throws JackError on failure, leaving the callback
+    // unprepared.
+    JackClient(engine::AudioCallback& callback, const JackClientOptions& options);
+
+    // Stops processing (waiting for a block in progress to finish), leaves the
+    // graph, then releases the callback. No process() call follows.
+    ~JackClient();
+
+    JackClient(const JackClient&) = delete;
+    JackClient& operator=(const JackClient&) = delete;
+    JackClient(JackClient&&) = delete;
+    JackClient& operator=(JackClient&&) = delete;
+
+    // The client's name in the JACK graph; its ports are "<name>:<channel>".
+    [[nodiscard]] const std::string& name() const noexcept;
+
+    // The format the callback was prepared with.
+    [[nodiscard]] const engine::AudioFormat& format() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace evenflow::app

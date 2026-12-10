@@ -2,6 +2,8 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    engine/engine_test.cpp
+    engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
     engine/version_test.cpp
     third_party/clap_test.cpp
@@ -18,11 +20,25 @@ target_link_libraries(evenflow_tests PRIVATE
     evenflow::third_party::vst3
 )
 
+# The JACK client's tests need libjack's headers, and a running JACK server to
+# do more than skip.
+if(EVENFLOW_WITH_JACK)
+    target_sources(evenflow_tests PRIVATE app/jack_client_test.cpp)
+    target_link_libraries(evenflow_tests PRIVATE evenflow::app_jack PkgConfig::JACK)
+endif()
+
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
+set(evenflow_test_properties "")
+if(EVENFLOW_SANITIZER)
+    # Leaks in system libraries that are not ours to fix (see the file).
+    set(evenflow_test_properties
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+endif()
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
+    PROPERTIES ${evenflow_test_properties}
 )
 
 add_test(NAME engine.without-juce

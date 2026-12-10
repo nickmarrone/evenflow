@@ -2,6 +2,8 @@
 # It must stay testable without a window or an audio device.
 
 add_library(evenflow_engine
+    src/engine.cpp
+    src/offline_renderer.cpp
     src/version.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
