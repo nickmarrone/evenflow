@@ -103,3 +103,15 @@ TEST_CASE("Device trouble is listed with its reason, never as a dialog", "[app][
     CHECK(status.entries()[0].count == 2);
     CHECK(status.entries()[0].message == "No audio: ALSA: device busy");
 }
+
+TEST_CASE("A problem that is dealt with leaves the status area", "[app][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::audio_device, 0, 0}, "No audio");
+    status.report({ProblemKind::missing_media, 3, 0});
+    status.resolve(ProblemKind::audio_device);
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].problem.kind == ProblemKind::missing_media);
+    status.resolve(ProblemKind::audio_device); // not listed: nothing happens
+    CHECK(status.entries().size() == 1);
+}

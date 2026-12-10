@@ -49,7 +49,7 @@ if(EVENFLOW_WITH_JACK)
     # their headers and definitions to the app.
     add_library(evenflow_juce_gui STATIC)
     target_link_libraries(evenflow_juce_gui
-        PRIVATE juce::juce_gui_basics
+        PRIVATE juce::juce_gui_basics juce::juce_audio_devices
         PUBLIC juce::juce_recommended_config_flags
     )
     target_compile_definitions(evenflow_juce_gui PUBLIC
@@ -68,6 +68,9 @@ if(EVENFLOW_WITH_JACK)
         NEEDS_CURL FALSE
     )
     target_sources(evenflow_app PRIVATE
+        src/audio_controller.cpp
+        src/audio_settings_page.cpp
+        src/juce_audio_backend.cpp
         src/main.cpp
         src/status_area.cpp
         src/transport_bar.cpp

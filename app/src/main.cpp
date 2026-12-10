@@ -4,10 +4,10 @@
 // connects the engine to the audio device (IO-1). Closing the window stops
 // the JACK client, which releases the engine, before the app exits.
 
+#include "audio_controller.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
-#include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/version.hpp>
 
@@ -25,7 +25,23 @@ const juce::String application_name = "Evenflow";
 // Says whether audio is running.
 class StatusView final : public juce::Component {
 public:
-    explicit StatusView(juce::String status) : status_(std::move(status)) {}
+    explicit StatusView(juce::String status) : status_(std::move(status))
+    {
+        addAndMakeVisible(settings_);
+    }
+
+    void set_status(juce::String status)
+    {
+        status_ = std::move(status);
+        repaint();
+    }
+
+    juce::TextButton& settings_button() { return settings_; }
+
+    void resized() override
+    {
+        settings_.setBounds(getLocalBounds().removeFromTop(40).removeFromRight(160).reduced(6));
+    }
 
     void paint(juce::Graphics& g) override
     {
@@ -37,6 +53,7 @@ public:
 
 private:
     juce::String status_;
+    juce::TextButton settings_{"Audio settings..."};
 };
 
 // The window's content: the transport bar at the top (UI-1), the audio status
@@ -45,12 +62,22 @@ class MainView final : public juce::Component {
 public:
     static constexpr int status_area_height = 90;
 
-    MainView(engine::Engine& engine, juce::String status)
-        : transport_bar_(engine.transport()), status_(std::move(status)), problems_(engine)
+    MainView(engine::Engine& engine, AudioController& audio)
+        : audio_(audio), transport_bar_(engine.transport()), status_(audio.status_line()),
+          problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
+        status_.settings_button().onClick = [&audio] { audio.show_settings(); };
+        audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
+        audio.set_status_area(&problems_);
+    }
+
+    ~MainView() override
+    {
+        audio_.on_status_changed = nullptr;
+        audio_.set_status_area(nullptr);
     }
 
     void resized() override
@@ -62,6 +89,7 @@ public:
     }
 
 private:
+    AudioController& audio_;
     TransportBar transport_bar_;
     StatusView status_;
     StatusArea problems_;
@@ -69,14 +97,14 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, const juce::String& status)
+    MainWindow(engine::Engine& engine, AudioController& audio)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, status), false);
+        setContentOwned(new MainView(engine, audio), false);
         setResizable(true, true);
         centreWithSize(800, 500);
         setVisible(true);
@@ -99,41 +127,24 @@ public:
 
     void initialise(const juce::String&) override
     {
-        const juce::String status = start_audio();
-        window_ = std::make_unique<MainWindow>(engine_, status);
+        audio_.start();
+        window_ = std::make_unique<MainWindow>(engine_, audio_);
     }
 
     void shutdown() override
     {
         // Stops the audio thread and releases the engine before anything else
         // goes away.
-        jack_.reset();
         window_.reset();
+        audio_.stop();
     }
 
     void systemRequestedQuit() override { quit(); }
 
 private:
-    juce::String start_audio()
-    {
-        JackClientOptions options;
-        options.client_name = application_name.toStdString();
-        try {
-            jack_ = std::make_unique<JackClient>(engine_, options);
-        } catch (const JackError& error) {
-            // The ALSA fallback (IO-1) comes later; until then, run silent.
-            juce::Logger::writeToLog(juce::String("No audio: ") + error.what());
-            return juce::String("No audio: ") + error.what();
-        }
-        const auto& format = jack_->format();
-        return juce::String("Playing through JACK as \"") + jack_->name() + "\" at "
-               + juce::String(format.sample_rate, 0) + " Hz, "
-               + juce::String(format.max_block_frames) + " frames";
-    }
-
-    // Declared before the JACK client, so it outlives the client's callbacks.
+    // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
-    std::unique_ptr<JackClient> jack_;
+    AudioController audio_{engine_, application_name.toStdString()};
     std::unique_ptr<MainWindow> window_;
 };
 

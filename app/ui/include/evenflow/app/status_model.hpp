@@ -5,6 +5,7 @@
 #include <evenflow/engine/problem.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,9 @@ public:
     std::size_t drain(engine::Engine& engine);
 
     void dismiss(int id);
+    // Removes the entry for a problem that has been dealt with (the audio device
+    // opened after all), if it is listed.
+    void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
     void clear() noexcept { entries_.clear(); }
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }

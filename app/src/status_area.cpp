@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -22,6 +23,18 @@ StatusArea::StatusArea(engine::Engine& engine) : engine_(engine)
 StatusArea::~StatusArea()
 {
     stopTimer();
+}
+
+void StatusArea::report(const engine::Problem& problem, std::string message)
+{
+    model_.report(problem, std::move(message));
+    repaint();
+}
+
+void StatusArea::resolve(engine::ProblemKind kind, std::uint32_t subject)
+{
+    model_.resolve(kind, subject);
+    repaint();
 }
 
 void StatusArea::paint(juce::Graphics& g)

@@ -63,6 +63,13 @@ void StatusModel::dismiss(int id)
     std::erase_if(entries_, [id](const Entry& entry) { return entry.id == id; });
 }
 
+void StatusModel::resolve(engine::ProblemKind kind, std::uint32_t subject)
+{
+    std::erase_if(entries_, [&](const Entry& entry) {
+        return entry.problem.kind == kind && entry.problem.subject == subject;
+    });
+}
+
 std::string StatusModel::summary() const
 {
     if (entries_.empty()) {
