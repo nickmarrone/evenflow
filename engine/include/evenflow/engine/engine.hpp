@@ -25,10 +25,11 @@ class RenderGraph;
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct ClipCommand {
-    enum class Kind : std::uint8_t { launch, stop };
+    enum class Kind : std::uint8_t { launch, stop, launch_scene };
     Kind kind = Kind::launch;
     TrackId track{};
     ClipId clip{};
+    SceneId scene{}; // for launch_scene
 };
 
 // What a track is playing, as the audio thread last reported it.
@@ -145,6 +146,20 @@ public:
     // not hold the clip. Returns false if too many commands are already
     // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
+
+    // Launches Scene `scene` (GRID-10): every clip in its row on its Audio
+    // Track, and a stop for every Audio Track whose Slot in it is empty. The
+    // whole Scene is one command, applied in one block, and every launch and
+    // stop waits for the same boundary, the next one of the Project's global
+    // launch quantization (a clip's own quantization is not used, so that the
+    // clips start on the same sample, GRID-11); with none, they start at
+    // once. A clip that is inactive (AUD-46) is not launched and leaves its
+    // track as it is, as when launched alone. MIDI Tracks are skipped. Like
+    // launch_clip(), it starts a stopped transport and replaces pending
+    // launches and stops on the tracks it touches. Ignored if the Scene, as
+    // last handed over by update(), does not exist. Returns false if too
+    // many commands are waiting (nothing is sent).
+    bool launch_scene(SceneId scene) noexcept;
 
     // Stops the clip `track` is playing at the next boundary of the
     // Project's launch quantization (GRID-3), in place of a pending launch.
