@@ -1,0 +1,99 @@
+name: Sanitizers
+
+# Kept apart from ci.yml so changes to one never conflict with the other.
+# Runs the unit tests under each sanitizer on Linux (PLAT-2); the realtime job
+# also checks RT-1 (see engine/include/evenflow/engine/realtime.hpp).
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gcc:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: asan, name: AddressSanitizer }
+          - { preset: ubsan, name: UndefinedBehaviorSanitizer }
+          - { preset: tsan, name: ThreadSanitizer }
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # JUCE (#5) builds a helper tool while configuring, which needs these
+      # headers. Harmless before JUCE lands.
+      - name: Install JUCE build dependencies
+        run: >
+          sudo apt-get install -y libfreetype-dev libfontconfig1-dev
+          libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+          libasound2-dev libgl-dev
+
+      # The runner's default address-space randomisation is wider than
+      # ThreadSanitizer and AddressSanitizer can map.
+      - name: Lower address-space randomisation
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Tool versions
+        run: |
+          cmake --version
+          ninja --version
+          "$CXX" --version
+
+      - name: Configure, build and test
+        run: cmake --workflow --preset ${{ matrix.preset }}
+
+  realtime:
+    name: RealtimeSanitizer
+    runs-on: ubuntu-24.04
+    env:
+      LLVM_VERSION: 21
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # RealtimeSanitizer arrived in clang 20; the runner's clang is older.
+      - name: Install clang and the realtime runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build wget gnupg lsb-release software-properties-common
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash /tmp/llvm.sh "$LLVM_VERSION"
+          sudo apt-get install -y "libclang-rt-$LLVM_VERSION-dev"
+          # The rtsan preset asks for plain `clang` and `clang++`.
+          sudo ln -sf "$(command -v "clang-$LLVM_VERSION")" /usr/local/bin/clang
+          sudo ln -sf "$(command -v "clang++-$LLVM_VERSION")" /usr/local/bin/clang++
+
+      # JUCE (#5) builds a helper tool while configuring, which needs these
+      # headers. Harmless before JUCE lands.
+      - name: Install JUCE build dependencies
+        run: >
+          sudo apt-get install -y libfreetype-dev libfontconfig1-dev
+          libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+          libasound2-dev libgl-dev
+
+      - name: Tool versions
+        run: |
+          cmake --version
+          ninja --version
+          clang++ --version
+
+      - name: Configure, build and test
+        run: cmake --workflow --preset rtsan
