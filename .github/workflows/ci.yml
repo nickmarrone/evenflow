@@ -44,3 +44,57 @@ jobs:
 
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
+
+  windows-msvc:
+    name: Windows MSVC ${{ matrix.preset }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # The presets use Ninja, which needs the MSVC environment (cl, link).
+      - name: Set up the MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Tool versions
+        run: |
+          cmake --version
+          ninja --version
+          cl
+
+      - name: Configure, build and test
+        run: cmake --workflow --preset ${{ matrix.preset }}
+
+  macos-clang:
+    name: macOS Apple clang ${{ matrix.preset }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release]
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Tool versions
+        run: |
+          cmake --version
+          ninja --version
+          "$CXX" --version
+
+      - name: Configure, build and test
+        run: cmake --workflow --preset ${{ matrix.preset }}
