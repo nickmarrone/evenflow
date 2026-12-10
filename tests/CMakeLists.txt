@@ -5,6 +5,8 @@ add_subdirectory(test_plugins)
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    app/audio_session_test.cpp
+    app/audio_settings_test.cpp
     app/control_model_test.cpp
     app/grid_model_test.cpp
     app/status_model_test.cpp

@@ -13,6 +13,7 @@ enum class ProblemKind : std::uint32_t {
     sandbox_crash,  // a Sandbox died
     lost_sync,      // an external clock or sync source went away
     cv_clipping,    // a CV output is driven past its range
+    audio_device,   // no audio device or server could be opened (IO-1, IO-5)
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

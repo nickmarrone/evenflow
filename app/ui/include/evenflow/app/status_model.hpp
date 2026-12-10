@@ -5,6 +5,7 @@
 #include <evenflow/engine/problem.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -28,12 +29,19 @@ public:
     // Lists a problem, or counts it again if the same kind and subject is
     // already listed.
     void report(const engine::Problem& problem);
+    // The same, with a message of the caller's own: for a problem the UI
+    // thread finds itself (the audio device failed to open), where the reason
+    // is text a Problem cannot carry. A repeat replaces the earlier message.
+    void report(const engine::Problem& problem, std::string message);
 
     // Takes every problem the engine has posted since the last call. Returns
     // how many it took.
     std::size_t drain(engine::Engine& engine);
 
     void dismiss(int id);
+    // Removes the entry for a problem that has been dealt with (the audio device
+    // opened after all), if it is listed.
+    void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
     void clear() noexcept { entries_.clear(); }
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }

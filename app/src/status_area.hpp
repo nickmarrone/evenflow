@@ -24,6 +24,10 @@ public:
     StatusArea(StatusArea&&) = delete;
     StatusArea& operator=(StatusArea&&) = delete;
 
+    // Problems the UI finds itself, with their reason in words (device trouble).
+    void report(const engine::Problem& problem, std::string message);
+    void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;

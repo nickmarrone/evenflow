@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace evenflow::app {
+
+// The sample rates Evenflow supports, in Hz (IO-3).
+inline constexpr std::array<std::uint32_t, 6> supported_sample_rates = {
+    44100, 48000, 88200, 96000, 176400, 192000};
+// The buffer sizes Evenflow accepts, in frames (IO-3): whatever the device
+// offers within this range.
+inline constexpr std::uint32_t min_buffer_frames = 16;
+inline constexpr std::uint32_t max_buffer_frames = 4096;
+
+[[nodiscard]] bool is_supported_sample_rate(double rate) noexcept;
+[[nodiscard]] bool is_supported_buffer_size(std::uint32_t frames) noexcept;
+
+// What a device offers, cut down to what Evenflow supports (IO-3), sorted
+// ascending and without duplicates.
+[[nodiscard]] std::vector<double> supported_rates_among(std::span<const double> offered);
+[[nodiscard]] std::vector<std::uint32_t> supported_buffer_sizes_among(
+    std::span<const std::uint32_t> offered);
+
+// Two channels the user treats as one stereo channel (IO-4).
+struct StereoPair {
+    std::string name;
+    std::size_t left = 0;
+    std::size_t right = 1;
+
+    friend bool operator==(const StereoPair&, const StereoPair&) = default;
+};
+
+// The named channels of one direction (inputs or outputs) and the stereo pairs
+// the user made of them (IO-4). Names are what tracks choose from, so every
+// name is non-empty and unique among the channels and pairs. A channel is in at
+// most one pair.
+//
+// The mutators return false, changing nothing, when the request would break
+// one of those rules.
+class ChannelLayout {
+public:
+    ChannelLayout() = default;
+    // `count` channels named "<prefix> 1", "<prefix> 2", ...
+    ChannelLayout(std::string_view prefix, std::size_t count);
+    // A layout as stored, not checked: see problem().
+    ChannelLayout(std::vector<std::string> names, std::vector<StereoPair> pairs)
+        : names_(std::move(names)), pairs_(std::move(pairs))
+    {
+    }
+
+    [[nodiscard]] std::size_t count() const noexcept { return names_.size(); }
+    [[nodiscard]] const std::vector<std::string>& names() const noexcept { return names_; }
+    [[nodiscard]] const std::vector<StereoPair>& pairs() const noexcept { return pairs_; }
+
+    // What a track can choose: the unpaired channels' names and the pairs'
+    // names, in channel order (a pair stands where its left channel is).
+    [[nodiscard]] std::vector<std::string> selectable_names() const;
+
+    // Whether the channel is in a pair.
+    [[nodiscard]] bool is_paired(std::size_t channel) const noexcept;
+
+    // Grows with default names ("<prefix> N", the first free), or shrinks,
+    // dropping the pairs that used a removed channel.
+    void set_count(std::size_t count, std::string_view prefix);
+
+    // Names are trimmed of surrounding spaces.
+    bool rename_channel(std::size_t channel, std::string_view name);
+    bool rename_pair(std::size_t pair, std::string_view name);
+    // Pairs two distinct, unpaired channels as `name`.
+    bool make_pair(std::size_t left, std::size_t right, std::string_view name);
+    // Dissolves the pair; its channels keep their own names.
+    void remove_pair(std::size_t pair);
+
+    // Why the layout breaks the rules, if it does (for loaded settings).
+    [[nodiscard]] std::optional<std::string> problem() const;
+
+    friend bool operator==(const ChannelLayout&, const ChannelLayout&) = default;
+
+private:
+    [[nodiscard]] bool name_is_free(std::string_view name, std::size_t except_channel,
+                                    std::size_t except_pair) const;
+
+    std::vector<std::string> names_;
+    std::vector<StereoPair> pairs_;
+};
+
+// What the user chose on the audio settings page, and what is kept in their
+// settings file between runs: the device, its rate and buffer size, and the
+// names and pairs of the input and output channels (IO-3, IO-4).
+//
+// Under JACK the server owns the rate and buffer size, so those two are used
+// only by the ALSA fallback.
+struct AudioSettings {
+    // The device's name; empty for the system's default device.
+    std::string device;
+    double sample_rate = 48000.0;
+    std::uint32_t buffer_frames = 256;
+    ChannelLayout inputs{"In", 2};
+    ChannelLayout outputs{"Out", 2};
+
+    AudioSettings();
+
+    // Why the settings cannot be used, if they cannot.
+    [[nodiscard]] std::optional<std::string> problem() const;
+
+    friend bool operator==(const AudioSettings&, const AudioSettings&) = default;
+};
+
+// The settings file's text, and the settings it holds. Unknown lines are
+// ignored, so a newer file still loads. Returns nullopt (and says why in
+// *error, when given) if the text is not valid settings.
+[[nodiscard]] std::string to_text(const AudioSettings& settings);
+[[nodiscard]] std::optional<AudioSettings> audio_settings_from_text(std::string_view text,
+                                                                    std::string* error = nullptr);
+
+// Writes the file by writing a temporary file and renaming it, creating the
+// directory if needed. Returns false (and says why in *error) on failure.
+bool save_audio_settings(const std::filesystem::path& file, const AudioSettings& settings,
+                         std::string* error = nullptr);
+// Nullopt if the file is missing or invalid; *error says which, when given
+// (empty for a missing file: that is not an error).
+[[nodiscard]] std::optional<AudioSettings> load_audio_settings(const std::filesystem::path& file,
+                                                               std::string* error = nullptr);
+
+} // namespace evenflow::app
