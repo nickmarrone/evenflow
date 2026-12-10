@@ -11,6 +11,7 @@ add_executable(evenflow_tests
     engine/loopback_device_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/realtime_test.cpp
     engine/spsc_queue_test.cpp
@@ -27,8 +28,9 @@ add_executable(evenflow_tests
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
-    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
-add_dependencies(evenflow_tests evenflow_test_plugin_probe)
+    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
+    EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>")
+add_dependencies(evenflow_tests evenflow_test_plugin_probe evenflow_plugin_scanner)
 find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
