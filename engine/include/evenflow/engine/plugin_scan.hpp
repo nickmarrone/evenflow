@@ -120,14 +120,18 @@ FileScan scan_clap_file(const std::filesystem::path& file, const ScanOptions& op
 // What identifies a version of a file: when it was last written and how big it is.
 struct FileStamp
 {
-    std::int64_t modified_ns = 0;  // since the file clock's epoch
+    // In the file clock's own ticks since its epoch, which differ by platform
+    // (on Windows, 100 ns since 1601): only ever compared, never converted.
+    std::int64_t modified = 0;
     std::uint64_t size = 0;
 
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
-// The stamp of the plugin file (for a macOS bundle, of the executable inside),
-// or nothing if it cannot be read.
+// The stamp of a plugin file, or nothing if it cannot be read. A plugin that
+// is a folder (a macOS bundle) is stamped as a whole: the latest time of the
+// folder and of everything in it, and the total size of its files. So
+// replacing any part of it, or touching the bundle, makes a new version.
 std::optional<FileStamp> stamp_of(const std::filesystem::path& file);
 
 // What earlier scans found, per file. Kept in the user's settings: to_text()

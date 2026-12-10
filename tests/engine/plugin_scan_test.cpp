@@ -537,3 +537,66 @@ TEST_CASE("A scanner whose answer cannot be read is a failure, not a plugin list
     CHECK(scan.failure->kind == ScanFailureKind::bad_output);
     CHECK(scan.plugins.empty());
 }
+
+// ---- What counts as the file changing (PLG-2, PLG-3) -----------------------
+
+TEST_CASE("A bundle's stamp changes when any file in it changes, or the bundle is touched",
+          "[engine][plugins][PLG-2][PLG-3]")
+{
+    // A macOS .clap is a folder; the stamp of any folder is taken the same way,
+    // so this runs everywhere.
+    TempFolder folder;
+    const fs::path bundle = folder.path() / "Thing.clap";
+    fs::create_directories(bundle / "Contents" / "MacOS");
+    fs::create_directories(bundle / "Contents" / "Frameworks");
+    const auto write = [](const fs::path& path, std::string_view text) {
+        std::ofstream out{path, std::ios::binary | std::ios::app};
+        out << text;
+    };
+    write(bundle / "Contents" / "MacOS" / "Thing", "code");
+    write(bundle / "Contents" / "Frameworks" / "helper.dylib", "more");
+    write(bundle / "Contents" / "Info.plist", "plist");
+
+    const std::optional<FileStamp> original = stamp_of(bundle);
+    REQUIRE(original.has_value());
+    CHECK(stamp_of(bundle) == original);
+
+    SECTION("a library inside is replaced by a newer one")
+    {
+        const fs::path helper = bundle / "Contents" / "Frameworks" / "helper.dylib";
+        fs::last_write_time(helper, fs::last_write_time(helper) + std::chrono::seconds(10));
+        CHECK(stamp_of(bundle) != original);
+    }
+    SECTION("a file inside grows")
+    {
+        write(bundle / "Contents" / "Info.plist", "!");
+        const std::optional<FileStamp> changed = stamp_of(bundle);
+        REQUIRE(changed.has_value());
+        CHECK(changed->size != original->size);
+    }
+    SECTION("the bundle itself is touched")
+    {
+        fs::last_write_time(bundle, fs::last_write_time(bundle) + std::chrono::seconds(10));
+        CHECK(stamp_of(bundle) != original);
+    }
+}
+
+TEST_CASE("A plugin file's stamp follows its modification time and size",
+          "[engine][plugins][PLG-3]")
+{
+    TempFolder folder;
+    const fs::path file = folder.path() / "plain.clap";
+    {
+        std::ofstream out{file, std::ios::binary};
+        out << "code";
+    }
+    const std::optional<FileStamp> original = stamp_of(file);
+    REQUIRE(original.has_value());
+    CHECK(original->size == 4);
+
+    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
+    const std::optional<FileStamp> later = stamp_of(file);
+    REQUIRE(later.has_value());
+    CHECK(later->modified > original->modified);
+    CHECK_FALSE(stamp_of(folder.path() / "missing.clap").has_value());
+}

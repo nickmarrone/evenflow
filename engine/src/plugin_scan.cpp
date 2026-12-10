@@ -467,21 +467,72 @@ FileScan scan_clap_file(const fs::path& file, const ScanOptions& options)
 
 // ---- The cache --------------------------------------------------------------
 
+namespace {
+
+std::int64_t ticks_of(fs::file_time_type time)
+{
+    // The clock's own count: nanoseconds on Linux and macOS (as a 128-bit
+    // number with libc++), 100 ns since 1601 on Windows, which would overflow
+    // a 64-bit count of nanoseconds. Either fits in 64 bits as it is.
+    return static_cast<std::int64_t>(time.time_since_epoch().count());
+}
+
+// A folder's stamp: the latest time of it and everything in it, and the total
+// size of the files in it. Links inside are not followed.
+std::optional<FileStamp> folder_stamp(const fs::path& folder)
+{
+    std::error_code error;
+    FileStamp stamp;
+    stamp.modified = ticks_of(fs::last_write_time(folder, error));
+    if (error) {
+        return std::nullopt;
+    }
+    fs::recursive_directory_iterator it(folder, error);
+    for (; !error && it != fs::recursive_directory_iterator{}; it.increment(error)) {
+        const fs::directory_entry& entry = *it;
+        std::error_code entry_error;
+        const fs::file_status status = entry.symlink_status(entry_error);
+        if (entry_error) {
+            return std::nullopt;
+        }
+        if (fs::is_symlink(status)) {
+            continue;  // what it points at is stamped where it is, if inside
+        }
+        const auto modified = entry.last_write_time(entry_error);
+        if (entry_error) {
+            return std::nullopt;
+        }
+        stamp.modified = std::max(stamp.modified, ticks_of(modified));
+        if (fs::is_regular_file(status)) {
+            const std::uintmax_t size = entry.file_size(entry_error);
+            if (entry_error) {
+                return std::nullopt;
+            }
+            stamp.size += size;
+        }
+    }
+    if (error) {
+        return std::nullopt;
+    }
+    return stamp;
+}
+
+} // namespace
+
 std::optional<FileStamp> stamp_of(const fs::path& file)
 {
-    const fs::path module = clap_module_path(file);
+    std::error_code error;
+    if (fs::is_directory(file, error)) {
+        return folder_stamp(file);
+    }
     std::error_code time_error;
     std::error_code size_error;
-    const auto modified = fs::last_write_time(module, time_error);
-    const auto size = fs::file_size(module, size_error);
+    const auto modified = fs::last_write_time(file, time_error);
+    const auto size = fs::file_size(file, size_error);
     if (time_error || size_error) {
         return std::nullopt;
     }
-    FileStamp stamp;
-    stamp.modified_ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(modified.time_since_epoch()).count();
-    stamp.size = size;
-    return stamp;
+    return FileStamp{ticks_of(modified), size};
 }
 
 const ScanCache::Entry* ScanCache::find(const fs::path& file) const
@@ -517,7 +568,7 @@ std::string ScanCache::to_text() const
     for (const auto& [file, entry] : entries_) {
         text += "file\t";
         append_field(text, utf8_from_path(file));
-        text += '\t' + std::to_string(entry.stamp.modified_ns);
+        text += '\t' + std::to_string(entry.stamp.modified);
         text += '\t' + std::to_string(entry.stamp.size) + '\n';
         for (const PluginInfo& plugin : entry.plugins) {
             append_plugin_line(text, plugin);
@@ -539,7 +590,7 @@ ScanCache ScanCache::from_text(std::string_view text)
         }
         if ((*fields)[0] == "file") {
             Entry entry;
-            if (fields->size() != 4 || !parse_integer((*fields)[2], entry.stamp.modified_ns) ||
+            if (fields->size() != 4 || !parse_integer((*fields)[2], entry.stamp.modified) ||
                 !parse_integer((*fields)[3], entry.stamp.size)) {
                 return false;
             }
