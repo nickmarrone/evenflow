@@ -32,7 +32,12 @@ struct App {
     TempFolder folder;
     Project project{folder.path(), 4};
     Engine engine;
-    App() { (void)project.add_audio_track("Audio 1"); }
+    App()
+    {
+        (void)project.add_audio_track("Audio 1");
+        // At once, so the tests need not wait for a bar line.
+        project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
+    }
 };
 
 } // namespace

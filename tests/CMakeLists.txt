@@ -23,6 +23,7 @@ add_executable(evenflow_tests
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_test.cpp
+    engine/quantized_launch_test.cpp
     engine/realtime_test.cpp
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp

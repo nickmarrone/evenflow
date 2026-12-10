@@ -57,7 +57,7 @@ TEST_CASE("Note values do not depend on the signature", "[engine][TR-10]")
     CHECK(straight(QuantizationGrid::thirty_second_note).step(bar) == quarter / 8);
 }
 
-TEST_CASE("Triplet values land on exact ticks", "[engine][TR-10][TR-12]")
+TEST_CASE("Triplet steps are exact ticks", "[engine][TR-10][TR-12]")
 {
     // Three in the time of two: exact, because 80 640 divides by 3 twice.
     CHECK(triplet(QuantizationGrid::quarter_note).step(four_four_bar) == 53'760);
