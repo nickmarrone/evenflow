@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/problem.hpp>
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// What the status area shows (UI-22): the problems that need the user, in the
+// order they first happened, each in words. A problem that happens again is
+// not listed twice but counted. Nothing here opens a dialog: the status area
+// only displays this list, so nothing interrupts playback.
+//
+// UI thread only.
+class StatusModel {
+public:
+    struct Entry {
+        int id = 0; // stable while the entry is listed
+        engine::Problem problem; // the latest occurrence
+        std::string message;
+        int count = 1; // how many times it happened
+    };
+
+    // Lists a problem, or counts it again if the same kind and subject is
+    // already listed.
+    void report(const engine::Problem& problem);
+
+    // Takes every problem the engine has posted since the last call. Returns
+    // how many it took.
+    std::size_t drain(engine::Engine& engine);
+
+    void dismiss(int id);
+    void clear() noexcept { entries_.clear(); }
+
+    [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
+
+    // One line for the status area's collapsed state: "No problems", the
+    // message of the only problem, or how many there are.
+    [[nodiscard]] std::string summary() const;
+
+    // A problem in words.
+    [[nodiscard]] static std::string describe(const engine::Problem& problem);
+
+private:
+    std::vector<Entry> entries_;
+    int next_id_ = 1;
+};
+
+} // namespace evenflow::app
