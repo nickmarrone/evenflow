@@ -12,6 +12,7 @@ add_library(evenflow_engine
     src/musical_time.cpp
     src/offline_renderer.cpp
     src/render_graph.cpp
+    src/resample.cpp
     src/project.cpp
     src/transport.cpp
     src/version.cpp
