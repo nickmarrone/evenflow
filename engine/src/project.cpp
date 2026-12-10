@@ -70,6 +70,16 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     return *target.clip;
 }
 
+void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
+                                           std::optional<LaunchQuantization> quantization)
+{
+    auto& clip = slot(track, scene).clip;
+    if (!clip) {
+        throw std::invalid_argument("Project: the Slot holds no clip");
+    }
+    clip->launch_quantization = quantization;
+}
+
 void Project::remove_clip(TrackId track, std::size_t scene)
 {
     slot(track, scene).clip.reset();
