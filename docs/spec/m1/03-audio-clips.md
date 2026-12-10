@@ -43,7 +43,7 @@
 - **AUD-41** *Loop* on or off, with a loop start and loop length, by default the whole clip. Playback always begins at the start marker, so a clip may run into its loop from before it.
 - **AUD-42** *Gain*: −inf to +24 dB, default 0 dB *(proposed)*.
 - **AUD-43** *Transpose*: ±48 semitones; *detune*: ±50 cents *(proposed)*.
-- **AUD-44** *Declick*: a short fade (up to 4 ms) at the start and end of playback and at loop points, on by default *(proposed)*.
+- **AUD-44** *Declick*: a short fade (up to 4 ms) where playback starts or ends inside the file (a start or end marker that trims it) and at loop points, on by default *(proposed)*. The file's own first and last samples are not faded, so a clip that plays the whole file stays bit-identical to it (AUD-32).
 - **AUD-45** *Name* defaults to the file name; renaming the clip never renames the file. *Colour* defaults to the track's.
 - **AUD-46** *Active* on or off: an inactive clip does not play when launched.
 - **AUD-47** *Time signature* per clip, for display only.
