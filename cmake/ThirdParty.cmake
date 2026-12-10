@@ -7,6 +7,9 @@
 #   evenflow::third_party::clap      CLAP headers (header-only)
 #   evenflow::third_party::vst3      VST3 SDK: base library plus the parts of
 #                                    public.sdk that plugin hosting needs
+#   evenflow::third_party::vst3_hosting  Loads VST3 modules and implements the
+#                                    host-side helper classes
+#   evenflow::third_party::vst3_plugin   Plugin-side helper classes (test plugins only)
 #   evenflow::third_party::rubberband  Rubber Band, single compilation unit
 #
 # The engine does not link any of these yet. JUCE must never reach it.
@@ -56,7 +59,79 @@ target_compile_features(evenflow_third_party_vst3 PUBLIC cxx_std_17)
 if(APPLE)
     target_link_libraries(evenflow_third_party_vst3 PUBLIC "-framework CoreFoundation")
 endif()
+
+# Plugin modules link this library, so it has to be position independent and
+# must not export the SDK's symbols from them.
+set_target_properties(evenflow_third_party_vst3 PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden)
+
+# The hosting half of public.sdk: loads a module and its factory, and implements
+# the host-side event list, parameter changes and process data.
+if(WIN32)
+    set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_win32.cpp")
+elseif(APPLE)
+    set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_mac.mm")
+    # Our projects enable only C and C++, so compile the Objective-C++ file as such.
+    set_source_files_properties("${vst3_module_source}" PROPERTIES
+        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++")
+else()
+    set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_linux.cpp")
+endif()
+add_library(evenflow_third_party_vst3_hosting STATIC
+    "${vst3_module_source}"
+    "${vst3_root}/public.sdk/source/common/commonstringconvert.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/eventlist.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/hostclasses.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/module.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/parameterchanges.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp"
+    "${vst3_root}/public.sdk/source/vst/hosting/processdata.cpp"
+    "${vst3_root}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp"
+    "${vst3_root}/public.sdk/source/vst/utility/stringconvert.cpp"
+)
+add_library(evenflow::third_party::vst3_hosting ALIAS evenflow_third_party_vst3_hosting)
+target_link_libraries(evenflow_third_party_vst3_hosting PUBLIC evenflow::third_party::vst3)
+if(NOT WIN32 AND NOT APPLE)  # the base library already brings CoreFoundation on macOS
+    target_link_libraries(evenflow_third_party_vst3_hosting PUBLIC ${CMAKE_DL_LIBS})
+endif()
+
+# The plugin half of public.sdk (AudioEffect, EditController, the factory and
+# the module entry points). An object library, so the exported entry points
+# (GetPluginFactory, ModuleEntry, ...) are never dropped by the linker. Used by
+# test plugins only.
+if(WIN32)
+    set(vst3_main_source "${vst3_root}/public.sdk/source/main/dllmain.cpp")
+elseif(APPLE)
+    set(vst3_main_source "${vst3_root}/public.sdk/source/main/macmain.cpp")
+else()
+    set(vst3_main_source "${vst3_root}/public.sdk/source/main/linuxmain.cpp")
+endif()
+add_library(evenflow_third_party_vst3_plugin OBJECT
+    "${vst3_main_source}"
+    "${vst3_root}/base/source/timer.cpp"
+    "${vst3_root}/public.sdk/source/common/pluginview.cpp"
+    "${vst3_root}/public.sdk/source/main/moduleinit.cpp"
+    "${vst3_root}/public.sdk/source/main/pluginfactory.cpp"
+    "${vst3_root}/public.sdk/source/vst/vstaudioeffect.cpp"
+    "${vst3_root}/public.sdk/source/vst/vstbus.cpp"
+    "${vst3_root}/public.sdk/source/vst/vstcomponent.cpp"
+    "${vst3_root}/public.sdk/source/vst/vstcomponentbase.cpp"
+    "${vst3_root}/public.sdk/source/vst/vsteditcontroller.cpp"
+)
+add_library(evenflow::third_party::vst3_plugin ALIAS evenflow_third_party_vst3_plugin)
+set_target_properties(evenflow_third_party_vst3_plugin PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden)
+target_link_libraries(evenflow_third_party_vst3_plugin PUBLIC evenflow::third_party::vst3)
+if(APPLE)
+    # Export only the module entry points.
+    target_link_options(evenflow_third_party_vst3_plugin INTERFACE
+        "LINKER:-exported_symbols_list,${vst3_root}/public.sdk/source/main/macexport.exp")
+endif()
 unset(vst3_root)
+unset(vst3_module_source)
+unset(vst3_main_source)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
 # The single-file build: built-in FFT and resampler, except on Apple (vDSP).

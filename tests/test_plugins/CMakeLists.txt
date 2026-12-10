@@ -29,7 +29,11 @@ function(evenflow_add_test_plugin format slug kind)
         PREFIX ""
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON)
-    # Only the entry points are exported (hidden visibility by default).
+    # Only the entry points are exported (hidden visibility by default), and a
+    # missing symbol fails the link rather than the load.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EVENFLOW_SANITIZER)
+        target_link_options(${target} PRIVATE -Wl,--no-undefined)
+    endif()
     if(format STREQUAL "CLAP")
         target_link_libraries(${target} PRIVATE evenflow::third_party::clap)
     else()
@@ -79,6 +83,9 @@ endfunction()
 evenflow_add_test_plugin(CLAP recorder-instrument recorder_instrument)
 evenflow_add_test_plugin(CLAP recorder-effect recorder_effect)
 evenflow_add_test_plugin(CLAP crash crash)
+evenflow_add_test_plugin(VST3 recorder-instrument recorder_instrument)
+evenflow_add_test_plugin(VST3 recorder-effect recorder_effect)
+evenflow_add_test_plugin(VST3 crash crash)
 
 get_property(EVENFLOW_TEST_PLUGIN_TARGETS GLOBAL PROPERTY EVENFLOW_TEST_PLUGIN_TARGETS)
 
@@ -87,6 +94,7 @@ add_library(evenflow_test_plugin_host STATIC
     host/clap_host.cpp
     host/plugin_paths.cpp
     host/recorder_log_reader.cpp
+    host/vst3_host.cpp
 )
 evenflow_target_defaults(evenflow_test_plugin_host)
 target_include_directories(evenflow_test_plugin_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -95,6 +103,7 @@ target_compile_definitions(evenflow_test_plugin_host PRIVATE
     EVENFLOW_TEST_PLUGIN_DIR="${EVENFLOW_TEST_PLUGIN_DIR}")
 target_link_libraries(evenflow_test_plugin_host PUBLIC
     evenflow::third_party::clap
+    evenflow::third_party::vst3_hosting
     ${CMAKE_DL_LIBS})
 # The plugins must exist before any test that loads them runs.
 add_dependencies(evenflow_test_plugin_host ${EVENFLOW_TEST_PLUGIN_TARGETS})
