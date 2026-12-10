@@ -3,6 +3,7 @@
 
 add_library(evenflow_engine
     src/engine.cpp
+    src/loopback_device.cpp
     src/offline_renderer.cpp
     src/version.cpp
 )

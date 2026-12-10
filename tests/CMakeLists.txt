@@ -6,6 +6,7 @@ add_subdirectory(test_plugins)
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     engine/engine_test.cpp
+    engine/loopback_device_test.cpp
     engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
     engine/version_test.cpp
