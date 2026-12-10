@@ -22,7 +22,7 @@ Each sanitizer is a Debug build of everything, run with the same tests (`cmake -
 | `asan` | AddressSanitizer | memory errors and leaks |
 | `ubsan` | UndefinedBehaviorSanitizer | any finding fails the run |
 | `tsan` | ThreadSanitizer | data races |
-| `rtsan` | RealtimeSanitizer | clang 20 or newer; the preset sets `CXX=clang++` |
+| `rtsan` | RealtimeSanitizer | clang 20 or newer; the preset sets `CC=clang` and `CXX=clang++` |
 
 `rtsan` checks RT-1. Mark every function that runs on the audio thread with `EVENFLOW_REALTIME` from `<evenflow/engine/realtime.hpp>`, after `noexcept` on the declaration and the definition: `void process(Buffer&) noexcept EVENFLOW_REALTIME;`. An allocation, lock, wait or I/O call reached from a marked function then aborts the test with a report. The macro expands to nothing on compilers without `[[clang::nonblocking]]`. The `rtsan` preset also builds `realtime.detects-allocation`, which must see RealtimeSanitizer stop a deliberate allocation, so the job cannot pass with the checking off.
 

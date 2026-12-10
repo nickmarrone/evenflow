@@ -77,7 +77,8 @@ jobs:
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           sudo bash /tmp/llvm.sh "$LLVM_VERSION"
           sudo apt-get install -y "libclang-rt-$LLVM_VERSION-dev"
-          # The rtsan preset asks for plain `clang++`.
+          # The rtsan preset asks for plain `clang` and `clang++`.
+          sudo ln -sf "$(command -v "clang-$LLVM_VERSION")" /usr/local/bin/clang
           sudo ln -sf "$(command -v "clang++-$LLVM_VERSION")" /usr/local/bin/clang++
 
       # JUCE (#5) builds a helper tool while configuring, which needs these

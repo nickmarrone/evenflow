@@ -57,13 +57,13 @@
     {
       "name": "rtsan",
       "displayName": "RealtimeSanitizer",
-      "description": "Debug build with clang's RealtimeSanitizer, which checks functions marked EVENFLOW_REALTIME (RT-1); needs clang 20 or newer",
+      "description": "Debug build with clang's RealtimeSanitizer, which checks functions marked EVENFLOW_REALTIME (RT-1); needs clang 20 or newer; C and C++ both use clang, since JUCE builds a C helper",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "EVENFLOW_SANITIZER": "realtime"
       },
-      "environment": { "CXX": "clang++" }
+      "environment": { "CC": "clang", "CXX": "clang++" }
     }
   ],
   "buildPresets": [
