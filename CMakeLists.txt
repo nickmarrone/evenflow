@@ -11,6 +11,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(EVENFLOW_BUILD_TESTS "Build the unit tests" ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(evenflow_jack_default ON)
+else()
+    set(evenflow_jack_default OFF)
+endif()
+option(EVENFLOW_WITH_JACK "Build the JACK client (IO-1); needs the JACK headers"
+    ${evenflow_jack_default})
+unset(evenflow_jack_default)
 set(EVENFLOW_SANITIZER "" CACHE STRING
     "Sanitizer for the whole build: address, undefined, thread or realtime (clang only), or empty for none")
 set_property(CACHE EVENFLOW_SANITIZER PROPERTY STRINGS "" address undefined thread realtime)

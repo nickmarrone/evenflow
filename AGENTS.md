@@ -9,7 +9,10 @@ git submodule update --init --recursive   # once per clone
 cmake --workflow --preset debug           # configure, build, run all tests
 cmake --build --preset debug && ctest --preset debug   # iterate
 ctest --preset debug -L PLAT-2            # tests covering one requirement
+pw-jack ctest --preset debug -L jack      # JACK client tests, through PipeWire's libjack
 ```
+
+Tests that need a JACK server skip without one (as in CI); under PipeWire, run them through `pw-jack` as above.
 
 Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `debug` and `release` workflows on Linux (GCC 14), Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
 
@@ -29,7 +32,7 @@ Each sanitizer is a Debug build of everything, run with the same tests (`cmake -
 ## Layout
 
 - `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
-- `app/`: the application. The only place JUCE may be used.
+- `app/`: the application. The only place JUCE may be used. `app/jack/` is the JACK client (`evenflow::app_jack`, Linux): it talks to libjack directly ([ADR 0011](docs/adr/0011-jack-through-libjack.md)) and stays JUCE-free so the test runner can link it.
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
 - `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's pinned version and licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (the CTest `third-party.notices` fails if a submodule is missing there); wire it up in `cmake/ThirdParty.cmake`.
 - `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.

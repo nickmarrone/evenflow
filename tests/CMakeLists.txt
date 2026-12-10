@@ -20,6 +20,13 @@ target_link_libraries(evenflow_tests PRIVATE
     evenflow::third_party::vst3
 )
 
+# The JACK client's tests need libjack's headers, and a running JACK server to
+# do more than skip.
+if(EVENFLOW_WITH_JACK)
+    target_sources(evenflow_tests PRIVATE app/jack_client_test.cpp)
+    target_link_libraries(evenflow_tests PRIVATE evenflow::app_jack PkgConfig::JACK)
+endif()
+
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
 catch_discover_tests(evenflow_tests

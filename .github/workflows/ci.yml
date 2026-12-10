@@ -36,6 +36,11 @@ jobs:
           libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
           libasound2-dev libgl-dev
 
+      # Headers and libjack only: CI has no JACK server, so the JACK client's
+      # tests skip.
+      - name: Install JACK development files
+        run: sudo apt-get install -y libjack-jackd2-dev
+
       - name: Tool versions
         run: |
           cmake --version
