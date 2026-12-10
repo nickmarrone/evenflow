@@ -2,11 +2,13 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/meter_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -16,6 +18,10 @@ namespace evenflow::app {
 // Engine::update_mixer(), which needs no new render graph, so a fader can be
 // dragged smoothly. The engine ramps the change, so it is heard within a few
 // milliseconds without a click.
+//
+// The strips' meters (MIX-5) are polled from the engine by poll_meters(),
+// which the view calls at its own rate; each is a MeterModel with its own bar,
+// peak marker and clip indicator, for each track and for Main.
 //
 // UI thread only. The Project and the engine must outlive the model.
 class MixerModel {
@@ -51,6 +57,17 @@ public:
     void toggle_solo(std::size_t track, bool add);
     void set_main_volume_db(double volume_db);
 
+    // Reads every meter from the engine and moves its display on by `seconds`
+    // since the previous call (MIX-5). Call it at the view's refresh rate.
+    void poll_meters(double seconds);
+    // A track's meter as of the last poll; silent before the first. Throws
+    // std::out_of_range if there is no such track.
+    [[nodiscard]] MeterModel::View track_meter(std::size_t track) const;
+    [[nodiscard]] MeterModel::View main_meter() const noexcept { return main_meter_.view(); }
+    // Clears a clip indicator (SIG-2).
+    void reset_clip(std::size_t track);
+    void reset_main_clip() noexcept { main_meter_.reset_clip(); }
+
     // The controls (UI-21). A volume control's value is in dB from
     // volume_floor_db, where it reads "-inf dB", to +6 dB; a pan control's is
     // in percent, -100 (left) to +100 (right). The functions convert between a
@@ -67,6 +84,10 @@ private:
 
     engine::Project& project_;
     engine::Engine& engine_;
+    // The meters of the tracks as of the last poll, with the track each is for.
+    std::vector<engine::TrackId> metered_;
+    std::vector<MeterModel> track_meters_;
+    MeterModel main_meter_;
 };
 
 } // namespace evenflow::app

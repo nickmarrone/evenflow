@@ -15,9 +15,11 @@
 // track node and the graph hold them as atomics, which the UI thread writes
 // (RenderGraph::set_mixer()) and the audio thread reads once per block, so a
 // fader move needs no new graph. The audio thread smooths what it reads with
-// GainRamps, and those, like the players, are carried over to the next graph.
+// GainRamps, and those, like the players, are carried over to the next graph,
+// as are the tracks' level meters (MIX-5).
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/musical_time.hpp>
@@ -179,12 +181,14 @@ struct MixerSettings {
 };
 
 // Where a mix is built: Main's 64-bit accumulators, and room for one track's
-// output at a time. Each holds at least `frames` samples.
+// output at a time. Each holds at least `frames` samples. `meter_slot_frames`
+// is the RMS window's slot length for the device's rate (LevelMeter).
 struct MixBus {
     double* left = nullptr;
     double* right = nullptr;
     double* track_left = nullptr;
     double* track_right = nullptr;
+    std::size_t meter_slot_frames = 1;
 };
 
 struct TrackNode {
@@ -195,6 +199,10 @@ struct TrackNode {
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
     GainRamp right_gain;
+    // The level of what the track adds to Main, after its strip (MIX-5): the
+    // audio thread measures it and publishes it after each block, for the UI.
+    LevelMeter meter;
+    PublishedLevel level;
     // Published by the audio thread after each block, for the UI: the id of
     // the clip playing (0 for none; Project ids start at 1), its position,
     // and the id of the clip waiting to launch (0 for none).
@@ -234,7 +242,8 @@ public:
     // `bus.left` and `bus.right`, each through its strip's volume, pan, mute
     // and solo (`any_solo` is the answer for the graph in play). The tracks are
     // added in order, each product and sum in 64 bits (SIG-4); nothing is
-    // limited (SIG-2). Gains change over `ramp_frames` frames.
+    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's
+    // level, as it adds to the sum, is measured and published (MIX-5).
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: scales the first `frames` frames of Main's sum by Main's

@@ -9,6 +9,7 @@ add_executable(evenflow_tests
     app/audio_settings_test.cpp
     app/control_model_test.cpp
     app/grid_model_test.cpp
+    app/meter_model_test.cpp
     app/mixer_model_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
@@ -22,6 +23,7 @@ add_executable(evenflow_tests
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
+    engine/meter_test.cpp
     engine/mixer_playback_test.cpp
     engine/mixer_test.cpp
     engine/metronome_test.cpp

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -159,6 +160,17 @@ public:
     // What `track` is playing, as of the last block.
     [[nodiscard]] TrackPlayback playback(TrackId track) const noexcept;
 
+    // The meters (MIX-5). A track's level is of what it adds to Main, after its
+    // strip's volume, pan, mute and solo; Main's is after Main's volume,
+    // metronome included when it goes to Main. Peaks are the highest sample
+    // since the previous call for the same meter, so none is missed whatever
+    // the poll rate; RMS is over the last 300 ms (see level_meter.hpp). Linear,
+    // 1.0 is 0 dBFS; nothing is limited, so a level above it reads true
+    // (SIG-2). An unknown track reads silence. Call from the UI thread, one
+    // thread at a time; the audio thread never waits for it.
+    [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
+    [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
+
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
     [[nodiscard]] std::optional<Problem> pop_problem() noexcept { return problems_.try_pop(); }
@@ -243,6 +255,9 @@ private:
     std::vector<double> track_right_;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
+    std::size_t meter_slot_frames_ = 1;
+    LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
+    PublishedLevel main_level_;
 };
 
 } // namespace evenflow::engine

@@ -4,6 +4,9 @@
 
 #include <evenflow/engine/mixer.hpp>
 
+#include <algorithm>
+#include <utility>
+
 namespace evenflow::app {
 
 MixerModel::MixerModel(engine::Project& project, engine::Engine& engine)
@@ -55,6 +58,47 @@ void MixerModel::set_main_volume_db(double volume_db)
 {
     project_.set_main_volume(volume_db);
     engine_.update_mixer(project_);
+}
+
+void MixerModel::poll_meters(double seconds)
+{
+    const auto& tracks = project_.tracks();
+    // A meter belongs to a track: one whose track is not at its place any more
+    // (added, removed or moved) starts from silence.
+    std::vector<engine::TrackId> ids;
+    ids.reserve(tracks.size());
+    for (const engine::Track& track : tracks) {
+        ids.push_back(track.id);
+    }
+    if (ids != metered_) {
+        std::vector<MeterModel> meters(ids.size());
+        for (std::size_t n = 0; n < ids.size(); ++n) {
+            const auto previous = std::find(metered_.begin(), metered_.end(), ids[n]);
+            if (previous != metered_.end()) {
+                meters[n] = track_meters_[static_cast<std::size_t>(previous - metered_.begin())];
+            }
+        }
+        track_meters_ = std::move(meters);
+        metered_ = std::move(ids);
+    }
+    for (std::size_t n = 0; n < track_meters_.size(); ++n) {
+        track_meters_[n].update(engine_.track_level(metered_[n]), seconds);
+    }
+    main_meter_.update(engine_.main_level(), seconds);
+}
+
+MeterModel::View MixerModel::track_meter(std::size_t track) const
+{
+    (void)id(track); // out_of_range for a track there is not
+    return track < track_meters_.size() ? track_meters_[track].view() : MeterModel::View{};
+}
+
+void MixerModel::reset_clip(std::size_t track)
+{
+    (void)id(track);
+    if (track < track_meters_.size()) {
+        track_meters_[track].reset_clip();
+    }
 }
 
 ControlSpec MixerModel::volume_control()
