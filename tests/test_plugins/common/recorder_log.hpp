@@ -54,6 +54,7 @@
 
 #ifdef _WIN32
 #include <process.h>
+#include <share.h>
 #else
 #include <unistd.h>
 #endif
@@ -80,9 +81,9 @@ public:
             return;
         }
 #ifdef _WIN32
-        if (fopen_s(&file_, path.c_str(), "ab") != 0) {
-            file_ = nullptr;
-        }
+        // Not fopen_s: it opens the file exclusively, so a second instance
+        // (or the test reading the log) could not open it.
+        file_ = _fsopen(path.c_str(), "ab", _SH_DENYNO);
 #else
         file_ = std::fopen(path.c_str(), "ab");
 #endif
