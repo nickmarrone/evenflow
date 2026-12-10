@@ -107,3 +107,9 @@ target_link_libraries(evenflow_test_plugin_host PUBLIC
     ${CMAKE_DL_LIBS})
 # The plugins must exist before any test that loads them runs.
 add_dependencies(evenflow_test_plugin_host ${EVENFLOW_TEST_PLUGIN_TARGETS})
+
+# A tiny host in its own process, for tests that need a plugin to crash it or
+# that read the recorder log across a process boundary.
+add_executable(evenflow_test_plugin_probe host/probe_main.cpp)
+evenflow_target_defaults(evenflow_test_plugin_probe)
+target_link_libraries(evenflow_test_plugin_probe PRIVATE evenflow_test_plugin_host)

@@ -7,6 +7,7 @@ add_subdirectory(test_plugins)
 add_executable(evenflow_tests
     engine/version_test.cpp
     plugins/clap_plugins_test.cpp
+    plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
     plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp
@@ -14,7 +15,10 @@ add_executable(evenflow_tests
     third_party/vst3_test.cpp
 )
 evenflow_target_defaults(evenflow_tests)
-target_compile_definitions(evenflow_tests PRIVATE EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(evenflow_tests PRIVATE
+    EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
+    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
+add_dependencies(evenflow_tests evenflow_test_plugin_probe)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
     Catch2::Catch2WithMain
