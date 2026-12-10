@@ -14,7 +14,7 @@ cd evenflow
 cmake --workflow --preset debug
 ```
 
-The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and `asan` (AddressSanitizer). In an existing clone without submodules, run `git submodule update --init --recursive` first.
+The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and `asan` (AddressSanitizer). On Linux, configuring builds JUCE's helper tool, which needs the FreeType and Fontconfig development packages (Debian and Ubuntu: `libfreetype-dev libfontconfig1-dev`; the app will need more, see the CI workflow). In an existing clone without submodules, run `git submodule update --init --recursive` first.
 
 To rebuild and test after a change: `cmake --build --preset debug && ctest --preset debug`.
 
