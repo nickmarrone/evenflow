@@ -426,3 +426,20 @@ TEST_CASE("A track's id keeps its pending launch and playback through a reorder"
     CHECK(started[0][1] == 0.5f); // the first sample at or after the bar line
     CHECK(p.engine.playback(p.b).clip == p.clip_b);
 }
+
+TEST_CASE("Duplicating a soloed track does not solo the copy", "[engine][GRID-6][MIX-4]")
+{
+    TempFolder folder;
+    Project project{folder.path()};
+    const TrackId soloed = project.add_audio_track("Soloed");
+    (void)project.add_audio_track("Other");
+    project.set_track_volume(soloed, -6.0);
+    project.set_track_solo(soloed, true);
+
+    const TrackId copy = project.duplicate_track(soloed);
+    // Solo stays exclusive (MIX-4): only the original is soloed. The rest of
+    // the strip comes with the copy.
+    CHECK(project.track(soloed).mixer.solo);
+    CHECK_FALSE(project.track(copy).mixer.solo);
+    CHECK(project.track(copy).mixer.volume_db == -6.0);
+}

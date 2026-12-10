@@ -190,6 +190,8 @@ TrackId Project::duplicate_track(TrackId track)
     Track copy = find_track(tracks_, track);
     copy.id = TrackId{next_id_++};
     copy.name += " copy";
+    // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
+    copy.mixer.solo = false;
     for (Slot& slot : copy.slots) {
         if (slot.clip) {
             slot.clip = copy_of(*slot.clip);
