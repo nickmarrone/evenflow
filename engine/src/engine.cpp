@@ -2,13 +2,26 @@
 
 #include <evenflow/engine/engine.hpp>
 
+#include "render_graph.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 namespace evenflow::engine {
+
+Engine::~Engine()
+{
+    delete pending_.exchange(nullptr);
+    delete current_;
+    for (Retiring& retiring : retiring_) {
+        delete retiring.graph;
+    }
+    reclaim();
+}
 
 void Engine::prepare(const AudioFormat& format)
 {
@@ -18,30 +31,224 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    fade_frames_ =
+        std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
+    const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
+    left_.assign(capacity, 0.0);
+    right_.assign(capacity, 0.0);
 }
 
-void Engine::process(const AudioBlock& block) noexcept
+void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     // The transport runs whether or not anything plays (TR-1).
-    (void)transport_.process(block.frames);
+    const TransportBlock transport = transport_.process(block.frames);
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
     }
 
-    // Nothing plays yet: exact digital silence (SIG-3).
-    for (float* output : block.outputs) {
-        std::fill_n(output, block.frames, 0.0f);
+    take_pending_graph();
+    apply_commands(transport.playing());
+    if (!transport.playing() && current_ != nullptr) {
+        // Stop halts playback (TR-2): every clip fades out.
+        for (TrackNode& track : current_->tracks()) {
+            track.player.stop(fade_frames_);
+        }
+    }
+
+    const std::size_t capacity = left_.size();
+    for (std::size_t done = 0; done < block.frames;) {
+        const std::size_t count =
+            capacity == 0 ? std::size_t{block.frames} - done
+                          : std::min(capacity, std::size_t{block.frames} - done);
+        if (capacity != 0) {
+            render(count);
+        }
+        for (std::size_t c = 0; c < block.outputs.size(); ++c) {
+            float* output = block.outputs[c] + done;
+            if (c < 2 && capacity != 0) {
+                // Main goes to the first two outputs (TRK-13).
+                const double* sum = c == 0 ? left_.data() : right_.data();
+                for (std::size_t n = 0; n < count; ++n) {
+                    output[n] = static_cast<float>(sum[n]);
+                }
+            } else {
+                std::fill_n(output, count, 0.0f);
+            }
+        }
+        done += count;
+    }
+
+    if (current_ != nullptr) {
+        for (TrackNode& track : current_->tracks()) {
+            const Voice& playing = track.player.playing();
+            track.published_clip.store(
+                playing.audio != nullptr ? static_cast<std::uint64_t>(playing.clip) : 0,
+                std::memory_order_relaxed);
+            track.published_position.store(playing.position, std::memory_order_relaxed);
+        }
     }
 }
 
-void Engine::post_problem(const Problem& problem) noexcept
+void Engine::release() noexcept {}
+
+void Engine::update(const Project& project)
+{
+    auto graph = std::make_unique<RenderGraph>(project);
+    reclaim();
+    // A graph handed over before and not taken yet was never seen by the
+    // audio thread: free it here.
+    delete pending_.exchange(graph.release(), std::memory_order_acq_rel);
+}
+
+bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
+{
+    // A launch while stopped starts the transport (TR-3). The play command
+    // goes first, so the audio thread sees it no later than the launch, or
+    // at worst one block later (see deferred_).
+    if (!transport_.play()) {
+        return false;
+    }
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::launch, .track = track, .clip = clip});
+}
+
+bool Engine::stop_track(TrackId track) noexcept
+{
+    return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::stop, .track = track});
+}
+
+void Engine::reclaim() noexcept
+{
+    while (const auto graph = retired_.try_pop()) {
+        delete *graph;
+    }
+}
+
+TrackPlayback Engine::playback(TrackId track) const noexcept
+{
+    // The adopted graph is never freed while it is adopted, and only this
+    // thread frees graphs, so it stays valid for this call.
+    const RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    const TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
+    if (node == nullptr) {
+        return {};
+    }
+    const std::uint64_t clip = node->published_clip.load(std::memory_order_relaxed);
+    if (clip == 0) {
+        return {};
+    }
+    return {.clip = ClipId{clip},
+            .position = node->published_position.load(std::memory_order_relaxed)};
+}
+
+void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
         dropped_problems_.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
-void Engine::release() noexcept {}
+void Engine::take_pending_graph() noexcept EVENFLOW_REALTIME
+{
+    if (pending_.load(std::memory_order_relaxed) == nullptr) {
+        return;
+    }
+    // The graph being replaced keeps playing its fades for a while; if every
+    // place for one is taken, swap at a later block (a few ms at most).
+    Retiring* retiring = nullptr;
+    if (current_ != nullptr) {
+        for (Retiring& candidate : retiring_) {
+            if (candidate.graph == nullptr) {
+                retiring = &candidate;
+                break;
+            }
+        }
+        if (retiring == nullptr) {
+            return;
+        }
+    }
+    RenderGraph* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    if (next == nullptr) {
+        return;
+    }
+    if (current_ != nullptr) {
+        next->take_over_from(*current_, fade_frames_);
+        // Every fade that may use the old graph's audio started by now, and
+        // is over fade_frames_ from now.
+        *retiring = Retiring{.graph = current_, .frames_left = fade_frames_};
+    }
+    current_ = next;
+    adopted_.store(next, std::memory_order_release);
+}
+
+void Engine::apply_commands(bool playing) noexcept EVENFLOW_REALTIME
+{
+    // Commands held from the last block: by now the transport plays if a
+    // launch started it, or a Stop came after them and they are dropped.
+    const std::size_t held = deferred_count_;
+    deferred_count_ = 0;
+    if (playing) {
+        for (std::size_t i = 0; i < held; ++i) {
+            apply(deferred_[i]);
+        }
+    }
+    while (const auto command = commands_.try_pop()) {
+        if (playing) {
+            apply(*command);
+        } else if (deferred_count_ < deferred_.size()) {
+            // Kept in order for one block, stops included, so a stop sent
+            // after a launch still wins.
+            deferred_[deferred_count_++] = *command;
+        }
+    }
+}
+
+void Engine::apply(const ClipCommand& command) noexcept EVENFLOW_REALTIME
+{
+    TrackNode* track = current_ != nullptr ? current_->find(command.track) : nullptr;
+    if (track == nullptr) {
+        return;
+    }
+    switch (command.kind) {
+    case ClipCommand::Kind::launch:
+        for (const ClipNode& clip : track->clips) {
+            if (clip.id == command.clip) {
+                track->player.launch(clip, fade_frames_);
+                break;
+            }
+        }
+        break;
+    case ClipCommand::Kind::stop:
+        track->player.stop(fade_frames_);
+        break;
+    }
+}
+
+void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    std::fill_n(left_.data(), frames, 0.0);
+    std::fill_n(right_.data(), frames, 0.0);
+
+    if (current_ != nullptr) {
+        for (TrackNode& track : current_->tracks()) {
+            track.player.render(left_.data(), right_.data(), frames);
+        }
+    }
+    // Replaced graphs play on only what is fading out in them (tracks an
+    // edit removed); after fade_frames_ they go back to the UI thread.
+    for (Retiring& retiring : retiring_) {
+        if (retiring.graph == nullptr) {
+            continue;
+        }
+        for (TrackNode& track : retiring.graph->tracks()) {
+            track.player.render(left_.data(), right_.data(), frames);
+        }
+        retiring.frames_left -= std::min(retiring.frames_left, frames);
+        if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {
+            retiring.graph = nullptr;
+        }
+    }
+}
 
 } // namespace evenflow::engine

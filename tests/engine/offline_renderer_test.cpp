@@ -117,3 +117,31 @@ TEST_CASE("Samples a callback leaves unwritten come back as NaN", "[engine][offl
         }
     }
 }
+
+TEST_CASE("An offline renderer renders in steps, so a test can act between them",
+          "[engine][offline]")
+{
+    RecordingCallback callback;
+    const AudioFormat format{.sample_rate = 48000.0, .max_block_frames = 64};
+    {
+        evenflow::engine::OfflineRenderer renderer(callback, format);
+        CHECK(callback.events == std::vector<std::string>{"prepare"});
+
+        const auto first = renderer.render(100);
+        const auto second = renderer.render(50);
+
+        // Each step starts a new block, so whatever the test does between
+        // steps reaches the callback at the first frame of the next step.
+        CHECK(callback.block_frames == std::vector<std::uint32_t>{64, 36, 50});
+        CHECK(renderer.frames_rendered() == 150);
+        REQUIRE(first.size() == 2);
+        REQUIRE(second.size() == 2);
+        REQUIRE(first[1].size() == 100);
+        REQUIRE(second[1].size() == 50);
+        CHECK(first[1][99] == 1099.0f);
+        CHECK(second[1][0] == 1100.0f);
+        CHECK(callback.events.back() == "process");
+    }
+    // Destroying the renderer releases the callback.
+    CHECK(callback.events.back() == "release");
+}
