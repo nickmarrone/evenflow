@@ -4,6 +4,8 @@
 // connects the engine to the audio device (IO-1). Closing the window stops
 // the JACK client, which releases the engine, before the app exits.
 
+#include "transport_bar.hpp"
+
 #include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/version.hpp>
@@ -19,7 +21,7 @@ namespace {
 
 const juce::String application_name = "Evenflow";
 
-// For now the window only says whether audio is running.
+// Says whether audio is running.
 class StatusView final : public juce::Component {
 public:
     explicit StatusView(juce::String status) : status_(std::move(status)) {}
@@ -36,16 +38,38 @@ private:
     juce::String status_;
 };
 
+// The window's content: the transport bar at the top (UI-1), the status below.
+class MainView final : public juce::Component {
+public:
+    MainView(engine::Transport& transport, juce::String status)
+        : transport_bar_(transport), status_(std::move(status))
+    {
+        addAndMakeVisible(transport_bar_);
+        addAndMakeVisible(status_);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        transport_bar_.setBounds(area.removeFromTop(48));
+        status_.setBounds(area);
+    }
+
+private:
+    TransportBar transport_bar_;
+    StatusView status_;
+};
+
 class MainWindow final : public juce::DocumentWindow {
 public:
-    explicit MainWindow(const juce::String& status)
+    MainWindow(engine::Transport& transport, const juce::String& status)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new StatusView(status), false);
+        setContentOwned(new MainView(transport, status), false);
         setResizable(true, true);
         centreWithSize(800, 500);
         setVisible(true);
@@ -68,7 +92,8 @@ public:
 
     void initialise(const juce::String&) override
     {
-        window_ = std::make_unique<MainWindow>(start_audio());
+        const juce::String status = start_audio();
+        window_ = std::make_unique<MainWindow>(engine_.transport(), status);
     }
 
     void shutdown() override
