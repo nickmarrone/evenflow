@@ -27,18 +27,52 @@
     {
       "name": "asan",
       "displayName": "AddressSanitizer",
-      "description": "Sanitizer builds: placeholder until the sanitizer ticket adds the rest and their CI jobs",
+      "description": "Debug build with AddressSanitizer (and LeakSanitizer where the platform has it)",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "EVENFLOW_SANITIZER": "address"
       }
+    },
+    {
+      "name": "ubsan",
+      "displayName": "UndefinedBehaviorSanitizer",
+      "description": "Debug build with UndefinedBehaviorSanitizer; any finding fails the run",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "EVENFLOW_SANITIZER": "undefined"
+      }
+    },
+    {
+      "name": "tsan",
+      "displayName": "ThreadSanitizer",
+      "description": "Debug build with ThreadSanitizer",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "EVENFLOW_SANITIZER": "thread"
+      }
+    },
+    {
+      "name": "rtsan",
+      "displayName": "RealtimeSanitizer",
+      "description": "Debug build with clang's RealtimeSanitizer, which checks functions marked EVENFLOW_REALTIME (RT-1); needs clang 20 or newer",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "EVENFLOW_SANITIZER": "realtime"
+      },
+      "environment": { "CXX": "clang++" }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "asan", "configurePreset": "asan" }
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "ubsan", "configurePreset": "ubsan" },
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "rtsan", "configurePreset": "rtsan" }
   ],
   "testPresets": [
     {
@@ -49,7 +83,10 @@
     },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
-    { "name": "asan", "inherits": "base", "configurePreset": "asan" }
+    { "name": "asan", "inherits": "base", "configurePreset": "asan" },
+    { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan" },
+    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" },
+    { "name": "rtsan", "inherits": "base", "configurePreset": "rtsan" }
   ],
   "workflowPresets": [
     {
@@ -74,6 +111,30 @@
         { "type": "configure", "name": "asan" },
         { "type": "build", "name": "asan" },
         { "type": "test", "name": "asan" }
+      ]
+    },
+    {
+      "name": "ubsan",
+      "steps": [
+        { "type": "configure", "name": "ubsan" },
+        { "type": "build", "name": "ubsan" },
+        { "type": "test", "name": "ubsan" }
+      ]
+    },
+    {
+      "name": "tsan",
+      "steps": [
+        { "type": "configure", "name": "tsan" },
+        { "type": "build", "name": "tsan" },
+        { "type": "test", "name": "tsan" }
+      ]
+    },
+    {
+      "name": "rtsan",
+      "steps": [
+        { "type": "configure", "name": "rtsan" },
+        { "type": "build", "name": "rtsan" },
+        { "type": "test", "name": "rtsan" }
       ]
     }
   ]
