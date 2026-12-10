@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -284,7 +285,13 @@ private:
         if (!is_published(id)) {
             return false;
         }
-        return std::sscanf(text, "%lf", value) == 1;
+        char* end = nullptr;
+        const double parsed = std::strtod(text, &end);
+        if (end == text) {
+            return false;
+        }
+        *value = parsed;
+        return true;
     }
 
     static void param_flush(const clap_plugin_t* plugin, const clap_input_events_t* in,
