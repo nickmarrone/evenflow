@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/loopback_device.hpp>
+
+#include <algorithm>
+#include <limits>
+
+namespace evenflow::engine {
+
+LoopbackDevice::LoopbackDevice(AudioCallback& callback, const AudioFormat& format,
+                               std::uint32_t latency_frames)
+    : callback_(callback),
+      format_(format)
+{
+    format_.max_block_frames = std::max<std::uint32_t>(format_.max_block_frames, 1);
+    latency_frames_ = std::max(latency_frames, format_.max_block_frames);
+
+    const auto looped = std::min(format_.input_channels, format_.output_channels);
+    delay_.assign(looped, std::vector<float>(latency_frames_, 0.0f));
+    input_storage_.assign(format_.input_channels,
+                          std::vector<float>(format_.max_block_frames, 0.0f));
+    output_storage_.assign(format_.output_channels,
+                           std::vector<float>(format_.max_block_frames, 0.0f));
+    for (const auto& channel : input_storage_) {
+        inputs_.push_back(channel.data());
+    }
+    for (auto& channel : output_storage_) {
+        outputs_.push_back(channel.data());
+    }
+}
+
+LoopbackDevice::~LoopbackDevice()
+{
+    stop();
+}
+
+void LoopbackDevice::start()
+{
+    if (started_) {
+        return;
+    }
+    for (auto& line : delay_) {
+        std::ranges::fill(line, 0.0f);
+    }
+    frames_run_ = 0;
+    callback_.prepare(format_);
+    started_ = true;
+}
+
+void LoopbackDevice::step(std::size_t frames) noexcept
+{
+    if (!started_) {
+        start();
+    }
+    while (frames > 0) {
+        const auto block_frames = static_cast<std::uint32_t>(
+            std::min<std::size_t>(frames, format_.max_block_frames));
+        const auto position = static_cast<std::size_t>(frames_run_ % latency_frames_);
+
+        // Inputs: what was written latency_frames_ ago. block_frames <=
+        // latency_frames_, so these slots are not overwritten until after the
+        // callback has run.
+        for (std::size_t c = 0; c < delay_.size(); ++c) {
+            for (std::uint32_t n = 0; n < block_frames; ++n) {
+                input_storage_[c][n] = delay_[c][(position + n) % latency_frames_];
+            }
+        }
+        for (auto& channel : output_storage_) {
+            std::fill_n(channel.begin(), block_frames, std::numeric_limits<float>::quiet_NaN());
+        }
+
+        callback_.process(AudioBlock{.inputs = inputs_, .outputs = outputs_, .frames = block_frames});
+
+        for (std::size_t c = 0; c < delay_.size(); ++c) {
+            for (std::uint32_t n = 0; n < block_frames; ++n) {
+                delay_[c][(position + n) % latency_frames_] = output_storage_[c][n];
+            }
+        }
+        frames_run_ += block_frames;
+        frames -= block_frames;
+    }
+}
+
+void LoopbackDevice::stop() noexcept
+{
+    if (!started_) {
+        return;
+    }
+    callback_.release();
+    started_ = false;
+}
+
+} // namespace evenflow::engine
