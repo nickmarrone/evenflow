@@ -11,13 +11,10 @@ namespace evenflow::app {
 namespace {
 
 constexpr int refreshes_per_second = 30;
-constexpr int margin = 8;
-constexpr int column_width = 170;
 constexpr int header_height = 24;
 constexpr int slot_height = 30;
 constexpr int stop_height = 26;
 constexpr int message_height = 24;
-constexpr int gap = 3;
 // A pending Slot blinks, on and off this many times a second.
 constexpr juce::uint32 pending_blink_ms = 250;
 

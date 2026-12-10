@@ -7,10 +7,12 @@
 
 #include "audio_controller.hpp"
 #include "grid_view.hpp"
+#include "mixer_view.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/mixer_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
@@ -63,21 +65,22 @@ private:
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
-// middle, then a line saying whether audio runs, and the problems status
-// area (UI-22) at the bottom.
+// middle with the mixer strips under its columns, then a line saying whether
+// audio runs, and the problems status area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
     static constexpr int status_area_height = 90;
     static constexpr int audio_status_height = 28;
 
     MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
-             AudioController& audio)
-        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid),
+             MixerModel& mixer, AudioController& audio)
+        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid), mixer_(mixer),
           status_(audio.status_line()),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
+        addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
         status_.settings_button().onClick = [&audio] { audio.show_settings(); };
@@ -97,6 +100,7 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
+        mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
         grid_.setBounds(area);
     }
 
@@ -104,6 +108,7 @@ private:
     AudioController& audio_;
     TransportBar transport_bar_;
     GridView grid_;
+    MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
 };
@@ -111,16 +116,16 @@ private:
 class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(engine::Engine& engine, engine::Project& project, GridModel& grid,
-               AudioController& audio)
+               MixerModel& mixer, AudioController& audio)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, project, grid, audio), false);
+        setContentOwned(new MainView(engine, project, grid, mixer, audio), false);
         setResizable(true, true);
-        centreWithSize(1280, 600);
+        centreWithSize(1280, 760);
         setVisible(true);
     }
 
@@ -143,7 +148,7 @@ public:
     {
         open_project();
         audio_.start();
-        window_ = std::make_unique<MainWindow>(engine_, *project_, *grid_, audio_);
+        window_ = std::make_unique<MainWindow>(engine_, *project_, *grid_, *mixer_, audio_);
     }
 
     void shutdown() override
@@ -152,6 +157,7 @@ public:
         // goes away.
         window_.reset();
         audio_.stop();
+        mixer_.reset();
         grid_.reset();
         // Nothing saves a Project yet (#28), so its folder goes with the app.
         project_folder_.deleteRecursively();
@@ -174,6 +180,7 @@ private:
         (void)project_->add_audio_track("Audio 1");
         engine_.update(*project_);
         grid_ = std::make_unique<GridModel>(*project_, engine_);
+        mixer_ = std::make_unique<MixerModel>(*project_, engine_);
     }
 
     juce::File project_folder_;
@@ -181,6 +188,7 @@ private:
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
     std::unique_ptr<GridModel> grid_;
+    std::unique_ptr<MixerModel> mixer_;
     AudioController audio_{engine_, application_name.toStdString()};
     std::unique_ptr<MainWindow> window_;
 };
