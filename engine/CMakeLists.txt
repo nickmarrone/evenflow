@@ -9,6 +9,7 @@ add_library(evenflow_engine
     src/media.cpp
     src/musical_time.cpp
     src/offline_renderer.cpp
+    src/project.cpp
     src/transport.cpp
     src/version.cpp
 )

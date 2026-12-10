@@ -7,6 +7,8 @@
 
 #include <evenflow/engine/audio_file.hpp>
 
+#include "path_text.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -23,11 +25,10 @@
 namespace evenflow::engine {
 namespace {
 
-// The file's name for messages, in UTF-8 whatever the platform's encoding.
+// The file's name for messages.
 std::string display_name(const std::filesystem::path& path)
 {
-    const std::u8string name = path.filename().u8string();
-    return "\"" + std::string(reinterpret_cast<const char*>(name.data()), name.size()) + "\"";
+    return "\"" + utf8(path.filename()) + "\"";
 }
 
 [[noreturn]] void fail(const std::filesystem::path& path, std::string_view problem)

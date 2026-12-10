@@ -11,6 +11,7 @@ add_executable(evenflow_tests
     engine/media_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/project_test.cpp
     engine/realtime_test.cpp
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp
