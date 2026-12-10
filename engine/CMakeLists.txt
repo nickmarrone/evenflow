@@ -2,6 +2,8 @@
 # It must stay testable without a window or an audio device.
 
 add_library(evenflow_engine
+    src/audio_data.cpp
+    src/audio_file.cpp
     src/engine.cpp
     src/loopback_device.cpp
     src/musical_time.cpp
