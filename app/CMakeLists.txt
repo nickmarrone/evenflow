@@ -9,6 +9,7 @@ add_library(evenflow_app_ui
     ui/src/audio_settings.cpp
     ui/src/control_model.cpp
     ui/src/grid_model.cpp
+    ui/src/mixer_model.cpp
     ui/src/status_model.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)

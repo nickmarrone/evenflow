@@ -15,6 +15,10 @@ struct ControlSpec {
     std::string unit;
     // Digits after the decimal point when shown.
     int decimals = 2;
+    // What the lowest value is called, such as "-inf" for a fader whose bottom
+    // is silence; empty for the number. It is shown in place of the number
+    // (with the unit) and accepted when typed.
+    std::string min_text{};
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

@@ -159,3 +159,37 @@ TEST_CASE("A value with many digits is shown in full", "[app][UI-21]")
     CHECK(text.starts_with("1000000000"));
     CHECK(text.ends_with(".00"));
 }
+
+TEST_CASE("A control's lowest value can be shown and typed as a word", "[app][UI-21][MIX-1]")
+{
+    // A fader whose bottom is silence: "-inf dB".
+    ControlSpec spec = gain();
+    spec.min = -80.0;
+    spec.min_text = "-inf";
+    ControlModel model(spec);
+
+    CHECK(model.display(-80.0) == "-inf dB");
+    CHECK(model.display(-79.9) == "-79.9 dB");
+    CHECK(model.display(0.0) == "0.0 dB");
+
+    model.set_value(-3.0);
+    REQUIRE(model.set_text("-inf"));
+    CHECK(model.value() == -80.0);
+    model.set_value(-3.0);
+    REQUIRE(model.set_text("  -INF dB "));
+    CHECK(model.value() == -80.0);
+    // Typed numbers still work, and still clamp.
+    REQUIRE(model.set_text("-100"));
+    CHECK(model.value() == -80.0);
+    REQUIRE(model.set_text("-12 dB"));
+    CHECK(model.value() == Catch::Approx(-12.0));
+    // Other words are not values.
+    CHECK_FALSE(model.set_text("-infinity"));
+    CHECK_FALSE(model.set_text("inf"));
+    CHECK_FALSE(model.set_text("-inf Hz"));
+    CHECK(model.value() == Catch::Approx(-12.0));
+
+    // Without it, "-inf" is not a value, as before.
+    ControlModel plain(gain());
+    CHECK_FALSE(plain.set_text("-inf"));
+}
