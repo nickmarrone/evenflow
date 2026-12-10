@@ -23,6 +23,7 @@
 
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
+using evenflow::engine::Colour;
 using evenflow::engine::Engine;
 using evenflow::engine::IncompatibleSlot;
 using evenflow::engine::LaunchQuantization;
@@ -145,9 +146,9 @@ TEST_CASE("Tracks are added, renamed, coloured, duplicated, moved and deleted", 
     CHECK(project.track(midi).slots.size() == 3);
 
     project.rename_track(one, "Drums");
-    project.set_track_colour(one, 0xff8800);
+    project.set_track_colour(one, Colour{.red = 0xff, .green = 0x88, .blue = 0x00});
     CHECK(project.track(one).name == "Drums");
-    CHECK(project.track(one).colour == 0xff8800);
+    CHECK(project.track(one).colour == Colour{.red = 0xff, .green = 0x88, .blue = 0x00});
     project.set_track_colour(one, std::nullopt);
     CHECK_FALSE(project.track(one).colour.has_value());
 
@@ -208,9 +209,9 @@ TEST_CASE("Scenes are added, renamed, coloured, duplicated, moved and deleted",
     }();
 
     project.rename_scene(2, "Chorus");
-    project.set_scene_colour(2, 0x00ff00);
+    project.set_scene_colour(2, Colour{.red = 0x00, .green = 0xff, .blue = 0x00});
     CHECK(project.scenes()[2].name == "Chorus");
-    CHECK(project.scenes()[2].colour == 0x00ff00);
+    CHECK(project.scenes()[2].colour == Colour{.red = 0x00, .green = 0xff, .blue = 0x00});
 
     // Moving a Scene moves its row; the Scene keeps its id, and its number
     // (position) changes.
@@ -255,18 +256,18 @@ TEST_CASE("Clips are renamed, coloured, copied, duplicated, moved and deleted",
 {
     Playing p;
     Project& project = p.project;
-    project.rename_clip(p.a, 0, "Lead");
-    project.set_clip_colour(p.a, 0, 0x123456);
+    project.set_clip_name(p.a, 0, "Lead");
+    project.set_clip_colour(p.a, 0, Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
     CHECK(project.track(p.a).slots[0].clip->name == "Lead");
-    CHECK(project.track(p.a).slots[0].clip->colour == 0x123456);
-    CHECK_THROWS_AS(project.rename_clip(p.a, 5, "x"), std::invalid_argument); // empty Slot
-    CHECK_THROWS_AS(project.rename_clip(p.a, 99, "x"), std::out_of_range);
+    CHECK(project.track(p.a).slots[0].clip->colour == Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
+    CHECK_THROWS_AS(project.set_clip_name(p.a, 5, "x"), std::invalid_argument); // empty Slot
+    CHECK_THROWS_AS(project.set_clip_name(p.a, 99, "x"), std::out_of_range);
 
     // Copying: a new id, the same audio and settings, the source stays.
     const auto& copy = project.copy_clip(p.a, 0, p.b, 5);
     CHECK(copy.id != p.clip_a);
     CHECK(copy.name == "Lead");
-    CHECK(copy.colour == 0x123456);
+    CHECK(copy.colour == Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
     CHECK(copy.audio == project.track(p.a).slots[0].clip->audio);
     CHECK(project.track(p.a).slots[0].clip->id == p.clip_a);
 
@@ -331,11 +332,11 @@ TEST_CASE("Edits that touch neither playing clip leave both sample-continuous",
         {"rename and colour everything",
          [](Playing& p) {
              p.project.rename_track(p.a, "x");
-             p.project.set_track_colour(p.b, 0x112233);
+             p.project.set_track_colour(p.b, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
              p.project.rename_scene(0, "x");
-             p.project.set_scene_colour(1, 0x112233);
-             p.project.rename_clip(p.a, 0, "x");
-             p.project.set_clip_colour(p.b, 1, 0x112233);
+             p.project.set_scene_colour(1, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
+             p.project.set_clip_name(p.a, 0, "x");
+             p.project.set_clip_colour(p.b, 1, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
          }},
         {"duplicate the playing tracks",
          [](Playing& p) {

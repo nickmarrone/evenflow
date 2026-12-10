@@ -36,11 +36,23 @@
 
 namespace evenflow::engine {
 
+// How a clip plays (AUD-40..46), in frames of the audio it plays.
+struct ClipSettings {
+    std::size_t start = 0; // the first frame that plays
+    std::size_t end = 0;   // the frame after the last one that plays
+    double gain = 1.0;     // linear
+    bool declick = true;
+    friend bool operator==(const ClipSettings&, const ClipSettings&) noexcept = default;
+};
+
 // A clip a track can play.
 struct ClipNode {
     ClipId id{};
     // Keeps the samples alive for as long as any graph holding them does.
     std::shared_ptr<const AudioData> audio;
+    ClipSettings settings;
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
     // Ticks between the boundaries a launch waits for: the clip's own launch
     // quantization or else the Project's (TR-11); 0 for at once.
     Tick launch_step = 0;
@@ -53,6 +65,23 @@ struct Voice {
     std::size_t position = 0;    // the next frame of `audio` to play
     std::size_t fade_length = 0; // 0: not fading out
     std::size_t fade_left = 0;   // while fading: frames until silent
+    // The part of the audio that plays, and the declick fades at its edges
+    // (AUD-40, AUD-44): in frames, 0 where the edge is the file's own.
+    std::size_t start = 0;
+    std::size_t end = 0;
+    std::size_t fade_in = 0;
+    std::size_t fade_out = 0;
+    // The clip's gain, moving to gain_target over gain_left frames so that a
+    // change never steps (AUD-48).
+    double gain = 1.0;
+    double gain_target = 1.0;
+    double gain_step = 0.0;
+    std::size_t gain_left = 0;
+
+    // The declick fades' own gain at `frame`.
+    [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
+    // Moves the gain to `target` over `frames` frames.
+    void set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME;
 };
 
 // A launch or stop waiting for its quantization boundary (TR-12).
@@ -63,6 +92,7 @@ struct PendingAction {
     // For a launch: the clip, whose audio the graph holding the player keeps.
     ClipId clip{};
     const AudioData* audio = nullptr;
+    ClipSettings settings;
 };
 
 // What one track plays: at most one clip at a time (GRID-2), plus clips that
@@ -89,6 +119,10 @@ public:
     void stop_at(Tick boundary) noexcept EVENFLOW_REALTIME;
     // Fades out every voice whose clip is not among `clips` with the same
     // audio, and drops a pending launch of such a clip: what an edit removed.
+    // A clip that is still there but inactive fades out the same way; for the
+    // others, the playing one and a pending launch take up the clip's new
+    // settings: its gain moves over fade_frames, its end moves (fading out if
+    // it now lies behind the position), without a step in the sound (AUD-48).
     void keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
@@ -116,7 +150,9 @@ public:
 private:
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
 
-    void start(ClipId clip, const AudioData* audio, std::size_t fade_frames) noexcept
+    void start(ClipId clip, const AudioData* audio, const ClipSettings& settings,
+               std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
     void fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void render_voices(double* left, double* right, std::size_t frames) noexcept

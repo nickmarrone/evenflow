@@ -27,9 +27,6 @@ enum class TrackId : std::uint64_t {};
 enum class ClipId : std::uint64_t {};
 enum class SceneId : std::uint64_t {};
 
-// A colour as 0xRRGGBB; a track, Scene or clip without one has the default.
-using Colour = std::uint32_t;
-
 // Thrown when an edit would put a clip where it cannot go: an audio clip on a
 // MIDI Track (GRID-1). The Project is then unchanged.
 class IncompatibleSlot : public std::invalid_argument {
@@ -37,8 +34,19 @@ public:
     using std::invalid_argument::invalid_argument;
 };
 
+// A colour, as red, green and blue from 0 to 255.
+struct Colour {
+    std::uint8_t red = 0;
+    std::uint8_t green = 0;
+    std::uint8_t blue = 0;
+    friend constexpr bool operator==(const Colour&, const Colour&) noexcept = default;
+};
+
 // A clip of audio in a Slot.
 struct AudioClip {
+    // The loudest gain a clip can have, in decibels (AUD-42).
+    static constexpr double max_gain_db = 24.0;
+
     ClipId id{};
     // The file's name without its extension (AUD-45).
     std::string name;
@@ -54,7 +62,28 @@ struct AudioClip {
     // The clip's own launch quantization (TR-11); empty for Global, the
     // default, which follows the Project's.
     std::optional<LaunchQuantization> launch_quantization{};
+
+    // The part of the file that plays (AUD-40), in frames of the file at its
+    // own sample rate, so it does not depend on the device's: from `start`
+    // up to, not including, `end`. Without an end, to the end of the file.
+    std::size_t start = 0;
+    std::optional<std::size_t> end{};
+    // Gain in decibels, -infinity to max_gain_db (AUD-42).
+    double gain_db = 0.0;
+    // Short fades where playback starts and ends inside the file (AUD-44).
+    bool declick = true;
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
+    // Empty: the track's colour (AUD-45).
     std::optional<Colour> colour{};
+    // For display only (AUD-47); empty: the Project's.
+    std::optional<TimeSignature> time_signature{};
+
+    // The end of the part that plays: `end`, or the file's end.
+    [[nodiscard]] std::size_t region_end() const noexcept
+    {
+        return end.value_or(audio ? audio->frames() : 0);
+    }
 };
 
 // What the Project uses to read and analyse media. Both are optional; tests
@@ -153,6 +182,27 @@ public:
     void set_clip_launch_quantization(TrackId track, std::size_t scene,
                                       std::optional<LaunchQuantization> quantization);
 
+    // Properties of the clip in the Slot of `track` in Scene `scene`. All
+    // throw std::out_of_range if there is no such track or Scene, and
+    // std::invalid_argument if the Slot is empty or the value is not valid
+    // (the clip is then unchanged). Engine::update() hands them to the
+    // engine; a playing clip takes them up within one block without a click
+    // (AUD-48).
+    //
+    // The region (AUD-40): `start` must be before `end`, and `end` no later
+    // than the file's length; an empty `end` is the file's end.
+    void set_clip_region(TrackId track, std::size_t scene, std::size_t start,
+                         std::optional<std::size_t> end);
+    // -infinity up to AudioClip::max_gain_db (AUD-42).
+    void set_clip_gain_db(TrackId track, std::size_t scene, double gain_db);
+    void set_clip_declick(TrackId track, std::size_t scene, bool declick);
+    void set_clip_active(TrackId track, std::size_t scene, bool active);
+    // Never renames the file (AUD-45).
+    void set_clip_name(TrackId track, std::size_t scene, std::string name);
+    void set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
+    void set_clip_time_signature(TrackId track, std::size_t scene,
+                                 std::optional<TimeSignature> signature);
+
     // ---- Mixer (MIX-1..4, MIX-7) -----------------------------------------
     //
     // These change the Project only; the engine plays them once handed the
@@ -219,11 +269,10 @@ public:
     // Moves the Scene to position `index` (clamped to the last), with its row.
     void move_scene(std::size_t scene, std::size_t index);
 
-    // Clip editing (GRID-6). Each throws std::out_of_range if there is no
-    // such track or Scene, and std::invalid_argument if a Slot that must hold
-    // a clip is empty.
-    void rename_clip(TrackId track, std::size_t scene, std::string name);
-    void set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
+    // Clip editing (GRID-6); a clip's name and colour are set with
+    // set_clip_name() and set_clip_colour() above. Each throws
+    // std::out_of_range if there is no such track or Scene, and
+    // std::invalid_argument if a Slot that must hold a clip is empty.
     // Moves the clip to another Slot, keeping its id, and replacing any clip
     // there. Throws IncompatibleSlot if the target track cannot hold it.
     void move_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
@@ -261,6 +310,7 @@ private:
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
     AudioClip copy_of(const AudioClip& clip);
+    AudioClip& clip_in(TrackId track, std::size_t scene);
     const AudioClip* loaded(const std::filesystem::path& file) const;
     std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
                                                            const std::shared_ptr<const AudioData>& audio);

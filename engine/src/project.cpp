@@ -284,16 +284,6 @@ void Project::move_scene(std::size_t scene, std::size_t index)
     }
 }
 
-void Project::rename_clip(TrackId track, std::size_t scene, std::string name)
-{
-    filled(slot(track, scene)).name = std::move(name);
-}
-
-void Project::set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
-{
-    filled(slot(track, scene)).colour = colour;
-}
-
 void Project::move_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
                         std::size_t to_scene)
 {
@@ -357,14 +347,71 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     return *target.clip;
 }
 
-void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
-                                           std::optional<LaunchQuantization> quantization)
+AudioClip& Project::clip_in(TrackId track, std::size_t scene)
 {
     auto& clip = slot(track, scene).clip;
     if (!clip) {
         throw std::invalid_argument("Project: the Slot holds no clip");
     }
-    clip->launch_quantization = quantization;
+    return *clip;
+}
+
+void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
+                                           std::optional<LaunchQuantization> quantization)
+{
+    clip_in(track, scene).launch_quantization = quantization;
+}
+
+void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t start,
+                              std::optional<std::size_t> end)
+{
+    AudioClip& clip = clip_in(track, scene);
+    const std::size_t frames = clip.audio ? clip.audio->frames() : 0;
+    if (end.value_or(frames) > frames || start >= end.value_or(frames)) {
+        throw std::invalid_argument(
+            "Project: a clip's start must be before its end, and its end within the file");
+    }
+    clip.start = start;
+    clip.end = end;
+}
+
+void Project::set_clip_gain_db(TrackId track, std::size_t scene, double gain_db)
+{
+    AudioClip& clip = clip_in(track, scene);
+    // NaN fails the first test; -infinity (silence) is allowed.
+    if (!(gain_db <= AudioClip::max_gain_db)) {
+        throw std::invalid_argument("Project: a clip's gain is at most +24 dB");
+    }
+    clip.gain_db = gain_db;
+}
+
+void Project::set_clip_declick(TrackId track, std::size_t scene, bool declick)
+{
+    clip_in(track, scene).declick = declick;
+}
+
+void Project::set_clip_active(TrackId track, std::size_t scene, bool active)
+{
+    clip_in(track, scene).active = active;
+}
+
+void Project::set_clip_name(TrackId track, std::size_t scene, std::string name)
+{
+    clip_in(track, scene).name = std::move(name);
+}
+
+void Project::set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
+{
+    clip_in(track, scene).colour = colour;
+}
+
+void Project::set_clip_time_signature(TrackId track, std::size_t scene,
+                                      std::optional<TimeSignature> signature)
+{
+    if (signature && !signature->valid()) {
+        throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
+    }
+    clip_in(track, scene).time_signature = signature;
 }
 
 void Project::remove_clip(TrackId track, std::size_t scene)
