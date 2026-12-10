@@ -407,3 +407,27 @@ TEST_CASE("A pending launch survives edits that keep its clip, not ones that rem
         CHECK(first_sound(out) == out.size());
     }
 }
+
+TEST_CASE("Bar quantization follows the Project's time signature",
+          "[engine][TR-5][TR-10][TR-12]")
+{
+    // At 120 BPM a quarter note is 24 000 samples: a 3/4 bar is 72 000 and a
+    // 7/8 bar 84 000, not the 96 000 of 4/4.
+    struct Case {
+        std::int32_t numerator;
+        std::int32_t denominator;
+        std::uint64_t bar_line;
+    };
+    for (const Case c : {Case{3, 4, 72'000}, Case{7, 8, 84'000}}) {
+        CAPTURE(c.numerator, c.denominator);
+        Grid grid;
+        grid.project.set_time_signature({.numerator = c.numerator, .denominator = c.denominator});
+        const ClipId clip = grid.import(0, "level", 4800, 0.5f);
+        grid.start();
+        (void)grid.render_until(30'000);
+
+        REQUIRE(grid.engine.launch_clip(grid.track, clip));
+        const auto played = grid.render_until(c.bar_line + 1000);
+        CHECK(first_sound(played) == c.bar_line - 30'000);
+    }
+}
