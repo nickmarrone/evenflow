@@ -193,3 +193,41 @@ TEST_CASE("Every launch quantization value can be chosen by name", "[app][TR-10]
     CHECK(launch_quantization_name({.grid = QuantizationGrid::eighth_note, .triplet = true})
           == "1/8 triplet");
 }
+
+TEST_CASE("Grid edits reach the engine while a clip plays, and bad moves give a message",
+          "[app][GRID-6][GRID-1]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    grid.add_midi_track("Notes");
+    CHECK(grid.track_count() == 2);
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch(0, 0);
+    (void)renderer.render(200);
+    REQUIRE(grid.slot(0, 0).playing);
+
+    // The playing clip goes on through a reorder, a rename and a Scene move.
+    grid.move_track(0, 1);
+    grid.rename_track(1, "Renamed");
+    grid.add_scene("Extra");
+    grid.move_scene(0, 2);
+    (void)renderer.render(200);
+    CHECK(grid.track_name(1) == "Renamed");
+    CHECK(grid.scene_name(grid.scene_count() - 1) == "Extra");
+    CHECK(grid.slot(1, 2).playing);
+    CHECK_FALSE(grid.slot(1, 0).filled);
+
+    // An audio clip onto the MIDI Track is refused, and nothing changes.
+    CHECK_FALSE(grid.move_clip(1, 2, 0, 0).empty());
+    CHECK_FALSE(grid.copy_clip(1, 2, 0, 0).empty());
+    CHECK(grid.slot(1, 2).playing);
+    CHECK_FALSE(grid.slot(0, 0).filled);
+
+    CHECK(grid.move_clip(1, 2, 1, 3).empty());
+    (void)renderer.render(200);
+    CHECK(grid.slot(1, 3).playing);
+}

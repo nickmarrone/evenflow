@@ -108,6 +108,137 @@ void GridModel::remove_clip(std::size_t track, std::size_t scene)
     engine_.update(project_);
 }
 
+engine::TrackId GridModel::track_id(std::size_t track) const
+{
+    return project_.tracks().at(track).id;
+}
+
+void GridModel::add_audio_track(const std::string& name)
+{
+    (void)project_.add_audio_track(name);
+    engine_.update(project_);
+}
+
+void GridModel::add_midi_track(const std::string& name)
+{
+    (void)project_.add_midi_track(name);
+    engine_.update(project_);
+}
+
+void GridModel::remove_track(std::size_t track)
+{
+    project_.remove_track(track_id(track));
+    engine_.update(project_);
+}
+
+void GridModel::duplicate_track(std::size_t track)
+{
+    (void)project_.duplicate_track(track_id(track));
+    engine_.update(project_);
+}
+
+void GridModel::rename_track(std::size_t track, const std::string& name)
+{
+    project_.rename_track(track_id(track), name);
+    engine_.update(project_);
+}
+
+void GridModel::set_track_colour(std::size_t track, std::optional<engine::Colour> colour)
+{
+    project_.set_track_colour(track_id(track), colour);
+    engine_.update(project_);
+}
+
+void GridModel::move_track(std::size_t track, std::size_t to)
+{
+    project_.move_track(track_id(track), to);
+    engine_.update(project_);
+}
+
+void GridModel::add_scene(const std::string& name)
+{
+    (void)project_.add_scene(name);
+    engine_.update(project_);
+}
+
+void GridModel::remove_scene(std::size_t scene)
+{
+    project_.remove_scene(scene);
+    engine_.update(project_);
+}
+
+void GridModel::duplicate_scene(std::size_t scene)
+{
+    (void)project_.duplicate_scene(scene);
+    engine_.update(project_);
+}
+
+void GridModel::rename_scene(std::size_t scene, const std::string& name)
+{
+    project_.rename_scene(scene, name);
+    engine_.update(project_);
+}
+
+void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour)
+{
+    project_.set_scene_colour(scene, colour);
+    engine_.update(project_);
+}
+
+std::string GridModel::scene_name(std::size_t scene) const
+{
+    return project_.scenes().at(scene).name;
+}
+
+void GridModel::move_scene(std::size_t scene, std::size_t to)
+{
+    project_.move_scene(scene, to);
+    engine_.update(project_);
+}
+
+void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
+{
+    project_.rename_clip(track_id(track), scene, name);
+    engine_.update(project_);
+}
+
+void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
+                                std::optional<engine::Colour> colour)
+{
+    project_.set_clip_colour(track_id(track), scene, colour);
+    engine_.update(project_);
+}
+
+void GridModel::duplicate_clip(std::size_t track, std::size_t scene)
+{
+    (void)project_.duplicate_clip(track_id(track), scene);
+    engine_.update(project_);
+}
+
+std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
+                                 std::size_t to_track, std::size_t to_scene)
+{
+    try {
+        project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+    } catch (const engine::IncompatibleSlot&) {
+        return "An audio clip cannot go on a MIDI Track.";
+    }
+    engine_.update(project_);
+    return {};
+}
+
+std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
+                                 std::size_t to_track, std::size_t to_scene)
+{
+    try {
+        (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+    } catch (const engine::IncompatibleSlot&) {
+        return "An audio clip cannot go on a MIDI Track.";
+    }
+    engine_.update(project_);
+    return {};
+}
+
 void GridModel::launch(std::size_t track, std::size_t scene)
 {
     const engine::Track& column = project_.tracks().at(track);
