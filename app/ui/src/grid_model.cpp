@@ -66,7 +66,7 @@ std::string GridModel::track_name(std::size_t track) const
 
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
-    const engine::AudioTrack& column = project_.tracks().at(track);
+    const engine::Track& column = project_.tracks().at(track);
     const auto& clip = column.slots.at(scene).clip;
     if (!clip) {
         return {};
@@ -110,7 +110,7 @@ void GridModel::remove_clip(std::size_t track, std::size_t scene)
 
 void GridModel::launch(std::size_t track, std::size_t scene)
 {
-    const engine::AudioTrack& column = project_.tracks().at(track);
+    const engine::Track& column = project_.tracks().at(track);
     if (const auto& clip = column.slots.at(scene).clip) {
         (void)engine_.launch_clip(column.id, clip->id);
     }
