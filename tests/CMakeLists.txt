@@ -5,12 +5,15 @@ add_subdirectory(test_plugins)
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    app/control_model_test.cpp
+    app/status_model_test.cpp
     engine/audio_file_test.cpp
     engine/engine_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
+    engine/problem_test.cpp
     engine/project_test.cpp
     engine/realtime_test.cpp
     engine/spsc_queue_test.cpp
@@ -32,6 +35,7 @@ add_dependencies(evenflow_tests evenflow_test_plugin_probe)
 find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
+    evenflow::app_ui
     Threads::Threads
     Catch2::Catch2WithMain
     evenflow::third_party::clap

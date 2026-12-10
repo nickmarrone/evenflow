@@ -1,6 +1,20 @@
 # The application: the window and the audio device around the engine
 # (ADR 0004). The app is the only place JUCE may be used, never the engine.
 
+# ---- UI models ------------------------------------------------------------
+# What the widgets present: control conventions and the status area's state.
+# JUCE-free and GUI-free, so it builds and is tested on every platform.
+add_library(evenflow_app_ui
+    ui/src/control_model.cpp
+    ui/src/status_model.cpp
+)
+add_library(evenflow::app_ui ALIAS evenflow_app_ui)
+target_include_directories(evenflow_app_ui PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/include"
+)
+target_link_libraries(evenflow_app_ui PUBLIC evenflow::engine)
+evenflow_target_defaults(evenflow_app_ui)
+
 # ---- JACK client (Linux) --------------------------------------------------
 # Talks to libjack directly, not through JUCE (ADR 0011). It is JUCE-free, so
 # the test runner links it too.
@@ -50,10 +64,16 @@ if(EVENFLOW_WITH_JACK)
         NEEDS_WEB_BROWSER FALSE
         NEEDS_CURL FALSE
     )
-    target_sources(evenflow_app PRIVATE src/main.cpp src/transport_bar.cpp)
+    target_sources(evenflow_app PRIVATE
+        src/main.cpp
+        src/status_area.cpp
+        src/transport_bar.cpp
+        src/value_slider.cpp
+    )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui
         evenflow::engine
+        evenflow::app_ui
         evenflow::app_jack
     )
     evenflow_target_defaults(evenflow_app)
