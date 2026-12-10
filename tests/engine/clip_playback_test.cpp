@@ -3,6 +3,7 @@
 // Launching and stopping audio clips from Slots, and edits to the Project
 // while they play, rendered offline through the engine.
 
+#include "unity_level.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -92,7 +93,7 @@ struct Grid {
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    TrackId track = project.add_audio_track("Audio 1");
+    TrackId track = evenflow::test::add_unity_track(project, "Audio 1");
     Engine engine;
 
     Grid() { project.set_launch_quantization(LaunchQuantization::none()); }
@@ -241,7 +242,7 @@ TEST_CASE("Adding a clip while another plays leaves its sound untouched", "[engi
     }
     SECTION("on a new track")
     {
-        const TrackId added = grid.project.add_audio_track("Audio 2");
+        const TrackId added = evenflow::test::add_unity_track(grid.project, "Audio 2");
         const auto file = grid.sources.write("other.wav", float_wav_file(48000, {constant(100, 0.25f)}));
         (void)grid.project.import_audio_clip(added, 0, file);
     }
@@ -343,7 +344,7 @@ TEST_CASE("Launching a clip that is not on the track does nothing", "[engine][GR
 {
     Grid grid;
     const ClipId clip = grid.import(0, "level", {constant(4800, 0.5f)});
-    const TrackId other = grid.project.add_audio_track("Audio 2");
+    const TrackId other = evenflow::test::add_unity_track(grid.project, "Audio 2");
     grid.engine.update(grid.project);
     OfflineRenderer renderer(grid.engine, stereo);
 
@@ -362,7 +363,7 @@ TEST_CASE("Clips on several tracks play together", "[engine][GRID-1]")
 {
     Grid grid;
     const ClipId first = grid.import(0, "first", {constant(4800, 0.25f)});
-    const TrackId second_track = grid.project.add_audio_track("Audio 2");
+    const TrackId second_track = evenflow::test::add_unity_track(grid.project, "Audio 2");
     const auto file = grid.sources.write("second.wav", float_wav_file(48000, {constant(4800, 0.5f)}));
     const ClipId second = grid.project.import_audio_clip(second_track, 0, file).id;
     grid.engine.update(grid.project);

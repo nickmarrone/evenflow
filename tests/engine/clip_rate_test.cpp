@@ -3,6 +3,7 @@
 // A clip whose file is at another sample rate than the device's plays at the
 // right speed and pitch (AUD-5), rendered offline through the engine.
 
+#include "unity_level.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -47,7 +48,7 @@ TEST_CASE("A clip at another sample rate plays for the same time", "[engine][AUD
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    const auto track = project.add_audio_track("Audio 1");
+    const auto track = evenflow::test::add_unity_track(project, "Audio 1");
     const auto file = sources.write(
         "dc.wav", float_wav_file(44100, {std::vector<float>(4410, 0.5f)}));
     const auto clip = project.import_audio_clip(track, 0, file).id;
@@ -73,7 +74,7 @@ TEST_CASE("A converted clip keeps its pitch", "[engine][AUD-5]")
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    const auto track = project.add_audio_track("Audio 1");
+    const auto track = evenflow::test::add_unity_track(project, "Audio 1");
     std::vector<float> tone(22050);
     for (std::size_t n = 0; n < tone.size(); ++n) {
         tone[n] = static_cast<float>(
@@ -105,7 +106,7 @@ TEST_CASE("Changing the clips while a converted clip plays does not restart it",
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    const auto track = project.add_audio_track("Audio 1");
+    const auto track = evenflow::test::add_unity_track(project, "Audio 1");
     const auto file = sources.write(
         "dc.wav", float_wav_file(44100, {std::vector<float>(44100, 0.5f)}));
     const auto clip = project.import_audio_clip(track, 0, file).id;

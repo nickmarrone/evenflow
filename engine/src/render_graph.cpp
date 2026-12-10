@@ -169,6 +169,87 @@ void TrackPlayer::render_voices(double* left, double* right, std::size_t frames)
     }
 }
 
+void RenderGraph::set_mixer(const Project& project) noexcept
+{
+    for (TrackNode& node : tracks_) {
+        for (const AudioTrack& track : project.tracks()) {
+            if (track.id == node.id) {
+                node.mixer.gain.store(db_to_gain(track.mixer.volume_db),
+                                      std::memory_order_relaxed);
+                node.mixer.pan.store(track.mixer.pan, std::memory_order_relaxed);
+                node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
+                node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
+                break;
+            }
+        }
+    }
+    main_gain_.store(db_to_gain(project.main_volume_db()), std::memory_order_relaxed);
+}
+
+bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
+{
+    return std::any_of(tracks_.begin(), tracks_.end(), [](const TrackNode& track) {
+        return track.mixer.solo.load(std::memory_order_relaxed);
+    });
+}
+
+void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
+                             std::size_t fade_frames, std::size_t ramp_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        // What the strip asks for, this block.
+        const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
+                                     track.mixer.solo.load(std::memory_order_relaxed), any_solo);
+        const double gain = silent ? 0.0 : track.mixer.gain.load(std::memory_order_relaxed);
+        const PanGains pan = pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
+        track.left_gain.set_target(gain * pan.left, ramp_frames);
+        track.right_gain.set_target(gain * pan.right, ramp_frames);
+
+        // A track with nothing to play adds nothing (SIG-3); its gains still
+        // move on with the clock.
+        if (track.player.idle()) {
+            track.left_gain.advance(frames);
+            track.right_gain.advance(frames);
+            continue;
+        }
+        std::fill_n(bus.track_left, frames, 0.0);
+        std::fill_n(bus.track_right, frames, 0.0);
+        track.player.render(bus.track_left, bus.track_right, frames, fade_frames);
+
+        // Track by track, sample by sample, in 64-bit accumulators (SIG-4).
+        std::size_t n = 0;
+        while (n < frames) {
+            if (track.left_gain.settled() && track.right_gain.settled()) {
+                const double left_gain = track.left_gain.value();
+                const double right_gain = track.right_gain.value();
+                if (left_gain == 0.0 && right_gain == 0.0) {
+                    break; // silenced: the track plays on, unheard
+                }
+                for (; n < frames; ++n) {
+                    bus.left[n] += left_gain * bus.track_left[n];
+                    bus.right[n] += right_gain * bus.track_right[n];
+                }
+                break;
+            }
+            bus.left[n] += track.left_gain.next() * bus.track_left[n];
+            bus.right[n] += track.right_gain.next() * bus.track_right[n];
+            ++n;
+        }
+    }
+}
+
+void RenderGraph::apply_main_volume(double* left, double* right, std::size_t frames,
+                                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    main_ramp_.set_target(main_gain_.load(std::memory_order_relaxed), ramp_frames);
+    for (std::size_t n = 0; n < frames; ++n) {
+        const double gain = main_ramp_.next();
+        left[n] *= gain;
+        right[n] *= gain;
+    }
+}
+
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
@@ -190,6 +271,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
             }
         }
     }
+    set_mixer(project);
 }
 
 TrackNode* RenderGraph::find(TrackId id) noexcept EVENFLOW_REALTIME
@@ -219,6 +301,8 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         if (TrackNode* old = previous.find(track.id)) {
             track.player = old->player;
             old->player = TrackPlayer{};
+            track.left_gain = old->left_gain;
+            track.right_gain = old->right_gain;
             track.player.keep_only(track.clips, fade_frames);
             track.published_clip.store(old->published_clip.load(std::memory_order_relaxed),
                                        std::memory_order_relaxed);
@@ -232,6 +316,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
                 std::memory_order_relaxed);
         }
     }
+    main_ramp_ = previous.main_ramp_;
     // Tracks the edit removed fade out in the old graph.
     for (TrackNode& old : previous.tracks()) {
         old.player.stop(fade_frames);

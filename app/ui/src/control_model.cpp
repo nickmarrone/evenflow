@@ -101,6 +101,15 @@ void ControlModel::set_value(double value) noexcept
 bool ControlModel::set_text(std::string_view text)
 {
     text = trim(text);
+    if (!spec_.min_text.empty() && text.size() >= spec_.min_text.size()
+        && equal_ignoring_case(text.substr(0, spec_.min_text.size()), spec_.min_text)) {
+        // The lowest value's name, alone or with the unit.
+        const std::string_view after = trim(text.substr(spec_.min_text.size()));
+        if (after.empty() || equal_ignoring_case(after, spec_.unit)) {
+            set_value(spec_.min);
+            return true;
+        }
+    }
     const auto number = read_number(text);
     if (!number) {
         return false;
@@ -132,6 +141,11 @@ bool ControlModel::set_text(std::string_view text)
 
 std::string ControlModel::display(double value) const
 {
+    if (!spec_.min_text.empty() && value <= spec_.min) {
+        return spec_.unit.empty() ? spec_.min_text
+               : spec_.unit == "%" ? spec_.min_text + spec_.unit
+                                   : spec_.min_text + ' ' + spec_.unit;
+    }
     const int decimals = std::clamp(spec_.decimals, 0, 9);
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.

@@ -19,7 +19,7 @@ Milestone 1 has Audio Tracks and MIDI Tracks feeding Main. Groups, Returns and S
 ## Mixer strip
 
 - **MIX-1** *Volume*: −inf to +6 dB, default 0 dB *(proposed)*.
-- **MIX-2** *Pan*: constant power, −3 dB at centre relative to hard left or right *(proposed)*; reset returns to centre.
+- **MIX-2** *Pan*: constant power: a hard-panned side passes at unity (0 dB) and the centre is −3 dB on each side *(proposed)*; reset returns to centre.
 - **MIX-3** *Mute*: silences the track's output.
 - **MIX-4** *Solo*: exclusive by default (soloing a track un-solos others); with a modifier, several tracks can be soloed. While any track is soloed, every unsoloed track is silent.
 - **MIX-5** *Meters* show peak and RMS of each track and of Main, and stay accurate above 0 dBFS ([SIG-2](01-engine-and-audio-io.md)).

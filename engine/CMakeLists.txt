@@ -11,6 +11,7 @@ add_library(evenflow_engine
     src/engine.cpp
     src/loopback_device.cpp
     src/media.cpp
+    src/mixer.cpp
     src/metronome.cpp
     src/musical_time.cpp
     src/offline_renderer.cpp

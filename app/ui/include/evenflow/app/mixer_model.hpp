@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/control_model.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <cstddef>
+#include <string>
+
+namespace evenflow::app {
+
+// What the mixer strips show and do (UI-1, MIX-1..4, MIX-7), without any
+// widgets: a strip for each track, in the Grid's order, and one for Main.
+// Every change goes to the Project and is handed to the engine at once with
+// Engine::update_mixer(), which needs no new render graph, so a fader can be
+// dragged smoothly. The engine ramps the change, so it is heard within a few
+// milliseconds without a click.
+//
+// UI thread only. The Project and the engine must outlive the model.
+class MixerModel {
+public:
+    // How one strip looks.
+    struct StripView {
+        std::string name;
+        double volume_db = 0.0; // -infinity for silence
+        double pan = 0.0;       // -1 (left) to +1 (right)
+        bool mute = false;
+        bool solo = false;
+    };
+
+    // The volume control's lowest position is silence, this far below 0 dB;
+    // its value there stands for -infinity (MIX-1).
+    static constexpr double volume_floor_db = -80.0;
+
+    MixerModel(engine::Project& project, engine::Engine& engine);
+
+    [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
+    // Throws std::out_of_range if there is no such track.
+    [[nodiscard]] StripView strip(std::size_t track) const;
+    [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
+
+    // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence.
+    void set_volume_db(std::size_t track, double volume_db);
+    // Pan from -1 to +1 (MIX-2).
+    void set_pan(std::size_t track, double pan);
+    void set_mute(std::size_t track, bool mute);
+    // What a Solo button does when pressed: soloes the track if it is not,
+    // un-soloes it if it is (MIX-4). Soloing un-soloes the other tracks,
+    // unless `add` is set (the modifier), when several tracks can be soloed.
+    void toggle_solo(std::size_t track, bool add);
+    void set_main_volume_db(double volume_db);
+
+    // The controls (UI-21). A volume control's value is in dB from
+    // volume_floor_db, where it reads "-inf dB", to +6 dB; a pan control's is
+    // in percent, -100 (left) to +100 (right). The functions convert between a
+    // control's value and the mixer's.
+    [[nodiscard]] static ControlSpec volume_control();
+    [[nodiscard]] static ControlSpec pan_control();
+    [[nodiscard]] static double volume_from_control(double value) noexcept;
+    [[nodiscard]] static double control_from_volume(double volume_db) noexcept;
+    [[nodiscard]] static double pan_from_control(double value) noexcept { return value / 100.0; }
+    [[nodiscard]] static double control_from_pan(double pan) noexcept { return pan * 100.0; }
+
+private:
+    [[nodiscard]] engine::TrackId id(std::size_t track) const;
+
+    engine::Project& project_;
+    engine::Engine& engine_;
+};
+
+} // namespace evenflow::app
