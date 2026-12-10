@@ -44,3 +44,21 @@ TEST_CASE("A function marked real-time runs normally when it does nothing unsafe
     counter.add(3);
     CHECK(counter.count() == 5);
 }
+
+// DEMONSTRATION ONLY (ticket 4): must fail the RealtimeSanitizer job. Reverted
+// in the next commit.
+namespace {
+int* volatile demo_allocation = nullptr;
+void allocate_in_marked_function() noexcept EVENFLOW_REALTIME;
+void allocate_in_marked_function() noexcept EVENFLOW_REALTIME
+{
+    demo_allocation = new int{1};
+}
+} // namespace
+
+TEST_CASE("DEMONSTRATION: allocation in a marked function", "[engine][RT-1]")
+{
+    allocate_in_marked_function();
+    delete demo_allocation;
+    SUCCEED();
+}
