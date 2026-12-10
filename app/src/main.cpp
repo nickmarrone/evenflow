@@ -72,7 +72,7 @@ public:
 
     MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
              AudioController& audio)
-        : audio_(audio), transport_bar_(engine, project), grid_(grid),
+        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid),
           status_(audio.status_line()),
           problems_(engine)
     {

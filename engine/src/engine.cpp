@@ -59,11 +59,15 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 
     take_pending_graph();
-    apply_commands(transport.playing());
-    if (!transport.playing() && current_ != nullptr) {
-        // Stop halts playback (TR-2): every clip fades out.
+    apply_commands(transport);
+    if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
-            track.player.stop(fade_frames_);
+            if (!transport.playing()) {
+                // Stop halts playback (TR-2): every clip fades out, and
+                // nothing waits to launch.
+                track.player.stop(fade_frames_);
+            }
+            track.player.begin_block(transport);
         }
     }
 
@@ -116,6 +120,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 playing.audio != nullptr ? static_cast<std::uint64_t>(playing.clip) : 0,
                 std::memory_order_relaxed);
             track.published_position.store(playing.position, std::memory_order_relaxed);
+            const PendingAction& pending = track.player.pending();
+            track.published_pending.store(pending.kind == PendingAction::Kind::launch
+                                              ? static_cast<std::uint64_t>(pending.clip)
+                                              : 0,
+                                          std::memory_order_relaxed);
         }
     }
 }
@@ -164,12 +173,15 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     if (node == nullptr) {
         return {};
     }
-    const std::uint64_t clip = node->published_clip.load(std::memory_order_relaxed);
-    if (clip == 0) {
-        return {};
+    TrackPlayback playback;
+    if (const std::uint64_t clip = node->published_clip.load(std::memory_order_relaxed)) {
+        playback.clip = ClipId{clip};
+        playback.position = node->published_position.load(std::memory_order_relaxed);
     }
-    return {.clip = ClipId{clip},
-            .position = node->published_position.load(std::memory_order_relaxed)};
+    if (const std::uint64_t pending = node->published_pending.load(std::memory_order_relaxed)) {
+        playback.pending = ClipId{pending};
+    }
+    return playback;
 }
 
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
@@ -212,20 +224,21 @@ void Engine::take_pending_graph() noexcept EVENFLOW_REALTIME
     adopted_.store(next, std::memory_order_release);
 }
 
-void Engine::apply_commands(bool playing) noexcept EVENFLOW_REALTIME
+void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
+    const bool playing = transport.playing();
     // Commands held from the last block: by now the transport plays if a
     // launch started it, or a Stop came after them and they are dropped.
     const std::size_t held = deferred_count_;
     deferred_count_ = 0;
     if (playing) {
         for (std::size_t i = 0; i < held; ++i) {
-            apply(deferred_[i]);
+            apply(deferred_[i], transport);
         }
     }
     while (const auto command = commands_.try_pop()) {
         if (playing) {
-            apply(*command);
+            apply(*command, transport);
         } else if (deferred_count_ < deferred_.size()) {
             // Kept in order for one block, stops included, so a stop sent
             // after a launch still wins.
@@ -234,23 +247,37 @@ void Engine::apply_commands(bool playing) noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::apply(const ClipCommand& command) noexcept EVENFLOW_REALTIME
+void Engine::apply(const ClipCommand& command, const TransportBlock& transport) noexcept
+    EVENFLOW_REALTIME
 {
     TrackNode* track = current_ != nullptr ? current_->find(command.track) : nullptr;
     if (track == nullptr) {
         return;
     }
+    // The request is at the block's first tick: it takes effect on the next
+    // boundary from there, or at once on one (TR-12) or without quantization.
     switch (command.kind) {
     case ClipCommand::Kind::launch:
         for (const ClipNode& clip : track->clips) {
             if (clip.id == command.clip) {
-                track->player.launch(clip, fade_frames_);
+                if (clip.launch_step == 0) {
+                    track->player.launch(clip, fade_frames_);
+                } else {
+                    track->player.launch_at(
+                        clip, next_launch_boundary(transport.first_tick(), clip.launch_step));
+                }
                 break;
             }
         }
         break;
     case ClipCommand::Kind::stop:
-        track->player.stop(fade_frames_);
+        // A track's stop control waits for the global quantization (GRID-3).
+        if (current_->stop_step() == 0) {
+            track->player.stop(fade_frames_);
+        } else {
+            track->player.stop_at(
+                next_launch_boundary(transport.first_tick(), current_->stop_step()));
+        }
         break;
     }
 }
@@ -262,7 +289,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
 
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
-            track.player.render(left_.data(), right_.data(), frames);
+            track.player.render(left_.data(), right_.data(), frames, fade_frames_);
         }
     }
     // Replaced graphs play on only what is fading out in them (tracks an
@@ -272,7 +299,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
             continue;
         }
         for (TrackNode& track : retiring.graph->tracks()) {
-            track.player.render(left_.data(), right_.data(), frames);
+            track.player.render(left_.data(), right_.data(), frames, fade_frames_);
         }
         retiring.frames_left -= std::min(retiring.frames_left, frames);
         if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {

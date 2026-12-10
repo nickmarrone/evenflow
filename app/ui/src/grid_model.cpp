@@ -6,8 +6,53 @@
 
 #include <exception>
 #include <filesystem>
+#include <stdexcept>
 
 namespace evenflow::app {
+
+namespace {
+
+using engine::LaunchQuantization;
+using engine::QuantizationGrid;
+
+constexpr QuantizationGrid quantization_grids[] = {
+    QuantizationGrid::eight_bars,   QuantizationGrid::four_bars,
+    QuantizationGrid::two_bars,     QuantizationGrid::one_bar,
+    QuantizationGrid::half_note,    QuantizationGrid::quarter_note,
+    QuantizationGrid::eighth_note,  QuantizationGrid::sixteenth_note,
+    QuantizationGrid::thirty_second_note,
+};
+
+} // namespace
+
+std::vector<LaunchQuantization> launch_quantization_choices()
+{
+    std::vector<LaunchQuantization> choices{LaunchQuantization::none()};
+    for (const bool triplet : {false, true}) {
+        for (const QuantizationGrid grid : quantization_grids) {
+            choices.push_back({.grid = grid, .triplet = triplet});
+        }
+    }
+    return choices;
+}
+
+std::string launch_quantization_name(LaunchQuantization quantization)
+{
+    std::string name;
+    switch (quantization.grid) {
+    case QuantizationGrid::none: return "None";
+    case QuantizationGrid::eight_bars: name = "8 bars"; break;
+    case QuantizationGrid::four_bars: name = "4 bars"; break;
+    case QuantizationGrid::two_bars: name = "2 bars"; break;
+    case QuantizationGrid::one_bar: name = "1 bar"; break;
+    case QuantizationGrid::half_note: name = "1/2"; break;
+    case QuantizationGrid::quarter_note: name = "1/4"; break;
+    case QuantizationGrid::eighth_note: name = "1/8"; break;
+    case QuantizationGrid::sixteenth_note: name = "1/16"; break;
+    case QuantizationGrid::thirty_second_note: name = "1/32"; break;
+    }
+    return quantization.triplet ? name + " triplet" : name;
+}
 
 GridModel::GridModel(engine::Project& project, engine::Engine& engine)
     : project_(project), engine_(engine)
@@ -28,6 +73,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     }
     SlotView view{.filled = true, .name = clip->name};
     const engine::TrackPlayback playback = engine_.playback(column.id);
+    view.pending = playback.pending == clip->id;
     if (playback.clip == clip->id) {
         view.playing = true;
         const auto frames = clip->audio->frames();
@@ -73,6 +119,29 @@ void GridModel::launch(std::size_t track, std::size_t scene)
 void GridModel::stop(std::size_t track)
 {
     (void)engine_.stop_track(project_.tracks().at(track).id);
+}
+
+void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
+{
+    project_.set_launch_quantization(quantization);
+    engine_.update(project_);
+}
+
+std::optional<engine::LaunchQuantization>
+GridModel::clip_launch_quantization(std::size_t track, std::size_t scene) const
+{
+    const auto& clip = project_.tracks().at(track).slots.at(scene).clip;
+    if (!clip) {
+        throw std::invalid_argument("GridModel: the Slot holds no clip");
+    }
+    return clip->launch_quantization;
+}
+
+void GridModel::set_clip_launch_quantization(
+    std::size_t track, std::size_t scene, std::optional<engine::LaunchQuantization> quantization)
+{
+    project_.set_clip_launch_quantization(project_.tracks().at(track).id, scene, quantization);
+    engine_.update(project_);
 }
 
 } // namespace evenflow::app

@@ -36,6 +36,9 @@ struct TrackPlayback {
     std::optional<ClipId> clip;
     // Frames of the clip played so far.
     std::size_t position = 0;
+    // The clip launched to play from the next quantization boundary, if any
+    // (GRID-5).
+    std::optional<ClipId> pending;
 };
 
 // The engine: everything that makes sound, driven block by block by an audio
@@ -47,8 +50,10 @@ struct TrackPlayback {
 // over; the audio thread swaps it in at the start of its next block, carrying
 // each track's playback over, and hands the graph it replaced back to be
 // freed on the UI thread by reclaim(). Launch and stop are commands through a
-// lock-free queue, applied at the start of the next block (launch
-// quantization comes with #15). The tracks sum into Main, on the first two
+// lock-free queue, read at the start of the next block; there they take
+// effect at once or wait, pending, for the next boundary of their launch
+// quantization, and then take effect on its exact sample (TR-10..12,
+// GRID-5). The tracks sum into Main, on the first two
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
@@ -100,15 +105,21 @@ public:
     // handed over earlier and not yet taken is dropped. Allocates.
     void update(const Project& project);
 
-    // Launches `clip` on `track` at the start of the next block, replacing the
-    // clip the track was playing (GRID-2, GRID-3). A launch while the
-    // transport is stopped starts it (TR-3). Ignored if the track, as last
-    // handed over by update(), does not hold the clip. Returns false if too
-    // many commands are already waiting (nothing is sent).
+    // Launches `clip` on `track`, replacing the clip the track was playing
+    // (GRID-2, GRID-3). Counted from the start of the next block, it takes
+    // effect on the next boundary of the clip's launch quantization, or of
+    // the Project's if the clip follows it (TR-11, TR-12); until then it is
+    // pending (playback()), and a later launch or stop on the track replaces
+    // it (GRID-5). Transport Stop drops it. A launch while the transport is
+    // stopped starts it (TR-3); the boundary is counted from where it
+    // stands. Ignored if the track, as last handed over by update(), does
+    // not hold the clip. Returns false if too many commands are already
+    // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
 
-    // Stops the clip `track` is playing at the start of the next block
-    // (GRID-3). Returns false if too many commands are waiting.
+    // Stops the clip `track` is playing at the next boundary of the
+    // Project's launch quantization (GRID-3), in place of a pending launch.
+    // Returns false if too many commands are waiting.
     bool stop_track(TrackId track) noexcept;
 
     // Frees the graphs the audio thread has finished with, and with them the
@@ -148,8 +159,9 @@ private:
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
-    void apply_commands(bool playing) noexcept EVENFLOW_REALTIME;
-    void apply(const ClipCommand& command) noexcept EVENFLOW_REALTIME;
+    void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
+    void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
     void render(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;

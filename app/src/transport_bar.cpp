@@ -31,7 +31,7 @@ juce::String format_cpu_load(double load)
 
 } // namespace
 
-TransportBar::TransportBar(engine::Engine& engine, engine::Project& project)
+TransportBar::TransportBar(engine::Engine& engine, engine::Project& project, GridModel& grid)
     : engine_(engine), project_(project), transport_(engine.transport()),
       performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
@@ -123,6 +123,29 @@ TransportBar::TransportBar(engine::Engine& engine, engine::Project& project)
     };
     addAndMakeVisible(metronome_volume_);
 
+    // The global launch quantization (TR-10); clips follow it unless given
+    // their own (TR-11).
+    quantization_caption_.setText("Launch", juce::dontSendNotification);
+    quantization_caption_.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(quantization_caption_);
+    const auto choices = launch_quantization_choices();
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        const std::string name = launch_quantization_name(choices[i]);
+        // ComboBox ids start at 1.
+        quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
+        if (choices[i] == grid.launch_quantization()) {
+            quantization_.setSelectedId(static_cast<int>(i) + 1, juce::dontSendNotification);
+        }
+    }
+    quantization_.setTooltip("Global launch quantization");
+    quantization_.onChange = [this, &grid, choices] {
+        const int id = quantization_.getSelectedId();
+        if (id >= 1 && static_cast<std::size_t>(id) <= choices.size()) {
+            grid.set_launch_quantization(choices[static_cast<std::size_t>(id) - 1]);
+        }
+    };
+    addAndMakeVisible(quantization_);
+
     show_state();
     startTimerHz(refreshes_per_second);
 }
@@ -145,6 +168,8 @@ void TransportBar::resized()
     stop_.setBounds(area.removeFromLeft(70));
     area.removeFromLeft(16);
     position_.setBounds(area.removeFromLeft(160));
+    quantization_caption_.setBounds(area.removeFromLeft(60));
+    quantization_.setBounds(area.removeFromLeft(120).reduced(0, 4));
     cpu_.setBounds(area.removeFromRight(90));
     dropouts_.setBounds(area.removeFromRight(120));
     area.removeFromRight(8);

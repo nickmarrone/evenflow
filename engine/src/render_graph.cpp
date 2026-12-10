@@ -7,6 +7,9 @@
 namespace evenflow::engine {
 namespace {
 
+// Bars are 4/4 until the Project has a time signature (#12, TR-5).
+constexpr Tick ticks_per_bar = 4 * ticks_per_quarter_note;
+
 // Adds the voice's next `frames` frames to `left` and `right`, and silences
 // it once its audio or its fade has run out.
 void render_voice(Voice& voice, double* left, double* right, std::size_t frames) noexcept
@@ -50,11 +53,37 @@ void render_voice(Voice& voice, double* left, double* right, std::size_t frames)
 
 void TrackPlayer::launch(const ClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
-    stop(fade_frames);
-    playing_ = Voice{.audio = clip.audio.get(), .clip = clip.id};
+    pending_ = PendingAction{};
+    start(clip.id, clip.audio.get(), fade_frames);
 }
 
 void TrackPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    pending_ = PendingAction{};
+    fade_out_playing(fade_frames);
+}
+
+void TrackPlayer::launch_at(const ClipNode& clip, Tick boundary) noexcept EVENFLOW_REALTIME
+{
+    pending_ = PendingAction{.kind = PendingAction::Kind::launch,
+                             .tick = boundary,
+                             .clip = clip.id,
+                             .audio = clip.audio.get()};
+}
+
+void TrackPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
+{
+    pending_ = PendingAction{.kind = PendingAction::Kind::stop, .tick = boundary};
+}
+
+void TrackPlayer::start(ClipId clip, const AudioData* audio, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    fade_out_playing(fade_frames);
+    playing_ = Voice{.audio = audio, .clip = clip};
+}
+
+void TrackPlayer::fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     if (playing_.audio == nullptr) {
         return;
@@ -80,20 +109,61 @@ void TrackPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 void TrackPlayer::keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
-    if (playing_.audio == nullptr) {
-        return;
+    const auto kept = [clips](ClipId id, const AudioData* audio) {
+        return std::any_of(clips.begin(), clips.end(), [id, audio](const ClipNode& clip) {
+            return clip.id == id && clip.audio.get() == audio;
+        });
+    };
+    if (pending_.kind == PendingAction::Kind::launch && !kept(pending_.clip, pending_.audio)) {
+        pending_ = PendingAction{};
+        due_in_ = not_due;
     }
-    const bool kept = std::any_of(clips.begin(), clips.end(), [this](const ClipNode& clip) {
-        return clip.id == playing_.clip && clip.audio.get() == playing_.audio;
-    });
-    if (!kept) {
-        stop(fade_frames);
+    if (playing_.audio != nullptr && !kept(playing_.clip, playing_.audio)) {
+        fade_out_playing(fade_frames);
     }
     // Voices already fading out keep fading: the audio thread holds the graph
     // their audio came from until every fade started before the swap is over.
 }
 
-void TrackPlayer::render(double* left, double* right, std::size_t frames) noexcept
+void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    due_in_ = not_due;
+    if (pending_.kind == PendingAction::Kind::none || !block.playing()) {
+        return;
+    }
+    if (pending_.tick < block.first_tick()) {
+        due_in_ = 0; // overdue, which consecutive blocks never allow: at once
+    } else if (block.contains(pending_.tick)) {
+        due_in_ = block.sample_offset(pending_.tick);
+    }
+}
+
+void TrackPlayer::render(double* left, double* right, std::size_t frames,
+                         std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    if (due_in_ == not_due || due_in_ >= frames) {
+        if (due_in_ != not_due) {
+            due_in_ -= frames;
+        }
+        render_voices(left, right, frames);
+        return;
+    }
+    // Up to the boundary as before, then from its sample on as the action
+    // leaves the track (GRID-2).
+    const std::size_t before = due_in_;
+    render_voices(left, right, before);
+    const PendingAction action = pending_;
+    pending_ = PendingAction{};
+    due_in_ = not_due;
+    if (action.kind == PendingAction::Kind::launch) {
+        start(action.clip, action.audio, fade_frames);
+    } else {
+        fade_out_playing(fade_frames);
+    }
+    render_voices(left + before, right + before, frames - before);
+}
+
+void TrackPlayer::render_voices(double* left, double* right, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
     render_voice(playing_, left, right, frames);
@@ -103,7 +173,9 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames) noexce
 }
 
 RenderGraph::RenderGraph(const Project& project)
-    : tracks_(project.tracks().size()), time_signature_(project.time_signature())
+    : tracks_(project.tracks().size()),
+      time_signature_(project.time_signature()),
+      stop_step_(project.launch_quantization().step(ticks_per_bar))
 {
     for (std::size_t t = 0; t < tracks_.size(); ++t) {
         const AudioTrack& track = project.tracks()[t];
@@ -111,7 +183,11 @@ RenderGraph::RenderGraph(const Project& project)
         node.id = track.id;
         for (const Slot& slot : track.slots) {
             if (slot.clip) {
-                node.clips.push_back(ClipNode{.id = slot.clip->id, .audio = slot.clip->audio});
+                const LaunchQuantization quantization =
+                    slot.clip->launch_quantization.value_or(project.launch_quantization());
+                node.clips.push_back(ClipNode{.id = slot.clip->id,
+                                              .audio = slot.clip->audio,
+                                              .launch_step = quantization.step(ticks_per_bar)});
             }
         }
     }
@@ -149,6 +225,11 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
                                        std::memory_order_relaxed);
             track.published_position.store(
                 old->published_position.load(std::memory_order_relaxed),
+                std::memory_order_relaxed);
+            track.published_pending.store(
+                track.player.pending().kind == PendingAction::Kind::launch
+                    ? static_cast<std::uint64_t>(track.player.pending().clip)
+                    : 0,
                 std::memory_order_relaxed);
         }
     }

@@ -3,17 +3,21 @@
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
 using evenflow::engine::AudioFileError;
 using evenflow::engine::ClipId;
+using evenflow::engine::LaunchQuantization;
 using evenflow::engine::Project;
+using evenflow::engine::QuantizationGrid;
 using evenflow::engine::TrackId;
 using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
@@ -180,4 +184,41 @@ TEST_CASE("A Project has one time signature, 4/4 until set, and refuses invalid 
     CHECK_THROWS_AS(project.set_time_signature({100, 4}), std::invalid_argument);
     CHECK_THROWS_AS(project.set_time_signature({4, 3}), std::invalid_argument);
     CHECK(project.time_signature() == TimeSignature{7, 8});
+}
+
+TEST_CASE("A Project has a global launch quantization, one bar by default", "[engine][TR-10]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    CHECK(project.launch_quantization() == LaunchQuantization{});
+
+    const LaunchQuantization eighth_triplet{.grid = QuantizationGrid::eighth_note, .triplet = true};
+    project.set_launch_quantization(eighth_triplet);
+    CHECK(project.launch_quantization() == eighth_triplet);
+}
+
+TEST_CASE("A clip follows the global launch quantization until given its own",
+          "[engine][TR-11]")
+{
+    TempFolder sources;
+    TempFolder folder;
+    const auto file = sources.write("kick.wav", float_wav_file(44100, {{0.5f}}));
+    Project project(folder.path());
+    const TrackId track = project.add_audio_track("Audio 1");
+    (void)project.import_audio_clip(track, 1, file);
+    const auto& clip = project.track(track).slots[1].clip;
+    REQUIRE(clip.has_value());
+    CHECK_FALSE(clip->launch_quantization.has_value()); // Global
+
+    project.set_clip_launch_quantization(track, 1, LaunchQuantization::none());
+    CHECK(clip->launch_quantization == LaunchQuantization::none());
+    project.set_clip_launch_quantization(track, 1, std::nullopt);
+    CHECK_FALSE(clip->launch_quantization.has_value());
+
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(track, 0, LaunchQuantization{}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(track, 99, LaunchQuantization{}),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(TrackId{999}, 1, LaunchQuantization{}),
+                    std::out_of_range);
 }

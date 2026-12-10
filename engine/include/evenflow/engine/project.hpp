@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
 #include <cstddef>
@@ -30,6 +31,9 @@ struct AudioClip {
     // The file's audio, held in memory so a launch never waits for the disk
     // (GRID-20). Clips of the same media file share it.
     std::shared_ptr<const AudioData> audio;
+    // The clip's own launch quantization (TR-11); empty for Global, the
+    // default, which follows the Project's.
+    std::optional<LaunchQuantization> launch_quantization{};
 };
 
 // One cell of the Grid, holding at most one clip (GRID-1).
@@ -73,6 +77,23 @@ public:
     // (TimeSignature::valid()); the Project is then unchanged.
     void set_time_signature(TimeSignature signature);
 
+    // The global launch quantization (TR-10), one bar until set.
+    [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
+    {
+        return launch_quantization_;
+    }
+    void set_launch_quantization(LaunchQuantization quantization) noexcept
+    {
+        launch_quantization_ = quantization;
+    }
+
+    // Sets the launch quantization of the clip in the Slot of `track` in
+    // Scene `scene` (TR-11): empty for Global. Throws std::out_of_range if
+    // there is no such track or Scene, and std::invalid_argument if the Slot
+    // is empty.
+    void set_clip_launch_quantization(TrackId track, std::size_t scene,
+                                      std::optional<LaunchQuantization> quantization);
+
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
@@ -101,6 +122,7 @@ private:
     std::size_t scene_count_;
     std::vector<AudioTrack> tracks_;
     TimeSignature time_signature_;
+    LaunchQuantization launch_quantization_;
     std::uint64_t next_id_ = 1;
 };
 
