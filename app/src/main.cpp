@@ -120,7 +120,7 @@ public:
         setUsingNativeTitleBar(true);
         setContentOwned(new MainView(engine, project, grid, audio), false);
         setResizable(true, true);
-        centreWithSize(1000, 600);
+        centreWithSize(1280, 600);
         setVisible(true);
     }
 

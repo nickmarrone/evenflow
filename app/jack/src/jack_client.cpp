@@ -38,11 +38,14 @@ struct JackClient::Impl {
     // JACK's process callback, on its real-time thread (RT-1).
     // TODO(#88): mark with EVENFLOW_REALTIME.
     static int process(jack_nframes_t frames, void* arg) noexcept;
+    // JACK reports an xrun (RT-4).
+    static int xrun(void* arg) noexcept;
 
     void register_ports(const std::vector<std::string>& names, unsigned long flags,
                         std::vector<jack_port_t*>& ports);
 
     engine::AudioCallback& callback;
+    engine::PerformanceMonitor* monitor = nullptr;
     // Declared first among the JACK state so that a constructor that throws
     // after opening the client still closes it.
     ClientHandle client;
@@ -58,7 +61,7 @@ struct JackClient::Impl {
 };
 
 JackClient::Impl::Impl(engine::AudioCallback& callback_, const JackClientOptions& options)
-    : callback(callback_)
+    : callback(callback_), monitor(options.monitor)
 {
     jack_status_t status{};
     // Never start a server: under PipeWire one is always there, and without
@@ -88,6 +91,9 @@ JackClient::Impl::Impl(engine::AudioCallback& callback_, const JackClientOptions
 
     if (jack_set_process_callback(client.get(), &Impl::process, this) != 0) {
         throw JackError(JackError::Reason::client, "Could not set the JACK process callback");
+    }
+    if (jack_set_xrun_callback(client.get(), &Impl::xrun, this) != 0) {
+        throw JackError(JackError::Reason::client, "Could not set the JACK xrun callback");
     }
     callback.prepare(format);
     if (jack_activate(client.get()) != 0) {
@@ -143,6 +149,15 @@ int JackClient::Impl::process(jack_nframes_t frames, void* arg) noexcept
         self.callback.process(engine::AudioBlock{
             .inputs = self.inputs, .outputs = self.outputs, .frames = block_frames});
         offset += block_frames;
+    }
+    return 0;
+}
+
+int JackClient::Impl::xrun(void* arg) noexcept
+{
+    auto& self = *static_cast<Impl*>(arg);
+    if (self.monitor != nullptr) {
+        self.monitor->report_xrun();
     }
     return 0;
 }

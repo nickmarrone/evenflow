@@ -10,6 +10,7 @@ add_library(evenflow_engine
     src/metronome.cpp
     src/musical_time.cpp
     src/offline_renderer.cpp
+    src/performance_monitor.cpp
     src/plugin_scan.cpp
     src/process.cpp
     src/render_graph.cpp

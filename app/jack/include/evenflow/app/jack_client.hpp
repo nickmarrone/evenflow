@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 
 #include <memory>
 #include <stdexcept>
@@ -35,6 +36,9 @@ struct JackClientOptions {
     // One audio port per channel, named after it (IO-4, IO-6).
     std::vector<std::string> input_names;
     std::vector<std::string> output_names = {"Main L", "Main R"};
+    // Where to count the xruns JACK reports (RT-4); the callback's own
+    // overruns are counted by the engine. Must outlive the client.
+    engine::PerformanceMonitor* monitor = nullptr;
 };
 
 // Evenflow's client in the JACK graph (IO-1, IO-6): one audio port per named

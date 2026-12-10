@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -64,6 +65,9 @@ public:
     static constexpr double fade_seconds = 0.004;
 
     Engine() = default;
+    // With another time source for the dropout and CPU load measurement
+    // (RT-4), so a test can stall a block deterministically.
+    explicit Engine(PerformanceMonitor::Clock clock) : performance_(clock) {}
     ~Engine() override;
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -76,6 +80,10 @@ public:
     void prepare(const AudioFormat& format) override;
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
+
+    // Dropouts and CPU load (RT-4); a device reports its own xruns here too.
+    [[nodiscard]] PerformanceMonitor& performance() noexcept { return performance_; }
+    [[nodiscard]] const PerformanceMonitor& performance() const noexcept { return performance_; }
 
     // The transport, for the UI to send commands to and read the state of.
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
@@ -137,6 +145,7 @@ private:
     };
 
     // Audio thread only.
+    void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(bool playing) noexcept EVENFLOW_REALTIME;
@@ -149,6 +158,7 @@ private:
 
     Transport transport_;
     Metronome metronome_;
+    PerformanceMonitor performance_;
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
