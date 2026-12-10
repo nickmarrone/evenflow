@@ -97,7 +97,14 @@ struct Grid {
     ClipId import(std::size_t scene, const std::string& name, const Channels& channels)
     {
         const auto file = sources.write(name + ".wav", float_wav_file(48000, channels));
-        return project.import_audio_clip(track, scene, file).id;
+        const auto& clip = project.import_audio_clip(track, scene, file);
+        // The overview is computed in the background and briefly shares the
+        // audio: let it finish, so tests that count the audio's owners are
+        // not racing it.
+        while (!clip.overview->complete()) {
+            std::this_thread::yield();
+        }
+        return clip.id;
     }
 };
 

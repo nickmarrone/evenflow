@@ -3,9 +3,11 @@
 
 add_library(evenflow_engine
     src/audio_data.cpp
+    src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp
     src/compressed_decoders.cpp
+    src/decode_cache.cpp
     src/engine.cpp
     src/loopback_device.cpp
     src/media.cpp
@@ -13,9 +15,11 @@ add_library(evenflow_engine
     src/offline_renderer.cpp
     src/render_graph.cpp
     src/resample.cpp
+    src/sha256.cpp
     src/project.cpp
     src/transport.cpp
     src/version.cpp
+    src/waveform_overview.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
 

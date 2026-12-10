@@ -7,7 +7,9 @@
 
 #include "path_text.hpp"
 
+#include <exception>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace evenflow::engine {
@@ -27,8 +29,8 @@ auto& find_track(Tracks& tracks, TrackId id)
 
 } // namespace
 
-Project::Project(std::filesystem::path folder, std::size_t scene_count)
-    : folder_(std::move(folder)), scene_count_(scene_count)
+Project::Project(std::filesystem::path folder, std::size_t scene_count, MediaServices services)
+    : folder_(std::move(folder)), scene_count_(scene_count), services_(std::move(services))
 {
 }
 
@@ -50,15 +52,23 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
 {
     Slot& target = slot(track, scene);
     // Read first, so a file that is not audio is never copied in.
-    auto audio = std::make_shared<const AudioData>(read_audio_file(file));
+    if (!services_.cache) {
+        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
+    }
+    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
     std::filesystem::path stored = copy_into_project(file, folder_);
-    if (auto shared = loaded(stored)) {
-        audio = std::move(shared);
+    std::shared_ptr<const WaveformOverview> overview;
+    if (const AudioClip* shared = loaded(stored)) {
+        audio = shared->audio;
+        overview = shared->overview;
+    } else {
+        overview = start_overview(folder_ / stored, audio);
     }
     target.clip = AudioClip{.id = ClipId{next_id_++},
                             .name = utf8(file.stem()),
                             .file = std::move(stored),
-                            .audio = std::move(audio)};
+                            .audio = std::move(audio),
+                            .overview = std::move(overview)};
     return *target.clip;
 }
 
@@ -76,16 +86,49 @@ Slot& Project::slot(TrackId track, std::size_t scene)
     return slots[scene];
 }
 
-std::shared_ptr<const AudioData> Project::loaded(const std::filesystem::path& file) const
+const AudioClip* Project::loaded(const std::filesystem::path& file) const
 {
     for (const auto& track : tracks_) {
         for (const auto& slot : track.slots) {
             if (slot.clip && slot.clip->file == file) {
-                return slot.clip->audio;
+                return &*slot.clip;
             }
         }
     }
     return nullptr;
+}
+
+std::shared_ptr<const WaveformOverview>
+Project::start_overview(const std::filesystem::path& stored, const std::shared_ptr<const AudioData>& audio)
+{
+    if (!services_.worker) {
+        services_.worker = std::make_shared<BackgroundWorker>();
+    }
+    auto overview = std::make_shared<WaveformOverview>(audio->channel_count(), audio->frames());
+    // The task holds what it needs, so it is safe whatever happens to the
+    // Project meanwhile; it reads the copy in the Project folder's media
+    // folder, never the original.
+    services_.worker->post([cache = services_.cache, overview, weak = std::weak_ptr<const AudioData>(audio),
+                            stored] {
+        // The task does not keep the audio alive: a clip removed before the
+        // task starts is simply skipped.
+        try {
+            const std::string hash = DecodeCache::content_hash(stored);
+            if (cache->load_overview(hash, *overview)) {
+                return;
+            }
+            if (const auto strong = weak.lock()) {
+                overview->compute(*strong);
+            }
+            cache->store_overview(hash, *overview);
+        } catch (const std::exception&) {
+            // The hash could not be made: compute without the cache.
+            if (const auto strong = weak.lock()) {
+                overview->compute(*strong);
+            }
+        }
+    });
+    return overview;
 }
 
 } // namespace evenflow::engine
