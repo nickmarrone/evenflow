@@ -3,7 +3,9 @@
 
 add_library(evenflow_engine
     src/audio_data.cpp
+    src/aiff_reader.cpp
     src/audio_file.cpp
+    src/compressed_decoders.cpp
     src/engine.cpp
     src/loopback_device.cpp
     src/media.cpp
@@ -22,3 +24,7 @@ target_include_directories(evenflow_engine PUBLIC
 target_compile_features(evenflow_engine PUBLIC cxx_std_20)
 target_compile_definitions(evenflow_engine PRIVATE EVENFLOW_VERSION="${PROJECT_VERSION}")
 evenflow_target_defaults(evenflow_engine)
+target_link_libraries(evenflow_engine PRIVATE
+    evenflow::third_party::audio_decoders
+    evenflow::third_party::samplerate
+)

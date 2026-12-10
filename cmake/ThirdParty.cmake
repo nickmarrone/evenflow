@@ -11,8 +11,10 @@
 #                                    host-side helper classes
 #   evenflow::third_party::vst3_plugin   Plugin-side helper classes (test plugins only)
 #   evenflow::third_party::rubberband  Rubber Band, single compilation unit
+#   evenflow::third_party::audio_decoders  dr_flac, dr_mp3 and stb_vorbis (ADR 0012)
+#   evenflow::third_party::samplerate  libsamplerate (ADR 0012)
 #
-# The engine does not link any of these yet. JUCE must never reach it.
+# The engine links audio_decoders and samplerate. JUCE must never reach it.
 
 set(EVENFLOW_THIRD_PARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
 
@@ -158,3 +160,52 @@ endif()
 if(APPLE)
     target_link_libraries(evenflow_third_party_rubberband PUBLIC "-framework Accelerate")
 endif()
+
+# ---- Audio decoders (public domain / MIT-0) -------------------------------
+# dr_flac and dr_mp3 are single headers, stb_vorbis a single C file; the
+# implementations are compiled once here (the private wrapper sources), so no
+# other file sees more than the plain-C++ interface of the engine.
+add_library(evenflow_third_party_audio_decoders STATIC
+    "${PROJECT_SOURCE_DIR}/cmake/third_party/audio_decoders.cpp"
+    "${PROJECT_SOURCE_DIR}/cmake/third_party/stb_vorbis_unit.c")
+add_library(evenflow::third_party::audio_decoders ALIAS evenflow_third_party_audio_decoders)
+target_include_directories(evenflow_third_party_audio_decoders SYSTEM PUBLIC
+    "${EVENFLOW_THIRD_PARTY_DIR}/dr_libs")
+# stb_vorbis.c doubles as its own header (STB_VORBIS_HEADER_ONLY).
+target_include_directories(evenflow_third_party_audio_decoders SYSTEM PUBLIC
+    "${EVENFLOW_THIRD_PARTY_DIR}/stb")
+target_compile_definitions(evenflow_third_party_audio_decoders PUBLIC
+    DR_FLAC_NO_STDIO DR_MP3_NO_STDIO)
+target_compile_features(evenflow_third_party_audio_decoders PUBLIC cxx_std_20)
+set_target_properties(evenflow_third_party_audio_decoders PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    target_compile_definitions(evenflow_third_party_audio_decoders PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if(NOT WIN32)
+    target_link_libraries(evenflow_third_party_audio_decoders PUBLIC m)
+endif()
+
+# ---- libsamplerate (BSD-2-Clause) -----------------------------------------
+# Built from its four sources with the defines its generated config.h would
+# hold, so its own build (tests, examples, install rules) never runs. Only
+# the best sinc converter is enabled: AUD-5 asks for high quality always.
+set(samplerate_root "${EVENFLOW_THIRD_PARTY_DIR}/libsamplerate")
+add_library(evenflow_third_party_samplerate STATIC
+    "${samplerate_root}/src/samplerate.c"
+    "${samplerate_root}/src/src_linear.c"
+    "${samplerate_root}/src/src_sinc.c"
+    "${samplerate_root}/src/src_zoh.c")
+add_library(evenflow::third_party::samplerate ALIAS evenflow_third_party_samplerate)
+target_include_directories(evenflow_third_party_samplerate SYSTEM PUBLIC "${samplerate_root}/include")
+target_compile_definitions(evenflow_third_party_samplerate PRIVATE
+    PACKAGE="libsamplerate" VERSION="0.2.2"
+    ENABLE_SINC_BEST_CONVERTER HAVE_STDBOOL_H)
+if(MSVC)
+    target_compile_definitions(evenflow_third_party_samplerate PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+set_target_properties(evenflow_third_party_samplerate PROPERTIES
+    C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+if(NOT WIN32)
+    target_link_libraries(evenflow_third_party_samplerate PRIVATE m)
+endif()
+unset(samplerate_root)

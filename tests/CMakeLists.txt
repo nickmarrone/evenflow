@@ -9,6 +9,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
+    engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
     engine/engine_test.cpp
     engine/loopback_device_test.cpp
@@ -31,6 +32,7 @@ add_executable(evenflow_tests
 )
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
+    EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
 add_dependencies(evenflow_tests evenflow_test_plugin_probe)
