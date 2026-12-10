@@ -29,9 +29,16 @@ endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
+set(evenflow_test_properties "")
+if(EVENFLOW_SANITIZER)
+    # Leaks in system libraries that are not ours to fix (see the file).
+    set(evenflow_test_properties
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+endif()
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
+    PROPERTIES ${evenflow_test_properties}
 )
 
 add_test(NAME engine.without-juce
