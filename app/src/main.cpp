@@ -108,4 +108,7 @@ private:
 } // namespace
 } // namespace evenflow::app
 
+// JUCE's macro expands to a main() that casts argv in a way clang flags.
+JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE("-Wcast-qual")
 START_JUCE_APPLICATION(evenflow::app::Application)
+JUCE_END_IGNORE_WARNINGS_GCC_LIKE
