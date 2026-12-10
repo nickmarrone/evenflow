@@ -63,7 +63,7 @@ std::map<std::string, std::string> snapshot(const fs::path& root)
         const auto relative = fs::relative(entry.path(), root).generic_string();
         entries[relative] = entry.is_regular_file()
                                 ? std::to_string(entry.file_size()) + "@"
-                                      + std::to_string(entry.last_write_time().time_since_epoch().count())
+                                      + std::to_string(static_cast<long long>(entry.last_write_time().time_since_epoch().count()))
                                 : "folder";
     }
     return entries;
@@ -140,7 +140,7 @@ TEST_CASE("The default cache folder is not inside any Project", "[engine][AUD-3]
 {
     const fs::path folder = DecodeCache::default_folder();
     CHECK(folder.is_absolute());
-    CHECK(folder.filename().string().find("venflow") != std::string::npos);
+    CHECK(folder.generic_string().find("venflow") != std::string::npos);
 }
 
 TEST_CASE("A compressed file is decoded once and then read from the cache", "[engine][AUD-3]")
