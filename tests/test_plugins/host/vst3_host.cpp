@@ -105,7 +105,8 @@ Vst3Event vst3_poly_pressure(std::int32_t offset, std::int32_t note_id, std::int
 struct Vst3Plugin::Impl
 {
     VST3::Hosting::Module::Ptr module;
-    IPtr<vst::HostApplication> host{Steinberg::owned(new vst::HostApplication)};
+    // The SDK's host object ignores reference counting, so it lives on our side.
+    vst::HostApplication host;
     IPtr<vst::IComponent> component;
     IPtr<vst::IAudioProcessor> processor;
     IPtr<vst::IEditController> controller;
@@ -122,7 +123,7 @@ Vst3Plugin::Vst3Plugin(const std::filesystem::path& bundle) : impl_(std::make_un
         throw std::runtime_error("cannot load " + bundle.string() + ": " + error);
     }
     const VST3::Hosting::PluginFactory& factory = impl_->module->getFactory();
-    factory.setHostContext(impl_->host.get());
+    factory.setHostContext(&impl_->host);
 
     const VST3::Hosting::ClassInfo* audio_class = nullptr;
     const auto classes = factory.classInfos();
@@ -138,7 +139,7 @@ Vst3Plugin::Vst3Plugin(const std::filesystem::path& bundle) : impl_(std::make_un
 
     impl_->component = factory.createInstance<vst::IComponent>(audio_class->ID());
     require(impl_->component != nullptr, "cannot create the component");
-    require(impl_->component->initialize(impl_->host.get()) == kResultOk,
+    require(impl_->component->initialize(&impl_->host) == kResultOk,
             "component initialize failed");
     impl_->processor = Steinberg::FUnknownPtr<vst::IAudioProcessor>(impl_->component);
     require(impl_->processor != nullptr, "the component is not an audio processor");
@@ -149,7 +150,7 @@ Vst3Plugin::Vst3Plugin(const std::filesystem::path& bundle) : impl_(std::make_un
     impl_->controller = factory.createInstance<vst::IEditController>(
         VST3::UID::fromTUID(controller_id));
     require(impl_->controller != nullptr, "cannot create the controller");
-    require(impl_->controller->initialize(impl_->host.get()) == kResultOk,
+    require(impl_->controller->initialize(&impl_->host) == kResultOk,
             "controller initialize failed");
 
     // Hand the controller the component's initial state, as a host does.

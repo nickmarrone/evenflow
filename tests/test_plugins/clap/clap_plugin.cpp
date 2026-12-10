@@ -58,7 +58,7 @@ void copy_text(char* destination, std::size_t capacity, std::string_view text)
 class ClapInstance
 {
 public:
-    explicit ClapInstance(const clap_host_t* host) : host_(host), core_(plugin_kind, "clap")
+    explicit ClapInstance(const clap_host_t*) : core_(plugin_kind, "clap")
     {
         plugin_.desc = &descriptor;
         plugin_.plugin_data = this;
@@ -398,7 +398,6 @@ private:
     }
 
     clap_plugin_t plugin_{};
-    const clap_host_t* host_;
     PluginCore core_;
 };
 
