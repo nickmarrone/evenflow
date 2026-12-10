@@ -2,6 +2,7 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
+    engine/realtime_test.cpp
     engine/version_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp
@@ -48,3 +49,17 @@ add_test(NAME third-party.notices
         -P "${PROJECT_SOURCE_DIR}/cmake/check_third_party_notices.cmake"
 )
 set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
+
+# RealtimeSanitizer self-check (RT-1): an allocation inside a function marked
+# EVENFLOW_REALTIME must be reported. Only meaningful where the sanitizer is on.
+if(EVENFLOW_SANITIZER STREQUAL "realtime")
+    add_executable(evenflow_rtsan_allocation rtsan/allocation_in_realtime.cpp)
+    evenflow_target_defaults(evenflow_rtsan_allocation)
+    target_link_libraries(evenflow_rtsan_allocation PRIVATE evenflow::engine)
+
+    add_test(NAME realtime.detects-allocation COMMAND evenflow_rtsan_allocation)
+    set_tests_properties(realtime.detects-allocation PROPERTIES
+        LABELS "engine;RT-1;PLAT-2"
+        PASS_REGULAR_EXPRESSION "RealtimeSanitizer: unsafe-library-call"
+    )
+endif()

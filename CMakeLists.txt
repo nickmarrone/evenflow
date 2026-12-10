@@ -12,13 +12,30 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(EVENFLOW_BUILD_TESTS "Build the unit tests" ON)
 set(EVENFLOW_SANITIZER "" CACHE STRING
-    "Sanitizer for the whole build, passed as -fsanitize=<value> (e.g. address)")
+    "Sanitizer for the whole build: address, undefined, thread or realtime (clang only), or empty for none")
+set_property(CACHE EVENFLOW_SANITIZER PROPERTY STRINGS "" address undefined thread realtime)
 
 if(EVENFLOW_SANITIZER)
+    if(NOT EVENFLOW_SANITIZER MATCHES "^(address|undefined|thread|realtime)$")
+        message(FATAL_ERROR
+            "EVENFLOW_SANITIZER must be address, undefined, thread or realtime, "
+            "not '${EVENFLOW_SANITIZER}'")
+    endif()
+    if(EVENFLOW_SANITIZER STREQUAL "realtime" AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR
+            "RealtimeSanitizer needs clang 20 or newer, but the compiler is "
+            "${CMAKE_CXX_COMPILER_ID}. Use the rtsan preset, or set CXX=clang++.")
+    endif()
     # Applied to everything, third-party code included, so instrumented and
     # uninstrumented code never mix.
     add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${EVENFLOW_SANITIZER})
+    if(NOT EVENFLOW_SANITIZER STREQUAL "realtime")
+        # A finding must fail the test run, not just print a report (UBSan
+        # would otherwise carry on). RealtimeSanitizer aborts by default.
+        add_compile_options(-fno-sanitize-recover=all)
+        add_link_options(-fno-sanitize-recover=all)
+    endif()
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
