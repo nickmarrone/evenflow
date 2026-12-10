@@ -6,6 +6,7 @@ add_subdirectory(test_plugins)
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     engine/version_test.cpp
+    plugins/clap_plugins_test.cpp
     plugins/recorder_log_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp

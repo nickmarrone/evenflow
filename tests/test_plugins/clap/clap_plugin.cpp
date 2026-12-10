@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The CLAP build of a test plugin (TEST-5). One source file, compiled once per
+// plugin with EVENFLOW_TEST_PLUGIN_KIND set to a Kind. It records what it
+// receives with the recorder log (common/recorder_log.hpp). Written straight
+// against the CLAP headers.
+
+#include "common/plugin_core.hpp"
+
+#include <clap/clap.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+
+#ifndef EVENFLOW_TEST_PLUGIN_KIND
+#error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
+#endif
+
+namespace evenflow::test_plugins {
+namespace {
+
+constexpr Kind plugin_kind = EVENFLOW_TEST_PLUGIN_KIND;
+constexpr PluginSpec plugin_spec = spec_for(plugin_kind);
+
+// The strings CLAP wants as C strings: the spec's views all point at literals.
+constexpr const char* c_str(std::string_view view)
+{
+    return view.data();
+}
+
+constexpr const char* const instrument_features[] = {
+    CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO,
+    nullptr};
+constexpr const char* const effect_features[] = {
+    CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_UTILITY, CLAP_PLUGIN_FEATURE_STEREO,
+    nullptr};
+
+const clap_plugin_descriptor_t descriptor = {
+    CLAP_VERSION,
+    c_str(plugin_spec.clap_id),
+    c_str(plugin_spec.name),
+    "Evenflow",
+    "https://github.com/nickmarrone/evenflow",
+    "",
+    "",
+    "1.0.0",
+    c_str(plugin_spec.description),
+    plugin_spec.takes_audio_input ? effect_features : instrument_features,
+};
+
+void copy_text(char* destination, std::size_t capacity, std::string_view text)
+{
+    std::snprintf(destination, capacity, "%.*s", static_cast<int>(text.size()), text.data());
+}
+
+class ClapInstance
+{
+public:
+    explicit ClapInstance(const clap_host_t* host) : host_(host), core_(plugin_kind, "clap")
+    {
+        plugin_.desc = &descriptor;
+        plugin_.plugin_data = this;
+        plugin_.init = [](const clap_plugin_t*) { return true; };
+        plugin_.destroy = [](const clap_plugin_t* plugin) { delete self(plugin); };
+        plugin_.activate = [](const clap_plugin_t* plugin, double sample_rate, std::uint32_t,
+                              std::uint32_t max_frames) {
+            self(plugin)->core_.activate(sample_rate, max_frames);
+            return true;
+        };
+        plugin_.deactivate = [](const clap_plugin_t* plugin) { self(plugin)->core_.deactivate(); };
+        plugin_.start_processing = [](const clap_plugin_t*) { return true; };
+        plugin_.stop_processing = [](const clap_plugin_t*) {};
+        plugin_.reset = [](const clap_plugin_t*) {};
+        plugin_.process = [](const clap_plugin_t* plugin, const clap_process_t* process) {
+            return self(plugin)->process(*process);
+        };
+        plugin_.get_extension = [](const clap_plugin_t*, const char* id) -> const void* {
+            return extension(id);
+        };
+        plugin_.on_main_thread = [](const clap_plugin_t*) {};
+    }
+
+    const clap_plugin_t* plugin() const { return &plugin_; }
+
+private:
+    static ClapInstance* self(const clap_plugin_t* plugin)
+    {
+        return static_cast<ClapInstance*>(plugin->plugin_data);
+    }
+
+    // ---- events ----------------------------------------------------------
+
+    static std::int64_t id_of(std::int32_t value) { return value; }
+
+    void handle(const clap_event_header_t& header)
+    {
+        if (header.space_id != CLAP_CORE_EVENT_SPACE_ID) {
+            return;
+        }
+        RecorderLog& log = core_.log();
+        const auto offset = static_cast<std::int64_t>(header.time);
+        switch (header.type) {
+        case CLAP_EVENT_NOTE_ON:
+        case CLAP_EVENT_NOTE_OFF:
+        case CLAP_EVENT_NOTE_CHOKE: {
+            const auto& note = *reinterpret_cast<const clap_event_note_t*>(&header);
+            const std::string_view kind = header.type == CLAP_EVENT_NOTE_ON    ? "note_on"
+                                          : header.type == CLAP_EVENT_NOTE_OFF ? "note_off"
+                                                                               : "note_choke";
+            log.event(kind, {{"offset", offset},
+                             {"note_id", id_of(note.note_id)},
+                             {"port", id_of(note.port_index)},
+                             {"channel", id_of(note.channel)},
+                             {"key", id_of(note.key)},
+                             {"velocity", note.velocity}});
+            if (header.type == CLAP_EVENT_NOTE_ON) {
+                core_.note_on(note.key, note.velocity);
+                core_.crash_if_commanded_by_note(note.key);
+            } else {
+                core_.note_off(note.key);
+            }
+            break;
+        }
+        case CLAP_EVENT_NOTE_EXPRESSION: {
+            const auto& expression =
+                *reinterpret_cast<const clap_event_note_expression_t*>(&header);
+            log.event("note_expr", {{"offset", offset},
+                                    {"note_id", id_of(expression.note_id)},
+                                    {"port", id_of(expression.port_index)},
+                                    {"channel", id_of(expression.channel)},
+                                    {"key", id_of(expression.key)},
+                                    {"expr", id_of(expression.expression_id)},
+                                    {"value", expression.value}});
+            break;
+        }
+        case CLAP_EVENT_PARAM_VALUE: {
+            const auto& param = *reinterpret_cast<const clap_event_param_value_t*>(&header);
+            log.event("param_value", {{"offset", offset},
+                                      {"param", static_cast<std::int64_t>(param.param_id)},
+                                      {"port", id_of(param.port_index)},
+                                      {"channel", id_of(param.channel)},
+                                      {"key", id_of(param.key)},
+                                      {"note_id", id_of(param.note_id)},
+                                      {"value", param.value}});
+            if (param.param_id < param_slots) {
+                core_.set_value(param.param_id, param.value);
+                core_.crash_if_commanded_by_param(param.param_id);
+            }
+            break;
+        }
+        case CLAP_EVENT_PARAM_MOD: {
+            const auto& mod = *reinterpret_cast<const clap_event_param_mod_t*>(&header);
+            log.event("param_mod", {{"offset", offset},
+                                    {"param", static_cast<std::int64_t>(mod.param_id)},
+                                    {"port", id_of(mod.port_index)},
+                                    {"channel", id_of(mod.channel)},
+                                    {"key", id_of(mod.key)},
+                                    {"note_id", id_of(mod.note_id)},
+                                    {"amount", mod.amount}});
+            break;
+        }
+        case CLAP_EVENT_MIDI: {
+            const auto& midi = *reinterpret_cast<const clap_event_midi_t*>(&header);
+            log.event("midi", {{"offset", offset},
+                               {"port", id_of(midi.port_index)},
+                               {"status", id_of(midi.data[0])},
+                               {"data1", id_of(midi.data[1])},
+                               {"data2", id_of(midi.data[2])}});
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    // ---- audio -----------------------------------------------------------
+
+    clap_process_status process(const clap_process_t& process)
+    {
+        core_.log().begin_block(process.frames_count);
+        const clap_input_events_t* events = process.in_events;
+        const std::uint32_t event_count = events->size(events);
+        float** out = process.audio_outputs_count > 0 ? process.audio_outputs[0].data32 : nullptr;
+        float** in = process.audio_inputs_count > 0 ? process.audio_inputs[0].data32 : nullptr;
+        const bool stereo_out = out != nullptr && process.audio_outputs[0].channel_count >= 2;
+
+        if (stereo_out && !plugin_spec.takes_audio_input) {
+            for (std::uint32_t channel = 0; channel < 2; ++channel) {
+                std::fill_n(out[channel], process.frames_count, 0.0f);
+            }
+        }
+
+        std::uint32_t next_event = 0;
+        std::uint32_t position = 0;
+        while (position < process.frames_count) {
+            while (next_event < event_count &&
+                   events->get(events, next_event)->time <= position) {
+                handle(*events->get(events, next_event++));
+            }
+            std::uint32_t end = process.frames_count;
+            if (next_event < event_count) {
+                end = std::min(end, events->get(events, next_event)->time);
+            }
+            if (stereo_out) {
+                render(in, out, position, end - position);
+            }
+            position = end;
+        }
+        while (next_event < event_count) {
+            handle(*events->get(events, next_event++));
+        }
+        core_.log().end_block();
+        return CLAP_PROCESS_CONTINUE;
+    }
+
+    void render(float** in, float** out, std::uint32_t start, std::uint32_t count)
+    {
+        if (plugin_spec.takes_audio_input) {
+            for (std::uint32_t channel = 0; channel < 2; ++channel) {
+                if (in != nullptr) {
+                    core_.render_effect(in[channel] + start, out[channel] + start, count);
+                }
+            }
+        } else {
+            core_.render_instrument(out[0] + start, out[1] + start, count);
+        }
+    }
+
+    // ---- extensions ------------------------------------------------------
+
+    static std::uint32_t param_count(const clap_plugin_t*)
+    {
+        return static_cast<std::uint32_t>(plugin_spec.param_ids.size());
+    }
+
+    static bool param_info(const clap_plugin_t*, std::uint32_t index, clap_param_info_t* info)
+    {
+        if (index >= plugin_spec.param_ids.size()) {
+            return false;
+        }
+        const ParamSpec& spec = param_spec(plugin_spec.param_ids[index]);
+        std::memset(info, 0, sizeof *info);
+        info->id = spec.id;
+        info->flags = CLAP_PARAM_IS_AUTOMATABLE;
+        if (spec.steps > 0) {
+            info->flags |= CLAP_PARAM_IS_STEPPED;
+        } else {
+            info->flags |= CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID;
+        }
+        info->cookie = nullptr;
+        copy_text(info->name, sizeof info->name, spec.name);
+        info->module[0] = '\0';
+        info->min_value = spec.min;
+        info->max_value = spec.max;
+        info->default_value = spec.default_value;
+        return true;
+    }
+
+    static bool param_get_value(const clap_plugin_t* plugin, clap_id id, double* value)
+    {
+        if (!is_published(id)) {
+            return false;
+        }
+        *value = self(plugin)->core_.value(id);
+        return true;
+    }
+
+    static bool param_to_text(const clap_plugin_t*, clap_id id, double value, char* out,
+                              std::uint32_t capacity)
+    {
+        if (!is_published(id)) {
+            return false;
+        }
+        const ParamSpec& spec = param_spec(id);
+        std::snprintf(out, capacity, spec.steps > 0 ? "%.0f %.*s" : "%.2f %.*s", value,
+                      static_cast<int>(spec.unit.size()), spec.unit.data());
+        return true;
+    }
+
+    static bool param_from_text(const clap_plugin_t*, clap_id id, const char* text, double* value)
+    {
+        if (!is_published(id)) {
+            return false;
+        }
+        return std::sscanf(text, "%lf", value) == 1;
+    }
+
+    static void param_flush(const clap_plugin_t* plugin, const clap_input_events_t* in,
+                            const clap_output_events_t*)
+    {
+        ClapInstance* instance = self(plugin);
+        for (std::uint32_t i = 0; i < in->size(in); ++i) {
+            instance->handle(*in->get(in, i));
+        }
+        instance->core_.log().flush();
+    }
+
+    static bool is_published(clap_id id)
+    {
+        return std::find(plugin_spec.param_ids.begin(), plugin_spec.param_ids.end(), id) !=
+               plugin_spec.param_ids.end();
+    }
+
+    static std::uint32_t audio_port_count(const clap_plugin_t*, bool is_input)
+    {
+        return is_input ? (plugin_spec.takes_audio_input ? 1u : 0u) : 1u;
+    }
+
+    static bool audio_port_get(const clap_plugin_t*, std::uint32_t index, bool is_input,
+                               clap_audio_port_info_t* info)
+    {
+        if (index != 0 || (is_input && !plugin_spec.takes_audio_input)) {
+            return false;
+        }
+        info->id = is_input ? 0 : 1;
+        copy_text(info->name, sizeof info->name, is_input ? "Input" : "Output");
+        info->flags = CLAP_AUDIO_PORT_IS_MAIN;
+        info->channel_count = 2;
+        info->port_type = CLAP_PORT_STEREO;
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
+
+    static std::uint32_t note_port_count(const clap_plugin_t*, bool is_input)
+    {
+        return is_input ? 1u : 0u;
+    }
+
+    static bool note_port_get(const clap_plugin_t*, std::uint32_t index, bool is_input,
+                              clap_note_port_info_t* info)
+    {
+        if (index != 0 || !is_input) {
+            return false;
+        }
+        info->id = 0;
+        info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+        info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
+        copy_text(info->name, sizeof info->name, "Notes");
+        return true;
+    }
+
+    // State: every parameter slot as a raw double.
+    static bool state_save(const clap_plugin_t* plugin, const clap_ostream_t* stream)
+    {
+        const auto& values = self(plugin)->core_.values();
+        const char* bytes = reinterpret_cast<const char*>(values.data());
+        std::size_t remaining = sizeof values;
+        while (remaining > 0) {
+            const std::int64_t written = stream->write(stream, bytes, remaining);
+            if (written <= 0) {
+                return false;
+            }
+            bytes += written;
+            remaining -= static_cast<std::size_t>(written);
+        }
+        return true;
+    }
+
+    static bool state_load(const clap_plugin_t* plugin, const clap_istream_t* stream)
+    {
+        std::array<double, param_slots> values{};
+        char* bytes = reinterpret_cast<char*>(values.data());
+        std::size_t remaining = sizeof values;
+        while (remaining > 0) {
+            const std::int64_t read = stream->read(stream, bytes, remaining);
+            if (read <= 0) {
+                return false;
+            }
+            bytes += read;
+            remaining -= static_cast<std::size_t>(read);
+        }
+        self(plugin)->core_.values() = values;
+        return true;
+    }
+
+    static const void* extension(const char* id)
+    {
+        static const clap_plugin_params_t params = {param_count, param_info, param_get_value,
+                                                    param_to_text, param_from_text, param_flush};
+        static const clap_plugin_audio_ports_t audio_ports = {audio_port_count, audio_port_get};
+        static const clap_plugin_note_ports_t note_ports = {note_port_count, note_port_get};
+        static const clap_plugin_state_t state = {state_save, state_load};
+        if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
+            return &params;
+        }
+        if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) {
+            return &audio_ports;
+        }
+        if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0) {
+            return &note_ports;
+        }
+        if (std::strcmp(id, CLAP_EXT_STATE) == 0) {
+            return &state;
+        }
+        return nullptr;
+    }
+
+    clap_plugin_t plugin_{};
+    const clap_host_t* host_;
+    PluginCore core_;
+};
+
+// ---- entry point ---------------------------------------------------------
+
+std::uint32_t factory_count(const clap_plugin_factory_t*)
+{
+    return 1;
+}
+
+const clap_plugin_descriptor_t* factory_descriptor(const clap_plugin_factory_t*,
+                                                   std::uint32_t index)
+{
+    return index == 0 ? &descriptor : nullptr;
+}
+
+const clap_plugin_t* factory_create(const clap_plugin_factory_t*, const clap_host_t* host,
+                                    const char* plugin_id)
+{
+    if (plugin_id == nullptr || std::strcmp(plugin_id, descriptor.id) != 0) {
+        return nullptr;
+    }
+    return (new ClapInstance(host))->plugin();
+}
+
+const clap_plugin_factory_t factory = {factory_count, factory_descriptor, factory_create};
+
+bool entry_init(const char*)
+{
+    return true;
+}
+void entry_deinit() {}
+const void* entry_get_factory(const char* factory_id)
+{
+    return std::strcmp(factory_id, CLAP_PLUGIN_FACTORY_ID) == 0 ? &factory : nullptr;
+}
+
+}  // namespace
+}  // namespace evenflow::test_plugins
+
+extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {
+    CLAP_VERSION, evenflow::test_plugins::entry_init, evenflow::test_plugins::entry_deinit,
+    evenflow::test_plugins::entry_get_factory};
