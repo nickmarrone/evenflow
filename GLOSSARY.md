@@ -29,6 +29,15 @@ _Avoid_: Clip slot
 A rule for what plays after a clip in the Grid.
 _Avoid_: Follow action
 
+### Time
+
+**Transport**:
+The one play, stop and musical position that drives the whole Project, whether or not any clip plays.
+
+**Tick**:
+The unit of musical time: 80 640 to the quarter note. Positions and lengths are whole ticks; the Transport's position also carries a fraction of a tick.
+_Avoid_: PPQ, pulse
+
 ### Tracks and clips
 
 **Audio Track**:

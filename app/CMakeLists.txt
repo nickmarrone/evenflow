@@ -50,7 +50,7 @@ if(EVENFLOW_WITH_JACK)
         NEEDS_WEB_BROWSER FALSE
         NEEDS_CURL FALSE
     )
-    target_sources(evenflow_app PRIVATE src/main.cpp)
+    target_sources(evenflow_app PRIVATE src/main.cpp src/transport_bar.cpp)
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui
         evenflow::engine

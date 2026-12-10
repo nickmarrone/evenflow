@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <compare>
+#include <cstdint>
+
+namespace evenflow::engine {
+
+// Musical time: a position or length in ticks, 80 640 to the quarter note
+// (ADR 0006), so triplets, quintuplets and septuplets land exactly.
+using Tick = std::int64_t;
+inline constexpr Tick ticks_per_quarter_note = 80'640;
+
+// A tick as the transport bar shows it: bar and beat counted from 1, and the
+// ticks into the beat counted from 0.
+struct BarBeatTick {
+    std::int64_t bar = 1;
+    std::int32_t beat = 1;
+    Tick tick = 0;
+
+    friend constexpr bool operator==(const BarBeatTick&, const BarBeatTick&) noexcept = default;
+};
+
+// Splits tick t (>= 0) into bars of `beats_per_bar` (> 0) quarter-note beats.
+// TODO(#12): take the Project's time signature, whose beat need not be a
+// quarter note (TR-5).
+[[nodiscard]] constexpr BarBeatTick bar_beat_tick(Tick t, std::int32_t beats_per_bar) noexcept
+{
+    const Tick beats = t / ticks_per_quarter_note;
+    return BarBeatTick{.bar = beats / beats_per_bar + 1,
+                       .beat = static_cast<std::int32_t>(beats % beats_per_bar) + 1,
+                       .tick = t % ticks_per_quarter_note};
+}
+
+// A tempo, between 20 and 999 BPM in steps of 0.01 BPM, default 120 (TR-4).
+// Kept as a whole number of hundredths of a BPM, so every tempo the user can
+// set is exact and converts to samples without rounding (see TickRate).
+class Tempo {
+public:
+    static constexpr std::int32_t min_hundredths_of_bpm = 2'000;
+    static constexpr std::int32_t max_hundredths_of_bpm = 99'900;
+    static constexpr std::int32_t default_hundredths_of_bpm = 12'000;
+
+    constexpr Tempo() noexcept = default;
+
+    // Clamped into the range.
+    [[nodiscard]] static constexpr Tempo from_hundredths_of_bpm(std::int32_t hundredths) noexcept
+    {
+        Tempo tempo;
+        tempo.hundredths_ = hundredths < min_hundredths_of_bpm   ? min_hundredths_of_bpm
+                            : hundredths > max_hundredths_of_bpm ? max_hundredths_of_bpm
+                                                                 : hundredths;
+        return tempo;
+    }
+
+    // Rounded to the nearest 0.01 BPM and clamped into the range (NaN gives
+    // the minimum).
+    [[nodiscard]] static Tempo from_bpm(double bpm) noexcept;
+
+    [[nodiscard]] constexpr std::int32_t hundredths_of_bpm() const noexcept { return hundredths_; }
+    [[nodiscard]] constexpr double bpm() const noexcept { return hundredths_ / 100.0; }
+
+    friend constexpr bool operator==(Tempo, Tempo) noexcept = default;
+
+private:
+    std::int32_t hundredths_ = default_hundredths_of_bpm;
+};
+
+// An exact position in musical time: whole ticks plus a fraction of a tick
+// (TR-6). The fraction counts steps of 1 / TickRate::fraction_denominator(),
+// which depends only on the sample rate, so a position stays exact across
+// tempo changes. Positions compare correctly when their fractions share a
+// denominator, that is, a sample rate.
+struct TickPosition {
+    Tick tick = 0;
+    std::int64_t fraction = 0; // 0 <= fraction < denominator
+
+    friend constexpr auto operator<=>(const TickPosition&, const TickPosition&) noexcept = default;
+};
+
+// Converts between samples and ticks at one sample rate and tempo, exactly.
+//
+// At h hundredths of a BPM and r samples a second, one sample is
+// h * 80 640 / (6 000 * r) = (336 * h) / (25 * r) ticks: a ratio of whole
+// numbers. A TickPosition keeps its fraction over the denominator 25 * r, so
+// advancing it by any number of samples is integer arithmetic with no
+// rounding, and playback never drifts however long it runs.
+//
+// Cheap to make and copy; safe on the audio thread.
+class TickRate {
+public:
+    // sample_rate must be positive.
+    constexpr TickRate(std::uint32_t sample_rate, Tempo tempo) noexcept
+        : sample_rate_(sample_rate), tempo_(tempo),
+          numerator_(std::int64_t{336} * tempo.hundredths_of_bpm()),
+          denominator_(std::int64_t{25} * sample_rate)
+    {
+    }
+
+    [[nodiscard]] constexpr std::uint32_t sample_rate() const noexcept { return sample_rate_; }
+    [[nodiscard]] constexpr Tempo tempo() const noexcept { return tempo_; }
+
+    // TickPosition::fraction counts steps of 1 / fraction_denominator() of a
+    // tick at this sample rate.
+    [[nodiscard]] constexpr std::int64_t fraction_denominator() const noexcept
+    {
+        return denominator_;
+    }
+
+    // The position `samples` samples (>= 0) after `from`.
+    [[nodiscard]] TickPosition advance(TickPosition from, std::int64_t samples) const noexcept;
+
+    // How many samples after `from` an event at tick `t` sounds: the first
+    // sample whose position is at or after t (TR-6). 0 if `from` is already at
+    // or past t.
+    [[nodiscard]] std::int64_t samples_until(TickPosition from, Tick t) const noexcept;
+
+private:
+    std::uint32_t sample_rate_;
+    Tempo tempo_;
+    std::int64_t numerator_;   // ticks per sample = numerator_ / denominator_
+    std::int64_t denominator_;
+};
+
+} // namespace evenflow::engine

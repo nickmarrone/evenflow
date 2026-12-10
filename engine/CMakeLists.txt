@@ -4,7 +4,9 @@
 add_library(evenflow_engine
     src/engine.cpp
     src/loopback_device.cpp
+    src/musical_time.cpp
     src/offline_renderer.cpp
+    src/transport.cpp
     src/version.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)

@@ -7,8 +7,11 @@ add_subdirectory(test_plugins)
 add_executable(evenflow_tests
     engine/engine_test.cpp
     engine/loopback_device_test.cpp
+    engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
+    engine/spsc_queue_test.cpp
+    engine/transport_test.cpp
     engine/version_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
@@ -23,8 +26,10 @@ target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
 add_dependencies(evenflow_tests evenflow_test_plugin_probe)
+find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
+    Threads::Threads
     Catch2::Catch2WithMain
     evenflow::third_party::clap
     evenflow::third_party::rubberband
