@@ -520,11 +520,12 @@ TEST_CASE("A scanner whose answer cannot be read is a failure, not a plugin list
 {
     // A stand-in that exits at once with success but writes no answer.
 #ifdef _WIN32
-    const fs::path not_a_scanner = "C:\\Windows\\System32\\whoami.exe";
+    // Windows has no program that succeeds whatever it is given.
+    const fs::path not_a_scanner;
 #else
     const fs::path not_a_scanner = fs::exists("/bin/true") ? "/bin/true" : "/usr/bin/true";
 #endif
-    if (!fs::exists(not_a_scanner)) {
+    if (not_a_scanner.empty() || !fs::exists(not_a_scanner)) {
         SKIP("no stand-in executable on this machine");
     }
     TempFolder folder;
