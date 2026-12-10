@@ -26,6 +26,7 @@ if(EVENFLOW_WITH_JACK)
     pkg_check_modules(JACK REQUIRED IMPORTED_TARGET GLOBAL jack)
 
     add_library(evenflow_app_jack
+        jack/src/jack_backend.cpp
         jack/src/jack_client.cpp
     )
     add_library(evenflow::app_jack ALIAS evenflow_app_jack)
@@ -33,7 +34,7 @@ if(EVENFLOW_WITH_JACK)
         "${CMAKE_CURRENT_SOURCE_DIR}/jack/include"
     )
     target_link_libraries(evenflow_app_jack
-        PUBLIC evenflow::engine
+        PUBLIC evenflow::engine evenflow::app_ui
         PRIVATE PkgConfig::JACK
     )
     evenflow_target_defaults(evenflow_app_jack)

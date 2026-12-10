@@ -28,6 +28,10 @@ public:
     // Lists a problem, or counts it again if the same kind and subject is
     // already listed.
     void report(const engine::Problem& problem);
+    // The same, with a message of the caller's own: for a problem the UI
+    // thread finds itself (the audio device failed to open), where the reason
+    // is text a Problem cannot carry. A repeat replaces the earlier message.
+    void report(const engine::Problem& problem, std::string message);
 
     // Takes every problem the engine has posted since the last call. Returns
     // how many it took.
