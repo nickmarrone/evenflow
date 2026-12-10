@@ -7,9 +7,6 @@
 namespace evenflow::engine {
 namespace {
 
-// Bars are 4/4 until the Project has a time signature (#12, TR-5).
-constexpr Tick ticks_per_bar = 4 * ticks_per_quarter_note;
-
 // Adds the voice's next `frames` frames to `left` and `right`, and silences
 // it once its audio or its fade has run out.
 void render_voice(Voice& voice, double* left, double* right, std::size_t frames) noexcept
@@ -256,8 +253,10 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
 RenderGraph::RenderGraph(const Project& project)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
-      stop_step_(project.launch_quantization().step(ticks_per_bar))
+      stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
+    // Bar quantization follows the Project's time signature (TR-5, TR-10).
+    const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
     for (std::size_t t = 0; t < tracks_.size(); ++t) {
         const AudioTrack& track = project.tracks()[t];
         TrackNode& node = tracks_[t];
