@@ -48,6 +48,7 @@ void Engine::prepare(const AudioFormat& format)
     track_left_.assign(capacity, 0.0);
     track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     if (rate_changed && compiled_project_) {
         compile(*compiled_project_);
     }
@@ -84,6 +85,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 
     const std::size_t capacity = left_.size();
+    main_meter_.configure(meter_slot_frames_);
     // Read once a block, so one block never splits between outputs.
     const std::int32_t click_channel = metronome_.output();
     for (std::size_t done = 0; done < block.frames;) {
@@ -107,6 +109,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             if (current_ != nullptr) {
                 current_->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
             }
+            // Main's level is of what its fader leaves (MIX-5).
+            main_meter_.add(left_.data(), right_.data(), count);
         }
         for (std::size_t c = 0; c < block.outputs.size(); ++c) {
             float* output = block.outputs[c] + done;
@@ -130,6 +134,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         done += count;
     }
 
+    if (capacity != 0) {
+        main_level_.publish(main_meter_.take());
+    }
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
             const Voice& playing = track.player.playing();
@@ -251,6 +258,14 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     return playback;
 }
 
+LevelReading Engine::track_level(TrackId track) noexcept
+{
+    // As in playback(): the adopted graph stays valid for this call.
+    RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
+    return node != nullptr ? node->level.read() : LevelReading{};
+}
+
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
@@ -360,7 +375,8 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     const MixBus bus{.left = left_.data(),
                      .right = right_.data(),
                      .track_left = track_left_.data(),
-                     .track_right = track_right_.data()};
+                     .track_right = track_right_.data(),
+                     .meter_slot_frames = meter_slot_frames_};
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     const bool any_solo = current_ != nullptr && current_->any_solo();
