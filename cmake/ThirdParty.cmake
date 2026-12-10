@@ -59,7 +59,7 @@ endif()
 unset(vst3_root)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
-# The single-file build: built-in FFT and resampler, no further dependencies.
+# The single-file build: built-in FFT and resampler, except on Apple (vDSP).
 add_library(evenflow_third_party_rubberband STATIC
     "${EVENFLOW_THIRD_PARTY_DIR}/rubberband/single/RubberBandSingle.cpp")
 add_library(evenflow::third_party::rubberband ALIAS evenflow_third_party_rubberband)
@@ -70,4 +70,8 @@ target_include_directories(evenflow_third_party_rubberband SYSTEM PUBLIC
 if(WIN32)
     target_compile_definitions(evenflow_third_party_rubberband PRIVATE
         NOMINMAX _USE_MATH_DEFINES)
+endif()
+# On Apple the single-file build always uses vDSP, from the Accelerate framework.
+if(APPLE)
+    target_link_libraries(evenflow_third_party_rubberband PUBLIC "-framework Accelerate")
 endif()
