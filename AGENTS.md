@@ -1,0 +1,50 @@
+# Evenflow: notes for coding agents
+
+Evenflow is a C++20 digital audio workstation (AGPLv3). Read [GLOSSARY.md](GLOSSARY.md) before naming anything, and the spec file for your ticket's requirement ids under [docs/spec/](docs/spec/README.md).
+
+## Build and test
+
+```sh
+git submodule update --init --recursive   # once per clone
+cmake --workflow --preset debug           # configure, build, run all tests
+cmake --build --preset debug && ctest --preset debug   # iterate
+ctest --preset debug -L PLAT-2            # tests covering one requirement
+```
+
+Presets: `debug`, `release`, `asan`. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `debug` and `release` workflows on Linux with GCC 14; keep it green.
+
+## Layout
+
+- `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
+- `app/`: the application. The only place JUCE may be used.
+- `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
+- `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's licence.
+- `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.
+
+## Code conventions
+
+- Call `evenflow_target_defaults(<target>)` on every target we own: strict warnings, and warnings are errors. Fix the code that warns.
+- Namespace `evenflow::engine` for engine code. Files `snake_case.hpp` / `.cpp` with `#pragma once`; types `PascalCase`; functions and variables `snake_case`; private members `snake_case_`. Start each source file with `// SPDX-License-Identifier: AGPL-3.0-or-later`.
+- Name things with the glossary's terms (Main, Slot, Stretch, Base Value).
+
+## Tests
+
+Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. Engine tests run without a window or audio device.
+
+## Cleanroom
+
+Implement only from `docs/spec/` and `docs/adr/`, in our own words and with our own names ([ADR 0002](docs/adr/0002-cleanroom-from-own-spec.md)). `vendor/` holds the reference product's manual and is off limits: never open it, and never use the reference product's names for features, devices, views or file formats. When the spec is silent or unclear, ask or propose a spec change.
+
+## Real-time rules
+
+Code that runs on the audio thread never allocates or frees memory, takes a lock, waits on another thread, performs I/O, or calls anything that might (RT-1). Edits reach the audio thread only as a newly compiled, immutable render graph swapped in atomically ([ADR 0007](docs/adr/0007-one-process-immutable-render-graph.md), RT-2). Preallocate on the UI thread; hand data across with lock-free queues.
+
+## Decisions
+
+Add an ADR in `docs/adr/` (next number, one short page, see the existing ones) only for a choice that is hard to reverse, surprising without context, and made between real alternatives.
+
+## Commits and branches
+
+- One branch per ticket, `ticket-NN-short-name` (e.g. `ticket-02-build-skeleton`), from `main`; merge through a pull request with green CI.
+- Small logical commits, each building and passing tests. Subject: an imperative sentence in sentence case, no prefix or trailing period ("Add the tick time base"); a body says why when that is not obvious.
+- Never force-push a shared branch or commit to `main` directly.
