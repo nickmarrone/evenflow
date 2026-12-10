@@ -13,6 +13,7 @@ constexpr int row_height = 26;
 constexpr int row_gap = 3;
 constexpr int name_height = 20;
 constexpr int text_box_width = 64;
+constexpr int meter_height = 22;
 
 } // namespace
 
@@ -44,7 +45,9 @@ MixerView::MixerView(MixerModel& model) : model_(model)
     main_->volume.onValueChange = [this] {
         model_.set_main_volume_db(MixerModel::volume_from_control(main_->volume.getValue()));
     };
+    main_->meter.on_clear_clip = [this] { model_.reset_main_clip(); };
     addAndMakeVisible(main_->name);
+    addAndMakeVisible(main_->meter);
     addAndMakeVisible(main_->volume);
 
     show_state();
@@ -71,7 +74,9 @@ void MixerView::add_strip(std::size_t track)
         model_.toggle_solo(track, juce::ModifierKeys::currentModifiers.isShiftDown());
         show_state(); // the others' Solo buttons follow at once
     };
+    s.meter.on_clear_clip = [this, track] { model_.reset_clip(track); };
     addAndMakeVisible(s.name);
+    addAndMakeVisible(s.meter);
     addAndMakeVisible(s.volume);
     addAndMakeVisible(s.pan);
     addAndMakeVisible(s.mute);
@@ -101,6 +106,8 @@ void MixerView::layout(Strip& strip, int column)
                     GridView::column_width, getHeight() - 4)
                     .reduced(4, 2);
     strip.name.setBounds(area.removeFromTop(name_height));
+    strip.meter.setBounds(area.removeFromTop(meter_height));
+    area.removeFromTop(row_gap);
     strip.volume.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(row_gap);
     strip.pan.setBounds(area.removeFromTop(row_height));
@@ -121,6 +128,12 @@ void MixerView::resized()
 
 void MixerView::timerCallback()
 {
+    // The meters move by the time that has really passed, whatever the timer's
+    // rate turns out to be.
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    model_.poll_meters(last_poll_ms_ > 0.0 ? (now - last_poll_ms_) / 1000.0
+                                           : 1.0 / refreshes_per_second);
+    last_poll_ms_ = now;
     show_state();
 }
 
@@ -138,6 +151,10 @@ void MixerView::show_state()
     }
     main_->volume.setValue(MixerModel::control_from_volume(model_.main_volume_db()),
                            juce::dontSendNotification);
+    for (std::size_t track = 0; track < strips_.size(); ++track) {
+        strips_[track]->meter.show(model_.track_meter(track));
+    }
+    main_->meter.show(model_.main_meter());
 }
 
 } // namespace evenflow::app
