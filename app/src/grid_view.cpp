@@ -3,6 +3,7 @@
 #include "grid_view.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace evenflow::app {
@@ -17,6 +18,8 @@ constexpr int slot_height = 30;
 constexpr int stop_height = 26;
 constexpr int message_height = 24;
 constexpr int gap = 3;
+// A pending Slot blinks, on and off this many times a second.
+constexpr juce::uint32 pending_blink_ms = 250;
 
 const juce::String audio_files = "*.wav;*.wave";
 
@@ -79,8 +82,18 @@ void GridView::paint(juce::Graphics& g)
                 g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
                 continue;
             }
-            g.setColour(slot.playing ? juce::Colours::seagreen : juce::Colours::steelblue);
+            // A launched clip blinks until its boundary (GRID-5, UI-3).
+            const bool blink_on =
+                juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0;
+            g.setColour(slot.playing                ? juce::Colours::seagreen
+                        : slot.pending && blink_on ? juce::Colours::darkorange
+                                                    : juce::Colours::steelblue);
             g.fillRoundedRectangle(bounds, 3.0f);
+            if (slot.pending && slot.playing) {
+                // Launched again while playing: it restarts at the boundary.
+                g.setColour(blink_on ? juce::Colours::darkorange : juce::Colours::seagreen);
+                g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
+            }
             if (slot.playing) {
                 // How far through the clip (UI-3).
                 const auto bar = bounds.reduced(3.0f).removeFromBottom(3.0f);
@@ -125,6 +138,27 @@ void GridView::show_menu(Cell cell)
     const bool filled = model_.slot(cell.track, cell.scene).filled;
     juce::PopupMenu menu;
     menu.addItem("Launch", filled, false, [this, cell] { model_.launch(cell.track, cell.scene); });
+    if (filled) {
+        // The clip's own launch quantization, or Global (TR-11).
+        const auto own = model_.clip_launch_quantization(cell.track, cell.scene);
+        juce::PopupMenu quantization;
+        const std::string global =
+            "Global (" + launch_quantization_name(model_.launch_quantization()) + ")";
+        quantization.addItem(juce::String::fromUTF8(global.c_str()), true, !own.has_value(),
+                             [this, cell] {
+                                 model_.set_clip_launch_quantization(cell.track, cell.scene,
+                                                                     std::nullopt);
+                             });
+        for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
+            const std::string name = launch_quantization_name(choice);
+            quantization.addItem(juce::String::fromUTF8(name.c_str()), true, own == choice,
+                                 [this, cell, choice] {
+                                     model_.set_clip_launch_quantization(cell.track, cell.scene,
+                                                                         choice);
+                                 });
+        }
+        menu.addSubMenu("Launch quantization", quantization);
+    }
     menu.addItem("Import audio file...", [this, cell] { choose_file(cell); });
     menu.addItem("Remove clip", filled, false, [this, cell] {
         model_.remove_clip(cell.track, cell.scene);
