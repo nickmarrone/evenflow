@@ -7,6 +7,8 @@
 
 #include "path_text.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -25,6 +27,15 @@ auto& find_track(Tracks& tracks, TrackId id)
         }
     }
     throw std::out_of_range("Project: no such track");
+}
+
+// A volume the Project accepts: at most +6 dB (MIX-1), and not NaN.
+double checked_volume(double volume_db)
+{
+    if (std::isnan(volume_db)) {
+        throw std::invalid_argument("Project: a volume is a number of decibels");
+    }
+    return std::min(volume_db, MixerStrip::max_volume_db);
 }
 
 } // namespace
@@ -47,11 +58,70 @@ void Project::set_time_signature(TimeSignature signature)
     time_signature_ = signature;
 }
 
+void Project::set_track_volume(TrackId track, double volume_db)
+{
+    auto& strip = find_track(tracks_, track).mixer;
+    strip.volume_db = checked_volume(volume_db);
+}
+
+void Project::set_track_pan(TrackId track, double pan)
+{
+    if (std::isnan(pan)) {
+        throw std::invalid_argument("Project: a pan is a number from -1 to +1");
+    }
+    find_track(tracks_, track).mixer.pan =
+        std::clamp(pan, MixerStrip::min_pan, MixerStrip::max_pan);
+}
+
+void Project::set_track_mute(TrackId track, bool mute)
+{
+    find_track(tracks_, track).mixer.mute = mute;
+}
+
+void Project::set_track_solo(TrackId track, bool solo, bool exclusive)
+{
+    // Looked up first, so an unknown track changes nothing.
+    AudioTrack& target = find_track(tracks_, track);
+    if (solo && exclusive) {
+        for (AudioTrack& other : tracks_) {
+            other.mixer.solo = false;
+        }
+    }
+    target.mixer.solo = solo;
+}
+
+bool Project::any_solo() const noexcept
+{
+    return std::any_of(tracks_.begin(), tracks_.end(),
+                       [](const AudioTrack& track) { return track.mixer.solo; });
+}
+
+void Project::set_main_volume(double volume_db)
+{
+    main_volume_db_ = checked_volume(volume_db);
+}
+
+void Project::take_mixer_from(const Project& other) noexcept
+{
+    for (AudioTrack& track : tracks_) {
+        for (const AudioTrack& source : other.tracks_) {
+            if (source.id == track.id) {
+                track.mixer = source.mixer;
+                break;
+            }
+        }
+    }
+    main_volume_db_ = other.main_volume_db_;
+}
+
 TrackId Project::add_audio_track(std::string name)
 {
     const TrackId id{next_id_++};
     tracks_.push_back(
-        AudioTrack{.id = id, .name = std::move(name), .slots = std::vector<Slot>(scene_count_)});
+        AudioTrack{.id = id,
+                   .name = std::move(name),
+                   .slots = std::vector<Slot>(scene_count_),
+                   .mixer = {}});
     return id;
 }
 

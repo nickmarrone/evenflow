@@ -3,6 +3,7 @@
 // Clip region and properties (AUD-40, AUD-42, AUD-44..48), rendered offline
 // through the engine.
 
+#include "unity_level.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -81,7 +82,7 @@ struct Grid {
     TempFolder sources;
     TempFolder folder;
     Project project{folder.path()};
-    TrackId track = project.add_audio_track("Audio 1");
+    TrackId track = evenflow::test::add_unity_track(project, "Audio 1");
     ClipId clip{};
     Engine engine;
 
@@ -147,7 +148,7 @@ TEST_CASE("A region is in frames of the file, whatever rate the engine plays at"
     TempFolder folder;
     Project project(folder.path());
     project.set_launch_quantization(LaunchQuantization::none());
-    const TrackId track = project.add_audio_track("Audio 1");
+    const TrackId track = evenflow::test::add_unity_track(project, "Audio 1");
     const auto file = sources.write("slow.wav", float_wav_file(24000, {Samples(6000, 0.5f)}));
     const ClipId clip = project.import_audio_clip(track, 0, file).id;
     project.set_clip_region(track, 0, 1000, 2000);

@@ -30,6 +30,11 @@ class GridView final : public juce::Component,
                        public juce::FileDragAndDropTarget,
                        private juce::Timer {
 public:
+    // The Grid's columns, which the mixer strips below it line up with.
+    static constexpr int margin = 8;
+    static constexpr int column_width = 170;
+    static constexpr int gap = 3;
+
     explicit GridView(GridModel& model);
     ~GridView() override;
 

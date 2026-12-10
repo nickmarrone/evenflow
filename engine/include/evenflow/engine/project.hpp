@@ -5,6 +5,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
@@ -98,6 +99,8 @@ struct AudioTrack {
     TrackId id{};
     std::string name;
     std::vector<Slot> slots;
+    // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
+    MixerStrip mixer;
 };
 
 // The document: the Project's tracks, Scenes and clips, kept on the UI
@@ -168,6 +171,37 @@ public:
     void set_clip_time_signature(TrackId track, std::size_t scene,
                                  std::optional<TimeSignature> signature);
 
+    // ---- Mixer (MIX-1..4, MIX-7) -----------------------------------------
+    //
+    // These change the Project only; the engine plays them once handed the
+    // Project with Engine::update(), or, for a change of mixer settings alone,
+    // the cheaper Engine::update_mixer().
+
+    // A track's volume in dB: clamped to at most +6 dB (MIX-1); -infinity is
+    // silence. Throws std::invalid_argument for NaN and std::out_of_range if
+    // there is no such track; the Project is then unchanged.
+    void set_track_volume(TrackId track, double volume_db);
+    // A track's pan from -1 (hard left) to +1 (hard right), clamped; 0 is the
+    // centre (MIX-2). Throws as set_track_volume() does.
+    void set_track_pan(TrackId track, double pan);
+    void set_track_mute(TrackId track, bool mute);
+    // Solos or un-solos a track (MIX-4). By default soloing is exclusive: every
+    // other track is un-soloed. With `exclusive` false (the modifier), the
+    // others keep their solo, so several can be soloed. Un-soloing never
+    // touches other tracks.
+    void set_track_solo(TrackId track, bool solo, bool exclusive = true);
+    // Whether any track is soloed.
+    [[nodiscard]] bool any_solo() const noexcept;
+
+    // Main's volume in dB (MIX-7), 0 dB until set; limited as a track's.
+    [[nodiscard]] double main_volume_db() const noexcept { return main_volume_db_; }
+    void set_main_volume(double volume_db);
+
+    // Takes every mixer setting from `other`: each track's strip (for the
+    // tracks both have, matched by id) and Main's volume. Never allocates, so
+    // the engine can keep a copy of the Project in step with update_mixer().
+    void take_mixer_from(const Project& other) noexcept;
+
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
 
@@ -203,6 +237,7 @@ private:
     std::vector<AudioTrack> tracks_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
+    double main_volume_db_ = MixerStrip::default_volume_db;
     std::uint64_t next_id_ = 1;
     MediaServices services_;
 };
