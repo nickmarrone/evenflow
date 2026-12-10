@@ -150,3 +150,12 @@ TEST_CASE("A control reports whether it is at its default", "[app][UI-21]")
     model.reset();
     CHECK(model.is_default());
 }
+
+TEST_CASE("A value with many digits is shown in full", "[app][UI-21]")
+{
+    const ControlModel wide({.min = 0.0, .max = 1.0e100, .default_value = 1.0e100, .unit = "", .decimals = 2});
+    const std::string text = wide.display();
+    CHECK(text.size() == 104); // 101 digits, the point and two decimals
+    CHECK(text.starts_with("1000000000"));
+    CHECK(text.ends_with(".00"));
+}

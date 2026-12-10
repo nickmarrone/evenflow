@@ -133,9 +133,15 @@ bool ControlModel::set_text(std::string_view text)
 std::string ControlModel::display(double value) const
 {
     const int decimals = std::clamp(spec_.decimals, 0, 9);
-    std::vector<char> buffer(64);
-    const int length = std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
-    std::string text(buffer.data(), length > 0 ? static_cast<std::size_t>(length) : 0);
+    // snprintf returns the length the text needs, which can exceed any fixed
+    // buffer (1e100 has 101 digits), so ask first, then write.
+    const int length = std::snprintf(nullptr, 0, "%.*f", decimals, value);
+    if (length <= 0) {
+        return {};
+    }
+    std::vector<char> buffer(static_cast<std::size_t>(length) + 1);
+    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
+    std::string text(buffer.data(), static_cast<std::size_t>(length));
     // "-0.0" reads badly.
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
