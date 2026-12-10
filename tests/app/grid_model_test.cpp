@@ -102,6 +102,24 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
     CHECK_FALSE(grid.slot(0, 1).playing);
 }
 
+TEST_CASE("A playing clip's progress runs through its region", "[app][AUD-40][UI-3]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
+    REQUIRE(grid.import_file(0, 1, file).empty());
+    app.project.set_clip_region(app.project.tracks()[0].id, 1, 1200, 3600);
+    app.engine.update(app.project);
+    OfflineRenderer renderer(app.engine, stereo);
+
+    grid.launch(0, 1);
+    (void)renderer.render(1200);
+    CHECK(grid.slot(0, 1).playing);
+    // 1200 frames into a region of 2400.
+    CHECK(grid.slot(0, 1).progress == Catch::Approx(0.5));
+}
+
 TEST_CASE("Removing a playing clip empties its Slot and silences it", "[app][GRID-1][RT-2]")
 {
     App app;
