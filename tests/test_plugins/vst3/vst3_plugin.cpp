@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The VST3 build of a test plugin (TEST-5). One source file, compiled once per
+// plugin with EVENFLOW_TEST_PLUGIN_KIND set to a Kind. It records what it
+// receives with the recorder log (common/recorder_log.hpp), including every point
+// of every parameter change queue with its sample offset. Written against the
+// VST3 SDK (AudioEffect and EditController), not JUCE.
+//
+// VST3 has no modulation event, so a VST3 plugin records no param_mod lines. Its
+// audio follows notes and parameters at the start of the block they arrive in;
+// the log keeps the exact offsets.
+
+#include "common/plugin_core.hpp"
+
+#include <base/source/fstreamer.h>
+#include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/vst/ivstaudioprocessor.h>
+#include <pluginterfaces/vst/ivstevents.h>
+#include <pluginterfaces/vst/ivstparameterchanges.h>
+#include <pluginterfaces/vst/vsttypes.h>
+#include <public.sdk/source/main/pluginfactory.h>
+#include <public.sdk/source/vst/vstaudioeffect.h>
+#include <public.sdk/source/vst/vsteditcontroller.h>
+#include <public.sdk/source/vst/vstparameters.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+
+#ifndef EVENFLOW_TEST_PLUGIN_KIND
+#error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
+#endif
+
+namespace evenflow::test_plugins {
+namespace {
+
+namespace vst = Steinberg::Vst;
+using Steinberg::int32;
+using Steinberg::tresult;
+
+constexpr Kind plugin_kind = EVENFLOW_TEST_PLUGIN_KIND;
+constexpr PluginSpec plugin_spec = spec_for(plugin_kind);
+
+Steinberg::FUID uid_from(const std::array<std::uint32_t, 4>& words)
+{
+    return Steinberg::FUID(words[0], words[1], words[2], words[3]);
+}
+
+// ASCII to the SDK's UTF-16 strings.
+std::array<vst::TChar, 64> to_tchars(std::string_view text)
+{
+    std::array<vst::TChar, 64> result{};
+    for (std::size_t i = 0; i < text.size() && i + 1 < result.size(); ++i) {
+        result[i] = static_cast<vst::TChar>(text[i]);
+    }
+    return result;
+}
+
+// Parameter state, saved as one double per slot, plain values.
+bool read_values(Steinberg::IBStream* stream, std::array<double, param_slots>& values)
+{
+    if (stream == nullptr) {
+        return false;
+    }
+    Steinberg::IBStreamer reader(stream, kLittleEndian);
+    for (double& value : values) {
+        if (!reader.readDouble(value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+class Processor : public vst::AudioEffect
+{
+public:
+    Processor() : core_(plugin_kind, "vst3")
+    {
+        setControllerClass(uid_from(plugin_spec.vst3_controller_id));
+    }
+
+    static Steinberg::FUnknown* create(void*)
+    {
+        return static_cast<vst::IAudioProcessor*>(new Processor);
+    }
+
+    tresult PLUGIN_API initialize(Steinberg::FUnknown* context) SMTG_OVERRIDE
+    {
+        const tresult result = AudioEffect::initialize(context);
+        if (result != Steinberg::kResultOk) {
+            return result;
+        }
+        if (plugin_spec.takes_audio_input) {
+            addAudioInput(STR16("Stereo In"), vst::SpeakerArr::kStereo);
+        }
+        addAudioOutput(STR16("Stereo Out"), vst::SpeakerArr::kStereo);
+        addEventInput(STR16("Notes In"), 1);
+        return Steinberg::kResultOk;
+    }
+
+    tresult PLUGIN_API canProcessSampleSize(int32 symbolicSampleSize) SMTG_OVERRIDE
+    {
+        return symbolicSampleSize == vst::kSample32 ? Steinberg::kResultTrue
+                                                    : Steinberg::kResultFalse;
+    }
+
+    tresult PLUGIN_API setupProcessing(vst::ProcessSetup& setup) SMTG_OVERRIDE
+    {
+        sample_rate_ = setup.sampleRate;
+        max_frames_ = static_cast<std::uint32_t>(std::max(setup.maxSamplesPerBlock, 0));
+        return AudioEffect::setupProcessing(setup);
+    }
+
+    tresult PLUGIN_API setActive(Steinberg::TBool state) SMTG_OVERRIDE
+    {
+        if (state != 0) {
+            core_.activate(sample_rate_, max_frames_);
+        } else if (active_) {
+            core_.deactivate();
+        }
+        active_ = state != 0;
+        return AudioEffect::setActive(state);
+    }
+
+    tresult PLUGIN_API process(vst::ProcessData& data) SMTG_OVERRIDE
+    {
+        core_.log().begin_block(static_cast<std::uint32_t>(std::max(data.numSamples, 0)));
+        handle_parameters(data.inputParameterChanges);
+        handle_events(data.inputEvents);
+        render(data);
+        core_.log().end_block();
+        return Steinberg::kResultOk;
+    }
+
+    tresult PLUGIN_API setState(Steinberg::IBStream* state) SMTG_OVERRIDE
+    {
+        std::array<double, param_slots> values{};
+        if (!read_values(state, values)) {
+            return Steinberg::kResultFalse;
+        }
+        core_.values() = values;
+        return Steinberg::kResultOk;
+    }
+
+    tresult PLUGIN_API getState(Steinberg::IBStream* state) SMTG_OVERRIDE
+    {
+        Steinberg::IBStreamer writer(state, kLittleEndian);
+        for (const double value : core_.values()) {
+            if (!writer.writeDouble(value)) {
+                return Steinberg::kResultFalse;
+            }
+        }
+        return Steinberg::kResultOk;
+    }
+
+private:
+    void handle_parameters(vst::IParameterChanges* changes)
+    {
+        if (changes == nullptr) {
+            return;
+        }
+        for (int32 q = 0; q < changes->getParameterCount(); ++q) {
+            vst::IParamValueQueue* queue = changes->getParameterData(q);
+            if (queue == nullptr) {
+                continue;
+            }
+            const vst::ParamID id = queue->getParameterId();
+            for (int32 p = 0; p < queue->getPointCount(); ++p) {
+                int32 offset = 0;
+                vst::ParamValue value = 0.0;
+                if (queue->getPoint(p, offset, value) != Steinberg::kResultTrue) {
+                    continue;
+                }
+                core_.log().event("param_value", {{"offset", std::int64_t{offset}},
+                                                  {"param", std::int64_t{id}},
+                                                  {"port", std::int64_t{-1}},
+                                                  {"channel", std::int64_t{-1}},
+                                                  {"key", std::int64_t{-1}},
+                                                  {"note_id", std::int64_t{-1}},
+                                                  {"value", value}});
+                if (id < param_slots) {
+                    core_.set_value(id, plain_from_normalized(param_spec(id), value));
+                    core_.crash_if_commanded_by_param(id);
+                }
+            }
+        }
+    }
+
+    void handle_events(vst::IEventList* events)
+    {
+        if (events == nullptr) {
+            return;
+        }
+        RecorderLog& log = core_.log();
+        for (int32 i = 0; i < events->getEventCount(); ++i) {
+            vst::Event event{};
+            if (events->getEvent(i, event) != Steinberg::kResultOk) {
+                continue;
+            }
+            const std::int64_t offset = event.sampleOffset;
+            const std::int64_t port = event.busIndex;
+            switch (event.type) {
+            case vst::Event::kNoteOnEvent: {
+                const auto& note = event.noteOn;
+                log.event("note_on", {{"offset", offset},
+                                      {"note_id", std::int64_t{note.noteId}},
+                                      {"port", port},
+                                      {"channel", std::int64_t{note.channel}},
+                                      {"key", std::int64_t{note.pitch}},
+                                      {"velocity", static_cast<double>(note.velocity)}});
+                core_.note_on(note.pitch, static_cast<double>(note.velocity));
+                core_.crash_if_commanded_by_note(note.pitch);
+                break;
+            }
+            case vst::Event::kNoteOffEvent: {
+                const auto& note = event.noteOff;
+                log.event("note_off", {{"offset", offset},
+                                       {"note_id", std::int64_t{note.noteId}},
+                                       {"port", port},
+                                       {"channel", std::int64_t{note.channel}},
+                                       {"key", std::int64_t{note.pitch}},
+                                       {"velocity", static_cast<double>(note.velocity)}});
+                core_.note_off(note.pitch);
+                break;
+            }
+            case vst::Event::kNoteExpressionValueEvent: {
+                const auto& expression = event.noteExpressionValue;
+                log.event("note_expr", {{"offset", offset},
+                                        {"note_id", std::int64_t{expression.noteId}},
+                                        {"port", port},
+                                        {"channel", std::int64_t{-1}},
+                                        {"key", std::int64_t{-1}},
+                                        {"expr", std::int64_t{expression.typeId}},
+                                        {"value", expression.value}});
+                break;
+            }
+            case vst::Event::kPolyPressureEvent: {
+                const auto& pressure = event.polyPressure;
+                log.event("poly_pressure", {{"offset", offset},
+                                            {"note_id", std::int64_t{pressure.noteId}},
+                                            {"port", port},
+                                            {"channel", std::int64_t{pressure.channel}},
+                                            {"key", std::int64_t{pressure.pitch}},
+                                            {"value", static_cast<double>(pressure.pressure)}});
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+
+    void render(vst::ProcessData& data)
+    {
+        if (data.numOutputs < 1 || data.outputs[0].numChannels < 2 || data.numSamples <= 0) {
+            return;
+        }
+        float** out = data.outputs[0].channelBuffers32;
+        const auto frames = static_cast<std::uint32_t>(data.numSamples);
+        if (plugin_spec.takes_audio_input) {
+            if (data.numInputs < 1 || data.inputs[0].numChannels < 2) {
+                return;
+            }
+            float** in = data.inputs[0].channelBuffers32;
+            for (int channel = 0; channel < 2; ++channel) {
+                core_.render_effect(in[channel], out[channel], frames);
+            }
+        } else {
+            std::fill_n(out[0], frames, 0.0f);
+            std::fill_n(out[1], frames, 0.0f);
+            core_.render_instrument(out[0], out[1], frames);
+        }
+    }
+
+    PluginCore core_;
+    double sample_rate_ = 44100.0;
+    std::uint32_t max_frames_ = 0;
+    bool active_ = false;
+};
+
+class Controller : public vst::EditController
+{
+public:
+    static Steinberg::FUnknown* create(void*)
+    {
+        return static_cast<vst::IEditController*>(new Controller);
+    }
+
+    tresult PLUGIN_API initialize(Steinberg::FUnknown* context) SMTG_OVERRIDE
+    {
+        const tresult result = EditController::initialize(context);
+        if (result != Steinberg::kResultOk) {
+            return result;
+        }
+        for (const std::uint32_t id : plugin_spec.param_ids) {
+            const ParamSpec& spec = param_spec(id);
+            const auto title = to_tchars(spec.name);
+            const auto unit = to_tchars(spec.unit);
+            parameters.addParameter(new vst::RangeParameter(
+                title.data(), id, unit.data(), spec.min, spec.max, spec.default_value, spec.steps,
+                vst::ParameterInfo::kCanAutomate));
+        }
+        return Steinberg::kResultOk;
+    }
+
+    tresult PLUGIN_API setComponentState(Steinberg::IBStream* state) SMTG_OVERRIDE
+    {
+        std::array<double, param_slots> values{};
+        if (!read_values(state, values)) {
+            return Steinberg::kResultFalse;
+        }
+        for (const std::uint32_t id : plugin_spec.param_ids) {
+            setParamNormalized(id, normalized_from_plain(param_spec(id), values[id]));
+        }
+        return Steinberg::kResultOk;
+    }
+};
+
+}  // namespace
+}  // namespace evenflow::test_plugins
+
+BEGIN_FACTORY_DEF("Evenflow", "https://github.com/nickmarrone/evenflow", "")
+
+DEF_CLASS2(INLINE_UID(evenflow::test_plugins::plugin_spec.vst3_processor_id[0],
+                      evenflow::test_plugins::plugin_spec.vst3_processor_id[1],
+                      evenflow::test_plugins::plugin_spec.vst3_processor_id[2],
+                      evenflow::test_plugins::plugin_spec.vst3_processor_id[3]),
+           PClassInfo::kManyInstances, kVstAudioEffectClass,
+           evenflow::test_plugins::plugin_spec.name.data(), Vst::kDistributable,
+           evenflow::test_plugins::plugin_spec.takes_audio_input ? Vst::PlugType::kFx
+                                                                 : Vst::PlugType::kInstrumentSynth,
+           "1.0.0", kVstVersionString, evenflow::test_plugins::Processor::create)
+
+DEF_CLASS2(INLINE_UID(evenflow::test_plugins::plugin_spec.vst3_controller_id[0],
+                      evenflow::test_plugins::plugin_spec.vst3_controller_id[1],
+                      evenflow::test_plugins::plugin_spec.vst3_controller_id[2],
+                      evenflow::test_plugins::plugin_spec.vst3_controller_id[3]),
+           PClassInfo::kManyInstances, kVstComponentControllerClass, "Evenflow Test Controller", 0,
+           "", "1.0.0", kVstVersionString, evenflow::test_plugins::Controller::create)
+
+END_FACTORY

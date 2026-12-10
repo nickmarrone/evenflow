@@ -1,23 +1,34 @@
 include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 
+# Test-only CLAP and VST3 plugins, and the glue that loads them.
+add_subdirectory(test_plugins)
+
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     engine/engine_test.cpp
     engine/offline_renderer_test.cpp
     engine/realtime_test.cpp
     engine/version_test.cpp
+    plugins/clap_plugins_test.cpp
+    plugins/crash_plugins_test.cpp
+    plugins/recorder_log_test.cpp
+    plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp
     third_party/vst3_test.cpp
 )
 evenflow_target_defaults(evenflow_tests)
-target_compile_definitions(evenflow_tests PRIVATE EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(evenflow_tests PRIVATE
+    EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
+    EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>")
+add_dependencies(evenflow_tests evenflow_test_plugin_probe)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
     Catch2::Catch2WithMain
     evenflow::third_party::clap
     evenflow::third_party::rubberband
     evenflow::third_party::vst3
+    evenflow_test_plugin_host
 )
 
 # The JACK client's tests need libjack's headers, and a running JACK server to

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What each test plugin is called and what parameters it has. Shared by the CLAP
+// and VST3 builds, which compile one source file per format once per plugin and
+// pick the plugin with EVENFLOW_TEST_PLUGIN_KIND, so the two formats always agree.
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace evenflow::test_plugins {
+
+enum class Kind
+{
+    recorder_instrument,  // takes notes, makes sound, records everything it receives
+    recorder_effect,      // passes audio through a gain, records everything it receives
+    crash,                // an instrument that crashes on command
+};
+
+// Parameter ids are the same in every plugin and format. A plugin publishes the
+// subset listed in its spec.
+inline constexpr std::uint32_t param_gain = 0;        // continuous, dB
+inline constexpr std::uint32_t param_tone = 1;        // continuous, recorded but unused
+inline constexpr std::uint32_t param_mode = 2;        // stepped, 4 choices, recorded but unused
+inline constexpr std::uint32_t param_crash = 3;       // stepped, 2 choices: >= 0.5 crashes
+inline constexpr std::uint32_t param_crash_mode = 4;  // stepped, 2 choices: how it crashes
+inline constexpr std::size_t param_slots = 5;
+
+// The note that makes the crash plugin crash.
+inline constexpr std::int16_t crash_note_key = 127;
+
+struct ParamSpec
+{
+    std::uint32_t id;
+    std::string_view name;
+    std::string_view unit;
+    double min;
+    double max;
+    double default_value;
+    std::int32_t steps;  // 0: continuous; n: n + 1 choices from min to max, whole numbers
+};
+
+inline constexpr std::array<ParamSpec, param_slots> all_params{{
+    {param_gain, "Gain", "dB", -60.0, 12.0, 0.0, 0},
+    {param_tone, "Tone", "", 0.0, 1.0, 0.5, 0},
+    {param_mode, "Mode", "", 0.0, 3.0, 0.0, 3},
+    {param_crash, "Crash", "", 0.0, 1.0, 0.0, 1},
+    {param_crash_mode, "Crash mode", "", 0.0, 1.0, 0.0, 1},
+}};
+
+inline constexpr std::array<std::uint32_t, 3> recorder_param_ids{param_gain, param_tone,
+                                                                 param_mode};
+inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_crash,
+                                                              param_crash_mode};
+
+struct PluginSpec
+{
+    std::string_view slug;  // names the bundle: evenflow-test-<slug>
+    std::string_view clap_id;
+    std::string_view name;
+    std::string_view description;
+    bool takes_audio_input;
+    std::span<const std::uint32_t> param_ids;
+    // VST3 class ids (processor and controller), as four 32-bit words each.
+    std::array<std::uint32_t, 4> vst3_processor_id;
+    std::array<std::uint32_t, 4> vst3_controller_id;
+};
+
+constexpr PluginSpec spec_for(Kind kind)
+{
+    switch (kind) {
+    case Kind::recorder_instrument:
+        return {"recorder-instrument",
+                "org.evenflow.test.recorder-instrument",
+                "Evenflow Test Recorder Instrument",
+                "Plays a sine per note and records every note, parameter and modulation event",
+                false,
+                recorder_param_ids,
+                {0x45564E46, 0x54455354, 0x52454349, 0x00000001},
+                {0x45564E46, 0x54455354, 0x52454349, 0x00000002}};
+    case Kind::recorder_effect:
+        return {"recorder-effect",
+                "org.evenflow.test.recorder-effect",
+                "Evenflow Test Recorder Effect",
+                "Applies a gain and records every note, parameter and modulation event",
+                true,
+                recorder_param_ids,
+                {0x45564E46, 0x54455354, 0x52454345, 0x00000001},
+                {0x45564E46, 0x54455354, 0x52454345, 0x00000002}};
+    case Kind::crash:
+    default:
+        return {"crash",
+                "org.evenflow.test.crash",
+                "Evenflow Test Crash",
+                "Crashes when its Crash parameter is raised or it gets note 127",
+                false,
+                crash_param_ids,
+                {0x45564E46, 0x54455354, 0x43524153, 0x00000001},
+                {0x45564E46, 0x54455354, 0x43524153, 0x00000002}};
+    }
+}
+
+constexpr const ParamSpec& param_spec(std::uint32_t id)
+{
+    return all_params[id];
+}
+
+// Plain value from a VST3 normalised one, and back.
+inline double plain_from_normalized(const ParamSpec& spec, double normalized)
+{
+    const double plain = spec.min + normalized * (spec.max - spec.min);
+    return spec.steps > 0 ? std::round(plain) : plain;
+}
+inline double normalized_from_plain(const ParamSpec& spec, double plain)
+{
+    return (plain - spec.min) / (spec.max - spec.min);
+}
+
+}  // namespace evenflow::test_plugins

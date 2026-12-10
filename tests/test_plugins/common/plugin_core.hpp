@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What the CLAP and VST3 builds of a test plugin share: parameter values, a
+// trivial sound engine, and the way the crash plugin crashes. Format glue lives
+// in clap/clap_plugin.cpp and vst3/vst3_plugin.cpp.
+
+#include "common/plugin_spec.hpp"
+#include "common/recorder_log.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <numbers>
+
+namespace evenflow::test_plugins {
+
+class PluginCore
+{
+public:
+    explicit PluginCore(Kind kind, std::string_view format)
+        : kind_(kind), spec_(spec_for(kind)), log_(spec_.clap_id, format)
+    {
+        for (const ParamSpec& param : all_params) {
+            values_[param.id] = param.default_value;
+        }
+    }
+
+    Kind kind() const { return kind_; }
+    const PluginSpec& spec() const { return spec_; }
+    RecorderLog& log() { return log_; }
+
+    double value(std::uint32_t id) const { return values_[id]; }
+    void set_value(std::uint32_t id, double plain) { values_[id] = plain; }
+    std::array<double, param_slots>& values() { return values_; }
+
+    void activate(double sample_rate, std::uint32_t max_frames)
+    {
+        sample_rate_ = sample_rate;
+        voices_.fill({});
+        log_.event("activate", {{"sample_rate", sample_rate},
+                                {"max_frames", static_cast<std::int64_t>(max_frames)}});
+        log_.flush();
+    }
+    void deactivate()
+    {
+        log_.event("deactivate", {});
+        log_.flush();
+    }
+
+    // Notes that make sound (the instruments); the effect ignores them.
+    void note_on(std::int16_t key, double velocity)
+    {
+        if (key < 0 || key >= 128) {
+            return;
+        }
+        voices_[static_cast<std::size_t>(key)] = {true, 0.0, velocity};
+    }
+    void note_off(std::int16_t key)
+    {
+        if (key >= 0 && key < 128) {
+            voices_[static_cast<std::size_t>(key)].on = false;
+        }
+    }
+
+    // Adds `count` frames of sound to out_left/out_right (stereo), at the current gain.
+    void render_instrument(float* out_left, float* out_right, std::uint32_t count)
+    {
+        const double gain = gain_linear();
+        for (std::size_t key = 0; key < voices_.size(); ++key) {
+            Voice& voice = voices_[key];
+            if (!voice.on) {
+                continue;
+            }
+            const double step =
+                2.0 * std::numbers::pi * 440.0 *
+                std::pow(2.0, (static_cast<double>(key) - 69.0) / 12.0) / sample_rate_;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto sample =
+                    static_cast<float>(std::sin(voice.phase) * voice.velocity * 0.1 * gain);
+                out_left[i] += sample;
+                out_right[i] += sample;
+                voice.phase += step;
+            }
+            voice.phase = std::fmod(voice.phase, 2.0 * std::numbers::pi);
+        }
+    }
+
+    // out = in * gain, for `count` frames; in and out may be the same buffer.
+    void render_effect(const float* in, float* out, std::uint32_t count) const
+    {
+        const auto gain = static_cast<float>(gain_linear());
+        for (std::uint32_t i = 0; i < count; ++i) {
+            out[i] = in[i] * gain;
+        }
+    }
+
+    // Called for every note-on and parameter change; crashes if it is the command.
+    void crash_if_commanded_by_note(std::int16_t key)
+    {
+        if (kind_ == Kind::crash && key == crash_note_key) {
+            crash("note");
+        }
+    }
+    void crash_if_commanded_by_param(std::uint32_t id)
+    {
+        if (kind_ == Kind::crash && id == param_crash && values_[param_crash] >= 0.5) {
+            crash("param");
+        }
+    }
+
+private:
+    struct Voice
+    {
+        bool on = false;
+        double phase = 0.0;
+        double velocity = 0.0;
+    };
+
+    double gain_linear() const { return std::pow(10.0, values_[param_gain] / 20.0); }
+
+    // Writes the reason to the log first, so a test can tell what killed the process.
+    [[noreturn]] void crash(std::string_view trigger)
+    {
+        const bool abort_mode = values_[param_crash_mode] < 0.5;
+        log_.event("crash",
+                   {{"trigger", trigger}, {"mode", std::string_view{abort_mode ? "abort" : "null_write"}}});
+        log_.flush();
+        if (!abort_mode) {
+            volatile int* nowhere = nullptr;
+            *nowhere = 1;
+        }
+        std::abort();
+    }
+
+    Kind kind_;
+    PluginSpec spec_;
+    RecorderLog log_;
+    std::array<double, param_slots> values_{};
+    std::array<Voice, 128> voices_{};
+    double sample_rate_ = 44100.0;
+};
+
+}  // namespace evenflow::test_plugins
