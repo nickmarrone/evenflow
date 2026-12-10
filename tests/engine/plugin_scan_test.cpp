@@ -99,7 +99,7 @@ private:
 // Moves a file's modification time on, as a rebuild or an update would.
 void touch(const fs::path& plugin)
 {
-    // The file that is loaded: inside the bundle on macOS, where the bundle's own time is not it.
+    // The file that is loaded (inside the bundle on macOS), as a rebuild would change it.
     const fs::path file = clap_module_path(plugin);
     fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
 }
