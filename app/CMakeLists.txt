@@ -66,6 +66,7 @@ if(EVENFLOW_WITH_JACK)
         NEEDS_CURL FALSE
     )
     target_sources(evenflow_app PRIVATE
+        src/grid_view.cpp
         src/main.cpp
         src/status_area.cpp
         src/transport_bar.cpp
