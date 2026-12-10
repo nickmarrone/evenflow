@@ -14,9 +14,11 @@ cd evenflow
 cmake --workflow --preset debug
 ```
 
-The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and `asan` (AddressSanitizer). In an existing clone without submodules, run `git submodule update --init --recursive` first.
+The last command configures, builds and runs every test in `build/debug/`. Other presets: `release`, and the sanitizer builds `asan` (AddressSanitizer), `ubsan` (UndefinedBehaviorSanitizer), `tsan` (ThreadSanitizer) and `rtsan` (RealtimeSanitizer, which needs clang 20 or newer). In an existing clone without submodules, run `git submodule update --init --recursive` first.
 
 To rebuild and test after a change: `cmake --build --preset debug && ctest --preset debug`.
+
+To run the tests under a sanitizer, use its preset the same way, for example `cmake --workflow --preset asan` or `cmake --workflow --preset rtsan`. CI runs all four on every push. See [AGENTS.md](AGENTS.md#sanitizers) for what each checks and how to mark real-time code.
 
 ## Licence
 
