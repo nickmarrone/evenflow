@@ -35,9 +35,13 @@ void Engine::prepare(const AudioFormat& format)
     performance_.prepare(rate);
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
+    ramp_frames_ = std::max<std::size_t>(
+        1, static_cast<std::size_t>(std::lround(rate * mixer_ramp_seconds)));
     const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
+    track_left_.assign(capacity, 0.0);
+    track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
 }
 
@@ -90,6 +94,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                     right_[n] += click_[n];
                 }
             }
+            // Main's volume (MIX-7) scales what Main carries, the metronome
+            // included when it goes there.
+            if (current_ != nullptr) {
+                current_->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
+            }
         }
         for (std::size_t c = 0; c < block.outputs.size(); ++c) {
             float* output = block.outputs[c] + done;
@@ -138,6 +147,20 @@ void Engine::update(const Project& project)
     // A graph handed over before and not taken yet was never seen by the
     // audio thread: free it here.
     delete pending_.exchange(graph.release(), std::memory_order_acq_rel);
+}
+
+void Engine::update_mixer(const Project& project) noexcept
+{
+    // The graph waiting to be taken first, then the one in play: a graph
+    // taken in between is then found in the second, and one taken before is
+    // found in the first, so no change is lost. Only this thread frees
+    // graphs, so both stay valid for this call.
+    if (RenderGraph* waiting = pending_.load(std::memory_order_acquire)) {
+        waiting->set_mixer(project);
+    }
+    if (RenderGraph* playing = adopted_.load(std::memory_order_acquire)) {
+        playing->set_mixer(project);
+    }
 }
 
 bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
@@ -287,10 +310,15 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     std::fill_n(left_.data(), frames, 0.0);
     std::fill_n(right_.data(), frames, 0.0);
 
+    const MixBus bus{.left = left_.data(),
+                     .right = right_.data(),
+                     .track_left = track_left_.data(),
+                     .track_right = track_right_.data()};
+    // Solo is decided by the graph in play; a track that an edit removed fades
+    // out in a replaced graph with the mute and solo it had.
+    const bool any_solo = current_ != nullptr && current_->any_solo();
     if (current_ != nullptr) {
-        for (TrackNode& track : current_->tracks()) {
-            track.player.render(left_.data(), right_.data(), frames, fade_frames_);
-        }
+        current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_);
     }
     // Replaced graphs play on only what is fading out in them (tracks an
     // edit removed); after fade_frames_ they go back to the UI thread.
@@ -298,9 +326,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
         if (retiring.graph == nullptr) {
             continue;
         }
-        for (TrackNode& track : retiring.graph->tracks()) {
-            track.player.render(left_.data(), right_.data(), frames, fade_frames_);
-        }
+        retiring.graph->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_);
         retiring.frames_left -= std::min(retiring.frames_left, frames);
         if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {
             retiring.graph = nullptr;
