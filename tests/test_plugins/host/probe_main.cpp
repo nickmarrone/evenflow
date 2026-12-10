@@ -25,7 +25,17 @@
 #include <filesystem>
 #include <string>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <cstdlib>
+#include <crtdbg.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <sys/resource.h>
 #endif
 #ifdef __linux__
@@ -81,7 +91,14 @@ int main(int argc, char** argv)
                      argv[0]);
         return 2;
     }
-#ifndef _WIN32
+#ifdef _WIN32
+    // Crashing is the point, so never stop on a dialog: no "abort() has been
+    // called" box from the debug runtime and no Windows Error Reporting.
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_DEBUG);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG);
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+#else
     // Crashing is the point, so don't leave core dumps behind or wait for a crash handler.
     const rlimit no_core{0, 0};
     setrlimit(RLIMIT_CORE, &no_core);

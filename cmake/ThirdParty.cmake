@@ -72,9 +72,10 @@ if(WIN32)
     set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_win32.cpp")
 elseif(APPLE)
     set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_mac.mm")
-    # Our projects enable only C and C++, so compile the Objective-C++ file as such.
+    # Our projects enable only C and C++, so compile the Objective-C++ file as
+    # such; the SDK requires ARC for it.
     set_source_files_properties("${vst3_module_source}" PROPERTIES
-        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++")
+        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 else()
     set(vst3_module_source "${vst3_root}/public.sdk/source/vst/hosting/module_linux.cpp")
 endif()
@@ -92,7 +93,10 @@ add_library(evenflow_third_party_vst3_hosting STATIC
 )
 add_library(evenflow::third_party::vst3_hosting ALIAS evenflow_third_party_vst3_hosting)
 target_link_libraries(evenflow_third_party_vst3_hosting PUBLIC evenflow::third_party::vst3)
-if(NOT WIN32 AND NOT APPLE)  # the base library already brings CoreFoundation on macOS
+if(APPLE)
+    # CoreFoundation comes with the base library.
+    target_link_libraries(evenflow_third_party_vst3_hosting PUBLIC "-framework Cocoa")
+elseif(NOT WIN32)
     target_link_libraries(evenflow_third_party_vst3_hosting PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
