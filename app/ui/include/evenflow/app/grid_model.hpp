@@ -71,6 +71,9 @@ public:
     void rename_scene(std::size_t scene, const std::string& name);
     void set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour);
     [[nodiscard]] std::string scene_name(std::size_t scene) const;
+    // What a Scene's row header shows (GRID-12): its number, which is its
+    // position counted from 1, then its name if it has one.
+    [[nodiscard]] std::string scene_label(std::size_t scene) const;
     void move_scene(std::size_t scene, std::size_t to);
 
     void rename_clip(std::size_t track, std::size_t scene, const std::string& name);
@@ -89,6 +92,9 @@ public:
 
     // A filled Slot's launch control (GRID-3); does nothing for an empty one.
     void launch(std::size_t track, std::size_t scene);
+    // A Scene's launch control (GRID-10): launches every clip in its row and
+    // stops the tracks whose Slot in it is empty, all on the same boundary.
+    void launch_scene(std::size_t scene);
     // A track's stop control (GRID-3).
     void stop(std::size_t track);
 

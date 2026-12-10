@@ -16,6 +16,8 @@ namespace evenflow::app {
 // track's stop control under each column (GRID-3).
 //
 //   - Click a filled Slot to launch its clip.
+//   - Click a Scene's control, to the right of its row, to launch the whole
+//     row (GRID-10); it shows the Scene's number and name (GRID-12).
 //   - Click an empty Slot, or drop a WAV file on any Slot, to import into it.
 //   - Right-click a Slot to import into it, remove its clip, or set the
 //     clip's launch quantization (TR-11).
@@ -59,6 +61,8 @@ private:
     void timerCallback() override;
     [[nodiscard]] juce::Rectangle<int> slot_bounds(Cell cell) const;
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;
+    [[nodiscard]] juce::Rectangle<int> scene_bounds(std::size_t scene) const;
+    [[nodiscard]] std::optional<std::size_t> scene_at(juce::Point<int> point) const;
     void choose_file(Cell cell);
     void import(Cell cell, const juce::File& file);
     void show_menu(Cell cell);

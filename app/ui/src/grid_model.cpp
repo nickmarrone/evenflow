@@ -257,6 +257,18 @@ void GridModel::launch(std::size_t track, std::size_t scene)
     }
 }
 
+void GridModel::launch_scene(std::size_t scene)
+{
+    (void)engine_.launch_scene(project_.scenes().at(scene).id);
+}
+
+std::string GridModel::scene_label(std::size_t scene) const
+{
+    const std::string& name = project_.scenes().at(scene).name;
+    const std::string number = std::to_string(scene + 1);
+    return name.empty() ? number : number + "  " + name;
+}
+
 void GridModel::stop(std::size_t track)
 {
     (void)engine_.stop_track(project_.tracks().at(track).id);

@@ -226,6 +226,15 @@ bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
         ClipCommand{.kind = ClipCommand::Kind::launch, .track = track, .clip = clip});
 }
 
+bool Engine::launch_scene(SceneId scene) noexcept
+{
+    if (!transport_.play()) {
+        return false;
+    }
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::launch_scene, .scene = scene});
+}
+
 bool Engine::stop_track(TrackId track) noexcept
 {
     return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::stop, .track = track});
@@ -332,6 +341,12 @@ void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_R
 void Engine::apply(const ClipCommand& command, const TransportBlock& transport) noexcept
     EVENFLOW_REALTIME
 {
+    if (command.kind == ClipCommand::Kind::launch_scene) {
+        if (current_ != nullptr) {
+            current_->launch_scene(command.scene, transport.first_tick(), fade_frames_);
+        }
+        return;
+    }
     TrackNode* track = current_ != nullptr ? current_->find(command.track) : nullptr;
     if (track == nullptr) {
         return;
@@ -355,6 +370,7 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
             }
         }
         break;
+    case ClipCommand::Kind::launch_scene: break; // handled above
     case ClipCommand::Kind::stop:
         // A track's stop control waits for the global quantization (GRID-3).
         if (current_->stop_step() == 0) {

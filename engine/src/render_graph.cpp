@@ -377,6 +377,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
+    for (const Scene& scene : project.scenes()) {
+        scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
+    }
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
     // MIDI Tracks play nothing yet, so the graph holds only Audio Tracks.
@@ -387,7 +390,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
         }
         TrackNode& node = tracks_[next++];
         node.id = track.id;
-        for (const Slot& slot : track.slots) {
+        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
+            const Slot& slot = track.slots[scene];
+            if (scene < scenes_.size()) {
+                scenes_[scene].entries.push_back(SceneEntry{
+                    .track = next - 1,
+                    .clip = !slot.clip         ? SceneEntry::stop
+                            : slot.clip->active ? node.clips.size()
+                                                : SceneEntry::skip});
+            }
             if (slot.clip) {
                 const LaunchQuantization quantization =
                     slot.clip->launch_quantization.value_or(project.launch_quantization());
@@ -413,6 +424,37 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
         }
     }
     set_mixer(project);
+}
+
+void RenderGraph::launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (const SceneNode& node : scenes_) {
+        if (node.id != scene) {
+            continue;
+        }
+        // One boundary for the whole Scene, so its clips start together.
+        const bool at_once = stop_step_ == 0;
+        const Tick boundary = at_once ? 0 : next_launch_boundary(first_tick, stop_step_);
+        for (const SceneEntry& entry : node.entries) {
+            TrackNode& track = tracks_[entry.track];
+            if (entry.clip == SceneEntry::skip) {
+                continue;
+            }
+            if (entry.clip == SceneEntry::stop) {
+                if (at_once) {
+                    track.player.stop(fade_frames);
+                } else {
+                    track.player.stop_at(boundary);
+                }
+            } else if (at_once) {
+                track.player.launch(track.clips[entry.clip], fade_frames);
+            } else {
+                track.player.launch_at(track.clips[entry.clip], boundary);
+            }
+        }
+        return;
+    }
 }
 
 TrackNode* RenderGraph::find(TrackId id) noexcept EVENFLOW_REALTIME

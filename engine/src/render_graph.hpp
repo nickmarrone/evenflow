@@ -218,6 +218,20 @@ struct TrackNode {
 using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
 
+// What a Scene launch does to one track: launches the clip at index `clip`
+// in the track's list, stops the track, or leaves it alone.
+struct SceneEntry {
+    static constexpr std::size_t stop = static_cast<std::size_t>(-1);
+    static constexpr std::size_t skip = static_cast<std::size_t>(-2); // an inactive clip
+    std::size_t track = 0; // index in the graph's tracks
+    std::size_t clip = stop;
+};
+
+struct SceneNode {
+    SceneId id{};
+    std::vector<SceneEntry> entries;
+};
+
 class RenderGraph {
 public:
     // Compiles the Project's tracks and clips; each clip plays the audio
@@ -230,6 +244,12 @@ public:
     // Ticks between the boundaries a track's stop control waits for: the
     // Project's launch quantization (GRID-3); 0 for at once.
     [[nodiscard]] Tick stop_step() const noexcept { return stop_step_; }
+    // Audio thread: launches Scene `scene` as one action (GRID-10, GRID-11):
+    // every launch and stop waits for the same boundary, counted from tick
+    // `first_tick` with the Project's launch quantization, or happens at
+    // once if there is none. Does nothing for an unknown Scene.
+    void launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -265,6 +285,7 @@ public:
 private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    std::vector<SceneNode> scenes_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
     TimeSignature time_signature_;
