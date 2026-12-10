@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/control_model.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+using evenflow::app::ControlModel;
+using evenflow::app::ControlSpec;
+
+namespace {
+
+ControlSpec frequency()
+{
+    return {.min = 20.0, .max = 20000.0, .default_value = 1000.0, .unit = "Hz", .decimals = 1};
+}
+
+ControlSpec gain()
+{
+    return {.min = -60.0, .max = 6.0, .default_value = 0.0, .unit = "dB", .decimals = 1};
+}
+
+} // namespace
+
+TEST_CASE("A control starts at its default", "[app][UI-21]")
+{
+    const ControlModel model(frequency());
+    CHECK(model.value() == Catch::Approx(1000.0));
+}
+
+TEST_CASE("A control resets to its default", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    model.set_value(440.0);
+    REQUIRE(model.value() == Catch::Approx(440.0));
+    model.reset();
+    CHECK(model.value() == Catch::Approx(1000.0));
+}
+
+TEST_CASE("A value set outside the range is clamped into it", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    model.set_value(1.0e9);
+    CHECK(model.value() == Catch::Approx(20000.0));
+    model.set_value(-5.0);
+    CHECK(model.value() == Catch::Approx(20.0));
+}
+
+TEST_CASE("A control shows its value and unit", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    CHECK(model.display() == "1000.0 Hz");
+    model.set_value(440.26);
+    CHECK(model.display() == "440.3 Hz");
+
+    ControlModel percent({.min = 0.0, .max = 100.0, .default_value = 50.0, .unit = "%",
+                          .decimals = 0});
+    CHECK(percent.display() == "50%");
+
+    ControlModel plain({.min = 0.0, .max = 1.0, .default_value = 0.5, .unit = "", .decimals = 2});
+    CHECK(plain.display() == "0.50");
+
+    ControlModel db(gain());
+    db.set_value(-6.0);
+    CHECK(db.display() == "-6.0 dB");
+}
+
+TEST_CASE("A typed value is accepted with or without its unit", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+
+    CHECK(model.set_text("440"));
+    CHECK(model.value() == Catch::Approx(440.0));
+    CHECK(model.set_text("  523.25 Hz "));
+    CHECK(model.value() == Catch::Approx(523.25));
+    CHECK(model.set_text("880hz"));
+    CHECK(model.value() == Catch::Approx(880.0));
+}
+
+TEST_CASE("A typed value may carry an SI prefix", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    CHECK(model.set_text("1.5k"));
+    CHECK(model.value() == Catch::Approx(1500.0));
+    CHECK(model.set_text("2 kHz"));
+    CHECK(model.value() == Catch::Approx(2000.0));
+    CHECK(model.set_text("50000m"));
+    CHECK(model.value() == Catch::Approx(50.0));
+
+    ControlModel seconds({.min = 0.0, .max = 10.0, .default_value = 1.0, .unit = "s",
+                          .decimals = 3});
+    CHECK(seconds.set_text("250ms"));
+    CHECK(seconds.value() == Catch::Approx(0.25));
+}
+
+TEST_CASE("A control whose unit starts with a prefix letter reads it as the unit", "[app][UI-21]")
+{
+    ControlModel milliseconds({.min = 0.0, .max = 1000.0, .default_value = 10.0, .unit = "ms",
+                               .decimals = 1});
+    CHECK(milliseconds.set_text("250ms"));
+    CHECK(milliseconds.value() == Catch::Approx(250.0));
+    CHECK(milliseconds.set_text("0.5"));
+    CHECK(milliseconds.value() == Catch::Approx(0.5));
+}
+
+TEST_CASE("A typed negative or decimal value parses", "[app][UI-21]")
+{
+    ControlModel model(gain());
+    CHECK(model.set_text("-12.5 dB"));
+    CHECK(model.value() == Catch::Approx(-12.5));
+    CHECK(model.set_text("+3"));
+    CHECK(model.value() == Catch::Approx(3.0));
+    CHECK(model.set_text("-6dB"));
+    CHECK(model.value() == Catch::Approx(-6.0));
+}
+
+TEST_CASE("A typed value outside the range is clamped into it", "[app][UI-21]")
+{
+    ControlModel model(gain());
+    CHECK(model.set_text("20"));
+    CHECK(model.value() == Catch::Approx(6.0));
+    CHECK(model.set_text("-100"));
+    CHECK(model.value() == Catch::Approx(-60.0));
+}
+
+TEST_CASE("Text that is not a value is refused and leaves the value alone", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    model.set_value(440.0);
+
+    CHECK_FALSE(model.set_text(""));
+    CHECK_FALSE(model.set_text("   "));
+    CHECK_FALSE(model.set_text("abc"));
+    CHECK_FALSE(model.set_text("12 volts"));
+    CHECK_FALSE(model.set_text("1.2.3"));
+    CHECK_FALSE(model.set_text("nan"));
+    CHECK_FALSE(model.set_text("inf"));
+    CHECK_FALSE(model.set_text("1e999"));
+    CHECK(model.value() == Catch::Approx(440.0));
+}
+
+TEST_CASE("A control reports whether it is at its default", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    CHECK(model.is_default());
+    model.set_value(441.0);
+    CHECK_FALSE(model.is_default());
+    model.reset();
+    CHECK(model.is_default());
+}

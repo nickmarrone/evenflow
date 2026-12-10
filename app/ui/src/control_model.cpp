@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/control_model.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace evenflow::app {
+
+namespace {
+
+std::string_view trim(std::string_view text)
+{
+    const auto is_space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+    while (!text.empty() && is_space(text.front())) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && is_space(text.back())) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+bool equal_ignoring_case(std::string_view a, std::string_view b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x))
+               == std::tolower(static_cast<unsigned char>(y));
+    });
+}
+
+// The multiplier an SI prefix letter stands for, or nothing.
+std::optional<double> prefix_scale(char letter)
+{
+    switch (letter) {
+    case 'k': return 1.0e3;
+    case 'M': return 1.0e6;
+    case 'm': return 1.0e-3;
+    case 'u': return 1.0e-6;
+    default: return std::nullopt;
+    }
+}
+
+// Reads the number at the start of `text`, and says how many characters it
+// used. Only plain decimal numbers: no hex, "nan", "inf" or exponents, which
+// would clash with unit letters.
+std::optional<std::pair<double, std::size_t>> read_number(std::string_view text)
+{
+    std::size_t i = 0;
+    if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
+        ++i;
+    }
+    std::size_t digits = 0;
+    bool dot = false;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+            ++digits;
+        } else if (c == '.' && !dot) {
+            dot = true;
+        } else {
+            break;
+        }
+        ++i;
+    }
+    if (digits == 0) {
+        return std::nullopt;
+    }
+    const std::string copy(text.substr(0, i));
+    const double number = std::strtod(copy.c_str(), nullptr);
+    if (!std::isfinite(number)) {
+        return std::nullopt;
+    }
+    return std::pair{number, i};
+}
+
+} // namespace
+
+ControlModel::ControlModel(ControlSpec spec) : spec_(std::move(spec)), value_(0.0)
+{
+    if (spec_.max < spec_.min) {
+        std::swap(spec_.min, spec_.max);
+    }
+    spec_.default_value = std::clamp(spec_.default_value, spec_.min, spec_.max);
+    value_ = spec_.default_value;
+}
+
+void ControlModel::set_value(double value) noexcept
+{
+    if (!std::isnan(value)) {
+        value_ = std::clamp(value, spec_.min, spec_.max);
+    }
+}
+
+bool ControlModel::set_text(std::string_view text)
+{
+    text = trim(text);
+    const auto number = read_number(text);
+    if (!number) {
+        return false;
+    }
+    const std::string_view rest = trim(text.substr(number->second));
+
+    double scale = 1.0;
+    if (!rest.empty() && !equal_ignoring_case(rest, spec_.unit)) {
+        // Not the bare unit, so a prefix must come first. A unit that itself
+        // starts with a prefix letter ("ms") was matched above.
+        const auto prefix = prefix_scale(rest.front());
+        if (!prefix) {
+            return false;
+        }
+        const std::string_view after = trim(rest.substr(1));
+        if (!after.empty() && !equal_ignoring_case(after, spec_.unit)) {
+            return false;
+        }
+        scale = *prefix;
+    }
+
+    const double value = number->first * scale;
+    if (!std::isfinite(value)) {
+        return false;
+    }
+    set_value(value);
+    return true;
+}
+
+std::string ControlModel::display(double value) const
+{
+    const int decimals = std::clamp(spec_.decimals, 0, 9);
+    std::vector<char> buffer(64);
+    const int length = std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
+    std::string text(buffer.data(), length > 0 ? static_cast<std::size_t>(length) : 0);
+    // "-0.0" reads badly.
+    if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
+        text.erase(0, 1);
+    }
+    if (!spec_.unit.empty()) {
+        // A percent sign sits against its number; other units after a space.
+        if (spec_.unit != "%") {
+            text += ' ';
+        }
+        text += spec_.unit;
+    }
+    return text;
+}
+
+} // namespace evenflow::app
