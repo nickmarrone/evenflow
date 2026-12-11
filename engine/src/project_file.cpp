@@ -445,10 +445,17 @@ std::string read_whole(const fs::path& file)
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// Writes `text` to `file` under a temporary name, then renames it over the
-// old one; does nothing if `file` already holds exactly `text`. (Flushing to
-// disk before the rename, PRJ-10, is the crash-safe save's.)
-void write_if_changed(const fs::path& file, const std::string& text)
+void notify(const DurableObserver& observer, DurableStep step, const fs::path& path)
+{
+    if (observer) {
+        observer(step, path);
+    }
+}
+
+// Writes `text` to `file` durably (PRJ-10); does nothing if `file` already
+// holds exactly `text`.
+void write_if_changed(const fs::path& file, const std::string& text,
+                      const DurableObserver& observer)
 {
     std::error_code ignored;
     if (fs::is_regular_file(file, ignored) && fs::file_size(file, ignored) == text.size()) {
@@ -460,34 +467,17 @@ void write_if_changed(const fs::path& file, const std::string& text)
             // Unreadable: written again below.
         }
     }
-    fs::path temporary = file.parent_path() / ".";
-    temporary += file.filename();
-    temporary += ".part";
-    try {
-        {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            out.write(text.data(), static_cast<std::streamsize>(text.size()));
-            out.close();
-            if (!out) {
-                throw fs::filesystem_error("could not write the Project document", temporary,
-                                           std::make_error_code(std::errc::io_error));
-            }
-        }
-        fs::rename(temporary, file);
-    } catch (...) {
-        fs::remove(temporary, ignored);
-        throw;
-    }
+    write_file_durably(file, text, observer);
 }
 
 // Writes the document for `project` into `folder` (PRJ-1).
-void save_into(const Project& project, const fs::path& folder)
+void save_into(const Project& project, const fs::path& folder, const DurableObserver& observer)
 {
     const std::string document = project_document(project);
     for (const char* sub : {"media", "state", "autosave"}) {
-        fs::create_directories(folder / sub);
+        make_folders_durably(folder / sub, observer);
     }
-    write_if_changed(folder / project_document_name, document);
+    write_if_changed(folder / project_document_name, document, observer);
 }
 
 } // namespace
@@ -833,12 +823,13 @@ Project read_project_document(std::string_view document, std::filesystem::path f
     return detail::ProjectFileAccess::read(root, std::move(folder), std::move(services));
 }
 
-void save_project(const Project& project)
+void save_project(const Project& project, const DurableObserver& observer)
 {
-    save_into(project, project.folder());
+    save_into(project, project.folder(), observer);
 }
 
-void save_project_as(Project& project, const std::filesystem::path& folder)
+void save_project_as(Project& project, const std::filesystem::path& folder,
+                     const DurableObserver& observer)
 {
     std::error_code ignored;
     const bool existed = fs::exists(folder);
@@ -847,8 +838,11 @@ void save_project_as(Project& project, const std::filesystem::path& folder)
                                    std::make_error_code(std::errc::directory_not_empty));
     }
     try {
-        fs::create_directories(folder);
+        make_folders_durably(folder, observer);
+        // The media go in first and reach the disk before the document is
+        // written, so the folder is a Project only once it is whole (PRJ-10).
         std::set<fs::path> copied;
+        std::set<fs::path> media_folders;
         for (const Track& track : project.tracks()) {
             for (const Slot& slot : track.slots) {
                 if (!slot.clip || slot.clip->file.is_absolute() ||
@@ -857,15 +851,27 @@ void save_project_as(Project& project, const std::filesystem::path& folder)
                 }
                 const fs::path from = project.folder() / slot.clip->file;
                 const fs::path to = folder / slot.clip->file;
-                fs::create_directories(to.parent_path());
+                make_folders_durably(to.parent_path(), observer);
+                media_folders.insert(to.parent_path());
                 std::error_code link_error;
                 fs::create_hard_link(from, to, link_error);
-                if (link_error) {
-                    fs::copy_file(from, to);
+                if (!link_error) {
+                    notify(observer, DurableStep::media_linked, to);
+                    continue;
                 }
+                fs::copy_file(from, to);
+                // Writable, so that it can be flushed on every platform.
+                fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
+                notify(observer, DurableStep::media_copied, to);
+                flush_file(to);
+                notify(observer, DurableStep::file_flushed, to);
             }
         }
-        save_into(project, folder);
+        for (const fs::path& media_folder : media_folders) {
+            flush_folder(media_folder);
+            notify(observer, DurableStep::folder_flushed, media_folder);
+        }
+        save_into(project, folder, observer);
     } catch (...) {
         if (existed) {
             for (const auto& entry : fs::directory_iterator(folder, ignored)) {

@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/media.hpp>
 
+#include <evenflow/engine/durable_file.hpp>
+
 #include <algorithm>
 #include <fstream>
 #include <string>
@@ -60,22 +62,6 @@ fs::path numbered(const fs::path& name, int n)
     return numbered_name;
 }
 
-// Copies `file` to `target` by way of a temporary file beside it.
-void copy_whole(const fs::path& file, const fs::path& target)
-{
-    fs::path temporary = target.parent_path() / ".";
-    temporary += target.filename();
-    temporary += ".part";
-    try {
-        fs::copy_file(file, temporary, fs::copy_options::overwrite_existing);
-        fs::rename(temporary, target);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        throw;
-    }
-}
-
 } // namespace
 
 fs::path copy_into_project(const fs::path& file, const fs::path& project_folder)
@@ -85,7 +71,7 @@ fs::path copy_into_project(const fs::path& file, const fs::path& project_folder)
                                    std::make_error_code(std::errc::no_such_file_or_directory));
     }
     const fs::path media = project_folder / "media";
-    fs::create_directories(media);
+    make_folders_durably(media);
 
     constexpr int most_names_tried = 10'000;
     for (int n = 1; n <= most_names_tried; ++n) {
@@ -97,7 +83,9 @@ fs::path copy_into_project(const fs::path& file, const fs::path& project_folder)
             }
             continue;
         }
-        copy_whole(file, target);
+        // Durably, so that a document saved after it never names media a
+        // crash could lose (PRJ-10).
+        copy_file_durably(file, target);
         return fs::path("media") / name;
     }
     throw fs::filesystem_error("too many media files share this name", file,

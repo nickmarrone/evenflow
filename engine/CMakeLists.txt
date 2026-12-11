@@ -8,6 +8,7 @@ add_library(evenflow_engine
     src/audio_file.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
+    src/durable_file.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/json.cpp
