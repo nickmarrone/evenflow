@@ -87,12 +87,18 @@ public:
     [[nodiscard]] double frame_at(double tick, std::size_t& hint) const noexcept;
     // The tick at which `frame` plays.
     [[nodiscard]] double tick_at(double frame) const noexcept;
+    // The frames that last one tick at `tick`: the speed of its segment.
+    [[nodiscard]] double frames_per_tick_at(double tick, std::size_t& hint) const noexcept;
+
+    friend bool operator==(const AnchorMap&, const AnchorMap&) noexcept = default;
 
 private:
     struct Point {
         double frame = 0.0;
         double tick = 0.0;
         double frames_per_tick = 0.0; // of the segment starting here
+
+        friend bool operator==(const Point&, const Point&) noexcept = default;
     };
     std::vector<Point> points_;
 };

@@ -2,6 +2,8 @@
 
 #include "render_graph.hpp"
 
+#include "high_quality_voice.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -131,7 +133,11 @@ void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
         return;
     }
     if (voice.plan != nullptr) {
-        render_stretched(voice, left, right, frames, ticks_per_frame);
+        if (voice.stretcher != nullptr) {
+            render_high_quality(voice, left, right, frames, ticks_per_frame);
+        } else {
+            render_stretched(voice, left, right, frames, ticks_per_frame);
+        }
         return;
     }
     const AudioData& audio = *voice.audio;
@@ -447,6 +453,12 @@ void TrackPlayer::start(ClipId clip, const AudioData* audio, const ClipSettings&
                          .gain_target = settings.gain,
                          .plan = settings.stretch,
                          .tick = settings.stretch->start_tick};
+        // In High quality, from silence, so it starts on this sample (AUD-34).
+        if (settings.stretch->stretchers != nullptr) {
+            if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
+                start_high_quality(playing_, *stretcher, settings.stretch->start_tick, false);
+            }
+        }
         return;
     }
     const std::size_t frames = audio != nullptr ? audio->frames() : 0;
@@ -475,6 +487,16 @@ void TrackPlayer::update_playing(const ClipSettings& settings, std::size_t fade_
         return;
     }
     if (voice.plan != nullptr) {
+        // Another Stretch mode (or the stretchers of another device rate):
+        // the clip crossfades into itself, played the new way (AUD-30). So
+        // does a clip in High quality with other Anchors or another loop: its
+        // stretcher already holds audio from where the old ones put it.
+        const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;
+        if (has != settings.stretch->stretchers.get()
+            || (voice.stretcher != nullptr && !voice.plan->plays_as(*settings.stretch))) {
+            crossfade_playing(settings, fade_frames);
+            return;
+        }
         // Moves on through the clip with its new Anchors, region and loop; the
         // plan belongs to the graph now in play.
         voice.plan = settings.stretch;
@@ -529,10 +551,32 @@ void TrackPlayer::fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_RE
             slot = &voice;
         }
     }
+    StretcherPool::give_back(slot->stretcher);
     *slot = playing_;
     slot->fade_length = fade_frames;
     slot->fade_left = fade_frames;
     playing_ = Voice{};
+}
+
+void TrackPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    const Voice old = playing_;
+    const double tick = stretched_tick(old);
+    fade_out_playing(fade_frames);
+    playing_ = Voice{.audio = old.audio,
+                     .clip = old.clip,
+                     .gain = 0.0,
+                     .gain_target = 0.0,
+                     .plan = settings.stretch,
+                     .tick = tick};
+    playing_.set_gain_target(settings.gain, fade_frames);
+    if (settings.stretch->stretchers != nullptr) {
+        if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
+            // Led in by the audio before `tick`, as it was playing.
+            start_high_quality(playing_, *stretcher, tick, true);
+        }
+    }
 }
 
 void TrackPlayer::keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
@@ -797,7 +841,7 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const std::string> midi_ports,
-                         const EffectResolver& resolve)
+                         const EffectResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
@@ -875,6 +919,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     const Tick loop_length = clip.loop_length.value_or(end - loop_start);
                     const bool loops = clip.loop && loop_length > 0;
                     plan = std::make_shared<const StretchPlan>(StretchPlan{
+                        .stretchers = clip.stretch_mode == StretchMode::high_quality && stretchers
+                                          ? stretchers(track.id)
+                                          : nullptr,
                         .map = AnchorMap(clip.anchors,
                                          static_cast<double>(played.sample_rate())
                                              / static_cast<double>(clip.audio->sample_rate()),

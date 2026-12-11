@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Stretched voices in High quality (AUD-30): the clip's audio goes through a
+// StretchEngine in the order the Anchors and the loop play it, and the engine's
+// output is what the track hears.
+
+#include "render_graph.hpp"
+
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+
+namespace evenflow::engine {
+
+// Where a stretched voice is in its clip at its next frame, in ticks, inside
+// the loop if it has one.
+[[nodiscard]] double stretched_tick(const Voice& voice) noexcept EVENFLOW_REALTIME;
+
+// Makes `voice`, stretched and at tick `tick` of its clip (inside its loop),
+// play through `stretcher` from the next frame it renders. The stretcher is
+// filled first with what comes before `tick` (the audio there if
+// `lead_with_audio`, else silence) and its start delay is dropped, so the
+// voice's first frame is the audio at `tick` (AUD-34).
+void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
+                        bool lead_with_audio) noexcept EVENFLOW_REALTIME;
+
+// Adds the next `frames` frames of a high-quality voice to `left` and
+// `right`; `ticks_per_frame` is the Transport's speed. Clears the voice (giving
+// back its stretcher) once it has ended or faded out.
+void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
+                         double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+
+// Clears `voice`, giving back its stretcher if it has one.
+void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME;
+
+} // namespace evenflow::engine

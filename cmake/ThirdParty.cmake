@@ -14,7 +14,7 @@
 #   evenflow::third_party::audio_decoders  dr_flac, dr_mp3 and stb_vorbis (ADR 0012)
 #   evenflow::third_party::samplerate  libsamplerate (ADR 0012)
 #
-# The engine links audio_decoders and samplerate. JUCE must never reach it.
+# The engine links audio_decoders, samplerate and rubberband. JUCE must never reach it.
 
 set(EVENFLOW_THIRD_PARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
 

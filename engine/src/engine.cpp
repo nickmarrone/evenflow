@@ -5,6 +5,7 @@
 #include <evenflow/engine/resample.hpp>
 
 #include "render_graph.hpp"
+#include "stretch_engine.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -355,17 +356,40 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     return converted_.back().audio;
 }
 
+std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track)
+{
+    if (device_rate_ == 0) {
+        return nullptr;
+    }
+    for (auto& [id, pool] : stretchers_) {
+        if (id == track) {
+            if (pool->sample_rate() != device_rate_) {
+                pool = std::make_shared<StretcherPool>(device_rate_);
+            }
+            return pool;
+        }
+    }
+    return stretchers_.emplace_back(track, std::make_shared<StretcherPool>(device_rate_)).second;
+}
+
 void Engine::compile(const Project& project)
 {
     for (Converted& entry : converted_) {
         entry.used = false;
     }
+    // Stretchers of removed tracks go (the graphs still playing them keep
+    // them alive until the audio thread is done).
+    std::erase_if(stretchers_, [&](const auto& entry) {
+        return std::ranges::none_of(project.tracks(),
+                                    [&](const Track& track) { return track.id == entry.first; });
+    });
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_,
-        [this](const PluginEffect& effect) { return plugins_.resolve(effect); });
+        [this](const PluginEffect& effect) { return plugins_.resolve(effect); },
+        [this](TrackId track) { return stretchers_for(track); });
     // Instances of effects no longer in the Project unload once the graphs
     // still playing them are freed.
     plugins_.end_compile();

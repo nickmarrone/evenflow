@@ -20,11 +20,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
 
 class RenderGraph;
+class StretcherPool;
 struct MixBus;
 struct TrackNode;
 
@@ -277,6 +279,8 @@ private:
     void compile(const Project& project);
     // UI thread. The audio a clip holding `audio` plays at the device rate.
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
+    // The stretchers for `track`'s clips in High quality (AUD-30).
+    std::shared_ptr<StretcherPool> stretchers_for(TrackId track);
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
@@ -321,6 +325,10 @@ private:
     std::vector<std::string> midi_outputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
+    // Each track's stretchers, made when it first holds a clip in High
+    // quality and kept while it exists, so that every graph gives a playing
+    // voice the same ones; made again for a new device rate.
+    std::vector<std::pair<TrackId, std::shared_ptr<StretcherPool>>> stretchers_;
     PluginHost plugins_;
     // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
     // the block (PluginHosting::wait).

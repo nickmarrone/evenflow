@@ -36,6 +36,8 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
 
+#include "stretch_engine.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -50,17 +52,30 @@
 
 namespace evenflow::engine {
 
-// How a stretched clip plays (AUD-10, AUD-30 Repitch): where each moment of
-// the clip falls in the audio, and the part of the clip that plays, in ticks.
+// How a stretched clip plays (AUD-10, AUD-30): where each moment of the clip
+// falls in the audio, and the part of the clip that plays, in ticks.
 // Immutable once compiled; the graph's ClipNode owns it, and the voices
 // playing it point to it.
 struct StretchPlan {
+    // High quality: the track's stretchers, which its voices play through.
+    // Null for Repitch.
+    std::shared_ptr<StretcherPool> stretchers;
     AnchorMap map;
     double start_tick = 0.0;
     double end_tick = 0.0; // without a loop, where the clip stops
     bool loop = false;
     double loop_start_tick = 0.0;
     double loop_end_tick = 0.0; // after loop_start_tick
+
+    // Whether a clip in the middle of playing plays the same audio at the same
+    // ticks under either plan (but for an end marker it has yet to reach).
+    [[nodiscard]] bool plays_as(const StretchPlan& other) const noexcept EVENFLOW_REALTIME
+    {
+        return map == other.map && loop == other.loop
+               && (!loop
+                   || (loop_start_tick == other.loop_start_tick
+                       && loop_end_tick == other.loop_end_tick));
+    }
 };
 
 // How a clip plays (AUD-40..46), in frames of the audio it plays.
@@ -118,6 +133,17 @@ struct Voice {
     double rate = 0.0;
     std::size_t elapsed = 0;
     std::size_t anchor_hint = 0;
+    // A stretched voice in High quality (high_quality_voice.hpp): its
+    // stretcher, and where it is feeding it from. `tick` then does not wrap
+    // round the loop; the feeding position counts the loop passes in
+    // feed_offset.
+    Stretcher* stretcher = nullptr;
+    std::int64_t feed_frame = 0; // the next frame of `audio` to feed
+    double feed_tick = 0.0;      // its tick in the clip, plus feed_offset
+    double feed_offset = 0.0;
+    double ratio = 0.0;          // output frames per input frame; 0 until primed
+    std::size_t trim = 0;        // output frames still to drop (the start delay)
+    bool lead_with_audio = false;
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
@@ -198,6 +224,11 @@ private:
     void update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
     void fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Fades out the stretched clip playing while the same clip fades in from
+    // where it is, played as `settings` now say (another Stretch mode, or in
+    // High quality other Anchors or another loop).
+    void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
     void render_voices(double* left, double* right, std::size_t frames,
                        double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
@@ -410,6 +441,11 @@ struct TrackNode {
 using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
 
+// Gives the stretchers of a track that holds a clip in High quality (AUD-30),
+// the same for the track in every graph; or null, and the clip plays with
+// Repitch.
+using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>;
+
 // Gives the instance that plays a plugin effect, or null if it cannot play
 // (PluginHost::resolve()).
 using EffectResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginEffect&)>;
@@ -451,11 +487,13 @@ public:
     // each MIDI Track sends to the MIDI output port of `midi_ports` that its
     // output names, the port's position in the list being its index (TRK-12).
     // Each Audio Track's plugin effects play the instances `resolve` gives
-    // (none: every effect is missing). UI thread; allocates.
+    // (none: every effect is missing), and its clips in High quality play
+    // through the stretchers `stretchers` gives for the track (none: they play
+    // with Repitch). UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const std::string> midi_ports = {},
-                const EffectResolver& resolve = {});
+                const EffectResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // One for each CV output, in the order the outputs were given (CV-1).
