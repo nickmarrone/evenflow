@@ -2,6 +2,8 @@
 
 #include "grid_view.hpp"
 
+#include <evenflow/app/clip_model.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -28,7 +30,6 @@ constexpr int drag_threshold = 6;
 // A pending Slot blinks, on and off this many times a second.
 constexpr juce::uint32 pending_blink_ms = 250;
 
-const juce::String audio_files = "*.wav;*.wave";
 const juce::String midi_files = "*.mid;*.midi";
 
 juce::String text_of(const std::string& text)
@@ -1192,7 +1193,7 @@ void GridView::choose_file(Cell cell)
     const engine::SceneId scene = model_.scene_id(cell.scene);
     chooser_ = std::make_unique<juce::FileChooser>(
         midi ? "Import a MIDI file into the Slot" : "Import an audio file into the Slot",
-        juce::File(), midi ? midi_files : audio_files);
+        juce::File(), midi ? midi_files : juce::String(audio_file_patterns()));
     juce::Component::SafePointer<GridView> self(this);
     chooser_->launchAsync(
         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,

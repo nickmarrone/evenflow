@@ -8,6 +8,8 @@ add_library(evenflow_app_ui
     ui/src/audio_session.cpp
     ui/src/audio_settings.cpp
     ui/src/chain_model.cpp
+    ui/src/clip_model.cpp
+    ui/src/clip_region.cpp
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
@@ -20,6 +22,7 @@ add_library(evenflow_app_ui
     ui/src/project_session.cpp
     ui/src/status_model.cpp
     ui/src/unsaved_changes_guard.cpp
+    ui/src/waveform_trace.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)
 target_include_directories(evenflow_app_ui PUBLIC
@@ -82,6 +85,7 @@ if(EVENFLOW_WITH_JACK)
         src/audio_controller.cpp
         src/audio_settings_page.cpp
         src/chain_view.cpp
+        src/clip_view.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp

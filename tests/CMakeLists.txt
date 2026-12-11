@@ -8,6 +8,8 @@ add_executable(evenflow_tests
     app/audio_session_test.cpp
     app/audio_settings_test.cpp
     app/chain_model_test.cpp
+    app/clip_model_test.cpp
+    app/clip_region_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/grid_layout_test.cpp
@@ -21,6 +23,7 @@ add_executable(evenflow_tests
     app/project_session_test.cpp
     app/status_model_test.cpp
     app/unsaved_changes_guard_test.cpp
+    app/waveform_trace_test.cpp
     engine/audio_file_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp

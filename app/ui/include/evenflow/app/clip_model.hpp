@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/clip_region.hpp>
+#include <evenflow/app/control_model.hpp>
+#include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// The files the audio file chooser lists: every format Evenflow imports
+// (AUD-1), as wildcards between semicolons, in both cases because some
+// systems' choosers tell them apart.
+[[nodiscard]] std::string audio_file_patterns();
+
+// The time signatures offered for a clip (AUD-47), in menu order.
+[[nodiscard]] const std::vector<engine::TimeSignature>& time_signature_choices();
+// "4/4".
+[[nodiscard]] std::string time_signature_name(const engine::TimeSignature& signature);
+
+// What the detail area shows of the selected clip and the edits it makes
+// (UI-4, AUD-40 to AUD-48, MID-10), without widgets.
+//
+// Every edit goes to the Project, which then has unsaved changes,
+// and to the engine, so it is heard from the next block (AUD-48). Each returns
+// an empty string, or a message for the user saying why it was refused or
+// what it came to instead; none throws.
+//
+// A text field or a menu can stay open while the selection moves, the clip is
+// moved or deleted, or another Project is opened. It keeps a Target, the
+// clip's id and the Project's generation, and the edit finds the clip by them
+// when it is made, doing nothing, and saying so, if it is gone.
+//
+// Positions are musical in a stretched audio clip or a MIDI clip and in
+// seconds into the file in an unstretched one (AUD-11). An audio clip keeps
+// the one it is not using, so switching Stretch back brings it back.
+//
+// UI thread only. The session and the engine must outlive it.
+class ClipModel {
+public:
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+
+    ClipModel(ProjectSession& session, engine::Engine& engine,
+              Clock clock = [] { return std::chrono::steady_clock::now(); });
+
+    // A clip, by identity, in the Project that was open when it was made.
+    struct Target {
+        std::uint64_t project = 0;
+        engine::ClipId clip{};
+        friend bool operator==(const Target&, const Target&) noexcept = default;
+    };
+
+    // The positions the user can type.
+    enum class Field { start, end, loop_start, loop_length };
+
+    // Where a position is on the waveform: 0 at the file's start, 1 at its end
+    // (a stretched clip's region may reach past it).
+    struct Markers {
+        double start = 0.0;
+        double end = 1.0;
+        double loop_start = 0.0;
+        double loop_end = 1.0;
+        friend bool operator==(const Markers&, const Markers&) noexcept = default;
+    };
+
+    struct View {
+        // False when no clip is selected.
+        bool shown = false;
+        Target target;
+        bool midi = false;
+        std::string name;
+        std::optional<engine::Colour> colour; // the clip's own
+        bool active = true;
+        std::optional<engine::LaunchQuantization> launch_quantization; // the clip's own
+        std::optional<engine::TimeSignature> time_signature;           // the clip's own
+
+        // The positions as the fields show them.
+        std::string start;
+        std::string end;
+        std::string loop_start;
+        std::string loop_length;
+        bool loop = false;
+        bool can_loop = true; // an unstretched clip cannot (AUD-12)
+
+        // Audio clips only.
+        double gain_db = 0.0;
+        bool declick = true;
+        bool stretch = false;
+        engine::StretchMode stretch_mode = engine::StretchMode::repitch;
+        std::shared_ptr<const engine::WaveformOverview> overview;
+        Markers markers;
+    };
+
+    // The selected clip.
+    [[nodiscard]] View view() const;
+
+    // Puts what was typed in a field. Text that is not a position changes
+    // nothing.
+    std::string set_position(const Target& target, Field field, const std::string& text);
+    std::string set_loop(const Target& target, bool loop);
+
+    // A clip is always called something: an empty name changes nothing.
+    std::string set_name(const Target& target, const std::string& name);
+    // Empty: the track's colour.
+    std::string set_colour(const Target& target, std::optional<engine::Colour> colour);
+    std::string set_active(const Target& target, bool active);
+    // Empty: the Project's, Global.
+    std::string set_launch_quantization(const Target& target,
+                                        std::optional<engine::LaunchQuantization> quantization);
+    // Empty: the Project's.
+    std::string set_time_signature(const Target& target,
+                                   std::optional<engine::TimeSignature> signature);
+
+    // Audio clips only.
+    std::string set_declick(const Target& target, bool declick);
+    std::string set_stretch(const Target& target, bool stretch);
+    std::string set_stretch_mode(const Target& target, engine::StretchMode mode);
+    // Gain, as its slider moves. The Project has it at once; the engine is
+    // given it at most every gain_interval, because each change compiles the
+    // Project. poll() hands over the last of a drag.
+    std::string set_gain_db(const Target& target, double gain_db);
+    static constexpr std::chrono::milliseconds gain_interval{50};
+
+    // Call regularly. Hands the engine what set_gain_db() held back.
+    void poll();
+
+    // The gain slider: from gain_floor_db, which reads "-inf dB" and is
+    // silence, to +24 dB (AUD-42).
+    static constexpr double gain_floor_db = -60.0;
+    [[nodiscard]] static ControlSpec gain_control();
+    [[nodiscard]] static double gain_from_control(double value) noexcept;
+    [[nodiscard]] static double control_from_gain(double gain_db) noexcept;
+
+private:
+    // Where the clip is now.
+    struct Place {
+        engine::TrackId track{};
+        std::size_t scene = 0;
+        const engine::AudioClip* audio = nullptr; // or:
+        const engine::MidiClip* midi = nullptr;
+    };
+    [[nodiscard]] std::optional<Place> find(const Target& target) const;
+    [[nodiscard]] engine::TimeSignature signature_of(const Place& place) const;
+    [[nodiscard]] static bool musical(const Place& place);
+    [[nodiscard]] clip_region::Region region_of(const Place& place) const;
+    // Throws as the Project's setters do.
+    void apply(const Place& place, const clip_region::Region& region);
+
+    // Finds the clip, makes the edit and hands it to the engine. `make` returns
+    // the message, if any, and may throw what a Project's setters throw.
+    template <class Make>
+    std::string edit(const Target& target, Make&& make);
+    void hand_over();
+
+    ProjectSession& session_;
+    engine::Engine& engine_;
+    Clock clock_;
+    std::optional<std::chrono::steady_clock::time_point> handed_over_;
+    bool held_back_ = false;
+};
+
+} // namespace evenflow::app

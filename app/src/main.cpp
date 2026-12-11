@@ -7,6 +7,7 @@
 
 #include "audio_controller.hpp"
 #include "chain_view.hpp"
+#include "clip_view.hpp"
 #include "grid_view.hpp"
 #include "mixer_view.hpp"
 #include "settings_folder.hpp"
@@ -15,6 +16,7 @@
 #include "transport_bar.hpp"
 
 #include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
@@ -27,6 +29,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -78,24 +81,25 @@ private:
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
-// middle with the chain area (UI-4) and the mixer strips under it, then a line
-// saying whether audio runs, and the problems status area (UI-22) at the
-// bottom.
+// middle with the mixer strips under it, the detail area (UI-4) of the selected
+// track's chain and the selected clip, then a line saying whether audio runs,
+// and the problems status area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
     static constexpr int status_area_height = 90;
     static constexpr int audio_status_height = 28;
 
     MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
-             MixerModel& mixer, ChainModel& chain, const PluginCatalog& plugins,
-             AudioController& audio)
+             MixerModel& mixer, ChainModel& chain, ClipModel& clips,
+             const PluginCatalog& plugins, AudioController& audio)
         : audio_(audio), transport_bar_(engine, project, grid), grid_(grid, scroll_),
-          chain_(chain, plugins), mixer_(mixer, scroll_), status_(audio.status_line()),
+          chain_(chain, plugins), clip_(clips), mixer_(mixer, scroll_), status_(audio.status_line()),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(chain_);
+        addAndMakeVisible(clip_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
@@ -122,8 +126,9 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
-        mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
+        clip_.setBounds(area.removeFromBottom(ClipView::preferred_height));
         chain_.setBounds(area.removeFromBottom(ChainView::preferred_height));
+        mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
         grid_.setBounds(area);
     }
 
@@ -144,6 +149,7 @@ private:
     TransportBar transport_bar_;
     GridView grid_;
     ChainView chain_;
+    ClipView clip_;
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
@@ -206,20 +212,26 @@ private:
 class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(engine::Engine& engine, ProjectSession& session, ChainModel& chain,
-               const PluginCatalog& plugins, AudioController& audio,
+               ClipModel& clips, const PluginCatalog& plugins, AudioController& audio,
                juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), session_(session), chain_(chain), plugins_(plugins), audio_(audio)
+          engine_(engine), session_(session), chain_(chain), clips_(clips), plugins_(plugins), audio_(audio)
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
         addKeyListener(commands.getKeyMappings());
         show_project();
         setResizable(true, true);
-        centreWithSize(1280, 760);
+        // Tall enough for some rows of the Grid above the detail area, if
+        // the screen is.
+        int height = 900;
+        if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            height = std::min(height, juce::roundToInt(screen->userBounds.getHeight()) - 40);
+        }
+        centreWithSize(1280, height);
         setVisible(true);
     }
 
@@ -241,7 +253,7 @@ public:
         clearContentComponent();
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_.project(), session_.grid(),
-                                     session_.mixer(), chain_, plugins_, audio_),
+                                     session_.mixer(), chain_, clips_, plugins_, audio_),
                         false);
         show_scan_problems_in_view();
         show_title();
@@ -327,6 +339,7 @@ private:
     engine::Engine& engine_;
     ProjectSession& session_;
     ChainModel& chain_;
+    ClipModel& clips_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
     std::optional<std::string> autosave_error_;
@@ -370,7 +383,8 @@ public:
             }
         });
         start_plugin_scan();
-        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, plugins_->catalog(),
+        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_,
+                                               plugins_->catalog(),
                                                audio_, commands_, *menu_);
         window_->show_scan_problems(plugins_->catalog().problems());
         startTimer(1000); // autosave checks its interval (PRJ-20)
@@ -393,6 +407,7 @@ public:
         window_.reset();
         menu_.reset();
         chain_.reset();
+        clips_.reset();
         plugins_.reset();
         audio_.stop();
         guard_.reset();
@@ -514,6 +529,7 @@ private:
                 .folders = engine::standard_clap_folders(engine::scan_environment_from_process()),
                 .cache_file = plugin_scan_cache_file(path_of(settings_folder()))});
         chain_ = std::make_unique<ChainModel>(*session_, engine_, plugins_->catalog());
+        clips_ = std::make_unique<ClipModel>(*session_, engine_);
         plugins_->start();
     }
 
@@ -769,6 +785,7 @@ private:
     // session and the engine.
     std::unique_ptr<PluginManager> plugins_;
     std::unique_ptr<ChainModel> chain_;
+    std::unique_ptr<ClipModel> clips_;
     PollTimer scan_timer_;
     AudioController audio_{engine_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;
