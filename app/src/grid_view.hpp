@@ -1,43 +1,68 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "shared_scroll.hpp"
+
+#include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/grid_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
 
-// The Grid (UI-1, UI-3): a column per track with a Slot per Scene, and the
-// track's stop control under each column (GRID-3).
+// The Grid (UI-1, UI-3): a column per track and a row per Scene, with a Slot
+// where they cross, the track names and their Stop controls (GRID-3) above,
+// and the Scene launch controls (GRID-10) in a pane at the right. The Slots
+// scroll both ways, the names and Stop controls follow the sideways scroll
+// and the Scene controls the vertical one, so they stay in view; the pane
+// does not scroll sideways, so every Scene stays reachable. The sideways
+// scroll is shared with the mixer strips (SharedScroll), which keeps each
+// strip under its column.
 //
-//   - Click a filled Slot to launch its clip.
-//   - Click a Scene's control, to the right of its row, to launch the whole
-//     row (GRID-10); it shows the Scene's number and name (GRID-12).
-//   - Click an empty Slot, or drop a WAV file on any Slot, to import into it.
-//   - Right-click a Slot to import into it, remove its clip, or set the
-//     clip's launch quantization (TR-11).
+// Editing (GRID-6), all by mouse:
+//   - The "Add..." button at the top right adds an Audio or MIDI Track or a
+//     Scene. The Edit menu and a right-click on a track name, a Scene
+//     control or a Slot give the actions for that thing: rename (also by
+//     double-click), colour, move, duplicate, delete, and for a Slot its
+//     launch quantization (TR-11) and import.
+//   - Drag a track name sideways, or a Scene control up and down, to move it.
+//   - Drag a clip to another Slot to move it, with Alt or Ctrl held to copy
+//     it. A clip dropped on a Slot of the wrong kind is refused with a
+//     message under the Grid.
+//   - A Slot's left edge and a Scene's left edge launch it when pressed
+//     (GRID-4); the rest of them selects, which is where dragging starts, so
+//     moving a clip does not launch it. Clicking an empty Slot makes a MIDI
+//     clip there, or asks for an audio file (drop one on a Slot too).
+//   - Selecting is by click; Delete, Duplicate and Launch act on the
+//     selection (see the window's Edit menu for their shortcuts).
 //
-// The playing Slot is highlighted, with a bar showing how far through the
-// clip it is; a launched Slot blinks until its quantization boundary
-// (GRID-5). A file that cannot be imported is explained under the Grid,
-// never in a dialog (UI-22).
+// The Grid can change under a menu, an editor, a file chooser or a drag that
+// is open: each remembers the track, Scene or clip by id and looks it up when
+// it acts, doing nothing if it is gone. The view follows tracks and Scenes
+// being added, removed and moved, whoever does it.
 //
-// The model must outlive the view.
+// Errors are explained in the message line under the Grid, never in a dialog
+// (UI-22). The model and the scroll must outlive the view.
 class GridView final : public juce::Component,
                        public juce::FileDragAndDropTarget,
-                       private juce::Timer {
+                       private juce::Timer,
+                       private juce::ScrollBar::Listener,
+                       private SharedScroll::Listener {
 public:
     // The Grid's columns, which the mixer strips below it line up with.
-    static constexpr int margin = 8;
-    static constexpr int column_width = 170;
-    static constexpr int gap = 3;
+    static constexpr int margin = grid_layout::margin;
+    static constexpr int column_width = grid_layout::column_width;
+    static constexpr int gap = grid_layout::gap;
 
-    explicit GridView(GridModel& model);
+    GridView(GridModel& model, SharedScroll& scroll);
     ~GridView() override;
 
     GridView(const GridView&) = delete;
@@ -47,29 +72,121 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override;
 
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
+    // The actions for what is selected, for the Edit menu and the right-click
+    // menus, plus Add.
+    void populate_menu(juce::PopupMenu& menu);
+    // The shortcuts' actions, on the selection (UI-20).
+    void delete_selected();
+    void duplicate_selected();
+    void launch_selected();
+    // Says something under the Grid (empty clears it).
+    void show_message(const std::string& message);
+
 private:
+    class Header;
+    class Body;
+    class Scenes;
+    friend class Header;
+    friend class Body;
+    friend class Scenes;
+
     struct Cell {
         std::size_t track = 0;
         std::size_t scene = 0;
     };
 
+    // What is being dragged, by id.
+    struct Drag {
+        enum class Kind { none, clip, track, scene };
+        Kind kind = Kind::none;
+        bool active = false; // moved far enough to be a drag
+        engine::TrackId track{};
+        engine::SceneId scene{};
+        juce::Point<int> pointer; // in this view's coordinates
+        bool copy = false;
+
+        [[nodiscard]] static Drag started(Kind kind, engine::TrackId track, engine::SceneId scene)
+        {
+            Drag drag;
+            drag.kind = kind;
+            drag.track = track;
+            drag.scene = scene;
+            return drag;
+        }
+    };
+
+    // What the rename editor is for, by id.
+    struct RenameTarget {
+        enum class Kind { none, track, scene, clip };
+        Kind kind = Kind::none;
+        engine::TrackId track{};
+        engine::SceneId scene{};
+    };
+
     void timerCallback() override;
+    void scrollBarMoved(juce::ScrollBar* bar, double new_start) override;
+    void scroll_moved() override;
+
+    // Structure and layout.
+    void sync_structure();
+    void update_layout();
+    void apply_scroll();
+    [[nodiscard]] int view_width() const;
+    [[nodiscard]] int scroll_x() const { return shared_.x(); }
+    void reveal_track(std::size_t track);
+    void reveal_scene(std::size_t scene);
+    void edited(); // after any edit made here
+    void drag_scroll();
+    [[nodiscard]] juce::Point<int> body_point(juce::Point<int> point) const;
+
+    // Hit testing, in the content's own coordinates.
     [[nodiscard]] juce::Rectangle<int> slot_bounds(Cell cell) const;
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;
-    [[nodiscard]] juce::Rectangle<int> scene_bounds(std::size_t scene) const;
-    [[nodiscard]] std::optional<std::size_t> scene_at(juce::Point<int> point) const;
-    void choose_file(Cell cell);
+    [[nodiscard]] std::optional<std::size_t> track_at(int x) const;
+    [[nodiscard]] std::optional<std::size_t> scene_at(int y) const;
+    [[nodiscard]] static juce::Colour colour_of(const engine::Colour& colour);
+
+    // Editing.
+    void show_selection_menu();
+    void add_menu_items(juce::PopupMenu& menu);
+    void add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colour> current,
+                         std::function<void(std::optional<engine::Colour>)> choose);
+    void begin_rename(RenameTarget target);
+    void finish_rename(bool apply);
+    [[nodiscard]] std::optional<juce::Rectangle<int>> rename_bounds() const;
     void import(Cell cell, const juce::File& file);
-    void show_menu(Cell cell);
+    void choose_file(Cell cell);
+    void make_midi_clip(Cell cell);
+    void end_drag();
+    void finish_drag(juce::Point<int> point);
 
     GridModel& model_;
-    std::vector<std::unique_ptr<juce::TextButton>> stop_buttons_;
+    SharedScroll& shared_;
+    int scroll_y_ = 0;
+    std::vector<engine::TrackId> tracks_;
+    std::vector<engine::SceneId> scenes_;
+
+    juce::Component header_clip_;
+    juce::Component body_clip_;
+    juce::Component scene_clip_;
+    std::unique_ptr<Header> header_;
+    std::unique_ptr<Body> body_;
+    std::unique_ptr<Scenes> scenes_view_;
+    juce::TextButton add_{"Add..."};
+    juce::ScrollBar hbar_{false};
+    juce::ScrollBar vbar_{true};
     juce::Label message_;
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> stop_buttons_;
+
+    Drag drag_;
+    RenameTarget rename_;
+    std::unique_ptr<juce::TextEditor> editor_;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 

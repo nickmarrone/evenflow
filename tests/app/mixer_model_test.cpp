@@ -177,3 +177,12 @@ TEST_CASE("A strip is found again by its track's id when tracks are added, moved
     CHECK_FALSE(mixer.track_position(ids[0]));
     CHECK(mixer.track_position(ids[1]) == 1);
 }
+
+TEST_CASE("A strip shows its track's colour", "[app][UI-1][GRID-6]")
+{
+    App app;
+    MixerModel mixer(app.project, app.engine);
+    CHECK_FALSE(mixer.strip(0).colour);
+    app.project.set_track_colour(app.project.tracks()[0].id, evenflow::engine::Colour{70, 110, 210});
+    CHECK(mixer.strip(0).colour == evenflow::engine::Colour{70, 110, 210});
+}

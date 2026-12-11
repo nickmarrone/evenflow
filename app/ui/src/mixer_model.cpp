@@ -43,6 +43,7 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
     return {.name = column.name,
+            .colour = column.colour,
             .volume_db = column.mixer.volume_db,
             .pan = column.mixer.pan,
             .mute = column.mixer.mute,

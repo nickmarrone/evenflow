@@ -30,6 +30,7 @@ public:
     // How one strip looks.
     struct StripView {
         std::string name;
+        std::optional<engine::Colour> colour; // the track's, as in the Grid
         double volume_db = 0.0; // -infinity for silence
         double pan = 0.0;       // -1 (left) to +1 (right)
         bool mute = false;

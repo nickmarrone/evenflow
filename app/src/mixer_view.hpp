@@ -2,6 +2,7 @@
 #pragma once
 
 #include "meter_bar.hpp"
+#include "shared_scroll.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/mixer_model.hpp>
@@ -15,23 +16,32 @@
 namespace evenflow::app {
 
 // The mixer strips (UI-1): one under each Grid column, in the same column, and
-// one for Main after the last. A track's strip has its volume (MIX-1), pan
-// (MIX-2), a Mute button (MIX-3) and a Solo button (MIX-4); Main's has its
-// volume (MIX-7). Every strip, Main's too, has its meter (MIX-5) above the
-// controls: the view polls the engine for the levels on its refresh timer.
+// one for Main in the pane at the right, under the Scene controls. A track's
+// strip has its volume (MIX-1), pan (MIX-2), a Mute button (MIX-3) and a Solo
+// button (MIX-4); Main's has its volume (MIX-7). Every strip, Main's too, has
+// its meter (MIX-5) above the controls: the view polls the engine for the
+// levels on its refresh timer.
+//
+// The strips scroll sideways with the Grid's columns (SharedScroll), so each
+// stays under its column; Main's does not scroll, so it is always reachable.
+// A strip belongs to its track by id: when tracks are added, removed or moved,
+// the strips are added, dropped or reordered with them, and what a strip's
+// controls do goes to its track whatever its position has become.
 //
 // Volume and pan are ValueSliders, so they take typed values, reset on a
 // double-click and show their value while dragged (UI-21). A Solo button
 // soloes its track alone; with Shift held it adds to the tracks already
 // soloed.
 //
-// The model must outlive the view.
-class MixerView final : public juce::Component, private juce::Timer {
+// The model and the scroll must outlive the view.
+class MixerView final : public juce::Component,
+                        private juce::Timer,
+                        private SharedScroll::Listener {
 public:
     // Matches the height the strips need.
     static constexpr int preferred_height = 142;
 
-    explicit MixerView(MixerModel& model);
+    MixerView(MixerModel& model, SharedScroll& scroll);
     ~MixerView() override;
 
     MixerView(const MixerView&) = delete;
@@ -41,6 +51,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override;
 
 private:
     struct Strip {
@@ -52,15 +64,25 @@ private:
         juce::Label name;
         MeterBar meter;
     };
+    // Paints the frames behind the strips, in the scrolled content.
+    class Frames;
 
     void timerCallback() override;
+    void scroll_moved() override;
+    void sync_strips();
     void show_state();
-    void add_strip(std::size_t track);
+    void make_strip(Strip& strip, engine::TrackId track);
     void layout(Strip& strip, int column);
+    void apply_scroll();
+    [[nodiscard]] int view_width() const;
 
     MixerModel& model_;
+    SharedScroll& shared_;
     double last_poll_ms_ = 0.0;
-    std::vector<std::unique_ptr<Strip>> strips_; // the tracks'
+    juce::Component clip_;
+    std::unique_ptr<Frames> content_;
+    std::vector<engine::TrackId> ids_; // the tracks the strips are for
+    std::vector<std::unique_ptr<Strip>> strips_; // the tracks', in order
     std::unique_ptr<Strip> main_;
 };
 

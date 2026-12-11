@@ -8,12 +8,14 @@
 #include "audio_controller.hpp"
 #include "grid_view.hpp"
 #include "mixer_view.hpp"
+#include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
@@ -21,6 +23,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <exception>
+#include <functional>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -77,9 +80,8 @@ public:
 
     MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
              MixerModel& mixer, AudioController& audio)
-        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid), mixer_(mixer),
-          status_(audio.status_line()),
-          problems_(engine)
+        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid, scroll_),
+          mixer_(mixer, scroll_), status_(audio.status_line()), problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
@@ -89,9 +91,13 @@ public:
         status_.settings_button().onClick = [&audio] { audio.show_settings(); };
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
         audio.set_status_area(&problems_);
+        // Space plays and stops from wherever the user last clicked, so a click
+        // on a button does not make the button take the space bar.
+        stop_buttons_taking_focus(*this);
     }
 
     StatusArea& problems() { return problems_; }
+    GridView& grid() { return grid_; }
 
     ~MainView() override
     {
@@ -110,7 +116,19 @@ public:
     }
 
 private:
+    static void stop_buttons_taking_focus(juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren()) {
+            if (auto* button = dynamic_cast<juce::Button*>(child)) {
+                button->setMouseClickGrabsKeyboardFocus(false);
+            }
+            stop_buttons_taking_focus(*child);
+        }
+    }
+
     AudioController& audio_;
+    // Shared by the Grid and the mixer, so the strips scroll with the columns.
+    SharedScroll scroll_;
     TransportBar transport_bar_;
     GridView grid_;
     MixerView mixer_;
@@ -123,21 +141,39 @@ enum CommandId : juce::CommandID {
     open_command = 0x2001,
     save_command,
     save_as_command,
+    play_stop_command,
+    launch_command,
+    duplicate_command,
+    delete_command,
 };
 
-// The menu bar: File, with Open, Save, Save As and Quit.
+// The menu bar: File, with Open, Save, Save As and Quit; and Edit, with the
+// shortcuts' actions and the actions for what is selected in the Grid, which
+// the window supplies (they depend on the selection, so the menu is built
+// each time it opens).
 class MenuBar final : public juce::MenuBarModel {
 public:
-    explicit MenuBar(juce::ApplicationCommandManager& commands) : commands_(commands)
+    MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items)
+        : commands_(commands), grid_items_(std::move(grid_items))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
 
-    juce::StringArray getMenuBarNames() override { return {"File"}; }
+    juce::StringArray getMenuBarNames() override { return {"File", "Edit"}; }
 
-    juce::PopupMenu getMenuForIndex(int, const juce::String&) override
+    juce::PopupMenu getMenuForIndex(int index, const juce::String&) override
     {
         juce::PopupMenu menu;
+        if (index == 1) {
+            menu.addCommandItem(&commands_, play_stop_command);
+            menu.addSeparator();
+            menu.addCommandItem(&commands_, launch_command);
+            menu.addCommandItem(&commands_, duplicate_command);
+            menu.addCommandItem(&commands_, delete_command);
+            menu.addSeparator();
+            grid_items_(menu);
+            return menu;
+        }
         menu.addCommandItem(&commands_, open_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
@@ -151,6 +187,7 @@ public:
 
 private:
     juce::ApplicationCommandManager& commands_;
+    std::function<void(juce::PopupMenu&)> grid_items_;
 };
 
 class MainWindow final : public juce::DocumentWindow {
@@ -215,6 +252,28 @@ public:
         }
     }
 
+    // The Grid in the window, or none while the Project is being replaced.
+    GridView* grid()
+    {
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        return view == nullptr ? nullptr : &view->grid();
+    }
+
+    // Says in the status area why a Project could not be saved or opened, or
+    // that it is no longer a problem, if `error` is empty (UI-22).
+    void show_project_error(const std::string& error)
+    {
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        if (view == nullptr) {
+            return;
+        }
+        if (error.empty()) {
+            view->problems().resolve(engine::ProblemKind::project_file);
+        } else {
+            view->problems().report({engine::ProblemKind::project_file, 0, 0}, error);
+        }
+    }
+
     void show_title()
     {
         setName(juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name);
@@ -260,9 +319,14 @@ public:
                               .getNonexistentChildFile("Evenflow Project", "", false);
         (void)scratch_folder_.createDirectory();
         session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
+        guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
-        menu_ = std::make_unique<MenuBar>(commands_);
+        menu_ = std::make_unique<MenuBar>(commands_, [this](juce::PopupMenu& menu) {
+            if (window_ != nullptr && window_->grid() != nullptr) {
+                window_->grid()->populate_menu(menu);
+            }
+        });
         window_ = std::make_unique<MainWindow>(engine_, *session_, audio_, commands_, *menu_);
         startTimer(1000); // autosave checks its interval (PRJ-20)
     }
@@ -273,28 +337,46 @@ public:
         // goes away.
         stopTimer();
         chooser_.reset();
+        save_chooser_.reset();
         window_.reset();
         menu_.reset();
         audio_.stop();
+        guard_.reset();
         session_.reset();
-        // Media imported into a Project never saved goes with the app; nothing
-        // asks to save first yet.
-        scratch_folder_.deleteRecursively();
+        // Media imported into a Project never saved goes with the app, but only
+        // once the user has said so: quitting asks first (systemRequestedQuit),
+        // and a quit that was never answered leaves the folder alone.
+        if (quit_confirmed_) {
+            scratch_folder_.deleteRecursively();
+        }
     }
 
-    void systemRequestedQuit() override { quit(); }
+    // Quitting, from the menu, the window's close button or the system, asks
+    // about unsaved changes first (UI-20); nothing is torn down until it is
+    // answered.
+    void systemRequestedQuit() override
+    {
+        (void)guard_->request([this] {
+            quit_confirmed_ = true;
+            quit();
+        });
+    }
 
-    // ---- The File menu (ApplicationCommandTarget) ---------------------------
+    // ---- The menus (ApplicationCommandTarget) -------------------------------
 
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({open_command, save_command, save_as_command});
+        commands.addArray({open_command, save_command, save_as_command, play_stop_command,
+                           launch_command, duplicate_command, delete_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
     {
         const auto command = juce::ModifierKeys::commandModifier;
+        const auto kind = session_ ? session_->grid().selection().kind
+                                   : GridModel::Selection::Kind::none;
+        using Kind = GridModel::Selection::Kind;
         switch (id) {
         case open_command:
             info.setInfo("Open...", "Opens a Project folder", "File", 0);
@@ -307,6 +389,26 @@ public:
         case save_as_command:
             info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
             info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        case play_stop_command:
+            info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::spaceKey, 0);
+            break;
+        case launch_command:
+            info.setInfo("Launch Selection", "Launches the selected clip or Scene", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
+            info.setActive(kind == Kind::clip || kind == Kind::scene);
+            break;
+        case duplicate_command:
+            info.setInfo("Duplicate", "Duplicates the selected clip, track or Scene", "Edit", 0);
+            info.addDefaultKeypress('d', command);
+            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
+            break;
+        case delete_command:
+            info.setInfo("Delete", "Deletes the selected clip, track or Scene", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
+            info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
+            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
             break;
         default:
             JUCEApplication::getCommandInfo(id, info);
@@ -326,16 +428,87 @@ public:
         case save_as_command:
             choose_folder_to_save_as();
             return true;
+        case play_stop_command:
+            if (engine_.transport().state().playing) {
+                (void)engine_.transport().stop();
+            } else {
+                (void)engine_.transport().play();
+            }
+            return true;
+        case launch_command:
+        case duplicate_command:
+        case delete_command:
+            return perform_on_grid(info);
         default:
             return JUCEApplication::perform(info);
         }
     }
 
 private:
-    static void show_error(const juce::String& title, const std::exception& error)
+    // Delete, Duplicate and Launch act on the Grid's selection. From the keyboard
+    // they apply only while the Grid has the focus, so Delete pressed with a
+    // slider or the transport focused never removes a track.
+    bool perform_on_grid(const InvocationInfo& info)
     {
-        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, title,
-                                               juce::String::fromUTF8(error.what()));
+        GridView* grid = window_ != nullptr ? window_->grid() : nullptr;
+        if (grid == nullptr) {
+            return false;
+        }
+        if (info.invocationMethod == InvocationInfo::fromKeyPress) {
+            auto* focused = juce::Component::getCurrentlyFocusedComponent();
+            if (focused == nullptr || (focused != grid && !grid->isParentOf(focused))) {
+                return false;
+            }
+        }
+        switch (info.commandID) {
+        case launch_command:
+            grid->launch_selected();
+            break;
+        case duplicate_command:
+            grid->duplicate_selected();
+            break;
+        default:
+            grid->delete_selected();
+            break;
+        }
+        return true;
+    }
+
+    // What the guard asks the user, and where it reports a failed save.
+    UnsavedChangesGuard::Prompts prompts()
+    {
+        return {
+            .ask =
+                [](const std::string& title, std::function<void(UnsavedChangesGuard::Answer)> reply) {
+                    using Answer = UnsavedChangesGuard::Answer;
+                    const auto options =
+                        juce::MessageBoxOptions()
+                            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                            .withTitle("Save changes?")
+                            .withMessage("The Project \"" + juce::String::fromUTF8(title.c_str())
+                                         + "\" has changes that are not saved.")
+                            .withButton("Save", 1)
+                            .withButton("Don't save", 2)
+                            .withButton("Cancel", 0);
+                    juce::AlertWindow::showAsync(options, [reply](int choice) {
+                        reply(choice == 1   ? Answer::save
+                              : choice == 2 ? Answer::discard
+                                            : Answer::cancel);
+                    });
+                },
+            .choose_folder =
+                [this](std::function<void(std::optional<std::filesystem::path>)> reply) {
+                    choose_folder(std::move(reply));
+                },
+            .report_error = [this](const std::string& message) { report_project_error(message); },
+        };
+    }
+
+    void report_project_error(const std::string& message)
+    {
+        if (window_ != nullptr) {
+            window_->show_project_error(message);
+        }
     }
 
     // Where the choosers start: beside the open Project, or in Documents.
@@ -351,17 +524,19 @@ private:
     {
         chooser_ = std::make_unique<juce::FileChooser>("Open a Project folder", start_folder(),
                                                        "project.json");
-        chooser_->launchAsync(juce::FileBrowserComponent::openMode |
-                                  juce::FileBrowserComponent::canSelectFiles |
-                                  juce::FileBrowserComponent::canSelectDirectories,
-                              [this](const juce::FileChooser& chooser) {
-                                  const juce::File chosen = chooser.getResult();
-                                  if (chosen != juce::File{}) {
-                                      // The folder, or its project.json.
-                                      open(chosen.isDirectory() ? chosen
-                                                                : chosen.getParentDirectory());
-                                  }
-                              });
+        chooser_->launchAsync(
+            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles |
+                juce::FileBrowserComponent::canSelectDirectories,
+            [this](const juce::FileChooser& chooser) {
+                const juce::File chosen = chooser.getResult();
+                if (chosen == juce::File{}) {
+                    return;
+                }
+                // The folder, or its project.json. The Project being replaced
+                // may have changes: ask only now that something will replace it.
+                const juce::File folder = chosen.isDirectory() ? chosen : chosen.getParentDirectory();
+                (void)guard_->request([this, folder] { open(folder); });
+            });
     }
 
     // Once a second: snapshots on this thread, writes on a background one.
@@ -406,17 +581,21 @@ private:
     void open_with(const juce::File& folder, bool recovered)
     {
         window_->hide_project();
+        std::string error;
         try {
             if (recovered) {
                 session_->open_recovered(path_of(folder));
             } else {
                 session_->open(path_of(folder));
             }
-        } catch (const std::exception& error) {
-            show_error("Could not open the Project", error);
+        } catch (const std::exception& problem) {
+            error = std::string("Could not open the Project: ") + problem.what();
         }
         // The opened Project, or, if it could not be opened, the one before.
         window_->show_project();
+        if (!error.empty()) {
+            report_project_error(error);
+        }
     }
 
     void save()
@@ -427,42 +606,61 @@ private:
         }
         try {
             session_->save();
+            report_project_error({});
         } catch (const std::exception& error) {
-            show_error("Could not save the Project", error);
+            report_project_error(std::string("Could not save the Project: ") + error.what());
         }
+    }
+
+    // Asks for the new Project folder; replies with it, or nothing if the user
+    // cancels. Has its own chooser, because a Save As that follows Open's
+    // question starts inside the open chooser's callback.
+    void choose_folder(std::function<void(std::optional<std::filesystem::path>)> reply)
+    {
+        save_chooser_ = std::make_unique<juce::FileChooser>(
+            "Save the Project as a new folder", start_folder().getChildFile("New Project"));
+        save_chooser_->launchAsync(
+            juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+            [reply = std::move(reply)](const juce::FileChooser& chooser) {
+                const juce::File chosen = chooser.getResult();
+                if (chosen == juce::File{}) {
+                    reply(std::nullopt);
+                } else {
+                    reply(path_of(chosen));
+                }
+            });
     }
 
     void choose_folder_to_save_as()
     {
-        chooser_ = std::make_unique<juce::FileChooser>(
-            "Save the Project as a new folder", start_folder().getChildFile("New Project"));
-        chooser_->launchAsync(juce::FileBrowserComponent::saveMode |
-                                  juce::FileBrowserComponent::canSelectFiles,
-                              [this](const juce::FileChooser& chooser) {
-                                  const juce::File chosen = chooser.getResult();
-                                  if (chosen == juce::File{}) {
-                                      return;
-                                  }
-                                  try {
-                                      session_->save_as(path_of(chosen));
-                                      window_->show_title();
-                                  } catch (const std::exception& error) {
-                                      show_error("Could not save the Project", error);
-                                  }
-                              });
+        choose_folder([this](std::optional<std::filesystem::path> folder) {
+            if (!folder) {
+                return;
+            }
+            try {
+                session_->save_as(*folder);
+                window_->show_title();
+                report_project_error({});
+            } catch (const std::exception& error) {
+                report_project_error(std::string("Could not save the Project: ") + error.what());
+            }
+        });
     }
 
     juce::File scratch_folder_;
+    // Set once the user has answered the question that quitting asks.
+    bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
     std::unique_ptr<ProjectSession> session_;
+    std::unique_ptr<UnsavedChangesGuard> guard_;
     AudioController audio_{engine_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;
     std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
     std::unique_ptr<juce::FileChooser> chooser_;
+    std::unique_ptr<juce::FileChooser> save_chooser_;
 };
-
 
 } // namespace
 } // namespace evenflow::app

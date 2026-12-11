@@ -16,6 +16,11 @@ inline constexpr int margin = 8;
 inline constexpr int column_width = 170;
 inline constexpr int gap = 3;
 inline constexpr int slot_height = 30;
+inline constexpr int scrollbar_width = 12;
+// The pane at the right that does not scroll sideways: the Scene launch
+// controls in the Grid, and Main's strip under them. Main and the Scenes stay
+// reachable however many tracks there are.
+inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
 
 // Where a track's column starts, and how wide the content of `tracks` columns
 // is.
