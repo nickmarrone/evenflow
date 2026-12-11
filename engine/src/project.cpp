@@ -374,8 +374,41 @@ std::optional<std::size_t> Project::duplicate_clip(TrackId track, std::size_t sc
     return std::nullopt;
 }
 
+Tick AudioClip::region_end_tick() const
+{
+    if (end_tick) {
+        return *end_tick;
+    }
+    if (!audio || anchors.empty()) {
+        return start_tick;
+    }
+    const AnchorMap map(anchors, 1.0, frames_per_tick(audio->sample_rate(), source_tempo));
+    return static_cast<Tick>(std::llround(map.tick_at(static_cast<double>(audio->frames()))));
+}
+
+Tempo AudioClip::implied_tempo() const
+{
+    if (!audio || anchors.size() < 2) {
+        return source_tempo;
+    }
+    const double frames = static_cast<double>(anchors.back().sample - anchors.front().sample);
+    const double ticks = static_cast<double>(anchors.back().tick - anchors.front().tick);
+    const double bpm = 60.0 * static_cast<double>(audio->sample_rate()) * ticks
+                       / (static_cast<double>(ticks_per_quarter_note) * frames);
+    return Tempo::from_bpm(bpm);
+}
+
+void Project::fit(AudioClip& clip) const
+{
+    FittedAnchors fitted = fit_anchors(clip.audio ? clip.audio->frames() : 0,
+                                       clip.audio ? clip.audio->sample_rate() : 1, tempo_,
+                                       time_signature_);
+    clip.anchors = std::move(fitted.anchors);
+    clip.source_tempo = fitted.source_tempo;
+}
+
 const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
-                                            const std::filesystem::path& file)
+                                            const std::filesystem::path& file, bool fit_to_tempo)
 {
     Slot& target = slot(track, scene);
     require_audio_track(find_track(tracks_, track));
@@ -392,11 +425,18 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     } else {
         overview = start_overview(folder_ / stored, audio);
     }
-    target.clip = AudioClip{.id = ClipId{next_id_++},
-                            .name = utf8(file.stem()),
-                            .file = std::move(stored),
-                            .audio = std::move(audio),
-                            .overview = std::move(overview)};
+    AudioClip clip;
+    clip.id = ClipId{next_id_++};
+    clip.name = utf8(file.stem());
+    clip.file = std::move(stored);
+    clip.audio = std::move(audio);
+    clip.overview = std::move(overview);
+    target.clip = std::move(clip);
+    if (fit_to_tempo) {
+        target.clip->stretch = true;
+        target.clip->loop = true;
+        fit(*target.clip);
+    }
     return *target.clip;
 }
 
@@ -426,6 +466,69 @@ void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t star
     }
     clip.start = start;
     clip.end = end;
+}
+
+void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
+{
+    AudioClip& clip = clip_in(track, scene);
+    if (stretch && clip.anchors.empty()) {
+        fit(clip);
+    }
+    clip.stretch = stretch;
+    if (!stretch) {
+        clip.loop = false; // only a stretched clip loops (AUD-12)
+    }
+}
+
+void Project::set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode)
+{
+    clip_in(track, scene).stretch_mode = mode;
+}
+
+void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors)
+{
+    AudioClip& clip = clip_in(track, scene);
+    if (!valid_anchors(anchors, clip.audio ? clip.audio->frames() : 0)) {
+        throw std::invalid_argument(
+            "Project: Anchors need at least one, with frames and ticks that increase, in the file");
+    }
+    clip.anchors = std::move(anchors);
+}
+
+void Project::set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
+                                   std::optional<Tick> end)
+{
+    AudioClip& clip = clip_in(track, scene);
+    if (start < 0 || (!end && clip.anchors.empty())) {
+        throw std::invalid_argument("Project: a clip's start is a tick from 0, and without an "
+                                    "end the clip needs Anchors");
+    }
+    AudioClip trial = clip;
+    trial.end_tick = end;
+    if (start >= trial.region_end_tick()) {
+        throw std::invalid_argument("Project: a clip's start must be before its end");
+    }
+    clip.start_tick = start;
+    clip.end_tick = end;
+}
+
+void Project::set_clip_loop(TrackId track, std::size_t scene, bool loop,
+                            std::optional<Tick> loop_start, std::optional<Tick> loop_length)
+{
+    AudioClip& clip = clip_in(track, scene);
+    if (loop) {
+        if (!clip.stretch) {
+            throw std::invalid_argument("Project: only a stretched clip can loop");
+        }
+        const Tick start = loop_start.value_or(clip.start_tick);
+        if (start < 0 || loop_length.value_or(clip.region_end_tick() - start) <= 0) {
+            throw std::invalid_argument("Project: a loop starts at tick 0 or later and lasts "
+                                        "longer than nothing");
+        }
+    }
+    clip.loop = loop;
+    clip.loop_start = loop_start;
+    clip.loop_length = loop_length;
 }
 
 void Project::set_clip_gain_db(TrackId track, std::size_t scene, double gain_db)

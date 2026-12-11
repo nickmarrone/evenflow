@@ -22,6 +22,7 @@ add_library(evenflow_engine
     src/process.cpp
     src/render_graph.cpp
     src/resample.cpp
+    src/stretch.cpp
     src/sha256.cpp
     src/project.cpp
     src/project_file.cpp

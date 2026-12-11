@@ -141,6 +141,13 @@ public:
         return denominator_;
     }
 
+    // How many ticks one sample lasts at this tempo: for placing audio that
+    // follows the tempo, such as stretched clips (AUD-10).
+    [[nodiscard]] constexpr double ticks_per_sample() const noexcept
+    {
+        return static_cast<double>(numerator_) / static_cast<double>(denominator_);
+    }
+
     // The position `samples` samples (>= 0) after `from`.
     [[nodiscard]] TickPosition advance(TickPosition from, std::int64_t samples) const noexcept;
 

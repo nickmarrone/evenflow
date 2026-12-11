@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/musical_time.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace evenflow::engine {
+
+// How a stretched clip changes speed (AUD-30). Milestone 1 plays Repitch; the
+// high-quality mode comes with ADR 0009's interface in a later ticket.
+enum class StretchMode : std::uint8_t {
+    // Speed and pitch change together, like tape.
+    repitch,
+};
+
+// An Anchor ties a frame of the clip's file to a musical position in the clip
+// (AUD-21). Between two Anchors the audio is stretched evenly.
+struct Anchor {
+    std::size_t sample = 0; // frame of the source file, at its own sample rate
+    Tick tick = 0;          // position in the clip, from 0
+    friend constexpr bool operator==(const Anchor&, const Anchor&) noexcept = default;
+};
+
+// The most bars a clip is guessed to hold (AUD-20).
+inline constexpr int max_guessed_bars = 16;
+
+// What AUD-20 finds for a file with no tempo of its own.
+struct FittedAnchors {
+    std::vector<Anchor> anchors; // never empty
+    // The tempo the file is read to have: the bar count's, or, for a file
+    // longer than 16 bars, the Project's.
+    Tempo source_tempo;
+};
+
+// Fits a file of `frames` frames at `sample_rate` to the Project (AUD-20):
+// assuming a clean loop of 1, 2, 4, 8 or 16 bars of `signature`, takes the bar
+// count whose tempo is closest to `project_tempo` (the smaller on a tie), and
+// places one Anchor at the start and one at the end. A file longer than 16
+// bars at the Project tempo, or an empty one, gets a single Anchor at the
+// start and plays at the Project tempo.
+[[nodiscard]] FittedAnchors fit_anchors(std::size_t frames, std::uint32_t sample_rate,
+                                        Tempo project_tempo, const TimeSignature& signature);
+
+// Whether `anchors` are valid for a file of `frames` frames: at least one, with
+// frames and ticks that strictly increase from 0 up, the frames inside the file.
+[[nodiscard]] bool valid_anchors(std::span<const Anchor> anchors, std::size_t frames) noexcept;
+
+// The frames of a file at `sample_rate` that last one tick at `tempo`.
+[[nodiscard]] constexpr double frames_per_tick(std::uint32_t sample_rate, Tempo tempo) noexcept
+{
+    return static_cast<double>(sample_rate) * 60.0
+           / (tempo.bpm() * static_cast<double>(ticks_per_quarter_note));
+}
+
+// Converts between a position in the clip (ticks) and a frame of the audio
+// through Anchors. Outside the first and last Anchor it carries on at the
+// speed of the nearest segment; with a single Anchor, at
+// `fallback_frames_per_tick`.
+//
+// Built on the UI thread; the lookups never allocate.
+class AnchorMap {
+public:
+    // `frame_scale` turns the Anchors' frames into the audio's own (the
+    // audio's sample rate over the file's, when the engine plays a converted
+    // copy).
+    AnchorMap(std::span<const Anchor> anchors, double frame_scale, double fallback_frames_per_tick);
+
+    // The frame playing at `tick`. `hint` is the segment the last call found;
+    // keep it between calls and a steadily moving tick costs next to nothing.
+    [[nodiscard]] double frame_at(double tick, std::size_t& hint) const noexcept;
+    // The tick at which `frame` plays.
+    [[nodiscard]] double tick_at(double frame) const noexcept;
+
+private:
+    struct Point {
+        double frame = 0.0;
+        double tick = 0.0;
+        double frames_per_tick = 0.0; // of the segment starting here
+    };
+    std::vector<Point> points_;
+};
+
+} // namespace evenflow::engine
