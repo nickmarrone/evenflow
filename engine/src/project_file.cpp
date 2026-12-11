@@ -184,6 +184,14 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     return value;
 }
 
+void fill_plugin(Value& entry, const PluginDevice& plugin)
+{
+    entry.add("id", id_value(plugin.id));
+    entry.add("format", Value::string("clap"));
+    entry.add("plugin", Value::string(plugin.plugin_id));
+    entry.add("name", Value::string(plugin.name));
+}
+
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
@@ -207,15 +215,15 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
             entry.add("level_volts", Value::number(device.level_volts));
         }
     }
-    // Plugin effects in chain order (TRK-1), likewise only when there are some.
+    // The plugins in chain order (TRK-1), likewise only when there are some:
+    // a MIDI Track's Instrument, then the effects.
+    if (track.instrument) {
+        fill_plugin(value.add("instrument", Value::object(true)), *track.instrument);
+    }
     if (!track.plugin_effects.empty()) {
         Value& effects = value.add("plugin_effects", Value::array());
-        for (const PluginEffect& effect : track.plugin_effects) {
-            Value& entry = effects.push(Value::object(true));
-            entry.add("id", id_value(effect.id));
-            entry.add("format", Value::string("clap"));
-            entry.add("plugin", Value::string(effect.plugin_id));
-            entry.add("name", Value::string(effect.name));
+        for (const PluginDevice& effect : track.plugin_effects) {
+            fill_plugin(effects.push(Value::object(true)), effect);
         }
     }
     // A MIDI Track's output, only when it has one (TRK-12).
@@ -602,9 +610,16 @@ private:
             }
         }
 
+        if (value.find("instrument") != nullptr) {
+            const Value& instrument = member(value, "instrument");
+            if (track.kind != TrackKind::midi) {
+                invalid(instrument, "only a MIDI Track has an Instrument");
+            }
+            track.instrument = read_plugin(instrument, ids);
+        }
         if (value.find("plugin_effects") != nullptr) {
             for (const Value& effect : array(value, "plugin_effects")) {
-                track.plugin_effects.push_back(read_plugin_effect(effect, ids));
+                track.plugin_effects.push_back(read_plugin(effect, ids));
             }
         }
 
@@ -648,19 +663,19 @@ private:
         return track;
     }
 
-    static PluginEffect read_plugin_effect(const Value& value, Ids& ids)
+    static PluginDevice read_plugin(const Value& value, Ids& ids)
     {
-        PluginEffect effect;
-        effect.id = DeviceId{ids.take(value)};
+        PluginDevice plugin;
+        plugin.id = DeviceId{ids.take(value)};
         if (text(value, "format") != "clap") {
             invalid(member(value, "format"), "a plugin's format is \"clap\"");
         }
-        effect.plugin_id = text(value, "plugin");
-        if (effect.plugin_id.empty()) {
+        plugin.plugin_id = text(value, "plugin");
+        if (plugin.plugin_id.empty()) {
             invalid(member(value, "plugin"), "\"plugin\" must name a plugin");
         }
-        effect.name = text(value, "name");
-        return effect;
+        plugin.name = text(value, "name");
+        return plugin;
     }
 
     static CvLevelDevice read_cv_level_device(const Value& value, Ids& ids)

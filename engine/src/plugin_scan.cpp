@@ -371,10 +371,15 @@ std::vector<ScanFolder> standard_clap_folders(const ScanEnvironment& environment
     return folders;
 }
 
-bool is_audio_effect(const PluginInfo& plugin) noexcept
+bool is_instrument(const PluginInfo& plugin) noexcept
 {
     // CLAP's feature names (clap/plugin-features.h).
-    return has_feature(plugin, "audio-effect") && !has_feature(plugin, "instrument");
+    return has_feature(plugin, "instrument");
+}
+
+bool is_audio_effect(const PluginInfo& plugin) noexcept
+{
+    return has_feature(plugin, "audio-effect") && !is_instrument(plugin);
 }
 
 fs::path clap_module_path(const fs::path& file)

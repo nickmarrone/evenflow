@@ -858,7 +858,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.kind = track.kind;
         // Only an Audio Track's play for now: a MIDI Track has no audio yet.
         if (track.kind == TrackKind::audio) {
-            for (const PluginEffect& effect : track.plugin_effects) {
+            for (const PluginDevice& effect : track.plugin_effects) {
                 node.effects.push_back(
                     EffectNode{.id = effect.id, .plugin = resolve ? resolve(effect) : nullptr});
             }

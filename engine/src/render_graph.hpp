@@ -448,7 +448,7 @@ using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>
 
 // Gives the instance that plays a plugin effect, or null if it cannot play
 // (PluginHost::resolve()).
-using EffectResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginEffect&)>;
+using EffectResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginDevice&)>;
 
 // What a Scene launch does to one track: launches the clip at index `clip`
 // in the track's list, stops the track, or leaves it alone.

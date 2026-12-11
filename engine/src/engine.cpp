@@ -388,7 +388,7 @@ void Engine::compile(const Project& project)
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_,
-        [this](const PluginEffect& effect) { return plugins_.resolve(effect); },
+        [this](const PluginDevice& effect) { return plugins_.resolve(effect); },
         [this](TrackId track) { return stretchers_for(track); });
     // Instances of effects no longer in the Project unload once the graphs
     // still playing them are freed.

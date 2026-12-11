@@ -36,7 +36,7 @@ void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noe
     }
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginEffect& effect)
+std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginDevice& effect)
 {
     if (sample_rate_ <= 0.0 || max_frames_ == 0) {
         return nullptr; // the graph is compiled again once the device is known
@@ -69,7 +69,7 @@ void PluginHost::end_compile() noexcept
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::load(const PluginEffect& effect)
+std::shared_ptr<HostedPlugin> PluginHost::load(const PluginDevice& effect)
 {
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {
         return plugin.format == effect.format && plugin.id == effect.plugin_id;

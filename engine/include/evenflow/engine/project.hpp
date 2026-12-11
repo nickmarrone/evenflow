@@ -233,11 +233,12 @@ struct CvLevelDevice {
     double level_volts = 0.0;
 };
 
-// A Plugin that is an audio effect in a track's chain (TRK-1). It runs in the
-// shared Sandbox (ADR 0005, PLG-11). The Project names it by format and id;
-// where its file is belongs to the user's settings, with the scan (PRJ-5).
+// A Plugin in a track's chain (TRK-1): its Instrument or an audio effect. It
+// runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
+// and id; where its file is belongs to the user's settings, with the scan
+// (PRJ-5).
 // Its state is not kept yet (PLG-50, #49).
-struct PluginEffect {
+struct PluginDevice {
     DeviceId id{};
     PluginFormat format = PluginFormat::clap;
     // The format's id for the plugin (reverse-domain for CLAP).
@@ -247,8 +248,8 @@ struct PluginEffect {
 };
 
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
-// MIDI Track holds MIDI clips and plays them out of its MIDI output, if it has
-// one (TRK-12).
+// MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
+// without one, out of its MIDI output if it has one (TRK-12).
 struct Track {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
@@ -261,12 +262,17 @@ struct Track {
     // alike. They are the only devices there are for now; a chain of devices
     // in order (TRK-1) will hold them.
     std::vector<CvLevelDevice> cv_level_devices;
+    // The plugin in a MIDI Track's Instrument position, if any (TRK-1, PLG-4):
+    // the track's notes play it, and its sound is the track's. Always empty on
+    // an Audio Track.
+    std::optional<PluginDevice> instrument{};
     // The plugin effects, in chain order (TRK-1, TRK-2): the track's audio
-    // passes through each in turn on its way to the mixer strip. Only an
-    // Audio Track's play for now; a MIDI Track has no audio yet (#46).
-    std::vector<PluginEffect> plugin_effects;
-    // A MIDI Track's output (TRK-12): empty sends its notes nowhere. Always
-    // empty on an Audio Track.
+    // passes through each in turn on its way to the mixer strip. On a MIDI
+    // Track that audio is its Instrument's; without one they do not run.
+    std::vector<PluginDevice> plugin_effects;
+    // A MIDI Track's output (TRK-12): empty sends its notes nowhere. A track
+    // with an Instrument plays that instead, and keeps the output it was
+    // given for when the Instrument goes. Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
 };
 
@@ -503,10 +509,19 @@ public:
     void set_cv_level_output(TrackId track, DeviceId device, std::optional<std::string> output);
     void set_cv_level(TrackId track, DeviceId device, double level_volts);
 
-    // ---- Plugin effects (TRK-1, PLG-4, PLG-11) --------------------------------
+    // ---- Plugins (TRK-1, PLG-4, PLG-11) ---------------------------------------
     //
     // These change the Project only; the engine loads and plays them once
     // handed the Project with Engine::update().
+
+    // Puts `plugin` in the MIDI Track's Instrument position, replacing the
+    // Instrument there. Throws std::out_of_range if there is no such track,
+    // and std::invalid_argument, changing nothing, unless the track is a MIDI
+    // Track and the plugin an instrument (is_instrument(), PLG-4).
+    DeviceId set_instrument(TrackId track, const PluginInfo& plugin);
+    // Takes the track's Instrument away, if it has one. Throws
+    // std::out_of_range if there is no such track.
+    void remove_instrument(TrackId track);
 
     // Adds `plugin` at the end of the track's chain of effects. Throws
     // std::out_of_range if there is no such track, and std::invalid_argument,

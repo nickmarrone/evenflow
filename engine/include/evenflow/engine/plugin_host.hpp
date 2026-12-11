@@ -74,7 +74,7 @@ public:
     // The instance that plays `effect`: the one it had, activated again if
     // the rate or block size changed, or a new one. Null if the plugin is not
     // installed or will not load (PLG-50), and before the engine has a rate.
-    [[nodiscard]] std::shared_ptr<HostedPlugin> resolve(const PluginEffect& effect);
+    [[nodiscard]] std::shared_ptr<HostedPlugin> resolve(const PluginDevice& effect);
     // Lets go of the instances of effects the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
@@ -87,7 +87,7 @@ private:
         bool used = false;
     };
 
-    std::shared_ptr<HostedPlugin> load(const PluginEffect& effect);
+    std::shared_ptr<HostedPlugin> load(const PluginDevice& effect);
 
     PluginHosting hosting_;
     std::shared_ptr<Sandbox> sandbox_;
