@@ -6,6 +6,7 @@
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -24,6 +25,7 @@
 namespace evenflow::engine {
 
 class RenderGraph;
+struct MixBus;
 struct TrackNode;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
@@ -87,6 +89,16 @@ struct TrackPlayback {
 //
 // Edits never click (RT-2): a clip that is removed, replaced, or stopped
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
+//
+// An Audio Track's plugin effects run in one shared Sandbox process (ADR 0005,
+// PLG-11), loaded by update() from the plugins set_plugin_hosting() names.
+// Each block the tracks with effects hand their audio to the Sandbox, which
+// processes every chain while the engine waits, and their sound in the mix is
+// what comes back: no latency is added. The wait is bounded: a Sandbox that
+// misses it leaves those tracks silent, without stalling the rest (PLG-12),
+// and posts a sandbox_late problem; until it has caught up it is not waited
+// for again. A missing effect silences its track and posts missing_plugin
+// (PLG-50).
 //
 // The UI-thread functions (update, launch_clip, stop_track, reclaim,
 // playback) must be called from one thread at a time, normally the UI thread.
@@ -158,6 +170,12 @@ public:
     // std::invalid_argument, changing nothing, for an empty name or a name used
     // twice.
     void set_midi_outputs(std::vector<std::string> names);
+
+    // Where the plugins are and how long a block waits for the Sandbox
+    // (PLG-11). The Project last handed over by update() is compiled again
+    // with them, loading what it can of the effects that were missing. Until
+    // it is called, every plugin effect is missing.
+    void set_plugin_hosting(PluginHosting hosting);
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
@@ -263,6 +281,7 @@ private:
     void apply_midi(TrackNode& track, const ClipCommand& command,
                     const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void render(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
@@ -293,6 +312,10 @@ private:
     std::vector<std::string> midi_outputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
+    PluginHost plugins_;
+    // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
+    // the block (PluginHosting::wait).
+    std::atomic<std::int64_t> plugin_wait_{-1};
 
     // Audio thread to UI thread.
     SpscQueue<RenderGraph*, 32> retired_;
@@ -307,6 +330,9 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
+    double seconds_per_frame_ = 0.0;
+    // The Sandbox missed a block and has not caught up yet: already reported.
+    bool sandbox_late_ = false;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.
     double ticks_per_frame_ = 0.0;

@@ -11,6 +11,7 @@ enum class ProblemKind : std::uint32_t {
     missing_media,  // a clip's file cannot be found
     missing_plugin, // a plugin is not installed
     sandbox_crash,  // a Sandbox died
+    sandbox_late,   // a Sandbox missed a block's deadline: its plugins played silence
     lost_sync,      // an external clock or sync source went away
     cv_clipping,    // a CV output is driven past its range
     audio_device,   // no audio device or server could be opened (IO-1, IO-5)

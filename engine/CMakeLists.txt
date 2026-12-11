@@ -26,6 +26,7 @@ add_library(evenflow_engine
     src/process.cpp
     src/render_graph.cpp
     src/resample.cpp
+    src/plugin_host.cpp
     src/sandbox.cpp
     src/stretch.cpp
     src/sha256.cpp

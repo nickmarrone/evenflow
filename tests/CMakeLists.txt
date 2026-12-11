@@ -55,6 +55,7 @@ add_executable(evenflow_tests
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
+    plugins/plugin_effect_playback_test.cpp
     plugins/sandbox_test.cpp
     plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp

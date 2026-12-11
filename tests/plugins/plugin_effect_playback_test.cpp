@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A CLAP effect on an Audio Track, run by the engine in the shared Sandbox
+// (ADR 0005, PLG-11): the track's audio passes through it within the block,
+// and a Sandbox that misses its deadline never stalls the audio thread. The
+// recorder effect records what it gets in the Sandbox process (TEST-5).
+
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include "common/plugin_spec.hpp"
+#include "host/plugin_paths.hpp"
+#include "host/recorder_log_reader.hpp"
+#include "host/scoped_log.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <signal.h>
+#endif
+
+using namespace evenflow::engine;
+namespace tp = evenflow::test_plugins;
+using evenflow::test::float_wav_file;
+using evenflow::test::TempFolder;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::size_t block = 512;
+const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
+
+// What the scan would have found for the recorder effect (PLG-1).
+PluginInfo recorder_effect()
+{
+    const tp::PluginSpec spec = tp::spec_for(tp::Kind::recorder_effect);
+    PluginInfo info;
+    info.format = PluginFormat::clap;
+    info.file = tp::plugin_bundle(tp::Format::clap, spec.slug);
+    info.id = std::string{spec.clap_id};
+    info.name = std::string{spec.name};
+    info.features = {"audio-effect", "utility", "stereo"};
+    return info;
+}
+
+// Hosting with the recorder effect installed, waiting `wait` at most per block.
+PluginHosting hosting(std::optional<std::chrono::nanoseconds> wait = 10s)
+{
+    return PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {recorder_effect()}, .wait = wait};
+}
+
+// Samples spread over the range, all exactly floats, different on each side.
+std::vector<std::vector<float>> test_clip(std::size_t frames)
+{
+    std::vector<std::vector<float>> channels(2, std::vector<float>(frames));
+    std::uint32_t seed = 4242;
+    for (std::size_t n = 0; n < frames; ++n) {
+        for (auto& channel : channels) {
+            seed = seed * 1664525u + 1013904223u;
+            channel[n] = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * 1.6f - 0.8f;
+        }
+    }
+    return channels;
+}
+
+// Audio Tracks each playing the same clip from their first Slot; launches
+// take effect at once.
+struct Session {
+    TempFolder sources;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    Engine engine;
+    std::vector<TrackId> tracks;
+    std::vector<ClipId> clips;
+    std::filesystem::path file;
+
+    explicit Session(std::size_t clip_frames = 8 * block)
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+        file = sources.write("clip.wav", float_wav_file(48000, test_clip(clip_frames)));
+    }
+
+    TrackId add_track()
+    {
+        tracks.push_back(project.add_audio_track("track " + std::to_string(tracks.size())));
+        clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
+        return tracks.back();
+    }
+
+    void launch_all()
+    {
+        for (std::size_t t = 0; t < tracks.size(); ++t) {
+            REQUIRE(engine.launch_clip(tracks[t], clips[t]));
+        }
+    }
+};
+
+bool same_bits(const std::vector<float>& a, const std::vector<float>& b)
+{
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+}
+
+bool silent(const std::vector<float>& samples)
+{
+    return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
+}
+
+std::vector<Problem> problems_of(Engine& engine)
+{
+    std::vector<Problem> problems;
+    while (const auto problem = engine.pop_problem()) {
+        problems.push_back(*problem);
+    }
+    return problems;
+}
+
+// The Sandbox's process, as the plugin in it recorded.
+std::int64_t sandbox_process(const std::filesystem::path& log)
+{
+    const auto opened = tp::events_of_kind(tp::read_recorder_log(log), "open");
+    REQUIRE_FALSE(opened.empty());
+    return opened.back().integer("pid");
+}
+
+void kill_process(std::int64_t id)
+{
+#ifdef _WIN32
+    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
+    REQUIRE(process != nullptr);
+    TerminateProcess(process, 9);
+    WaitForSingleObject(process, 10'000);
+    CloseHandle(process);
+#else
+    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
+#endif
+}
+
+} // namespace
+
+TEST_CASE("A CLAP effect on an Audio Track processes its audio bit-exactly within the block",
+          "[engine][PLG-11][RT-1][TRK-1][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 6 * block;
+    const tp::ScopedLog log;
+
+    // The same clip, played without the effect and through it.
+    Session plain;
+    (void)plain.add_track();
+    plain.engine.update(plain.project);
+    plain.launch_all();
+    const RenderedChannels dry = render_offline(plain.engine, stereo, frames);
+
+    Session effected;
+    const TrackId track = effected.add_track();
+    const DeviceId device = effected.project.add_plugin_effect(track, recorder_effect());
+    effected.engine.set_plugin_hosting(hosting());
+    RenderedChannels wet;
+    {
+        OfflineRenderer renderer(effected.engine, stereo);
+        effected.engine.update(effected.project);
+        effected.launch_all();
+        wet = renderer.render(frames);
+    }
+
+    REQUIRE_FALSE(silent(dry[0]));
+    // Unchanged to the bit, and not a sample late (PLG-11).
+    CHECK(same_bits(wet[0], dry[0]));
+    CHECK(same_bits(wet[1], dry[1]));
+    CHECK(problems_of(effected.engine).empty());
+
+    // It ran in the Sandbox, activated for the device, every block.
+    const auto events = tp::read_recorder_log(log.path());
+    const auto opened = tp::events_of_kind(events, "open");
+    REQUIRE(opened.size() == 1);
+    CHECK(opened[0].integer("pid") != ipc::current_process_id());
+    const auto activated = tp::events_of_kind(events, "activate");
+    REQUIRE(activated.size() == 1);
+    CHECK(activated[0].real("sample_rate") == 48000.0);
+    CHECK(activated[0].integer("max_frames") == static_cast<std::int64_t>(block));
+    (void)device;
+}
+
+TEST_CASE("Two tracks' effects in one Sandbox keep their own audio",
+          "[engine][PLG-11][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 4 * block;
+    const tp::ScopedLog log;
+
+    Session plain;
+    (void)plain.add_track();
+    plain.project.set_track_pan(plain.add_track(), -1.0);
+    plain.engine.update(plain.project);
+    plain.launch_all();
+    const RenderedChannels dry = render_offline(plain.engine, stereo, frames);
+
+    Session effected;
+    const TrackId first = effected.add_track();
+    const TrackId second = effected.add_track();
+    effected.project.set_track_pan(second, -1.0);
+    (void)effected.project.add_plugin_effect(first, recorder_effect());
+    (void)effected.project.add_plugin_effect(second, recorder_effect());
+    (void)effected.project.add_plugin_effect(second, recorder_effect());
+    effected.engine.set_plugin_hosting(hosting());
+    RenderedChannels wet;
+    {
+        OfflineRenderer renderer(effected.engine, stereo);
+        effected.engine.update(effected.project);
+        effected.launch_all();
+        wet = renderer.render(frames);
+    }
+    CHECK(same_bits(wet[0], dry[0]));
+    CHECK(same_bits(wet[1], dry[1]));
+    // Three instances, one Sandbox.
+    const auto events = tp::read_recorder_log(log.path());
+    const auto opened = tp::events_of_kind(events, "open");
+    REQUIRE(opened.size() == 3);
+    CHECK(opened[0].integer("pid") == opened[2].integer("pid"));
+}
+
+TEST_CASE("An edit keeps a plugin effect's instance playing",
+          "[engine][PLG-11][RT-2][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    Session session;
+    const TrackId track = session.add_track();
+    (void)session.project.add_plugin_effect(track, recorder_effect());
+    session.engine.set_plugin_hosting(hosting());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    (void)renderer.render(2 * block);
+
+    session.project.set_track_volume(track, -6.0);
+    (void)session.project.add_audio_track("another");
+    session.engine.update(session.project);
+    (void)renderer.render(2 * block);
+    session.engine.reclaim();
+
+    // Still the one instance, never activated again.
+    const auto events = tp::read_recorder_log(log.path());
+    CHECK(tp::events_of_kind(events, "open").size() == 1);
+    CHECK(tp::events_of_kind(events, "activate").size() == 1);
+    CHECK(tp::events_of_kind(events, "close").empty());
+
+    // Removing it unloads it once the graphs that played it are done.
+    session.project.remove_plugin_effect(track, session.project.track(track).plugin_effects[0].id);
+    session.engine.update(session.project);
+    (void)renderer.render(2 * block);
+    session.engine.reclaim();
+    CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "close").size() == 1);
+}
+
+TEST_CASE("A plugin effect that is not installed plays silence and is reported",
+          "[engine][PLG-11][PLG-50][test_plugins][TEST-5]")
+{
+    Session session;
+    const TrackId missing = session.add_track();
+    (void)session.add_track();
+    session.project.set_track_pan(missing, 1.0);
+    session.project.set_track_pan(session.tracks[1], -1.0);
+    const DeviceId device = session.project.add_plugin_effect(missing, recorder_effect());
+    // The scan found nothing.
+    session.engine.set_plugin_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s});
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    const RenderedChannels out = renderer.render(4 * block);
+
+    // Hard right is the missing one's side, hard left the other's.
+    CHECK(silent(out[1]));
+    CHECK_FALSE(silent(out[0]));
+    const auto problems = problems_of(session.engine);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::missing_plugin);
+    CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
+}
+
+TEST_CASE("A Sandbox that misses its deadline never stalls the audio thread",
+          "[engine][PLG-11][PLG-12][RT-1][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    Session session;
+    const TrackId with_effect = session.add_track();
+    const TrackId without = session.add_track();
+    session.project.set_track_pan(with_effect, 1.0);
+    session.project.set_track_pan(without, -1.0);
+    (void)session.project.add_plugin_effect(with_effect, recorder_effect());
+    session.engine.set_plugin_hosting(hosting());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    const RenderedChannels before = renderer.render(2 * block);
+    CHECK_FALSE(silent(before[1]));
+
+    // A short wait from now on; then the Sandbox dies.
+    session.engine.set_plugin_hosting(hosting(30ms));
+    kill_process(sandbox_process(log.path()));
+
+    const auto start = std::chrono::steady_clock::now();
+    const RenderedChannels late = renderer.render(block);
+    CHECK(std::chrono::steady_clock::now() - start < 2s);
+    // The track whose effect is lost plays silence; the other plays on.
+    CHECK(silent(late[1]));
+    CHECK_FALSE(silent(late[0]));
+    const auto problems = problems_of(session.engine);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::sandbox_late);
+
+    // It is not waited for again: many blocks take no time at all.
+    const auto then = std::chrono::steady_clock::now();
+    const RenderedChannels after = renderer.render(4 * block);
+    CHECK(std::chrono::steady_clock::now() - then < 1s);
+    CHECK(silent(after[1]));
+    CHECK_FALSE(silent(after[0]));
+    // Reported once, not once a block.
+    CHECK(problems_of(session.engine).empty());
+}

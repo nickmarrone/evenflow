@@ -19,6 +19,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "A plugin is not installed (plugin " + subject + ")";
     case engine::ProblemKind::sandbox_crash:
         return "A plugin's sandbox crashed (plugin " + subject + ")";
+    case engine::ProblemKind::sandbox_late:
+        return "The plugin sandbox was too slow: its plugins played silence";
     case engine::ProblemKind::lost_sync:
         return "Lost the external sync source";
     case engine::ProblemKind::cv_clipping:
