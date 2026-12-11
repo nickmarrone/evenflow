@@ -133,4 +133,10 @@ double AnchorMap::tick_at(double frame) const noexcept
     return point.tick + (frame - point.frame) / point.frames_per_tick;
 }
 
+double AnchorMap::frames_per_tick_at(double tick, std::size_t& hint) const noexcept
+{
+    (void)frame_at(tick, hint);
+    return points_[hint].frames_per_tick;
+}
+
 } // namespace evenflow::engine

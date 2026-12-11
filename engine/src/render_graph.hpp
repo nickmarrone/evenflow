@@ -17,6 +17,11 @@
 // fader move needs no new graph. The audio thread smooths what it reads with
 // GainRamps, and those, like the players, are carried over to the next graph,
 // as are the tracks' level meters (MIX-5).
+//
+// An Audio Track's plugin effects run in the shared Sandbox (PLG-11): each
+// block, every track with effects hands its audio to the Sandbox first
+// (send_effects()), the engine waits for the Sandbox once, and the mix then
+// takes those tracks' sound from the Sandbox's output.
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -26,9 +31,12 @@
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
+
+#include "stretch_engine.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,17 +52,30 @@
 
 namespace evenflow::engine {
 
-// How a stretched clip plays (AUD-10, AUD-30 Repitch): where each moment of
-// the clip falls in the audio, and the part of the clip that plays, in ticks.
+// How a stretched clip plays (AUD-10, AUD-30): where each moment of the clip
+// falls in the audio, and the part of the clip that plays, in ticks.
 // Immutable once compiled; the graph's ClipNode owns it, and the voices
 // playing it point to it.
 struct StretchPlan {
+    // High quality: the track's stretchers, which its voices play through.
+    // Null for Repitch.
+    std::shared_ptr<StretcherPool> stretchers;
     AnchorMap map;
     double start_tick = 0.0;
     double end_tick = 0.0; // without a loop, where the clip stops
     bool loop = false;
     double loop_start_tick = 0.0;
     double loop_end_tick = 0.0; // after loop_start_tick
+
+    // Whether a clip in the middle of playing plays the same audio at the same
+    // ticks under either plan (but for an end marker it has yet to reach).
+    [[nodiscard]] bool plays_as(const StretchPlan& other) const noexcept EVENFLOW_REALTIME
+    {
+        return map == other.map && loop == other.loop
+               && (!loop
+                   || (loop_start_tick == other.loop_start_tick
+                       && loop_end_tick == other.loop_end_tick));
+    }
 };
 
 // How a clip plays (AUD-40..46), in frames of the audio it plays.
@@ -112,6 +133,17 @@ struct Voice {
     double rate = 0.0;
     std::size_t elapsed = 0;
     std::size_t anchor_hint = 0;
+    // A stretched voice in High quality (high_quality_voice.hpp): its
+    // stretcher, and where it is feeding it from. `tick` then does not wrap
+    // round the loop; the feeding position counts the loop passes in
+    // feed_offset.
+    Stretcher* stretcher = nullptr;
+    std::int64_t feed_frame = 0; // the next frame of `audio` to feed
+    double feed_tick = 0.0;      // its tick in the clip, plus feed_offset
+    double feed_offset = 0.0;
+    double ratio = 0.0;          // output frames per input frame; 0 until primed
+    std::size_t trim = 0;        // output frames still to drop (the start delay)
+    bool lead_with_audio = false;
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
@@ -192,6 +224,11 @@ private:
     void update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
     void fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Fades out the stretched clip playing while the same clip fades in from
+    // where it is, played as `settings` now say (another Stretch mode, or in
+    // High quality other Anchors or another loop).
+    void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
     void render_voices(double* left, double* right, std::size_t frames,
                        double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
@@ -348,6 +385,22 @@ struct MixBus {
     std::size_t meter_slot_frames = 1;
 };
 
+// A plugin effect in a track's chain (TRK-1).
+struct EffectNode {
+    DeviceId id{};
+    // Null: missing, or it did not load; the track then plays silence (PLG-50).
+    std::shared_ptr<HostedPlugin> plugin;
+    // Whether it was posted as missing; carried over to the next graph.
+    bool reported = false;
+};
+
+// Where a track's sound comes from in the block being rendered.
+enum class EffectChain : std::uint8_t {
+    none,   // it has no effects running in this graph: its clips, as they are
+    sent,   // its clips went to the Sandbox; the sound is the chain's output
+    silent, // its chain cannot play: a missing effect, or a late Sandbox
+};
+
 struct TrackNode {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
@@ -359,6 +412,12 @@ struct TrackNode {
     std::vector<MidiClipNode> midi_clips;
     MidiPlayer midi_player;
     MidiDestination midi_destination;
+    // An Audio Track's plugin effects, in chain order (TRK-1, PLG-11).
+    std::vector<EffectNode> effects;
+    // Whether this graph runs them: a newer graph that takes the track over
+    // runs them from then on, so no instance runs twice in a block.
+    bool effects_live = true;
+    EffectChain chain = EffectChain::none;
     MixerSettings mixer;
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
@@ -381,6 +440,15 @@ struct TrackNode {
 // device's sample rate (AUD-5).
 using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
+
+// Gives the stretchers of a track that holds a clip in High quality (AUD-30),
+// the same for the track in every graph; or null, and the clip plays with
+// Repitch.
+using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>;
+
+// Gives the instance that plays a plugin effect, or null if it cannot play
+// (PluginHost::resolve()).
+using EffectResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginEffect&)>;
 
 // What a Scene launch does to one track: launches the clip at index `clip`
 // in the track's list, stops the track, or leaves it alone.
@@ -418,10 +486,14 @@ public:
     // output of `cv_outputs` it names (a device naming none is not sent), and
     // each MIDI Track sends to the MIDI output port of `midi_ports` that its
     // output names, the port's position in the list being its index (TRK-12).
-    // UI thread; allocates.
+    // Each Audio Track's plugin effects play the instances `resolve` gives
+    // (none: every effect is missing), and its clips in High quality play
+    // through the stretchers `stretchers` gives for the track (none: they play
+    // with Repitch). UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
-                std::span<const std::string> midi_ports = {});
+                std::span<const std::string> midi_ports = {},
+                const EffectResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // One for each CV output, in the order the outputs were given (CV-1).
@@ -455,6 +527,20 @@ public:
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread: the Sandbox this graph's effects run in, if any track has
+    // a chain to run in it; null otherwise.
+    [[nodiscard]] Sandbox* effects_sandbox() noexcept EVENFLOW_REALTIME;
+    // Audio thread, before mix_tracks() in each block: renders the next
+    // `frames` frames of each track with effects into the Sandbox, adding its
+    // chain to the block begun there; with no block begun (`sandbox` null),
+    // or a missing effect, the track plays silence. Returns whether any chain
+    // was added.
+    bool send_effects(Sandbox* sandbox, const MixBus& bus, std::size_t frames,
+                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread: the Sandbox missed the block, so the chains sent to it
+    // play silence (PLG-12).
+    void effects_late() noexcept EVENFLOW_REALTIME;
+
     // Audio thread: plays the MIDI Tracks' notes of the ticks of `block` into
     // `ports` (SYNC-6). A stopped transport ends every note.
     void render_midi(const TransportBlock& block, std::span<MidiBuffer* const> ports) noexcept

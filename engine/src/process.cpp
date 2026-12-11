@@ -36,10 +36,7 @@ namespace evenflow::engine::detail {
 
 #ifdef _WIN32
 
-namespace {
-
-// Quotes one argument the way CommandLineToArgvW and the C runtime read it back.
-std::wstring quote(const std::wstring& argument)
+std::wstring quote_argument(const std::wstring& argument)
 {
     std::wstring result = L"\"";
     std::size_t backslashes = 0;
@@ -61,18 +58,16 @@ std::wstring quote(const std::wstring& argument)
     return result;
 }
 
-} // namespace
-
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,
                            std::chrono::milliseconds timeout)
 {
     ProcessOutcome outcome;
 
-    std::wstring command_line = quote(executable.native());
+    std::wstring command_line = quote_argument(executable.native());
     for (const auto& argument : arguments) {
         command_line += L' ';
-        command_line += quote(argument.native());
+        command_line += quote_argument(argument.native());
     }
 
     // The child's standard handles all go to NUL.
