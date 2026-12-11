@@ -6,13 +6,19 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <ios>
-#include <locale>
-#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <version>
+
+#if !(defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L)
+#include <cerrno>
+#include <clocale>
+#include <cstdlib>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
+#endif
 
 namespace evenflow::engine::json {
 
@@ -115,14 +121,25 @@ bool to_double(std::string_view text, double& value)
     const auto result = std::from_chars(text.data(), end, value);
     return result.ec == std::errc{} && result.ptr == end;
 #else
-    // Standard libraries without floating-point from_chars (older libc++):
-    // the classic locale reads '.' as the decimal point whatever the user's
-    // locale, and rounds correctly.
-    std::istringstream in{std::string(text)};
-    in.imbue(std::locale::classic());
-    double read = 0.0;
-    in >> read;
-    if (in.fail() || in.peek() != std::char_traits<char>::eof() || !std::isfinite(read)) {
+    // Standard libraries without floating-point from_chars (Apple's libc++):
+    // strtod_l in the "C" locale reads '.' as the decimal point whatever the
+    // user's locale, and rounds correctly. A stream will not do: it refuses
+    // any value that underflows, subnormals included. The text has already
+    // passed the JSON number grammar, so strtod sees no hex, inf or spaces.
+    static const locale_t c_locale = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+    if (c_locale == nullptr) {
+        return false;
+    }
+    const std::string terminated(text);
+    char* end = nullptr;
+    errno = 0;
+    const double read = strtod_l(terminated.c_str(), &end, c_locale);
+    if (end != terminated.c_str() + terminated.size() || !std::isfinite(read)) {
+        return false;
+    }
+    // Underflow reports ERANGE for subnormals too, which read back exactly;
+    // refuse only what was rounded away to zero, as from_chars does.
+    if (errno == ERANGE && read == 0.0) {
         return false;
     }
     value = read;
