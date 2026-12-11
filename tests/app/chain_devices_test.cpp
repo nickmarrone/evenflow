@@ -1,0 +1,785 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The rest of the chain area (UI-4): CV level devices, CLAP effects and a MIDI
+// Track's output, the edits that make them (TRK-1, TRK-12, PLG-4, CV-20), and
+// that what they make is heard, sent and saved. Sound is observed through the
+// offline renderer and the loopback device, never real hardware.
+
+#include "plugin_test_support.hpp"
+
+#include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/control_model.hpp>
+#include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+
+#include "host/recorder_log_reader.hpp"
+#include "host/scoped_log.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <signal.h>
+#endif
+
+using namespace evenflow::app;
+using namespace evenflow::engine;
+using evenflow::test::found_plugin;
+using evenflow::test::TempFolder;
+using evenflow::test_plugins::Kind;
+using Catch::Approx;
+namespace tp = evenflow::test_plugins;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::uint32_t block = 64;
+// Main on outputs 0 and 1, then the CV outputs "Pitch" (10 V span) on 2 and
+// "Mod" (1 V span) on 3, and two MIDI ports.
+const AudioFormat format{.sample_rate = 48000.0,
+                         .max_block_frames = block,
+                         .output_channels = 4,
+                         .midi_output_ports = 2};
+
+PluginChoice choice_of(Kind kind)
+{
+    const auto plugin = found_plugin(kind);
+    return {plugin.format, plugin.id, plugin.name, plugin.vendor};
+}
+
+struct Rig {
+    TempFolder scratch;
+    TempFolder elsewhere;
+    TempFolder sources;
+    Engine engine;
+    ProjectSession session{engine, scratch.path() / "Untitled"};
+    PluginCatalog catalog;
+    DeviceOutputs outputs{{{"Pitch", 10.0}, {"Mod", 1.0}}, {"Synth", "Drums"}};
+    std::chrono::steady_clock::time_point now{};
+    ChainModel chain{session, engine, catalog, [this] { return outputs; }, [this] { return now; }};
+    std::size_t audio = 0; // positions in the Grid
+    std::size_t midi = 0;
+
+    Rig()
+    {
+        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
+        engine.set_midi_outputs({"Synth", "Drums"});
+        PluginScanResult result;
+        result.report.plugins = {found_plugin(Kind::recorder_instrument), found_plugin(Kind::crash),
+                                 found_plugin(Kind::recorder_effect)};
+        catalog.scan_done(result);
+        session.project().set_launch_quantization(LaunchQuantization::none());
+        midi = session.grid().add_midi_track();
+        session.save_as(elsewhere.path() / "Baseline");
+        REQUIRE_FALSE(session.has_unsaved_changes());
+        select_audio();
+    }
+
+    ChainModel::Target select_audio()
+    {
+        session.grid().select_track(audio);
+        return chain.view().target;
+    }
+    ChainModel::Target select_midi()
+    {
+        session.grid().select_track(midi);
+        return chain.view().target;
+    }
+    const Track& audio_track() { return session.project().tracks().at(audio); }
+    const Track& midi_track() { return session.project().tracks().at(midi); }
+    [[nodiscard]] bool changed() const { return session.has_unsaved_changes(); }
+    // A level set once the last hand-over is long past, so that the engine has it.
+    std::string level(const ChainModel::Target& target, DeviceId device, double volts)
+    {
+        now += 1s;
+        return chain.set_cv_level(target, device, volts);
+    }
+    void save_baseline() { session.save(); }
+};
+
+// What output channel `c` carries once the engine has what it was last given.
+float voltage_of(Engine& engine, std::size_t channel)
+{
+    OfflineRenderer renderer(engine, format);
+    const RenderedChannels out = renderer.render(2 * block);
+    return out[channel].back();
+}
+
+} // namespace
+
+// ---- CV level devices (CV-20) ---------------------------------------------------
+
+TEST_CASE("A CV level device is added, sent to an output, set in volts and removed",
+          "[app][CV-20][CV-21][UI-4]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    rig.save_baseline();
+
+    CHECK(rig.chain.add_cv_level_device(target).empty());
+
+    REQUIRE(rig.audio_track().cv_level_devices.size() == 1);
+    // On the first CV output there is, at 0 V.
+    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.0);
+    CHECK(rig.changed());
+    auto view = rig.chain.view();
+    REQUIRE(view.cv_devices.size() == 1);
+    const auto device = view.cv_devices[0].id;
+    CHECK(view.cv_devices[0].output == "Pitch");
+    CHECK(view.cv_devices[0].output_found);
+    CHECK(view.cv_devices[0].span_volts == 10.0);
+
+    // Its voltage reaches the output: 2.5 V of a 10 V span is a quarter.
+    CHECK(rig.level(target, device, 2.5).empty());
+    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 2.5);
+    CHECK(voltage_of(rig.engine, 2) == 0.25f);
+    CHECK(voltage_of(rig.engine, 3) == 0.0f);
+
+    // Sent to another output it leaves the first: 0.5 V of a 1 V span.
+    CHECK(rig.level(target, device, 0.5).empty());
+    CHECK(rig.chain.set_cv_output(target, device, "Mod").empty());
+    CHECK(rig.chain.view().cv_devices[0].span_volts == 1.0);
+    CHECK(voltage_of(rig.engine, 2) == 0.0f);
+    CHECK(voltage_of(rig.engine, 3) == 0.5f);
+
+    // Sent nowhere it sends nothing, and keeps its level.
+    CHECK(rig.chain.set_cv_output(target, device, std::nullopt).empty());
+    CHECK_FALSE(rig.audio_track().cv_level_devices[0].output.has_value());
+    CHECK(voltage_of(rig.engine, 3) == 0.0f);
+    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.5);
+
+    CHECK(rig.chain.set_cv_output(target, device, "Pitch").empty());
+    CHECK(rig.chain.remove_cv_level_device(target, device).empty());
+    CHECK(rig.audio_track().cv_level_devices.empty());
+    CHECK(rig.chain.view().cv_devices.empty());
+    CHECK(voltage_of(rig.engine, 2) == 0.0f);
+}
+
+TEST_CASE("A MIDI Track takes a CV level device too, and the device passes the track through",
+          "[app][CV-20][CV-21]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    CHECK(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    CHECK(rig.level(target, device, -5.0).empty());
+    REQUIRE(rig.midi_track().cv_level_devices.size() == 1);
+    CHECK(voltage_of(rig.engine, 2) == -0.5f);
+}
+
+TEST_CASE("With no CV output marked a new device sends nowhere, and says which outputs there are",
+          "[app][CV-20][CV-1]")
+{
+    Rig rig;
+    rig.outputs.cv.clear();
+    const auto target = rig.select_audio();
+
+    CHECK(rig.chain.add_cv_level_device(target).empty());
+
+    REQUIRE(rig.audio_track().cv_level_devices.size() == 1);
+    CHECK_FALSE(rig.audio_track().cv_level_devices[0].output.has_value());
+    const auto view = rig.chain.view();
+    CHECK(view.cv_outputs.empty());
+    CHECK(view.cv_devices.at(0).output_found); // sending nowhere is not a missing output
+    CHECK(view.cv_devices.at(0).span_volts == default_cv_span_volts);
+}
+
+TEST_CASE("A device whose CV output is gone keeps the name and says it is not found",
+          "[app][CV-20][CV-3]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    rig.outputs.cv = {{"Mod", 1.0}}; // "Pitch" was unmarked
+
+    const auto view = rig.chain.view();
+
+    REQUIRE(view.cv_devices.size() == 1);
+    CHECK(view.cv_devices[0].output == "Pitch");
+    CHECK_FALSE(view.cv_devices[0].output_found);
+    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+}
+
+TEST_CASE("The level control runs from minus to plus the span, 0 V by default",
+          "[app][CV-20][UI-21]")
+{
+    const ControlSpec spec = ChainModel::cv_level_control(10.0);
+    CHECK(spec.min == -10.0);
+    CHECK(spec.max == 10.0);
+    CHECK(spec.default_value == 0.0);
+    CHECK(spec.unit == "V");
+
+    ControlModel control(spec);
+    CHECK(control.set_text("2.5 V"));
+    CHECK(control.value() == 2.5);
+    CHECK(control.set_text("500 mV"));
+    CHECK(control.value() == Approx(0.5));
+    CHECK(control.set_text("-99"));
+    CHECK(control.value() == -10.0);
+    control.reset();
+    CHECK(control.value() == 0.0);
+    CHECK(control.display(2.5) == "2.50 V");
+    CHECK(ChainModel::cv_level_control(1.0).max == 1.0);
+
+    // The view carries the control of the output it sends to.
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    CHECK(rig.chain.view().cv_devices.at(0).control.max == 10.0);
+}
+
+TEST_CASE("A level beyond the output's span is shown as clipping", "[app][CV-4][CV-20]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+
+    REQUIRE(rig.level(target, device, 10.0).empty());
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).clipping);
+    REQUIRE(rig.level(target, device, 12.0).empty());
+    CHECK(rig.chain.view().cv_devices.at(0).clipping);
+    // The output holds what it can make.
+    CHECK(voltage_of(rig.engine, 2) == 1.0f);
+}
+
+TEST_CASE("The level slider reaches the output at once, then at most every interval",
+          "[app][CV-20][UI-21]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    OfflineRenderer renderer(rig.engine, format);
+    const auto heard = [&] { return renderer.render(2 * block)[2].back(); };
+
+    // The first move is heard at once.
+    rig.now += 1s;
+    CHECK(rig.chain.set_cv_level(target, device, 1.0).empty());
+    CHECK(heard() == Approx(0.1));
+    // Those just after are in the Project but held back from the engine...
+    rig.now += ChainModel::level_interval / 2;
+    CHECK(rig.chain.set_cv_level(target, device, 2.0).empty());
+    CHECK(rig.chain.set_cv_level(target, device, 3.0).empty());
+    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 3.0);
+    rig.chain.poll();
+    CHECK(heard() == Approx(0.1));
+    // ...until the interval is over, and the last of them is never lost.
+    rig.now += ChainModel::level_interval;
+    rig.chain.poll();
+    CHECK(heard() == Approx(0.3));
+    // Nothing is left to hand over.
+    rig.chain.poll();
+    CHECK(heard() == Approx(0.3));
+}
+
+TEST_CASE("Another edit hands over a level that was held back", "[app][CV-20]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    rig.now += 1s;
+    REQUIRE(rig.chain.set_cv_level(target, device, 1.0).empty());
+    REQUIRE(rig.chain.set_cv_level(target, device, 4.0).empty()); // held back
+
+    CHECK(rig.chain.add_cv_level_device(target).empty());
+
+    CHECK(voltage_of(rig.engine, 2) == Approx(0.4));
+}
+
+TEST_CASE("A CV edit that is refused changes nothing", "[app][CV-20]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    rig.save_baseline();
+
+    CHECK_FALSE(rig.chain.set_cv_output(target, device, "Not an output").empty());
+    CHECK_FALSE(rig.chain.set_cv_level(target, device, std::numeric_limits<double>::quiet_NaN()).empty());
+    CHECK_FALSE(rig.chain.set_cv_level(target, device, std::numeric_limits<double>::infinity()).empty());
+    CHECK_FALSE(rig.chain.set_cv_level(target, DeviceId{9999}, 1.0).empty());
+    CHECK_FALSE(rig.chain.set_cv_output(target, DeviceId{9999}, "Mod").empty());
+    CHECK_FALSE(rig.chain.remove_cv_level_device(target, DeviceId{9999}).empty());
+
+    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.0);
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("Every kind of edit to the chain is an unsaved change", "[app][UI-20][UI-4]")
+{
+    Rig rig;
+    const auto audio = rig.select_audio();
+    const auto midi = rig.select_midi();
+
+    const auto after = [&](auto&& edit) {
+        rig.save_baseline();
+        REQUIRE_FALSE(rig.changed());
+        edit();
+        CHECK(rig.changed());
+    };
+    after([&] { REQUIRE(rig.chain.add_cv_level_device(audio).empty()); });
+    const DeviceId cv = rig.audio_track().cv_level_devices.at(0).id;
+    after([&] { REQUIRE(rig.chain.set_cv_level(audio, cv, 1.5).empty()); });
+    after([&] { REQUIRE(rig.chain.set_cv_output(audio, cv, "Mod").empty()); });
+    after([&] { REQUIRE(rig.chain.remove_cv_level_device(audio, cv).empty()); });
+    after([&] { REQUIRE(rig.chain.add_effect(audio, choice_of(Kind::recorder_effect)).empty()); });
+    const DeviceId effect = rig.audio_track().plugin_effects.at(0).id;
+    after([&] { REQUIRE(rig.chain.remove_effect(audio, effect).empty()); });
+    after([&] { REQUIRE(rig.chain.set_midi_port(midi, "Drums").empty()); });
+    after([&] { REQUIRE(rig.chain.set_midi_channel(midi, 10).empty()); });
+    after([&] { REQUIRE(rig.chain.set_midi_port(midi, std::nullopt).empty()); });
+}
+
+// ---- Which track an edit is for -------------------------------------------------
+
+TEST_CASE("An edit made after the selection moved goes to the track it was opened for",
+          "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.select_audio();
+    rig.session.grid().select_track(rig.midi); // the menu is still open
+
+    CHECK(rig.chain.add_cv_level_device(opened_for).empty());
+    CHECK(rig.chain.add_effect(opened_for, choice_of(Kind::recorder_effect)).empty());
+
+    CHECK(rig.audio_track().cv_level_devices.size() == 1);
+    CHECK(rig.audio_track().plugin_effects.size() == 1);
+    CHECK(rig.midi_track().cv_level_devices.empty());
+    CHECK(rig.midi_track().plugin_effects.empty());
+}
+
+TEST_CASE("An edit for a track that was deleted changes nothing", "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.select_midi();
+    REQUIRE(rig.chain.add_cv_level_device(opened_for).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    rig.session.grid().remove_track(rig.midi);
+    (void)rig.session.grid().add_midi_track(); // another track in its place
+    rig.save_baseline();
+
+    CHECK_FALSE(rig.chain.add_cv_level_device(opened_for).empty());
+    CHECK_FALSE(rig.chain.remove_cv_level_device(opened_for, device).empty());
+    CHECK_FALSE(rig.chain.set_cv_level(opened_for, device, 1.0).empty());
+    CHECK_FALSE(rig.chain.set_cv_output(opened_for, device, "Mod").empty());
+    CHECK_FALSE(rig.chain.add_effect(opened_for, choice_of(Kind::recorder_effect)).empty());
+    CHECK_FALSE(rig.chain.remove_effect(opened_for, DeviceId{1}).empty());
+    CHECK_FALSE(rig.chain.set_midi_port(opened_for, "Drums").empty());
+    CHECK_FALSE(rig.chain.set_midi_channel(opened_for, 2).empty());
+
+    for (const auto& track : rig.session.project().tracks()) {
+        CHECK(track.cv_level_devices.empty());
+        CHECK(track.plugin_effects.empty());
+        CHECK_FALSE(track.midi_output.has_value());
+    }
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("An edit made after another Project was opened changes nothing", "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.select_audio();
+    // The same Project again: new in the session, with the same track ids.
+    rig.session.open(rig.elsewhere.path() / "Baseline");
+    REQUIRE(rig.session.project().tracks().at(rig.audio).id == opened_for.track);
+
+    CHECK_FALSE(rig.chain.add_cv_level_device(opened_for).empty());
+    CHECK_FALSE(rig.chain.add_effect(opened_for, choice_of(Kind::recorder_effect)).empty());
+
+    CHECK(rig.audio_track().cv_level_devices.empty());
+    CHECK(rig.audio_track().plugin_effects.empty());
+    CHECK_FALSE(rig.changed());
+}
+
+// ---- Audio effects (TRK-1, PLG-4) -----------------------------------------------
+
+TEST_CASE("An audio effect is added to an Audio Track, in order, and removed",
+          "[app][TRK-1][PLG-4][UI-4]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    rig.save_baseline();
+    CHECK(rig.chain.view().takes_effects);
+
+    CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+
+    REQUIRE(rig.audio_track().plugin_effects.size() == 2);
+    CHECK(rig.audio_track().plugin_effects[0].plugin_id == "org.evenflow.test.recorder-effect");
+    CHECK(rig.changed());
+    auto view = rig.chain.view();
+    REQUIRE(view.effects.size() == 2);
+    CHECK(view.effects[0].status.state == InstrumentStatus::State::ready);
+    CHECK(view.effects[0].status.text == "Evenflow Test Recorder Effect");
+    CHECK(view.effects[0].id != view.effects[1].id);
+
+    const auto first = view.effects[0].id;
+    const auto second = view.effects[1].id;
+    CHECK(rig.chain.remove_effect(target, first).empty());
+    REQUIRE(rig.audio_track().plugin_effects.size() == 1);
+    CHECK(rig.audio_track().plugin_effects[0].id == second);
+    CHECK(rig.chain.remove_effect(target, second).empty());
+    CHECK(rig.chain.view().effects.empty());
+    // Taking away what is not there is refused with a reason, and changes nothing.
+    CHECK_FALSE(rig.chain.remove_effect(target, second).empty());
+}
+
+TEST_CASE("Only audio effects are offered to the effect chain", "[app][PLG-4]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    rig.save_baseline();
+
+    CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::recorder_instrument)).empty());
+    CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::crash)).empty());
+    // A plugin the scan no longer finds.
+    CHECK_FALSE(rig.chain.add_effect(
+                       target, PluginChoice{PluginFormat::clap, "org.example.gone", "Gone", ""})
+                    .empty());
+
+    CHECK(rig.audio_track().plugin_effects.empty());
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("A MIDI Track takes audio effects after its Instrument", "[app][TRK-1]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    CHECK_FALSE(rig.chain.view().takes_effects);
+
+    // Without an Instrument there is no audio to put an effect on.
+    CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    CHECK(rig.midi_track().plugin_effects.empty());
+
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    CHECK(rig.chain.view().takes_effects);
+    CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    CHECK(rig.midi_track().plugin_effects.size() == 1);
+}
+
+TEST_CASE("An effect that is not installed stays in the Project and is shown as not found",
+          "[app][PLG-50]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    PluginCatalog without_it;
+    PluginScanResult result;
+    result.report.plugins = {found_plugin(Kind::crash)};
+    without_it.scan_done(result);
+    ChainModel chain(rig.session, rig.engine, without_it);
+
+    const auto view = chain.view();
+
+    REQUIRE(view.effects.size() == 1);
+    CHECK(view.effects[0].status.state == InstrumentStatus::State::not_found);
+    CHECK(view.effects[0].status.text.find("Evenflow Test Recorder Effect") != std::string::npos);
+    REQUIRE(rig.audio_track().plugin_effects.size() == 1);
+    CHECK(chain.remove_effect(view.target, view.effects[0].id).empty());
+}
+
+// ---- A MIDI Track's output (TRK-12) ---------------------------------------------
+
+TEST_CASE("A MIDI Track with no Instrument chooses its MIDI port and channel",
+          "[app][TRK-12][UI-4]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    rig.save_baseline();
+
+    auto view = rig.chain.view();
+    CHECK(view.midi_output.shown);
+    CHECK(view.midi_output.in_use);
+    CHECK_FALSE(view.midi_output.target.has_value());
+    CHECK(view.midi_ports == std::vector<std::string>{"Synth", "Drums"});
+
+    // A port, on the first channel until one is chosen.
+    CHECK(rig.chain.set_midi_port(target, "Drums").empty());
+    REQUIRE(rig.midi_track().midi_output.has_value());
+    CHECK(rig.midi_track().midi_output->port == "Drums");
+    CHECK(rig.midi_track().midi_output->channel == 1);
+    CHECK(rig.changed());
+
+    CHECK(rig.chain.set_midi_channel(target, 10).empty());
+    CHECK(rig.midi_track().midi_output->channel == 10);
+    // Another port keeps the channel.
+    CHECK(rig.chain.set_midi_port(target, "Synth").empty());
+    CHECK(rig.midi_track().midi_output == MidiOutputTarget{"Synth", 10});
+    view = rig.chain.view();
+    REQUIRE(view.midi_output.target.has_value());
+    CHECK(view.midi_output.port_found);
+
+    // None sends nowhere.
+    CHECK(rig.chain.set_midi_port(target, std::nullopt).empty());
+    CHECK_FALSE(rig.midi_track().midi_output.has_value());
+}
+
+TEST_CASE("A MIDI port or channel that is not valid is refused", "[app][TRK-12]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    // A channel needs a port first.
+    CHECK_FALSE(rig.chain.set_midi_channel(target, 3).empty());
+    REQUIRE(rig.chain.set_midi_port(target, "Synth").empty());
+    rig.save_baseline();
+
+    CHECK_FALSE(rig.chain.set_midi_port(target, "Not a port").empty());
+    CHECK_FALSE(rig.chain.set_midi_channel(target, 0).empty());
+    CHECK_FALSE(rig.chain.set_midi_channel(target, 17).empty());
+
+    CHECK(rig.midi_track().midi_output == MidiOutputTarget{"Synth", 1});
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("An Audio Track has no MIDI output", "[app][TRK-12]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    CHECK_FALSE(rig.chain.view().midi_output.shown);
+
+    CHECK_FALSE(rig.chain.set_midi_port(target, "Synth").empty());
+    CHECK_FALSE(rig.audio_track().midi_output.has_value());
+}
+
+TEST_CASE("A MIDI output is not in use while the track has an Instrument, and is kept for when it goes",
+          "[app][TRK-12][TRK-1]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.set_midi_port(target, "Drums").empty());
+    REQUIRE(rig.chain.set_midi_channel(target, 4).empty());
+
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    auto view = rig.chain.view();
+    CHECK(view.midi_output.shown);
+    CHECK_FALSE(view.midi_output.in_use);
+    CHECK(view.midi_output.target == MidiOutputTarget{"Drums", 4});
+
+    REQUIRE(rig.chain.remove_instrument(target).empty());
+    view = rig.chain.view();
+    CHECK(view.midi_output.in_use);
+    CHECK(view.midi_output.target == MidiOutputTarget{"Drums", 4});
+}
+
+TEST_CASE("A MIDI port the device no longer has is shown as not found and kept", "[app][TRK-12]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.set_midi_port(target, "Drums").empty());
+    rig.outputs.midi_ports = {"Synth"};
+
+    const auto view = rig.chain.view();
+
+    CHECK_FALSE(view.midi_output.port_found);
+    CHECK(rig.midi_track().midi_output->port == "Drums");
+    // The channel can still be changed without choosing a port again.
+    CHECK(rig.chain.set_midi_channel(target, 2).empty());
+}
+
+TEST_CASE("The notes of a MIDI Track reach the MIDI port and channel chosen for it",
+          "[app][TRK-12][SYNC-6]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    const TrackId track = target.track;
+    REQUIRE(rig.session.grid().create_midi_clip(rig.midi, 0).empty());
+    rig.session.project().add_midi_note(
+        track, 0, MidiNote{.pitch = 64, .start = 0, .length = ticks_per_quarter_note, .velocity = 90});
+    REQUIRE(rig.chain.set_midi_port(target, "Drums").empty());
+    REQUIRE(rig.chain.set_midi_channel(target, 10).empty());
+    rig.engine.update(rig.session.project());
+
+    LoopbackDevice device(rig.engine, format);
+    const ClipId clip = rig.midi_track().slots.at(0).midi_clip->id;
+    REQUIRE(rig.engine.launch_clip(track, clip));
+    device.step(48000 / 2); // a quarter note is half a second at 120 BPM
+    // Another port and channel, between runs.
+    REQUIRE(rig.chain.set_midi_port(target, "Synth").empty());
+    REQUIRE(rig.chain.set_midi_channel(target, 3).empty());
+
+    std::vector<MidiMessage> drums;
+    for (const auto& record : device.midi_events(1)) {
+        drums.push_back(record.message);
+    }
+    REQUIRE_FALSE(drums.empty());
+    CHECK(drums.front() == MidiMessage::note_on(9, 64, 90)); // channel 10 is 9 on the wire
+    CHECK(std::ranges::all_of(drums, [](const MidiMessage& m) { return m.channel() == 9; }));
+
+    // From now on the notes go to the port and channel chosen after.
+    device.clear_midi_events();
+    device.step(48000 * 2); // the clip loops
+    CHECK(std::ranges::none_of(device.midi_events(1), [](const LoopbackDevice::MidiRecord& record) {
+        return record.message.is_note_on();
+    }));
+    const auto& synth = device.midi_events(0);
+    REQUIRE_FALSE(synth.empty());
+    CHECK(synth.front().message == MidiMessage::note_on(2, 64, 90));
+    device.stop();
+}
+
+// ---- A CLAP effect is heard (PLG-11) --------------------------------------------
+
+namespace {
+
+// Audio Track 0 plays a constant clip, with the repo's recorder effect installed
+// and hosted in the real Sandbox.
+struct EffectRig {
+    EffectRig()
+    {
+        file = rig.sources.write("tone.wav",
+                                 evenflow::test::float_wav_file(
+                                     48000, {std::vector<float>(48000, 0.5f), std::vector<float>(48000, 0.5f)}));
+        REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
+        rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                    .plugins = {found_plugin(Kind::recorder_effect)},
+                                                    .wait = 10s});
+        target = rig.select_audio();
+    }
+
+    Rig rig;
+    std::filesystem::path file;
+    ChainModel::Target target;
+    const tp::ScopedLog log;
+};
+
+void kill_process(std::int64_t id)
+{
+#ifdef _WIN32
+    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
+    REQUIRE(process != nullptr);
+    TerminateProcess(process, 9);
+    WaitForSingleObject(process, 10'000);
+    CloseHandle(process);
+#else
+    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
+#endif
+}
+
+bool silent(const std::vector<float>& samples)
+{
+    return std::ranges::all_of(samples, [](float s) { return s == 0.0f; });
+}
+
+} // namespace
+
+TEST_CASE("A CLAP effect added in the chain is heard, and gone when removed",
+          "[app][PLG-11][TRK-1][test_plugins][TEST-5]")
+{
+    EffectRig fixture;
+    Rig& rig = fixture.rig;
+    OfflineRenderer renderer(rig.engine, format);
+    const ClipId clip = rig.audio_track().slots.at(0).clip->id;
+    REQUIRE(rig.engine.launch_clip(fixture.target.track, clip));
+    const RenderedChannels dry = renderer.render(4 * block);
+    REQUIRE_FALSE(silent(dry[0]));
+
+    REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
+    REQUIRE(rig.engine.missing_plugins().empty());
+    const RenderedChannels wet = renderer.render(4 * block);
+
+    // The audio passes through it to the bit, and the plugin ran in the Sandbox.
+    CHECK(wet[0].back() == dry[0].back());
+    CHECK(wet[1].back() == dry[1].back());
+    auto events = tp::read_recorder_log(fixture.log.path());
+    CHECK(tp::events_of_kind(events, "open").size() == 1);
+    CHECK(tp::events_of_kind(events, "activate").size() == 1);
+    CHECK(tp::events_of_kind(events, "close").empty());
+    CHECK_FALSE(rig.engine.pop_problem().has_value());
+
+    // Taking it away unloads it, and the track plays on without it.
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    REQUIRE(rig.chain.remove_effect(fixture.target, device).empty());
+    const RenderedChannels after = renderer.render(4 * block);
+    rig.engine.reclaim();
+    CHECK(after[0].back() == dry[0].back());
+    CHECK(rig.chain.view().effects.empty());
+    events = tp::read_recorder_log(fixture.log.path());
+    CHECK(tp::events_of_kind(events, "close").size() == 1);
+}
+
+TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sandbox is silence",
+          "[app][PLG-11][PLG-12][test_plugins][TEST-5]")
+{
+    EffectRig fixture;
+    Rig& rig = fixture.rig;
+    OfflineRenderer renderer(rig.engine, format);
+    const ClipId clip = rig.audio_track().slots.at(0).clip->id;
+    REQUIRE(rig.engine.launch_clip(fixture.target.track, clip));
+    REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
+    REQUIRE_FALSE(silent(renderer.render(4 * block)[0]));
+
+    // A short wait from now on; then the Sandbox dies.
+    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                .plugins = {found_plugin(Kind::recorder_effect)},
+                                                .wait = 30ms});
+    const auto opened = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "open");
+    REQUIRE_FALSE(opened.empty());
+    kill_process(opened.back().integer("pid"));
+
+    CHECK(silent(renderer.render(4 * block)[0]));
+    CHECK(silent(renderer.render(4 * block)[1]));
+}
+
+// ---- Save and open --------------------------------------------------------------
+
+TEST_CASE("The CV levels, effects and MIDI output are there after saving and opening the Project",
+          "[app][PRJ-2][CV-20][TRK-1][TRK-12]")
+{
+    Rig rig;
+    const auto audio = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(audio).empty());
+    const auto cv = rig.chain.view().cv_devices.at(0).id;
+    REQUIRE(rig.chain.set_cv_output(audio, cv, "Mod").empty());
+    REQUIRE(rig.chain.set_cv_level(audio, cv, -0.25).empty());
+    REQUIRE(rig.chain.add_effect(audio, choice_of(Kind::recorder_effect)).empty());
+    const auto midi = rig.select_midi();
+    REQUIRE(rig.chain.set_midi_port(midi, "Drums").empty());
+    REQUIRE(rig.chain.set_midi_channel(midi, 12).empty());
+    REQUIRE(rig.chain.add_cv_level_device(midi).empty());
+    rig.session.save_as(rig.elsewhere.path() / "Song");
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    rig.session.open(rig.elsewhere.path() / "Song");
+
+    rig.select_audio();
+    auto view = rig.chain.view();
+    REQUIRE(view.cv_devices.size() == 1);
+    CHECK(view.cv_devices[0].output == "Mod");
+    CHECK(view.cv_devices[0].level_volts == -0.25);
+    REQUIRE(view.effects.size() == 1);
+    CHECK(view.effects[0].status.state == InstrumentStatus::State::ready);
+    CHECK(view.effects[0].status.text == "Evenflow Test Recorder Effect");
+    rig.select_midi();
+    view = rig.chain.view();
+    CHECK(view.midi_output.target == MidiOutputTarget{"Drums", 12});
+    REQUIRE(view.cv_devices.size() == 1);
+    CHECK(view.cv_devices[0].output == "Pitch");
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    // And it plays: the opened Project's voltage is at the output.
+    CHECK(voltage_of(rig.engine, 3) == Approx(-0.25));
+}

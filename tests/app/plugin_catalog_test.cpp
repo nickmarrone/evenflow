@@ -93,11 +93,39 @@ TEST_CASE("Instruments are grouped by vendor, those with none last", "[app][PLG-
     REQUIRE(groups.size() == 3);
     // One group for a vendor spelt in two cases.
     CHECK(groups[0].vendor == "alpha");
-    CHECK(names(groups[0].instruments) == std::vector<std::string>{"Bass", "Keys"});
+    CHECK(names(groups[0].plugins) == std::vector<std::string>{"Bass", "Keys"});
     CHECK(groups[1].vendor == "Zeta");
-    CHECK(names(groups[1].instruments) == std::vector<std::string>{"Organ", "Pad"});
+    CHECK(names(groups[1].plugins) == std::vector<std::string>{"Organ", "Pad"});
     CHECK(groups[2].vendor == "Other");
-    CHECK(names(groups[2].instruments) == std::vector<std::string>{"Lead"});
+    CHECK(names(groups[2].plugins) == std::vector<std::string>{"Lead"});
+}
+
+PluginInfo effect(std::string name, std::string vendor)
+{
+    PluginInfo plugin = instrument(std::move(name), std::move(vendor));
+    plugin.features = {"audio-effect", "stereo"};
+    return plugin;
+}
+
+TEST_CASE("The effect picker lists audio effects only, sorted and grouped by vendor",
+          "[app][PLG-4]")
+{
+    PluginCatalog catalog;
+    catalog.scan_done(found({found_plugin(Kind::recorder_instrument), instrument("Lead", "A"),
+                             effect("Verb", "Zeta"), effect("delay", "Alpha"), effect("Comp", "alpha"),
+                             effect("Tape", "")}));
+
+    // The instruments are not offered, though the scan found them.
+    CHECK(names(catalog.effects())
+          == std::vector<std::string>{"Comp", "delay", "Tape", "Verb"});
+    const auto groups = catalog.effect_groups();
+    REQUIRE(groups.size() == 3);
+    CHECK(groups[0].vendor == "alpha");
+    CHECK(names(groups[0].plugins) == std::vector<std::string>{"Comp", "delay"});
+    CHECK(groups[1].vendor == "Zeta");
+    CHECK(groups[2].vendor == "Other");
+    // And the instrument picker does not offer the effects.
+    CHECK(catalog.instruments().size() == 2);
 }
 
 TEST_CASE("A plugin is found by format and id", "[app][PLG-1]")

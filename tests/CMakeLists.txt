@@ -7,6 +7,7 @@ add_subdirectory(test_plugins)
 add_executable(evenflow_tests
     app/audio_session_test.cpp
     app/audio_settings_test.cpp
+    app/chain_devices_test.cpp
     app/chain_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp

@@ -27,12 +27,12 @@ std::string file_name(const std::filesystem::path& file)
     return {reinterpret_cast<const char*>(name.data()), name.size()};
 }
 
-InstrumentChoice choice_of(const engine::PluginInfo& plugin)
+PluginChoice choice_of(const engine::PluginInfo& plugin)
 {
     return {plugin.format, plugin.id, plugin.name.empty() ? plugin.id : plugin.name, plugin.vendor};
 }
 
-bool before(const InstrumentChoice& a, const InstrumentChoice& b)
+bool before(const PluginChoice& a, const PluginChoice& b)
 {
     return std::tuple(lower(a.name), lower(a.vendor), a.id)
            < std::tuple(lower(b.name), lower(b.vendor), b.id);
@@ -77,39 +77,64 @@ const engine::PluginInfo* PluginCatalog::find(engine::PluginFormat format,
     return found == plugins_.end() ? nullptr : &*found;
 }
 
-std::vector<InstrumentChoice> PluginCatalog::instruments() const
+std::vector<PluginChoice> PluginCatalog::choices(bool instruments) const
 {
-    std::vector<InstrumentChoice> choices;
+    std::vector<PluginChoice> result;
     for (const engine::PluginInfo& plugin : plugins_) {
-        if (engine::is_instrument(plugin)) {
-            choices.push_back(choice_of(plugin));
+        if (instruments ? engine::is_instrument(plugin) : engine::is_audio_effect(plugin)) {
+            result.push_back(choice_of(plugin));
         }
     }
-    std::ranges::sort(choices, before);
-    return choices;
+    std::ranges::sort(result, before);
+    return result;
 }
 
-std::vector<InstrumentGroup> PluginCatalog::instrument_groups() const
+namespace {
+
+// By vendor, vendors in order and the plugins that name none last.
+std::vector<PluginGroup> grouped(std::vector<PluginChoice> choices)
 {
-    std::vector<InstrumentGroup> groups;
-    for (InstrumentChoice& choice : instruments()) {
+    std::vector<PluginGroup> groups;
+    for (PluginChoice& choice : choices) {
         const std::string vendor = choice.vendor.empty() ? "Other" : choice.vendor;
-        auto group = std::ranges::find_if(groups, [&](const InstrumentGroup& candidate) {
+        auto group = std::ranges::find_if(groups, [&](const PluginGroup& candidate) {
             return lower(candidate.vendor) == lower(vendor);
         });
         if (group == groups.end()) {
             groups.push_back({vendor, {}});
             group = groups.end() - 1;
         }
-        group->instruments.push_back(std::move(choice));
+        group->plugins.push_back(std::move(choice));
     }
     // "Other" goes last, the rest by vendor.
-    std::ranges::sort(groups, [](const InstrumentGroup& a, const InstrumentGroup& b) {
+    std::ranges::sort(groups, [](const PluginGroup& a, const PluginGroup& b) {
         const bool a_other = a.vendor == "Other";
         const bool b_other = b.vendor == "Other";
         return std::tuple(a_other, lower(a.vendor)) < std::tuple(b_other, lower(b.vendor));
     });
     return groups;
+}
+
+} // namespace
+
+std::vector<InstrumentChoice> PluginCatalog::instruments() const
+{
+    return choices(true);
+}
+
+std::vector<InstrumentGroup> PluginCatalog::instrument_groups() const
+{
+    return grouped(instruments());
+}
+
+std::vector<EffectChoice> PluginCatalog::effects() const
+{
+    return choices(false);
+}
+
+std::vector<EffectGroup> PluginCatalog::effect_groups() const
+{
+    return grouped(effects());
 }
 
 InstrumentStatus PluginCatalog::status_of(const engine::PluginDevice& device) const

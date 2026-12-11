@@ -1,43 +1,111 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/control_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
-// What the chain area of the detail area shows and does (UI-4, TRK-1, PLG-4):
-// the selected track's Instrument, and the edits that put one on a MIDI Track,
-// replace it and take it away. Without widgets.
+// A CV output of the audio device the user marked (CV-1, CV-2): the name a
+// CV level device refers to it by (CV-3) and its span, in volts either way.
+struct CvOutputChoice {
+    std::string name;
+    double span_volts = engine::default_cv_span_volts;
+    friend bool operator==(const CvOutputChoice&, const CvOutputChoice&) = default;
+};
+
+// What the device offers a chain to send to: its CV outputs and its MIDI
+// output ports, by name. Both are device settings, not the Project's (PRJ-5).
+struct DeviceOutputs {
+    std::vector<CvOutputChoice> cv;
+    std::vector<std::string> midi_ports;
+};
+
+// What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
+// PLG-4, CV-20): the selected track's chain, and the edits that put devices in
+// it. Without widgets.
+//
+// The chain shows, in signal order, a MIDI Track's Instrument or, when it has
+// none, where it sends its notes (TRK-12); then the audio effects (an Audio
+// Track holds nothing else, TRK-1); then the CV level devices (CV-20), which
+// either kind of track takes.
 //
 // Every edit goes to the Project, which counts as an unsaved change (UI-20),
-// and is handed to the engine at once, so the Instrument loads and plays from
-// then on (PLG-13).
+// and is handed to the engine at once, so it plays from then on (PLG-13). Each
+// returns an empty string, or a message for the user saying why it did nothing;
+// none throws. A level's slider moves are handed over at most every
+// level_interval (see set_cv_level()).
 //
-// A picker can stay open while the selection moves, tracks are deleted or
-// another Project is opened. It keeps a Target, the track's id and the
-// Project's generation, and the edit looks the track up by them when it is
+// A picker or a menu can stay open while the selection moves, tracks are
+// deleted or another Project is opened. It keeps a Target, the track's id and
+// the Project's generation, and the edit looks the track up by them when it is
 // made, doing nothing, and saying why, if it is gone.
 //
-// An Instrument that is not installed stays in the Project and is shown as not
-// found (PLG-50).
+// A plugin that is not installed stays in the Project and is shown as not found
+// (PLG-50).
 //
 // UI thread only. The session, the engine and the catalog must outlive it.
 class ChainModel {
 public:
-    ChainModel(ProjectSession& session, engine::Engine& engine, const PluginCatalog& catalog);
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    using OutputsSource = std::function<DeviceOutputs()>;
+
+    // `outputs` says what the device has now; without it there are no CV
+    // outputs and no MIDI ports to choose.
+    ChainModel(ProjectSession& session, engine::Engine& engine, const PluginCatalog& catalog,
+               OutputsSource outputs = {},
+               Clock clock = [] { return std::chrono::steady_clock::now(); });
 
     // A track, by identity, in the Project that was open when it was made.
     struct Target {
         std::uint64_t project = 0;
         engine::TrackId track{};
         friend bool operator==(const Target&, const Target&) noexcept = default;
+    };
+
+    // A CV level device on the track.
+    struct CvDeviceView {
+        engine::DeviceId id{};
+        // The CV output it sends to, as the Project names it; none sends nothing.
+        std::optional<std::string> output;
+        // False if the device has no such CV output now (it was unmarked, or the
+        // Project came from another computer): the device keeps the name.
+        bool output_found = true;
+        double level_volts = 0.0;
+        // The span of the output it sends to, or the default one if it has none.
+        double span_volts = engine::default_cv_span_volts;
+        // The level is beyond what the output can produce (CV-4).
+        bool clipping = false;
+        // The control of its level.
+        ControlSpec control;
+    };
+
+    // An audio effect on the track.
+    struct EffectView {
+        engine::DeviceId id{};
+        InstrumentStatus status;
+    };
+
+    // Where a MIDI Track sends its notes (TRK-12).
+    struct MidiOutputView {
+        // A MIDI Track has it; an Audio Track does not.
+        bool shown = false;
+        // False while the track has an Instrument, which plays the notes
+        // instead; the choice is kept for when it goes.
+        bool in_use = false;
+        std::optional<engine::MidiOutputTarget> target;
+        // False if the track names a port the device does not have now.
+        bool port_found = true;
     };
 
     struct View {
@@ -51,26 +119,90 @@ public:
         // picker ticks it).
         std::optional<InstrumentStatus> instrument;
         std::string instrument_id;
+
+        MidiOutputView midi_output;
+        // Audio effects follow the Instrument on a MIDI Track, so one with no
+        // Instrument takes none (TRK-1); an Audio Track always does.
+        bool takes_effects = false;
+        std::vector<EffectView> effects;
+        std::vector<CvDeviceView> cv_devices;
+
+        // What the device offers, for the menus.
+        std::vector<CvOutputChoice> cv_outputs;
+        std::vector<std::string> midi_ports;
     };
 
     // The chain of the selected track: of the clip's or Slot's track too,
     // while there is no editor for the clip itself.
     [[nodiscard]] View view() const;
 
-    // Puts the instrument on the track, replacing the one there. Returns an
-    // empty string, or a message for the user saying why not.
+    // ---- Instrument (TRK-1, PLG-4) ------------------------------------------
+
+    // Puts the instrument on the track, replacing the one there.
     std::string choose_instrument(const Target& target, const InstrumentChoice& choice);
-    // Takes the track's Instrument away. Returns an empty string, or a message.
+    // Takes the track's Instrument away.
     std::string remove_instrument(const Target& target);
+
+    // ---- Audio effects (TRK-1, PLG-4) ---------------------------------------
+
+    // Adds an audio effect at the end of the track's chain.
+    std::string add_effect(const Target& target, const EffectChoice& choice);
+    std::string remove_effect(const Target& target, engine::DeviceId device);
+
+    // ---- CV level devices (CV-20, CV-21) ------------------------------------
+
+    // Adds a device after the others, sending 0 V to the first CV output there
+    // is, or to none if the device has none.
+    std::string add_cv_level_device(const Target& target);
+    std::string remove_cv_level_device(const Target& target, engine::DeviceId device);
+    // Sends the device to the CV output `output`, or to none.
+    std::string set_cv_output(const Target& target, engine::DeviceId device,
+                              const std::optional<std::string>& output);
+    // The level, in volts, as its slider moves. The Project has it at once; the
+    // engine is given it at most every level_interval, because each change
+    // compiles the Project. poll() hands over the last of a drag.
+    std::string set_cv_level(const Target& target, engine::DeviceId device, double volts);
+    static constexpr std::chrono::milliseconds level_interval{50};
+
+    // Call regularly. Hands the engine what set_cv_level() held back.
+    void poll();
+
+    // The level control of a device sending to an output with this span: from
+    // minus to plus the span, in volts, 0 V by default (UI-21).
+    [[nodiscard]] static ControlSpec cv_level_control(double span_volts);
+
+    // ---- MIDI output (TRK-12) -----------------------------------------------
+
+    // Sends a MIDI Track's notes to the device's MIDI output port `port` (on
+    // the channel it has, or the first), or, with none, nowhere.
+    std::string set_midi_port(const Target& target, const std::optional<std::string>& port);
+    // The channel, 1 to 16, of a track that has a port.
+    std::string set_midi_channel(const Target& target, int channel);
 
 private:
     // The track, or null if the Project is not the one the target is from or
     // the track is gone.
     [[nodiscard]] const engine::Track* find(const Target& target) const;
+    // What a menu offers now.
+    [[nodiscard]] DeviceOutputs outputs() const;
+    [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device,
+                                             const std::vector<engine::DeviceId>& missing) const;
+
+    // Finds the track, runs `make` on it and hands the Project to the engine if
+    // it says it changed something. `make` returns a message, which means it
+    // changed nothing and why, or an empty string; it may throw. Nothing
+    // escapes: what throws becomes a message.
+    template <class Make>
+    std::string edit(const Target& target, Make&& make);
+    void hand_over();
 
     ProjectSession& session_;
     engine::Engine& engine_;
     const PluginCatalog& catalog_;
+    OutputsSource outputs_;
+    Clock clock_;
+    std::optional<std::chrono::steady_clock::time_point> handed_over_;
+    bool held_back_ = false;
 };
 
 } // namespace evenflow::app

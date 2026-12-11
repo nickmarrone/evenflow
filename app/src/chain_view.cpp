@@ -135,7 +135,7 @@ void ChainView::show_picker()
     } else {
         for (const InstrumentGroup& group : catalog_.instrument_groups()) {
             juce::PopupMenu vendor;
-            for (const InstrumentChoice& choice : group.instruments) {
+            for (const InstrumentChoice& choice : group.plugins) {
                 item(vendor, choice);
             }
             menu.addSubMenu(text_of(group.vendor), vendor);
