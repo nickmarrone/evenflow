@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,14 @@ namespace evenflow::app {
 // What is shown and edited is the clip selected in the Grid. A new clip starts
 // zoomed to fit its length, scrolled to its notes (or middle C); the view's
 // scroll and zoom are then the user's until another clip is selected.
+//
+// Notes are selected (MID-22) and moved, copied and resized (MID-23..25) with
+// the mouse as a gesture: press, drag, release. The model keeps the gesture and
+// shows where the notes would land while it goes on (landing_notes()); the
+// Project is edited once, on release. The selection is a set of notes named by
+// pitch and start, which are never the same for two notes of a clip (MID-3), so
+// it survives edits that change the notes' indices; notes that are gone from
+// the clip drop out of it, and a different clip starts with none.
 //
 // An edit finds the clip by the Target (its id and the Project's generation)
 // when it is made, so a double-click that was meant for a clip that has since
@@ -51,6 +60,13 @@ public:
         int width = 0;
         int height = 0;
         friend bool operator==(const Rect&, const Rect&) noexcept = default;
+    };
+
+    struct Result {
+        std::string message;
+        // What to repaint in the note area, in pixels; empty if nothing
+        // changed. The velocity lane has the same columns.
+        std::optional<Rect> dirty;
     };
 
     // The height of a pitch's row, and the pitches: 0 to 127, the highest at
@@ -158,8 +174,13 @@ public:
         std::uint8_t pitch = 0;
         std::uint8_t velocity = 0;
         Tick start = 0;
+        Tick length = 0;
         // Outside the part that plays, so it is drawn dimmed.
         bool silent = false;
+        bool selected = false;
+        // Being moved by a drag, so it will not be here when it ends (its
+        // landing_notes() are): drawn faint.
+        bool lifted = false;
     };
     // The notes that touch the note area, in the clip's order. Cost is the
     // notes up to the right edge, not the clip's whole length of drawing.
@@ -171,14 +192,64 @@ public:
     // couple of pixels to the lane's height.
     [[nodiscard]] static int velocity_bar_height(int velocity, int lane_height) noexcept;
 
+    // Which part of a note a point is on (MID-24): its left or right edge,
+    // a few pixels wide each (less on a very short note), or the rest of it.
+    enum class Hit : std::uint8_t { none, body, left_edge, right_edge };
+    static constexpr int edge_width = 6;
+    [[nodiscard]] Hit hit_at(int x, int y) const;
+
+    // ---- Selection (MID-22) ---------------------------------------------------
+
+    [[nodiscard]] std::size_t selected_count() const noexcept { return selection_.size(); }
+    // Selects every note of the clip, or none. `dirty` is the note area when
+    // the selection changed.
+    Result select_all(const Target& target);
+    Result clear_selection(const Target& target);
+
+    // ---- Moving, copying and resizing (MID-23..25) ------------------------------
+    //
+    // A gesture is press, drag... and release, or cancel. `x` and `y` are in the
+    // note area. A drag moves by whole grid steps from each note's own start
+    // (MID-26), so loose timing survives, and by whole semitones; the whole
+    // group stops where one of its notes reaches the clip's start or end or
+    // pitch 0 or 127, flush against it. It starts after the pointer has gone a
+    // few pixels, so a click is not a nudge.
+    //
+    //  - Press on a note: it is selected alone unless it already is selected (a
+    //    click that does not drag then selects it alone on release); with
+    //    `extend`, it is added to the selection or taken out of it instead, and
+    //    no gesture starts. Pressed on its left or right edge, the drag
+    //    resizes: every selected note's start (left edge) or end (right edge)
+    //    moves by the same amount, and each keeps at least a tick of length.
+    //    Pressed on its body, the drag moves every selected note, or, with
+    //    `copy` held, copies them (the copies are then the selection).
+    //  - Press on empty space: clears the selection (not with `extend`), and
+    //    the drag selects the notes the rectangle touches, added to the
+    //    selection with `extend`.
+    //
+    // A move that lands on notes of the same pitch cuts them as MID-25 says
+    // (one engine edit, Project::place_midi_notes()).
+    Result press(const Target& target, int x, int y, bool extend);
+    Result drag(int x, int y, bool copy);
+    // Ends the gesture, making the edit if there is one.
+    Result release(int x, int y, bool copy);
+    // Ends the gesture without an edit. True if there was one.
+    bool cancel();
+    [[nodiscard]] bool dragging() const noexcept;
+    // The rectangle being dragged on empty space, within the note area.
+    [[nodiscard]] std::optional<Rect> selection_rect() const;
+    // Where the notes of a move, copy or resize that is going on would land,
+    // before they cut anything; empty otherwise.
+    [[nodiscard]] std::vector<NoteBox> landing_notes() const;
+
+    // Moves the selected notes by `steps` grid steps and `semitones`, as the
+    // arrow keys do (an octave is 12 semitones), within the same limits.
+    Result nudge(const Target& target, int steps, int semitones);
+    // Deletes the selected notes (and never the clip).
+    Result delete_selected(const Target& target);
+
     // ---- Edits -------------------------------------------------------------
 
-    struct Result {
-        std::string message;
-        // What to repaint in the note area, in pixels; empty if nothing
-        // changed. The velocity lane has the same columns.
-        std::optional<Rect> dirty;
-    };
 
     // What a double-click at (x, y) of the note area does (MID-21): on a note,
     // deletes it; on empty space, adds a note there, one grid step long at the
@@ -197,6 +268,51 @@ private:
         std::size_t scene = 0;
         const engine::MidiClip* clip = nullptr;
     };
+    struct Key {
+        std::uint8_t pitch = 0;
+        Tick start = 0;
+        friend auto operator<=>(const Key&, const Key&) noexcept = default;
+    };
+    [[nodiscard]] static Key key_of(const engine::MidiNote& note) noexcept
+    {
+        return {note.pitch, note.start};
+    }
+    struct Gesture {
+        enum class Kind : std::uint8_t { none, rubber, move, resize_left, resize_right };
+        Kind kind = Kind::none;
+        Target target;
+        int press_x = 0;
+        int press_y = 0;
+        int x = 0;
+        int y = 0;
+        // Where the press was, in ticks, and the pitch pressed.
+        double press_tick = 0.0;
+        int press_pitch = 0;
+        bool started = false;
+        bool extend = false;
+        bool copy = false;
+        // A press on a selected note: if it does not drag, selects only it.
+        std::optional<Key> collapse_to;
+        std::set<Key> before;
+    };
+    // What a gesture or a key does to the selected notes.
+    struct Change {
+        Tick dt = 0;
+        int dp = 0;
+        // For a resize: the start moves (left) or the end does.
+        Gesture::Kind kind = Gesture::Kind::move;
+    };
+    [[nodiscard]] Change change_of(const engine::MidiClip& clip, const Gesture& gesture) const;
+    [[nodiscard]] Change clamped(const engine::MidiClip& clip, Gesture::Kind kind, Tick dt,
+                                 int dp) const;
+    [[nodiscard]] std::vector<engine::NotePlacement> placements_for(const engine::MidiClip& clip,
+                                                                    const Change& change) const;
+    [[nodiscard]] Result apply(const Place& place, const Change& change, bool copy);
+    [[nodiscard]] std::optional<Place> usable(const Target& target) const;
+    [[nodiscard]] Result whole_area() const;
+    void select_in_rectangle(const engine::MidiClip& clip);
+    [[nodiscard]] Rect rubber_rect() const;
+
     [[nodiscard]] std::optional<Place> find(const Target& target) const;
     [[nodiscard]] static std::uint64_t fingerprint(const engine::MidiClip& clip) noexcept;
     [[nodiscard]] double fit_ticks_per_pixel() const;
@@ -227,6 +343,8 @@ private:
     bool fitted_ = true;
     // The pitch a new clip is centred on, once the area has a height.
     std::optional<double> centre_pitch_;
+    std::set<Key> selection_;
+    Gesture gesture_;
 };
 
 } // namespace evenflow::app

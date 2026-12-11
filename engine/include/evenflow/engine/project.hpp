@@ -475,6 +475,11 @@ public:
     // add_midi_note() does; the clip is then unchanged.
     void place_midi_notes(TrackId track, std::size_t scene,
                           std::span<const NotePlacement> placements, bool copy);
+    // Removes the notes at `indices` in the clip's notes, all or none. Throws
+    // std::out_of_range for an index past the last note and
+    // std::invalid_argument for one given twice.
+    void remove_midi_notes(TrackId track, std::size_t scene,
+                           std::span<const std::size_t> indices);
     // Removes the note at `index` in the clip's notes. Throws std::out_of_range
     // for an index past the last.
     void remove_midi_note(TrackId track, std::size_t scene, std::size_t index);

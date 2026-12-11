@@ -555,6 +555,28 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
     }
 }
 
+TEST_CASE("Removing several notes at once is all or nothing", "[engine][MID-3]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId midi = project.add_midi_track("Notes");
+    (void)project.create_midi_clip(midi, 0);
+    for (std::uint8_t pitch = 60; pitch < 65; ++pitch) {
+        project.add_midi_note(midi, 0, note(pitch, 0, quarter));
+    }
+    const auto& notes = project.track(midi).slots[0].midi_clip->notes;
+    const std::vector<std::size_t> bad{1, 9};
+    CHECK_THROWS_AS(project.remove_midi_notes(midi, 0, bad), std::out_of_range);
+    const std::vector<std::size_t> twice{1, 1};
+    CHECK_THROWS_AS(project.remove_midi_notes(midi, 0, twice), std::invalid_argument);
+    CHECK(notes.size() == 5);
+    const std::vector<std::size_t> some{4, 0, 2};
+    project.remove_midi_notes(midi, 0, some);
+    REQUIRE(notes.size() == 2);
+    CHECK(notes[0].pitch == 61);
+    CHECK(notes[1].pitch == 63);
+}
+
 TEST_CASE("A MIDI clip's start, end and loop have the rules of an audio clip's", "[engine][MID-10]")
 {
     TempFolder folder;

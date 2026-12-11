@@ -775,6 +775,24 @@ void Project::place_midi_notes(TrackId track, std::size_t scene,
     place_notes(midi_clip_in(track, scene).notes, placements, copy);
 }
 
+void Project::remove_midi_notes(TrackId track, std::size_t scene,
+                                std::span<const std::size_t> indices)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    std::vector<bool> doomed(clip.notes.size(), false);
+    for (const std::size_t index : indices) {
+        if (index >= doomed.size()) {
+            throw std::out_of_range("Project: no such note");
+        }
+        if (doomed[index]) {
+            throw std::invalid_argument("Project: a note is removed once");
+        }
+        doomed[index] = true;
+    }
+    std::size_t position = 0;
+    std::erase_if(clip.notes, [&](const MidiNote&) { return doomed[position++]; });
+}
+
 void Project::remove_midi_note(TrackId track, std::size_t scene, std::size_t index)
 {
     MidiClip& clip = midi_clip_in(track, scene);
