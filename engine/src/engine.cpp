@@ -33,6 +33,7 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
     device_rate_ = new_rate;
@@ -56,6 +57,14 @@ void Engine::prepare(const AudioFormat& format)
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
+    if (released_.load(std::memory_order_acquire)) {
+        // The engine has stopped: nothing is played and every output, CV
+        // included, is at 0 at once (CV-7).
+        for (float* output : block.outputs) {
+            std::fill_n(output, block.frames, 0.0f);
+        }
+        return;
+    }
     // A block that overruns is counted and nothing more (RT-4).
     const std::int64_t begin = performance_.begin_block();
     process_block(block);
@@ -133,7 +142,24 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 std::fill_n(output, count, 0.0f);
             }
         }
+        // CV outputs carry only their voltage, whatever else was written there
+        // (CV-1, CV-5): the same value on every frame, unfiltered.
+        if (current_ != nullptr) {
+            for (const CvLine& line : current_->cv_lines()) {
+                if (line.channel < block.outputs.size()) {
+                    std::fill_n(block.outputs[line.channel] + done, count, line.sample);
+                }
+            }
+        }
         done += count;
+    }
+    if (current_ != nullptr) {
+        for (CvLine& line : current_->cv_lines()) {
+            if (line.clipping && !line.reported) {
+                line.reported = true;
+                post_problem({ProblemKind::cv_clipping, line.channel, 0});
+            }
+        }
     }
 
     if (capacity != 0) {
@@ -155,7 +181,52 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::release() noexcept {}
+void Engine::release() noexcept
+{
+    released_.store(true, std::memory_order_release);
+}
+
+void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
+{
+    for (std::size_t n = 0; n < outputs.size(); ++n) {
+        const CvOutput& output = outputs[n];
+        if (output.channel < 2) {
+            throw std::invalid_argument("Engine::set_cv_outputs: Main uses the first two outputs");
+        }
+        // `!(a && b)` also refuses NaN.
+        if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
+            throw std::invalid_argument("Engine::set_cv_outputs: a span is a positive voltage");
+        }
+        if (output.name.empty()) {
+            throw std::invalid_argument("Engine::set_cv_outputs: a CV output has a name");
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (outputs[other].name == output.name || outputs[other].channel == output.channel) {
+                throw std::invalid_argument(
+                    "Engine::set_cv_outputs: a name or a channel is used twice");
+            }
+        }
+    }
+    cv_outputs_ = std::move(outputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+bool Engine::cv_clipping(std::uint32_t channel) const noexcept
+{
+    // As in playback(): the adopted graph stays valid for this call.
+    const RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    if (graph == nullptr) {
+        return false;
+    }
+    for (const CvLine& line : graph->cv_lines()) {
+        if (line.channel == channel) {
+            return line.clipping;
+        }
+    }
+    return false;
+}
 
 void Engine::update(const Project& project)
 {
@@ -188,7 +259,9 @@ void Engine::compile(const Project& project)
         entry.used = false;
     }
     auto graph = std::make_unique<RenderGraph>(
-        project, [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); });
+        project,
+        [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
+        cv_outputs_);
     // Copies of audio no clip holds any more are dropped (the graphs that
     // still play them keep them alive until the audio thread is done).
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
