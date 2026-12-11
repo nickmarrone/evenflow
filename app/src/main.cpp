@@ -617,16 +617,27 @@ private:
     // question starts inside the open chooser's callback.
     void choose_folder(std::function<void(std::optional<std::filesystem::path>)> reply)
     {
+        // A new chooser replaces one still open, which then never answers: tell
+        // whoever waits for it (the question that quitting asks, perhaps, which
+        // would otherwise wait for ever) that nothing was chosen.
+        if (const auto waiting = std::exchange(folder_reply_, nullptr)) {
+            waiting(std::nullopt);
+        }
+        folder_reply_ = std::move(reply);
         save_chooser_ = std::make_unique<juce::FileChooser>(
             "Save the Project as a new folder", start_folder().getChildFile("New Project"));
         save_chooser_->launchAsync(
             juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-            [reply = std::move(reply)](const juce::FileChooser& chooser) {
+            [this](const juce::FileChooser& chooser) {
+                const auto answer = std::exchange(folder_reply_, nullptr);
                 const juce::File chosen = chooser.getResult();
+                if (!answer) {
+                    return;
+                }
                 if (chosen == juce::File{}) {
-                    reply(std::nullopt);
+                    answer(std::nullopt);
                 } else {
-                    reply(path_of(chosen));
+                    answer(path_of(chosen));
                 }
             });
     }
@@ -660,6 +671,8 @@ private:
     std::unique_ptr<MainWindow> window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
+    // Who waits for save_chooser_'s folder; empty when nobody does.
+    std::function<void(std::optional<std::filesystem::path>)> folder_reply_;
 };
 
 } // namespace
