@@ -218,7 +218,7 @@ juce::File file_of(const std::filesystem::path& path)
     return juce::File(juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str())));
 }
 
-class Application final : public juce::JUCEApplication {
+class Application final : public juce::JUCEApplication, private juce::Timer {
 public:
     const juce::String getApplicationName() override { return application_name; }
     const juce::String getApplicationVersion() override
@@ -239,12 +239,14 @@ public:
         commands_.registerAllCommandsForTarget(this);
         menu_ = std::make_unique<MenuBar>(commands_);
         window_ = std::make_unique<MainWindow>(engine_, *session_, audio_, commands_, *menu_);
+        startTimer(1000); // autosave checks its interval (PRJ-20)
     }
 
     void shutdown() override
     {
         // Stops the audio thread and releases the engine before anything else
         // goes away.
+        stopTimer();
         chooser_.reset();
         window_.reset();
         menu_.reset();
@@ -337,11 +339,50 @@ private:
                               });
     }
 
+    // Once a second: snapshots on this thread, writes on a background one.
+    void timerCallback() override { session_->poll_autosave(); }
+
+    // A Project with a recovery copy newer than its saved document asks first
+    // (PRJ-21): restore the copy, open the saved version, or both.
     void open(const juce::File& folder)
+    {
+        if (!ProjectSession::has_recovery(path_of(folder))) {
+            open_with(folder, false);
+            return;
+        }
+        const auto options =
+            juce::MessageBoxOptions()
+                .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                .withTitle("Recover unsaved changes?")
+                .withMessage("Evenflow found a recovery copy of this Project that is newer "
+                             "than the last save. Restore it, open the saved version, or open "
+                             "the saved version and show the recovery folder?")
+                .withButton("Restore", 1)
+                .withButton("Open saved", 2)
+                .withButton("Show both", 3)
+                .withButton("Cancel", 0);
+        juce::AlertWindow::showAsync(options, [this, folder](int choice) {
+            if (choice == 1) {
+                open_with(folder, true);
+            } else if (choice == 2 || choice == 3) {
+                open_with(folder, false);
+                if (choice == 3) {
+                    // The copy is a Project document: shown beside the saved one.
+                    folder.getChildFile("autosave").revealToUser();
+                }
+            }
+        });
+    }
+
+    void open_with(const juce::File& folder, bool recovered)
     {
         window_->hide_project();
         try {
-            session_->open(path_of(folder));
+            if (recovered) {
+                session_->open_recovered(path_of(folder));
+            } else {
+                session_->open(path_of(folder));
+            }
         } catch (const std::exception& error) {
             show_error("Could not open the Project", error);
         }
