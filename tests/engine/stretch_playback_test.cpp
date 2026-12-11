@@ -34,7 +34,6 @@ using evenflow::test::TempFolder;
 namespace {
 
 constexpr Tick beat = evenflow::engine::ticks_per_quarter_note;
-constexpr Tick bar = 4 * beat;
 
 using Samples = std::vector<float>;
 
