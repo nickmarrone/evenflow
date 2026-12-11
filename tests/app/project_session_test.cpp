@@ -3,6 +3,7 @@
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -10,9 +11,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using evenflow::app::ProjectSession;
@@ -117,4 +120,59 @@ TEST_CASE("A Project that cannot be opened leaves the open one as it was", "[app
     CHECK(app.session.untitled());
     CHECK(app.session.project().tempo() == Tempo::from_bpm(90.0));
     CHECK(app.session.grid().track_count() == 1);
+}
+
+TEST_CASE("A session autosaves a titled Project each minute and offers it after a crash",
+          "[app][PRJ-20][PRJ-21][PRJ-22]")
+{
+    using namespace std::chrono_literals;
+    const auto text_of = [](const fs::path& file) {
+        const auto bytes = evenflow::test::read_file(file);
+        return std::string(bytes.begin(), bytes.end());
+    };
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    const auto clock = [&now] { return now; };
+    const fs::path folder = elsewhere.path() / "Song";
+    std::string saved_bytes;
+    {
+        ProjectSession session(engine, scratch.path() / "Untitled", {}, clock);
+        // Untitled: nowhere to write a recovery copy yet.
+        session.project().set_tempo(Tempo::from_bpm(100.0));
+        now += 120s;
+        session.poll_autosave();
+        session.finish_autosave();
+        CHECK_FALSE(fs::exists(scratch.path() / "Untitled" / "autosave" / "project.json"));
+
+        session.save_as(folder);
+        saved_bytes = text_of(folder / "project.json");
+        fs::last_write_time(folder / "project.json", fs::file_time_type::clock::now() - 30s);
+        session.project().set_tempo(Tempo::from_bpm(111.0));
+        now += 59s;
+        session.poll_autosave();
+        session.finish_autosave();
+        CHECK_FALSE(ProjectSession::has_recovery(folder));
+        now += 1s;
+        session.poll_autosave();
+        session.finish_autosave();
+        CHECK(ProjectSession::has_recovery(folder));
+        // The app is killed here: nothing more is written.
+    }
+    CHECK(text_of(folder / "project.json") == saved_bytes);
+
+    ProjectSession next(engine, scratch.path() / "Untitled2", {}, clock);
+    REQUIRE(ProjectSession::has_recovery(folder));
+    next.open(folder);
+    CHECK(next.project().tempo() == Tempo::from_bpm(100.0));
+    next.open_recovered(folder);
+    CHECK(next.project().tempo() == Tempo::from_bpm(111.0));
+    CHECK(text_of(folder / "project.json") == saved_bytes);
+
+    // Saving the restored Project makes it the saved one and clears the copy.
+    next.save();
+    next.finish_autosave();
+    CHECK_FALSE(ProjectSession::has_recovery(folder));
+    CHECK(evenflow::engine::open_project(folder, {}).tempo() == Tempo::from_bpm(111.0));
 }

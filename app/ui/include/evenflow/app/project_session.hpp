@@ -3,10 +3,14 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/engine/autosave.hpp>
+#include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -25,8 +29,11 @@ namespace evenflow::app {
 // UI thread only. The engine must outlive the session.
 class ProjectSession {
 public:
+    // The time autosave measures its interval by; tests pass their own.
+    using Clock = std::function<engine::Autosaver::Time()>;
+
     ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
-                   engine::MediaServices services = {});
+                   engine::MediaServices services = {}, Clock clock = {});
     ~ProjectSession();
 
     ProjectSession(const ProjectSession&) = delete;
@@ -56,8 +63,28 @@ public:
     // unchanged.
     void open(const std::filesystem::path& folder);
 
+    // True if the Project in `folder` has a recovery copy newer than its saved
+    // document (PRJ-21): the app then offers to restore it, open the saved
+    // version, or show both, before calling open() or open_recovered().
+    [[nodiscard]] static bool has_recovery(const std::filesystem::path& folder);
+    // Opens the recovery copy of the Project in `folder`, as open() does. The
+    // saved document is left as it is (PRJ-22): the restored Project has
+    // unsaved changes until the user saves.
+    void open_recovered(const std::filesystem::path& folder);
+
+    // Call regularly (about once a second) from the UI thread: writes a
+    // recovery copy when an autosave interval has passed and the Project has
+    // unsaved changes (PRJ-20). The write runs on a background thread. An
+    // untitled Project is not autosaved.
+    void poll_autosave();
+    // Waits for pending recovery copies to be written (tests, quitting).
+    void finish_autosave() { autosaver_.wait_idle(); }
+    [[nodiscard]] const engine::Autosaver& autosaver() const noexcept { return autosaver_; }
+
 private:
     void show(std::unique_ptr<engine::Project> project);
+    void install(std::unique_ptr<engine::Project> project);
+    void watch_for_autosave();
 
     engine::Engine& engine_;
     engine::MediaServices services_;
@@ -65,6 +92,9 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    Clock clock_;
+    engine::BackgroundWorker autosave_worker_;
+    engine::Autosaver autosaver_;
 };
 
 } // namespace evenflow::app

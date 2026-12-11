@@ -162,6 +162,13 @@ public:
     // empty name, or a name or channel used twice.
     void set_cv_outputs(std::vector<CvOutput> outputs);
 
+    // Holds the CV output `name` at the raw voltage `volts`, calibration not
+    // applied, whatever the Project asks, for the calibration flow (CV-3); an
+    // empty `volts` ends the hold. It takes effect once a Project has been
+    // handed over by update(). Throws std::invalid_argument, changing nothing,
+    // for a name that is not a CV output or a voltage that is not finite.
+    void hold_cv_test_level(const std::string& name, std::optional<double> volts);
+
     // The MIDI output ports of the device, by name, in the order of
     // AudioBlock::midi_outputs (TRK-12). They are device settings, not the
     // Project's (PRJ-5): a MIDI Track's output names the port it sends to, and
@@ -295,6 +302,8 @@ private:
     std::atomic<bool> test_problem_requested_{false};
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
+    // Audio thread (and prepare()): the notes were ended after release().
+    bool midi_silenced_ = false;
 
     // UI thread to audio thread.
     std::atomic<RenderGraph*> pending_{nullptr};
