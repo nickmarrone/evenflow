@@ -16,6 +16,7 @@ const juce::Colour black_row{0xff22252b};
 const juce::Colour bar_line{0xff8a93a0};
 const juce::Colour beat_line{0xff4b525c};
 const juce::Colour step_line{0xff343a43};
+const juce::Colour selection_colour{0xfff2f4f8};
 
 juce::String text_of(const std::string& text)
 {
@@ -42,8 +43,10 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
     // Takes the focus on a click (see the class comment), but not by Tab.
     setWantsKeyboardFocus(true);
     setMouseClickGrabsKeyboardFocus(true);
-    setTooltip("Double-click empty space to add a note, a note to delete it. The wheel scrolls "
-               "pitch, Shift and the wheel scroll time, Ctrl and the wheel zoom.");
+    setTooltip("Double-click empty space to add a note, a note to delete it. Drag to select, "
+               "move (hold Ctrl to copy) or, at a note's edge, resize. Shift-click adds to the "
+               "selection. The wheel scrolls pitch, Shift and the wheel scroll time, Ctrl and "
+               "the wheel zoom.");
 }
 
 juce::Rectangle<int> NoteEditorView::notes_area() const
@@ -135,11 +138,35 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
         if (!rect.intersects(local)) {
             continue;
         }
-        const auto drawn = rect.withTrimmedBottom(1);
-        g.setColour(note_colour(note.velocity, note.silent));
-        g.fillRect(drawn.withWidth(std::max(2, drawn.getWidth())));
-        g.setColour(juce::Colours::black.withAlpha(0.5f));
-        g.drawRect(drawn.withWidth(std::max(2, drawn.getWidth())), 1);
+        const auto drawn = rect.withTrimmedBottom(1).withWidth(std::max(2, rect.getWidth()));
+        auto colour = note_colour(note.velocity, note.silent);
+        if (note.lifted) {
+            colour = colour.withAlpha(0.25f); // it is somewhere else while the drag lasts
+        } else if (note.selected) {
+            colour = colour.brighter(0.4f);
+        }
+        g.setColour(colour);
+        g.fillRect(drawn);
+        g.setColour(note.selected && !note.lifted ? selection_colour
+                                                  : juce::Colours::black.withAlpha(0.5f));
+        g.drawRect(drawn, 1);
+    }
+
+    // Where the notes of a drag would land.
+    for (const auto& note : model_.landing_notes()) {
+        const auto drawn = to_juce(note.rect).withTrimmedBottom(1);
+        const auto shown = drawn.withWidth(std::max(2, drawn.getWidth()));
+        g.setColour(note_colour(note.velocity, note.silent).withAlpha(0.7f));
+        g.fillRect(shown);
+        g.setColour(selection_colour);
+        g.drawRect(shown, 2);
+    }
+    if (const auto rubber = model_.selection_rect()) {
+        const auto rect = to_juce(*rubber);
+        g.setColour(selection_colour.withAlpha(0.15f));
+        g.fillRect(rect);
+        g.setColour(selection_colour);
+        g.drawRect(rect, 1);
     }
 }
 
@@ -164,7 +191,10 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
             continue;
         }
         const int height = NoteEditorModel::velocity_bar_height(note.velocity, area.getHeight() - 2);
-        g.setColour(note_colour(note.velocity, note.silent));
+        auto colour = note_colour(note.velocity, note.silent);
+        g.setColour(note.lifted ? colour.withAlpha(0.25f)
+                    : note.selected ? colour.brighter(0.4f)
+                                    : colour);
         g.fillRect(x, area.getBottom() - height, width, height);
     }
     // The strip at the left says what the lane is.
@@ -221,9 +251,107 @@ void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
 
 // ---- The mouse ----------------------------------------------------------------------
 
-void NoteEditorView::mouseDown(const juce::MouseEvent&)
+juce::Point<int> NoteEditorView::in_notes(const juce::MouseEvent& event) const
+{
+    return event.getPosition() - notes_area().getPosition();
+}
+
+void NoteEditorView::apply(const NoteEditorModel::Result& result)
+{
+    if (result.dirty) {
+        // A gesture can change anything it passes over, and an edit the notes
+        // and their lane; the notes and lane are all there is to redraw.
+        const auto area = notes_area();
+        repaint(area);
+        repaint(lane_area());
+    }
+    // The model has seen its own edit: the timer's refresh need not repaint it all.
+    (void)model_.refresh();
+    if (on_message) {
+        on_message(result.message);
+    }
+}
+
+void NoteEditorView::mouseDown(const juce::MouseEvent& event)
 {
     // The focus has gone to the editor by now: see the class comment.
+    if (event.mods.isPopupMenu() || !notes_area().contains(event.getPosition())) {
+        return;
+    }
+    const auto at = in_notes(event);
+    apply(model_.press(model_.view().target, at.x, at.y, event.mods.isShiftDown()));
+}
+
+void NoteEditorView::mouseDrag(const juce::MouseEvent& event)
+{
+    const auto at = in_notes(event);
+    apply(model_.drag(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown()));
+}
+
+void NoteEditorView::mouseUp(const juce::MouseEvent& event)
+{
+    const auto at = in_notes(event);
+    apply(model_.release(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown()));
+}
+
+void NoteEditorView::mouseMove(const juce::MouseEvent& event)
+{
+    const auto at = in_notes(event);
+    const auto hit = notes_area().contains(event.getPosition()) ? model_.hit_at(at.x, at.y)
+                                                                : NoteEditorModel::Hit::none;
+    setMouseCursor(hit == NoteEditorModel::Hit::left_edge || hit == NoteEditorModel::Hit::right_edge
+                       ? juce::MouseCursor::LeftRightResizeCursor
+                       : juce::MouseCursor::NormalCursor);
+}
+
+bool NoteEditorView::keyPressed(const juce::KeyPress& key)
+{
+    const auto target = model_.view().target;
+    const auto mods = key.getModifiers();
+    const bool plain = !mods.isAnyModifierKeyDown();
+    const bool shift_only = mods.isShiftDown() && !mods.isCtrlDown() && !mods.isCommandDown()
+                            && !mods.isAltDown();
+    if (!model_.view().shown) {
+        return false;
+    }
+    if (key == juce::KeyPress('a', juce::ModifierKeys::commandModifier, 0)) {
+        apply(model_.select_all(target));
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey) {
+        // A drag in progress is called off; if there is none, the selection goes.
+        if (model_.cancel()) {
+            repaint();
+        } else {
+            apply(model_.clear_selection(target));
+        }
+        return true;
+    }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
+        // Always ours while the editor has the focus: the clip is the Grid's.
+        apply(model_.delete_selected(target));
+        return true;
+    }
+    if ((plain || shift_only) && model_.selected_count() > 0) {
+        const int octave = shift_only ? 12 : 1;
+        if (key.getKeyCode() == juce::KeyPress::leftKey) {
+            apply(model_.nudge(target, -1, 0));
+            return true;
+        }
+        if (key.getKeyCode() == juce::KeyPress::rightKey) {
+            apply(model_.nudge(target, 1, 0));
+            return true;
+        }
+        if (key.getKeyCode() == juce::KeyPress::upKey) {
+            apply(model_.nudge(target, 0, octave));
+            return true;
+        }
+        if (key.getKeyCode() == juce::KeyPress::downKey) {
+            apply(model_.nudge(target, 0, -octave));
+            return true;
+        }
+    }
+    return false;
 }
 
 void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)
@@ -232,6 +360,8 @@ void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)
     if (!area.contains(event.getPosition())) {
         return;
     }
+    // The presses of the double-click were not a gesture.
+    (void)model_.cancel();
     const auto result = model_.double_click(model_.view().target, event.x - area.getX(),
                                             event.y - area.getY());
     if (result.dirty) {
@@ -240,7 +370,6 @@ void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)
         repaint(dirty.getIntersection(area));
         repaint(dirty.getX(), lane_area().getY(), dirty.getWidth(), lane_area().getHeight());
     }
-    // The model has seen its own edit: the timer's refresh need not repaint it all.
     (void)model_.refresh();
     if (on_message) {
         on_message(result.message);
