@@ -3,6 +3,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/media.hpp>
 
 #include "path_text.hpp"
@@ -345,8 +346,16 @@ Tempo AudioClip::implied_tempo() const
     return Tempo::from_bpm(bpm);
 }
 
-void Project::fit(AudioClip& clip) const
+void Project::fit(AudioClip& clip, const FileTempo& metadata) const
 {
+    if (clip.audio) {
+        if (auto fitted = fit_anchors_from_metadata(clip.audio->frames(), clip.audio->sample_rate(),
+                                                    metadata)) {
+            clip.anchors = std::move(fitted->anchors);
+            clip.source_tempo = fitted->source_tempo;
+            return;
+        }
+    }
     FittedAnchors fitted = fit_anchors(clip.audio ? clip.audio->frames() : 0,
                                        clip.audio ? clip.audio->sample_rate() : 1, tempo_,
                                        time_signature_);
@@ -359,6 +368,8 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
 {
     Slot& target = slot(track, scene);
     require_audio_track(find_track(tracks_, track));
+    // The tempo the file states, if it is to be fitted (AUD-20).
+    const FileTempo tempo_metadata = fit_to_tempo ? read_file_tempo(file) : FileTempo{};
     // Read first, so a file that is not audio is never copied in.
     if (!services_.cache) {
         services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
@@ -382,7 +393,7 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     if (fit_to_tempo) {
         target.clip->stretch = true;
         target.clip->loop = true;
-        fit(*target.clip);
+        fit(*target.clip, tempo_metadata);
     }
     return *target.clip;
 }
@@ -419,7 +430,7 @@ void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
 {
     AudioClip& clip = clip_in(track, scene);
     if (stretch && clip.anchors.empty()) {
-        fit(clip);
+        fit(clip, {});
     }
     clip.stretch = stretch;
     if (!stretch) {

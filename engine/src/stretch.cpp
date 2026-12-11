@@ -42,6 +42,41 @@ FittedAnchors fit_anchors(std::size_t frames, std::uint32_t sample_rate, Tempo p
         .source_tempo = Tempo::from_bpm(best_bpm)};
 }
 
+std::optional<FittedAnchors> fit_anchors_from_metadata(std::size_t frames,
+                                                       std::uint32_t sample_rate,
+                                                       const FileTempo& metadata)
+{
+    if (frames == 0 || sample_rate == 0) {
+        return std::nullopt;
+    }
+    const double seconds = static_cast<double>(frames) / static_cast<double>(sample_rate);
+    double bpm = 0.0;
+    double beats = 0.0;
+    if (metadata.bpm && *metadata.bpm > 0.0) {
+        bpm = *metadata.bpm;
+        beats = seconds * bpm / 60.0;
+        const double whole = std::round(beats);
+        if (whole >= 1.0 && std::abs(beats - whole) <= 0.005 * whole) {
+            beats = whole;
+        }
+    } else if (metadata.beats && *metadata.beats > 0.0) {
+        beats = *metadata.beats;
+        bpm = beats * 60.0 / seconds;
+    } else {
+        return std::nullopt;
+    }
+    constexpr double min_bpm = Tempo::min_hundredths_of_bpm / 100.0;
+    constexpr double max_bpm = Tempo::max_hundredths_of_bpm / 100.0;
+    const auto end_tick =
+        static_cast<Tick>(std::llround(beats * static_cast<double>(ticks_per_quarter_note)));
+    if (bpm < min_bpm || bpm > max_bpm || end_tick <= 0) {
+        return std::nullopt;
+    }
+    return FittedAnchors{
+        .anchors = {Anchor{.sample = 0, .tick = 0}, Anchor{.sample = frames, .tick = end_tick}},
+        .source_tempo = Tempo::from_bpm(bpm)};
+}
+
 bool valid_anchors(std::span<const Anchor> anchors, std::size_t frames) noexcept
 {
     if (anchors.empty() || anchors.back().sample > frames || anchors.front().tick < 0) {

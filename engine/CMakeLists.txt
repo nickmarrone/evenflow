@@ -9,6 +9,7 @@ add_library(evenflow_engine
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/engine.cpp
+    src/file_tempo.cpp
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp

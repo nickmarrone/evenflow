@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -44,6 +46,16 @@ struct FittedAnchors {
 // start and plays at the Project tempo.
 [[nodiscard]] FittedAnchors fit_anchors(std::size_t frames, std::uint32_t sample_rate,
                                         Tempo project_tempo, const TimeSignature& signature);
+
+// Fits a file to the tempo or beat length its own metadata gives (AUD-20),
+// placing one Anchor at the start and one at the end. With a tempo, the end
+// is where the file's length falls at that tempo, moved to a whole beat if it
+// is within half a percent of one; with only a beat count, the end is that
+// many beats and the tempo follows from the length. A tempo wins over a beat
+// count. Nothing if `metadata` has neither, the file is empty, or the beat
+// count implies a tempo outside the Tempo range.
+[[nodiscard]] std::optional<FittedAnchors>
+fit_anchors_from_metadata(std::size_t frames, std::uint32_t sample_rate, const FileTempo& metadata);
 
 // Whether `anchors` are valid for a file of `frames` frames: at least one, with
 // frames and ticks that strictly increase from 0 up, the frames inside the file.
