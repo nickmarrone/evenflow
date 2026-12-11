@@ -167,7 +167,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .name = std::move(name),
                             .colour = std::nullopt,
                             .slots = std::vector<Slot>(scenes_.size()),
-                            .mixer = {}});
+                            .mixer = {},
+                            .cv_level_devices = {}});
     return id;
 }
 
@@ -197,10 +198,62 @@ TrackId Project::duplicate_track(TrackId track)
             slot.clip = copy_of(*slot.clip);
         }
     }
+    for (CvLevelDevice& device : copy.cv_level_devices) {
+        device.id = DeviceId{next_id_++};
+    }
     const TrackId id = copy.id;
     const auto position = &find_track(tracks_, track) - tracks_.data();
     tracks_.insert(tracks_.begin() + position + 1, std::move(copy));
     return id;
+}
+
+CvLevelDevice& Project::cv_level_device(TrackId track, DeviceId device)
+{
+    for (CvLevelDevice& found : find_track(tracks_, track).cv_level_devices) {
+        if (found.id == device) {
+            return found;
+        }
+    }
+    throw std::out_of_range("Project: no such device");
+}
+
+DeviceId Project::add_cv_level_device(TrackId track, std::optional<std::string> output,
+                                      double level_volts)
+{
+    Track& target = find_track(tracks_, track);
+    if (!std::isfinite(level_volts) || (output && output->empty())) {
+        throw std::invalid_argument("Project: a CV level is a finite number of volts");
+    }
+    const DeviceId id{next_id_++};
+    target.cv_level_devices.push_back(
+        CvLevelDevice{.id = id, .output = std::move(output), .level_volts = level_volts});
+    return id;
+}
+
+void Project::remove_cv_level_device(TrackId track, DeviceId device)
+{
+    CvLevelDevice& found = cv_level_device(track, device);
+    auto& devices = find_track(tracks_, track).cv_level_devices;
+    devices.erase(devices.begin() + (&found - devices.data()));
+}
+
+void Project::set_cv_level_output(TrackId track, DeviceId device,
+                                  std::optional<std::string> output)
+{
+    CvLevelDevice& found = cv_level_device(track, device);
+    if (output && output->empty()) {
+        throw std::invalid_argument("Project: a CV output has a name");
+    }
+    found.output = std::move(output);
+}
+
+void Project::set_cv_level(TrackId track, DeviceId device, double level_volts)
+{
+    CvLevelDevice& found = cv_level_device(track, device);
+    if (!std::isfinite(level_volts)) {
+        throw std::invalid_argument("Project: a CV level is a finite number of volts");
+    }
+    found.level_volts = level_volts;
 }
 
 void Project::rename_track(TrackId track, std::string name)

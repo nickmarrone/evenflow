@@ -142,6 +142,17 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
     mixer.add("pan", Value::number(track.mixer.pan));
     mixer.add("mute", Value::boolean(track.mixer.mute));
     mixer.add("solo", Value::boolean(track.mixer.solo));
+    // Written only when there are some, so a Project without them reads and
+    // writes as it did before they existed.
+    if (!track.cv_level_devices.empty()) {
+        Value& levels = value.add("cv_levels", Value::array());
+        for (const CvLevelDevice& device : track.cv_level_devices) {
+            Value& entry = levels.push(Value::object(true));
+            entry.add("id", id_value(device.id));
+            entry.add("output", device.output ? Value::string(*device.output) : Value{});
+            entry.add("level_volts", Value::number(device.level_volts));
+        }
+    }
     // Clips name their Scene by id, so moving a Scene changes only the
     // Scenes' order, not every track.
     Value& clips = value.add("clips", Value::array());
@@ -503,6 +514,12 @@ private:
         track.mixer.mute = boolean(mixer, "mute");
         track.mixer.solo = boolean(mixer, "solo");
 
+        if (value.find("cv_levels") != nullptr) {
+            for (const Value& device : array(value, "cv_levels")) {
+                track.cv_level_devices.push_back(read_cv_level_device(device, ids));
+            }
+        }
+
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
             if (!accepts_audio_clips(track.kind)) {
@@ -522,6 +539,24 @@ private:
             track.slots[row].clip = read_clip(clip, ids);
         }
         return track;
+    }
+
+    static CvLevelDevice read_cv_level_device(const Value& value, Ids& ids)
+    {
+        CvLevelDevice device;
+        device.id = DeviceId{ids.take(value)};
+        const Value& output = member(value, "output");
+        if (!output.is_null()) {
+            device.output = text(value, "output");
+            if (device.output->empty()) {
+                invalid(output, "\"output\" must name a CV output, or be null");
+            }
+        }
+        device.level_volts = number(value, "level_volts");
+        if (!std::isfinite(device.level_volts)) {
+            invalid(member(value, "level_volts"), "\"level_volts\" must be a finite number");
+        }
+        return device;
     }
 
     static AudioClip read_clip(const Value& value, Ids& ids)
