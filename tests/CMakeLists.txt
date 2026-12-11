@@ -18,6 +18,7 @@ add_executable(evenflow_tests
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
     engine/clip_rate_test.cpp
+    engine/file_tempo_test.cpp
     engine/cv_level_device_test.cpp
     engine/cv_output_test.cpp
     engine/stretch_test.cpp
