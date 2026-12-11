@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/clip_region.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace evenflow::app::clip_region {
+
+namespace {
+
+using engine::Tick;
+
+std::string_view trimmed(std::string_view text)
+{
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+bool all_digits(std::string_view text)
+{
+    return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+// Whole numbers of a few digits: enough for any bar, and no overflow.
+std::optional<std::int64_t> whole_number(std::string_view text)
+{
+    constexpr std::size_t max_digits = 15;
+    if (!all_digits(text) || text.size() > max_digits) {
+        return std::nullopt;
+    }
+    std::int64_t value = 0;
+    for (const char c : text) {
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+// "12", "1.25" or ".5", never a sign, an exponent or a decimal comma, so the
+// result does not depend on the locale.
+std::optional<double> decimal(std::string_view text)
+{
+    const auto dot = text.find('.');
+    const std::string_view whole_part = text.substr(0, dot);
+    const std::string_view fraction = dot == std::string_view::npos ? std::string_view{}
+                                                                    : text.substr(dot + 1);
+    if ((whole_part.empty() && fraction.empty()) || (!whole_part.empty() && !all_digits(whole_part))
+        || (!fraction.empty() && !all_digits(fraction)) || fraction.size() > 9) {
+        return std::nullopt;
+    }
+    double value = 0.0;
+    if (!whole_part.empty()) {
+        const auto number = whole_number(whole_part);
+        if (!number) {
+            return std::nullopt;
+        }
+        value = static_cast<double>(*number);
+    }
+    double scale = 0.1;
+    for (const char c : fraction) {
+        value += (c - '0') * scale;
+        scale /= 10.0;
+    }
+    return value;
+}
+
+std::string plural(std::int64_t count, const char* one, const char* many)
+{
+    return std::to_string(count) + " " + (count == 1 ? one : many);
+}
+
+} // namespace
+
+bool valid(const Region& region) noexcept
+{
+    const std::int64_t end = region.end_or_limit();
+    if (region.start < 0 || region.start >= end || end > region.limit) {
+        return false;
+    }
+    const std::int64_t begin = region.loop_begin();
+    return begin >= region.start && begin < end && region.loop_span() > 0
+           && begin + region.loop_span() <= end;
+}
+
+Region normalised(Region region) noexcept
+{
+    const std::int64_t end = region.end_or_limit();
+    if (region.loop_start && (*region.loop_start < region.start || *region.loop_start >= end)) {
+        if (*region.loop_start >= end) {
+            // Left outside the clip: the loop is the whole clip again.
+            region.loop_start.reset();
+            region.loop_length.reset();
+        } else {
+            region.loop_start = region.start;
+        }
+    }
+    if (region.loop_length && region.loop_begin() + *region.loop_length > end) {
+        region.loop_length = end - region.loop_begin();
+    }
+    return region;
+}
+
+Outcome set_start(const Region& region, std::int64_t start)
+{
+    start = std::max<std::int64_t>(start, 0);
+    if (start >= region.end_or_limit()) {
+        return {std::nullopt, "The start must be before the end."};
+    }
+    Region next = region;
+    next.start = start;
+    return {normalised(next), {}};
+}
+
+Outcome set_end(const Region& region, std::int64_t end)
+{
+    if (end <= region.start) {
+        return {std::nullopt, "The end must be after the start."};
+    }
+    Region next = region;
+    // Past the material is the material's end: the clip's own, which the end
+    // follows when there is none of its own.
+    if (end >= region.limit) {
+        next.end.reset();
+    } else {
+        next.end = end;
+    }
+    return {normalised(next), {}};
+}
+
+Outcome set_loop_start(const Region& region, std::int64_t loop_start)
+{
+    loop_start = std::max(loop_start, region.start);
+    if (loop_start >= region.end_or_limit()) {
+        return {std::nullopt, "The loop must start before the end of the clip."};
+    }
+    Region next = region;
+    next.loop_start = loop_start;
+    return {normalised(next), {}};
+}
+
+Outcome set_loop_length(const Region& region, std::int64_t loop_length)
+{
+    if (loop_length <= 0) {
+        return {std::nullopt, "The loop must be longer than nothing."};
+    }
+    Region next = region;
+    next.loop_length = std::min(loop_length, region.end_or_limit() - region.loop_begin());
+    return {next, {}};
+}
+
+Region whole(Region region) noexcept
+{
+    region.start = 0;
+    region.end.reset();
+    region.loop_start.reset();
+    region.loop_length.reset();
+    return region;
+}
+
+// ---- Text -------------------------------------------------------------------
+
+std::string format_position(Tick tick, const engine::TimeSignature& signature)
+{
+    const engine::BarBeatTick at = engine::bar_beat_tick(std::max<Tick>(tick, 0), signature);
+    std::string text = std::to_string(at.bar) + "." + std::to_string(at.beat);
+    if (at.tick != 0) {
+        text += "." + std::to_string(at.tick);
+    }
+    return text;
+}
+
+std::optional<Tick> parse_position(std::string_view text, const engine::TimeSignature& signature)
+{
+    text = trimmed(text);
+    std::vector<std::string_view> parts;
+    for (std::size_t from = 0;;) {
+        const auto dot = text.find('.', from);
+        parts.push_back(text.substr(from, dot == std::string_view::npos ? dot : dot - from));
+        if (dot == std::string_view::npos) {
+            break;
+        }
+        from = dot + 1;
+    }
+    if (parts.size() > 3) {
+        return std::nullopt;
+    }
+    std::vector<std::int64_t> numbers;
+    for (const std::string_view part : parts) {
+        const auto number = whole_number(part);
+        if (!number) {
+            return std::nullopt;
+        }
+        numbers.push_back(*number);
+    }
+    // Bars and beats count from 1: a 0 is before the clip's start.
+    if (numbers[0] < 1 || (numbers.size() > 1 && numbers[1] < 1)) {
+        return std::nullopt;
+    }
+    Tick tick = (numbers[0] - 1) * signature.ticks_per_bar();
+    if (numbers.size() > 1) {
+        tick += (numbers[1] - 1) * signature.ticks_per_beat();
+    }
+    if (numbers.size() > 2) {
+        tick += numbers[2];
+    }
+    return tick;
+}
+
+std::string format_length(Tick ticks, const engine::TimeSignature& signature)
+{
+    ticks = std::max<Tick>(ticks, 0);
+    const Tick bars = ticks / signature.ticks_per_bar();
+    ticks %= signature.ticks_per_bar();
+    const Tick beats = ticks / signature.ticks_per_beat();
+    ticks %= signature.ticks_per_beat();
+    std::string text;
+    const auto add = [&text](std::string part) {
+        text += (text.empty() ? "" : " ") + std::move(part);
+    };
+    if (bars != 0) {
+        add(plural(bars, "bar", "bars"));
+    }
+    if (beats != 0) {
+        add(plural(beats, "beat", "beats"));
+    }
+    if (ticks != 0) {
+        add(plural(ticks, "tick", "ticks"));
+    }
+    return text.empty() ? "0 beats" : text;
+}
+
+std::optional<Tick> parse_length(std::string_view text, const engine::TimeSignature& signature)
+{
+    text = trimmed(text);
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    // A bare number is beats.
+    if (const auto bare = decimal(text)) {
+        return static_cast<Tick>(std::llround(*bare * static_cast<double>(signature.ticks_per_beat())));
+    }
+    double total = 0.0;
+    bool any = false;
+    while (!text.empty()) {
+        std::size_t digits = 0;
+        while (digits < text.size() && ((text[digits] >= '0' && text[digits] <= '9') || text[digits] == '.')) {
+            ++digits;
+        }
+        const auto number = decimal(text.substr(0, digits));
+        if (!number) {
+            return std::nullopt;
+        }
+        text.remove_prefix(digits);
+        text = trimmed(text);
+        std::size_t letters = 0;
+        while (letters < text.size() && text[letters] >= 'a' && text[letters] <= 'z') {
+            ++letters;
+        }
+        const std::string_view unit = text.substr(0, letters);
+        text.remove_prefix(letters);
+        text = trimmed(text);
+        if (unit == "bar" || unit == "bars") {
+            total += *number * static_cast<double>(signature.ticks_per_bar());
+        } else if (unit == "beat" || unit == "beats") {
+            total += *number * static_cast<double>(signature.ticks_per_beat());
+        } else if (unit == "tick" || unit == "ticks") {
+            total += *number;
+        } else {
+            return std::nullopt;
+        }
+        any = true;
+    }
+    if (!any) {
+        return std::nullopt;
+    }
+    return static_cast<Tick>(std::llround(total));
+}
+
+std::string format_seconds(std::int64_t frames, std::uint32_t sample_rate)
+{
+    const double seconds = static_cast<double>(std::max<std::int64_t>(frames, 0))
+                           / static_cast<double>(sample_rate);
+    // Whole milliseconds, taken first so 59.9996 s is not shown as "60.000".
+    const auto milliseconds = static_cast<std::int64_t>(std::llround(seconds * 1000.0));
+    char buffer[64];
+    if (milliseconds < 60'000) {
+        std::snprintf(buffer, sizeof buffer, "%lld.%03lld s",
+                      static_cast<long long>(milliseconds / 1000),
+                      static_cast<long long>(milliseconds % 1000));
+    } else {
+        const std::int64_t minutes = milliseconds / 60'000;
+        const std::int64_t rest = milliseconds % 60'000;
+        std::snprintf(buffer, sizeof buffer, "%lld:%02lld.%03lld", static_cast<long long>(minutes),
+                      static_cast<long long>(rest / 1000), static_cast<long long>(rest % 1000));
+    }
+    return buffer;
+}
+
+std::optional<std::int64_t> parse_seconds(std::string_view text, std::uint32_t sample_rate)
+{
+    text = trimmed(text);
+    double scale = 1.0; // of the unit, in seconds
+    if (text.ends_with("ms")) {
+        scale = 0.001;
+        text = trimmed(text.substr(0, text.size() - 2));
+    } else if (text.ends_with("s")) {
+        text = trimmed(text.substr(0, text.size() - 1));
+    }
+    double seconds = 0.0;
+    if (const auto colon = text.find(':'); colon != std::string_view::npos) {
+        if (scale != 1.0) {
+            return std::nullopt;
+        }
+        const auto minutes = whole_number(text.substr(0, colon));
+        const auto rest = decimal(text.substr(colon + 1));
+        if (!minutes || !rest) {
+            return std::nullopt;
+        }
+        seconds = static_cast<double>(*minutes) * 60.0 + *rest;
+    } else {
+        const auto number = decimal(text);
+        if (!number) {
+            return std::nullopt;
+        }
+        seconds = *number * scale;
+    }
+    return static_cast<std::int64_t>(std::llround(seconds * static_cast<double>(sample_rate)));
+}
+
+} // namespace evenflow::app::clip_region
