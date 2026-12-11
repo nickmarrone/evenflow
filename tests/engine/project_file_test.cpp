@@ -84,6 +84,17 @@ MediaServices services_in(const TempFolder& cache)
 // A Project with every field away from its default: two Audio Tracks and a
 // MIDI Track, Scenes moved so their ids are out of order, and clips that
 // share a file.
+// A Plugin the scan found that is an audio effect (PLG-1).
+evenflow::engine::PluginInfo effect_plugin(std::string id, std::string name)
+{
+    evenflow::engine::PluginInfo info;
+    info.file = "/plugins/" + id + ".clap";
+    info.id = std::move(id);
+    info.name = std::move(name);
+    info.features = {"audio-effect"};
+    return info;
+}
+
 struct FullProject {
     TempFolder sources;
     TempFolder folder;
@@ -124,6 +135,12 @@ struct FullProject {
         (void)project.add_cv_level_device(drums, "Pitch \"A\"", 2.5);
         (void)project.add_cv_level_device(drums, "Mod ü", -10.0);
         (void)project.add_cv_level_device(keys, std::nullopt, 1.0 / 3.0);
+
+        // Plugin effects in chain order (TRK-1), named by format and id; where
+        // their files are is the user's settings' (PRJ-5).
+        (void)project.add_plugin_effect(drums, effect_plugin("org.example.delay", "Delay \"ü\""));
+        (void)project.add_plugin_effect(drums, effect_plugin("org.example.verb", "Verb"));
+        (void)project.add_plugin_effect(keys, effect_plugin("org.example.chorus", "Chorus"));
 
         // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
         project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
@@ -264,6 +281,13 @@ void check_same(const Project& a, const Project& b)
             CHECK(x.cv_level_devices[d].id == y.cv_level_devices[d].id);
             CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
             CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
+        }
+        REQUIRE(x.plugin_effects.size() == y.plugin_effects.size());
+        for (std::size_t d = 0; d < x.plugin_effects.size(); ++d) {
+            CHECK(x.plugin_effects[d].id == y.plugin_effects[d].id);
+            CHECK(x.plugin_effects[d].format == y.plugin_effects[d].format);
+            CHECK(x.plugin_effects[d].plugin_id == y.plugin_effects[d].plugin_id);
+            CHECK(x.plugin_effects[d].name == y.plugin_effects[d].name);
         }
         CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
         CHECK(x.midi_output == y.midi_output);
@@ -475,6 +499,63 @@ TEST_CASE("CV level devices are saved with their track, one per line (CV-20, PRJ
     // Ids carry on past the devices'.
     Project again = read_project_document(document, folder.path());
     CHECK(again.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+}
+
+TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-3)",
+          "[engine][PLG-11][TRK-1][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId other = project.add_audio_track("Other");
+    (void)project.add_plugin_effect(audio, effect_plugin("org.example.delay", "Delay"));
+    (void)project.add_plugin_effect(audio, effect_plugin("org.example.verb", "Big \"Verb\""));
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document, ContainsSubstring(R"(      "plugin_effects": [
+        {"id": 3, "format": "clap", "plugin": "org.example.delay", "name": "Delay"},
+        {"id": 4, "format": "clap", "plugin": "org.example.verb", "name": "Big \"Verb\""}
+      ],
+      "clips": []
+    })"));
+    // A track without them has no key for them.
+    CHECK(document.find("plugin_effects") == document.rfind("plugin_effects"));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(opened.track(other).plugin_effects.empty());
+    CHECK(project_document(opened) == document);
+    // Ids carry on past the effects'.
+    Project again = read_project_document(document, folder.path());
+    CHECK(again.add_plugin_effect(other, effect_plugin("a.b", "C")) ==
+          project.add_plugin_effect(other, effect_plugin("a.b", "C")));
+}
+
+TEST_CASE("A document with a broken plugin effect is refused", "[engine][PLG-11][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Audio");
+    (void)project.add_plugin_effect(track, effect_plugin("org.example.delay", "Delay"));
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+    const auto changed = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    };
+    CHECK_THROWS_AS(read_project_document(changed(R"("format": "clap")", R"("format": "vst2")"),
+                                          folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(
+                        changed(R"("plugin": "org.example.delay")", R"("plugin": "")"),
+                        folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed(R"("name": "Delay")", R"("name": 3)"),
+                                          folder.path()),
+                    ProjectFileError);
 }
 
 TEST_CASE("A document without CV level devices opens as it always did",
@@ -689,7 +770,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
         "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
-        "channel", "length", "notes", "pitch", "velocity"};
+        "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);
