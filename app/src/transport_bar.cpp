@@ -81,9 +81,11 @@ TransportBar::TransportBar(engine::Engine& engine, engine::Project& project, Gri
     tempo_.setRange(engine::Tempo::min_hundredths_of_bpm / 100.0,
                     engine::Tempo::max_hundredths_of_bpm / 100.0, 0.01);
     tempo_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 110, 28);
-    tempo_.setValue(transport_.state().tempo.bpm(), juce::dontSendNotification);
+    // The Project keeps the tempo, to save it; the Transport plays it.
+    tempo_.setValue(project_.tempo().bpm(), juce::dontSendNotification);
     tempo_.onValueChange = [this] {
-        transport_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()));
+        project_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()));
+        transport_.set_tempo(project_.tempo());
     };
     addAndMakeVisible(tempo_);
 
