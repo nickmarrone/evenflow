@@ -19,7 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [debug, release]
+        # No debug: the sanitizer jobs (sanitizers.yml) are Linux debug builds
+        # that run the same tests.
+        preset: [release]
     env:
       CC: gcc-14
       CXX: g++-14
