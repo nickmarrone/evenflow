@@ -67,12 +67,12 @@ struct TrackPlayback {
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
-// A MIDI Track without an Instrument plays its clips out of the device's MIDI output ports (TRK-12):
-// each track names the port and channel it sends to, and each message leaves
-// with the frame of its tick inside the block (SYNC-6, TR-6). A clip launches,
-// replaces another and stops on the same boundaries as an audio clip, and
-// every note that starts is ended, whatever ends the clip (MID-11). A MIDI Track
-// takes part in Scene launches like any other.
+// A MIDI Track without an Instrument plays its clips out of the device's MIDI
+// output ports (TRK-12): each track names the port and channel it sends to,
+// and each message leaves with the frame of its tick inside the block (SYNC-6,
+// TR-6). A clip launches, replaces another and stops on the same boundaries as
+// an audio clip, and every note that starts is ended, whatever ends the clip
+// (MID-11). A MIDI Track takes part in Scene launches like any other.
 //
 // Each track's mixer strip (volume, pan, mute, solo) and Main's volume come
 // from the Project (MIX-1..4, MIX-7) and sit between a track's clips and
