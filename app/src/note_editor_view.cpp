@@ -9,7 +9,7 @@ namespace evenflow::app {
 
 namespace {
 
-constexpr float wheel_notches_per_delta = 6.0f;
+constexpr double wheel_notches_per_delta = 6.0;
 
 const juce::Colour white_row{0xff2b2f36};
 const juce::Colour black_row{0xff22252b};
@@ -252,8 +252,8 @@ void NoteEditorView::mouseWheelMove(const juce::MouseEvent& event, const juce::M
     const auto area = notes_area();
     const bool zoom = event.mods.isCtrlDown() || event.mods.isCommandDown();
     const bool across = event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY);
-    const float delta = (across && !event.mods.isShiftDown() ? wheel.deltaX : wheel.deltaY)
-                        * wheel_notches_per_delta;
+    const float moved = across && !event.mods.isShiftDown() ? wheel.deltaX : wheel.deltaY;
+    const double delta = static_cast<double>(moved) * wheel_notches_per_delta;
     if (model_.wheel(delta, across, zoom, event.x - area.getX())) {
         repaint();
     }

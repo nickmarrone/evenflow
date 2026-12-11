@@ -102,7 +102,7 @@ void ClipView::Waveform::paint(juce::Graphics& g)
 // ---- The view ----------------------------------------------------------------
 
 ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
-    : model_(model), notes_(notes), gain_(ClipModel::gain_control()), editor_(notes)
+    : model_(model), gain_(ClipModel::gain_control()), editor_(notes)
 {
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {

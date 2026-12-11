@@ -99,7 +99,6 @@ private:
     void show_menu(juce::PopupMenu& menu, juce::Component& under);
 
     ClipModel& model_;
-    NoteEditorModel& notes_;
     ClipModel::View view_;
     std::string message_;
 
