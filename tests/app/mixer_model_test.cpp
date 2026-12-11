@@ -159,3 +159,21 @@ TEST_CASE("A fader move reaches the running engine without a new graph", "[app][
     CHECK(renderer.render(64)[0].back()
           == static_cast<float>(0.5 * evenflow::engine::pan_gains(0.0).left));
 }
+
+TEST_CASE("A strip is found again by its track's id when tracks are added, moved and removed",
+          "[app][UI-1][GRID-6]")
+{
+    App app;
+    MixerModel mixer(app.project, app.engine);
+    const auto ids = mixer.track_ids();
+    REQUIRE(ids.size() == 2);
+    const auto added = app.project.add_midi_track("Keys");
+    app.project.move_track(added, 0);
+    CHECK(mixer.track_count() == 3);
+    CHECK(mixer.track_position(added) == 0);
+    CHECK(mixer.track_position(ids[0]) == 1);
+    CHECK(mixer.track_ids().size() == 3);
+    app.project.remove_track(ids[0]);
+    CHECK_FALSE(mixer.track_position(ids[0]));
+    CHECK(mixer.track_position(ids[1]) == 1);
+}

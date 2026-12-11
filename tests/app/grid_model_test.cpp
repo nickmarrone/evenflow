@@ -15,6 +15,7 @@
 
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -374,4 +375,172 @@ TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their
                     .empty());
     CHECK(grid.set_midi_output(1, std::nullopt).empty());
     CHECK_FALSE(app.project.tracks()[1].midi_output);
+}
+
+TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[app][GRID-6][GRID-12]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    (void)grid.add_midi_track();
+    (void)grid.add_audio_track();
+    const auto bass = grid.track_id(1);
+    const auto second = grid.scene_id(1);
+
+    grid.move_track(1, 0);
+    grid.move_scene(1, 3);
+    CHECK(grid.track_position(bass) == 0);
+    CHECK(grid.scene_position(second) == 3);
+
+    grid.remove_track(0);
+    grid.remove_scene(3);
+    CHECK_FALSE(grid.track_position(bass));
+    CHECK_FALSE(grid.scene_position(second));
+    CHECK(grid.track_ids().size() == grid.track_count());
+    CHECK(grid.scene_ids().size() == grid.scene_count());
+    CHECK_THROWS_AS((void)grid.track_id(9), std::out_of_range);
+}
+
+TEST_CASE("A new track is named with the first number not in use, and returns its position",
+          "[app][GRID-6]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    CHECK(grid.add_audio_track() == 1);
+    CHECK(grid.track_name(1) == "Audio 2");
+    CHECK(grid.add_midi_track() == 2);
+    CHECK(grid.track_name(2) == "MIDI 1");
+    grid.remove_track(1);
+    CHECK(grid.add_audio_track() == 2);
+    CHECK(grid.track_name(2) == "Audio 2");
+    CHECK(grid.add_midi_track("Keys") == 3);
+    CHECK(grid.track_name(3) == "Keys");
+    CHECK(grid.add_scene("Verse") == 4);
+    CHECK(grid.duplicate_scene(4) == 5);
+    CHECK(grid.duplicate_track(0) == 1);
+    CHECK(grid.track_name(1) == "Audio 1 copy");
+}
+
+TEST_CASE("A Slot shows its clip's colour, or its track's", "[app][GRID-6][UI-3]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file = app.sources.write("kick.wav", float_wav_file(48000, {std::vector<float>(10, 0.5f)}));
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    CHECK_FALSE(grid.slot(0, 0).colour);
+
+    const evenflow::engine::Colour red{220, 60, 60};
+    const evenflow::engine::Colour blue{70, 110, 210};
+    grid.set_track_colour(0, red);
+    CHECK(grid.track_colour(0) == red);
+    CHECK(grid.slot(0, 0).colour == red);
+    grid.set_clip_colour(0, 0, blue);
+    CHECK(grid.slot(0, 0).colour == blue);
+    grid.set_clip_colour(0, 0, std::nullopt);
+    grid.set_scene_colour(1, blue);
+    CHECK(grid.scene_colour(1) == blue);
+    CHECK(grid.slot(0, 0).colour == red);
+    CHECK_FALSE(evenflow::app::colour_choices().empty());
+}
+
+TEST_CASE("The selection follows its track, Scene or clip through edits and goes when it is deleted",
+          "[app][GRID-6][UI-20]")
+{
+    using Kind = GridModel::Selection::Kind;
+    App app;
+    GridModel grid(app.project, app.engine);
+    (void)grid.add_midi_track();
+    CHECK(grid.selection().kind == Kind::none);
+
+    grid.select_track(1);
+    CHECK(grid.selection() == GridModel::Selection{Kind::track, 1, 0});
+    grid.move_track(1, 0);
+    CHECK(grid.selection() == GridModel::Selection{Kind::track, 0, 0});
+    grid.select_scene(2);
+    grid.move_scene(2, 0);
+    CHECK(grid.selection() == GridModel::Selection{Kind::scene, 0, 0});
+
+    grid.select_slot(0, 1);
+    CHECK(grid.selection().kind == Kind::empty_slot);
+    CHECK_FALSE(grid.delete_selection());
+    CHECK_FALSE(grid.launch_selection());
+    CHECK_FALSE(grid.duplicate_selection());
+
+    REQUIRE(grid.create_midi_clip(0, 1).empty());
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 0, 1});
+    grid.remove_scene(0);
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 0, 0});
+    grid.remove_track(0);
+    CHECK(grid.selection().kind == Kind::none);
+    grid.select_track(0);
+    grid.clear_selection();
+    CHECK(grid.selection().kind == Kind::none);
+}
+
+TEST_CASE("Delete, duplicate and launch act on the selection", "[app][GRID-6][UI-20]")
+{
+    using Kind = GridModel::Selection::Kind;
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    OfflineRenderer renderer(app.engine, stereo);
+
+    // A clip: launch it, copy it into the Slot below, delete the copy.
+    grid.select_slot(0, 0);
+    CHECK(grid.launch_selection());
+    (void)renderer.render(480);
+    CHECK(grid.slot(0, 0).playing);
+    CHECK(grid.duplicate_selection());
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 0, 1});
+    CHECK(grid.slot(0, 1).filled);
+    CHECK(grid.delete_selection());
+    CHECK_FALSE(grid.slot(0, 1).filled);
+    CHECK(grid.selection().kind == Kind::empty_slot);
+    // No empty Slot below the last one filled up.
+    grid.select_slot(0, 0);
+    for (std::size_t scene = 1; scene < grid.scene_count(); ++scene) {
+        REQUIRE(grid.duplicate_clip(0, 0) == scene);
+    }
+    CHECK_FALSE(grid.duplicate_selection());
+    CHECK_FALSE(grid.duplicate_clip(0, 0));
+
+    // A Scene: launches its row, and duplicates with its clips.
+    grid.select_scene(2);
+    CHECK(grid.launch_selection());
+    CHECK(grid.duplicate_selection());
+    CHECK(grid.scene_count() == 5);
+    CHECK(grid.selection() == GridModel::Selection{Kind::scene, 0, 3});
+    CHECK(grid.delete_selection());
+    CHECK(grid.scene_count() == 4);
+    CHECK(grid.selection().kind == Kind::none);
+
+    // A track.
+    grid.select_track(0);
+    CHECK(grid.duplicate_selection());
+    CHECK(grid.track_count() == 2);
+    CHECK(grid.selection() == GridModel::Selection{Kind::track, 1, 0});
+    CHECK(grid.delete_selection());
+    CHECK(grid.delete_selection() == false);
+    CHECK(grid.track_count() == 1);
+    CHECK_FALSE(grid.launch_selection());
+}
+
+TEST_CASE("The last track and the last Scene can be deleted and added again", "[app][GRID-6]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.remove_track(0);
+    for (std::size_t scene = grid.scene_count(); scene > 0; --scene) {
+        grid.remove_scene(scene - 1);
+    }
+    (void)renderer.render(64);
+    CHECK(grid.track_count() == 0);
+    CHECK(grid.scene_count() == 0);
+    CHECK(grid.add_midi_track() == 0);
+    CHECK(grid.add_scene() == 0);
+    grid.launch_scene(0);
+    (void)renderer.render(64);
+    CHECK(grid.scene_label(0) == "1");
 }

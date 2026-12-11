@@ -20,6 +20,14 @@ namespace evenflow::app {
 // How a value is shown: "None", "4 bars", "1 bar", "1/16", "1/8 triplet".
 [[nodiscard]] std::string launch_quantization_name(engine::LaunchQuantization quantization);
 
+// A colour the user can pick for a track, a Scene or a clip, with its name
+// for the menu. Choosing none (a null colour) restores the default.
+struct NamedColour {
+    std::string name;
+    engine::Colour colour;
+};
+[[nodiscard]] const std::vector<NamedColour>& colour_choices();
+
 // What the Grid view shows and does (UI-3, GRID-3), without any widgets:
 // tracks are columns and Scenes rows, addressed by position. Every edit goes
 // to the Project and is handed to the engine at once, so it is heard from
@@ -36,6 +44,20 @@ public:
         // Launched, and waiting for its quantization boundary (GRID-5).
         bool pending = false;
         double progress = 0.0; // 0 to 1 through the clip while playing
+        // The clip's own colour, else its track's (AUD-45); empty for neither.
+        std::optional<engine::Colour> colour;
+    };
+
+    // What is selected, as positions at this moment (an edit can move it, see
+    // selection()). The detail area shows the clip, or the selected track's
+    // chain, from this.
+    struct Selection {
+        // A Slot is a clip or an empty Slot.
+        enum class Kind { none, track, scene, clip, empty_slot };
+        Kind kind = Kind::none;
+        std::size_t track = 0; // for track, clip and empty_slot
+        std::size_t scene = 0; // for scene, clip and empty_slot
+        friend bool operator==(const Selection&, const Selection&) noexcept = default;
     };
 
     GridModel(engine::Project& project, engine::Engine& engine);
@@ -45,6 +67,20 @@ public:
     [[nodiscard]] std::string track_name(std::size_t track) const;
     [[nodiscard]] bool is_midi_track(std::size_t track) const;
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
+    [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;
+    [[nodiscard]] std::optional<engine::Colour> scene_colour(std::size_t scene) const;
+
+    // Tracks and Scenes by identity. A position changes when tracks or Scenes
+    // are added, removed or moved; an id does not, so a menu, a drag or an
+    // editor that stays open while the Grid changes keeps what it is about
+    // and acts on that, or on nothing once it is gone.
+    [[nodiscard]] std::vector<engine::TrackId> track_ids() const;
+    [[nodiscard]] std::vector<engine::SceneId> scene_ids() const;
+    [[nodiscard]] std::optional<std::size_t> track_position(engine::TrackId track) const;
+    [[nodiscard]] std::optional<std::size_t> scene_position(engine::SceneId scene) const;
+    // Throw std::out_of_range for a position that does not exist.
+    [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
+    [[nodiscard]] engine::SceneId scene_id(std::size_t scene) const;
 
     // Imports `file` into a Slot, replacing its clip: an audio file on an
     // Audio Track, a Standard MIDI File on a MIDI Track (MID-2), where a file
@@ -66,18 +102,23 @@ public:
     // edit reaches the engine as a new render graph, so it works while
     // playing: clips it does not touch play on, and what it removes fades
     // out. Positions out of range throw std::out_of_range.
-    void add_audio_track(const std::string& name);
-    void add_midi_track(const std::string& name);
+    // Add a track at the end and return its position. With no name, the track
+    // is called "Audio 2", "MIDI 1" and so on: the first number not in use.
+    std::size_t add_audio_track(const std::string& name = {});
+    std::size_t add_midi_track(const std::string& name = {});
     void remove_track(std::size_t track);
-    void duplicate_track(std::size_t track);
+    // Adds the copy after the track and returns its position.
+    std::size_t duplicate_track(std::size_t track);
     void rename_track(std::size_t track, const std::string& name);
     void set_track_colour(std::size_t track, std::optional<engine::Colour> colour);
     // Moves a track to position `to`.
     void move_track(std::size_t track, std::size_t to);
 
-    void add_scene(const std::string& name = {});
+    // Adds an empty Scene at the end and returns its position.
+    std::size_t add_scene(const std::string& name = {});
     void remove_scene(std::size_t scene);
-    void duplicate_scene(std::size_t scene);
+    // Adds the copy below the Scene and returns its position.
+    std::size_t duplicate_scene(std::size_t scene);
     void rename_scene(std::size_t scene, const std::string& name);
     void set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour);
     [[nodiscard]] std::string scene_name(std::size_t scene) const;
@@ -89,9 +130,9 @@ public:
     void rename_clip(std::size_t track, std::size_t scene, const std::string& name);
     void set_clip_colour(std::size_t track, std::size_t scene,
                          std::optional<engine::Colour> colour);
-    // Copies a clip into the next empty Slot below it; does nothing if there
-    // is none.
-    void duplicate_clip(std::size_t track, std::size_t scene);
+    // Copies a clip into the next empty Slot below it and returns that Scene's
+    // position; does nothing, and returns nothing, if there is none.
+    std::optional<std::size_t> duplicate_clip(std::size_t track, std::size_t scene);
     // Move or copy a clip to another Slot, replacing any clip there. Return
     // an empty string, or a message for the user saying why the clip was
     // refused (an audio clip on a MIDI Track, or a MIDI clip on an Audio Track).
@@ -99,6 +140,29 @@ public:
                           std::size_t to_scene);
     std::string copy_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
                           std::size_t to_scene);
+
+    // ---- Selection ---------------------------------------------------------
+    //
+    // What the delete, duplicate and launch shortcuts act on (UI-20), and what
+    // the detail area will show. It is kept by id, so it follows the track,
+    // Scene or clip when the Grid is edited, and is none once that is gone.
+    // Selecting does not touch the Project (PRJ-30).
+    void select_track(std::size_t track);
+    void select_scene(std::size_t scene);
+    // Selects the Slot, and its clip if it holds one.
+    void select_slot(std::size_t track, std::size_t scene);
+    void clear_selection() noexcept;
+    [[nodiscard]] Selection selection() const;
+    // Deletes the selected clip, track or Scene (the selection is then none).
+    // Returns false if nothing is selected.
+    bool delete_selection();
+    // Duplicates the selected clip (into the next empty Slot below it: false
+    // with nothing changed if there is none), track or Scene, and selects the
+    // copy of a track or Scene. Returns false if nothing was duplicated.
+    bool duplicate_selection();
+    // Launches the selected clip or Scene. Returns false if nothing is
+    // selected or the Slot is empty.
+    bool launch_selection();
 
     // A filled Slot's launch control (GRID-3); does nothing for an empty one.
     void launch(std::size_t track, std::size_t scene);
@@ -127,7 +191,12 @@ public:
     void refresh() noexcept { engine_.reclaim(); }
 
 private:
-    [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
+    [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
+
+    enum class Target { none, track, scene, slot };
+    Target target_ = Target::none;
+    engine::TrackId selected_track_{};
+    engine::SceneId selected_scene_{};
 
     engine::Project& project_;
     engine::Engine& engine_;

@@ -27,6 +27,16 @@ constexpr QuantizationGrid quantization_grids[] = {
 
 } // namespace
 
+const std::vector<NamedColour>& colour_choices()
+{
+    static const std::vector<NamedColour> choices{
+        {"Red", {220, 60, 60}},    {"Orange", {235, 140, 40}}, {"Yellow", {220, 200, 50}},
+        {"Green", {70, 170, 80}},  {"Teal", {50, 170, 170}},   {"Blue", {70, 110, 210}},
+        {"Purple", {140, 90, 200}}, {"Pink", {220, 100, 160}}, {"Grey", {130, 130, 130}},
+    };
+    return choices;
+}
+
 std::vector<LaunchQuantization> launch_quantization_choices()
 {
     std::vector<LaunchQuantization> choices{LaunchQuantization::none()};
@@ -75,7 +85,9 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
     if (const auto& midi = column.slots.at(scene).midi_clip) {
-        SlotView view{.filled = true, .name = midi->name};
+        SlotView view{.filled = true,
+                      .name = midi->name,
+                      .colour = midi->colour ? midi->colour : column.colour};
         const engine::TrackPlayback playback = engine_.playback(column.id);
         view.pending = playback.pending == midi->id;
         if (playback.clip == midi->id) {
@@ -97,7 +109,9 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     if (!clip) {
         return {};
     }
-    SlotView view{.filled = true, .name = clip->name};
+    SlotView view{.filled = true,
+                  .name = clip->name,
+                  .colour = clip->colour ? clip->colour : column.colour};
     const engine::TrackPlayback playback = engine_.playback(column.id);
     view.pending = playback.pending == clip->id;
     if (playback.clip == clip->id) {
@@ -191,16 +205,84 @@ engine::TrackId GridModel::track_id(std::size_t track) const
     return project_.tracks().at(track).id;
 }
 
-void GridModel::add_audio_track(const std::string& name)
+engine::SceneId GridModel::scene_id(std::size_t scene) const
 {
-    (void)project_.add_audio_track(name);
-    engine_.update(project_);
+    return project_.scenes().at(scene).id;
 }
 
-void GridModel::add_midi_track(const std::string& name)
+std::vector<engine::TrackId> GridModel::track_ids() const
 {
-    (void)project_.add_midi_track(name);
+    std::vector<engine::TrackId> ids;
+    ids.reserve(project_.tracks().size());
+    for (const engine::Track& track : project_.tracks()) {
+        ids.push_back(track.id);
+    }
+    return ids;
+}
+
+std::vector<engine::SceneId> GridModel::scene_ids() const
+{
+    std::vector<engine::SceneId> ids;
+    ids.reserve(project_.scenes().size());
+    for (const engine::Scene& scene : project_.scenes()) {
+        ids.push_back(scene.id);
+    }
+    return ids;
+}
+
+std::optional<std::size_t> GridModel::track_position(engine::TrackId track) const
+{
+    const auto& tracks = project_.tracks();
+    const auto found = std::ranges::find(tracks, track, &engine::Track::id);
+    if (found == tracks.end()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - tracks.begin());
+}
+
+std::optional<std::size_t> GridModel::scene_position(engine::SceneId scene) const
+{
+    const auto& scenes = project_.scenes();
+    const auto found = std::ranges::find(scenes, scene, &engine::Scene::id);
+    if (found == scenes.end()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - scenes.begin());
+}
+
+std::optional<engine::Colour> GridModel::track_colour(std::size_t track) const
+{
+    return project_.tracks().at(track).colour;
+}
+
+std::optional<engine::Colour> GridModel::scene_colour(std::size_t scene) const
+{
+    return project_.scenes().at(scene).colour;
+}
+
+std::string GridModel::unused_track_name(const std::string& prefix) const
+{
+    for (std::size_t number = 1;; ++number) {
+        std::string name = prefix + " " + std::to_string(number);
+        const auto& tracks = project_.tracks();
+        if (std::ranges::none_of(tracks, [&](const engine::Track& t) { return t.name == name; })) {
+            return name;
+        }
+    }
+}
+
+std::size_t GridModel::add_audio_track(const std::string& name)
+{
+    (void)project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
     engine_.update(project_);
+    return project_.tracks().size() - 1;
+}
+
+std::size_t GridModel::add_midi_track(const std::string& name)
+{
+    (void)project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
+    engine_.update(project_);
+    return project_.tracks().size() - 1;
 }
 
 void GridModel::remove_track(std::size_t track)
@@ -209,10 +291,11 @@ void GridModel::remove_track(std::size_t track)
     engine_.update(project_);
 }
 
-void GridModel::duplicate_track(std::size_t track)
+std::size_t GridModel::duplicate_track(std::size_t track)
 {
-    (void)project_.duplicate_track(track_id(track));
+    const engine::TrackId copy = project_.duplicate_track(track_id(track));
     engine_.update(project_);
+    return track_position(copy).value_or(track);
 }
 
 void GridModel::rename_track(std::size_t track, const std::string& name)
@@ -233,10 +316,11 @@ void GridModel::move_track(std::size_t track, std::size_t to)
     engine_.update(project_);
 }
 
-void GridModel::add_scene(const std::string& name)
+std::size_t GridModel::add_scene(const std::string& name)
 {
     (void)project_.add_scene(name);
     engine_.update(project_);
+    return project_.scene_count() - 1;
 }
 
 void GridModel::remove_scene(std::size_t scene)
@@ -245,10 +329,11 @@ void GridModel::remove_scene(std::size_t scene)
     engine_.update(project_);
 }
 
-void GridModel::duplicate_scene(std::size_t scene)
+std::size_t GridModel::duplicate_scene(std::size_t scene)
 {
-    (void)project_.duplicate_scene(scene);
+    const engine::SceneId copy = project_.duplicate_scene(scene);
     engine_.update(project_);
+    return scene_position(copy).value_or(scene);
 }
 
 void GridModel::rename_scene(std::size_t scene, const std::string& name)
@@ -295,10 +380,13 @@ void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
     engine_.update(project_);
 }
 
-void GridModel::duplicate_clip(std::size_t track, std::size_t scene)
+std::optional<std::size_t> GridModel::duplicate_clip(std::size_t track, std::size_t scene)
 {
-    (void)project_.duplicate_clip(track_id(track), scene);
-    engine_.update(project_);
+    const auto copy = project_.duplicate_clip(track_id(track), scene);
+    if (copy) {
+        engine_.update(project_);
+    }
+    return copy;
 }
 
 std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
@@ -333,6 +421,118 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
     }
     engine_.update(project_);
     return {};
+}
+
+void GridModel::select_track(std::size_t track)
+{
+    selected_track_ = track_id(track);
+    target_ = Target::track;
+}
+
+void GridModel::select_scene(std::size_t scene)
+{
+    selected_scene_ = scene_id(scene);
+    target_ = Target::scene;
+}
+
+void GridModel::select_slot(std::size_t track, std::size_t scene)
+{
+    selected_track_ = track_id(track);
+    selected_scene_ = scene_id(scene);
+    target_ = Target::slot;
+}
+
+void GridModel::clear_selection() noexcept
+{
+    target_ = Target::none;
+}
+
+GridModel::Selection GridModel::selection() const
+{
+    const auto track = track_position(selected_track_);
+    const auto scene = scene_position(selected_scene_);
+    switch (target_) {
+    case Target::track:
+        if (track) {
+            return {Selection::Kind::track, *track, 0};
+        }
+        break;
+    case Target::scene:
+        if (scene) {
+            return {Selection::Kind::scene, 0, *scene};
+        }
+        break;
+    case Target::slot:
+        if (track && scene) {
+            return {slot(*track, *scene).filled ? Selection::Kind::clip
+                                                : Selection::Kind::empty_slot,
+                    *track, *scene};
+        }
+        break;
+    case Target::none:
+        break;
+    }
+    return {};
+}
+
+bool GridModel::delete_selection()
+{
+    const Selection selected = selection();
+    switch (selected.kind) {
+    case Selection::Kind::track:
+        remove_track(selected.track);
+        break;
+    case Selection::Kind::scene:
+        remove_scene(selected.scene);
+        break;
+    case Selection::Kind::clip:
+        remove_clip(selected.track, selected.scene);
+        return true; // the Slot stays selected
+    case Selection::Kind::empty_slot:
+    case Selection::Kind::none:
+        return false;
+    }
+    target_ = Target::none;
+    return true;
+}
+
+bool GridModel::duplicate_selection()
+{
+    const Selection selected = selection();
+    switch (selected.kind) {
+    case Selection::Kind::track:
+        select_track(duplicate_track(selected.track));
+        return true;
+    case Selection::Kind::scene:
+        select_scene(duplicate_scene(selected.scene));
+        return true;
+    case Selection::Kind::clip: {
+        const auto copy = duplicate_clip(selected.track, selected.scene);
+        if (!copy) {
+            return false;
+        }
+        select_slot(selected.track, *copy);
+        return true;
+    }
+    case Selection::Kind::empty_slot:
+    case Selection::Kind::none:
+        return false;
+    }
+    return false;
+}
+
+bool GridModel::launch_selection()
+{
+    const Selection selected = selection();
+    if (selected.kind == Selection::Kind::scene) {
+        launch_scene(selected.scene);
+        return true;
+    }
+    if (selected.kind == Selection::Kind::clip) {
+        launch(selected.track, selected.scene);
+        return true;
+    }
+    return false;
 }
 
 void GridModel::launch(std::size_t track, std::size_t scene)
