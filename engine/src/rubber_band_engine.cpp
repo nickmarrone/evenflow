@@ -28,43 +28,43 @@ public:
         stretcher_.setMaxProcessSize(max_push);
     }
 
-    void reset() noexcept override EVENFLOW_REALTIME { stretcher_.reset(); }
+    void reset() noexcept EVENFLOW_REALTIME override { stretcher_.reset(); }
 
-    void set_ratio(double ratio) noexcept override EVENFLOW_REALTIME
+    void set_ratio(double ratio) noexcept EVENFLOW_REALTIME override
     {
         stretcher_.setTimeRatio(ratio);
     }
 
-    std::size_t start_pad() const noexcept override EVENFLOW_REALTIME
+    std::size_t start_pad() const noexcept EVENFLOW_REALTIME override
     {
         return stretcher_.getPreferredStartPad();
     }
 
-    std::size_t start_delay() const noexcept override EVENFLOW_REALTIME
+    std::size_t start_delay() const noexcept EVENFLOW_REALTIME override
     {
         return stretcher_.getStartDelay();
     }
 
-    std::size_t wanted() const noexcept override EVENFLOW_REALTIME
+    std::size_t wanted() const noexcept EVENFLOW_REALTIME override
     {
         return stretcher_.getSamplesRequired();
     }
 
-    void push(const float* left, const float* right, std::size_t frames) noexcept override
-        EVENFLOW_REALTIME
+    void push(const float* left, const float* right, std::size_t frames) noexcept
+        EVENFLOW_REALTIME override
     {
         const float* const channels[2] = {left, right};
         stretcher_.process(channels, frames, false);
     }
 
-    std::size_t available() const noexcept override EVENFLOW_REALTIME
+    std::size_t available() const noexcept EVENFLOW_REALTIME override
     {
         const int ready = stretcher_.available();
         return ready > 0 ? static_cast<std::size_t>(ready) : 0;
     }
 
-    std::size_t pull(float* left, float* right, std::size_t frames) noexcept override
-        EVENFLOW_REALTIME
+    std::size_t pull(float* left, float* right, std::size_t frames) noexcept
+        EVENFLOW_REALTIME override
     {
         // Asked for more than is ready, Rubber Band writes a warning: I/O on
         // the audio thread (RT-1).
