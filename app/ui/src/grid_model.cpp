@@ -83,12 +83,23 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
         const double whole = frames == 0 ? 1.0
                                          : static_cast<double>(playback.position)
                                                / static_cast<double>(frames);
-        const double first = frames == 0 ? 0.0
-                                         : static_cast<double>(clip->start)
-                                               / static_cast<double>(frames);
-        const double last = frames == 0 ? 1.0
-                                        : static_cast<double>(clip->region_end())
-                                              / static_cast<double>(frames);
+        double first = frames == 0 ? 0.0
+                                   : static_cast<double>(clip->start) / static_cast<double>(frames);
+        double last = frames == 0 ? 1.0
+                                  : static_cast<double>(clip->region_end())
+                                        / static_cast<double>(frames);
+        if (clip->stretch && !clip->anchors.empty() && frames != 0) {
+            // A stretched clip's region is in ticks (AUD-11): where its ends
+            // fall in the file, through the Anchors.
+            const engine::AnchorMap map(
+                clip->anchors, 1.0,
+                engine::frames_per_tick(clip->audio->sample_rate(), clip->source_tempo));
+            std::size_t hint = 0;
+            first = map.frame_at(static_cast<double>(clip->start_tick), hint)
+                    / static_cast<double>(frames);
+            last = map.frame_at(static_cast<double>(clip->region_end_tick()), hint)
+                   / static_cast<double>(frames);
+        }
         view.progress = last > first ? std::clamp((whole - first) / (last - first), 0.0, 1.0) : 1.0;
     }
     return view;
@@ -98,7 +109,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
                                    const std::filesystem::path& file)
 {
     try {
-        (void)project_.import_audio_clip(project_.tracks().at(track).id, scene, file);
+        (void)project_.import_audio_clip(project_.tracks().at(track).id, scene, file, true);
     } catch (const engine::AudioFileError& error) {
         return error.what();
     } catch (const std::filesystem::filesystem_error& error) {

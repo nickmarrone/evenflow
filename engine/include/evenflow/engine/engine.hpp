@@ -264,6 +264,9 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
+    // Audio thread: the ticks one frame lasts at the tempo of the block being
+    // rendered.
+    double ticks_per_frame_ = 0.0;
     std::vector<double> left_;
     std::vector<double> right_;
     std::vector<double> track_left_;  // one track's output, before its strip

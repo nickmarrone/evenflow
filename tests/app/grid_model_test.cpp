@@ -95,7 +95,9 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
     const auto played = renderer.render(1200);
     CHECK(played[0][0] == 0.5f);
     CHECK(grid.slot(0, 1).playing);
-    CHECK(grid.slot(0, 1).progress == Catch::Approx(0.25));
+    // Imported through the app, the clip is fitted to the tempo (AUD-20): 0.1 s
+    // become one bar of 2 s, of which 1200 frames at 48 kHz have played.
+    CHECK(grid.slot(0, 1).progress == Catch::Approx(0.0125).margin(0.001));
 
     grid.stop(0);
     (void)renderer.render(1200);
@@ -110,6 +112,7 @@ TEST_CASE("A playing clip's progress runs through its region", "[app][AUD-40][UI
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 1, file).empty());
+    app.project.set_clip_stretch(app.project.tracks()[0].id, 1, false);
     app.project.set_clip_region(app.project.tracks()[0].id, 1, 1200, 3600);
     app.engine.update(app.project);
     OfflineRenderer renderer(app.engine, stereo);
@@ -288,4 +291,23 @@ TEST_CASE("Scenes are shown numbered by position, with their name", "[app][GRID-
     grid.move_scene(2, 0);
     CHECK(grid.scene_label(0) == "1  Chorus");
     CHECK(grid.scene_label(2) == "3");
+}
+
+TEST_CASE("A stretched clip's progress runs through its region in ticks", "[app][AUD-11][UI-3]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
+    REQUIRE(grid.import_file(0, 1, file).empty());
+    // The fitted clip is one bar of 322 560 ticks; play its second half.
+    const auto track = app.project.tracks()[0].id;
+    app.project.set_clip_tick_region(track, 1, 161'280, std::nullopt);
+    app.engine.update(app.project);
+    OfflineRenderer renderer(app.engine, stereo);
+
+    grid.launch(0, 1);
+    (void)renderer.render(24'000); // a quarter of the bar's 96 000 frames
+    CHECK(grid.slot(0, 1).playing);
+    CHECK(grid.slot(0, 1).progress == Catch::Approx(0.5).margin(0.01));
 }

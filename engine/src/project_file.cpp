@@ -109,6 +109,11 @@ Value id_value(auto id)
     return Value::integer(static_cast<std::uint64_t>(id));
 }
 
+Value tick_value(const std::optional<Tick>& tick)
+{
+    return tick ? Value::integer(static_cast<std::uint64_t>(*tick)) : Value{};
+}
+
 Value clip_value(const AudioClip& clip, SceneId scene)
 {
     Value value = Value::object();
@@ -126,7 +131,23 @@ Value clip_value(const AudioClip& clip, SceneId scene)
               clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
-    // Anchors (and, in MIDI clips, notes) will follow here, one per line.
+    value.add("stretch", Value::boolean(clip.stretch));
+    value.add("stretch_mode", Value::string("repitch"));
+    value.add("source_tempo", tempo_value(clip.source_tempo));
+    // One Anchor to a line (PRJ-3).
+    Value& anchors = value.add("anchors", Value::array());
+    for (const Anchor& anchor : clip.anchors) {
+        Value item = Value::object(true);
+        item.add("sample", Value::integer(anchor.sample));
+        item.add("tick", Value::integer(static_cast<std::uint64_t>(anchor.tick)));
+        anchors.push(std::move(item));
+    }
+    value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
+    value.add("end_tick", tick_value(clip.end_tick));
+    value.add("loop", Value::boolean(clip.loop));
+    value.add("loop_start", tick_value(clip.loop_start));
+    value.add("loop_length", tick_value(clip.loop_length));
+    // MIDI clips' notes will follow here, one per line.
     return value;
 }
 
@@ -193,6 +214,23 @@ std::optional<std::uint64_t> optional_whole_number(const Value& object, std::str
         return std::nullopt;
     }
     return whole_number(object, key);
+}
+
+Tick tick(const Value& object, std::string_view key)
+{
+    const std::uint64_t ticks = whole_number(object, key);
+    if (ticks > static_cast<std::uint64_t>(std::numeric_limits<Tick>::max())) {
+        invalid(member(object, key), quoted(key) + " is too large");
+    }
+    return static_cast<Tick>(ticks);
+}
+
+std::optional<Tick> optional_tick(const Value& object, std::string_view key)
+{
+    if (member(object, key).is_null()) {
+        return std::nullopt;
+    }
+    return tick(object, key);
 }
 
 double number(const Value& object, std::string_view key)
@@ -540,6 +578,38 @@ private:
         clip.colour = colour(value, "colour");
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
+        clip.stretch = boolean(value, "stretch");
+        if (text(value, "stretch_mode") != "repitch") {
+            invalid(member(value, "stretch_mode"),
+                    "\"stretch_mode\" must be \"repitch\"");
+        }
+        clip.stretch_mode = StretchMode::repitch;
+        const double bpm = number(value, "source_tempo");
+        if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
+              bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
+            invalid(member(value, "source_tempo"), "the source tempo must be from 20 to 999 BPM");
+        }
+        clip.source_tempo = Tempo::from_bpm(bpm);
+        for (const Value& anchor : array(value, "anchors")) {
+            const Anchor read{.sample = static_cast<std::size_t>(whole_number(anchor, "sample")),
+                              .tick = tick(anchor, "tick")};
+            if (!clip.anchors.empty() && (read.sample <= clip.anchors.back().sample ||
+                                          read.tick <= clip.anchors.back().tick)) {
+                invalid(anchor, "Anchors must follow each other in the file and in the clip");
+            }
+            clip.anchors.push_back(read);
+        }
+        clip.start_tick = tick(value, "start_tick");
+        clip.end_tick = optional_tick(value, "end_tick");
+        clip.loop = boolean(value, "loop");
+        clip.loop_start = optional_tick(value, "loop_start");
+        clip.loop_length = optional_tick(value, "loop_length");
+        if (clip.stretch && clip.anchors.empty()) {
+            invalid(member(value, "anchors"), "a stretched clip needs at least one Anchor");
+        }
+        if (clip.loop && !clip.stretch) {
+            invalid(member(value, "loop"), "only a stretched clip can loop");
+        }
         return clip;
     }
 
@@ -555,6 +625,14 @@ private:
         if (clip.start >= clip.region_end() || clip.region_end() > clip.audio->frames()) {
             throw ProjectFileError("the clip \"" + clip.name + "\" plays a part of \"" +
                                    utf8(clip.file) + "\" that is not in the file");
+        }
+        if (!clip.anchors.empty() && !valid_anchors(clip.anchors, clip.audio->frames())) {
+            throw ProjectFileError("the clip \"" + clip.name + "\" has Anchors outside \"" +
+                                   utf8(clip.file) + "\"");
+        }
+        if (clip.stretch && (clip.start_tick >= clip.region_end_tick() ||
+                             (clip.loop && clip.loop_length.value_or(1) <= 0))) {
+            throw ProjectFileError("the clip \"" + clip.name + "\" has a start after its end");
         }
     }
 };

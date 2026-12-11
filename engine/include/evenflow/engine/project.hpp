@@ -7,6 +7,7 @@
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <cstddef>
@@ -79,11 +80,44 @@ struct AudioClip {
     // For display only (AUD-47); empty: the Project's.
     std::optional<TimeSignature> time_signature{};
 
+    // Stretch (AUD-10): on, the clip follows the Project tempo and its
+    // positions below are musical, in ticks (AUD-11); off, it plays at its
+    // own speed and `start` and `end` above are its positions. The settings
+    // below are kept while Stretch is off, so turning it on again restores
+    // them.
+    bool stretch = false;
+    StretchMode stretch_mode = StretchMode::repitch;
+    // Where the audio sits in the clip (AUD-21): at least one Anchor once the
+    // clip has been stretched. Between two the audio is stretched evenly; past
+    // the ends, at the speed of the nearest segment, or, with one Anchor, at
+    // `source_tempo`.
+    std::vector<Anchor> anchors;
+    Tempo source_tempo;
+    // The part of a stretched clip that plays, in ticks of the clip (AUD-40):
+    // from `start_tick` up to, not including, `end_tick`; without an end, to
+    // where the file's audio ends.
+    Tick start_tick = 0;
+    std::optional<Tick> end_tick{};
+    // Loop (AUD-41): only a stretched clip can loop (AUD-12). A looping clip
+    // plays from `start_tick` to the end of the loop, then loops for as long
+    // as it plays, so `start_tick` before `loop_start` is a lead-in. Without
+    // `loop_start` the loop starts at `start_tick`; without `loop_length`
+    // it runs to the end of the clip's region.
+    bool loop = false;
+    std::optional<Tick> loop_start{};
+    std::optional<Tick> loop_length{};
+
     // The end of the part that plays: `end`, or the file's end.
     [[nodiscard]] std::size_t region_end() const noexcept
     {
         return end.value_or(audio ? audio->frames() : 0);
     }
+    // The end of a stretched clip's region in ticks: `end_tick`, or where the
+    // file's last frame falls through the Anchors. Needs `audio` and Anchors.
+    [[nodiscard]] Tick region_end_tick() const;
+    // The tempo the Anchors imply (AUD-23): from the first to the last, or
+    // `source_tempo` with one Anchor.
+    [[nodiscard]] Tempo implied_tempo() const;
 };
 
 // What the Project uses to read and analyse media. Both are optional; tests
@@ -200,10 +234,29 @@ public:
     // engine; a playing clip takes them up within one block without a click
     // (AUD-48).
     //
-    // The region (AUD-40): `start` must be before `end`, and `end` no later
-    // than the file's length; an empty `end` is the file's end.
+    // The region (AUD-40) of an unstretched clip, in frames of the file:
+    // `start` must be before `end`, and `end` no later than the file's
+    // length; an empty `end` is the file's end.
     void set_clip_region(TrackId track, std::size_t scene, std::size_t start,
                          std::optional<std::size_t> end);
+    // Stretch on or off (AUD-10). Turning it on for a clip with no Anchors
+    // yet fits it as an import does (AUD-20), to the Project's tempo and time
+    // signature. Turning it off ends the clip's loop (AUD-12).
+    void set_clip_stretch(TrackId track, std::size_t scene, bool stretch);
+    void set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode);
+    // Replaces the Anchors (AUD-21, AUD-26): see valid_anchors(). The clip's
+    // region and loop stay where they are in ticks.
+    void set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors);
+    // The region of a stretched clip in ticks (AUD-11, AUD-40): `start` must
+    // be before `end`; an empty `end` is where the audio ends.
+    void set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
+                              std::optional<Tick> end);
+    // Loop on or off, with a loop start and length in ticks (AUD-41); empty
+    // is the clip's whole region. Throws unless the clip is stretched, when
+    // turning the loop on (AUD-12), and unless `length` is positive.
+    void set_clip_loop(TrackId track, std::size_t scene, bool loop,
+                       std::optional<Tick> loop_start = std::nullopt,
+                       std::optional<Tick> loop_length = std::nullopt);
     // -infinity up to AudioClip::max_gain_db (AUD-42).
     void set_clip_gain_db(TrackId track, std::size_t scene, double gain_db);
     void set_clip_declick(TrackId track, std::size_t scene, bool declick);
@@ -309,8 +362,14 @@ public:
     // then unchanged. Reads the whole file on the calling thread; the clip's
     // overview is computed on the background worker, and the clip is ready to
     // launch without it (AUD-4). Nothing is written beside `file`.
+    //
+    // With `fit_to_tempo` the clip is imported with Stretch on, fitted to the
+    // Project's tempo as AUD-20 says: Anchors at its start and at the end of
+    // the bar count it is guessed to last, and looping over the whole clip
+    // (AUD-41). Without it, the clip plays at its own speed.
     const AudioClip& import_audio_clip(TrackId track, std::size_t scene,
-                                       const std::filesystem::path& file);
+                                       const std::filesystem::path& file,
+                                       bool fit_to_tempo = false);
 
     // Empties the Slot of `track` in Scene `scene`. Throws std::out_of_range
     // if there is no such track or Scene.
@@ -323,6 +382,8 @@ private:
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
     AudioClip copy_of(const AudioClip& clip);
+    // Stretches `clip` as an import does (AUD-20), to the Project's tempo.
+    void fit(AudioClip& clip) const;
     AudioClip& clip_in(TrackId track, std::size_t scene);
     const AudioClip* loaded(const std::filesystem::path& file) const;
     // Gives a clip read from a document the audio of its file (relative to
