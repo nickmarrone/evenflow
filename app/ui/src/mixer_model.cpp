@@ -19,10 +19,31 @@ engine::TrackId MixerModel::id(std::size_t track) const
     return project_.tracks().at(track).id;
 }
 
+std::vector<engine::TrackId> MixerModel::track_ids() const
+{
+    std::vector<engine::TrackId> ids;
+    ids.reserve(project_.tracks().size());
+    for (const engine::Track& track : project_.tracks()) {
+        ids.push_back(track.id);
+    }
+    return ids;
+}
+
+std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) const
+{
+    const auto& tracks = project_.tracks();
+    const auto found = std::ranges::find(tracks, track, &engine::Track::id);
+    if (found == tracks.end()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - tracks.begin());
+}
+
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
     return {.name = column.name,
+            .colour = column.colour,
             .volume_db = column.mixer.volume_db,
             .pan = column.mixer.pan,
             .mute = column.mixer.mute,

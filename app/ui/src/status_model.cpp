@@ -29,6 +29,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "The audio device is not working";
     case engine::ProblemKind::autosave:
         return "Could not autosave the Project";
+    case engine::ProblemKind::project_file:
+        return "The Project could not be saved or opened";
     }
     return "Unknown problem";
 }

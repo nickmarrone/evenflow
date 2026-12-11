@@ -176,3 +176,77 @@ TEST_CASE("A session autosaves a titled Project each minute and offers it after 
     CHECK_FALSE(ProjectSession::has_recovery(folder));
     CHECK(evenflow::engine::open_project(folder, {}).tempo() == Tempo::from_bpm(111.0));
 }
+
+TEST_CASE("A Project has unsaved changes once it differs from what was last saved or opened",
+          "[app][PRJ-20][UI-20]")
+{
+    App app;
+    // Never saved, and nothing in it: nothing to lose.
+    CHECK_FALSE(app.session.has_unsaved_changes());
+
+    app.session.project().set_tempo(Tempo::from_bpm(97.5));
+    CHECK(app.session.has_unsaved_changes());
+    app.session.project().set_tempo(Tempo::from_bpm(120.0));
+    CHECK_FALSE(app.session.has_unsaved_changes());
+
+    app.session.grid().add_midi_track();
+    CHECK(app.session.has_unsaved_changes());
+
+    const fs::path folder = app.elsewhere.path() / "Song";
+    app.session.save_as(folder);
+    CHECK_FALSE(app.session.has_unsaved_changes());
+    app.session.grid().rename_scene(0, "Intro");
+    CHECK(app.session.has_unsaved_changes());
+    app.session.save();
+    CHECK_FALSE(app.session.has_unsaved_changes());
+
+    // Opened as saved: clean, and clean again after a change is undone by hand.
+    app.session.open(folder);
+    CHECK_FALSE(app.session.has_unsaved_changes());
+    app.session.grid().rename_scene(0, "Verse");
+    CHECK(app.session.has_unsaved_changes());
+}
+
+TEST_CASE("A restored recovery copy has unsaved changes until it is saved", "[app][PRJ-21][PRJ-22]")
+{
+    using namespace std::chrono_literals;
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    const auto clock = [&now] { return now; };
+    const fs::path folder = elsewhere.path() / "Song";
+    {
+        ProjectSession session(engine, scratch.path() / "Untitled", {}, clock);
+        session.save_as(folder);
+        session.project().set_tempo(Tempo::from_bpm(111.0));
+        now += 61s;
+        session.poll_autosave();
+        session.finish_autosave();
+    }
+    ProjectSession next(engine, scratch.path() / "Untitled2", {}, clock);
+    next.open_recovered(folder);
+    CHECK(next.project().tempo() == Tempo::from_bpm(111.0));
+    CHECK(next.has_unsaved_changes());
+    next.save();
+    CHECK_FALSE(next.has_unsaved_changes());
+}
+
+TEST_CASE("Save As from a never-saved Project brings its imported media along",
+          "[app][PRJ-11][AUD-2]")
+{
+    App app;
+    const auto kick = app.sources.write("kick.wav", float_wav_file(48000, {std::vector<float>(10, 0.5f)}));
+    REQUIRE(app.session.grid().import_file(0, 0, kick).empty());
+    CHECK(app.session.has_unsaved_changes());
+
+    const fs::path folder = app.elsewhere.path() / "Song";
+    app.session.save_as(folder);
+    // What the app does when it quits: the scratch folder goes.
+    fs::remove_all(app.scratch.path());
+
+    CHECK_FALSE(app.session.has_unsaved_changes());
+    const auto reopened = evenflow::engine::open_project(folder, {});
+    REQUIRE(reopened.tracks()[0].slots[0].clip.has_value());
+    CHECK(reopened.tracks()[0].slots[0].clip->audio->frames() == 10);
+}

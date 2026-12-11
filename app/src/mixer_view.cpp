@@ -2,9 +2,14 @@
 
 #include "mixer_view.hpp"
 
-#include "grid_view.hpp"
+#include <evenflow/app/grid_layout.hpp>
+
+#include <algorithm>
+#include <cmath>
 
 namespace evenflow::app {
+
+namespace layout = grid_layout;
 
 namespace {
 
@@ -16,6 +21,33 @@ constexpr int text_box_width = 64;
 constexpr int meter_height = 22;
 
 } // namespace
+
+class MixerView::Frames final : public juce::Component {
+public:
+    explicit Frames(MixerView& owner) : owner_(owner) {}
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto clip = g.getClipBounds();
+        const auto& model = owner_.model_;
+        for (std::size_t track = 0; track < owner_.strips_.size(); ++track) {
+            const auto frame = juce::Rectangle<int>(layout::column_x(track), 2, layout::column_width,
+                                                    getHeight() - 4);
+            if (!frame.intersects(clip)) {
+                continue;
+            }
+            g.setColour(juce::Colours::grey.withAlpha(0.4f));
+            g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
+            if (const auto colour = model.strip(track).colour) {
+                g.setColour(juce::Colour(colour->red, colour->green, colour->blue));
+                g.fillRect(frame.getX() + 3, frame.getY() + 1, frame.getWidth() - 6, 3);
+            }
+        }
+    }
+
+private:
+    MixerView& owner_;
+};
 
 MixerView::Strip::Strip()
     : volume(MixerModel::volume_control()), pan(MixerModel::pan_control())
@@ -30,14 +62,17 @@ MixerView::Strip::Strip()
     mute.setTooltip("Silences this track");
     solo.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
     solo.setTooltip("Plays only this track; Shift-click adds to the tracks soloed");
+    // Space plays and stops the Transport even after a click on these.
+    mute.setMouseClickGrabsKeyboardFocus(false);
+    solo.setMouseClickGrabsKeyboardFocus(false);
     name.setJustificationType(juce::Justification::centred);
 }
 
-MixerView::MixerView(MixerModel& model) : model_(model)
+MixerView::MixerView(MixerModel& model, SharedScroll& scroll) : model_(model), shared_(scroll)
 {
-    for (std::size_t track = 0; track < model_.track_count(); ++track) {
-        add_strip(track);
-    }
+    content_ = std::make_unique<Frames>(*this);
+    clip_.addAndMakeVisible(*content_);
+    addAndMakeVisible(clip_);
 
     main_ = std::make_unique<Strip>();
     main_->name.setText("Main", juce::dontSendNotification);
@@ -50,6 +85,8 @@ MixerView::MixerView(MixerModel& model) : model_(model)
     addAndMakeVisible(main_->meter);
     addAndMakeVisible(main_->volume);
 
+    shared_.add(*this);
+    sync_strips();
     show_state();
     startTimerHz(refreshes_per_second);
 }
@@ -57,53 +94,93 @@ MixerView::MixerView(MixerModel& model) : model_(model)
 MixerView::~MixerView()
 {
     stopTimer();
+    shared_.remove(*this);
 }
 
-void MixerView::add_strip(std::size_t track)
+int MixerView::view_width() const
 {
-    auto strip = std::make_unique<Strip>();
-    Strip& s = *strip;
-    s.volume.onValueChange = [this, track, &s] {
-        model_.set_volume_db(track, MixerModel::volume_from_control(s.volume.getValue()));
+    return std::max(0, getWidth() - layout::side_width);
+}
+
+void MixerView::make_strip(Strip& s, engine::TrackId track)
+{
+    // The strip is for a track, not a position: each control looks the
+    // track up when used, and does nothing if it has gone.
+    const auto position = [this, track] { return model_.track_position(track); };
+    s.volume.onValueChange = [this, position, &s] {
+        if (const auto at = position()) {
+            model_.set_volume_db(*at, MixerModel::volume_from_control(s.volume.getValue()));
+        }
     };
-    s.pan.onValueChange = [this, track, &s] {
-        model_.set_pan(track, MixerModel::pan_from_control(s.pan.getValue()));
+    s.pan.onValueChange = [this, position, &s] {
+        if (const auto at = position()) {
+            model_.set_pan(*at, MixerModel::pan_from_control(s.pan.getValue()));
+        }
     };
-    s.mute.onClick = [this, track] { model_.set_mute(track, !model_.strip(track).mute); };
-    s.solo.onClick = [this, track] {
-        model_.toggle_solo(track, juce::ModifierKeys::currentModifiers.isShiftDown());
-        show_state(); // the others' Solo buttons follow at once
+    s.mute.onClick = [this, position] {
+        if (const auto at = position()) {
+            model_.set_mute(*at, !model_.strip(*at).mute);
+        }
     };
-    s.meter.on_clear_clip = [this, track] { model_.reset_clip(track); };
-    addAndMakeVisible(s.name);
-    addAndMakeVisible(s.meter);
-    addAndMakeVisible(s.volume);
-    addAndMakeVisible(s.pan);
-    addAndMakeVisible(s.mute);
-    addAndMakeVisible(s.solo);
-    strips_.push_back(std::move(strip));
+    s.solo.onClick = [this, position] {
+        if (const auto at = position()) {
+            model_.toggle_solo(*at, juce::ModifierKeys::currentModifiers.isShiftDown());
+            show_state(); // the others' Solo buttons follow at once
+        }
+    };
+    s.meter.on_clear_clip = [this, position] {
+        if (const auto at = position()) {
+            model_.reset_clip(*at);
+        }
+    };
+    content_->addAndMakeVisible(s.name);
+    content_->addAndMakeVisible(s.meter);
+    content_->addAndMakeVisible(s.volume);
+    content_->addAndMakeVisible(s.pan);
+    content_->addAndMakeVisible(s.mute);
+    content_->addAndMakeVisible(s.solo);
+}
+
+void MixerView::sync_strips()
+{
+    const auto tracks = model_.track_ids();
+    if (tracks == ids_ && strips_.size() == tracks.size()) {
+        return;
+    }
+    // Each strip stays with its track; new tracks get one, gone ones lose it.
+    std::vector<std::unique_ptr<Strip>> strips;
+    for (const engine::TrackId track : tracks) {
+        const auto old = std::ranges::find(ids_, track);
+        if (old != ids_.end()) {
+            strips.push_back(std::move(strips_[static_cast<std::size_t>(old - ids_.begin())]));
+            continue;
+        }
+        auto strip = std::make_unique<Strip>();
+        make_strip(*strip, track);
+        strips.push_back(std::move(strip));
+    }
+    strips_ = std::move(strips); // the dropped ones go, and leave the view with them
+    ids_ = tracks;
+    resized();
+    show_state();
+    content_->repaint();
 }
 
 void MixerView::paint(juce::Graphics& g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.2f));
     g.setColour(juce::Colours::grey.withAlpha(0.4f));
-    const int count = static_cast<int>(strips_.size()) + 1;
-    for (int column = 0; column < count; ++column) {
-        const int x = GridView::margin + column * (GridView::column_width + GridView::gap);
-        g.drawRoundedRectangle(
-            juce::Rectangle<float>(static_cast<float>(x), 2.0f,
-                                   static_cast<float>(GridView::column_width),
-                                   static_cast<float>(getHeight() - 4)),
-            3.0f, 1.0f);
-    }
+    g.drawRoundedRectangle(
+        juce::Rectangle<float>(static_cast<float>(view_width() + layout::margin), 2.0f,
+                               static_cast<float>(layout::column_width),
+                               static_cast<float>(getHeight() - 4)),
+        3.0f, 1.0f);
 }
 
 void MixerView::layout(Strip& strip, int column)
 {
-    auto area = juce::Rectangle<int>(
-                    GridView::margin + column * (GridView::column_width + GridView::gap), 2,
-                    GridView::column_width, getHeight() - 4)
+    auto area = juce::Rectangle<int>(layout::column_x(static_cast<std::size_t>(column)), 2,
+                                     layout::column_width, getHeight() - 4)
                     .reduced(4, 2);
     strip.name.setBounds(area.removeFromTop(name_height));
     strip.meter.setBounds(area.removeFromTop(meter_height));
@@ -120,14 +197,54 @@ void MixerView::layout(Strip& strip, int column)
 
 void MixerView::resized()
 {
+    clip_.setBounds(0, 0, view_width(), getHeight());
+    content_->setSize(layout::content_width(strips_.size()), getHeight());
     for (std::size_t track = 0; track < strips_.size(); ++track) {
         layout(*strips_[track], static_cast<int>(track));
     }
-    layout(*main_, static_cast<int>(strips_.size()));
+    // Main's strip, as if in the column after the last, but at the right.
+    const int main_x = view_width() + layout::margin;
+    main_->name.setBounds(main_x + 4, 4, layout::column_width - 8, name_height);
+    main_->meter.setBounds(main_x + 4, 4 + name_height, layout::column_width - 8, meter_height);
+    main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
+                            layout::column_width - 8, row_height);
+    shared_.set_x(layout::clamp_scroll(shared_.x(), layout::content_width(strips_.size()),
+                                        view_width()));
+    apply_scroll();
+}
+
+void MixerView::apply_scroll()
+{
+    const int clamped = layout::clamp_scroll(shared_.x(), layout::content_width(strips_.size()),
+                                             view_width());
+    if (clamped != shared_.x()) {
+        shared_.set_x(clamped); // comes back here
+        return;
+    }
+    content_->setTopLeftPosition(-shared_.x(), 0);
+}
+
+void MixerView::scroll_moved()
+{
+    // A track just added may be what is scrolled to: without its strip, the
+    // strips would be too narrow and would hold the scroll short of it.
+    sync_strips();
+    apply_scroll();
+}
+
+void MixerView::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    // On the blank parts of the strips: sideways, as the Grid does.
+    constexpr float pixels_per_wheel_unit = 120.0f;
+    const float delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
+    shared_.set_x(layout::clamp_scroll(
+        shared_.x() + static_cast<int>(std::lround(-delta * pixels_per_wheel_unit)),
+        layout::content_width(strips_.size()), view_width()));
 }
 
 void MixerView::timerCallback()
 {
+    sync_strips();
     // The meters move by the time that has really passed, whatever the timer's
     // rate turns out to be.
     const double now = juce::Time::getMillisecondCounterHiRes();

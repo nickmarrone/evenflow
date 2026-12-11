@@ -7,6 +7,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,7 @@ public:
     // How one strip looks.
     struct StripView {
         std::string name;
+        std::optional<engine::Colour> colour; // the track's, as in the Grid
         double volume_db = 0.0; // -infinity for silence
         double pan = 0.0;       // -1 (left) to +1 (right)
         bool mute = false;
@@ -42,6 +44,10 @@ public:
     MixerModel(engine::Project& project, engine::Engine& engine);
 
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
+    // The tracks by identity, which a strip keeps through edits that move it,
+    // and where each is now (empty once it is gone).
+    [[nodiscard]] std::vector<engine::TrackId> track_ids() const;
+    [[nodiscard]] std::optional<std::size_t> track_position(engine::TrackId track) const;
     // Throws std::out_of_range if there is no such track.
     [[nodiscard]] StripView strip(std::size_t track) const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }

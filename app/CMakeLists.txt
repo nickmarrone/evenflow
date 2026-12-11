@@ -14,6 +14,7 @@ add_library(evenflow_app_ui
     ui/src/mixer_model.cpp
     ui/src/project_session.cpp
     ui/src/status_model.cpp
+    ui/src/unsaved_changes_guard.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)
 target_include_directories(evenflow_app_ui PUBLIC

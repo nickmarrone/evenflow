@@ -5,6 +5,8 @@
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/project_file.hpp>
 
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -22,6 +24,7 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
                                                      services_);
     (void)project->add_audio_track("Audio 1");
     show(std::move(project));
+    saved_document_ = engine::project_document(*project_);
 }
 
 ProjectSession::~ProjectSession() = default;
@@ -35,18 +38,25 @@ std::string ProjectSession::title() const
     return {reinterpret_cast<const char*>(name.data()), name.size()};
 }
 
+bool ProjectSession::has_unsaved_changes() const
+{
+    return engine::project_document(*project_) != saved_document_;
+}
+
 void ProjectSession::save()
 {
     if (untitled_) {
         throw std::logic_error("an untitled Project is saved with Save As");
     }
     engine::save_project(*project_);
-    autosaver_.saved(engine::project_document(*project_), clock_());
+    saved_document_ = engine::project_document(*project_);
+    autosaver_.saved(saved_document_, clock_());
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     engine::save_project_as(*project_, folder);
+    saved_document_ = engine::project_document(*project_);
     untitled_ = false;
     watch_for_autosave();
 }
@@ -60,11 +70,16 @@ void ProjectSession::open(const std::filesystem::path& folder)
 {
     // Read first, so a Project that cannot be opened changes nothing.
     install(std::make_unique<engine::Project>(engine::open_project(folder, services_)));
+    saved_document_ = engine::project_document(*project_);
 }
 
 void ProjectSession::open_recovered(const std::filesystem::path& folder)
 {
     install(std::make_unique<engine::Project>(engine::read_recovery(folder, services_)));
+    // Unsaved until saved (PRJ-22): measured from the saved document, or from
+    // nothing if there is none.
+    std::ifstream saved(folder / engine::project_document_name, std::ios::binary);
+    saved_document_.assign(std::istreambuf_iterator<char>(saved), std::istreambuf_iterator<char>());
 }
 
 void ProjectSession::install(std::unique_ptr<engine::Project> project)
