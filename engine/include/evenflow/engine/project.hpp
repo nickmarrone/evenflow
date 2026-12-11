@@ -130,6 +130,11 @@ struct Scene {
     std::optional<Colour> colour{};
 };
 
+namespace detail {
+// How project_file.cpp reads a document into a Project (PRJ-2).
+struct ProjectFileAccess;
+} // namespace detail
+
 // The document: the Project's tracks, Scenes and clips, kept on the UI
 // thread. The engine plays it once compiled (Engine::update()); nothing here
 // is touched by the audio thread.
@@ -157,6 +162,12 @@ public:
     [[nodiscard]] const std::vector<Track>& tracks() const noexcept { return tracks_; }
     // Throws std::out_of_range if there is no such track.
     [[nodiscard]] const Track& track(TrackId id) const;
+
+    // The Project's tempo (TR-4), 120 BPM until set. The Transport plays the
+    // tempo it is given; this is the value saved with the Project, which the
+    // app hands to the Transport when the Project opens.
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
+    void set_tempo(Tempo tempo) noexcept { tempo_ = tempo; }
 
     // The Project's one time signature (TR-5), 4/4 until set. The engine plays
     // it once handed the Project with Engine::update().
@@ -306,18 +317,25 @@ public:
     void remove_clip(TrackId track, std::size_t scene);
 
 private:
+    friend struct detail::ProjectFileAccess;
+
     Slot& slot(TrackId track, std::size_t scene);
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
     AudioClip copy_of(const AudioClip& clip);
     AudioClip& clip_in(TrackId track, std::size_t scene);
     const AudioClip* loaded(const std::filesystem::path& file) const;
+    // Gives a clip read from a document the audio of its file (relative to
+    // the folder, or absolute), as an import does: shared with a clip that
+    // already holds it, or read through the cache with its overview started.
+    void load_media(AudioClip& clip);
     std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
                                                            const std::shared_ptr<const AudioData>& audio);
 
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;
     std::vector<Track> tracks_;
+    Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
     double main_volume_db_ = MixerStrip::default_volume_db;

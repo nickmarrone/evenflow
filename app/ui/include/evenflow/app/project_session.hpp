@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/mixer_model.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace evenflow::app {
+
+// The Project the window shows, with the models over it, and what the File
+// menu does to it: Open, Save and Save As (PRJ-1, PRJ-11).
+//
+// It starts with a new, untitled Project kept in a scratch folder, which
+// receives imported media (AUD-2) until the first Save As gives the Project a
+// folder of its own. Opening a Project replaces the Project and its models
+// (references to the old ones are then dangling, so a view over them must be
+// rebuilt), stops the transport, and hands the new Project and its tempo to
+// the engine.
+//
+// UI thread only. The engine must outlive the session.
+class ProjectSession {
+public:
+    ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
+                   engine::MediaServices services = {});
+    ~ProjectSession();
+
+    ProjectSession(const ProjectSession&) = delete;
+    ProjectSession& operator=(const ProjectSession&) = delete;
+    ProjectSession(ProjectSession&&) = delete;
+    ProjectSession& operator=(ProjectSession&&) = delete;
+
+    [[nodiscard]] engine::Project& project() noexcept { return *project_; }
+    [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
+    [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }
+
+    // True until the Project has a folder of its own: Save then needs one.
+    [[nodiscard]] bool untitled() const noexcept { return untitled_; }
+    // The name of the Project's folder, or "Untitled".
+    [[nodiscard]] std::string title() const;
+
+    // Writes the Project into its folder (save_project()). Throws
+    // std::logic_error while untitled, and std::filesystem::filesystem_error
+    // if it cannot be written.
+    void save();
+    // Makes `folder`, which must not exist or be empty, the Project's folder
+    // (save_project_as()). Throws as save_project_as() does; the Project is
+    // then unchanged.
+    void save_as(const std::filesystem::path& folder);
+    // Opens the Project in `folder` in place of this one (open_project()).
+    // Throws engine::ProjectFileError if it cannot; the open Project is then
+    // unchanged.
+    void open(const std::filesystem::path& folder);
+
+private:
+    void show(std::unique_ptr<engine::Project> project);
+
+    engine::Engine& engine_;
+    engine::MediaServices services_;
+    std::unique_ptr<engine::Project> project_;
+    std::unique_ptr<GridModel> grid_;
+    std::unique_ptr<MixerModel> mixer_;
+    bool untitled_ = true;
+};
+
+} // namespace evenflow::app

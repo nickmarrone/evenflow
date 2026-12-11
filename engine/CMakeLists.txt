@@ -9,6 +9,7 @@ add_library(evenflow_engine
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/engine.cpp
+    src/json.cpp
     src/loopback_device.cpp
     src/media.cpp
     src/level_meter.cpp
@@ -23,6 +24,7 @@ add_library(evenflow_engine
     src/resample.cpp
     src/sha256.cpp
     src/project.cpp
+    src/project_file.cpp
     src/transport.cpp
     src/version.cpp
     src/waveform_overview.cpp

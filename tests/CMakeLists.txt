@@ -11,6 +11,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/meter_model_test.cpp
     app/mixer_model_test.cpp
+    app/project_session_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
     engine/audio_formats_test.cpp
@@ -32,6 +33,7 @@ add_executable(evenflow_tests
     engine/performance_monitor_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
+    engine/project_file_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/scene_launch_test.cpp

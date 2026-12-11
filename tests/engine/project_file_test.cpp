@@ -1,0 +1,745 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Saving and opening the Project document (PRJ-1..5, PRJ-11).
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using evenflow::engine::AudioClip;
+using evenflow::engine::Colour;
+using evenflow::engine::DecodeCache;
+using evenflow::engine::LaunchQuantization;
+using evenflow::engine::MediaServices;
+using evenflow::engine::NewerProjectError;
+using evenflow::engine::open_project;
+using evenflow::engine::Project;
+using evenflow::engine::project_document;
+using evenflow::engine::project_schema_version;
+using evenflow::engine::ProjectFileError;
+using evenflow::engine::QuantizationGrid;
+using evenflow::engine::read_project_document;
+using evenflow::engine::save_project;
+using evenflow::engine::save_project_as;
+using evenflow::engine::Tempo;
+using evenflow::engine::TimeSignature;
+using evenflow::engine::TrackId;
+using evenflow::engine::TrackKind;
+using evenflow::test::Bytes;
+using evenflow::test::float_wav_file;
+using evenflow::test::read_file;
+using evenflow::test::TempFolder;
+using Catch::Matchers::ContainsSubstring;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr double minus_infinity = -std::numeric_limits<double>::infinity();
+
+std::string text_of(const fs::path& file)
+{
+    const Bytes bytes = read_file(file);
+    return {bytes.begin(), bytes.end()};
+}
+
+fs::path document_in(const fs::path& folder)
+{
+    return folder / "project.json";
+}
+
+// Media services that keep their cache in `cache`, away from the user's.
+MediaServices services_in(const TempFolder& cache)
+{
+    return MediaServices{.cache = std::make_shared<DecodeCache>(cache.path() / "cache"),
+                         .worker = nullptr};
+}
+
+// A Project with every field away from its default: two Audio Tracks and a
+// MIDI Track, Scenes moved so their ids are out of order, and clips that
+// share a file.
+struct FullProject {
+    TempFolder sources;
+    TempFolder folder;
+    TempFolder cache;
+    Project project{folder.path(), 3, services_in(cache)};
+
+    FullProject()
+    {
+        const auto kick = sources.write("kick.wav", float_wav_file(44100, {{0.5f, -0.25f, 0.125f, 0.0f}}));
+        const auto pad = sources.write(
+            "pad.wav", float_wav_file(48000, {{0.1f, 0.2f, 0.3f}, {-0.1f, -0.2f, -0.3f}}));
+
+        project.set_tempo(Tempo::from_hundredths_of_bpm(13'337));
+        project.set_time_signature(TimeSignature{.numerator = 7, .denominator = 8});
+        project.set_launch_quantization(
+            LaunchQuantization{.grid = QuantizationGrid::quarter_note, .triplet = true});
+        project.set_main_volume(-3.5);
+
+        project.rename_scene(0, "Intro");
+        project.set_scene_colour(1, Colour{.red = 255, .green = 128, .blue = 0});
+        (void)project.add_scene("Outro", 1);
+        project.move_scene(0, 3);
+
+        const TrackId drums = project.add_audio_track("Drums");
+        const TrackId keys = project.add_midi_track("Keys");
+        const TrackId pads = project.add_audio_track("Pads");
+        project.set_track_colour(drums, Colour{.red = 1, .green = 2, .blue = 3});
+        project.set_track_volume(drums, minus_infinity);
+        project.set_track_pan(drums, -0.3);
+        project.set_track_mute(drums, true);
+        project.set_track_solo(pads, true);
+        project.set_track_volume(pads, 1.0 / 3.0);
+        project.set_track_pan(keys, 1.0);
+        project.move_track(pads, 0);
+
+        (void)project.import_audio_clip(drums, 0, kick);
+        (void)project.import_audio_clip(drums, 2, kick);
+        project.set_clip_region(drums, 2, 1, 3);
+        project.set_clip_gain_db(drums, 2, minus_infinity);
+        project.set_clip_declick(drums, 2, false);
+        project.set_clip_active(drums, 2, false);
+        project.set_clip_name(drums, 2, "kick \"tight\"");
+        project.set_clip_colour(drums, 2, Colour{.red = 0, .green = 255, .blue = 16});
+        project.set_clip_time_signature(drums, 2, TimeSignature{.numerator = 3, .denominator = 4});
+        project.set_clip_launch_quantization(drums, 2, LaunchQuantization::none());
+        (void)project.import_audio_clip(pads, 3, pad);
+        project.set_clip_gain_db(pads, 3, 1.5);
+        project.set_clip_region(pads, 3, 0, std::nullopt);
+        project.set_clip_launch_quantization(
+            pads, 3, LaunchQuantization{.grid = QuantizationGrid::eight_bars, .triplet = false});
+    }
+};
+
+void check_same_clip(const AudioClip& a, const AudioClip& b)
+{
+    CHECK(a.id == b.id);
+    CHECK(a.name == b.name);
+    CHECK(a.file == b.file);
+    CHECK(a.launch_quantization == b.launch_quantization);
+    if (a.launch_quantization && b.launch_quantization) {
+        CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
+    }
+    CHECK(a.start == b.start);
+    CHECK(a.end == b.end);
+    CHECK(a.gain_db == b.gain_db);
+    CHECK(a.declick == b.declick);
+    CHECK(a.active == b.active);
+    CHECK(a.colour == b.colour);
+    CHECK(a.time_signature.has_value() == b.time_signature.has_value());
+    if (a.time_signature && b.time_signature) {
+        CHECK(a.time_signature->numerator == b.time_signature->numerator);
+        CHECK(a.time_signature->denominator == b.time_signature->denominator);
+    }
+    REQUIRE(a.audio != nullptr);
+    REQUIRE(b.audio != nullptr);
+    CHECK(a.audio->sample_rate() == b.audio->sample_rate());
+    REQUIRE(a.audio->channel_count() == b.audio->channel_count());
+    for (std::size_t c = 0; c < a.audio->channel_count(); ++c) {
+        const auto x = a.audio->channel(c);
+        const auto y = b.audio->channel(c);
+        CHECK(std::vector<float>(x.begin(), x.end()) == std::vector<float>(y.begin(), y.end()));
+    }
+    CHECK(b.overview != nullptr);
+}
+
+// Every field of the two Projects is the same, apart from where they are kept.
+void check_same(const Project& a, const Project& b)
+{
+    CHECK(a.tempo() == b.tempo());
+    CHECK(a.time_signature().numerator == b.time_signature().numerator);
+    CHECK(a.time_signature().denominator == b.time_signature().denominator);
+    CHECK(a.launch_quantization() == b.launch_quantization());
+    CHECK(a.launch_quantization().triplet == b.launch_quantization().triplet);
+    CHECK(a.main_volume_db() == b.main_volume_db());
+
+    REQUIRE(a.scenes().size() == b.scenes().size());
+    for (std::size_t n = 0; n < a.scenes().size(); ++n) {
+        CHECK(a.scenes()[n].id == b.scenes()[n].id);
+        CHECK(a.scenes()[n].name == b.scenes()[n].name);
+        CHECK(a.scenes()[n].colour == b.scenes()[n].colour);
+    }
+
+    REQUIRE(a.tracks().size() == b.tracks().size());
+    for (std::size_t t = 0; t < a.tracks().size(); ++t) {
+        const auto& x = a.tracks()[t];
+        const auto& y = b.tracks()[t];
+        CHECK(x.id == y.id);
+        CHECK(x.kind == y.kind);
+        CHECK(x.name == y.name);
+        CHECK(x.colour == y.colour);
+        CHECK(x.mixer == y.mixer);
+        CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
+        REQUIRE(x.slots.size() == y.slots.size());
+        for (std::size_t s = 0; s < x.slots.size(); ++s) {
+            REQUIRE(x.slots[s].clip.has_value() == y.slots[s].clip.has_value());
+            if (x.slots[s].clip) {
+                check_same_clip(*x.slots[s].clip, *y.slots[s].clip);
+            }
+        }
+    }
+}
+
+// Every key that appears in the document, at any depth.
+std::set<std::string> keys_in(std::string_view document)
+{
+    std::set<std::string> keys;
+    std::size_t at = 0;
+    while (at < document.size()) {
+        if (document[at] != '"') {
+            ++at;
+            continue;
+        }
+        // A string: up to the next quote that is not escaped.
+        std::string text;
+        std::size_t end = at + 1;
+        while (end < document.size() && document[end] != '"') {
+            if (document[end] == '\\') {
+                ++end;
+            }
+            text += document[end];
+            ++end;
+        }
+        REQUIRE(end < document.size());
+        if (end + 1 < document.size() && document[end + 1] == ':') {
+            keys.insert(text);
+        }
+        at = end + 1;
+    }
+    return keys;
+}
+
+} // namespace
+
+TEST_CASE("A Project's tempo is 120 BPM until set", "[engine][TR-4]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    CHECK(project.tempo() == Tempo{});
+    project.set_tempo(Tempo::from_bpm(98.76));
+    CHECK(project.tempo().hundredths_of_bpm() == 9'876);
+}
+
+TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
+          "[engine][PRJ-3][PRJ-2][PRJ-4]")
+{
+    TempFolder sources;
+    TempFolder folder;
+    TempFolder cache;
+    const auto kick = sources.write("kick.wav", float_wav_file(44100, {{0.5f, -0.25f}}));
+    Project project(folder.path(), 2, services_in(cache));
+    project.rename_scene(1, "Verse");
+    project.set_scene_colour(1, Colour{.red = 255, .green = 128, .blue = 0});
+    const TrackId audio = project.add_audio_track("Audio 1");
+    (void)project.import_audio_clip(audio, 0, kick);
+    (void)project.add_midi_track("MIDI");
+
+    CHECK(project_document(project) == R"({
+  "format": "evenflow-project",
+  "schema_version": 1,
+  "ticks_per_quarter_note": 80640,
+  "next_id": 6,
+  "tempo": 120,
+  "time_signature": {"numerator": 4, "denominator": 4},
+  "launch_quantization": {"grid": "one_bar", "triplet": false},
+  "main": {"volume_db": 0},
+  "scenes": [
+    {"id": 1, "name": "", "colour": null},
+    {"id": 2, "name": "Verse", "colour": "#ff8000"}
+  ],
+  "tracks": [
+    {
+      "id": 3,
+      "kind": "audio",
+      "name": "Audio 1",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": false, "solo": false},
+      "clips": [
+        {
+          "id": 4,
+          "scene": 1,
+          "name": "kick",
+          "file": "media/kick.wav",
+          "start": 0,
+          "end": null,
+          "gain_db": 0,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "midi",
+      "name": "MIDI",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": false, "solo": false},
+      "clips": []
+    }
+  ]
+}
+)");
+}
+
+TEST_CASE("Saving makes the Project folder: the document, media, state and autosave",
+          "[engine][PRJ-1]")
+{
+    TempFolder parent;
+    const fs::path folder = parent.path() / "Song";
+    Project project(folder);
+    (void)project.add_audio_track("Audio 1");
+
+    save_project(project);
+
+    CHECK(fs::is_regular_file(document_in(folder)));
+    CHECK(fs::is_directory(folder / "media"));
+    CHECK(fs::is_directory(folder / "state"));
+    CHECK(fs::is_directory(folder / "autosave"));
+    CHECK(text_of(document_in(folder)) == project_document(project));
+    // Nothing is left under a temporary name.
+    std::size_t entries = 0;
+    for ([[maybe_unused]] const auto& entry : fs::directory_iterator(folder)) {
+        ++entries;
+    }
+    CHECK(entries == 4);
+}
+
+TEST_CASE("Saving an unchanged Project produces an identical file", "[engine][PRJ-3]")
+{
+    FullProject full;
+    save_project(full.project);
+    const Bytes first = read_file(document_in(full.folder.path()));
+
+    save_project(full.project);
+    CHECK(read_file(document_in(full.folder.path())) == first);
+
+    // Opened and saved again, unchanged, it is still the same file.
+    TempFolder cache;
+    const Project opened = open_project(full.folder.path(), services_in(cache));
+    save_project(opened);
+    CHECK(read_file(document_in(full.folder.path())) == first);
+}
+
+TEST_CASE("The document uses \\n line endings and ends with one", "[engine][PRJ-3]")
+{
+    FullProject full;
+    save_project(full.project);
+    const std::string text = text_of(document_in(full.folder.path()));
+    CHECK(text.find('\r') == std::string::npos);
+    REQUIRE_FALSE(text.empty());
+    CHECK(text.back() == '\n');
+    CHECK(text[text.size() - 2] == '}');
+}
+
+TEST_CASE("Open then save round-trips every field", "[engine][PRJ-3][PRJ-2][GRID-20]")
+{
+    FullProject full;
+    save_project(full.project);
+
+    TempFolder cache;
+    Project opened = open_project(full.folder.path(), services_in(cache));
+
+    CHECK(opened.folder() == full.folder.path());
+    check_same(full.project, opened);
+    CHECK(project_document(opened) == project_document(full.project));
+
+    SECTION("clips of one file share its audio, as after an import")
+    {
+        const auto& drums = opened.tracks()[1];
+        REQUIRE(drums.name == "Drums");
+        REQUIRE(drums.slots[0].clip.has_value());
+        REQUIRE(drums.slots[2].clip.has_value());
+        CHECK(drums.slots[0].clip->audio == drums.slots[2].clip->audio);
+        CHECK(drums.slots[0].clip->overview == drums.slots[2].clip->overview);
+    }
+
+    SECTION("ids carry on from where they were: new ones never collide")
+    {
+        CHECK(opened.add_audio_track("New") == full.project.add_audio_track("New"));
+    }
+}
+
+TEST_CASE("Numbers read back exactly", "[engine][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const std::vector<double> volumes = {0.1,
+                                         1.0 / 3.0,
+                                         -5.000000000000001,
+                                         5.999999999999999,
+                                         1e-300,
+                                         std::numeric_limits<double>::denorm_min(),
+                                         -std::numeric_limits<double>::max(),
+                                         -0.0,
+                                         minus_infinity};
+    std::vector<TrackId> tracks;
+    for (const double volume : volumes) {
+        tracks.push_back(project.add_audio_track("T"));
+        project.set_track_volume(tracks.back(), volume);
+        project.set_track_pan(tracks.back(), volume > -1.0 && volume < 1.0 ? -volume : -0.0);
+    }
+
+    const Project opened = read_project_document(project_document(project), folder.path());
+
+    for (std::size_t n = 0; n < volumes.size(); ++n) {
+        const auto& mixer = opened.track(tracks[n]).mixer;
+        CHECK(mixer.volume_db == volumes[n]);
+        CHECK(std::signbit(mixer.volume_db) == std::signbit(volumes[n]));
+        CHECK(mixer.pan == project.track(tracks[n]).mixer.pan);
+        CHECK(std::signbit(mixer.pan) == std::signbit(project.track(tracks[n]).mixer.pan));
+    }
+    CHECK(project_document(opened) == project_document(project));
+}
+
+TEST_CASE("Tempos keep every hundredth of a BPM", "[engine][PRJ-3][TR-4]")
+{
+    TempFolder folder;
+    for (const std::int32_t hundredths : {2'000, 2'001, 12'000, 12'050, 13'337, 99'900}) {
+        Project project(folder.path());
+        project.set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
+        const Project opened = read_project_document(project_document(project), folder.path());
+        CHECK(opened.tempo().hundredths_of_bpm() == hundredths);
+    }
+}
+
+TEST_CASE("Names keep quotes, control characters and any Unicode", "[engine][PRJ-3]")
+{
+    TempFolder sources;
+    TempFolder folder;
+    TempFolder cache;
+    const std::string name = "say \"hi\" \\ back\nslash\ttab \x01 Ünïcødé 🎹 /";
+    const auto file = sources.write("Grüße 🎹.wav", float_wav_file(44100, {{0.5f}}));
+    Project project(folder.path(), 2, services_in(cache));
+    const TrackId track = project.add_audio_track(name);
+    project.rename_scene(0, name);
+    (void)project.import_audio_clip(track, 1, file);
+    project.set_clip_name(track, 1, name);
+    save_project(project);
+
+    const std::string text = text_of(document_in(folder.path()));
+    // Every line holds one value: escaped newlines never split one.
+    CHECK(text.find("\\n") != std::string::npos);
+    CHECK(text.find("\\u0001") != std::string::npos);
+
+    const Project opened = open_project(folder.path(), services_in(cache));
+    CHECK(opened.tracks()[0].name == name);
+    CHECK(opened.scenes()[0].name == name);
+    REQUIRE(opened.tracks()[0].slots[1].clip.has_value());
+    CHECK(opened.tracks()[0].slots[1].clip->name == name);
+    CHECK(opened.tracks()[0].slots[1].clip->file == project.tracks()[0].slots[1].clip->file);
+}
+
+TEST_CASE("Device settings and calibration are never written into the Project",
+          "[engine][PRJ-5][CV-3]")
+{
+    FullProject full;
+    const std::string document = project_document(full.project);
+
+    // Every key the document may hold; a new one must be a Project setting.
+    const std::set<std::string> allowed = {
+        "format", "schema_version", "ticks_per_quarter_note", "next_id", "tempo",
+        "time_signature", "numerator", "denominator", "launch_quantization", "grid",
+        "triplet", "main", "volume_db", "scenes", "id", "name", "colour", "tracks",
+        "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
+        "end", "gain_db", "declick", "active"};
+    const std::set<std::string> keys = keys_in(document);
+    for (const auto& key : keys) {
+        INFO("key " << key);
+        CHECK(allowed.contains(key));
+    }
+    CHECK(keys.size() == allowed.size());
+
+    for (const std::string_view word : {"device", "calibrat", "sample_rate", "buffer", "latency",
+                                        "driver", "channel", "scan", "cache", "plugin_path"}) {
+        INFO(word);
+        CHECK(document.find(word) == std::string::npos);
+    }
+}
+
+TEST_CASE("Media references are relative to the Project folder, or absolute for files "
+          "referenced in place",
+          "[engine][PRJ-4]")
+{
+    TempFolder sources;
+    TempFolder folder;
+    TempFolder cache;
+    const auto kick = sources.write("kick.wav", float_wav_file(44100, {{0.5f, -0.25f}}));
+    Project project(folder.path(), 1, services_in(cache));
+    const TrackId track = project.add_audio_track("Audio 1");
+    (void)project.import_audio_clip(track, 0, kick);
+    std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("file": "media/kick.wav")"));
+
+    // A file referenced in place, by its absolute path.
+    const auto u8 = kick.generic_u8string();
+    const std::string absolute(u8.begin(), u8.end());
+    document.replace(document.find("media/kick.wav"), std::string_view("media/kick.wav").size(),
+                     absolute);
+    const Project opened = read_project_document(document, folder.path(), services_in(cache));
+    const auto& clip = opened.tracks()[0].slots[0].clip;
+    REQUIRE(clip.has_value());
+    CHECK(clip->file == kick);
+    REQUIRE(clip->audio != nullptr);
+    CHECK(clip->audio->frames() == 2);
+    CHECK(project_document(opened) == document);
+}
+
+TEST_CASE("A document from a newer Evenflow is refused with a clear message", "[engine][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"schema_version\": " +
+                                           std::to_string(project_schema_version) + ",\n"));
+
+    const std::string newer = std::to_string(project_schema_version + 1);
+    document.replace(document.find("\"schema_version\": 1"),
+                     std::string_view("\"schema_version\": 1").size(),
+                     "\"schema_version\": " + newer);
+    try {
+        (void)read_project_document(document, folder.path());
+        FAIL("a newer document was read");
+    } catch (const NewerProjectError& error) {
+        CHECK(error.version() == project_schema_version + 1);
+        CHECK_THAT(std::string(error.what()), ContainsSubstring("newer"));
+    }
+}
+
+TEST_CASE("A document that is not a valid Project is refused, saying where",
+          "[engine][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 2);
+    const TrackId midi = project.add_midi_track("Keys");
+    (void)midi;
+    const std::string good = project_document(project);
+    // The document read back is accepted as is.
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+
+    const auto changed = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    };
+
+    SECTION("not JSON: the message gives the line")
+    {
+        try {
+            (void)read_project_document(changed("\"tempo\": 120,", "\"tempo\": 120,,"),
+                                        folder.path());
+            FAIL("read");
+        } catch (const ProjectFileError& error) {
+            CHECK_THAT(std::string(error.what()), ContainsSubstring("line 6"));
+        }
+    }
+    SECTION("empty")
+    {
+        CHECK_THROWS_AS(read_project_document("", folder.path()), ProjectFileError);
+    }
+    SECTION("trailing text")
+    {
+        CHECK_THROWS_AS(read_project_document(good + "{}", folder.path()), ProjectFileError);
+    }
+    SECTION("not an Evenflow Project")
+    {
+        CHECK_THROWS_AS(read_project_document(changed("evenflow-project", "something-else"),
+                                              folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("an older or broken schema version")
+    {
+        CHECK_THROWS_AS(
+            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 0"),
+                                  folder.path()),
+            ProjectFileError);
+        CHECK_THROWS_AS(
+            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 1.5"),
+                                  folder.path()),
+            ProjectFileError);
+    }
+    SECTION("another tick rate")
+    {
+        CHECK_THROWS_AS(read_project_document(changed("80640", "960"), folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("a missing key")
+    {
+        CHECK_THROWS_AS(read_project_document(changed("\"tempo\": 120,\n", ""), folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("a value of the wrong type or out of range")
+    {
+        CHECK_THROWS_AS(read_project_document(changed("\"tempo\": 120", "\"tempo\": \"fast\""),
+                                              folder.path()),
+                        ProjectFileError);
+        CHECK_THROWS_AS(
+            read_project_document(changed("\"tempo\": 120", "\"tempo\": 5"), folder.path()),
+            ProjectFileError);
+        CHECK_THROWS_AS(read_project_document(changed("\"volume_db\": 0, \"pan\"",
+                                                      "\"volume_db\": 7, \"pan\""),
+                                              folder.path()),
+                        ProjectFileError);
+        CHECK_THROWS_AS(read_project_document(changed("\"numerator\": 4", "\"numerator\": 100"),
+                                              folder.path()),
+                        ProjectFileError);
+        CHECK_THROWS_AS(read_project_document(changed("\"one_bar\"", "\"one_and_a_bit\""),
+                                              folder.path()),
+                        ProjectFileError);
+        CHECK_THROWS_AS(read_project_document(changed("\"kind\": \"midi\"", "\"kind\": \"cv\""),
+                                              folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("two things with one id")
+    {
+        CHECK_THROWS_AS(read_project_document(changed("{\"id\": 2,", "{\"id\": 1,"),
+                                              folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("a clip on a MIDI Track")
+    {
+        const std::string clip = R"("clips": [
+        {
+          "id": 9,
+          "scene": 1,
+          "name": "x",
+          "file": "media/x.wav",
+          "start": 0,
+          "end": null,
+          "gain_db": 0,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null
+        }
+      ])";
+        CHECK_THROWS_AS(read_project_document(changed("\"clips\": []", clip), folder.path()),
+                        ProjectFileError);
+    }
+    SECTION("a clip in a Scene that does not exist, or media that cannot be read")
+    {
+        Project with_audio(folder.path(), 1);
+        const TrackId audio = with_audio.add_audio_track("A");
+        TempFolder sources;
+        (void)with_audio.import_audio_clip(
+            audio, 0, sources.write("gone.wav", float_wav_file(44100, {{0.5f}})));
+        std::string document = project_document(with_audio);
+        const auto scene = document.find("\"scene\": 1");
+        REQUIRE(scene != std::string::npos);
+        CHECK_THROWS_AS(read_project_document(std::string(document).replace(
+                                                  scene, 10, "\"scene\": 99"),
+                                              folder.path()),
+                        ProjectFileError);
+
+        fs::remove(folder.path() / "media" / "gone.wav");
+        try {
+            (void)read_project_document(project_document(with_audio), folder.path());
+            FAIL("read");
+        } catch (const ProjectFileError& error) {
+            CHECK_THAT(std::string(error.what()), ContainsSubstring("gone.wav"));
+        }
+    }
+}
+
+TEST_CASE("Opening a folder without a document says so", "[engine][PRJ-1]")
+{
+    TempFolder folder;
+    CHECK_THROWS_AS(open_project(folder.path()), ProjectFileError);
+    CHECK_THROWS_AS(open_project(folder.path() / "nowhere"), ProjectFileError);
+}
+
+TEST_CASE("Save As makes a new Project folder holding the document and its media",
+          "[engine][PRJ-11][PRJ-1]")
+{
+    FullProject full;
+    TempFolder parent;
+    const fs::path target = parent.path() / "Copy";
+    const std::string before = project_document(full.project);
+
+    save_project_as(full.project, target);
+
+    CHECK(full.project.folder() == target);
+    CHECK(text_of(document_in(target)) == before);
+    CHECK(fs::is_regular_file(target / "media" / "kick.wav"));
+    CHECK(fs::is_regular_file(target / "media" / "pad.wav"));
+    CHECK(read_file(target / "media" / "kick.wav") ==
+          read_file(full.folder.path() / "media" / "kick.wav"));
+    // The old folder is left as it was.
+    CHECK(fs::is_regular_file(full.folder.path() / "media" / "kick.wav"));
+
+    TempFolder cache;
+    const Project opened = open_project(target, services_in(cache));
+    check_same(full.project, opened);
+
+    SECTION("into a folder that is not empty: refused, nothing changed")
+    {
+        const fs::path elsewhere = parent.path() / "Taken";
+        fs::create_directories(elsewhere);
+        evenflow::test::write_file(elsewhere / "note.txt", Bytes{'x'});
+        CHECK_THROWS_AS(save_project_as(full.project, elsewhere), fs::filesystem_error);
+        CHECK(full.project.folder() == target);
+        CHECK_FALSE(fs::exists(elsewhere / "project.json"));
+        CHECK_FALSE(fs::exists(elsewhere / "media"));
+    }
+}
+
+TEST_CASE("A MIDI Track and its kind survive a save", "[engine][PRJ-3][GRID-1]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId keys = project.add_midi_track("Keys");
+    const Project opened = read_project_document(project_document(project), folder.path());
+    CHECK(opened.track(keys).kind == TrackKind::midi);
+}
+
+TEST_CASE("The reader takes any JSON escape and refuses text that is not UTF-8",
+          "[engine][PRJ-2][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    project.rename_scene(0, "NAME");
+    const std::string good = project_document(project);
+    const auto named = [&](std::string_view name) {
+        std::string text = good;
+        text.replace(text.find("NAME"), 4, name);
+        return text;
+    };
+
+    const Project read = read_project_document(named(R"(é🎹\/\b\f\rA)"),
+                                               folder.path());
+    CHECK(read.scenes()[0].name == "\xC3\xA9\xF0\x9F\x8E\xB9/\b\f\rA");
+
+    for (const std::string_view bad :
+         {std::string_view("\xC3"), std::string_view("\xC0\xAF"), std::string_view("\xED\xA0\x80"),
+          std::string_view("\xF5\x80\x80\x80"), std::string_view(R"(\ud83c)"),
+          std::string_view(R"(\udfb9)"), std::string_view(R"(\x41)"), std::string_view("a\tb")}) {
+        INFO(bad);
+        CHECK_THROWS_AS(read_project_document(named(bad), folder.path()), ProjectFileError);
+    }
+
+    // Nesting deep enough to exhaust the stack is refused, not followed.
+    const std::string deep = std::string(100'000, '[') + std::string(100'000, ']');
+    CHECK_THROWS_AS(read_project_document(deep, folder.path()), ProjectFileError);
+}
