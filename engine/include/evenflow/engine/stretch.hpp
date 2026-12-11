@@ -12,11 +12,12 @@
 
 namespace evenflow::engine {
 
-// How a stretched clip changes speed (AUD-30). Milestone 1 plays Repitch; the
-// high-quality mode comes with ADR 0009's interface in a later ticket.
+// How a stretched clip changes speed (AUD-30).
 enum class StretchMode : std::uint8_t {
     // Speed and pitch change together, like tape.
     repitch,
+    // Time and pitch change independently, through Rubber Band (ADR 0009).
+    high_quality,
 };
 
 // An Anchor ties a frame of the clip's file to a musical position in the clip

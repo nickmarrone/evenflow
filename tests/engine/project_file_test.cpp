@@ -47,6 +47,7 @@ using evenflow::engine::QuantizationGrid;
 using evenflow::engine::read_project_document;
 using evenflow::engine::save_project;
 using evenflow::engine::save_project_as;
+using evenflow::engine::StretchMode;
 using evenflow::engine::Tempo;
 using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TimeSignature;
@@ -166,6 +167,7 @@ struct FullProject {
                                            {.sample = 3, .tick = 200'000}});
         project.set_clip_tick_region(pads, 3, 10, 150'000);
         project.set_clip_loop(pads, 3, true, 20, 5'000);
+        project.set_clip_stretch_mode(pads, 3, StretchMode::high_quality);
         project.set_clip_stretch(drums, 0, true);
         project.set_clip_anchors(drums, 0, {{.sample = 1, .tick = 500}});
         project.set_clip_tick_region(drums, 0, 0, 1'000);
@@ -417,6 +419,30 @@ TEST_CASE("Anchors and a clip's loop are saved, one Anchor to a line", "[engine]
     CHECK(pad.loop);
     CHECK(pad.loop_start == 20);
     CHECK(pad.loop_length == 5000);
+}
+
+TEST_CASE("A clip's Stretch mode is saved and opened", "[engine][PRJ-3][AUD-30]")
+{
+    FullProject full;
+    const std::string document = project_document(full.project);
+    CHECK_THAT(document, ContainsSubstring("\"stretch_mode\": \"high_quality\","));
+    CHECK_THAT(document, ContainsSubstring("\"stretch_mode\": \"repitch\","));
+    save_project(full.project);
+    TempFolder cache;
+    const Project opened = open_project(full.folder.path(), services_in(cache));
+    CHECK(opened.tracks()[0].slots[3].clip->stretch_mode == StretchMode::high_quality);
+    CHECK(opened.tracks()[1].slots[0].clip->stretch_mode == StretchMode::repitch);
+
+    // Any other mode is refused, saying where.
+    std::string unknown = document;
+    const std::string from = "\"stretch_mode\": \"high_quality\"";
+    unknown.replace(unknown.find(from), from.size(), "\"stretch_mode\": \"tape\"");
+    try {
+        (void)read_project_document(unknown, full.folder.path(), services_in(cache));
+        FAIL("read");
+    } catch (const ProjectFileError& error) {
+        CHECK_THAT(std::string(error.what()), ContainsSubstring("stretch_mode"));
+    }
 }
 
 TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched clip, is "

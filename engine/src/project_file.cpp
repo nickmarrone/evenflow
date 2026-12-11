@@ -133,7 +133,9 @@ Value clip_value(const AudioClip& clip, SceneId scene)
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
     value.add("stretch", Value::boolean(clip.stretch));
-    value.add("stretch_mode", Value::string("repitch"));
+    value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
+                                                ? "high_quality"
+                                                : "repitch"));
     value.add("source_tempo", tempo_value(clip.source_tempo));
     // One Anchor to a line (PRJ-3).
     Value& anchors = value.add("anchors", Value::array());
@@ -716,11 +718,14 @@ private:
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.stretch = boolean(value, "stretch");
-        if (text(value, "stretch_mode") != "repitch") {
+        if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
+            clip.stretch_mode = StretchMode::repitch;
+        } else if (mode == "high_quality") {
+            clip.stretch_mode = StretchMode::high_quality;
+        } else {
             invalid(member(value, "stretch_mode"),
-                    "\"stretch_mode\" must be \"repitch\"");
+                    "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
         }
-        clip.stretch_mode = StretchMode::repitch;
         const double bpm = number(value, "source_tempo");
         if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
               bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
