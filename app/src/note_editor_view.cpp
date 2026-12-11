@@ -45,14 +45,97 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
     setMouseClickGrabsKeyboardFocus(true);
     setTooltip("Double-click empty space to add a note, a note to delete it. Drag to select, "
                "move (hold Ctrl to copy) or, at a note's edge, resize. Shift-click adds to the "
-               "selection. The wheel scrolls pitch, Shift and the wheel scroll time, Ctrl and "
-               "the wheel zoom.");
+               "selection. Hold Alt to ignore the grid. Drag a handle in the velocity lane, or "
+               "Shift+Alt-drag a note, to change velocity. The wheel scrolls pitch, Shift and "
+               "the wheel scroll time, Ctrl and the wheel zoom.");
+
+    grid_button_.setTooltip("The grid step: follow the zoom, or 1/1 to 1/64, straight or triplet.");
+    grid_button_.onClick = [this] { show_grid_menu(); };
+    addAndMakeVisible(grid_button_);
+    snap_button_.setTooltip("Snap moves, resizes and new notes to the grid. Hold Alt to ignore it "
+                            "for one gesture.");
+    snap_button_.setToggleState(model_.snap(), juce::dontSendNotification);
+    snap_button_.onClick = [this] { model_.set_snap(snap_button_.getToggleState()); };
+    addAndMakeVisible(snap_button_);
+    preview_button_.setTooltip("Play notes through the track's instrument or MIDI output as they "
+                               "are added, clicked, moved or given a velocity.");
+    preview_button_.setToggleState(model_.preview(), juce::dontSendNotification);
+    preview_button_.onClick = [this] { model_.set_preview(preview_button_.getToggleState()); };
+    addAndMakeVisible(preview_button_);
+
+    velocity_field_.setTooltip("The selected notes' velocity, 1 to 127. Type a value and press "
+                               "Return to set them.");
+    velocity_field_.setInputRestrictions(3, "0123456789");
+    velocity_field_.setSelectAllWhenFocused(true);
+    velocity_field_.setJustification(juce::Justification::centred);
+    velocity_field_.setTextToShowWhenEmpty("vel", juce::Colours::grey);
+    velocity_field_.onReturnKey = [this] { apply_velocity_text(); };
+    velocity_field_.onEscapeKey = [this] {
+        update_toolbar();
+        grabKeyboardFocus();
+    };
+    addAndMakeVisible(velocity_field_);
+    update_toolbar();
+}
+
+NoteEditorView::~NoteEditorView() = default;
+
+void NoteEditorView::show_grid_menu()
+{
+    juce::PopupMenu menu;
+    const auto choices = NoteEditorModel::grid_choices();
+    for (std::size_t index = 0; index < choices.size(); ++index) {
+        menu.addItem(static_cast<int>(index) + 1, text_of(NoteEditorModel::grid_name(choices[index])),
+                     true, choices[index] == model_.grid());
+        if (index == 0) {
+            menu.addSeparator();
+        }
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&grid_button_),
+                       [safe = juce::Component::SafePointer<NoteEditorView>(this),
+                        choices](int chosen) {
+                           if (safe == nullptr || chosen <= 0) {
+                               return;
+                           }
+                           (void)safe->model_.set_grid(choices.at(static_cast<std::size_t>(chosen - 1)));
+                           safe->update_toolbar();
+                           safe->repaint();
+                       });
+}
+
+void NoteEditorView::apply_velocity_text()
+{
+    const int value = velocity_field_.getText().getIntValue();
+    if (velocity_field_.isEmpty() || value < 1 || value > 127) {
+        if (on_message) {
+            on_message("Velocity is a number from 1 to 127.");
+        }
+        update_toolbar();
+        return;
+    }
+    apply(model_.set_velocity(model_.view().target, value));
+    update_toolbar();
+    grabKeyboardFocus();
+}
+
+void NoteEditorView::update_toolbar()
+{
+    grid_button_.setButtonText("Grid: " + text_of(NoteEditorModel::grid_name(model_.grid())));
+    snap_button_.setToggleState(model_.snap(), juce::dontSendNotification);
+    preview_button_.setToggleState(model_.preview(), juce::dontSendNotification);
+    const bool shown = model_.view().shown;
+    velocity_field_.setVisible(shown);
+    if (!velocity_field_.hasKeyboardFocus(true)) {
+        const auto velocity = model_.selected_velocity();
+        velocity_field_.setText(velocity ? juce::String(*velocity) : juce::String(),
+                                juce::dontSendNotification);
+    }
 }
 
 juce::Rectangle<int> NoteEditorView::notes_area() const
 {
-    return {keyboard_width, ruler_height, std::max(0, getWidth() - keyboard_width),
-            std::max(0, getHeight() - ruler_height - lane_height)};
+    return {keyboard_width, toolbar_height + ruler_height, std::max(0, getWidth() - keyboard_width),
+            std::max(0, getHeight() - toolbar_height - ruler_height - lane_height)};
 }
 
 juce::Rectangle<int> NoteEditorView::lane_area() const
@@ -65,6 +148,11 @@ void NoteEditorView::resized()
 {
     const auto area = notes_area();
     model_.set_size(area.getWidth(), area.getHeight());
+    grid_button_.setBounds(4, 2, 118, toolbar_height - 4);
+    snap_button_.setBounds(grid_button_.getRight() + 6, 2, 64, toolbar_height - 4);
+    const auto lane = lane_area();
+    preview_button_.setBounds(snap_button_.getRight() + 6, 2, 80, toolbar_height - 4);
+    velocity_field_.setBounds(4, lane.getY() + 18, keyboard_width - 8, 20);
     repaint();
 }
 
@@ -73,6 +161,7 @@ void NoteEditorView::refresh()
     if (model_.refresh()) {
         repaint();
     }
+    update_toolbar();
 }
 
 // ---- Drawing -----------------------------------------------------------------------
@@ -200,13 +289,14 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
     // The strip at the left says what the lane is.
     g.setColour(juce::Colours::lightgrey);
     g.setFont(juce::FontOptions(11.0f));
-    g.drawText("Velocity", 0, area.getY(), keyboard_width - 4, area.getHeight(),
+    g.drawText("Velocity", 0, area.getY() + 1, keyboard_width - 4, 16,
                juce::Justification::centredRight);
 }
 
 void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
 {
-    const juce::Rectangle<int> strip(0, ruler_height, keyboard_width, notes_area().getHeight());
+    const juce::Rectangle<int> strip(0, toolbar_height + ruler_height, keyboard_width,
+                                     notes_area().getHeight());
     if (!clip.intersects(strip)) {
         return;
     }
@@ -227,12 +317,14 @@ void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
 
 void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
 {
-    const juce::Rectangle<int> ruler(keyboard_width, 0, notes_area().getWidth(), ruler_height);
+    const juce::Rectangle<int> ruler(keyboard_width, toolbar_height, notes_area().getWidth(),
+                                     ruler_height);
     if (!clip.intersects(ruler)) {
         return;
     }
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(ruler);
+    g.setOrigin(0, toolbar_height);
     g.setFont(juce::FontOptions(11.0f));
     for (const auto& line : model_.grid_lines()) {
         if (line.kind == NoteEditorModel::GridLine::Kind::step) {
@@ -267,6 +359,7 @@ void NoteEditorView::apply(const NoteEditorModel::Result& result)
     }
     // The model has seen its own edit: the timer's refresh need not repaint it all.
     (void)model_.refresh();
+    update_toolbar();
     if (on_message) {
         on_message(result.message);
     }
@@ -275,23 +368,39 @@ void NoteEditorView::apply(const NoteEditorModel::Result& result)
 void NoteEditorView::mouseDown(const juce::MouseEvent& event)
 {
     // The focus has gone to the editor by now: see the class comment.
-    if (event.mods.isPopupMenu() || !notes_area().contains(event.getPosition())) {
+    if (event.mods.isPopupMenu()) {
         return;
     }
+    const auto target = model_.view().target;
     const auto at = in_notes(event);
-    apply(model_.press(model_.view().target, at.x, at.y, event.mods.isShiftDown()));
+    if (lane_area().contains(event.getPosition())) {
+        // A press that takes no handle starts no gesture; the drag then does nothing.
+        apply(model_.press_lane(target, at.x, at.y, lane_area().getHeight()));
+        return;
+    }
+    if (!notes_area().contains(event.getPosition())) {
+        return;
+    }
+    if (event.mods.isAltDown() && event.mods.isShiftDown()) {
+        // Velocity by dragging the note itself (MID-27): Shift+Alt.
+        apply(model_.press_note_velocity(target, at.x, at.y));
+        return;
+    }
+    apply(model_.press(target, at.x, at.y, event.mods.isShiftDown()));
 }
 
 void NoteEditorView::mouseDrag(const juce::MouseEvent& event)
 {
     const auto at = in_notes(event);
-    apply(model_.drag(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown()));
+    apply(model_.drag(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown(),
+                      event.mods.isAltDown()));
 }
 
 void NoteEditorView::mouseUp(const juce::MouseEvent& event)
 {
     const auto at = in_notes(event);
-    apply(model_.release(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown()));
+    apply(model_.release(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown(),
+                         event.mods.isAltDown()));
 }
 
 void NoteEditorView::mouseMove(const juce::MouseEvent& event)
@@ -363,7 +472,7 @@ void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)
     // The presses of the double-click were not a gesture.
     (void)model_.cancel();
     const auto result = model_.double_click(model_.view().target, event.x - area.getX(),
-                                            event.y - area.getY());
+                                            event.y - area.getY(), event.mods.isAltDown());
     if (result.dirty) {
         // The note's place, and its bar in the lane under it.
         const auto dirty = to_juce(*result.dirty).expanded(1).translated(area.getX(), area.getY());

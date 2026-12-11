@@ -315,8 +315,26 @@ public:
                 MidiDestination destination, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
     // At the start of the block: ends every sounding note and stops the clip
-    // (the engine was released, MID-11). Drops the pending action.
+    // (the engine was released, MID-11). Drops the pending action. Ends the
+    // previewed notes too.
     void silence(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+
+    // Previewed notes (MID-28): notes the user plays from the editor, apart
+    // from the clips and whether or not the transport runs. preview() asks for
+    // `pitch` to start on the first frame of the next block render_preview()
+    // renders, and to end `frames` frames after it; one asked for again while it
+    // sounds is ended and started again. render_preview() puts the starts and
+    // ends of a block of `frames` frames on their frames in `out`. A note that
+    // starts is always ended: when its time is up, or at once if the track no
+    // longer sends where it started (or the engine is released, silence(), or
+    // end_previews() was called).
+    void preview(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frames) noexcept
+        EVENFLOW_REALTIME;
+    void render_preview(std::uint32_t frames, MidiDestination destination,
+                        const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    // Ends every previewed note in the next render_preview(), and drops those
+    // waiting to start.
+    void end_previews() noexcept EVENFLOW_REALTIME { end_previews_ = true; }
 
     // The clip playing, if any, and the clip waiting to launch.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
@@ -339,6 +357,24 @@ private:
         EVENFLOW_REALTIME;
     void end_all(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
     void begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME;
+    // Notes on and off at `to`, which need not be where the clip's go.
+    static void send_note_on(const MidiDestination& to, std::uint8_t pitch, std::uint8_t velocity,
+                             std::uint32_t frame, const NoteOutputs& out) noexcept
+        EVENFLOW_REALTIME;
+    static void send_note_off(const MidiDestination& to, std::uint8_t pitch, std::uint32_t frame,
+                              const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    void end_all_previews(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+
+    // Previewed notes, by pitch: a velocity above 0 is a start waiting for the
+    // next block; the frames left of one that sounds (`previewing_`).
+    std::array<std::uint8_t, MidiNote::max_pitch + 1U> preview_velocity_{};
+    std::array<std::uint32_t, MidiNote::max_pitch + 1U> preview_length_{};
+    std::array<std::uint32_t, MidiNote::max_pitch + 1U> preview_left_{};
+    std::array<bool, MidiNote::max_pitch + 1U> previewing_{};
+    // Whether any is waiting or sounding, so that a block with none costs nothing.
+    bool previews_ = false;
+    bool end_previews_ = false;
+    MidiDestination preview_sent_to_{};
 
     Pending pending_ = Pending::none;
     // Counted in ticks of the transport: a pending launch with a boundary of

@@ -45,6 +45,27 @@ namespace evenflow::app {
 // each returns an empty message, or one for the user saying why nothing came
 // of it.
 //
+// Snapping (MID-26): the grid step is the zoom's (the default) or one the user
+// chose, a note value from 1/1 to 1/64, straight or triplet. A move or a
+// resize goes by whole steps from where the pointer was pressed, so each note
+// keeps its own offset from the grid. Snapping can be turned off, and a
+// gesture can ignore it by holding a modifier (the `free` argument): moves and
+// resizes then go by single ticks, and a double-click adds its note where it
+// was made, not on the grid step before it (the note is still one step long).
+// The arrow keys move by steps whatever snapping says. The choice is the
+// editor's, kept while the app runs and not saved in the Project.
+//
+// Velocity (MID-27) is changed by a gesture on a handle in the lane, or by
+// one on the note itself, which move every selected note's velocity by the
+// same amount, clamped to 1..127; or by setting the selected notes to a value.
+// Like a move, it is one Project edit, made on release.
+//
+// Preview (MID-28), off by default, plays a note through the track's Instrument
+// or MIDI output (Engine::preview_note(), a fixed short note) when one is added,
+// pressed, or, as its edit is made, moved, copied or given a new velocity (at
+// most a handful of notes of a group). It sounds whether or not the transport
+// runs, and changes nothing in the Project.
+//
 // UI thread only. The session and the engine must outlive it.
 class NoteEditorModel {
 public:
@@ -134,11 +155,40 @@ public:
     // The pitch whose row holds y, if there is one.
     [[nodiscard]] std::optional<int> pitch_at(int y) const;
 
-    // The grid step: a note value, from a whole note to a sixty-fourth, that
-    // follows the zoom so it stays at least min_step_width wide. This is the
-    // one place the step is chosen: the chooser of MID-26 replaces it.
+    // The grid step (MID-26): the one the user chose, or by default a note
+    // value, from a whole note to a sixty-fourth, that follows the zoom so it
+    // stays at least min_step_width wide. This is the one place the step is
+    // chosen.
     [[nodiscard]] Tick grid_step() const;
     [[nodiscard]] static Tick step_for(double ticks_per_pixel);
+
+    // What the user chose: `division` 0 follows the zoom; otherwise a note
+    // value, 1 (a whole note) to 64, a power of two, and `triplet` makes it
+    // two thirds as long (three in the time of two).
+    struct Grid {
+        int division = 0;
+        bool triplet = false;
+        friend bool operator==(const Grid&, const Grid&) noexcept = default;
+    };
+    // Every choice, in the order a menu lists them: follow zoom, then from 1/1
+    // to 1/64, each straight and then triplet.
+    [[nodiscard]] static std::vector<Grid> grid_choices();
+    // "Follow zoom", "1/16", "1/16T".
+    [[nodiscard]] static std::string grid_name(const Grid& grid);
+    // The step of a choice that does not follow the zoom, in ticks; 0 for one
+    // that does.
+    [[nodiscard]] static Tick step_of(const Grid& grid) noexcept;
+    // False, changing nothing, if `grid` is not one of grid_choices().
+    bool set_grid(const Grid& grid);
+    [[nodiscard]] const Grid& grid() const noexcept { return grid_; }
+    // Preview on or off (off by default).
+    void set_preview(bool on) noexcept { preview_ = on; }
+    [[nodiscard]] bool preview() const noexcept { return preview_; }
+    // The most notes of a group that sound at once as an edit is made.
+    static constexpr std::size_t max_previewed = 8;
+    // Snapping on (the default) or off.
+    void set_snap(bool on) noexcept { snap_ = on; }
+    [[nodiscard]] bool snap() const noexcept { return snap_; }
 
     // A line of the time axis.
     struct GridLine {
@@ -230,9 +280,9 @@ public:
     // A move that lands on notes of the same pitch cuts them as MID-25 says
     // (one engine edit, Project::place_midi_notes()).
     Result press(const Target& target, int x, int y, bool extend);
-    Result drag(int x, int y, bool copy);
+    Result drag(int x, int y, bool copy, bool free = false);
     // Ends the gesture, making the edit if there is one.
-    Result release(int x, int y, bool copy);
+    Result release(int x, int y, bool copy, bool free = false);
     // Ends the gesture without an edit. True if there was one.
     bool cancel();
     [[nodiscard]] bool dragging() const noexcept;
@@ -260,7 +310,25 @@ public:
     // one of that pitch starts, or where the clip does, if that is sooner.
     // Where there is no room, or the click is past the clip's end, nothing is
     // added and the message says so.
-    Result double_click(const Target& target, int x, int y);
+    Result double_click(const Target& target, int x, int y, bool free = false);
+
+    // ---- Velocity (MID-27) ----------------------------------------------------------
+    //
+    // Pressing a handle in the lane, or a note with the velocity modifier, then
+    // dragging up or down and releasing is a gesture like the others (drag()
+    // and release() go on with it; `y` is the lane's for the first, the note
+    // area's for the second). The pressed note joins the selection unless it is
+    // in it already, and the selected notes' velocity changes by the amount
+    // the pointer has moved, clamped for each note to 1..127: the notes are
+    // shown with it while it lasts (visible_notes()), and the edit is made on
+    // release. A lane `lane_height` tall draws the bar of velocity 127 that
+    // tall, less two pixels.
+    Result press_lane(const Target& target, int x, int y, int lane_height);
+    Result press_note_velocity(const Target& target, int x, int y);
+    // Sets every selected note's velocity to `value`, clamped to 1..127.
+    Result set_velocity(const Target& target, int value);
+    // The velocity the selected notes share, if there are any and they agree.
+    [[nodiscard]] std::optional<int> selected_velocity() const;
 
 private:
     struct Place {
@@ -278,7 +346,7 @@ private:
         return {note.pitch, note.start};
     }
     struct Gesture {
-        enum class Kind : std::uint8_t { none, rubber, move, resize_left, resize_right };
+        enum class Kind : std::uint8_t { none, rubber, move, resize_left, resize_right, velocity };
         Kind kind = Kind::none;
         Target target;
         int press_x = 0;
@@ -291,6 +359,9 @@ private:
         bool started = false;
         bool extend = false;
         bool copy = false;
+        bool free = false;
+        // For a velocity gesture: the velocity the pointer's pixels are worth.
+        double velocity_per_pixel = 1.0;
         // A press on a selected note: if it does not drag, selects only it.
         std::optional<Key> collapse_to;
         std::set<Key> before;
@@ -312,6 +383,14 @@ private:
     [[nodiscard]] Result whole_area() const;
     void select_in_rectangle(const engine::MidiClip& clip);
     [[nodiscard]] Rect rubber_rect() const;
+    [[nodiscard]] int velocity_change(const Gesture& gesture) const;
+    [[nodiscard]] Result begin_velocity(const Target& target, const Key& key, int y,
+                                        double velocity_per_pixel);
+    [[nodiscard]] Result finish_velocity(const Place& place, int delta);
+    void audition(engine::TrackId track, const engine::MidiNote& note) const noexcept;
+    void audition(engine::TrackId track,
+                  const std::vector<engine::NotePlacement>& placements) const noexcept;
+    [[nodiscard]] bool snaps(bool free) const noexcept { return snap_ && !free; }
 
     [[nodiscard]] std::optional<Place> find(const Target& target) const;
     [[nodiscard]] static std::uint64_t fingerprint(const engine::MidiClip& clip) noexcept;
@@ -326,7 +405,7 @@ private:
     [[nodiscard]] std::optional<std::size_t> note_index_at(const engine::MidiClip& clip, int x,
                                                            int y) const;
     [[nodiscard]] NoteBox box_of(const engine::MidiNote& note) const;
-    [[nodiscard]] Result add_note(const Place& place, int x, int y);
+    [[nodiscard]] Result add_note(const Place& place, int x, int y, bool free);
     [[nodiscard]] Result remove_note(const Place& place, std::size_t index);
 
     ProjectSession& session_;
@@ -344,6 +423,9 @@ private:
     // The pitch a new clip is centred on, once the area has a height.
     std::optional<double> centre_pitch_;
     std::set<Key> selection_;
+    Grid grid_;
+    bool snap_ = true;
+    bool preview_ = false;
     Gesture gesture_;
 };
 
