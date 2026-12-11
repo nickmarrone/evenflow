@@ -31,10 +31,11 @@ bool all_digits(std::string_view text)
     return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
 }
 
-// Whole numbers of a few digits: enough for any bar, and no overflow.
+// Whole numbers of a few digits: enough for any bar, and few enough that the
+// ticks or frames of that many bars or minutes do not overflow.
 std::optional<std::int64_t> whole_number(std::string_view text)
 {
-    constexpr std::size_t max_digits = 15;
+    constexpr std::size_t max_digits = 9;
     if (!all_digits(text) || text.size() > max_digits) {
         return std::nullopt;
     }
@@ -279,7 +280,8 @@ std::optional<Tick> parse_length(std::string_view text, const engine::TimeSignat
         }
         any = true;
     }
-    if (!any) {
+    constexpr double most = 1e17; // fits a Tick, however many parts were added
+    if (!any || total > most) {
         return std::nullopt;
     }
     return static_cast<Tick>(std::llround(total));

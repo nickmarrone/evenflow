@@ -8,6 +8,7 @@ add_library(evenflow_app_ui
     ui/src/audio_session.cpp
     ui/src/audio_settings.cpp
     ui/src/chain_model.cpp
+    ui/src/clip_model.cpp
     ui/src/clip_region.cpp
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp

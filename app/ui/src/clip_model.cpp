@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/clip_model.hpp>
+
+#include <evenflow/engine/stretch.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+namespace evenflow::app {
+
+namespace {
+
+using clip_region::Region;
+using engine::Tick;
+
+// How a stretched clip's ticks and its file's frames correspond. Needs audio.
+engine::AnchorMap anchor_map(const engine::AudioClip& clip)
+{
+    return {clip.anchors, 1.0,
+            engine::frames_per_tick(clip.audio->sample_rate(), clip.source_tempo)};
+}
+
+// The tick where a stretched clip's file ends.
+Tick file_end_tick(engine::AudioClip clip)
+{
+    clip.end_tick.reset();
+    return clip.region_end_tick();
+}
+
+// As long as a MIDI clip can be made: far more than anyone plays, and short
+// of what a slip of the keyboard asks for.
+constexpr Tick max_midi_bars = 9999;
+
+// Whether the clip plays by its Anchors.
+bool by_ticks(const engine::AudioClip& clip)
+{
+    return clip.stretch && !clip.anchors.empty();
+}
+
+} // namespace
+
+std::string audio_file_patterns()
+{
+    std::string patterns;
+    for (const char* extension : {"wav", "wave", "aif", "aiff", "flac", "ogg", "oga", "mp3"}) {
+        std::string upper = extension;
+        std::ranges::transform(upper, upper.begin(), [](unsigned char c) {
+            return static_cast<char>(std::toupper(c));
+        });
+        patterns += (patterns.empty() ? "*." : ";*.") + std::string(extension) + ";*." + upper;
+    }
+    return patterns;
+}
+
+const std::vector<engine::TimeSignature>& time_signature_choices()
+{
+    static const std::vector<engine::TimeSignature> choices{
+        {2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 4}, {7, 4},
+        {3, 8}, {5, 8}, {6, 8}, {7, 8}, {9, 8}, {12, 8}};
+    return choices;
+}
+
+std::string time_signature_name(const engine::TimeSignature& signature)
+{
+    return std::to_string(signature.numerator) + "/" + std::to_string(signature.denominator);
+}
+
+ClipModel::ClipModel(ProjectSession& session, engine::Engine& engine, Clock clock)
+    : session_(session), engine_(engine), clock_(std::move(clock))
+{
+}
+
+std::optional<ClipModel::Place> ClipModel::find(const Target& target) const
+{
+    if (target.project != session_.generation()) {
+        return std::nullopt;
+    }
+    for (const engine::Track& track : session_.project().tracks()) {
+        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
+            const engine::Slot& slot = track.slots[scene];
+            if (slot.clip && slot.clip->id == target.clip) {
+                return Place{.track = track.id, .scene = scene, .audio = &*slot.clip};
+            }
+            if (slot.midi_clip && slot.midi_clip->id == target.clip) {
+                return Place{.track = track.id, .scene = scene, .midi = &*slot.midi_clip};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+engine::TimeSignature ClipModel::signature_of(const Place& place) const
+{
+    const auto& own = place.midi != nullptr ? place.midi->time_signature
+                                            : place.audio->time_signature;
+    return own.value_or(session_.project().time_signature());
+}
+
+bool ClipModel::musical(const Place& place)
+{
+    return place.midi != nullptr || by_ticks(*place.audio);
+}
+
+Region ClipModel::region_of(const Place& place) const
+{
+    if (place.midi != nullptr) {
+        const engine::MidiClip& clip = *place.midi;
+        return {.start = clip.start,
+                .end = clip.end,
+                .limit = clip.length,
+                .loop = clip.loop,
+                .loop_start = clip.loop_start,
+                .loop_length = clip.loop_length};
+    }
+    const engine::AudioClip& clip = *place.audio;
+    if (!by_ticks(clip)) {
+        Region region{.start = static_cast<std::int64_t>(clip.start),
+                      .limit = clip.audio ? static_cast<std::int64_t>(clip.audio->frames()) : 0};
+        if (clip.end) {
+            region.end = static_cast<std::int64_t>(*clip.end);
+        }
+        return region;
+    }
+    // The end may go as far as the bar the file ends in: a loop recorded a
+    // little short can then still be a whole number of bars, with silence for
+    // what is missing.
+    const Tick file_end = file_end_tick(clip);
+    const Tick bar = signature_of(place).ticks_per_bar();
+    const Tick limit = std::max<Tick>((file_end + bar - 1) / bar * bar, clip.end_tick.value_or(0));
+    Region region{.start = clip.start_tick,
+                  .end = clip.end_tick,
+                  .limit = limit,
+                  .loop = clip.loop,
+                  .loop_start = clip.loop_start,
+                  .loop_length = clip.loop_length};
+    if (!region.end && file_end != limit) {
+        region.end = file_end;
+    }
+    return region;
+}
+
+void ClipModel::apply(const Place& place, const Region& region)
+{
+    engine::Project& project = session_.project();
+    const auto [track, scene] = std::pair(place.track, place.scene);
+    if (place.midi != nullptr) {
+        if (region.limit > place.midi->length) {
+            project.set_midi_clip_length(track, scene, region.limit);
+        }
+        project.set_midi_clip_region(track, scene, region.start, region.end);
+        project.set_midi_clip_loop(track, scene, region.loop, region.loop_start,
+                                   region.loop_length);
+        return;
+    }
+    const engine::AudioClip& clip = *place.audio;
+    if (!by_ticks(clip)) {
+        std::optional<std::size_t> end;
+        if (region.end_or_limit() != region.limit) {
+            end = static_cast<std::size_t>(region.end_or_limit());
+        }
+        project.set_clip_region(track, scene, static_cast<std::size_t>(region.start), end);
+        return;
+    }
+    // An end where the file ends stays where the file ends.
+    std::optional<Tick> end = region.end_or_limit();
+    if (*end == file_end_tick(clip)) {
+        end.reset();
+    }
+    project.set_clip_tick_region(track, scene, region.start, end);
+    project.set_clip_loop(track, scene, region.loop, region.loop_start, region.loop_length);
+}
+
+ClipModel::View ClipModel::view() const
+{
+    View view;
+    const GridModel::Selection selection = session_.grid().selection();
+    if (selection.kind != GridModel::Selection::Kind::clip) {
+        return view;
+    }
+    const engine::Track& track = session_.project().tracks().at(selection.track);
+    const engine::Slot& slot = track.slots.at(selection.scene);
+    Place place{.track = track.id, .scene = selection.scene};
+    if (slot.midi_clip) {
+        place.midi = &*slot.midi_clip;
+    } else if (slot.clip) {
+        place.audio = &*slot.clip;
+    } else {
+        return view;
+    }
+
+    const auto common = [&view](const auto& clip) {
+        view.name = clip.name;
+        view.colour = clip.colour;
+        view.active = clip.active;
+        view.launch_quantization = clip.launch_quantization;
+        view.time_signature = clip.time_signature;
+        view.loop = clip.loop;
+        view.target.clip = clip.id;
+    };
+    view.shown = true;
+    view.midi = place.midi != nullptr;
+    view.target.project = session_.generation();
+    if (view.midi) {
+        common(*place.midi);
+    } else {
+        common(*place.audio);
+    }
+
+    const Region region = region_of(place);
+    const engine::TimeSignature signature = signature_of(place);
+    if (musical(place)) {
+        view.start = clip_region::format_position(region.start, signature);
+        view.end = clip_region::format_position(region.end_or_limit(), signature);
+        view.loop_start = clip_region::format_position(region.loop_begin(), signature);
+        view.loop_length = clip_region::format_length(region.loop_span(), signature);
+    } else {
+        const std::uint32_t rate = place.audio->audio ? place.audio->audio->sample_rate() : 1;
+        view.start = clip_region::format_seconds(region.start, rate);
+        view.end = clip_region::format_seconds(region.end_or_limit(), rate);
+        view.can_loop = false;
+    }
+    if (view.midi) {
+        return view;
+    }
+
+    const engine::AudioClip& clip = *place.audio;
+    view.gain_db = clip.gain_db;
+    view.declick = clip.declick;
+    view.stretch = clip.stretch;
+    view.stretch_mode = clip.stretch_mode;
+    view.overview = clip.overview;
+    if (clip.audio && clip.audio->frames() > 0) {
+        const auto frames = static_cast<double>(clip.audio->frames());
+        if (by_ticks(clip)) {
+            const engine::AnchorMap map = anchor_map(clip);
+            std::size_t hint = 0;
+            const auto at = [&](Tick tick) {
+                return map.frame_at(static_cast<double>(tick), hint) / frames;
+            };
+            view.markers = {.start = at(region.start),
+                            .end = at(region.end_or_limit()),
+                            .loop_start = at(region.loop_begin()),
+                            .loop_end = at(region.loop_begin() + region.loop_span())};
+        } else {
+            view.markers.start = static_cast<double>(region.start) / frames;
+            view.markers.end = static_cast<double>(region.end_or_limit()) / frames;
+        }
+    }
+    return view;
+}
+
+void ClipModel::hand_over()
+{
+    held_back_ = false;
+    handed_over_ = clock_();
+    engine_.update(session_.project());
+}
+
+void ClipModel::poll()
+{
+    if (held_back_ && clock_() - *handed_over_ >= gain_interval) {
+        hand_over();
+    }
+}
+
+template <class Make>
+std::string ClipModel::edit(const Target& target, Make&& make)
+{
+    const std::optional<Place> place = find(target);
+    if (!place) {
+        return "That clip is no longer in the Project.";
+    }
+    std::string message;
+    try {
+        message = make(*place);
+    } catch (const std::logic_error&) {
+        // What the Project refuses is refused here first; this is for what
+        // was missed, so that it is a message and not the end of the app.
+        return "That cannot be done to this clip.";
+    }
+    hand_over();
+    return message;
+}
+
+std::string ClipModel::set_position(const Target& target, Field field, const std::string& text)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        const engine::TimeSignature signature = signature_of(place);
+        Region region = region_of(place);
+        std::optional<std::int64_t> value;
+        if (musical(place)) {
+            value = field == Field::loop_length ? clip_region::parse_length(text, signature)
+                                                : clip_region::parse_position(text, signature);
+        } else if (field == Field::start || field == Field::end) {
+            value = clip_region::parse_seconds(
+                text, place.audio->audio ? place.audio->audio->sample_rate() : 1);
+        } else {
+            return "Only a stretched clip can loop.";
+        }
+        if (!value) {
+            return musical(place)
+                       ? field == Field::loop_length
+                             ? "Type a length as bars and beats, such as \"1 bar 2 beats\"."
+                             : "Type a position as bar.beat, such as \"2.1\"."
+                       : "Type a time in seconds, such as \"1.5\".";
+        }
+        clip_region::Outcome outcome;
+        switch (field) {
+        case Field::start:
+            outcome = clip_region::set_start(region, *value);
+            break;
+        case Field::end:
+            if (place.midi != nullptr && *value > region.limit) {
+                // Nothing holds a MIDI clip to a length: it grows.
+                if (*value > max_midi_bars * signature.ticks_per_bar()) {
+                    return "A MIDI clip is at most " + std::to_string(max_midi_bars)
+                           + " bars long.";
+                }
+                region.limit = *value;
+            }
+            outcome = clip_region::set_end(region, *value);
+            break;
+        case Field::loop_start:
+            outcome = clip_region::set_loop_start(region, *value);
+            break;
+        case Field::loop_length:
+            outcome = clip_region::set_loop_length(region, *value);
+            break;
+        }
+        if (outcome.region) {
+            apply(place, *outcome.region);
+        }
+        return outcome.message;
+    });
+}
+
+std::string ClipModel::set_loop(const Target& target, bool loop)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (!musical(place)) {
+            return loop ? "Only a stretched clip can loop." : "";
+        }
+        Region region = clip_region::normalised(region_of(place));
+        region.loop = loop;
+        apply(place, region);
+        return {};
+    });
+}
+
+std::string ClipModel::set_name(const Target& target, const std::string& name)
+{
+    if (name.empty()) {
+        return {};
+    }
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_name(place.track, place.scene, name);
+        } else {
+            session_.project().set_clip_name(place.track, place.scene, name);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_colour(const Target& target, std::optional<engine::Colour> colour)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_colour(place.track, place.scene, colour);
+        } else {
+            session_.project().set_clip_colour(place.track, place.scene, colour);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_active(const Target& target, bool active)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_active(place.track, place.scene, active);
+        } else {
+            session_.project().set_clip_active(place.track, place.scene, active);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_launch_quantization(
+    const Target& target, std::optional<engine::LaunchQuantization> quantization)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_launch_quantization(place.track, place.scene,
+                                                                 quantization);
+        } else {
+            session_.project().set_clip_launch_quantization(place.track, place.scene,
+                                                            quantization);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_time_signature(const Target& target,
+                                          std::optional<engine::TimeSignature> signature)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_time_signature(place.track, place.scene, signature);
+        } else {
+            session_.project().set_clip_time_signature(place.track, place.scene, signature);
+        }
+        return {};
+    });
+}
+
+namespace {
+const char* const not_audio = "Only an audio clip has that.";
+}
+
+std::string ClipModel::set_declick(const Target& target, bool declick)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        session_.project().set_clip_declick(place.track, place.scene, declick);
+        return {};
+    });
+}
+
+std::string ClipModel::set_stretch(const Target& target, bool stretch)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        session_.project().set_clip_stretch(place.track, place.scene, stretch);
+        return {};
+    });
+}
+
+std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMode mode)
+{
+    return edit(target, [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        session_.project().set_clip_stretch_mode(place.track, place.scene, mode);
+        return {};
+    });
+}
+
+std::string ClipModel::set_gain_db(const Target& target, double gain_db)
+{
+    const std::optional<Place> place = find(target);
+    if (!place) {
+        return "That clip is no longer in the Project.";
+    }
+    if (place->audio == nullptr) {
+        return not_audio;
+    }
+    if (!(gain_db <= engine::AudioClip::max_gain_db)) {
+        gain_db = engine::AudioClip::max_gain_db; // NaN too
+    }
+    session_.project().set_clip_gain_db(place->track, place->scene, gain_db);
+    if (handed_over_ && clock_() - *handed_over_ < gain_interval) {
+        held_back_ = true;
+    } else {
+        hand_over();
+    }
+    return {};
+}
+
+ControlSpec ClipModel::gain_control()
+{
+    return {.min = gain_floor_db,
+            .max = engine::AudioClip::max_gain_db,
+            .default_value = 0.0,
+            .unit = "dB",
+            .decimals = 1,
+            .min_text = "-inf"};
+}
+
+double ClipModel::gain_from_control(double value) noexcept
+{
+    return value <= gain_floor_db ? -std::numeric_limits<double>::infinity() : value;
+}
+
+double ClipModel::control_from_gain(double gain_db) noexcept
+{
+    return std::max(gain_db, gain_floor_db);
+}
+
+} // namespace evenflow::app

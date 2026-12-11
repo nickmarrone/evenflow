@@ -211,6 +211,9 @@ TEST_CASE("Positions are read back from what a musician types", "[app][UI-4][UI-
     // A beat past the bar's last runs into the next bar.
     CHECK(region::parse_position("1.5", four_four) == bar);
     CHECK(region::parse_position("1.3", TimeSignature{6, 8}) == beat);
+    // Too many digits to be meant, or to fit.
+    CHECK_FALSE(region::parse_position("999999999999999.1", four_four));
+    CHECK(region::parse_position("999999999.1", TimeSignature{99, 1}));
     for (const char* bad : {"", "abc", "0.1", "1.0", "1.1.-5", "1..2", "1.1.1.1", "-1", "1.x", "2. 1"}) {
         CHECK_FALSE(region::parse_position(bad, four_four));
     }
