@@ -19,12 +19,16 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "A plugin is not installed (plugin " + subject + ")";
     case engine::ProblemKind::sandbox_crash:
         return "A plugin's sandbox crashed (plugin " + subject + ")";
+    case engine::ProblemKind::sandbox_late:
+        return "The plugin sandbox was too slow: its plugins played silence";
     case engine::ProblemKind::lost_sync:
         return "Lost the external sync source";
     case engine::ProblemKind::cv_clipping:
         return "A CV output is clipping (output " + subject + ")";
     case engine::ProblemKind::audio_device:
         return "The audio device is not working";
+    case engine::ProblemKind::autosave:
+        return "Could not autosave the Project";
     }
     return "Unknown problem";
 }

@@ -52,6 +52,10 @@ private:
     class SettingsWindow;
 
     void apply(const AudioSettings& settings);
+    void save_settings();
+    // The calibration of a CV output of the running device (CV-3).
+    void hold_cv(const std::string& output, std::optional<double> volts);
+    void calibrated(const std::string& output, const engine::CvCalibration& calibration);
     void note(const SessionOutcome& outcome);
     void report_pending();
 

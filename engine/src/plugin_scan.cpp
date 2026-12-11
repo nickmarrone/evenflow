@@ -28,6 +28,12 @@ using detail::utf8_from_path;
 
 namespace {
 
+bool has_feature(const PluginInfo& plugin, std::string_view feature) noexcept
+{
+    return std::find(plugin.features.begin(), plugin.features.end(), feature) !=
+           plugin.features.end();
+}
+
 // ---- Environment ------------------------------------------------------------
 
 std::string environment_text(const char* name)
@@ -363,6 +369,12 @@ std::vector<ScanFolder> standard_clap_folders(const ScanEnvironment& environment
         }
     }
     return folders;
+}
+
+bool is_audio_effect(const PluginInfo& plugin) noexcept
+{
+    // CLAP's feature names (clap/plugin-features.h).
+    return has_feature(plugin, "audio-effect") && !has_feature(plugin, "instrument");
 }
 
 fs::path clap_module_path(const fs::path& file)

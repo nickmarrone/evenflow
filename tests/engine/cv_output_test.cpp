@@ -15,6 +15,7 @@
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -352,4 +353,113 @@ TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]
     tap.prepare(format);
     tap.process(block);
     CHECK(storage[2].back() == 0.5f);
+}
+
+// ---- Two-point calibration (CV-3) -------------------------------------------
+
+TEST_CASE("Two readings give the offset and gain", "[engine][CV-3]")
+{
+    using evenflow::engine::CvCalibration;
+    using evenflow::engine::derive_cv_calibration;
+
+    // An output that really gives 0.1 V + 0.98 times what it is asked for.
+    const auto found = derive_cv_calibration({0.0, 0.1}, {4.5, 0.1 + 0.98 * 4.5});
+    REQUIRE(found);
+    CHECK(found->offset_volts == Catch::Approx(0.1));
+    CHECK(found->gain == Catch::Approx(0.98));
+
+    // A perfect output reads what it was held at.
+    CHECK(derive_cv_calibration({0.0, 0.0}, {5.0, 5.0}) == CvCalibration{});
+    // The points need not be 0 V and high.
+    const auto other = derive_cv_calibration({1.0, 1.0}, {-1.0, -1.0});
+    REQUIRE(other);
+    CHECK(other->gain == 1.0);
+
+    // What cannot be corrected for gives nothing.
+    CHECK_FALSE(derive_cv_calibration({1.0, 1.0}, {1.0, 2.0}));
+    CHECK_FALSE(derive_cv_calibration({0.0, 1.0}, {5.0, 1.0}));  // gain 0
+    CHECK_FALSE(derive_cv_calibration({0.0, 1.0}, {5.0, -1.0})); // gain < 0
+    CHECK_FALSE(derive_cv_calibration({0.0, not_a_number}, {5.0, 5.0}));
+}
+
+TEST_CASE("The default test levels fit the span", "[engine][CV-3]")
+{
+    using evenflow::engine::default_cv_test_levels;
+    CHECK(default_cv_test_levels(10.0).low_volts == 0.0);
+    CHECK(default_cv_test_levels(10.0).high_volts == 5.0);
+    // The lesser of +5 V and 90 % of the span.
+    CHECK(default_cv_test_levels(2.0).high_volts == Catch::Approx(1.8));
+    CHECK(default_cv_test_levels(5.0).high_volts == Catch::Approx(4.5));
+}
+
+TEST_CASE("A calibrated output writes the corrected sample values", "[engine][CV-3]")
+{
+    Rig rig;
+    // "Pitch" really produces 0.2 V + 0.9 times what it is asked for; "Mod"
+    // is not calibrated.
+    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}, {"Mod", 3, 1.0}});
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.0);
+    (void)rig.project.add_cv_level_device(rig.track, "Mod", 0.5);
+    rig.engine.update(rig.project);
+    rig.run(300);
+
+    // Asking for 2 V needs (2 - 0.2) / 0.9 = 2 V commanded, which is 0.2 of
+    // full scale; the uncalibrated output is as before.
+    const float expected = static_cast<float>((2.0 - 0.2) / 0.9 / 10.0);
+    CHECK(count_not_equal(rig.tap, 2, 0, 300, expected) == 0);
+    CHECK(count_not_equal(rig.tap, 3, 0, 300, 0.5f) == 0);
+
+    // Another calibration moves the sample for the same request.
+    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {-0.5, 1.25}, std::nullopt}, {"Mod", 3, 1.0}});
+    rig.run(300);
+    const float shifted = static_cast<float>((2.0 + 0.5) / 1.25 / 10.0);
+    CHECK(count_not_equal(rig.tap, 2, 448, 600, shifted) == 0);
+}
+
+TEST_CASE("Calibration that pushes the output past its span clips", "[engine][CV-3][CV-4]")
+{
+    Rig rig;
+    // Asking for 9.5 V from an output that gives only 0.8 of what it is asked
+    // needs 11.875 V.
+    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.0, 0.8}, std::nullopt}});
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 9.5);
+    rig.engine.update(rig.project);
+    rig.run(256);
+    CHECK(rig.engine.cv_clipping(2));
+    CHECK(count_not_equal(rig.tap, 2, 0, 256, 1.0f) == 0);
+}
+
+TEST_CASE("A test level is held raw, whatever the Project asks", "[engine][CV-3]")
+{
+    Rig rig;
+    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}});
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.0);
+    rig.engine.update(rig.project);
+
+    rig.engine.hold_cv_test_level("Pitch", 5.0);
+    rig.run(300);
+    CHECK(count_not_equal(rig.tap, 2, 0, 300, 0.5f) == 0); // no correction
+
+    rig.engine.hold_cv_test_level("Pitch", std::nullopt);
+    rig.run(300);
+    const float corrected = static_cast<float>((2.0 - 0.2) / 0.9 / 10.0);
+    CHECK(count_not_equal(rig.tap, 2, 448, 600, corrected) == 0);
+
+    CHECK_THROWS_AS(rig.engine.hold_cv_test_level("Nowhere", 1.0), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.hold_cv_test_level("Pitch", not_a_number), std::invalid_argument);
+    // A test level beyond the span clamps.
+    rig.engine.hold_cv_test_level("Pitch", -20.0);
+    rig.run(300);
+    CHECK(count_not_equal(rig.tap, 2, 780, 880, -1.0f) == 0);
+}
+
+TEST_CASE("A calibration without a positive gain is refused", "[engine][CV-3]")
+{
+    Engine engine;
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {0.0, 0.0}, std::nullopt}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {0.0, -1.0}, std::nullopt}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {not_a_number, 1.0}, std::nullopt}}),
+                    std::invalid_argument);
 }

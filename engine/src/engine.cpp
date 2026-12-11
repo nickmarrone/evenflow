@@ -5,6 +5,7 @@
 #include <evenflow/engine/resample.hpp>
 
 #include "render_graph.hpp"
+#include "stretch_engine.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +34,7 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    midi_silenced_ = false;
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -41,16 +43,21 @@ void Engine::prepare(const AudioFormat& format)
     performance_.prepare(rate);
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
+    seconds_per_frame_ = 1.0 / rate;
     ramp_frames_ = std::max<std::size_t>(
         1, static_cast<std::size_t>(std::lround(rate * mixer_ramp_seconds)));
-    const std::size_t capacity = std::max<std::uint32_t>(format.max_block_frames, 1);
+    // A longer block is rendered in parts the Sandbox takes in one go.
+    const std::size_t capacity =
+        std::clamp<std::uint32_t>(format.max_block_frames, 1, Sandbox::max_block_frames);
+    const bool capacity_changed = capacity != left_.size();
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     track_left_.assign(capacity, 0.0);
     track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
-    if (rate_changed && compiled_project_) {
+    // Plugin effects are activated for the rate and block size too.
+    if ((rate_changed || capacity_changed) && compiled_project_) {
         compile(*compiled_project_);
     }
 }
@@ -63,7 +70,19 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (released_.load(std::memory_order_acquire)) {
         // The engine has stopped: nothing is played and every output, CV
-        // included, is at 0 at once (CV-7).
+        // included, is at 0 at once (CV-7). Notes still sounding end first,
+        // once (MID-11).
+        if (!midi_silenced_) {
+            midi_silenced_ = true;
+            if (current_ != nullptr) {
+                current_->silence_midi(block.midi_outputs);
+            }
+            for (Retiring& retiring : retiring_) {
+                if (retiring.graph != nullptr) {
+                    retiring.graph->silence_midi(block.midi_outputs);
+                }
+            }
+        }
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
         }
@@ -173,6 +192,16 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
+        // A plugin effect that cannot play (PLG-50), once.
+        for (TrackNode& track : current_->tracks()) {
+            for (EffectNode& effect : track.effects) {
+                if (effect.plugin == nullptr && !effect.reported) {
+                    effect.reported = true;
+                    post_problem({ProblemKind::missing_plugin,
+                                  static_cast<std::uint32_t>(effect.id), 0});
+                }
+            }
+        }
     }
 
     if (capacity != 0) {
@@ -222,6 +251,13 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
             throw std::invalid_argument("Engine::set_cv_outputs: a span is a positive voltage");
         }
+        if (!is_valid(output.calibration)) {
+            throw std::invalid_argument(
+                "Engine::set_cv_outputs: a calibration has a positive gain");
+        }
+        if (output.test_volts && !std::isfinite(*output.test_volts)) {
+            throw std::invalid_argument("Engine::set_cv_outputs: a test level is a voltage");
+        }
         if (output.name.empty()) {
             throw std::invalid_argument("Engine::set_cv_outputs: a CV output has a name");
         }
@@ -233,6 +269,21 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         }
     }
     cv_outputs_ = std::move(outputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+void Engine::hold_cv_test_level(const std::string& name, std::optional<double> volts)
+{
+    const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
+    if (found == cv_outputs_.end()) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: no such CV output");
+    }
+    if (volts && !std::isfinite(*volts)) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: a test level is a voltage");
+    }
+    found->test_volts = volts;
     if (compiled_project_) {
         compile(*compiled_project_);
     }
@@ -271,6 +322,15 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
     return false;
 }
 
+void Engine::set_plugin_hosting(PluginHosting hosting)
+{
+    plugin_wait_.store(hosting.wait ? hosting.wait->count() : -1, std::memory_order_relaxed);
+    plugins_.set_hosting(std::move(hosting));
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
 void Engine::update(const Project& project)
 {
     compiled_project_ = project;
@@ -296,15 +356,43 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     return converted_.back().audio;
 }
 
+std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track)
+{
+    if (device_rate_ == 0) {
+        return nullptr;
+    }
+    for (auto& [id, pool] : stretchers_) {
+        if (id == track) {
+            if (pool->sample_rate() != device_rate_) {
+                pool = std::make_shared<StretcherPool>(device_rate_);
+            }
+            return pool;
+        }
+    }
+    return stretchers_.emplace_back(track, std::make_shared<StretcherPool>(device_rate_)).second;
+}
+
 void Engine::compile(const Project& project)
 {
     for (Converted& entry : converted_) {
         entry.used = false;
     }
+    // Stretchers of removed tracks go (the graphs still playing them keep
+    // them alive until the audio thread is done).
+    std::erase_if(stretchers_, [&](const auto& entry) {
+        return std::ranges::none_of(project.tracks(),
+                                    [&](const Track& track) { return track.id == entry.first; });
+    });
+    plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
-        cv_outputs_, midi_outputs_);
+        cv_outputs_, midi_outputs_,
+        [this](const PluginEffect& effect) { return plugins_.resolve(effect); },
+        [this](TrackId track) { return stretchers_for(track); });
+    // Instances of effects no longer in the Project unload once the graphs
+    // still playing them are freed.
+    plugins_.end_compile();
     // Copies of audio no clip holds any more are dropped (the graphs that
     // still play them keep them alive until the audio thread is done).
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
@@ -550,6 +638,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     const bool any_solo = current_ != nullptr && current_->any_solo();
+    run_effects(bus, frames);
     if (current_ != nullptr) {
         current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
     }
@@ -565,6 +654,58 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
         if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {
             retiring.graph = nullptr;
         }
+    }
+}
+
+void Engine::run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    // One Sandbox for the engine (ADR 0005), whichever graph names it.
+    Sandbox* sandbox = current_ != nullptr ? current_->effects_sandbox() : nullptr;
+    for (const Retiring& retiring : retiring_) {
+        if (sandbox == nullptr && retiring.graph != nullptr) {
+            sandbox = retiring.graph->effects_sandbox();
+        }
+    }
+    // A Sandbox still busy with a block it was late for is not waited for
+    // again: its tracks play silence until it has caught up.
+    const bool begun =
+        sandbox != nullptr && sandbox->begin_block(static_cast<std::uint32_t>(frames));
+    Sandbox* block = begun ? sandbox : nullptr;
+    bool sent = current_ != nullptr
+                && current_->send_effects(block, bus, frames, fade_frames_, ticks_per_frame_);
+    for (const Retiring& retiring : retiring_) {
+        if (retiring.graph != nullptr) {
+            sent = retiring.graph->send_effects(block, bus, frames, fade_frames_, ticks_per_frame_)
+                   || sent;
+        }
+    }
+    if (sandbox == nullptr) {
+        return;
+    }
+    bool on_time = begun;
+    if (begun && sent) {
+        sandbox->submit();
+        const std::int64_t limit = plugin_wait_.load(std::memory_order_relaxed);
+        const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;
+        const auto wait = std::chrono::nanoseconds{limit >= 0 ? limit : std::llround(half_block)};
+        on_time = sandbox->wait(wait);
+    }
+    if (on_time) {
+        sandbox_late_ = false;
+        return;
+    }
+    // Silence from the chains, not a stalled block (PLG-12).
+    if (current_ != nullptr) {
+        current_->effects_late();
+    }
+    for (const Retiring& retiring : retiring_) {
+        if (retiring.graph != nullptr) {
+            retiring.graph->effects_late();
+        }
+    }
+    if (!sandbox_late_) {
+        sandbox_late_ = true;
+        post_problem({ProblemKind::sandbox_late, 0, 0});
     }
 }
 

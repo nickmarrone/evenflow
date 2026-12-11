@@ -178,6 +178,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .slots = std::vector<Slot>(scenes_.size()),
                             .mixer = {},
                             .cv_level_devices = {},
+                            .plugin_effects = {},
                             .midi_output = std::nullopt});
     return id;
 }
@@ -220,6 +221,9 @@ TrackId Project::duplicate_track(TrackId track)
     }
     for (CvLevelDevice& device : copy.cv_level_devices) {
         device.id = DeviceId{next_id_++};
+    }
+    for (PluginEffect& effect : copy.plugin_effects) {
+        effect.id = DeviceId{next_id_++};
     }
     const TrackId id = copy.id;
     const auto position = &find_track(tracks_, track) - tracks_.data();
@@ -274,6 +278,29 @@ void Project::set_cv_level(TrackId track, DeviceId device, double level_volts)
         throw std::invalid_argument("Project: a CV level is a finite number of volts");
     }
     found.level_volts = level_volts;
+}
+
+DeviceId Project::add_plugin_effect(TrackId track, const PluginInfo& plugin)
+{
+    Track& target = find_track(tracks_, track);
+    if (!is_audio_effect(plugin)) {
+        throw std::invalid_argument("Project: only an audio effect goes in a track's effects");
+    }
+    const DeviceId id{next_id_++};
+    target.plugin_effects.push_back(
+        PluginEffect{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name});
+    return id;
+}
+
+void Project::remove_plugin_effect(TrackId track, DeviceId device)
+{
+    auto& effects = find_track(tracks_, track).plugin_effects;
+    const auto found = std::find_if(effects.begin(), effects.end(),
+                                    [device](const PluginEffect& effect) { return effect.id == device; });
+    if (found == effects.end()) {
+        throw std::out_of_range("Project: no such device");
+    }
+    effects.erase(found);
 }
 
 void Project::rename_track(TrackId track, std::string name)
