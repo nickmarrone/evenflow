@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// A Sandbox (ADR 0005, ADR 0014): a separate process, `evenflow-sandbox`, that
+// runs plugins, so a crashing plugin cannot take the app down. It hosts CLAP
+// plugins directly with the CLAP headers.
+//
+// The UI thread loads plugins into it, each into a slot, and unloads them; it
+// waits for each answer. The audio thread hands it one block at a time (PLG-11):
+// it names the slots to run and their order, writes their input and events into
+// memory both processes share, wakes the Sandbox, and waits a bounded time for
+// the output, within the same block. A slot can take the output of the slot
+// before it, so a track's chain of effects costs one round trip, and every chain
+// in the Sandbox shares it. Nothing on the audio-thread side allocates, locks or
+// performs I/O; its one wait is bounded (ADR 0014).
+//
+// A Sandbox that does not answer in time (it is slow, stopped, or has crashed)
+// never holds up the audio thread past the wait it was given: wait() says it is
+// late, and until it has caught up with that block begin_block() refuses new
+// ones at once, without waiting. Detecting a crash and reloading is for the
+// owner, from the UI thread (running(); #55).
+
+#include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+
+namespace evenflow::engine {
+
+// One event for a plugin, at a frame in the block (PLG-23, PLG-24). Format
+// neutral: the Sandbox turns it into the plugin format's own event. Plain
+// bytes, so it crosses to the Sandbox without allocating.
+struct PluginEvent {
+    enum class Kind : std::uint8_t {
+        note_on,
+        note_off,
+        note_choke,
+        note_expression,
+        param_value,
+        param_mod,
+        midi,
+    };
+    Kind kind = Kind::param_value;
+    std::uint32_t offset = 0; // the frame in the block it happens on
+    // Which notes it concerns; -1 for any (the format's wildcard).
+    std::int32_t note_id = -1;
+    std::int16_t port = -1;
+    std::int16_t channel = -1;
+    std::int16_t key = -1;
+    // The parameter (param_value, param_mod) or the expression (note_expression).
+    std::uint32_t id = 0;
+    // The velocity (notes), the parameter's plain value, the modulation amount,
+    // or the expression's value.
+    double value = 0.0;
+    // A MIDI message's three bytes (midi).
+    std::array<std::uint8_t, 3> midi{};
+};
+
+// The Sandbox could not be started, did not answer in time, or refused a
+// request; the message says which and why.
+class SandboxError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+struct SandboxOptions {
+    // The Sandbox executable, `evenflow-sandbox`, built next to the app.
+    std::filesystem::path executable;
+    // How long the UI thread waits for the Sandbox to start, or to answer a
+    // request such as loading a plugin, before it gives up.
+    std::chrono::milliseconds reply_timeout{10'000};
+};
+
+// Where one plugin instance lives in its Sandbox.
+enum class SandboxSlot : std::uint32_t {};
+
+class Sandbox {
+public:
+    // The longest block it takes: the largest buffer size there is (IO-3).
+    static constexpr std::uint32_t max_block_frames = 4096;
+    // How many plugin instances one Sandbox holds.
+    static constexpr std::uint32_t slot_capacity = 64;
+    // How many events one plugin instance takes in one block.
+    static constexpr std::uint32_t event_capacity = 512;
+
+    // Starts the Sandbox process and waits until it answers. Throws
+    // SandboxError (or ipc::IpcError) if it cannot.
+    explicit Sandbox(const SandboxOptions& options);
+    // Asks the process to unload its plugins and end, and ends it if it does
+    // not do so promptly. No audio-thread call may be running.
+    ~Sandbox();
+    Sandbox(const Sandbox&) = delete;
+    Sandbox& operator=(const Sandbox&) = delete;
+    Sandbox(Sandbox&&) = delete;
+    Sandbox& operator=(Sandbox&&) = delete;
+
+    // ---- UI thread (one thread at a time) ------------------------------------
+
+    // Loads the CLAP plugin `plugin_id` from `file` (a `.clap` file or, on
+    // macOS, bundle) into a free slot, and activates it for blocks of up to
+    // `max_frames` frames at `sample_rate`. It has one stereo input and one
+    // stereo output (TRK-4). Throws SandboxError, saying why, if the Sandbox
+    // has no free slot, cannot load it, or does not answer.
+    [[nodiscard]] SandboxSlot load_clap(const std::filesystem::path& file,
+                                        const std::string& plugin_id, double sample_rate,
+                                        std::uint32_t max_frames);
+    // Activates the plugin in `slot` again, for another rate or block size
+    // (IO-5). Throws SandboxError. Blocks handed over meanwhile may play it as
+    // silence.
+    void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
+    // Deactivates and destroys the plugin in `slot`, which no block handed over
+    // from now on may name. Does nothing for a slot not in use; never throws.
+    void unload(SandboxSlot slot) noexcept;
+    // Whether the process still runs.
+    [[nodiscard]] bool running() noexcept;
+    [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }
+
+    // ---- Audio thread (one thread at a time) ------------------------------------
+    //
+    // A block: begin_block(), then for each slot, in the order they run,
+    // add_to_block() and its input and events; then submit(), and wait() for
+    // the output.
+
+    // Starts a block of `frames` frames (at most max_block_frames). False if
+    // the Sandbox has not finished the block before (it was late): nothing
+    // may be added or submitted then, and the block's plugins play silence.
+    [[nodiscard]] bool begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // Runs `slot` in this block, after the slots added before it: on its own
+    // input, or, `chained`, on the output of the slot added just before.
+    void add_to_block(SandboxSlot slot, bool chained) noexcept EVENFLOW_REALTIME;
+    // Where `slot`'s input goes for this block: `channel` 0 (left) or 1
+    // (right), max_block_frames floats. Write the block's frames before
+    // submit().
+    [[nodiscard]] float* input(SandboxSlot slot, std::size_t channel) noexcept EVENFLOW_REALTIME;
+    // Adds an event for `slot` in this block, after add_to_block(). Events go
+    // in order of their offset. False, adding nothing, if the slot already has
+    // event_capacity events.
+    bool add_event(SandboxSlot slot, const PluginEvent& event) noexcept EVENFLOW_REALTIME;
+    // Hands the block over and wakes the Sandbox.
+    void submit() noexcept EVENFLOW_REALTIME;
+    // Waits up to `timeout` for the block handed over to be done. False if it
+    // is not (the Sandbox is late; see begin_block()).
+    [[nodiscard]] bool wait(std::chrono::nanoseconds timeout) noexcept EVENFLOW_REALTIME;
+    // `slot`'s output in the block that is done: `channel` 0 or 1, as many
+    // frames as the block.
+    [[nodiscard]] const float* output(SandboxSlot slot, std::size_t channel) const noexcept
+        EVENFLOW_REALTIME;
+
+    // Internal: the memory the two processes share (sandbox_protocol.hpp).
+    struct Shared;
+
+private:
+    // Sends the request already written into the shared memory and waits for
+    // its answer; throws SandboxError if there is none in time or it failed.
+    void request(const char* what);
+
+    SandboxOptions options_;
+    ipc::SharedMemory memory_;
+    Shared* shared_ = nullptr;
+    ipc::CrossProcessSignal control_request_;
+    ipc::CrossProcessSignal control_reply_;
+    ipc::CrossProcessSignal block_request_;
+    ipc::CrossProcessSignal block_done_;
+    ipc::ChildProcess process_;
+    std::array<bool, slot_capacity> used_{};
+    std::uint64_t last_request_ = 0; // UI thread
+    std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
+};
+
+} // namespace evenflow::engine
