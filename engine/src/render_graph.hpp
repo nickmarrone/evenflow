@@ -266,6 +266,10 @@ public:
                 MidiDestination destination, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;
 
+    // At the start of the block: ends every sounding note and stops the clip
+    // (the engine was released, MID-11). Drops the pending action.
+    void silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+
     // The clip playing, if any, and the clip waiting to launch.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
     [[nodiscard]] ClipId playing_clip() const noexcept { return clip_; }
@@ -455,6 +459,9 @@ public:
     // `ports` (SYNC-6). A stopped transport ends every note.
     void render_midi(const TransportBlock& block, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;
+
+    // Audio thread: ends every sounding MIDI note at the block's first frame.
+    void silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: scales the first `frames` frames of Main's sum by Main's
     // volume (MIX-7).

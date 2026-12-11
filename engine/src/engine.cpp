@@ -33,6 +33,7 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    midi_silenced_ = false;
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -63,7 +64,19 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (released_.load(std::memory_order_acquire)) {
         // The engine has stopped: nothing is played and every output, CV
-        // included, is at 0 at once (CV-7).
+        // included, is at 0 at once (CV-7). Notes still sounding end first,
+        // once (MID-11).
+        if (!midi_silenced_) {
+            midi_silenced_ = true;
+            if (current_ != nullptr) {
+                current_->silence_midi(block.midi_outputs);
+            }
+            for (Retiring& retiring : retiring_) {
+                if (retiring.graph != nullptr) {
+                    retiring.graph->silence_midi(block.midi_outputs);
+                }
+            }
+        }
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
         }
@@ -222,6 +235,13 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
             throw std::invalid_argument("Engine::set_cv_outputs: a span is a positive voltage");
         }
+        if (!is_valid(output.calibration)) {
+            throw std::invalid_argument(
+                "Engine::set_cv_outputs: a calibration has a positive gain");
+        }
+        if (output.test_volts && !std::isfinite(*output.test_volts)) {
+            throw std::invalid_argument("Engine::set_cv_outputs: a test level is a voltage");
+        }
         if (output.name.empty()) {
             throw std::invalid_argument("Engine::set_cv_outputs: a CV output has a name");
         }
@@ -233,6 +253,21 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         }
     }
     cv_outputs_ = std::move(outputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+void Engine::hold_cv_test_level(const std::string& name, std::optional<double> volts)
+{
+    const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
+    if (found == cv_outputs_.end()) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: no such CV output");
+    }
+    if (volts && !std::isfinite(*volts)) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: a test level is a voltage");
+    }
+    found->test_volts = volts;
     if (compiled_project_) {
         compile(*compiled_project_);
     }

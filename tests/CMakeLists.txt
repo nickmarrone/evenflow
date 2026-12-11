@@ -8,6 +8,7 @@ add_executable(evenflow_tests
     app/audio_session_test.cpp
     app/audio_settings_test.cpp
     app/control_model_test.cpp
+    app/cv_calibration_flow_test.cpp
     app/grid_model_test.cpp
     app/meter_model_test.cpp
     app/mixer_model_test.cpp

@@ -239,6 +239,13 @@ void MidiPlayer::end_all(std::uint32_t frame, MidiDestination where,
     }
 }
 
+void MidiPlayer::silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    end_all(0, sent_to_, ports);
+    playing_ = false;
+    pending_ = Pending::none;
+}
+
 void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME
 {
     playing_ = true;
@@ -697,6 +704,13 @@ void RenderGraph::render_midi(const TransportBlock& block,
     }
 }
 
+void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.midi_player.silence(ports);
+    }
+}
+
 void RenderGraph::apply_main_volume(double* left, double* right, std::size_t frames,
                                     std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
@@ -818,8 +832,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 }
             }
         }
-        line.clipping = std::abs(line.volts) > line.span_volts;
-        line.sample = static_cast<float>(std::clamp(line.volts, -line.span_volts, line.span_volts)
+        // A held test level is raw; otherwise the output is asked for the
+        // voltage that its calibration turns into the requested one (CV-3).
+        const double asked = output.test_volts
+                                 ? *output.test_volts
+                                 : (line.volts - output.calibration.offset_volts)
+                                       / output.calibration.gain;
+        line.clipping = std::abs(asked) > line.span_volts;
+        line.sample = static_cast<float>(std::clamp(asked, -line.span_volts, line.span_volts)
                                          / line.span_volts);
         cv_lines_.push_back(line);
     }
