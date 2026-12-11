@@ -14,8 +14,8 @@
 namespace evenflow::app {
 
 // The audio page of the settings window (UI-10): the device, sample rate and
-// buffer size, and the names and stereo pairs of the input and output channels
-// (IO-3, IO-4). It edits a copy of the settings and hands it to `on_apply` when
+// buffer size, the names and stereo pairs of the input and output channels
+// (IO-3, IO-4), and the names of the MIDI output ports (TRK-12). It edits a copy of the settings and hands it to `on_apply` when
 // the user presses Apply; it never opens a dialog, and says what is wrong in
 // a line of its own text (device trouble goes to the status area).
 class AudioSettingsPage final : public juce::Component {
@@ -42,6 +42,7 @@ private:
     void show_devices();
     void fill_rates_and_buffers();
     void reset_to_defaults();
+    void show_midi_outputs();
 
     std::vector<DeviceInfo> devices_;
     AudioSettings draft_;
@@ -54,6 +55,8 @@ private:
     juce::Label buffer_caption_{{}, "Buffer size"};
     juce::ComboBox buffer_;
     juce::Label jack_note_;
+    juce::Label midi_caption_{{}, "MIDI outputs"};
+    juce::TextEditor midi_;
     juce::Viewport channels_view_;
     std::unique_ptr<ChannelEditor> editor_;
     juce::TextButton apply_{"Apply"};

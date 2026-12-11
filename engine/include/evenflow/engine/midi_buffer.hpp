@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace evenflow::engine {
+
+// One MIDI channel message, as the three bytes that go on the wire: a status
+// byte (the kind in the high nibble, the channel in the low one) and two data
+// bytes.
+struct MidiMessage {
+    std::uint8_t status = 0;
+    std::uint8_t data1 = 0;
+    std::uint8_t data2 = 0;
+
+    // `channel` counts from 0 (the wire's own numbering); the Project's
+    // channels count from 1.
+    [[nodiscard]] static constexpr MidiMessage note_on(std::uint8_t channel, std::uint8_t pitch,
+                                                       std::uint8_t velocity) noexcept
+    {
+        return {static_cast<std::uint8_t>(0x90U | (channel & 0x0FU)), pitch, velocity};
+    }
+    [[nodiscard]] static constexpr MidiMessage note_off(std::uint8_t channel, std::uint8_t pitch,
+                                                        std::uint8_t velocity = 64) noexcept
+    {
+        return {static_cast<std::uint8_t>(0x80U | (channel & 0x0FU)), pitch, velocity};
+    }
+
+    // How many of the three bytes the message uses on the wire: program change
+    // and channel pressure have one data byte, the others two.
+    [[nodiscard]] constexpr std::size_t size() const noexcept
+    {
+        const std::uint8_t kind = status & 0xF0U;
+        return kind == 0xC0U || kind == 0xD0U ? 2 : 3;
+    }
+
+    [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
+    [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
+    [[nodiscard]] constexpr std::uint8_t channel() const noexcept { return status & 0x0FU; }
+
+    friend constexpr bool operator==(const MidiMessage&, const MidiMessage&) noexcept = default;
+};
+
+// A message and the frame of the block it leaves on (SYNC-6): counted from the
+// block's first frame.
+struct MidiEvent {
+    std::uint32_t frame = 0;
+    MidiMessage message;
+
+    friend constexpr bool operator==(const MidiEvent&, const MidiEvent&) noexcept = default;
+};
+
+// The MIDI one output port carries for one block: events in time order, as a
+// device writes them to the port. The device owns the buffer and allocates it
+// before the first block; the engine clears it at the start of every block and
+// fills it, so it never allocates (RT-1). An event that does not fit is
+// dropped and counted, never waited for.
+//
+// Events with the same frame stay in the order they were pushed, so a note off
+// pushed before a note on of the same pitch also leaves before it.
+class MidiBuffer {
+public:
+    // Events one block may hold: more than a block of any size can send.
+    static constexpr std::size_t default_capacity = 2048;
+
+    explicit MidiBuffer(std::size_t capacity = default_capacity) : events_(capacity) {}
+
+    // Audio thread. Forgets the events of the last block.
+    void clear() noexcept EVENFLOW_REALTIME
+    {
+        size_ = 0;
+        dropped_ = 0;
+    }
+
+    // Audio thread. Adds an event after those at or before `frame`. Returns
+    // false, changing nothing, if the buffer is full.
+    bool push(std::uint32_t frame, MidiMessage message) noexcept EVENFLOW_REALTIME
+    {
+        if (size_ == events_.size()) {
+            ++dropped_;
+            return false;
+        }
+        std::size_t at = size_;
+        while (at > 0 && events_[at - 1].frame > frame) {
+            events_[at] = events_[at - 1];
+            --at;
+        }
+        events_[at] = MidiEvent{frame, message};
+        ++size_;
+        return true;
+    }
+
+    // The events pushed since the last clear(), in time order.
+    [[nodiscard]] std::span<const MidiEvent> events() const noexcept
+    {
+        return std::span<const MidiEvent>(events_.data(), size_);
+    }
+    [[nodiscard]] std::size_t size() const noexcept { return size_; }
+    [[nodiscard]] std::size_t capacity() const noexcept { return events_.size(); }
+    // How many events since the last clear() found the buffer full.
+    [[nodiscard]] std::size_t dropped() const noexcept { return dropped_; }
+
+private:
+    std::vector<MidiEvent> events_;
+    std::size_t size_ = 0;
+    std::size_t dropped_ = 0;
+};
+
+} // namespace evenflow::engine

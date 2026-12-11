@@ -18,11 +18,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace evenflow::engine {
 
 class RenderGraph;
+struct TrackNode;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
@@ -60,6 +62,13 @@ struct TrackPlayback {
 // GRID-5). The tracks sum into Main, on the first two
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
+//
+// A MIDI Track plays its clips out of the device's MIDI output ports (TRK-12):
+// each track names the port and channel it sends to, and each message leaves
+// with the frame of its tick inside the block (SYNC-6, TR-6). A clip launches,
+// replaces another and stops on the same boundaries as an audio clip, and
+// every note that starts is ended, whatever ends the clip (MID-11). A MIDI Track
+// takes part in Scene launches like any other.
 //
 // Each track's mixer strip (volume, pan, mute, solo) and Main's volume come
 // from the Project (MIX-1..4, MIX-7) and sit between a track's clips and
@@ -141,6 +150,15 @@ public:
     // empty name, or a name or channel used twice.
     void set_cv_outputs(std::vector<CvOutput> outputs);
 
+    // The MIDI output ports of the device, by name, in the order of
+    // AudioBlock::midi_outputs (TRK-12). They are device settings, not the
+    // Project's (PRJ-5): a MIDI Track's output names the port it sends to, and
+    // the Project last handed over by update() is compiled again for them. A
+    // track whose port is not among them sends nothing. Throws
+    // std::invalid_argument, changing nothing, for an empty name or a name used
+    // twice.
+    void set_midi_outputs(std::vector<std::string> names);
+
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
     // problem of kind cv_clipping, its subject the channel, is posted when an
@@ -166,14 +184,14 @@ public:
     // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
 
-    // Launches Scene `scene` (GRID-10): every clip in its row on its Audio
-    // Track, and a stop for every Audio Track whose Slot in it is empty. The
+    // Launches Scene `scene` (GRID-10): every clip in its row, and a stop for
+    // every track whose Slot in it is empty. The
     // whole Scene is one command, applied in one block, and every launch and
     // stop waits for the same boundary, the next one of the Project's global
     // launch quantization (a clip's own quantization is not used, so that the
     // clips start on the same sample, GRID-11); with none, they start at
     // once. A clip that is inactive (AUD-46) is not launched and leaves its
-    // track as it is, as when launched alone. MIDI Tracks are skipped. Like
+    // track as it is, as when launched alone. Like
     // launch_clip(), it starts a stopped transport and replaces pending
     // launches and stops on the tracks it touches. Ignored if the Scene, as
     // last handed over by update(), does not exist. Returns false if too
@@ -190,7 +208,8 @@ public:
     // regularly, as from a UI timer, so memory is not held after edits.
     void reclaim() noexcept;
 
-    // What `track` is playing, as of the last block.
+    // What `track` is playing, as of the last block. For a MIDI Track, the
+    // position is in ticks from the clip's start.
     [[nodiscard]] TrackPlayback playback(TrackId track) const noexcept;
 
     // The meters (MIX-5). A track's level is of what it adds to Main, after its
@@ -241,6 +260,8 @@ private:
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
+    void apply_midi(TrackNode& track, const ClipCommand& command,
+                    const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void render(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
@@ -269,6 +290,7 @@ private:
     };
     std::optional<Project> compiled_project_;
     std::vector<CvOutput> cv_outputs_;
+    std::vector<std::string> midi_outputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
 

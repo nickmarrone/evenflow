@@ -371,3 +371,44 @@ TEST_CASE("Unknown lines and missing keys are tolerated", "[app][IO-4]")
     CHECK(loaded->sample_rate == 48000.0);
     CHECK(loaded->outputs == AudioSettings{}.outputs);
 }
+
+TEST_CASE("MIDI output ports persist in the user's settings, not a Project",
+          "[app][TRK-12][PRJ-5]")
+{
+    // A fresh setup has one port, so a MIDI Track has somewhere to go.
+    CHECK(AudioSettings{}.midi_outputs == std::vector<std::string>{"MIDI Out"});
+
+    AudioSettings settings = customised();
+    settings.midi_outputs = {"Synth", "Drums\tkit"};
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(loaded->midi_outputs == settings.midi_outputs);
+
+    // Saying there are none keeps none; settings from before MIDI keep the default.
+    settings.midi_outputs.clear();
+    const auto none = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(none);
+    CHECK(none->midi_outputs.empty());
+    const auto old = evenflow::app::audio_settings_from_text("evenflow-audio-settings\t1\n");
+    REQUIRE(old);
+    CHECK(old->midi_outputs == std::vector<std::string>{"MIDI Out"});
+}
+
+TEST_CASE("MIDI output port names must be usable as port names", "[app][TRK-12][IO-4]")
+{
+    AudioSettings settings;
+    settings.midi_outputs = {"A", "B"};
+    CHECK_FALSE(settings.problem());
+    settings.midi_outputs = {"A", "A"};
+    CHECK(settings.problem());
+    settings.midi_outputs = {""};
+    CHECK(settings.problem());
+    settings.midi_outputs = {" A"};
+    CHECK(settings.problem());
+    // JACK port names are unique across the client, audio channels included.
+    settings.midi_outputs = {"Main L"};
+    CHECK(settings.problem());
+    const std::string head = "evenflow-audio-settings\t1\n";
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\tX\nmidi_output\tX\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\n"));
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/midi_bytes.hpp"
 #include "../engine/unity_level.hpp"
 #include "../engine/wav_writer.hpp"
 
@@ -310,4 +311,67 @@ TEST_CASE("A stretched clip's progress runs through its region in ticks", "[app]
     (void)renderer.render(24'000); // a quarter of the bar's 96 000 frames
     CHECK(grid.slot(0, 1).playing);
     CHECK(grid.slot(0, 1).progress == Catch::Approx(0.5).margin(0.01));
+}
+
+TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their progress",
+          "[app][MID-1][MID-2][TRK-12][GRID-1][UI-3]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    grid.add_midi_track("Notes");
+    REQUIRE(grid.is_midi_track(1));
+    CHECK_FALSE(grid.is_midi_track(0));
+
+    // A Standard MIDI File is imported into a MIDI Track's Slot; an audio file is
+    // not, and a MIDI file does not go on an Audio Track.
+    using evenflow::test::MidiTrackBytes;
+    MidiTrackBytes notes;
+    notes.note_on(0, 0, 60, 100).note_off(480, 0, 60).end();
+    const auto mid = app.sources.write("tune.mid", evenflow::test::midi_file_bytes(0, 480, {notes}));
+    CHECK(grid.import_file(1, 1, mid).empty());
+    CHECK(grid.slot(1, 1).filled);
+    CHECK(grid.slot(1, 1).name == "tune");
+    CHECK_FALSE(grid.import_file(0, 0, mid).empty());
+    CHECK_FALSE(grid.slot(0, 0).filled);
+    const auto broken = app.sources.write("broken.mid", Bytes{'n', 'o', 'p', 'e'});
+    CHECK_THAT(grid.import_file(1, 2, broken), ContainsSubstring("MIDI"));
+    CHECK_FALSE(grid.slot(1, 2).filled);
+
+    CHECK(grid.create_midi_clip(1, 0).empty());
+    CHECK(grid.slot(1, 0).filled);
+    CHECK_FALSE(grid.create_midi_clip(0, 0).empty());
+    grid.rename_clip(1, 0, "Empty one");
+    CHECK(grid.slot(1, 0).name == "Empty one");
+
+    // Launching plays the clip: the grid shows it playing, with progress.
+    OfflineRenderer renderer(app.engine, stereo);
+    app.engine.update(app.project);
+    grid.launch(1, 1);
+    (void)renderer.render(2000);
+    CHECK(grid.slot(1, 1).playing);
+    CHECK(grid.slot(1, 1).progress > 0.0);
+    CHECK_FALSE(grid.slot(1, 0).playing);
+
+    // A MIDI clip moves and copies between MIDI Tracks' Slots, and not onto an Audio Track.
+    CHECK(grid.copy_clip(1, 1, 1, 3).empty());
+    CHECK(grid.slot(1, 3).name == "tune");
+    CHECK_FALSE(grid.move_clip(1, 1, 0, 1).empty());
+    CHECK(grid.slot(1, 1).filled);
+    CHECK(grid.move_clip(1, 0, 1, 2).empty());
+    CHECK_FALSE(grid.slot(1, 0).filled);
+    CHECK(grid.slot(1, 2).filled);
+
+    // The output is a device port name and a channel, or none.
+    CHECK(grid.set_midi_output(1, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 2})
+              .empty());
+    REQUIRE(app.project.tracks()[1].midi_output);
+    CHECK(app.project.tracks()[1].midi_output->channel == 2);
+    CHECK_FALSE(grid.set_midi_output(
+                        1, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 17})
+                    .empty());
+    CHECK_FALSE(grid.set_midi_output(
+                        0, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 1})
+                    .empty());
+    CHECK(grid.set_midi_output(1, std::nullopt).empty());
+    CHECK_FALSE(app.project.tracks()[1].midi_output);
 }

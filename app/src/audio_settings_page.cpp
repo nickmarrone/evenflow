@@ -168,6 +168,20 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                        juce::dontSendNotification);
     jack_note_.setFont(juce::FontOptions(13.0f));
     addAndMakeVisible(jack_note_);
+    addAndMakeVisible(midi_caption_);
+    midi_.setTooltip("The MIDI output ports, separated by commas; a MIDI Track sends to one by name "
+                     "(under JACK only)");
+    midi_.onTextChange = [this] {
+        draft_.midi_outputs.clear();
+        const auto names = juce::StringArray::fromTokens(midi_.getText(), ",", "");
+        for (const auto& name : names) {
+            if (name.trim().isNotEmpty()) {
+                draft_.midi_outputs.push_back(name.trim().toStdString());
+            }
+        }
+    };
+    addAndMakeVisible(midi_);
+    show_midi_outputs();
 
     editor_ = std::make_unique<ChannelEditor>(
         draft_, [this](const juce::String& text) { set_note(text); });
@@ -282,11 +296,21 @@ void AudioSettingsPage::fill_rates_and_buffers()
     }
 }
 
+void AudioSettingsPage::show_midi_outputs()
+{
+    juce::StringArray names;
+    for (const auto& name : draft_.midi_outputs) {
+        names.add(name);
+    }
+    midi_.setText(names.joinIntoString(", "), juce::dontSendNotification);
+}
+
 void AudioSettingsPage::reset_to_defaults()
 {
     draft_ = AudioSettings{};
     editor_->rebuild();
     show_devices();
+    show_midi_outputs();
     set_note({});
 }
 
@@ -302,6 +326,12 @@ void AudioSettingsPage::resized()
     row(device_caption_, device_);
     row(rate_caption_, rate_);
     row(buffer_caption_, buffer_);
+    {
+        auto line = area.removeFromTop(row_height);
+        midi_caption_.setBounds(line.removeFromLeft(110));
+        midi_.setBounds(line.removeFromLeft(320));
+        area.removeFromTop(gap);
+    }
     jack_note_.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(gap);
 

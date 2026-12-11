@@ -57,6 +57,10 @@ void Engine::prepare(const AudioFormat& format)
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
+    // Each MIDI port starts the block with nothing to send.
+    for (MidiBuffer* port : block.midi_outputs) {
+        port->clear();
+    }
     if (released_.load(std::memory_order_acquire)) {
         // The engine has stopped: nothing is played and every output, CV
         // included, is at 0 at once (CV-7).
@@ -92,6 +96,15 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 track.player.stop(fade_frames_);
             }
             track.player.begin_block(transport);
+        }
+        // The MIDI Tracks' notes of this block's ticks, on their frames
+        // (SYNC-6).
+        current_->render_midi(transport, block.midi_outputs);
+    }
+    // A graph that was replaced ends the notes of tracks the edit removed.
+    for (Retiring& retiring : retiring_) {
+        if (retiring.graph != nullptr) {
+            retiring.graph->render_midi(transport, block.midi_outputs);
         }
     }
 
@@ -167,6 +180,18 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
+            if (track.kind == TrackKind::midi) {
+                const MidiPlayer& midi = track.midi_player;
+                track.published_clip.store(
+                    midi.is_playing() ? static_cast<std::uint64_t>(midi.playing_clip()) : 0,
+                    std::memory_order_relaxed);
+                track.published_position.store(static_cast<std::size_t>(midi.position()),
+                                               std::memory_order_relaxed);
+                track.published_pending.store(
+                    midi.has_pending_launch() ? static_cast<std::uint64_t>(midi.pending_clip()) : 0,
+                    std::memory_order_relaxed);
+                continue;
+            }
             const Voice& playing = track.player.playing();
             track.published_clip.store(
                 playing.audio != nullptr ? static_cast<std::uint64_t>(playing.clip) : 0,
@@ -208,6 +233,24 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         }
     }
     cv_outputs_ = std::move(outputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+void Engine::set_midi_outputs(std::vector<std::string> names)
+{
+    for (std::size_t n = 0; n < names.size(); ++n) {
+        if (names[n].empty()) {
+            throw std::invalid_argument("Engine::set_midi_outputs: a MIDI output has a name");
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (names[other] == names[n]) {
+                throw std::invalid_argument("Engine::set_midi_outputs: a name is used twice");
+            }
+        }
+    }
+    midi_outputs_ = std::move(names);
     if (compiled_project_) {
         compile(*compiled_project_);
     }
@@ -261,7 +304,7 @@ void Engine::compile(const Project& project)
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
-        cv_outputs_);
+        cv_outputs_, midi_outputs_);
     // Copies of audio no clip holds any more are dropped (the graphs that
     // still play them keep them alive until the audio thread is done).
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
@@ -426,6 +469,10 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     if (track == nullptr) {
         return;
     }
+    if (track->kind == TrackKind::midi) {
+        apply_midi(*track, command, transport);
+        return;
+    }
     // The request is at the block's first tick: it takes effect on the next
     // boundary from there, or at once on one (TR-12) or without quantization.
     switch (command.kind) {
@@ -452,6 +499,38 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
             track->player.stop(fade_frames_);
         } else {
             track->player.stop_at(
+                next_launch_boundary(transport.first_tick(), current_->stop_step()));
+        }
+        break;
+    }
+}
+
+void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
+                        const TransportBlock& transport) noexcept EVENFLOW_REALTIME
+{
+    switch (command.kind) {
+    case ClipCommand::Kind::launch:
+        for (const MidiClipNode& clip : track.midi_clips) {
+            if (clip.id == command.clip) {
+                if (!clip.active) {
+                    break; // an inactive clip does not play (AUD-46)
+                }
+                if (clip.launch_step == 0) {
+                    track.midi_player.launch(clip.id);
+                } else {
+                    track.midi_player.launch_at(
+                        clip.id, next_launch_boundary(transport.first_tick(), clip.launch_step));
+                }
+                break;
+            }
+        }
+        break;
+    case ClipCommand::Kind::launch_scene: break; // handled by apply()
+    case ClipCommand::Kind::stop:
+        if (current_->stop_step() == 0) {
+            track.midi_player.stop();
+        } else {
+            track.midi_player.stop_at(
                 next_launch_boundary(transport.first_tick(), current_->stop_step()));
         }
         break;

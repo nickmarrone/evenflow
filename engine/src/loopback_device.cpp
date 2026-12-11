@@ -27,6 +27,14 @@ LoopbackDevice::LoopbackDevice(AudioCallback& callback, const AudioFormat& forma
     for (auto& channel : output_storage_) {
         outputs_.push_back(channel.data());
     }
+    midi_buffers_.assign(format_.midi_output_ports, MidiBuffer());
+    for (auto& buffer : midi_buffers_) {
+        midi_pointers_.push_back(&buffer);
+    }
+    midi_records_.resize(format_.midi_output_ports);
+    for (auto& records : midi_records_) {
+        records.reserve(max_recorded_midi);
+    }
 }
 
 LoopbackDevice::~LoopbackDevice()
@@ -43,6 +51,7 @@ void LoopbackDevice::start()
         std::ranges::fill(line, 0.0f);
     }
     frames_run_ = 0;
+    clear_midi_events();
     callback_.prepare(format_);
     started_ = true;
 }
@@ -69,7 +78,19 @@ void LoopbackDevice::step(std::size_t frames) noexcept
             std::fill_n(channel.begin(), block_frames, std::numeric_limits<float>::quiet_NaN());
         }
 
-        callback_.process(AudioBlock{.inputs = inputs_, .outputs = outputs_, .frames = block_frames});
+        callback_.process(AudioBlock{.inputs = inputs_,
+                                     .outputs = outputs_,
+                                     .frames = block_frames,
+                                     .midi_outputs = midi_pointers_});
+        for (std::size_t port = 0; port < midi_buffers_.size(); ++port) {
+            for (const MidiEvent& event : midi_buffers_[port].events()) {
+                if (midi_records_[port].size() < max_recorded_midi) {
+                    midi_records_[port].push_back(MidiRecord{frames_run_ + event.frame, event.message});
+                } else {
+                    ++midi_dropped_;
+                }
+            }
+        }
 
         for (std::size_t c = 0; c < delay_.size(); ++c) {
             for (std::uint32_t n = 0; n < block_frames; ++n) {
@@ -79,6 +100,21 @@ void LoopbackDevice::step(std::size_t frames) noexcept
         frames_run_ += block_frames;
         frames -= block_frames;
     }
+}
+
+const std::vector<LoopbackDevice::MidiRecord>&
+LoopbackDevice::midi_events(std::uint32_t port) const noexcept
+{
+    static const std::vector<MidiRecord> none;
+    return port < midi_records_.size() ? midi_records_[port] : none;
+}
+
+void LoopbackDevice::clear_midi_events() noexcept
+{
+    for (auto& records : midi_records_) {
+        records.clear();
+    }
+    midi_dropped_ = 0;
 }
 
 void LoopbackDevice::stop() noexcept

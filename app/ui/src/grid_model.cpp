@@ -3,6 +3,7 @@
 #include <evenflow/app/grid_model.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/midi_file.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -65,9 +66,33 @@ std::string GridModel::track_name(std::size_t track) const
     return project_.tracks().at(track).name;
 }
 
+bool GridModel::is_midi_track(std::size_t track) const
+{
+    return project_.tracks().at(track).kind == engine::TrackKind::midi;
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
+    if (const auto& midi = column.slots.at(scene).midi_clip) {
+        SlotView view{.filled = true, .name = midi->name};
+        const engine::TrackPlayback playback = engine_.playback(column.id);
+        view.pending = playback.pending == midi->id;
+        if (playback.clip == midi->id) {
+            view.playing = true;
+            // Through the part that plays (MID-10), in ticks.
+            const engine::Tick last = midi->loop && midi->loop_end() > midi->loop_begin()
+                                          ? midi->loop_end()
+                                          : midi->region_end();
+            const auto position = static_cast<engine::Tick>(playback.position);
+            view.progress = last > midi->start
+                                ? std::clamp(static_cast<double>(position - midi->start)
+                                                 / static_cast<double>(last - midi->start),
+                                             0.0, 1.0)
+                                : 1.0;
+        }
+        return view;
+    }
     const auto& clip = column.slots.at(scene).clip;
     if (!clip) {
         return {};
@@ -109,7 +134,14 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
                                    const std::filesystem::path& file)
 {
     try {
-        (void)project_.import_audio_clip(project_.tracks().at(track).id, scene, file, true);
+        const engine::Track& column = project_.tracks().at(track);
+        if (column.kind == engine::TrackKind::midi) {
+            (void)project_.import_midi_file(column.id, scene, file);
+        } else {
+            (void)project_.import_audio_clip(column.id, scene, file, true);
+        }
+    } catch (const engine::MidiFileError& error) {
+        return error.what();
     } catch (const engine::AudioFileError& error) {
         return error.what();
     } catch (const std::filesystem::filesystem_error& error) {
@@ -117,6 +149,31 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         return "\"" + std::string(reinterpret_cast<const char*>(name.data()), name.size())
                + "\" could not be copied into the Project: " + error.code().message();
     } catch (const std::exception& error) {
+        return error.what();
+    }
+    engine_.update(project_);
+    return {};
+}
+
+std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
+{
+    try {
+        (void)project_.create_midi_clip(track_id(track), scene);
+    } catch (const engine::IncompatibleSlot&) {
+        return "A MIDI clip can only go on a MIDI Track.";
+    }
+    engine_.update(project_);
+    return {};
+}
+
+std::string GridModel::set_midi_output(std::size_t track,
+                                       std::optional<engine::MidiOutputTarget> output)
+{
+    try {
+        project_.set_track_midi_output(track_id(track), std::move(output));
+    } catch (const engine::IncompatibleSlot&) {
+        return "Only a MIDI Track has a MIDI output.";
+    } catch (const std::invalid_argument& error) {
         return error.what();
     }
     engine_.update(project_);
@@ -219,14 +276,22 @@ void GridModel::move_scene(std::size_t scene, std::size_t to)
 
 void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
 {
-    project_.set_clip_name(track_id(track), scene, name);
+    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+        project_.set_midi_clip_name(track_id(track), scene, name);
+    } else {
+        project_.set_clip_name(track_id(track), scene, name);
+    }
     engine_.update(project_);
 }
 
 void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
                                 std::optional<engine::Colour> colour)
 {
-    project_.set_clip_colour(track_id(track), scene, colour);
+    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+        project_.set_midi_clip_colour(track_id(track), scene, colour);
+    } else {
+        project_.set_clip_colour(track_id(track), scene, colour);
+    }
     engine_.update(project_);
 }
 
@@ -242,7 +307,9 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
     try {
         project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
     } catch (const engine::IncompatibleSlot&) {
-        return "An audio clip cannot go on a MIDI Track.";
+        return project_.tracks().at(from_track).slots.at(from_scene).midi_clip
+                   ? "A MIDI clip cannot go on an Audio Track."
+                   : "An audio clip cannot go on a MIDI Track.";
     }
     engine_.update(project_);
     return {};
@@ -251,10 +318,18 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
+    const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
     try {
-        (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+        if (midi) {
+            (void)project_.copy_midi_clip(track_id(from_track), from_scene, track_id(to_track),
+                                          to_scene);
+        } else {
+            (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track),
+                                     to_scene);
+        }
     } catch (const engine::IncompatibleSlot&) {
-        return "An audio clip cannot go on a MIDI Track.";
+        return midi ? "A MIDI clip cannot go on an Audio Track."
+                    : "An audio clip cannot go on a MIDI Track.";
     }
     engine_.update(project_);
     return {};
@@ -265,6 +340,8 @@ void GridModel::launch(std::size_t track, std::size_t scene)
     const engine::Track& column = project_.tracks().at(track);
     if (const auto& clip = column.slots.at(scene).clip) {
         (void)engine_.launch_clip(column.id, clip->id);
+    } else if (const auto& midi = column.slots.at(scene).midi_clip) {
+        (void)engine_.launch_clip(column.id, midi->id);
     }
 }
 
@@ -294,17 +371,24 @@ void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 std::optional<engine::LaunchQuantization>
 GridModel::clip_launch_quantization(std::size_t track, std::size_t scene) const
 {
-    const auto& clip = project_.tracks().at(track).slots.at(scene).clip;
-    if (!clip) {
+    const auto& slot = project_.tracks().at(track).slots.at(scene);
+    if (slot.midi_clip) {
+        return slot.midi_clip->launch_quantization;
+    }
+    if (!slot.clip) {
         throw std::invalid_argument("GridModel: the Slot holds no clip");
     }
-    return clip->launch_quantization;
+    return slot.clip->launch_quantization;
 }
 
 void GridModel::set_clip_launch_quantization(
     std::size_t track, std::size_t scene, std::optional<engine::LaunchQuantization> quantization)
 {
-    project_.set_clip_launch_quantization(project_.tracks().at(track).id, scene, quantization);
+    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+        project_.set_midi_clip_launch_quantization(track_id(track), scene, quantization);
+    } else {
+        project_.set_clip_launch_quantization(track_id(track), scene, quantization);
+    }
     engine_.update(project_);
 }
 

@@ -3,6 +3,7 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/midi_note.hpp>
 
 #include "json.hpp"
 #include "path_text.hpp"
@@ -147,7 +148,37 @@ Value clip_value(const AudioClip& clip, SceneId scene)
     value.add("loop", Value::boolean(clip.loop));
     value.add("loop_start", tick_value(clip.loop_start));
     value.add("loop_length", tick_value(clip.loop_length));
-    // MIDI clips' notes will follow here, one per line.
+    return value;
+}
+
+// A MIDI clip: its properties, one key per line, then its notes, one to a
+// line (PRJ-3). It keeps no file (MID-2).
+Value midi_clip_value(const MidiClip& clip, SceneId scene)
+{
+    Value value = Value::object();
+    value.add("id", id_value(clip.id));
+    value.add("scene", id_value(scene));
+    value.add("name", Value::string(clip.name));
+    value.add("length", Value::integer(static_cast<std::uint64_t>(clip.length)));
+    value.add("start", Value::integer(static_cast<std::uint64_t>(clip.start)));
+    value.add("end", tick_value(clip.end));
+    value.add("loop", Value::boolean(clip.loop));
+    value.add("loop_start", tick_value(clip.loop_start));
+    value.add("loop_length", tick_value(clip.loop_length));
+    value.add("active", Value::boolean(clip.active));
+    value.add("colour", colour_value(clip.colour));
+    value.add("time_signature",
+              clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
+    value.add("launch_quantization",
+              clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
+    Value& notes = value.add("notes", Value::array());
+    for (const MidiNote& note : clip.notes) {
+        Value& item = notes.push(Value::object(true));
+        item.add("pitch", Value::integer(note.pitch));
+        item.add("start", Value::integer(static_cast<std::uint64_t>(note.start)));
+        item.add("length", Value::integer(static_cast<std::uint64_t>(note.length)));
+        item.add("velocity", Value::integer(note.velocity));
+    }
     return value;
 }
 
@@ -174,12 +205,22 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
             entry.add("level_volts", Value::number(device.level_volts));
         }
     }
+    // A MIDI Track's output, only when it has one (TRK-12).
+    if (track.midi_output) {
+        Value& output = value.add("midi_output", Value::object(true));
+        output.add("port", Value::string(track.midi_output->port));
+        output.add("channel", Value::integer(track.midi_output->channel));
+    }
     // Clips name their Scene by id, so moving a Scene changes only the
-    // Scenes' order, not every track.
+    // Scenes' order, not every track. The clips of an Audio Track are audio
+    // clips and those of a MIDI Track MIDI clips.
     Value& clips = value.add("clips", Value::array());
     for (std::size_t n = 0; n < track.slots.size() && n < scenes.size(); ++n) {
         if (track.slots[n].clip) {
             clips.push(clip_value(*track.slots[n].clip, scenes[n].id));
+        }
+        if (track.slots[n].midi_clip) {
+            clips.push(midi_clip_value(*track.slots[n].midi_clip, scenes[n].id));
         }
     }
     return value;
@@ -548,11 +589,26 @@ private:
             }
         }
 
+        if (value.find("midi_output") != nullptr) {
+            const Value& output = member(value, "midi_output");
+            if (!accepts_midi_clips(track.kind)) {
+                invalid(output, "only a MIDI Track has a MIDI output");
+            }
+            MidiOutputTarget target;
+            target.port = text(output, "port");
+            if (target.port.empty()) {
+                invalid(member(output, "port"), "\"port\" must name a MIDI output port");
+            }
+            const std::uint64_t channel = whole_number(output, "channel");
+            if (channel < MidiOutputTarget::min_channel || channel > MidiOutputTarget::max_channel) {
+                invalid(member(output, "channel"), "\"channel\" must be from 1 to 16");
+            }
+            target.channel = static_cast<std::uint8_t>(channel);
+            track.midi_output = std::move(target);
+        }
+
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
-            if (!accepts_audio_clips(track.kind)) {
-                invalid(clip, "an audio clip cannot go on a MIDI Track");
-            }
             const std::uint64_t scene = whole_number(clip, "scene");
             std::size_t row = 0;
             while (row < scenes.size() && scenes[row].id != SceneId{scene}) {
@@ -561,10 +617,14 @@ private:
             if (row == scenes.size()) {
                 invalid(member(clip, "scene"), "there is no Scene " + std::to_string(scene));
             }
-            if (track.slots[row].clip) {
+            if (!track.slots[row].empty()) {
                 invalid(clip, "two clips in one Slot");
             }
-            track.slots[row].clip = read_clip(clip, ids);
+            if (accepts_midi_clips(track.kind)) {
+                track.slots[row].midi_clip = read_midi_clip(clip, ids);
+            } else {
+                track.slots[row].clip = read_clip(clip, ids);
+            }
         }
         return track;
     }
@@ -585,6 +645,58 @@ private:
             invalid(member(value, "level_volts"), "\"level_volts\" must be a finite number");
         }
         return device;
+    }
+
+    static MidiClip read_midi_clip(const Value& value, Ids& ids)
+    {
+        MidiClip clip;
+        clip.id = ClipId{ids.take(value)};
+        clip.name = text(value, "name");
+        clip.length = tick(value, "length");
+        clip.start = tick(value, "start");
+        clip.end = optional_tick(value, "end");
+        clip.loop = boolean(value, "loop");
+        clip.loop_start = optional_tick(value, "loop_start");
+        clip.loop_length = optional_tick(value, "loop_length");
+        clip.active = boolean(value, "active");
+        clip.colour = colour(value, "colour");
+        clip.time_signature = time_signature(value, "time_signature");
+        clip.launch_quantization = quantization(value, "launch_quantization");
+        if (clip.length <= 0) {
+            invalid(member(value, "length"), "a clip's \"length\" must be above 0");
+        }
+        if (clip.region_end() > clip.length || clip.start >= clip.region_end()) {
+            invalid(member(value, "start"),
+                    "a clip's \"start\" must be before its \"end\", and its \"end\" within its "
+                    "\"length\"");
+        }
+        if (clip.loop_length && *clip.loop_length <= 0) {
+            invalid(member(value, "loop_length"), "\"loop_length\" must be above 0");
+        }
+        for (const Value& item : array(value, "notes")) {
+            const std::uint64_t pitch = whole_number(item, "pitch");
+            const std::uint64_t velocity = whole_number(item, "velocity");
+            if (pitch > MidiNote::max_pitch) {
+                invalid(member(item, "pitch"), "\"pitch\" must be from 0 to 127");
+            }
+            if (velocity < MidiNote::min_velocity || velocity > MidiNote::max_velocity) {
+                invalid(member(item, "velocity"), "\"velocity\" must be from 1 to 127");
+            }
+            const MidiNote note{.pitch = static_cast<std::uint8_t>(pitch),
+                                .start = tick(item, "start"),
+                                .length = tick(item, "length"),
+                                .velocity = static_cast<std::uint8_t>(velocity)};
+            if (note.length <= 0) {
+                invalid(member(item, "length"), "a note's \"length\" must be above 0");
+            }
+            clip.notes.push_back(note);
+        }
+        if (!valid_notes(clip.notes)) {
+            invalid(member(value, "notes"),
+                    "notes must follow each other by start and pitch, and notes of one pitch "
+                    "must not overlap");
+        }
+        return clip;
     }
 
     static AudioClip read_clip(const Value& value, Ids& ids)

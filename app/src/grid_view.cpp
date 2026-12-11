@@ -20,6 +20,7 @@ constexpr int message_height = 24;
 constexpr juce::uint32 pending_blink_ms = 250;
 
 const juce::String audio_files = "*.wav;*.wave";
+const juce::String midi_files = "*.mid;*.midi";
 
 } // namespace
 
@@ -161,6 +162,11 @@ void GridView::mouseDown(const juce::MouseEvent& event)
         show_menu(*cell);
     } else if (model_.slot(cell->track, cell->scene).filled) {
         model_.launch(cell->track, cell->scene);
+    } else if (model_.is_midi_track(cell->track)) {
+        // An empty Slot of a MIDI Track makes an empty clip; the menu imports a file.
+        message_.setText(juce::String::fromUTF8(model_.create_midi_clip(cell->track, cell->scene).c_str()),
+                         juce::dontSendNotification);
+        repaint();
     } else {
         choose_file(*cell);
     }
@@ -192,7 +198,17 @@ void GridView::show_menu(Cell cell)
         }
         menu.addSubMenu("Launch quantization", quantization);
     }
-    menu.addItem("Import audio file...", [this, cell] { choose_file(cell); });
+    if (model_.is_midi_track(cell.track)) {
+        menu.addItem("New MIDI clip", [this, cell] {
+            message_.setText(
+                juce::String::fromUTF8(model_.create_midi_clip(cell.track, cell.scene).c_str()),
+                juce::dontSendNotification);
+            repaint();
+        });
+        menu.addItem("Import MIDI file...", [this, cell] { choose_file(cell); });
+    } else {
+        menu.addItem("Import audio file...", [this, cell] { choose_file(cell); });
+    }
     menu.addItem("Remove clip", filled, false, [this, cell] {
         model_.remove_clip(cell.track, cell.scene);
         repaint();
@@ -202,8 +218,10 @@ void GridView::show_menu(Cell cell)
 
 void GridView::choose_file(Cell cell)
 {
-    chooser_ = std::make_unique<juce::FileChooser>("Import an audio file into the Slot",
-                                                   juce::File(), audio_files);
+    const bool midi = model_.is_midi_track(cell.track);
+    chooser_ = std::make_unique<juce::FileChooser>(
+        midi ? "Import a MIDI file into the Slot" : "Import an audio file into the Slot",
+        juce::File(), midi ? midi_files : audio_files);
     chooser_->launchAsync(
         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [this, cell](const juce::FileChooser& chooser) {

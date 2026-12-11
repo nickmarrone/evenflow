@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -25,9 +26,24 @@ namespace evenflow::engine {
 // AudioFormat::max_block_frames. With the default (exactly that), what a block
 // writes appears at the inputs of the next block of the same length.
 //
+// MIDI: the device has AudioFormat::midi_output_ports MIDI output ports and
+// records what the callback sends each, with the device frame it leaves on
+// (the frame of the block it was written in, plus its frame in the block), so a
+// test can check notes sample by sample without a server. MIDI is not delayed
+// by the audio's latency: it is recorded where it is written.
+//
 // The device allocates everything in the constructor, so step() does not.
 class LoopbackDevice {
 public:
+    // A MIDI message a port received: its device frame, counted from the first
+    // frame run since start().
+    struct MidiRecord {
+        std::uint64_t frame = 0;
+        MidiMessage message;
+    };
+    // How many messages each port keeps; later ones are counted and dropped.
+    static constexpr std::size_t max_recorded_midi = 1U << 16;
+
     // Passing latency_frames below format.max_block_frames (including the
     // default of 0) uses max_block_frames. A format with max_block_frames of 0
     // is treated as 1.
@@ -58,6 +74,15 @@ public:
     // The loopback latency in effect (never below max_block_frames).
     [[nodiscard]] std::uint32_t latency_frames() const noexcept { return latency_frames_; }
 
+    // What MIDI output port `port` has received since start() or the last
+    // clear_midi_events(), in time order. A port the device does not have has
+    // received nothing.
+    [[nodiscard]] const std::vector<MidiRecord>& midi_events(std::uint32_t port) const noexcept;
+    // Forgets what the ports have received.
+    void clear_midi_events() noexcept;
+    // How many messages were not recorded because a port's record was full.
+    [[nodiscard]] std::uint64_t midi_dropped() const noexcept { return midi_dropped_; }
+
 private:
     AudioCallback& callback_;
     AudioFormat format_;
@@ -72,6 +97,10 @@ private:
     std::vector<std::vector<float>> output_storage_;
     std::vector<const float*> inputs_;
     std::vector<float*> outputs_;
+    std::vector<MidiBuffer> midi_buffers_;
+    std::vector<MidiBuffer*> midi_pointers_;
+    std::vector<std::vector<MidiRecord>> midi_records_;
+    std::uint64_t midi_dropped_ = 0;
 };
 
 } // namespace evenflow::engine
