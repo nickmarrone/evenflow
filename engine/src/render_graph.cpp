@@ -224,30 +224,33 @@ void MidiPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
     pending_clip_ = ClipId{};
 }
 
-void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, MidiDestination where,
-                          std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
+    EVENFLOW_REALTIME
 {
     ends_at_[pitch] = not_sounding;
     --sounding_;
-    if (where.port >= 0 && static_cast<std::size_t>(where.port) < ports.size()) {
-        ports[static_cast<std::size_t>(where.port)]->push(
-            frame, MidiMessage::note_off(where.channel, pitch));
+    if (sent_to_.instrument != nullptr) {
+        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
+            out.instrument->note_off(pitch, frame);
+        }
+    } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
+        out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
+            frame, MidiMessage::note_off(sent_to_.channel, pitch));
     }
 }
 
-void MidiPlayer::end_all(std::uint32_t frame, MidiDestination where,
-                         std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+void MidiPlayer::end_all(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
     for (std::uint8_t pitch = 0; sounding_ > 0 && pitch <= MidiNote::max_pitch; ++pitch) {
         if (ends_at_[pitch] != not_sounding) {
-            end_note(pitch, frame, where, ports);
+            end_note(pitch, frame, out);
         }
     }
 }
 
-void MidiPlayer::silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+void MidiPlayer::silence(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
-    end_all(0, sent_to_, ports);
+    end_all(0, out);
     playing_ = false;
     pending_ = Pending::none;
 }
@@ -262,14 +265,14 @@ void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW
 }
 
 void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNode> clips,
-                        MidiDestination destination, std::span<MidiBuffer* const> ports) noexcept
+                        MidiDestination destination, const NoteOutputs& out) noexcept
     EVENFLOW_REALTIME
 {
     // A stopped transport halts every clip (TR-2) and drops what waits to
     // launch; a stop or edit asked for since the last block does the same to
     // this track.
     if (!block.playing() || stop_requested_) {
-        end_all(0, sent_to_, ports);
+        end_all(0, out);
         playing_ = false;
         pending_ = Pending::none;
         stop_requested_ = false;
@@ -279,7 +282,7 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
     }
     // Notes sounding where the track no longer sends end there, now.
     if (sounding_ > 0 && !(sent_to_ == destination)) {
-        end_all(0, sent_to_, ports);
+        end_all(0, out);
     }
     sent_to_ = destination;
 
@@ -288,7 +291,7 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
     const MidiClipNode* clip = playing_ ? find_midi_clip(clips, clip_) : nullptr;
     if (playing_ && (clip == nullptr || !clip->active)) {
         // An edit removed the clip, or made it inactive (AUD-46).
-        end_all(0, sent_to_, ports);
+        end_all(0, out);
         playing_ = false;
         clip = nullptr;
     }
@@ -332,13 +335,13 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
         // on the same frame.
         for (std::uint8_t pitch = 0; pitch <= MidiNote::max_pitch && sounding_ > 0; ++pitch) {
             if (ends_at_[pitch] != not_sounding && ends_at_[pitch] <= cursor) {
-                end_note(pitch, frame, sent_to_, ports);
+                end_note(pitch, frame, out);
             }
         }
         // The end of what plays: loop back, or stop. A note that runs on is
         // ended with it (MID-11): its length was capped at this tick.
         if (clip != nullptr && segment_end_tick <= cursor) {
-            end_all(frame, sent_to_, ports);
+            end_all(frame, out);
             if (clip->loop && clip->loop_end > clip->loop_begin) {
                 anchor_clip_ = clip->loop_begin;
                 anchor_transport_ = cursor;
@@ -353,7 +356,7 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
             const Pending action = pending_;
             const ClipId target = pending_clip_;
             pending_ = Pending::none;
-            end_all(frame, sent_to_, ports);
+            end_all(frame, out);
             playing_ = false;
             clip = nullptr;
             if (action == Pending::launch) {
@@ -373,13 +376,18 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
             }
             ++next_note_;
             if (ends_at_[note.pitch] != not_sounding) {
-                end_note(note.pitch, frame, sent_to_, ports);
+                end_note(note.pitch, frame, out);
             }
             ends_at_[note.pitch] =
                 anchor_transport_ + (std::min(note.end(), clip->segment_end()) - anchor_clip_);
             ++sounding_;
-            if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < ports.size()) {
-                ports[static_cast<std::size_t>(sent_to_.port)]->push(
+            if (sent_to_.instrument != nullptr) {
+                if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
+                    out.instrument->note_on(note.pitch, note.velocity, frame);
+                }
+            } else if (sent_to_.port >= 0
+                       && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
+                out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
                     frame, MidiMessage::note_on(sent_to_.channel, note.pitch, note.velocity));
             }
         }
@@ -693,18 +701,23 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                                      track.mixer.solo.load(std::memory_order_relaxed), any_solo);
         const double gain = silent ? 0.0 : track.mixer.gain.load(std::memory_order_relaxed);
         const PanGains pan = pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
-        track.left_gain.set_target(gain * pan.left, ramp_frames);
-        track.right_gain.set_target(gain * pan.right, ramp_frames);
+        if (track.leaving) {
+            track.left_gain.set_target(0.0, fade_frames);
+            track.right_gain.set_target(0.0, fade_frames);
+        } else {
+            track.left_gain.set_target(gain * pan.left, ramp_frames);
+            track.right_gain.set_target(gain * pan.right, ramp_frames);
+        }
 
         track.meter.configure(bus.meter_slot_frames);
-        if (track.chain == EffectChain::sent) {
+        if (track.chain == PluginChain::sent) {
             // The chain's output (PLG-11), exact in 64 bits.
-            const HostedPlugin& last = *track.effects.back().plugin;
+            const HostedPlugin& last = *track.plugins.back().plugin;
             const float* left = last.sandbox().output(last.slot(), 0);
             const float* right = last.sandbox().output(last.slot(), 1);
             std::copy_n(left, frames, bus.track_left);
             std::copy_n(right, frames, bus.track_right);
-        } else if (track.chain == EffectChain::silent) {
+        } else if (track.chain == PluginChain::silent) {
             std::fill_n(bus.track_left, frames, 0.0);
             std::fill_n(bus.track_right, frames, 0.0);
         } else if (track.player.idle()) {
@@ -751,63 +764,73 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
     }
 }
 
-Sandbox* RenderGraph::effects_sandbox() noexcept EVENFLOW_REALTIME
+Sandbox* RenderGraph::plugins_sandbox() noexcept EVENFLOW_REALTIME
 {
     for (const TrackNode& track : tracks_) {
-        if (track.effects_live && !track.effects.empty() && track.effects.front().plugin) {
-            return &track.effects.front().plugin->sandbox();
+        if (track.plugins_live && !track.plugins.empty() && track.plugins.front().plugin) {
+            return &track.plugins.front().plugin->sandbox();
         }
     }
     return nullptr;
 }
 
-bool RenderGraph::send_effects(Sandbox* sandbox, const MixBus& bus, std::size_t frames,
-                               std::size_t fade_frames, double ticks_per_frame) noexcept
-    EVENFLOW_REALTIME
+bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
+                               std::size_t frames, std::size_t fade_frames,
+                               double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     bool sent = false;
     for (TrackNode& track : tracks_) {
-        track.chain = EffectChain::none;
-        if (!track.effects_live || track.effects.empty()) {
+        track.chain = PluginChain::none;
+        if (!track.plugins_live || track.plugins.empty()) {
             continue;
         }
         // The clips play on whatever becomes of their sound, so the track is
-        // where it should be when its chain plays again.
+        // where it should be when its chain plays again. A MIDI Track's play
+        // nothing here: its Instrument gets silence.
         std::fill_n(bus.track_left, frames, 0.0);
         std::fill_n(bus.track_right, frames, 0.0);
         track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
                             ticks_per_frame);
+        InstrumentNotes* const notes = track.instrument_notes.get();
+        const auto first_frame = static_cast<std::uint32_t>(first);
+        const auto frame_count = static_cast<std::uint32_t>(frames);
         const bool complete =
-            std::all_of(track.effects.begin(), track.effects.end(),
-                        [](const EffectNode& effect) { return effect.plugin != nullptr; });
+            std::all_of(track.plugins.begin(), track.plugins.end(),
+                        [](const PluginNode& plugin) { return plugin.plugin != nullptr; });
         if (sandbox == nullptr || !complete) {
-            track.chain = EffectChain::silent;
+            track.chain = PluginChain::silent;
+            if (notes != nullptr) {
+                notes->skip(first_frame, frame_count);
+            }
             continue;
         }
-        // The first effect takes the clips' sound; each next one the output of
-        // the one before (TRK-1).
-        const SandboxSlot first = track.effects.front().plugin->slot();
-        sandbox->add_to_block(first, false);
-        float* left = sandbox->input(first, 0);
-        float* right = sandbox->input(first, 1);
+        // The first plugin takes the clips' sound, or their notes; each next
+        // one the output of the one before (TRK-1).
+        const SandboxSlot head = track.plugins.front().plugin->slot();
+        sandbox->add_to_block(head, false);
+        if (notes != nullptr) {
+            notes->send(*sandbox, head, first_frame, frame_count);
+        }
+        float* left = sandbox->input(head, 0);
+        float* right = sandbox->input(head, 1);
         for (std::size_t n = 0; n < frames; ++n) {
             left[n] = static_cast<float>(bus.track_left[n]);
             right[n] = static_cast<float>(bus.track_right[n]);
         }
-        for (std::size_t e = 1; e < track.effects.size(); ++e) {
-            sandbox->add_to_block(track.effects[e].plugin->slot(), true);
+        for (std::size_t n = 1; n < track.plugins.size(); ++n) {
+            sandbox->add_to_block(track.plugins[n].plugin->slot(), true);
         }
-        track.chain = EffectChain::sent;
+        track.chain = PluginChain::sent;
         sent = true;
     }
     return sent;
 }
 
-void RenderGraph::effects_late() noexcept EVENFLOW_REALTIME
+void RenderGraph::plugins_late() noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        if (track.chain == EffectChain::sent) {
-            track.chain = EffectChain::silent;
+        if (track.chain == PluginChain::sent) {
+            track.chain = PluginChain::silent;
         }
     }
 }
@@ -816,14 +839,23 @@ void RenderGraph::render_midi(const TransportBlock& block,
                               std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        track.midi_player.render(block, track.midi_clips, track.midi_destination, ports);
+        InstrumentNotes* const notes = track.instrument_notes.get();
+        if (notes != nullptr) {
+            notes->begin_block();
+        }
+        // An Instrument on its way out fades with its notes held: ending them
+        // would cut off one that has no release.
+        track.midi_player.render(
+            block, track.midi_clips, track.midi_destination,
+            NoteOutputs{.ports = ports, .instrument = track.leaving ? nullptr : notes});
     }
 }
 
 void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        track.midi_player.silence(ports);
+        track.midi_player.silence(
+            NoteOutputs{.ports = ports, .instrument = track.instrument_notes.get()});
     }
 }
 
@@ -841,7 +873,7 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const std::string> midi_ports,
-                         const EffectResolver& resolve, const StretcherSelector& stretchers)
+                         const PluginResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
@@ -856,14 +888,25 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         TrackNode& node = tracks_[next++];
         node.id = track.id;
         node.kind = track.kind;
-        // Only an Audio Track's play for now: a MIDI Track has no audio yet.
-        if (track.kind == TrackKind::audio) {
-            for (const PluginEffect& effect : track.plugin_effects) {
-                node.effects.push_back(
-                    EffectNode{.id = effect.id, .plugin = resolve ? resolve(effect) : nullptr});
+        const auto add_plugin = [&](const PluginDevice& device) {
+            node.plugins.push_back(
+                PluginNode{.id = device.id, .plugin = resolve ? resolve(device) : nullptr});
+        };
+        if (track.instrument) {
+            add_plugin(*track.instrument);
+            if (const HostedPlugin* instrument = node.plugins.front().plugin.get()) {
+                node.instrument_notes = std::make_unique<InstrumentNotes>(*instrument);
+                node.midi_destination = MidiDestination{.instrument = instrument};
             }
         }
-        if (track.midi_output) {
+        // A MIDI Track without an Instrument has no audio to put through them.
+        if (track.kind == TrackKind::audio || track.instrument) {
+            for (const PluginDevice& effect : track.plugin_effects) {
+                add_plugin(effect);
+            }
+        }
+        // With an Instrument, the notes are for it alone (TRK-12).
+        if (track.midi_output && !track.instrument) {
             // Where the track's output port is among the device's, if it is.
             const auto port = std::ranges::find(midi_ports, track.midi_output->port);
             if (port != midi_ports.end()) {
@@ -1053,15 +1096,23 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             track.right_gain = old->right_gain;
             track.meter = old->meter;
             track.level.take_over_from(old->level);
-            // The instances are this graph's to run now.
-            old->effects_live = false;
-            for (EffectNode& effect : track.effects) {
-                for (const EffectNode& before : old->effects) {
-                    if (before.id == effect.id) {
-                        effect.reported = before.reported;
+            if (track.instrument_notes && old->instrument_notes
+                && track.instrument_notes->play(old->midi_destination.instrument)) {
+                *track.instrument_notes = *old->instrument_notes;
+            }
+            // The instances are this graph's to run now. If none of them is,
+            // and an Instrument was playing, that fades out in the old graph.
+            bool shared = false;
+            for (PluginNode& plugin : track.plugins) {
+                for (const PluginNode& before : old->plugins) {
+                    if (before.id == plugin.id) {
+                        plugin.reported = before.reported;
                     }
+                    shared = shared || (before.plugin && before.plugin == plugin.plugin);
                 }
             }
+            old->leaving = old->instrument_notes && !shared;
+            old->plugins_live = old->leaving;
             track.player.keep_only(track.clips, fade_frames);
             track.published_clip.store(old->published_clip.load(std::memory_order_relaxed),
                                        std::memory_order_relaxed);
@@ -1085,6 +1136,9 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     }
     // Tracks the edit removed fade out in the old graph.
     for (TrackNode& old : previous.tracks()) {
+        if (old.instrument_notes && find(old.id) == nullptr) {
+            old.leaving = true;
+        }
         old.player.stop(fade_frames);
         old.midi_player.stop();
     }

@@ -345,8 +345,14 @@ private:
             return false;
         }
         info->id = 0;
-        info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
-        info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
+        // With the environment variable EVENFLOW_TEST_PLUGIN_NOTES set to
+        // "midi" it takes its notes only as MIDI messages, as some do.
+        const bool midi_only = environment("EVENFLOW_TEST_PLUGIN_NOTES") == "midi";
+        info->supported_dialects = CLAP_NOTE_DIALECT_MIDI;
+        if (!midi_only) {
+            info->supported_dialects |= CLAP_NOTE_DIALECT_CLAP;
+        }
+        info->preferred_dialect = midi_only ? CLAP_NOTE_DIALECT_MIDI : CLAP_NOTE_DIALECT_CLAP;
         copy_text(info->name, sizeof info->name, "Notes");
         return true;
     }

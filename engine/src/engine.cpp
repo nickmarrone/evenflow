@@ -56,7 +56,7 @@ void Engine::prepare(const AudioFormat& format)
     track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
-    // Plugin effects are activated for the rate and block size too.
+    // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {
         compile(*compiled_project_);
     }
@@ -136,7 +136,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             capacity == 0 ? std::size_t{block.frames} - done
                           : std::min(capacity, std::size_t{block.frames} - done);
         if (capacity != 0) {
-            render(count);
+            render(done, count);
             // The metronome follows the signature of the graph in play (TR-5).
             metronome_.render(transport,
                               current_ != nullptr ? current_->time_signature() : TimeSignature{},
@@ -192,13 +192,13 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
-        // A plugin effect that cannot play (PLG-50), once.
+        // A plugin that cannot play (PLG-50), once.
         for (TrackNode& track : current_->tracks()) {
-            for (EffectNode& effect : track.effects) {
-                if (effect.plugin == nullptr && !effect.reported) {
-                    effect.reported = true;
+            for (PluginNode& plugin : track.plugins) {
+                if (plugin.plugin == nullptr && !plugin.reported) {
+                    plugin.reported = true;
                     post_problem({ProblemKind::missing_plugin,
-                                  static_cast<std::uint32_t>(effect.id), 0});
+                                  static_cast<std::uint32_t>(plugin.id), 0});
                 }
             }
         }
@@ -388,9 +388,9 @@ void Engine::compile(const Project& project)
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_,
-        [this](const PluginEffect& effect) { return plugins_.resolve(effect); },
+        [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track) { return stretchers_for(track); });
-    // Instances of effects no longer in the Project unload once the graphs
+    // Instances of plugins no longer in the Project unload once the graphs
     // still playing them are freed.
     plugins_.end_compile();
     // Copies of audio no clip holds any more are dropped (the graphs that
@@ -625,7 +625,7 @@ void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
     }
 }
 
-void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
+void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     std::fill_n(left_.data(), frames, 0.0);
     std::fill_n(right_.data(), frames, 0.0);
@@ -638,7 +638,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     const bool any_solo = current_ != nullptr && current_->any_solo();
-    run_effects(bus, frames);
+    run_plugins(bus, first, frames);
     if (current_ != nullptr) {
         current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
     }
@@ -657,13 +657,14 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME
+void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
 {
     // One Sandbox for the engine (ADR 0005), whichever graph names it.
-    Sandbox* sandbox = current_ != nullptr ? current_->effects_sandbox() : nullptr;
+    Sandbox* sandbox = current_ != nullptr ? current_->plugins_sandbox() : nullptr;
     for (const Retiring& retiring : retiring_) {
         if (sandbox == nullptr && retiring.graph != nullptr) {
-            sandbox = retiring.graph->effects_sandbox();
+            sandbox = retiring.graph->plugins_sandbox();
         }
     }
     // A Sandbox still busy with a block it was late for is not waited for
@@ -672,10 +673,12 @@ void Engine::run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLO
         sandbox != nullptr && sandbox->begin_block(static_cast<std::uint32_t>(frames));
     Sandbox* block = begun ? sandbox : nullptr;
     bool sent = current_ != nullptr
-                && current_->send_effects(block, bus, frames, fade_frames_, ticks_per_frame_);
+                && current_->send_plugins(block, bus, first, frames, fade_frames_,
+                                          ticks_per_frame_);
     for (const Retiring& retiring : retiring_) {
         if (retiring.graph != nullptr) {
-            sent = retiring.graph->send_effects(block, bus, frames, fade_frames_, ticks_per_frame_)
+            sent = retiring.graph->send_plugins(block, bus, first, frames, fade_frames_,
+                                                ticks_per_frame_)
                    || sent;
         }
     }
@@ -696,11 +699,11 @@ void Engine::run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLO
     }
     // Silence from the chains, not a stalled block (PLG-12).
     if (current_ != nullptr) {
-        current_->effects_late();
+        current_->plugins_late();
     }
     for (const Retiring& retiring : retiring_) {
         if (retiring.graph != nullptr) {
-            retiring.graph->effects_late();
+            retiring.graph->plugins_late();
         }
     }
     if (!sandbox_late_) {

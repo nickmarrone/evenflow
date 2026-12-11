@@ -18,10 +18,11 @@
 // GainRamps, and those, like the players, are carried over to the next graph,
 // as are the tracks' level meters (MIX-5).
 //
-// An Audio Track's plugin effects run in the shared Sandbox (PLG-11): each
-// block, every track with effects hands its audio to the Sandbox first
-// (send_effects()), the engine waits for the Sandbox once, and the mix then
-// takes those tracks' sound from the Sandbox's output.
+// Plugins run in the shared Sandbox (PLG-11): an Audio Track's effects, and a
+// MIDI Track's Instrument and the effects after it. Each block, every track
+// with a chain of plugins hands it its audio, or its Instrument its notes
+// (PLG-24), first (send_plugins()); the engine waits for the Sandbox once, and
+// the mix then takes those tracks' sound from the Sandbox's output.
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -36,6 +37,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
 
+#include "instrument_notes.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
@@ -262,13 +264,22 @@ struct MidiClipNode {
     [[nodiscard]] Tick segment_end() const noexcept { return loop ? loop_end : region_end; }
 };
 
-// Where a MIDI Track's notes go: an index into the device's MIDI output ports
-// (AudioBlock::midi_outputs) and a channel from 0 to 15; no port sends
-// nothing (TRK-12).
+// Where a MIDI Track's notes go: its Instrument, or an index into the device's
+// MIDI output ports (AudioBlock::midi_outputs) and a channel from 0 to 15;
+// neither sends nothing (TRK-12).
 struct MidiDestination {
     std::int32_t port = -1;
     std::uint8_t channel = 0;
+    // Which instance, only ever compared.
+    const HostedPlugin* instrument = nullptr;
     friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
+};
+
+// Where a MIDI Track's notes can be put in a block: the buffers of the device's
+// MIDI output ports, and the notes of the track's Instrument, if it has one.
+struct NoteOutputs {
+    std::span<MidiBuffer* const> ports;
+    InstrumentNotes* instrument = nullptr;
 };
 
 // What one MIDI Track plays: at most one clip at a time (GRID-2), the notes
@@ -297,15 +308,15 @@ public:
     void stop_at(Tick boundary) noexcept EVENFLOW_REALTIME;
 
     // Plays the ticks of `block` (a stopped transport ends every note), putting
-    // each message in the buffer of its port on its frame (SYNC-6). `clips` are
-    // the track's clips; `destination` is where its notes go now.
+    // each note's start and end on its frame in `out` (SYNC-6, PLG-24). `clips`
+    // are the track's clips; `destination` is where its notes go now. Notes of
+    // an Instrument that `out` no longer holds are let go of: it plays no more.
     void render(const TransportBlock& block, std::span<const MidiClipNode> clips,
-                MidiDestination destination, std::span<MidiBuffer* const> ports) noexcept
-        EVENFLOW_REALTIME;
+                MidiDestination destination, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
     // At the start of the block: ends every sounding note and stops the clip
     // (the engine was released, MID-11). Drops the pending action.
-    void silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    void silence(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
     // The clip playing, if any, and the clip waiting to launch.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
@@ -323,10 +334,10 @@ private:
     enum class Pending : std::uint8_t { none, launch, stop };
     static constexpr Tick not_sounding = -1;
 
-    void end_note(std::uint8_t pitch, std::uint32_t frame, MidiDestination where,
-                  std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
-    void end_all(std::uint32_t frame, MidiDestination where,
-                 std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    // Both at sent_to_.
+    void end_note(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
+        EVENFLOW_REALTIME;
+    void end_all(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
     void begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME;
 
     Pending pending_ = Pending::none;
@@ -385,8 +396,8 @@ struct MixBus {
     std::size_t meter_slot_frames = 1;
 };
 
-// A plugin effect in a track's chain (TRK-1).
-struct EffectNode {
+// A plugin in a track's chain (TRK-1).
+struct PluginNode {
     DeviceId id{};
     // Null: missing, or it did not load; the track then plays silence (PLG-50).
     std::shared_ptr<HostedPlugin> plugin;
@@ -395,10 +406,10 @@ struct EffectNode {
 };
 
 // Where a track's sound comes from in the block being rendered.
-enum class EffectChain : std::uint8_t {
-    none,   // it has no effects running in this graph: its clips, as they are
-    sent,   // its clips went to the Sandbox; the sound is the chain's output
-    silent, // its chain cannot play: a missing effect, or a late Sandbox
+enum class PluginChain : std::uint8_t {
+    none,   // it has no plugins running in this graph: its clips, as they are
+    sent,   // its clips or notes went to the Sandbox; the sound is the chain's output
+    silent, // its chain cannot play: a missing plugin, or a late Sandbox
 };
 
 struct TrackNode {
@@ -412,12 +423,19 @@ struct TrackNode {
     std::vector<MidiClipNode> midi_clips;
     MidiPlayer midi_player;
     MidiDestination midi_destination;
-    // An Audio Track's plugin effects, in chain order (TRK-1, PLG-11).
-    std::vector<EffectNode> effects;
+    // The track's plugins, in chain order (TRK-1, PLG-11): a MIDI Track's
+    // Instrument, then the effects. A MIDI Track without one has none.
+    std::vector<PluginNode> plugins;
+    // The notes on their way to the Instrument, plugins.front(): null without
+    // one, or if it did not load.
+    std::unique_ptr<InstrumentNotes> instrument_notes;
     // Whether this graph runs them: a newer graph that takes the track over
     // runs them from then on, so no instance runs twice in a block.
-    bool effects_live = true;
-    EffectChain chain = EffectChain::none;
+    bool plugins_live = true;
+    // An edit took the Instrument away, so this graph, being replaced, fades
+    // the track out (RT-2).
+    bool leaving = false;
+    PluginChain chain = PluginChain::none;
     MixerSettings mixer;
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
@@ -446,9 +464,9 @@ using AudioSelector =
 // Repitch.
 using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>;
 
-// Gives the instance that plays a plugin effect, or null if it cannot play
+// Gives the instance that plays a plugin in a chain, or null if it cannot play
 // (PluginHost::resolve()).
-using EffectResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginEffect&)>;
+using PluginResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginDevice&)>;
 
 // What a Scene launch does to one track: launches the clip at index `clip`
 // in the track's list, stops the track, or leaves it alone.
@@ -486,14 +504,14 @@ public:
     // output of `cv_outputs` it names (a device naming none is not sent), and
     // each MIDI Track sends to the MIDI output port of `midi_ports` that its
     // output names, the port's position in the list being its index (TRK-12).
-    // Each Audio Track's plugin effects play the instances `resolve` gives
-    // (none: every effect is missing), and its clips in High quality play
+    // Each track's plugins play the instances `resolve` gives (none: every
+    // plugin is missing), and an Audio Track's clips in High quality play
     // through the stretchers `stretchers` gives for the track (none: they play
     // with Repitch). UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const std::string> midi_ports = {},
-                const EffectResolver& resolve = {}, const StretcherSelector& stretchers = {});
+                const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // One for each CV output, in the order the outputs were given (CV-1).
@@ -527,22 +545,24 @@ public:
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread: the Sandbox this graph's effects run in, if any track has
+    // Audio thread: the Sandbox this graph's plugins run in, if any track has
     // a chain to run in it; null otherwise.
-    [[nodiscard]] Sandbox* effects_sandbox() noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Sandbox* plugins_sandbox() noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() in each block: renders the next
-    // `frames` frames of each track with effects into the Sandbox, adding its
-    // chain to the block begun there; with no block begun (`sandbox` null),
-    // or a missing effect, the track plays silence. Returns whether any chain
-    // was added.
-    bool send_effects(Sandbox* sandbox, const MixBus& bus, std::size_t frames,
-                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // `frames` frames of each track with plugins, which begin at frame `first`
+    // of the device block, into the Sandbox, adding its chain to the block
+    // begun there; with no block begun (`sandbox` null), or a missing plugin,
+    // the track plays silence. Returns whether any chain was added.
+    bool send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
+                      std::size_t frames, std::size_t fade_frames,
+                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // Audio thread: the Sandbox missed the block, so the chains sent to it
     // play silence (PLG-12).
-    void effects_late() noexcept EVENFLOW_REALTIME;
+    void plugins_late() noexcept EVENFLOW_REALTIME;
 
-    // Audio thread: plays the MIDI Tracks' notes of the ticks of `block` into
-    // `ports` (SYNC-6). A stopped transport ends every note.
+    // Audio thread, once a device block: plays the MIDI Tracks' notes of the
+    // ticks of `block` into `ports` (SYNC-6), or to their Instruments with the
+    // block's send_plugins() (PLG-24). A stopped transport ends every note.
     void render_midi(const TransportBlock& block, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;
 
@@ -561,7 +581,8 @@ public:
     // both takes over its playback from `previous` and fades out the clips no
     // longer on it; every track of `previous` not here (a removed track) fades
     // out where it is, and the audio thread keeps rendering `previous` until
-    // it is silent.
+    // it is silent. So does a track whose Instrument is no longer here (RT-2),
+    // unless plugins of its chain still are: those this graph runs.
     void take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 

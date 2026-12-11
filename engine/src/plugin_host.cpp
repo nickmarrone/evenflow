@@ -36,13 +36,13 @@ void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noe
     }
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginEffect& effect)
+std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginDevice& device)
 {
     if (sample_rate_ <= 0.0 || max_frames_ == 0) {
         return nullptr; // the graph is compiled again once the device is known
     }
     for (Entry& entry : entries_) {
-        if (entry.id != effect.id || entry.plugin_id != effect.plugin_id) {
+        if (entry.id != device.id || entry.plugin_id != device.plugin_id) {
             continue;
         }
         entry.used = true;
@@ -60,7 +60,7 @@ std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginEffect& effect)
         return entry.plugin;
     }
     entries_.push_back(Entry{
-        .id = effect.id, .plugin_id = effect.plugin_id, .plugin = load(effect), .used = true});
+        .id = device.id, .plugin_id = device.plugin_id, .plugin = load(device), .used = true});
     return entries_.back().plugin;
 }
 
@@ -69,12 +69,12 @@ void PluginHost::end_compile() noexcept
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::load(const PluginEffect& effect)
+std::shared_ptr<HostedPlugin> PluginHost::load(const PluginDevice& device)
 {
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {
-        return plugin.format == effect.format && plugin.id == effect.plugin_id;
+        return plugin.format == device.format && plugin.id == device.plugin_id;
     });
-    if (installed == hosting_.plugins.end() || effect.format != PluginFormat::clap
+    if (installed == hosting_.plugins.end() || device.format != PluginFormat::clap
         || hosting_.sandbox.empty()) {
         return nullptr;
     }

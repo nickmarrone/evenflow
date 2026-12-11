@@ -96,6 +96,13 @@ evenflow::engine::PluginInfo effect_plugin(std::string id, std::string name)
     return info;
 }
 
+evenflow::engine::PluginInfo instrument_plugin(std::string id, std::string name)
+{
+    evenflow::engine::PluginInfo info = effect_plugin(std::move(id), std::move(name));
+    info.features = {"instrument"};
+    return info;
+}
+
 struct FullProject {
     TempFolder sources;
     TempFolder folder;
@@ -142,6 +149,8 @@ struct FullProject {
         (void)project.add_plugin_effect(drums, effect_plugin("org.example.delay", "Delay \"ü\""));
         (void)project.add_plugin_effect(drums, effect_plugin("org.example.verb", "Verb"));
         (void)project.add_plugin_effect(keys, effect_plugin("org.example.chorus", "Chorus"));
+
+        (void)project.set_instrument(keys, instrument_plugin("org.example.synth", "Synth \"ü\""));
 
         // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
         project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
@@ -283,6 +292,13 @@ void check_same(const Project& a, const Project& b)
             CHECK(x.cv_level_devices[d].id == y.cv_level_devices[d].id);
             CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
             CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
+        }
+        REQUIRE(x.instrument.has_value() == y.instrument.has_value());
+        if (x.instrument) {
+            CHECK(x.instrument->id == y.instrument->id);
+            CHECK(x.instrument->format == y.instrument->format);
+            CHECK(x.instrument->plugin_id == y.instrument->plugin_id);
+            CHECK(x.instrument->name == y.instrument->name);
         }
         REQUIRE(x.plugin_effects.size() == y.plugin_effects.size());
         for (std::size_t d = 0; d < x.plugin_effects.size(); ++d) {
@@ -557,6 +573,58 @@ TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-
           project.add_plugin_effect(other, effect_plugin("a.b", "C")));
 }
 
+TEST_CASE("A MIDI Track's Instrument is saved with it", "[engine][PLG-4][TRK-1][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    const TrackId other = project.add_midi_track("Other");
+    (void)project.set_instrument(midi, instrument_plugin("org.example.synth", "Big \"Synth\""));
+    (void)project.add_plugin_effect(midi, effect_plugin("org.example.verb", "Verb"));
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document, ContainsSubstring(R"(      "instrument": {"id": 3, "format": "clap", "plugin": "org.example.synth", "name": "Big \"Synth\""},
+      "plugin_effects": [)"));
+    // A track without one has no key for it.
+    CHECK(document.find("\"instrument\"") == document.rfind("\"instrument\""));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK_FALSE(opened.track(other).instrument.has_value());
+    CHECK(project_document(opened) == document);
+}
+
+TEST_CASE("A document with an Instrument where none can be, or a broken one, is refused",
+          "[engine][PLG-4][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_midi_track("Notes");
+    (void)project.set_instrument(track, instrument_plugin("org.example.synth", "Synth"));
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+    const auto changed = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    };
+    // On an Audio Track.
+    CHECK_THROWS_AS(read_project_document(changed(R"("kind": "midi")", R"("kind": "audio")"),
+                                          folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(
+                        changed(R"("plugin": "org.example.synth")", R"("plugin": "")"),
+                        folder.path()),
+                    ProjectFileError);
+    // An id used twice.
+    CHECK_THROWS_AS(read_project_document(
+                        changed(R"("instrument": {"id": 2)", R"("instrument": {"id": 1)"),
+                        folder.path()),
+                    ProjectFileError);
+}
+
 TEST_CASE("A document with a broken plugin effect is refused", "[engine][PLG-11][PRJ-2]")
 {
     TempFolder folder;
@@ -796,7 +864,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
         "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
-        "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin"};
+        "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin",
+        "instrument"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

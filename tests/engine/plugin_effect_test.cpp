@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Plugin effects in a track's chain, as the Project holds them (TRK-1, PLG-4).
-// How they play is in tests/plugins/plugin_effect_playback_test.cpp.
+// Plugins in a track's chain, as the Project holds them (TRK-1, PLG-4). How
+// they play is in tests/plugins/plugin_effect_playback_test.cpp and
+// instrument_playback_test.cpp.
 
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
@@ -24,6 +25,13 @@ PluginInfo effect(std::string id, std::string name)
     info.name = std::move(name);
     info.vendor = "Someone";
     info.features = {"audio-effect", "stereo"};
+    return info;
+}
+
+PluginInfo instrument(std::string id, std::string name)
+{
+    PluginInfo info = effect(std::move(id), std::move(name));
+    info.features = {"instrument", "synthesizer", "stereo"};
     return info;
 }
 
@@ -58,12 +66,12 @@ TEST_CASE("Only audio effects go in a track's effect chain", "[engine][TRK-1][PL
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
 
-    PluginInfo instrument = effect("org.example.synth", "Synth");
-    instrument.features = {"instrument", "synthesizer"};
-    CHECK_THROWS_AS(project.add_plugin_effect(audio, instrument), std::invalid_argument);
+    PluginInfo synth = instrument("org.example.synth", "Synth");
+    CHECK_THROWS_AS(project.add_plugin_effect(audio, synth), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_plugin_effect(midi, synth), std::invalid_argument);
     // An instrument that also takes audio is still an instrument (PLG-4).
-    instrument.features = {"instrument", "audio-effect"};
-    CHECK_THROWS_AS(project.add_plugin_effect(audio, instrument), std::invalid_argument);
+    synth.features = {"instrument", "audio-effect"};
+    CHECK_THROWS_AS(project.add_plugin_effect(audio, synth), std::invalid_argument);
     PluginInfo note_effect = effect("org.example.arp", "Arp");
     note_effect.features = {"note-effect"};
     CHECK_THROWS_AS(project.add_plugin_effect(audio, note_effect), std::invalid_argument);
@@ -84,4 +92,57 @@ TEST_CASE("A duplicated track gets its own copies of the plugin effects", "[engi
     REQUIRE(project.track(copy).plugin_effects.size() == 1);
     CHECK(project.track(copy).plugin_effects[0].id != device);
     CHECK(project.track(copy).plugin_effects[0].plugin_id == "org.example.delay");
+}
+
+TEST_CASE("An instrument goes only in the Instrument position of a MIDI Track",
+          "[engine][TRK-1][PLG-4]")
+{
+    Project project(std::filesystem::temp_directory_path(), 1);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId midi = project.add_midi_track("Notes");
+    const PluginInfo synth = instrument("org.example.synth", "Synth");
+
+    // Nowhere else, and nothing else there.
+    CHECK_THROWS_AS(project.set_instrument(audio, synth), std::invalid_argument);
+    CHECK_FALSE(project.track(audio).instrument.has_value());
+    CHECK_THROWS_AS(project.set_instrument(midi, effect("org.example.delay", "Delay")),
+                    std::invalid_argument);
+    PluginInfo note_effect = effect("org.example.arp", "Arp");
+    note_effect.features = {"note-effect"};
+    CHECK_THROWS_AS(project.set_instrument(midi, note_effect), std::invalid_argument);
+    CHECK_FALSE(project.track(midi).instrument.has_value());
+    CHECK_THROWS_AS(project.set_instrument(TrackId{999}, synth), std::out_of_range);
+
+    const DeviceId first = project.set_instrument(midi, synth);
+    REQUIRE(project.track(midi).instrument.has_value());
+    CHECK(project.track(midi).instrument->id == first);
+    CHECK(project.track(midi).instrument->format == PluginFormat::clap);
+    CHECK(project.track(midi).instrument->plugin_id == "org.example.synth");
+    CHECK(project.track(midi).instrument->name == "Synth");
+
+    // At most one (TRK-1): another takes its place. A refused one changes
+    // nothing.
+    const DeviceId second = project.set_instrument(midi, instrument("org.example.keys", "Keys"));
+    CHECK(second != first);
+    CHECK(project.track(midi).instrument->plugin_id == "org.example.keys");
+    CHECK_THROWS_AS(project.set_instrument(midi, note_effect), std::invalid_argument);
+    CHECK(project.track(midi).instrument->id == second);
+
+    project.remove_instrument(midi);
+    CHECK_FALSE(project.track(midi).instrument.has_value());
+    CHECK_NOTHROW(project.remove_instrument(midi));
+    CHECK_THROWS_AS(project.remove_instrument(TrackId{999}), std::out_of_range);
+}
+
+TEST_CASE("A duplicated track gets its own copy of the Instrument", "[engine][TRK-1][GRID-6]")
+{
+    Project project(std::filesystem::temp_directory_path(), 1);
+    const TrackId track = project.add_midi_track("Notes");
+    const DeviceId device =
+        project.set_instrument(track, instrument("org.example.synth", "Synth"));
+    const TrackId copy = project.duplicate_track(track);
+    REQUIRE(project.track(copy).instrument.has_value());
+    CHECK(project.track(copy).instrument->id != device);
+    CHECK(project.track(copy).instrument->plugin_id == "org.example.synth");
+    CHECK(project.track(track).instrument->id == device);
 }
