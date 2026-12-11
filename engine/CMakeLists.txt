@@ -10,6 +10,7 @@ add_library(evenflow_engine
     src/decode_cache.cpp
     src/durable_file.cpp
     src/engine.cpp
+    src/file_tempo.cpp
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp

@@ -418,8 +418,9 @@ private:
     TrackId add_track(TrackKind kind, std::string name);
     CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
     AudioClip copy_of(const AudioClip& clip);
-    // Stretches `clip` as an import does (AUD-20), to the Project's tempo.
-    void fit(AudioClip& clip) const;
+    // Stretches `clip` as an import does (AUD-20): from the tempo its file
+    // states, if `metadata` has one, otherwise to the Project's tempo.
+    void fit(AudioClip& clip, const FileTempo& metadata) const;
     AudioClip& clip_in(TrackId track, std::size_t scene);
     const AudioClip* loaded(const std::filesystem::path& file) const;
     // Gives a clip read from a document the audio of its file (relative to

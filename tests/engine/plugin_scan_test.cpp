@@ -453,8 +453,10 @@ TEST_CASE("A plugin that crashes while scanned fails alone", "[engine][plugins][
 }
 
 TEST_CASE("A plugin that hangs while scanned is killed after the timeout and fails alone",
-          "[engine][plugins][PLG-2]")
+          "[engine][plugins][PLG-2][serial]")
 {
+    // The timeout is short, so the healthy plugin must scan within it: run
+    // alone ([serial]), since a loaded machine made it time out too.
     TempFolder folder;
     const fs::path hanging = folder.add_plugin("crash");
     folder.add_plugin("recorder-effect");
