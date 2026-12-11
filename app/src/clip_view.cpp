@@ -101,7 +101,8 @@ void ClipView::Waveform::paint(juce::Graphics& g)
 
 // ---- The view ----------------------------------------------------------------
 
-ClipView::ClipView(ClipModel& model) : model_(model), gain_(ClipModel::gain_control())
+ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
+    : model_(model), notes_(notes), gain_(ClipModel::gain_control()), editor_(notes)
 {
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {
@@ -154,6 +155,12 @@ ClipView::ClipView(ClipModel& model) : model_(model), gain_(ClipModel::gain_cont
     };
     addChildComponent(gain_);
     addChildComponent(waveform_);
+    editor_.on_message = [this](std::string message) {
+        if (message != message_) {
+            done(std::move(message));
+        }
+    };
+    addChildComponent(editor_);
 
     refresh();
     startTimerHz(refreshes_per_second);
@@ -221,6 +228,7 @@ void ClipView::refresh()
         message_.clear(); // what was said was about another clip
     }
     const bool layout = other || view.midi != view_.midi;
+    const int height = wanted_height();
     view_ = std::move(view);
 
     const bool shown = view_.shown;
@@ -235,11 +243,19 @@ void ClipView::refresh()
              &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &waveform_}) {
         component->setVisible(audio);
     }
+    editor_.setVisible(shown && view_.midi);
     if (layout) {
+        resized();
         repaint();
+    }
+    if (wanted_height() != height && on_wanted_height_changed) {
+        on_wanted_height_changed();
     }
     if (!shown) {
         return;
+    }
+    if (view_.midi) {
+        editor_.refresh();
     }
 
     show_text(name_, view_.name);
@@ -280,6 +296,12 @@ void ClipView::refresh()
 void ClipView::resized()
 {
     auto area = getLocalBounds().reduced(margin, margin / 2);
+    const bool midi = view_.shown && view_.midi;
+    // The message goes at the bottom, and a MIDI clip's editor takes what is
+    // under its two rows of properties, across the whole width.
+    auto editor_area = area.withTrimmedBottom(message_height);
+    editor_area.removeFromTop(2 * (row_height + row_gap));
+    editor_.setBounds(midi ? editor_area : juce::Rectangle<int>());
     auto left = area.removeFromLeft(std::min(properties_width, area.getWidth()));
     area.removeFromLeft(item_gap);
     waveform_.setBounds(area);
