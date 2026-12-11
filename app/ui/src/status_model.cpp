@@ -31,6 +31,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "Could not autosave the Project";
     case engine::ProblemKind::project_file:
         return "The Project could not be saved or opened";
+    case engine::ProblemKind::plugin_scan:
+        return "The scan for plugins found trouble";
     }
     return "Unknown problem";
 }

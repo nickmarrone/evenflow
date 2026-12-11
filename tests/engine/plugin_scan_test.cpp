@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -474,6 +475,67 @@ TEST_CASE("A plugin that hangs while scanned is killed after the timeout and fai
     CHECK(report.failures[0].kind == ScanFailureKind::timed_out);
     CHECK(ids_of(report) == std::set<std::string>{"org.evenflow.test.recorder-effect"});
     CHECK(elapsed < std::chrono::seconds(20));
+}
+
+TEST_CASE("A cancelled scan kills the scanner that hangs, and blames no plugin",
+          "[engine][plugins][PLG-2]")
+{
+    TempFolder folder;
+    const fs::path hanging = folder.add_plugin("crash");
+    const std::vector<ScanFolder> folders{{folder.path(), true}};
+    ScanCache cache;
+    const fs::path started_marker = folder.path().parent_path() / (folder.path().filename().string() + ".started");
+    fs::remove(started_marker);
+
+    const ScanBehaviour hang_when_scanned("hang");
+    set_environment("EVENFLOW_TEST_PLUGIN_SCAN_STARTED", started_marker.string());
+    std::atomic<bool> cancel{false};
+    // A timeout of ten minutes: only the cancel can end the scan in time.
+    ScanOptions options = real_scanner(std::chrono::minutes(10));
+    options.cancel = &cancel;
+
+    ScanReport report;
+    std::thread scan([&] { report = scan_clap_plugins(folders, cache, options); });
+    // Wait for the plugin to be hanging inside the scanner process.
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!fs::exists(started_marker) && std::chrono::steady_clock::now() < give_up) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const bool hung = fs::exists(started_marker);
+    cancel = true;
+    scan.join();
+    clear_environment("EVENFLOW_TEST_PLUGIN_SCAN_STARTED");
+    std::error_code ignored;
+    fs::remove(started_marker, ignored);
+
+    REQUIRE(hung);
+    CHECK(report.cancelled);
+    CHECK(report.files_scanned == 1);
+    // Nothing is held against the plugin: it is no crash, and not disabled.
+    CHECK(report.failures.empty());
+    CHECK(report.disabled.empty());
+    CHECK(report.plugins.empty());
+    CHECK_FALSE(cache.is_disabled(hanging));
+    CHECK(cache.empty());
+}
+
+TEST_CASE("A scan cancelled before it begins runs no scanner", "[engine][plugins][PLG-2]")
+{
+    TempFolder folder;
+    folder.add_plugin("recorder-effect");
+    const std::vector<ScanFolder> folders{{folder.path(), true}};
+    ScanCache cache;
+    const std::atomic<bool> cancel{true};
+    ScanOptions options = unusable_scanner();
+    options.cancel = &cancel;
+
+    const ScanReport report = scan_clap_plugins(folders, cache, options);
+
+    CHECK(report.cancelled);
+    CHECK(report.files_found == 1);
+    CHECK(report.files_scanned == 0);
+    CHECK(report.failures.empty());
+    CHECK(cache.empty());
 }
 
 TEST_CASE("A file that is not a plugin fails to load without upsetting the scan",

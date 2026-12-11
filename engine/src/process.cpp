@@ -60,7 +60,7 @@ std::wstring quote_argument(const std::wstring& argument)
 
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,
-                           std::chrono::milliseconds timeout)
+                           std::chrono::milliseconds timeout, const std::atomic<bool>* cancel)
 {
     ProcessOutcome outcome;
 
@@ -103,14 +103,25 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
     }
     CloseHandle(process.hThread);
 
-    const auto limit = static_cast<DWORD>(
-        std::min<std::chrono::milliseconds::rep>(timeout.count(), 0x7ffffff0));
-    if (WaitForSingleObject(process.hProcess, limit) == WAIT_TIMEOUT) {
-        TerminateProcess(process.hProcess, 1);
-        WaitForSingleObject(process.hProcess, INFINITE);
-        outcome.state = ProcessOutcome::State::timed_out;
-        CloseHandle(process.hProcess);
-        return outcome;
+    // Waits in short slices, so a cancel is noticed promptly.
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        const auto slice = static_cast<DWORD>(
+            std::clamp<std::chrono::milliseconds::rep>(left.count(), 0, 10));
+        if (WaitForSingleObject(process.hProcess, slice) != WAIT_TIMEOUT) {
+            break;
+        }
+        const bool cancelled = cancel != nullptr && cancel->load();
+        if (cancelled || left.count() <= 0) {
+            TerminateProcess(process.hProcess, 1);
+            WaitForSingleObject(process.hProcess, INFINITE);
+            outcome.state = cancelled ? ProcessOutcome::State::cancelled
+                                      : ProcessOutcome::State::timed_out;
+            CloseHandle(process.hProcess);
+            return outcome;
+        }
     }
     DWORD code = 0;
     GetExitCodeProcess(process.hProcess, &code);
@@ -144,7 +155,7 @@ char** process_environment()
 
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,
-                           std::chrono::milliseconds timeout)
+                           std::chrono::milliseconds timeout, const std::atomic<bool>* cancel)
 {
     ProcessOutcome outcome;
 
@@ -188,11 +199,13 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
             outcome.detail = std::string{"cannot wait for the process: "} + std::strerror(errno);
             return outcome;
         }
-        if (std::chrono::steady_clock::now() >= deadline) {
+        const bool cancelled = cancel != nullptr && cancel->load();
+        if (cancelled || std::chrono::steady_clock::now() >= deadline) {
             kill(child, SIGKILL);
             while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
             }
-            outcome.state = ProcessOutcome::State::timed_out;
+            outcome.state = cancelled ? ProcessOutcome::State::cancelled
+                                      : ProcessOutcome::State::timed_out;
             return outcome;
         }
         std::this_thread::sleep_for(pause);
