@@ -83,6 +83,7 @@ void AudioController::apply_cv_outputs(const AudioSettings& settings)
     // the outputs it has.
     if (!settings.problem()) {
         engine_.set_cv_outputs(settings.outputs.cv_outputs());
+        engine_.set_midi_outputs(settings.midi_outputs);
     }
 }
 

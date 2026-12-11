@@ -39,6 +39,7 @@ private:
         options.client_name = client_name;
         options.input_names = settings.inputs.names();
         options.output_names = settings.outputs.names();
+        options.midi_output_names = settings.midi_outputs;
         options.monitor = monitor;
         return options;
     }

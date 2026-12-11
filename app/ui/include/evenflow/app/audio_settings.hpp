@@ -137,6 +137,12 @@ struct AudioSettings {
     std::uint32_t buffer_frames = 256;
     ChannelLayout inputs{"In", 2};
     ChannelLayout outputs{"Out", 2};
+    // The names of the MIDI output ports the device offers (TRK-12): a MIDI
+    // Track's output names one of them, and the Project never holds the ports
+    // themselves (PRJ-5). Under JACK each is a JACK MIDI port of that name, so
+    // it shares the namespace of the audio channels' names. Without JACK there
+    // are no MIDI ports yet, and notes are not sent.
+    std::vector<std::string> midi_outputs{"MIDI Out"};
 
     AudioSettings();
 

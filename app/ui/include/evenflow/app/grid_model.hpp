@@ -43,12 +43,22 @@ public:
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
     [[nodiscard]] std::size_t scene_count() const noexcept { return project_.scene_count(); }
     [[nodiscard]] std::string track_name(std::size_t track) const;
+    [[nodiscard]] bool is_midi_track(std::size_t track) const;
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
 
-    // Imports `file` into a Slot, replacing its clip. Returns an empty string,
-    // or a message for the user saying why the file was not imported.
+    // Imports `file` into a Slot, replacing its clip: an audio file on an
+    // Audio Track, a Standard MIDI File on a MIDI Track (MID-2), where a file
+    // with several tracks fills the Slots below as well. Returns an empty
+    // string, or a message for the user saying why the file was not imported.
     std::string import_file(std::size_t track, std::size_t scene,
                             const std::filesystem::path& file);
+    // Creates an empty MIDI clip in a Slot of a MIDI Track, replacing its clip
+    // (MID-1). Returns an empty string, or a message saying why not.
+    std::string create_midi_clip(std::size_t track, std::size_t scene);
+    // Where a MIDI Track sends its notes (TRK-12); empty for nowhere. Returns an
+    // empty string, or a message saying why not.
+    std::string set_midi_output(std::size_t track,
+                                std::optional<engine::MidiOutputTarget> output);
     // Empties a Slot; a clip playing there fades out.
     void remove_clip(std::size_t track, std::size_t scene);
 
@@ -84,7 +94,7 @@ public:
     void duplicate_clip(std::size_t track, std::size_t scene);
     // Move or copy a clip to another Slot, replacing any clip there. Return
     // an empty string, or a message for the user saying why the clip was
-    // refused (an audio clip on a MIDI Track).
+    // refused (an audio clip on a MIDI Track, or a MIDI clip on an Audio Track).
     std::string move_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
                           std::size_t to_scene);
     std::string copy_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,

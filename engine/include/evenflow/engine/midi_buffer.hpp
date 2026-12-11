@@ -31,6 +31,14 @@ struct MidiMessage {
         return {static_cast<std::uint8_t>(0x80U | (channel & 0x0FU)), pitch, velocity};
     }
 
+    // How many of the three bytes the message uses on the wire: program change
+    // and channel pressure have one data byte, the others two.
+    [[nodiscard]] constexpr std::size_t size() const noexcept
+    {
+        const std::uint8_t kind = status & 0xF0U;
+        return kind == 0xC0U || kind == 0xD0U ? 2 : 3;
+    }
+
     [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
     [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
     [[nodiscard]] constexpr std::uint8_t channel() const noexcept { return status & 0x0FU; }

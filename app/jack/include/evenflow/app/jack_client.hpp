@@ -36,6 +36,9 @@ struct JackClientOptions {
     // One audio port per channel, named after it (IO-4, IO-6).
     std::vector<std::string> input_names;
     std::vector<std::string> output_names = {"Main L", "Main R"};
+    // One JACK MIDI output port for each name (TRK-12, SYNC-6): the engine's
+    // MIDI buffers become the port's events, each at its frame in the period.
+    std::vector<std::string> midi_output_names;
     // Where to count the xruns JACK reports (RT-4); the callback's own
     // overruns are counted by the engine. Must outlive the client.
     engine::PerformanceMonitor* monitor = nullptr;

@@ -55,7 +55,8 @@ private:
     void note(const SessionOutcome& outcome);
     void report_pending();
 
-    // Hands the CV outputs the settings mark to the engine (CV-1, CV-2).
+    // Hands the CV outputs the settings mark to the engine (CV-1, CV-2), and
+    // the names of the MIDI output ports (TRK-12).
     void apply_cv_outputs(const AudioSettings& settings);
 
     engine::Engine& engine_;
