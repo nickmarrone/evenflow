@@ -444,7 +444,7 @@ const clap_plugin_t* factory_create(const clap_plugin_factory_t*, const clap_hos
 const clap_plugin_factory_t factory = {factory_count, factory_descriptor, factory_create};
 
 // The value of an environment variable, or nothing if it is not set.
-std::optional<std::string> environment_value(const char* name)
+[[maybe_unused]] std::optional<std::string> environment_value(const char* name)
 {
 #ifdef _WIN32
     char* owned = nullptr;
