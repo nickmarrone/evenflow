@@ -50,6 +50,14 @@ public:
     // The name of the Project's folder, or "Untitled".
     [[nodiscard]] std::string title() const;
 
+    // True if the Project differs from what was last saved, or opened (a
+    // restored recovery copy differs from the saved document): the app asks
+    // before closing or replacing it (UI-20). A new Project nothing has been
+    // added to is not changed, so quitting it does not ask. Compares the
+    // documents, which takes no I/O but is not free: call it when deciding,
+    // not every frame.
+    [[nodiscard]] bool has_unsaved_changes() const;
+
     // Writes the Project into its folder (save_project()). Throws
     // std::logic_error while untitled, and std::filesystem::filesystem_error
     // if it cannot be written.
@@ -93,6 +101,8 @@ private:
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
     Clock clock_;
+    // The document as last saved or opened, which changes are measured from.
+    std::string saved_document_;
     engine::BackgroundWorker autosave_worker_;
     engine::Autosaver autosaver_;
 };

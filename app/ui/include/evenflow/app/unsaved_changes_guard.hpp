@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/project_session.hpp>
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+
+namespace evenflow::app {
+
+// What the app does before it closes the Project or opens another: if there
+// are unsaved changes (ProjectSession::has_unsaved_changes()), it asks whether
+// to save them first, discard them or cancel (UI-20).
+//
+//   - Save writes the Project; a Project never saved asks for its folder,
+//     which is Save As. Cancelling that chooser, or a Save that fails,
+//     cancels the whole request: nothing closes.
+//   - Discard goes on without saving.
+//   - Cancel goes nowhere.
+//
+// The questions are asked through `Prompts`, which the window implements and
+// tests replace. Each prompt answers through its callback, at once or later
+// (a dialog), so the guard never blocks. A second request while one is
+// waiting for an answer is refused, so quitting twice does not stack two
+// questions. What `proceed` does (delete the scratch folder that holds a
+// never-saved Project's media, replace the Project) happens only from there,
+// after the answer.
+//
+// UI thread only. The session must outlive the guard.
+class UnsavedChangesGuard {
+public:
+    enum class Answer { save, discard, cancel };
+
+    struct Prompts {
+        // Asks "save the changes to <title>?"; replies once.
+        std::function<void(const std::string& title, std::function<void(Answer)> reply)> ask;
+        // Opens the chooser for Save As's new folder; replies with the folder,
+        // or nothing if the user cancelled.
+        std::function<void(std::function<void(std::optional<std::filesystem::path>)> reply)>
+            choose_folder;
+        // Says why a save failed: in the status area, not a dialog (UI-22).
+        std::function<void(const std::string& message)> report_error;
+    };
+
+    UnsavedChangesGuard(ProjectSession& session, Prompts prompts);
+
+    // Runs `proceed` when the Project may be replaced or closed: now if it has
+    // no unsaved changes, else after the user saves or discards. Returns false,
+    // and does nothing, if a request is already waiting for the user.
+    bool request(std::function<void()> proceed);
+
+    // True from the question until it is answered and acted on.
+    [[nodiscard]] bool waiting() const noexcept { return waiting_; }
+
+private:
+    void answered(Answer answer, std::function<void()> proceed);
+    void finish(bool go_on, const std::function<void()>& proceed);
+
+    ProjectSession& session_;
+    Prompts prompts_;
+    bool waiting_ = false;
+};
+
+} // namespace evenflow::app
