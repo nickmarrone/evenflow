@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <ostream>
@@ -391,6 +392,40 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
     REQUIRE(opened.size() == 1);
     CHECK(opened[0].integer("pid") != ipc::current_process_id());
     CHECK(problems_of(rig.engine).empty());
+}
+
+TEST_CASE("An instrument that takes notes only as MIDI gets them so",
+          "[engine][PLG-24][test_plugins][TEST-5]")
+{
+    struct MidiNotes {
+        MidiNotes() { tp::set_environment("EVENFLOW_TEST_PLUGIN_NOTES", "midi"); }
+        ~MidiNotes() { tp::clear_environment("EVENFLOW_TEST_PLUGIN_NOTES"); }
+        MidiNotes(const MidiNotes&) = delete;
+        MidiNotes& operator=(const MidiNotes&) = delete;
+    } const midi_notes;
+    Rig rig;
+    const ClipId clip = rig.clip(0, {note(60, 100, quarter, 1), note(64, quarter, quarter, 127)});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run_to(frame_of(quarter + 100) + 1);
+
+    CHECK(rig.heard().empty());
+    const auto messages = tp::events_of_kind(rig.logged(), "midi");
+    const struct {
+        Tick tick;
+        std::int64_t status, pitch, velocity;
+    } expected[] = {{100, 0x90, 60, 1}, {quarter, 0x90, 64, 127}, {quarter + 100, 0x80, 60, 64}};
+    REQUIRE(messages.size() == std::size(expected));
+    for (std::size_t n = 0; n < messages.size(); ++n) {
+        CAPTURE(n);
+        CHECK(static_cast<std::uint64_t>(messages[n].integer("block") * 64
+                                         + messages[n].integer("offset"))
+              == frame_of(expected[n].tick));
+        CHECK(messages[n].integer("port") == 0);
+        CHECK(messages[n].integer("status") == expected[n].status);
+        CHECK(messages[n].integer("data1") == expected[n].pitch);
+        CHECK(messages[n].integer("data2") == expected[n].velocity);
+    }
 }
 
 TEST_CASE("An Instrument's sound is its track's, through the strip and the meter",

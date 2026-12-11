@@ -30,6 +30,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -221,6 +222,26 @@ ClapEvent to_clap(const PluginEvent& event, std::uint32_t time) noexcept
     return out;
 }
 
+// A note as the MIDI message that says the same, for a plugin that takes its
+// notes only so; any other event as it is.
+PluginEvent as_midi(const PluginEvent& event) noexcept
+{
+    const bool on = event.kind == PluginEvent::Kind::note_on;
+    const bool off = event.kind == PluginEvent::Kind::note_off ||
+                     event.kind == PluginEvent::Kind::note_choke;
+    if ((!on && !off) || event.key < 0 || event.key > 127) {
+        return event;
+    }
+    const auto channel = static_cast<unsigned>(std::clamp<int>(event.channel, 0, 15));
+    // An on with no velocity would be an off.
+    const double velocity = std::clamp(std::round(event.value * 127.0), on ? 1.0 : 0.0, 127.0);
+    PluginEvent message = event;
+    message.kind = PluginEvent::Kind::midi;
+    message.midi = {static_cast<std::uint8_t>((on ? 0x90u : 0x80u) | channel),
+                    static_cast<std::uint8_t>(event.key), static_cast<std::uint8_t>(velocity)};
+    return message;
+}
+
 class Instance {
 public:
     Instance()
@@ -390,7 +411,8 @@ public:
         // past the block is taken as its last frame.
         event_count_ = std::min(event_count, Sandbox::event_capacity);
         for (std::uint32_t n = 0; n < event_count_; ++n) {
-            events_[n] = to_clap(events[n], std::min(events[n].offset, frames - 1));
+            events_[n] = to_clap(midi_notes_ ? as_midi(events[n]) : events[n],
+                                 std::min(events[n].offset, frames - 1));
             std::uint32_t at = n;
             while (at > 0 && events_[order_[at - 1]].header.time > events_[n].header.time) {
                 order_[at] = order_[at - 1];
@@ -451,11 +473,27 @@ private:
             plugin_->get_extension(plugin_, CLAP_EXT_AUDIO_PORTS));
         read_ports(ports, true, max_frames, inputs_, input_buffers_, main_input_);
         read_ports(ports, false, max_frames, outputs_, output_buffers_, main_output_);
+        midi_notes_ = takes_only_midi_notes();
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
             throw std::runtime_error("the plugin refused to activate");
         }
         active_ = true;
         max_frames_ = max_frames;
+    }
+
+    // Whether the plugin's first note port, where its notes go, takes them as
+    // MIDI messages and not as CLAP's own note events.
+    [[nodiscard]] bool takes_only_midi_notes() const
+    {
+        const auto* ports = static_cast<const clap_plugin_note_ports_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_NOTE_PORTS));
+        clap_note_port_info_t info{};
+        if (ports == nullptr || ports->count(plugin_, true) == 0 ||
+            !ports->get(plugin_, 0, true, &info)) {
+            return false;
+        }
+        return (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) == 0 &&
+               (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
     }
 
     void read_ports(const clap_plugin_audio_ports_t* ports, bool is_input, std::uint32_t frames,
@@ -536,6 +574,7 @@ private:
     std::vector<clap_audio_buffer_t> output_buffers_;
     int main_input_ = -1;
     int main_output_ = -1;
+    bool midi_notes_ = false;
     std::vector<ClapEvent> events_;
     std::vector<std::uint32_t> order_;
     std::uint32_t event_count_ = 0;

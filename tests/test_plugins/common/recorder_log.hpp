@@ -63,6 +63,24 @@ namespace evenflow::test_plugins {
 
 inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 
+// The value of an environment variable; empty if it is not set.
+inline std::string environment(const char* name)
+{
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    std::string text;
+    if (_dupenv_s(&value, &length, name) == 0 && value != nullptr) {
+        text = value;
+        std::free(value);
+    }
+    return text;
+#else
+    const char* value = std::getenv(name);
+    return value != nullptr ? std::string{value} : std::string{};
+#endif
+}
+
 class RecorderLog
 {
 public:
@@ -76,7 +94,7 @@ public:
     RecorderLog(std::string_view plugin_id, std::string_view format)
         : plugin_(plugin_id), instance_(next_instance().fetch_add(1))
     {
-        const std::string path = env_path();
+        const std::string path = environment(recorder_log_env);
         if (path.empty()) {
             return;
         }
@@ -166,23 +184,6 @@ private:
     {
         static std::atomic<std::int64_t> counter{0};
         return counter;
-    }
-
-    static std::string env_path()
-    {
-#ifdef _WIN32
-        char* value = nullptr;
-        std::size_t length = 0;
-        std::string path;
-        if (_dupenv_s(&value, &length, recorder_log_env) == 0 && value != nullptr) {
-            path = value;
-            std::free(value);
-        }
-        return path;
-#else
-        const char* value = std::getenv(recorder_log_env);
-        return value != nullptr ? std::string{value} : std::string{};
-#endif
     }
 
     void append_key(std::string_view name)
