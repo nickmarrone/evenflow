@@ -811,7 +811,7 @@ void GridView::show_selection_menu()
 {
     juce::PopupMenu menu;
     populate_menu(menu);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this));
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
 }
 
 void GridView::populate_menu(juce::PopupMenu& menu)
@@ -982,9 +982,12 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             menu.addSeparator();
         }
         if (midi) {
-            menu.addItem("New MIDI clip", with_slot(track, scene, [](GridView& view, Cell cell) {
-                             view.make_midi_clip(cell);
-                         }));
+            // Not on a filled Slot, where it would replace the clip.
+            if (!filled) {
+                menu.addItem("New MIDI clip", with_slot(track, scene, [](GridView& view, Cell cell) {
+                                 view.make_midi_clip(cell);
+                             }));
+            }
             menu.addItem("Import MIDI file...", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.choose_file(cell);
                          }));
