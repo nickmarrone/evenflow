@@ -669,3 +669,160 @@ TEST_CASE("Rendering MIDI never allocates on the audio thread", "[engine][RT-1][
     CHECK(rig.synth().size() > 8);
     CHECK(rig.drums().size() > 12);
 }
+
+// ---- Previewing a note (MID-28) ---------------------------------------------------------
+
+namespace {
+
+constexpr std::uint64_t preview_frames = 12'000; // Engine::preview_seconds at 48 kHz
+
+} // namespace
+
+TEST_CASE("A previewed note plays at once and ends after a short fixed time, with no clip playing",
+          "[engine][MID-28][RT-1]")
+{
+    Rig rig;
+    rig.update();
+    REQUIRE(rig.engine.preview_note(rig.track, 64, 90));
+    rig.run(64);
+    // It starts on the first frame of the next block, on the track's port and channel.
+    CHECK(rig.synth() == std::vector<Ev>{on(0, 2, 64, 90)});
+    rig.run(preview_frames); // well past its end
+    CHECK(rig.synth() == std::vector<Ev>{on(0, 2, 64, 90), off(preview_frames, 2, 64)});
+    rig.run(preview_frames);
+    CHECK(rig.synth().size() == 2); // and nothing else
+    CHECK(rig.drums().empty());
+}
+
+TEST_CASE("The end of a previewed note falls on its frame whatever the block size",
+          "[engine][MID-28]")
+{
+    const std::uint32_t block_frames = GENERATE(64u, 37u, 480u, 12'000u, 20'000u);
+    CAPTURE(block_frames);
+    Rig rig(block_frames);
+    rig.update();
+    REQUIRE(rig.engine.preview_note(rig.track, 60, 100));
+    rig.run(3 * preview_frames);
+    CHECK(rig.synth() == std::vector<Ev>{on(0, 2, 60, 100), off(preview_frames, 2, 60)});
+}
+
+TEST_CASE("Several previewed notes each end, and one asked for again is ended and restarted",
+          "[engine][MID-28]")
+{
+    Rig rig;
+    rig.update();
+    REQUIRE(rig.engine.preview_note(rig.track, 60, 100));
+    REQUIRE(rig.engine.preview_note(rig.track, 64, 80));
+    rig.run(64 * 10);
+    // Again, half way through its time.
+    REQUIRE(rig.engine.preview_note(rig.track, 60, 70));
+    rig.run(3 * preview_frames);
+    std::size_t ons = 0;
+    std::size_t offs = 0;
+    for (const Ev& event : rig.synth()) {
+        (event.on ? ons : offs) += 1;
+    }
+    CHECK(ons == 3);
+    CHECK(offs == 3);
+    const auto events = rig.synth();
+    // The restart is an end and a start on the same frame, in that order.
+    REQUIRE(events.size() == 6);
+    CHECK(events[2] == off(640, 2, 60));
+    CHECK(events[3] == on(640, 2, 60, 70));
+    // The restarted note lasts a whole preview from its new start.
+    CHECK(std::ranges::count(events, off(640 + preview_frames, 2, 60)) == 1);
+}
+
+TEST_CASE("A preview that is asked for wrongly makes no sound", "[engine][MID-28]")
+{
+    Rig rig;
+    const TrackId other = rig.project.add_midi_track("Other"); // sends nowhere
+    rig.update();
+    CHECK_FALSE(rig.engine.preview_note(rig.track, 128, 100));
+    CHECK_FALSE(rig.engine.preview_note(rig.track, 60, 0));
+    // A track the engine does not have, and one with no output, are ignored.
+    CHECK(rig.engine.preview_note(TrackId{9999}, 60, 100));
+    CHECK(rig.engine.preview_note(other, 60, 100));
+    rig.run(2 * preview_frames);
+    CHECK(rig.synth().empty());
+    CHECK(rig.drums().empty());
+    // Velocities above 127 are held to it.
+    REQUIRE(rig.engine.preview_note(rig.track, 61, 255));
+    rig.run(64);
+    CHECK(rig.synth() == std::vector<Ev>{on(2 * preview_frames, 2, 61, 127)});
+}
+
+TEST_CASE("A previewed note ends where it began when the track's output changes, or the track goes",
+          "[engine][MID-28][MID-11]")
+{
+    SECTION("the output changes")
+    {
+        Rig rig;
+        rig.update();
+        REQUIRE(rig.engine.preview_note(rig.track, 64, 90));
+        rig.run(640);
+        rig.project.set_track_midi_output(rig.track, MidiOutputTarget{.port = "Drums", .channel = 1});
+        rig.update();
+        rig.run(640);
+        CHECK(rig.synth() == std::vector<Ev>{on(0, 2, 64, 90), off(640, 2, 64)});
+        CHECK(rig.drums().empty());
+        rig.run(2 * preview_frames);
+        CHECK(rig.synth().size() == 2);
+        CHECK(rig.drums().empty());
+    }
+    SECTION("the track is removed")
+    {
+        Rig rig;
+        const TrackId other = rig.project.add_midi_track("Other");
+        (void)other;
+        rig.update();
+        REQUIRE(rig.engine.preview_note(rig.track, 64, 90));
+        rig.run(640);
+        rig.project.remove_track(rig.track);
+        rig.update();
+        rig.run(2 * preview_frames);
+        CHECK(rig.synth() == std::vector<Ev>{on(0, 2, 64, 90), off(640, 2, 64)});
+    }
+}
+
+TEST_CASE("A previewed note is also ended when the engine is released, and by a stopped transport",
+          "[engine][MID-28][MID-11]")
+{
+    SECTION("released")
+    {
+        Rig rig;
+        rig.update();
+        REQUIRE(rig.engine.preview_note(rig.track, 64, 90));
+        rig.run(640);
+        const std::uint64_t released_at = rig.device.frames_run();
+        rig.engine.release();
+        rig.run(64 * 4);
+        const auto events = rig.synth();
+        REQUIRE(events.size() == 2);
+        CHECK(events[1].pitch == 64);
+        CHECK_FALSE(events[1].on);
+        CHECK(events[1].frame >= released_at);
+        CHECK(events[1].frame < released_at + 64);
+    }
+    SECTION("the transport stops while a clip plays")
+    {
+        Rig rig;
+        const ClipId clip = rig.clip(0, {note(60, 0, 3 * quarter)});
+        rig.update();
+        REQUIRE(rig.engine.launch_clip(rig.track, clip));
+        rig.run(640);
+        REQUIRE(rig.engine.preview_note(rig.track, 72, 90));
+        rig.run(640);
+        rig.engine.transport().stop();
+        rig.run(2 * preview_frames);
+        std::size_t on_72 = 0;
+        std::size_t off_72 = 0;
+        for (const Ev& event : rig.synth()) {
+            if (event.pitch == 72) {
+                (event.on ? on_72 : off_72) += 1;
+            }
+        }
+        CHECK(on_72 == 1);
+        CHECK(off_72 == 1);
+    }
+}

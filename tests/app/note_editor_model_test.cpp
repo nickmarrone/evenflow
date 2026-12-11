@@ -1667,3 +1667,136 @@ TEST_CASE("A velocity change is heard on the clip's next pass", "[app][MID-27][R
     rig.device.step(bar_frames);
     CHECK(on_velocity() == 40);
 }
+
+// ---- Preview (MID-28) ----------------------------------------------------------------
+
+namespace {
+
+constexpr std::size_t preview_frames = 12'000; // Engine::preview_seconds at 48 kHz
+
+// The note-on velocities the port has received.
+std::vector<int> note_on_velocities(Rig& rig)
+{
+    std::vector<int> found;
+    for (const auto& record : rig.device.midi_events(0)) {
+        if (record.message.is_note_on()) {
+            found.push_back(record.message.data2);
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("Preview is off until it is turned on, and then a double-click's note sounds",
+          "[app][MID-28]")
+{
+    Rig rig;
+    CHECK_FALSE(rig.editor.preview());
+    REQUIRE(rig.click(0, 60).message.empty());
+    rig.device.step(64);
+    CHECK(rig.heard().empty());
+
+    rig.editor.set_preview(true);
+    CHECK(rig.editor.preview());
+    REQUIRE(rig.click(4 * step_ticks, 64).message.empty());
+    rig.device.step(64);
+    CHECK(rig.heard() == std::vector<std::string>{"on 64 @ 64"});
+    // It ends by itself, with no clip playing and the transport stopped.
+    rig.device.step(2 * preview_frames);
+    CHECK(rig.heard() == std::vector<std::string>{"on 64 @ 64", "off 64 @ " + std::to_string(64 + preview_frames)});
+    // Previewing changed nothing in the Project but the note itself.
+    CHECK(rig.clip().notes.size() == 2);
+}
+
+TEST_CASE("Pressing a note sounds it; taking it out of the selection does not",
+          "[app][MID-28]")
+{
+    Rig rig;
+    rig.put(note(60, 0, 2 * step_ticks));
+    rig.put(note(67, 4 * step_ticks, 2 * step_ticks, 50));
+    rig.editor.set_preview(true);
+    rig.session.save();
+
+    (void)rig.press(step_ticks, 60);
+    (void)rig.editor.release(rig.x_at(step_ticks), rig.y_at(60), false);
+    rig.device.step(64);
+    CHECK(rig.heard() == std::vector<std::string>{"on 60 @ 0"});
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    // Adding to the selection sounds the added note; taking it out is silent.
+    (void)rig.press(5 * step_ticks, 67, true);
+    (void)rig.editor.release(rig.x_at(5 * step_ticks), rig.y_at(67), false);
+    rig.device.step(64);
+    CHECK(note_on_velocities(rig) == std::vector{100, 50});
+    (void)rig.press(5 * step_ticks, 67, true);
+    rig.device.step(64);
+    CHECK(note_on_velocities(rig) == std::vector{100, 50});
+}
+
+TEST_CASE("A move sounds the moved notes as it is made, not while it is dragged", "[app][MID-28]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, 2 * step_ticks));
+    rig.editor.set_preview(true);
+    (void)rig.press(3 * step_ticks, 60);
+    rig.device.step(64);
+    rig.device.clear_midi_events(); // the press sounded it
+    (void)rig.drag_to(5 * step_ticks, 64);
+    rig.device.step(64);
+    CHECK(rig.heard().empty());
+    (void)rig.release_at(5 * step_ticks, 64);
+    rig.device.step(64);
+    REQUIRE(rig.clip().notes.size() == 1);
+    REQUIRE(rig.heard().size() == 1);
+    CHECK(rig.heard()[0].starts_with("on 64"));
+
+    // The arrow keys too.
+    rig.device.clear_midi_events();
+    (void)rig.editor.nudge(rig.target(), 0, 1);
+    rig.device.step(64);
+    REQUIRE(rig.heard().size() == 1);
+    CHECK(rig.heard()[0].starts_with("on 65"));
+}
+
+TEST_CASE("A velocity change sounds the note at its new velocity", "[app][MID-28][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 100));
+    (void)rig.press(0, 60);
+    rig.editor.set_preview(true);
+    REQUIRE(rig.editor.set_velocity(rig.target(), 35).message.empty());
+    rig.device.step(64);
+    CHECK(note_on_velocities(rig) == std::vector{35});
+}
+
+TEST_CASE("Only a few notes of a large group sound at once", "[app][MID-28]")
+{
+    Rig rig;
+    for (int n = 0; n < 20; ++n) {
+        rig.put(note(static_cast<std::uint8_t>(40 + n), 0, step_ticks));
+    }
+    rig.editor.select_all(rig.target());
+    rig.editor.set_preview(true);
+    (void)rig.editor.nudge(rig.target(), 1, 0);
+    rig.device.step(64);
+    CHECK(note_on_velocities(rig).size() == NoteEditorModel::max_previewed);
+}
+
+TEST_CASE("An edit that is refused makes no sound", "[app][MID-28]")
+{
+    Rig rig;
+    rig.editor.set_preview(true);
+    const auto stale = rig.target();
+    rig.session.grid().select_track(rig.track_index);
+    rig.editor.refresh();
+    CHECK_FALSE(rig.editor.double_click(stale, 10, 10).message.empty());
+    rig.device.step(64);
+    CHECK(rig.heard().empty());
+    // Nor does a click past the clip's end.
+    rig.session.grid().select_slot(rig.track_index, 0);
+    rig.editor.refresh();
+    CHECK_FALSE(rig.editor.double_click(rig.target(), area_width + 50, 60).message.empty());
+    rig.device.step(64);
+    CHECK(rig.heard().empty());
+}

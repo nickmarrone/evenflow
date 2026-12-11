@@ -57,6 +57,11 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
     snap_button_.setToggleState(model_.snap(), juce::dontSendNotification);
     snap_button_.onClick = [this] { model_.set_snap(snap_button_.getToggleState()); };
     addAndMakeVisible(snap_button_);
+    preview_button_.setTooltip("Play notes through the track's instrument or MIDI output as they "
+                               "are added, clicked, moved or given a velocity.");
+    preview_button_.setToggleState(model_.preview(), juce::dontSendNotification);
+    preview_button_.onClick = [this] { model_.set_preview(preview_button_.getToggleState()); };
+    addAndMakeVisible(preview_button_);
 
     velocity_field_.setTooltip("The selected notes' velocity, 1 to 127. Type a value and press "
                                "Return to set them.");
@@ -117,6 +122,7 @@ void NoteEditorView::update_toolbar()
 {
     grid_button_.setButtonText("Grid: " + text_of(NoteEditorModel::grid_name(model_.grid())));
     snap_button_.setToggleState(model_.snap(), juce::dontSendNotification);
+    preview_button_.setToggleState(model_.preview(), juce::dontSendNotification);
     const bool shown = model_.view().shown;
     velocity_field_.setVisible(shown);
     if (!velocity_field_.hasKeyboardFocus(true)) {
@@ -145,6 +151,7 @@ void NoteEditorView::resized()
     grid_button_.setBounds(4, 2, 118, toolbar_height - 4);
     snap_button_.setBounds(grid_button_.getRight() + 6, 2, 64, toolbar_height - 4);
     const auto lane = lane_area();
+    preview_button_.setBounds(snap_button_.getRight() + 6, 2, 80, toolbar_height - 4);
     velocity_field_.setBounds(4, lane.getY() + 18, keyboard_width - 8, 20);
     repaint();
 }

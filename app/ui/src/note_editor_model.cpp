@@ -542,6 +542,25 @@ int NoteEditorModel::velocity_bar_height(int velocity, int lane_height) noexcept
                       std::max(2, lane_height));
 }
 
+void NoteEditorModel::audition(engine::TrackId track, const MidiNote& note) const noexcept
+{
+    if (preview_) {
+        (void)engine_.preview_note(track, note.pitch, note.velocity);
+    }
+}
+
+void NoteEditorModel::audition(engine::TrackId track,
+                               const std::vector<engine::NotePlacement>& placements) const noexcept
+{
+    std::size_t played = 0;
+    for (const auto& placement : placements) {
+        if (played++ >= max_previewed) {
+            break;
+        }
+        audition(track, placement.note);
+    }
+}
+
 // ---- Edits -----------------------------------------------------------------------
 
 NoteEditorModel::Result NoteEditorModel::double_click(const Target& target, int x, int y,
@@ -610,6 +629,7 @@ NoteEditorModel::Result NoteEditorModel::add_note(const Place& place, int x, int
                         .velocity = default_velocity};
     session_.project().add_midi_note(place.track, place.scene, note);
     engine_.update(session_.project());
+    audition(place.track, note);
     Rect dirty = box_of(note).rect;
     dirty.width = std::max(dirty.width, min_note_width);
     return changed(dirty);
@@ -700,9 +720,11 @@ NoteEditorModel::Result NoteEditorModel::press(const Target& target, int x, int 
         if (extend) {
             if (!selection_.erase(key)) {
                 selection_.insert(key);
+                audition(place->track, note);
             }
             return whole_area();
         }
+        audition(place->track, note);
         switch (hit_at(x, y)) {
         case Hit::left_edge:
             gesture.kind = Gesture::Kind::resize_left;
@@ -903,6 +925,7 @@ NoteEditorModel::Result NoteEditorModel::apply(const Place& place, const Change&
     }
     session_.project().place_midi_notes(place.track, place.scene, placements, copy);
     engine_.update(session_.project());
+    audition(place.track, placements);
     selection_.clear();
     for (const auto& placement : placements) {
         selection_.insert(key_of(placement.note));
@@ -1090,6 +1113,7 @@ NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int
     }
     session_.project().place_midi_notes(place.track, place.scene, placements, false);
     engine_.update(session_.project());
+    audition(place.track, placements);
     return whole_area();
 }
 
@@ -1116,6 +1140,7 @@ NoteEditorModel::Result NoteEditorModel::set_velocity(const Target& target, int 
         }
         session_.project().place_midi_notes(place->track, place->scene, placements, false);
         engine_.update(session_.project());
+        audition(place->track, placements);
         return whole_area();
     } catch (const std::exception&) {
         return refused("That cannot be done to this clip.");

@@ -248,8 +248,101 @@ void MidiPlayer::end_all(std::uint32_t frame, const NoteOutputs& out) noexcept E
     }
 }
 
+void MidiPlayer::send_note_on(const MidiDestination& to, std::uint8_t pitch,
+                              std::uint8_t velocity, std::uint32_t frame,
+                              const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if (to.instrument != nullptr) {
+        if (out.instrument != nullptr && out.instrument->play(to.instrument)) {
+            out.instrument->note_on(pitch, velocity, frame);
+        }
+    } else if (to.port >= 0 && static_cast<std::size_t>(to.port) < out.ports.size()) {
+        out.ports[static_cast<std::size_t>(to.port)]->push(
+            frame, MidiMessage::note_on(to.channel, pitch, velocity));
+    }
+}
+
+void MidiPlayer::send_note_off(const MidiDestination& to, std::uint8_t pitch, std::uint32_t frame,
+                               const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if (to.instrument != nullptr) {
+        if (out.instrument != nullptr && out.instrument->play(to.instrument)) {
+            out.instrument->note_off(pitch, frame);
+        }
+    } else if (to.port >= 0 && static_cast<std::size_t>(to.port) < out.ports.size()) {
+        out.ports[static_cast<std::size_t>(to.port)]->push(frame,
+                                                           MidiMessage::note_off(to.channel, pitch));
+    }
+}
+
+void MidiPlayer::preview(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    if (pitch > MidiNote::max_pitch || velocity == 0) {
+        return;
+    }
+    preview_velocity_[pitch] = std::min(velocity, MidiNote::max_velocity);
+    preview_length_[pitch] = std::max<std::uint32_t>(frames, 1);
+    previews_ = true;
+}
+
+void MidiPlayer::end_all_previews(std::uint32_t frame, const NoteOutputs& out) noexcept
+    EVENFLOW_REALTIME
+{
+    for (std::uint8_t pitch = 0; pitch <= MidiNote::max_pitch; ++pitch) {
+        if (previewing_[pitch]) {
+            send_note_off(preview_sent_to_, pitch, frame, out);
+            previewing_[pitch] = false;
+        }
+        preview_left_[pitch] = 0;
+    }
+}
+
+void MidiPlayer::render_preview(std::uint32_t frames, MidiDestination destination,
+                                const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if (!previews_) {
+        return;
+    }
+    // Notes that sound where the track no longer sends end there, now.
+    if (end_previews_ || !(preview_sent_to_ == destination)) {
+        end_all_previews(0, out);
+        if (end_previews_) {
+            preview_velocity_.fill(0);
+            end_previews_ = false;
+        }
+    }
+    preview_sent_to_ = destination;
+    bool any = false;
+    for (std::uint8_t pitch = 0; pitch <= MidiNote::max_pitch; ++pitch) {
+        if (preview_velocity_[pitch] != 0) {
+            if (previewing_[pitch]) {
+                send_note_off(destination, pitch, 0, out);
+            }
+            send_note_on(destination, pitch, preview_velocity_[pitch], 0, out);
+            preview_velocity_[pitch] = 0;
+            previewing_[pitch] = true;
+            preview_left_[pitch] = preview_length_[pitch];
+        }
+        if (previewing_[pitch]) {
+            if (preview_left_[pitch] < frames) {
+                send_note_off(destination, pitch, preview_left_[pitch], out);
+                previewing_[pitch] = false;
+                preview_left_[pitch] = 0;
+            } else {
+                preview_left_[pitch] -= frames;
+                any = true;
+            }
+        }
+    }
+    previews_ = any;
+}
+
 void MidiPlayer::silence(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
+    end_all_previews(0, out);
+    preview_velocity_.fill(0);
+    previews_ = false;
     end_all(0, out);
     playing_ = false;
     pending_ = Pending::none;
@@ -848,6 +941,9 @@ void RenderGraph::render_midi(const TransportBlock& block,
         track.midi_player.render(
             block, track.midi_clips, track.midi_destination,
             NoteOutputs{.ports = ports, .instrument = track.leaving ? nullptr : notes});
+        track.midi_player.render_preview(
+            block.frames(), track.midi_destination,
+            NoteOutputs{.ports = ports, .instrument = track.leaving ? nullptr : notes});
     }
 }
 
@@ -1141,6 +1237,8 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
         old.player.stop(fade_frames);
         old.midi_player.stop();
+        // A track the edit removed ends its previewed notes where they began.
+        old.midi_player.end_previews();
     }
 }
 

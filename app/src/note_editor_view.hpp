@@ -15,8 +15,10 @@ namespace evenflow::app {
 // each note's velocity.
 //
 // The toolbar holds the Grid button (a menu of the grid step: follow the zoom,
-// or 1/1 to 1/64, straight or triplet) and the Snap toggle (MID-26). Hold Alt
-// while dragging or double-clicking to ignore snapping for that gesture.
+// or 1/1 to 1/64, straight or triplet), the Snap toggle (MID-26), and the Preview
+// toggle (MID-28, off at first), which sounds notes as they are added, pressed,
+// moved or given a velocity. Hold Alt while dragging or double-clicking to
+// ignore snapping for that gesture.
 //
 // Velocity (MID-27): drag the handle at the top of a note's bar in the lane (the
 // selected notes change together), or Shift+Alt-drag a note itself, or type a
@@ -84,6 +86,7 @@ private:
     NoteEditorModel& model_;
     juce::TextButton grid_button_;
     juce::ToggleButton snap_button_{"Snap"};
+    juce::ToggleButton preview_button_{"Preview"};
     juce::TextEditor velocity_field_;
 };
 

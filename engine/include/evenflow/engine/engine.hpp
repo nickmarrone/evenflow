@@ -40,6 +40,14 @@ struct ClipCommand {
     SceneId scene{}; // for launch_scene
 };
 
+// A note to preview on its way from the UI thread to the audio thread (used
+// inside Engine).
+struct PreviewCommand {
+    TrackId track{};
+    std::uint8_t pitch = 0;
+    std::uint8_t velocity = 0;
+};
+
 // What a track is playing, as the audio thread last reported it.
 struct TrackPlayback {
     // The clip playing, if any (a clip fading out after a stop is not).
@@ -116,6 +124,9 @@ public:
     // How long a gain takes to reach a new mixer value: a few milliseconds,
     // short enough to feel immediate and long enough not to click (proposed).
     static constexpr double mixer_ramp_seconds = 0.005;
+    // How long a previewed note sounds (MID-28): a short fixed time, so that
+    // every one ends by itself (proposed).
+    static constexpr double preview_seconds = 0.25;
 
     Engine() = default;
     // With another time source for the dropout and CPU load measurement
@@ -239,6 +250,20 @@ public:
     // Returns false if too many commands are waiting.
     bool stop_track(TrackId track) noexcept;
 
+    // Plays `pitch` at `velocity` on the MIDI Track `track` for preview_seconds
+    // (MID-28), through the track's Instrument or out of its MIDI output
+    // port, as the track's clips would, but whether or not the transport runs
+    // and alongside any clip that plays. It starts on the first frame of the
+    // next block and always ends: when its time is up, at once if the
+    // track's output changes or the track is removed, and when the engine is
+    // released. Asking again for a pitch that sounds ends it and starts it
+    // again. A velocity above 127 is held to it. Ignored, on the audio thread,
+    // if the track as last handed over by update() is not a MIDI Track.
+    // UI thread, one thread at a time, like launch_clip(); never allocates.
+    // Returns false, sending nothing, for a pitch above 127, a velocity of 0,
+    // or if too many previews are already waiting.
+    bool preview_note(TrackId track, std::uint8_t pitch, std::uint8_t velocity) noexcept;
+
     // Frees the graphs the audio thread has finished with, and with them the
     // audio of clips no longer in the Project. update() calls it too; call it
     // regularly, as from a UI timer, so memory is not held after edits.
@@ -296,6 +321,7 @@ private:
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
+    void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, const ClipCommand& command,
@@ -307,6 +333,7 @@ private:
 
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
+    static constexpr std::size_t preview_capacity = 64;
     static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
@@ -323,6 +350,7 @@ private:
     // UI thread to audio thread.
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
+    SpscQueue<PreviewCommand, preview_capacity> previews_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
@@ -358,6 +386,8 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
+    // Audio thread (and prepare()): how long a previewed note lasts, in frames.
+    std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;
     // The Sandbox missed a block and has not caught up yet: already reported.
     bool sandbox_late_ = false;

@@ -44,6 +44,8 @@ void Engine::prepare(const AudioFormat& format)
     fade_frames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * fade_seconds)));
     seconds_per_frame_ = 1.0 / rate;
+    preview_frames_ = static_cast<std::uint32_t>(
+        std::max(1.0, std::min(std::round(rate * preview_seconds), 4.0e9)));
     ramp_frames_ = std::max<std::size_t>(
         1, static_cast<std::size_t>(std::lround(rate * mixer_ramp_seconds)));
     // A longer block is rendered in parts the Sandbox takes in one go.
@@ -107,6 +109,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 
     take_pending_graph();
     apply_commands(transport);
+    apply_previews();
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
             if (!transport.playing()) {
@@ -595,6 +598,29 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
                 next_launch_boundary(transport.first_tick(), current_->stop_step()));
         }
         break;
+    }
+}
+
+bool Engine::preview_note(TrackId track, std::uint8_t pitch, std::uint8_t velocity) noexcept
+{
+    if (pitch > MidiNote::max_pitch || velocity == 0) {
+        return false;
+    }
+    return previews_.try_push(PreviewCommand{
+        .track = track, .pitch = pitch, .velocity = std::min(velocity, MidiNote::max_velocity)});
+}
+
+void Engine::apply_previews() noexcept EVENFLOW_REALTIME
+{
+    // Taken whether or not there is a graph, so that none waits for ever.
+    while (const auto command = previews_.try_pop()) {
+        if (current_ == nullptr) {
+            continue;
+        }
+        TrackNode* track = current_->find(command->track);
+        if (track != nullptr && track->kind == TrackKind::midi) {
+            track->midi_player.preview(command->pitch, command->velocity, preview_frames_);
+        }
     }
 }
 

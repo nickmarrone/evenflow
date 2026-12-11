@@ -60,6 +60,12 @@ namespace evenflow::app {
 // same amount, clamped to 1..127; or by setting the selected notes to a value.
 // Like a move, it is one Project edit, made on release.
 //
+// Preview (MID-28), off by default, plays a note through the track's Instrument
+// or MIDI output (Engine::preview_note(), a fixed short note) when one is added,
+// pressed, or, as its edit is made, moved, copied or given a new velocity (at
+// most a handful of notes of a group). It sounds whether or not the transport
+// runs, and changes nothing in the Project.
+//
 // UI thread only. The session and the engine must outlive it.
 class NoteEditorModel {
 public:
@@ -175,6 +181,11 @@ public:
     // False, changing nothing, if `grid` is not one of grid_choices().
     bool set_grid(const Grid& grid);
     [[nodiscard]] const Grid& grid() const noexcept { return grid_; }
+    // Preview on or off (off by default).
+    void set_preview(bool on) noexcept { preview_ = on; }
+    [[nodiscard]] bool preview() const noexcept { return preview_; }
+    // The most notes of a group that sound at once as an edit is made.
+    static constexpr std::size_t max_previewed = 8;
     // Snapping on (the default) or off.
     void set_snap(bool on) noexcept { snap_ = on; }
     [[nodiscard]] bool snap() const noexcept { return snap_; }
@@ -376,6 +387,9 @@ private:
     [[nodiscard]] Result begin_velocity(const Target& target, const Key& key, int y,
                                         double velocity_per_pixel);
     [[nodiscard]] Result finish_velocity(const Place& place, int delta);
+    void audition(engine::TrackId track, const engine::MidiNote& note) const noexcept;
+    void audition(engine::TrackId track,
+                  const std::vector<engine::NotePlacement>& placements) const noexcept;
     [[nodiscard]] bool snaps(bool free) const noexcept { return snap_ && !free; }
 
     [[nodiscard]] std::optional<Place> find(const Target& target) const;
@@ -411,6 +425,7 @@ private:
     std::set<Key> selection_;
     Grid grid_;
     bool snap_ = true;
+    bool preview_ = false;
     Gesture gesture_;
 };
 
