@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// Saving and opening a Project folder (PRJ-1..5, ADR 0008).
+// Saving and opening a Project folder (PRJ-1..5, PRJ-10, PRJ-11, ADR 0008).
 //
 // A Project folder holds the document `project.json`, the `media/` folder of
 // imported files, and the `state/` and `autosave/` folders (PRJ-1). The
@@ -23,6 +23,7 @@
 //
 // All of this does file I/O: call it on the UI thread, never the audio thread.
 
+#include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <filesystem>
@@ -73,20 +74,27 @@ private:
 
 // Writes the Project's document into its folder, making the folder and its
 // `media/`, `state/` and `autosave/` folders if they are missing (PRJ-1). The
-// document is written under a temporary name and renamed over the old one;
-// if the folder already holds exactly these bytes, nothing is written.
-// Throws std::filesystem::filesystem_error if it cannot be written.
-void save_project(const Project& project);
+// document is written durably (write_file_durably(): a temporary, flushed,
+// then renamed over the old one), so a crash during the save leaves the old
+// Project or the new one, never a mixture (PRJ-10). If the folder already
+// holds exactly these bytes, nothing is written. `observer` is told of each
+// step. Throws std::filesystem::filesystem_error if it cannot be written.
+void save_project(const Project& project, const DurableObserver& observer = {});
 
 // Save As (PRJ-11): makes `folder`, which must not exist or be empty, a new
 // Project folder holding the Project's document and its media. Each media
 // file inside the old Project folder is hard-linked into the new one where
 // the file system allows, and copied where it does not; files referenced in
-// place (absolute paths, PRJ-4) stay where they are. The Project is then kept
-// in `folder`. Throws std::filesystem::filesystem_error if `folder` is not
-// empty or anything cannot be written; the Project is then unchanged and
-// nothing is left in `folder`.
-void save_project_as(Project& project, const std::filesystem::path& folder);
+// place (absolute paths, PRJ-4) stay where they are. The media reach the disk
+// before the document is written, and the document is written last, durably,
+// so a crash leaves the old Project as it was and the new folder either
+// without a document or complete (PRJ-10). `observer` is told of each step.
+// The Project is then kept in `folder`. Throws
+// std::filesystem::filesystem_error if `folder` is not empty or anything
+// cannot be written; the Project is then unchanged and nothing is left in
+// `folder`.
+void save_project_as(Project& project, const std::filesystem::path& folder,
+                     const DurableObserver& observer = {});
 
 // Opens the Project in `folder`: reads its document with
 // read_project_document(). Throws ProjectFileError (or NewerProjectError) if

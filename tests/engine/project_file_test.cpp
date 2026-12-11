@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Saving and opening the Project document (PRJ-1..5, PRJ-11).
+// Saving and opening the Project document (PRJ-1..5, PRJ-10, PRJ-11).
 
 #include "wav_writer.hpp"
 
@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,11 +23,13 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using evenflow::engine::AudioClip;
 using evenflow::engine::Colour;
 using evenflow::engine::DecodeCache;
+using evenflow::engine::DurableStep;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
 using evenflow::engine::NewerProjectError;
@@ -877,6 +880,147 @@ TEST_CASE("Save As makes a new Project folder holding the document and its media
         CHECK(full.project.folder() == target);
         CHECK_FALSE(fs::exists(elsewhere / "project.json"));
         CHECK_FALSE(fs::exists(elsewhere / "media"));
+    }
+}
+
+// A crash cannot be staged in a test, but the observer stops a save between
+// its steps, and what is on the disk then is what a crash at that point would
+// leave. (The flushes carry it through a power cut; the order is checked.)
+
+TEST_CASE("A save killed at any point leaves a Project that opens", "[engine][PRJ-10]")
+{
+    FullProject full;
+    save_project(full.project);
+    const fs::path folder = full.folder.path();
+    const std::string old_document = text_of(document_in(folder));
+    full.project.rename_scene(0, "Verse, renamed so the document changes length");
+    (void)full.project.add_audio_track("One more");
+    const std::string new_document = project_document(full.project);
+    REQUIRE(new_document != old_document);
+
+    std::vector<DurableStep> steps;
+    save_project(full.project, [&](DurableStep step, const fs::path&) {
+        steps.push_back(step);
+        TempFolder cache;
+        const Project opened = open_project(folder, services_in(cache));
+        const std::string found = project_document(opened);
+        CHECK((found == old_document || found == new_document));
+    });
+    CHECK(text_of(document_in(folder)) == new_document);
+    // The new document reached the disk before it replaced the old one, and
+    // the folder after.
+    CHECK(steps == std::vector<DurableStep>{DurableStep::temporary_written,
+                                            DurableStep::file_flushed, DurableStep::replaced,
+                                            DurableStep::folder_flushed});
+}
+
+TEST_CASE("A first save killed at any point leaves no document or a whole one",
+          "[engine][PRJ-10][PRJ-1]")
+{
+    TempFolder parent;
+    const fs::path folder = parent.path() / "Song";
+    Project project(folder);
+    (void)project.add_audio_track("Audio 1");
+    const std::string document = project_document(project);
+
+    std::vector<std::pair<DurableStep, fs::path>> steps;
+    save_project(project, [&](DurableStep step, const fs::path& path) {
+        steps.emplace_back(step, path);
+        if (fs::exists(document_in(folder))) {
+            CHECK(text_of(document_in(folder)) == document);
+        }
+    });
+    CHECK(text_of(document_in(folder)) == document);
+    // The new folder is flushed into its parent before anything goes in it.
+    REQUIRE(steps.size() >= 2);
+    CHECK(steps[0] == std::pair{DurableStep::folder_made, folder});
+    CHECK(steps[1] == std::pair{DurableStep::folder_flushed, parent.path()});
+}
+
+TEST_CASE("A temporary document left by a crash is ignored by Open and replaced by Save",
+          "[engine][PRJ-10]")
+{
+    FullProject full;
+    save_project(full.project);
+    const fs::path folder = full.folder.path();
+    const fs::path leftover = evenflow::engine::temporary_name_for(document_in(folder));
+    evenflow::test::write_file(leftover, Bytes{'{', '"', 'h', 'a'});
+
+    TempFolder cache;
+    const Project opened = open_project(folder, services_in(cache));
+    check_same(full.project, opened);
+
+    full.project.rename_scene(0, "Changed");
+    save_project(full.project);
+    CHECK(text_of(document_in(folder)) == project_document(full.project));
+    CHECK_FALSE(fs::exists(leftover));
+}
+
+TEST_CASE("Save As killed at any point leaves the old Project, and the new one whole or "
+          "without a document",
+          "[engine][PRJ-10][PRJ-11]")
+{
+    FullProject full;
+    save_project(full.project);
+    const fs::path old_folder = full.folder.path();
+    const std::string old_document = text_of(document_in(old_folder));
+    TempFolder parent;
+    const fs::path target = parent.path() / "Copy";
+    const Project expected = open_project(old_folder, services_in(full.cache));
+
+    std::vector<std::pair<DurableStep, fs::path>> steps;
+    save_project_as(full.project, target, [&](DurableStep step, const fs::path& path) {
+        steps.emplace_back(step, path);
+        CHECK(text_of(document_in(old_folder)) == old_document);
+        if (fs::exists(document_in(target))) {
+            TempFolder cache;
+            const Project opened = open_project(target, services_in(cache));
+            check_same(expected, opened);
+        }
+    });
+    CHECK(full.project.folder() == target);
+
+    // Every copied file and every folder holding media reached the disk
+    // before the document was written.
+    const auto written = std::find_if(steps.begin(), steps.end(), [](const auto& step) {
+        return step.first == DurableStep::temporary_written;
+    });
+    REQUIRE(written != steps.end());
+    const std::vector<std::pair<DurableStep, fs::path>> before(steps.begin(), written);
+    const auto happened = [&](DurableStep step, const fs::path& path) {
+        return std::find(before.begin(), before.end(), std::pair{step, path}) != before.end();
+    };
+    std::size_t media = 0;
+    for (const auto& [step, path] : before) {
+        if (step == DurableStep::media_copied) {
+            CHECK(happened(DurableStep::file_flushed, path));
+        }
+        if (step == DurableStep::media_copied || step == DurableStep::media_linked) {
+            ++media;
+            CHECK(happened(DurableStep::folder_flushed, path.parent_path()));
+        }
+    }
+    CHECK(media >= 2);
+    CHECK(happened(DurableStep::folder_flushed, parent.path()));
+}
+
+TEST_CASE("Save As on the same file system hard-links media", "[engine][PRJ-11]")
+{
+    FullProject full;
+    TempFolder parent;
+    const fs::path target = parent.path() / "Copy";
+    REQUIRE(fs::hard_link_count(full.folder.path() / "media" / "kick.wav") == 1);
+
+    std::vector<std::pair<DurableStep, fs::path>> steps;
+    save_project_as(full.project, target,
+                    [&](DurableStep step, const fs::path& path) { steps.emplace_back(step, path); });
+
+    for (const char* name : {"kick.wav", "pad.wav"}) {
+        const fs::path linked = target / "media" / name;
+        CHECK(fs::hard_link_count(linked) == 2);
+        CHECK(fs::equivalent(linked, full.folder.path() / "media" / name));
+        CHECK(std::find(steps.begin(), steps.end(), std::pair{DurableStep::media_linked, linked}) !=
+              steps.end());
     }
 }
 
