@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/cv.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -40,6 +42,15 @@ struct StereoPair {
     friend bool operator==(const StereoPair&, const StereoPair&) = default;
 };
 
+// An output channel the user marked as a CV output, with its span (CV-1,
+// CV-2).
+struct CvMark {
+    std::size_t channel = 0;
+    double span_volts = engine::default_cv_span_volts;
+
+    friend bool operator==(const CvMark&, const CvMark&) = default;
+};
+
 // The named channels of one direction (inputs or outputs) and the stereo pairs
 // the user made of them (IO-4). Names are what tracks choose from, so every
 // name is non-empty and unique among the channels and pairs. A channel is in at
@@ -53,8 +64,9 @@ public:
     // `count` channels named "<prefix> 1", "<prefix> 2", ...
     ChannelLayout(std::string_view prefix, std::size_t count);
     // A layout as stored, not checked: see problem().
-    ChannelLayout(std::vector<std::string> names, std::vector<StereoPair> pairs)
-        : names_(std::move(names)), pairs_(std::move(pairs))
+    ChannelLayout(std::vector<std::string> names, std::vector<StereoPair> pairs,
+                  std::vector<CvMark> cv_marks = {})
+        : names_(std::move(names)), pairs_(std::move(pairs)), cv_marks_(std::move(cv_marks))
     {
     }
 
@@ -63,11 +75,28 @@ public:
     [[nodiscard]] const std::vector<StereoPair>& pairs() const noexcept { return pairs_; }
 
     // What a track can choose: the unpaired channels' names and the pairs'
-    // names, in channel order (a pair stands where its left channel is).
+    // names, in channel order (a pair stands where its left channel is). A CV
+    // output is not among them (CV-1).
     [[nodiscard]] std::vector<std::string> selectable_names() const;
 
     // Whether the channel is in a pair.
     [[nodiscard]] bool is_paired(std::size_t channel) const noexcept;
+
+    // ---- CV outputs (CV-1, CV-2) -------------------------------------------
+
+    // Marks the channel as a CV output whose full scale is `span_volts`, or
+    // changes the span of one already marked. False, changing nothing, if
+    // there is no such channel, it is in a pair, or the span is not a
+    // positive, finite number of volts.
+    bool mark_cv(std::size_t channel, double span_volts = engine::default_cv_span_volts);
+    // Makes the channel an ordinary audio channel again.
+    void clear_cv(std::size_t channel);
+    [[nodiscard]] bool is_cv(std::size_t channel) const noexcept;
+    [[nodiscard]] std::optional<double> cv_span(std::size_t channel) const noexcept;
+    // In channel order.
+    [[nodiscard]] const std::vector<CvMark>& cv_marks() const noexcept { return cv_marks_; }
+    // The marks by name, as the engine takes them (Engine::set_cv_outputs()).
+    [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
 
     // Grows with default names ("<prefix> N", the first free), or shrinks,
     // dropping the pairs that used a removed channel.
@@ -92,6 +121,7 @@ private:
 
     std::vector<std::string> names_;
     std::vector<StereoPair> pairs_;
+    std::vector<CvMark> cv_marks_; // by channel
 };
 
 // What the user chose on the audio settings page, and what is kept in their

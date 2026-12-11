@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// CV outputs through the engine, observed through the loopback device: the CV
+// level device's voltage as sample values (CV-1, CV-2, CV-4, CV-5, CV-7,
+// CV-20, CV-21).
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/problem.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using evenflow::engine::AudioBlock;
+using evenflow::engine::AudioCallback;
+using evenflow::engine::AudioFormat;
+using evenflow::engine::DeviceId;
+using evenflow::engine::Engine;
+using evenflow::engine::LaunchQuantization;
+using evenflow::engine::LoopbackDevice;
+using evenflow::engine::Problem;
+using evenflow::engine::ProblemKind;
+using evenflow::engine::Project;
+using evenflow::engine::TrackId;
+using evenflow::test::float_wav_file;
+using evenflow::test::TempFolder;
+
+namespace {
+
+constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+constexpr std::uint32_t block_frames = 64;
+// Main on outputs 0 and 1, then CV outputs on 2 and 3.
+const AudioFormat format{.sample_rate = 48000.0,
+                         .max_block_frames = block_frames,
+                         .input_channels = 4,
+                         .output_channels = 4};
+
+// Sits between the loopback device and the engine and records what the device
+// feeds back: the samples the engine wrote one block earlier.
+class Tap final : public AudioCallback {
+public:
+    explicit Tap(Engine& engine) : engine_(engine) {}
+
+    void prepare(const AudioFormat& stream) override
+    {
+        heard.assign(stream.input_channels, {});
+        engine_.prepare(stream);
+    }
+    void process(const AudioBlock& block) noexcept override
+    {
+        for (std::size_t c = 0; c < heard.size(); ++c) {
+            heard[c].insert(heard[c].end(), block.inputs[c], block.inputs[c] + block.frames);
+        }
+        engine_.process(block);
+    }
+    void release() noexcept override { engine_.release(); }
+
+    // What output channel `c` carried at device frame `frame` (the loopback's
+    // latency is one block).
+    [[nodiscard]] float output(std::size_t c, std::size_t frame) const
+    {
+        return heard[c].at(frame + block_frames);
+    }
+    // Output `c` from device frame 0 on.
+    [[nodiscard]] std::vector<float> output(std::size_t c) const
+    {
+        return {heard[c].begin() + block_frames, heard[c].end()};
+    }
+
+    std::vector<std::vector<float>> heard;
+
+private:
+    Engine& engine_;
+};
+
+// How many of the frames [from, to) of output `c` differ from `value`.
+std::size_t count_not_equal(const Tap& tap, std::size_t c, std::size_t from, std::size_t to,
+                            float value)
+{
+    std::size_t count = 0;
+    for (std::size_t n = from; n < to; ++n) {
+        if (tap.output(c, n) != value) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// A Project with an Audio Track, an Engine with CV outputs "Pitch" (channel 2,
+// 10 V span) and "Mod" (channel 3, 1 V span), and the loopback device around
+// it.
+struct Rig {
+    explicit Rig(const std::filesystem::path& folder = "cv-output-test")
+        : project(folder, 1), track(project.add_audio_track("Audio"))
+    {
+        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
+    }
+    ~Rig() { device.stop(); }
+
+    // Runs until `frames` frames of output have come back through the loopback.
+    void run(std::size_t frames) { device.step(frames + block_frames); }
+
+    Project project;
+    TrackId track;
+    Engine engine;
+    Tap tap{engine};
+    LoopbackDevice device{tap, format};
+};
+
+} // namespace
+
+TEST_CASE("The level reaches the CV output as the expected sample values",
+          "[engine][CV-20][CV-5][CV-1][CV-2]")
+{
+    Rig rig;
+    // The level is in volts across the output's span: 10 V span, 2.5 V is a
+    // quarter of full scale; 1 V span, -0.5 V is minus a half.
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    const TrackId notes = rig.project.add_midi_track("Notes");
+    (void)rig.project.add_cv_level_device(notes, "Mod", -0.5);
+    rig.engine.update(rig.project);
+
+    // Not a multiple of the block size, so a block ends mid-run.
+    rig.run(1000);
+    for (std::size_t n = 0; n < 1000; ++n) {
+        REQUIRE(rig.tap.output(2, n) == 0.25f);
+        REQUIRE(rig.tap.output(3, n) == -0.5f);
+        // Main's outputs carry audio, and nothing plays.
+        REQUIRE(rig.tap.output(0, n) == 0.0f);
+        REQUIRE(rig.tap.output(1, n) == 0.0f);
+    }
+}
+
+TEST_CASE("A CV output nothing sends to sits at 0 V", "[engine][CV-20][CV-1]")
+{
+    Rig rig;
+    // A device with no output, and one naming an output the settings do not
+    // mark.
+    (void)rig.project.add_cv_level_device(rig.track, std::nullopt, 5.0);
+    (void)rig.project.add_cv_level_device(rig.track, "Unknown", 5.0);
+    rig.engine.update(rig.project);
+    rig.run(256);
+    CHECK(count_not_equal(rig.tap, 2, 0, 256, 0.0f) == 0);
+    CHECK(count_not_equal(rig.tap, 3, 0, 256, 0.0f) == 0);
+}
+
+TEST_CASE("A voltage beyond the span is clamped and the output shows it clips",
+          "[engine][CV-4]")
+{
+    Rig rig;
+    const DeviceId high = rig.project.add_cv_level_device(rig.track, "Pitch", 15.0);
+    (void)rig.project.add_cv_level_device(rig.track, "Mod", -4.0);
+    rig.engine.update(rig.project);
+    CHECK_FALSE(rig.engine.cv_clipping(2)); // until the audio thread has it
+    rig.run(256);
+    CHECK(rig.engine.cv_clipping(2));
+    CHECK(rig.engine.cv_clipping(3));
+    CHECK_FALSE(rig.engine.cv_clipping(0));
+    CHECK(count_not_equal(rig.tap, 2, 0, 256, 1.0f) == 0);
+    CHECK(count_not_equal(rig.tap, 3, 0, 256, -1.0f) == 0);
+
+    // The problem is posted once per output, for the status area (UI-22).
+    std::vector<Problem> problems;
+    while (const auto problem = rig.engine.pop_problem()) {
+        problems.push_back(*problem);
+    }
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].kind == ProblemKind::cv_clipping);
+    CHECK(problems[0].subject == 2);
+    CHECK(problems[1].subject == 3);
+
+    // Back within range: no longer clipping, and the value is exact. An edit
+    // that leaves the other output clipping does not post it again.
+    rig.project.set_cv_level(rig.track, high, -10.0);
+    rig.engine.update(rig.project);
+    rig.run(256);
+    CHECK(count_not_equal(rig.tap, 2, 320, 512, -1.0f) == 0);
+    CHECK_FALSE(rig.engine.cv_clipping(2));
+    CHECK(rig.engine.cv_clipping(3));
+    CHECK_FALSE(rig.engine.pop_problem().has_value());
+}
+
+TEST_CASE("CV is written with no smoothing: a new level steps at a block start",
+          "[engine][CV-5]")
+{
+    Rig rig;
+    const DeviceId device = rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    rig.engine.update(rig.project);
+    rig.run(256);
+
+    rig.project.set_cv_level(rig.track, device, 7.5);
+    rig.engine.update(rig.project);
+    rig.run(256);
+
+    // 0.25 up to some block boundary, 0.75 from there on, nothing between.
+    std::size_t step_at = 0;
+    while (step_at < 512 && rig.tap.output(2, step_at) == 0.25f) {
+        ++step_at;
+    }
+    CHECK(step_at >= 256);
+    CHECK(step_at % block_frames == 0);
+    CHECK(count_not_equal(rig.tap, 2, step_at, 512, 0.75f) == 0);
+}
+
+TEST_CASE("Devices sending to one output add their voltages", "[engine][CV-20]")
+{
+    Rig rig;
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    const TrackId notes = rig.project.add_midi_track("Notes");
+    (void)rig.project.add_cv_level_device(notes, "Pitch", 1.25);
+    rig.engine.update(rig.project);
+    rig.run(128);
+    CHECK(count_not_equal(rig.tap, 2, 0, 128, 0.375f) == 0);
+}
+
+TEST_CASE("The span of a CV output scales the level", "[engine][CV-2]")
+{
+    Rig rig;
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    (void)rig.project.add_cv_level_device(rig.track, "Mod", 0.5);
+    rig.engine.update(rig.project);
+    rig.run(128);
+    CHECK(count_not_equal(rig.tap, 2, 0, 128, 0.25f) == 0);
+    CHECK(count_not_equal(rig.tap, 3, 0, 128, 0.5f) == 0);
+
+    // A new span recompiles the Project that was handed over; "Mod" is no
+    // longer marked, so channel 3 is not CV and carries nothing.
+    rig.engine.set_cv_outputs({{"Pitch", 2, 5.0}});
+    rig.run(128);
+    CHECK(count_not_equal(rig.tap, 2, 192, 256, 0.5f) == 0);
+    CHECK(count_not_equal(rig.tap, 3, 192, 256, 0.0f) == 0);
+}
+
+TEST_CASE("The CV device passes the track's audio through unchanged", "[engine][CV-21]")
+{
+    TempFolder sources;
+    std::vector<float> left(500);
+    std::vector<float> right(500);
+    for (std::size_t n = 0; n < left.size(); ++n) {
+        left[n] = 0.001f * static_cast<float>(n % 100) - 0.05f;
+        right[n] = -left[n] * 0.5f;
+    }
+    const auto file = sources.write("tone.wav", float_wav_file(48000, {left, right}));
+
+    // The same Project played with and without the device on the track.
+    const auto play = [&](bool with_device) {
+        TempFolder folder;
+        Rig rig(folder.path());
+        const auto clip = rig.project.import_audio_clip(rig.track, 0, file).id;
+        rig.project.set_launch_quantization(LaunchQuantization::none());
+        if (with_device) {
+            (void)rig.project.add_cv_level_device(rig.track, "Pitch", 3.0);
+        }
+        rig.engine.update(rig.project);
+        REQUIRE(rig.engine.launch_clip(rig.track, clip));
+        rig.run(640);
+        return std::vector<std::vector<float>>{rig.tap.output(0), rig.tap.output(1),
+                                               rig.tap.output(2)};
+    };
+    const auto plain = play(false);
+    const auto with_cv = play(true);
+    REQUIRE(std::any_of(plain[0].begin(), plain[0].end(), [](float v) { return v != 0.0f; }));
+    CHECK(with_cv[0] == plain[0]);
+    CHECK(with_cv[1] == plain[1]);
+    CHECK(std::all_of(with_cv[2].begin(), with_cv[2].end(), [](float v) { return v == 0.3f; }));
+}
+
+TEST_CASE("Only CV is written to a CV output, whatever else is aimed at it",
+          "[engine][CV-1][IO-4]")
+{
+    Rig rig;
+    // The metronome clicks on channel 2, which the settings mark as CV.
+    rig.engine.metronome().set_enabled(true);
+    rig.engine.metronome().set_output(2);
+    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    rig.engine.update(rig.project);
+    REQUIRE(rig.engine.transport().play());
+    rig.run(4800);
+    CHECK(count_not_equal(rig.tap, 2, 0, 4800, 0.25f) == 0);
+}
+
+TEST_CASE("The engine refuses CV outputs it cannot honour", "[engine][CV-1][CV-2][IO-4]")
+{
+    Engine engine;
+    // Main goes to the first two outputs (TRK-13): never CV.
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"Left", 0, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"Right", 1, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 0.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, -1.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, not_a_number}}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0}, {"A", 3, 10.0}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0}, {"B", 2, 10.0}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_cv_outputs({{"", 2, 10.0}}), std::invalid_argument);
+    CHECK_NOTHROW(engine.set_cv_outputs({{"A", 2, 10.0}, {"B", 3, 1.0}}));
+    CHECK_NOTHROW(engine.set_cv_outputs({}));
+}
+
+TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]")
+{
+    Engine engine;
+    Tap tap(engine);
+    Project project("cv-output-test", 1);
+    const TrackId track = project.add_audio_track("Audio");
+    (void)project.add_cv_level_device(track, "Pitch", 5.0);
+    engine.set_cv_outputs({{"Pitch", 2, 10.0}});
+    engine.update(project);
+
+    std::vector<std::vector<float>> storage(4, std::vector<float>(block_frames, -7.0f));
+    std::vector<float*> outputs;
+    for (auto& channel : storage) {
+        outputs.push_back(channel.data());
+    }
+    const std::vector<const float*> inputs(4, storage[0].data());
+    const AudioBlock block{.inputs = inputs, .outputs = outputs, .frames = block_frames};
+
+    tap.prepare(format);
+    tap.process(block);
+    // Held while the engine runs.
+    CHECK(storage[2].front() == 0.5f);
+    CHECK(storage[2].back() == 0.5f);
+
+    // A device that calls once more after release() gets silence on every
+    // output, CV included.
+    tap.release();
+    for (auto& channel : storage) {
+        std::fill(channel.begin(), channel.end(), -7.0f);
+    }
+    tap.process(block);
+    for (const auto& channel : storage) {
+        CHECK(std::all_of(channel.begin(), channel.end(), [](float v) { return v == 0.0f; }));
+    }
+
+    // Prepared again, it holds the level again.
+    tap.prepare(format);
+    tap.process(block);
+    CHECK(storage[2].back() == 0.5f);
+}

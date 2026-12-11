@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/engine/cv.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
@@ -124,6 +126,132 @@ TEST_CASE("Changing the channel count keeps names and drops broken pairs", "[app
     CHECK(layout.count() == 3);
     CHECK(layout.pairs().empty());
     CHECK_FALSE(layout.problem());
+}
+
+TEST_CASE("Output channels are marked as CV outputs with a span", "[app][CV-1][CV-2][IO-4]")
+{
+    ChannelLayout layout("Out", 4);
+    CHECK_FALSE(layout.is_cv(2));
+    CHECK_FALSE(layout.cv_span(2));
+
+    // The span defaults to 10 V (CV-2).
+    REQUIRE(layout.mark_cv(2));
+    CHECK(layout.is_cv(2));
+    CHECK(layout.cv_span(2) == 10.0);
+    // The UltraLite's line outputs need about 1 V.
+    REQUIRE(layout.mark_cv(3, 1.0));
+    CHECK(layout.cv_span(3) == 1.0);
+    // Marking again changes the span.
+    REQUIRE(layout.mark_cv(3, 2.5));
+    CHECK(layout.cv_span(3) == 2.5);
+    CHECK(layout.cv_marks().size() == 2);
+
+    CHECK_FALSE(layout.mark_cv(9));
+    CHECK_FALSE(layout.mark_cv(0, 0.0));
+    CHECK_FALSE(layout.mark_cv(0, -1.0));
+    CHECK_FALSE(layout.mark_cv(0, std::numeric_limits<double>::infinity()));
+    CHECK_FALSE(layout.mark_cv(0, std::numeric_limits<double>::quiet_NaN()));
+    CHECK_FALSE(layout.is_cv(0));
+
+    // Projects refer to a CV output by its name (CV-3), which the engine gets.
+    REQUIRE(layout.rename_channel(2, "Pitch"));
+    const std::vector<evenflow::engine::CvOutput> expected = {{"Pitch", 2, 10.0},
+                                                              {"Out 4", 3, 2.5}};
+    CHECK(layout.cv_outputs() == expected);
+
+    layout.clear_cv(2);
+    CHECK_FALSE(layout.is_cv(2));
+    CHECK(layout.cv_marks().size() == 1);
+    CHECK_FALSE(layout.problem());
+}
+
+TEST_CASE("A CV output cannot be chosen as a track's audio output", "[app][CV-1][IO-4]")
+{
+    ChannelLayout layout("Out", 6);
+    REQUIRE(layout.make_pair(0, 1, "Main"));
+    REQUIRE(layout.mark_cv(4));
+    CHECK(layout.selectable_names()
+          == std::vector<std::string>{"Main", "Out 3", "Out 4", "Out 6"});
+
+    // It cannot be paired into a stereo audio output either, and a paired
+    // channel cannot become CV.
+    CHECK_FALSE(layout.make_pair(4, 5, "Nope"));
+    CHECK_FALSE(layout.make_pair(3, 4, "Nope"));
+    CHECK_FALSE(layout.mark_cv(1));
+    CHECK(layout.pairs().size() == 1);
+    layout.remove_pair(0);
+    REQUIRE(layout.mark_cv(1));
+    CHECK(layout.selectable_names()
+          == std::vector<std::string>{"Out 1", "Out 3", "Out 4", "Out 6"});
+
+    // Unmarking gives it back as an audio output.
+    layout.clear_cv(4);
+    CHECK(layout.selectable_names()
+          == std::vector<std::string>{"Out 1", "Out 3", "Out 4", "Out 5", "Out 6"});
+}
+
+TEST_CASE("Removing channels drops their CV marks", "[app][CV-1]")
+{
+    ChannelLayout layout("Out", 6);
+    REQUIRE(layout.mark_cv(1));
+    REQUIRE(layout.mark_cv(5, 1.0));
+    layout.set_count(4, "Out");
+    CHECK(layout.is_cv(1));
+    CHECK(layout.cv_marks().size() == 1);
+    CHECK_FALSE(layout.problem());
+}
+
+TEST_CASE("CV marks and spans persist in the user's settings, not a Project",
+          "[app][CV-1][CV-2][PRJ-5]")
+{
+    AudioSettings settings = customised();
+    settings.outputs.set_count(6, "Out");
+    REQUIRE(settings.outputs.mark_cv(4));
+    REQUIRE(settings.outputs.mark_cv(5, 0.1 + 0.2));
+    REQUIRE(settings.outputs.rename_channel(4, "Pitch"));
+
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+    CHECK(loaded->outputs.cv_span(4) == 10.0);
+    // A span that is not a round number comes back exactly.
+    CHECK(loaded->outputs.cv_span(5) == 0.1 + 0.2);
+    CHECK(loaded->outputs.selectable_names()
+          == std::vector<std::string>{"Main", "Cue\nmix"});
+
+    // Settings without CV marks, and settings from before them, load unmarked.
+    CHECK(AudioSettings{}.outputs.cv_marks().empty());
+    const auto old = evenflow::app::audio_settings_from_text("evenflow-audio-settings\t1\n");
+    REQUIRE(old);
+    CHECK(old->outputs.cv_marks().empty());
+}
+
+TEST_CASE("Main's outputs cannot be CV outputs", "[app][CV-1]")
+{
+    AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    settings.outputs.remove_pair(0);
+    REQUIRE(settings.outputs.mark_cv(2));
+    CHECK_FALSE(settings.problem());
+    REQUIRE(settings.outputs.mark_cv(1));
+    CHECK(settings.problem());
+    settings.outputs.clear_cv(1);
+    CHECK_FALSE(settings.problem());
+}
+
+TEST_CASE("Settings text with a broken CV mark is rejected", "[app][CV-1][CV-2]")
+{
+    const std::string head = "evenflow-audio-settings\t1\noutput\tA\noutput\tB\noutput\tC\n";
+    CHECK(evenflow::app::audio_settings_from_text(head + "output_cv\t2\t10\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "output_cv\t7\t10\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "output_cv\t2\t0\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "output_cv\t2\tmany\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "output_cv\t2\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(
+        head + "output_cv\t2\t10\noutput_cv\t2\t5\n"));
+    // A CV channel in a pair would be an audio output as well.
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(
+        head + "output_pair\t1\t2\tP\noutput_cv\t2\t10\n"));
 }
 
 TEST_CASE("The default settings are usable", "[app][IO-3][IO-4]")

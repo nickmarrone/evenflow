@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <fstream>
+#include <locale>
 #include <sstream>
 #include <system_error>
 
@@ -80,6 +82,23 @@ bool parse_uint(std::string_view text, std::uint64_t& value)
     return result.ec == std::errc{} && result.ptr == end;
 }
 
+std::string exact_text(double value)
+{
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.precision(17);
+    out << value;
+    return out.str();
+}
+
+bool parse_double(std::string_view text, double& value)
+{
+    std::istringstream in{std::string(text)};
+    in.imbue(std::locale::classic());
+    in >> value;
+    return !in.fail() && in.eof() && std::isfinite(value);
+}
+
 void write_layout(std::ostringstream& out, std::string_view key, const ChannelLayout& layout)
 {
     out << key << "_count\t" << layout.count() << '\n';
@@ -90,6 +109,9 @@ void write_layout(std::ostringstream& out, std::string_view key, const ChannelLa
         out << key << "_pair\t" << pair.left << '\t' << pair.right << '\t' << escape(pair.name)
             << '\n';
     }
+    for (const auto& mark : layout.cv_marks()) {
+        out << key << "_cv\t" << mark.channel << '\t' << exact_text(mark.span_volts) << '\n';
+    }
 }
 
 // What a settings file said about one direction's channels.
@@ -97,6 +119,7 @@ struct LayoutParts {
     bool given = false;
     std::vector<std::string> names;
     std::vector<StereoPair> pairs;
+    std::vector<CvMark> cv_marks;
 };
 
 } // namespace
@@ -146,7 +169,7 @@ std::vector<std::string> ChannelLayout::selectable_names() const
         const auto pair = std::ranges::find(pairs_, channel, &StereoPair::left);
         if (pair != pairs_.end()) {
             names.push_back(pair->name);
-        } else if (!is_paired(channel)) {
+        } else if (!is_paired(channel) && !is_cv(channel)) {
             names.push_back(names_[channel]);
         }
     }
@@ -183,6 +206,7 @@ void ChannelLayout::set_count(std::size_t count, std::string_view prefix)
         std::erase_if(pairs_, [count](const StereoPair& pair) {
             return pair.left >= count || pair.right >= count;
         });
+        std::erase_if(cv_marks_, [count](const CvMark& mark) { return mark.channel >= count; });
         return;
     }
     const std::size_t none = static_cast<std::size_t>(-1);
@@ -223,11 +247,53 @@ bool ChannelLayout::make_pair(std::size_t left, std::size_t right, std::string_v
     const std::string trimmed_name = trimmed(name);
     const std::size_t none = static_cast<std::size_t>(-1);
     if (left == right || left >= names_.size() || right >= names_.size() || is_paired(left)
-        || is_paired(right) || trimmed_name.empty() || !name_is_free(trimmed_name, none, none)) {
+        || is_paired(right) || is_cv(left) || is_cv(right)
+        || trimmed_name.empty() || !name_is_free(trimmed_name, none, none)) {
         return false;
     }
     pairs_.push_back({trimmed_name, left, right});
     return true;
+}
+
+bool ChannelLayout::mark_cv(std::size_t channel, double span_volts)
+{
+    if (channel >= names_.size() || is_paired(channel) || !std::isfinite(span_volts)
+        || span_volts <= 0.0) {
+        return false;
+    }
+    const auto at = std::ranges::lower_bound(cv_marks_, channel, {}, &CvMark::channel);
+    if (at != cv_marks_.end() && at->channel == channel) {
+        at->span_volts = span_volts;
+    } else {
+        cv_marks_.insert(at, CvMark{channel, span_volts});
+    }
+    return true;
+}
+
+void ChannelLayout::clear_cv(std::size_t channel)
+{
+    std::erase_if(cv_marks_, [channel](const CvMark& mark) { return mark.channel == channel; });
+}
+
+bool ChannelLayout::is_cv(std::size_t channel) const noexcept
+{
+    return cv_span(channel).has_value();
+}
+
+std::optional<double> ChannelLayout::cv_span(std::size_t channel) const noexcept
+{
+    const auto found = std::ranges::find(cv_marks_, channel, &CvMark::channel);
+    return found != cv_marks_.end() ? std::optional<double>(found->span_volts) : std::nullopt;
+}
+
+std::vector<engine::CvOutput> ChannelLayout::cv_outputs() const
+{
+    std::vector<engine::CvOutput> outputs;
+    for (const auto& mark : cv_marks_) {
+        outputs.push_back({names_[mark.channel], static_cast<std::uint32_t>(mark.channel),
+                           mark.span_volts});
+    }
+    return outputs;
 }
 
 void ChannelLayout::remove_pair(std::size_t pair)
@@ -268,6 +334,21 @@ std::optional<std::string> ChannelLayout::problem() const
         }
         used[pair.left] = used[pair.right] = true;
     }
+    for (std::size_t i = 0; i < cv_marks_.size(); ++i) {
+        const CvMark& mark = cv_marks_[i];
+        if (mark.channel >= names_.size()) {
+            return "a CV output is not a channel";
+        }
+        if (!std::isfinite(mark.span_volts) || mark.span_volts <= 0.0) {
+            return "the span of \"" + names_[mark.channel] + "\" is not a positive voltage";
+        }
+        if (i > 0 && cv_marks_[i - 1].channel >= mark.channel) {
+            return "\"" + names_[mark.channel] + "\" is marked as a CV output twice";
+        }
+        if (used[mark.channel]) {
+            return "\"" + names_[mark.channel] + "\" is a CV output and in a pair";
+        }
+    }
     return std::nullopt;
 }
 
@@ -295,6 +376,12 @@ std::optional<std::string> AudioSettings::problem() const
     }
     if (auto found = outputs.problem()) {
         return "outputs: " + *found;
+    }
+    // Main goes to the first two outputs (TRK-13), so they carry audio.
+    for (const auto& mark : outputs.cv_marks()) {
+        if (mark.channel < 2) {
+            return "outputs: Main uses the first two outputs, so they cannot be CV outputs";
+        }
     }
     return std::nullopt;
 }
@@ -377,6 +464,15 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             parts->names.push_back(unescape(fields[1]));
         } else if (key == "input_count" || key == "output_count") {
             layout_for(key)->given = true;
+        } else if (key == "output_cv") {
+            std::uint64_t channel = 0;
+            double span = 0.0;
+            if (fields.size() != 3 || !parse_uint(fields[1], channel)
+                || !parse_double(fields[2], span)) {
+                return fail("a CV line needs a channel number and a span in volts");
+            }
+            outputs.given = true;
+            outputs.cv_marks.push_back({static_cast<std::size_t>(channel), span});
         } else if (key == "input_pair" || key == "output_pair") {
             std::uint64_t left = 0;
             std::uint64_t right = 0;
@@ -397,7 +493,9 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
         settings.inputs = ChannelLayout(std::move(inputs.names), std::move(inputs.pairs));
     }
     if (outputs.given) {
-        settings.outputs = ChannelLayout(std::move(outputs.names), std::move(outputs.pairs));
+        std::ranges::stable_sort(outputs.cv_marks, {}, &CvMark::channel);
+        settings.outputs = ChannelLayout(std::move(outputs.names), std::move(outputs.pairs),
+                                      std::move(outputs.cv_marks));
     }
     if (const auto found = settings.problem()) {
         return fail(*found);

@@ -499,7 +499,8 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
     }
 }
 
-RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
+RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
+                         std::span<const CvOutput> cv_outputs)
     : tracks_(static_cast<std::size_t>(std::count_if(
           project.tracks().begin(), project.tracks().end(),
           [](const Track& track) { return track.kind == TrackKind::audio; }))),
@@ -573,6 +574,23 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
         }
     }
     set_mixer(project);
+
+    // The CV level devices on every track, Audio or MIDI (CV-20): those
+    // aimed at one output add their voltages (clamped once, after the sum).
+    for (const CvOutput& output : cv_outputs) {
+        CvLine line{.channel = output.channel, .span_volts = output.span_volts};
+        for (const Track& track : project.tracks()) {
+            for (const CvLevelDevice& device : track.cv_level_devices) {
+                if (device.output && *device.output == output.name) {
+                    line.volts += device.level_volts;
+                }
+            }
+        }
+        line.clipping = std::abs(line.volts) > line.span_volts;
+        line.sample = static_cast<float>(std::clamp(line.volts, -line.span_volts, line.span_volts)
+                                         / line.span_volts);
+        cv_lines_.push_back(line);
+    }
 }
 
 void RenderGraph::launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
@@ -651,6 +669,13 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     main_ramp_ = previous.main_ramp_;
+    for (CvLine& line : cv_lines_) {
+        for (const CvLine& old : previous.cv_lines_) {
+            if (old.channel == line.channel && line.clipping) {
+                line.reported = old.reported;
+            }
+        }
+    }
     // Tracks the edit removed fade out in the old graph.
     for (TrackNode& old : previous.tracks()) {
         old.player.stop(fade_frames);

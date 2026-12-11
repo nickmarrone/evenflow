@@ -110,6 +110,12 @@ struct FullProject {
         project.set_track_pan(keys, 1.0);
         project.move_track(pads, 0);
 
+        // CV level devices on an Audio Track and a MIDI Track; the names are
+        // the CV outputs the user's settings mark, not the Project's.
+        (void)project.add_cv_level_device(drums, "Pitch \"A\"", 2.5);
+        (void)project.add_cv_level_device(drums, "Mod ü", -10.0);
+        (void)project.add_cv_level_device(keys, std::nullopt, 1.0 / 3.0);
+
         (void)project.import_audio_clip(drums, 0, kick);
         (void)project.import_audio_clip(drums, 2, kick);
         project.set_clip_region(drums, 2, 1, 3);
@@ -206,6 +212,12 @@ void check_same(const Project& a, const Project& b)
         CHECK(x.name == y.name);
         CHECK(x.colour == y.colour);
         CHECK(x.mixer == y.mixer);
+        REQUIRE(x.cv_level_devices.size() == y.cv_level_devices.size());
+        for (std::size_t d = 0; d < x.cv_level_devices.size(); ++d) {
+            CHECK(x.cv_level_devices[d].id == y.cv_level_devices[d].id);
+            CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
+            CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
+        }
         CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
         REQUIRE(x.slots.size() == y.slots.size());
         for (std::size_t s = 0; s < x.slots.size(); ++s) {
@@ -382,6 +394,86 @@ TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched
                     ProjectFileError);
 }
 
+TEST_CASE("CV level devices are saved with their track, one per line (CV-20, PRJ-3)",
+          "[engine][CV-20][CV-21][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId midi = project.add_midi_track("Notes");
+    (void)project.add_cv_level_device(midi, "Pitch", 2.5);
+    (void)project.add_cv_level_device(midi);
+    const std::string document = project_document(project);
+
+    // A track without devices has no key for them.
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Audio",)"));
+    CHECK_THAT(document, ContainsSubstring(R"(      "cv_levels": [
+        {"id": 3, "output": "Pitch", "level_volts": 2.5},
+        {"id": 4, "output": null, "level_volts": 0}
+      ],
+      "clips": []
+    })"));
+    CHECK(document.find("cv_levels") == document.rfind("cv_levels"));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(opened.track(audio).cv_level_devices.empty());
+    REQUIRE(opened.track(midi).cv_level_devices.size() == 2);
+    CHECK(project_document(opened) == document);
+    // Ids carry on past the devices'.
+    Project again = read_project_document(document, folder.path());
+    CHECK(again.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+}
+
+TEST_CASE("A document without CV level devices opens as it always did",
+          "[engine][CV-20][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    (void)project.add_audio_track("Audio");
+    const std::string document = project_document(project);
+    CHECK(document.find("cv_levels") == std::string::npos);
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.tracks()[0].cv_level_devices.empty());
+}
+
+TEST_CASE("A document with a broken CV level device is refused, saying where",
+          "[engine][CV-20][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Audio");
+    (void)project.add_cv_level_device(track, "Pitch", 2.5);
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+
+    const auto changed = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    };
+    CHECK_THROWS_AS(read_project_document(changed("\"level_volts\": 2.5", "\"level_volts\": \"loud\""),
+                                          folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("\"level_volts\": 2.5", "\"level_volts\": 1e999"),
+                                          folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("\"output\": \"Pitch\"", "\"output\": \"\""),
+                                          folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("\"output\": \"Pitch\"", "\"output\": 7"),
+                                          folder.path()),
+                    ProjectFileError);
+    // An id of its own, below next_id and not used twice.
+    CHECK_THROWS_AS(read_project_document(changed("{\"id\": 2,", "{\"id\": 1,"), folder.path()),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("\"cv_levels\": [", "\"cv_levels\": 4, \"x\": ["),
+                                          folder.path()),
+                    ProjectFileError);
+}
+
 TEST_CASE("Saving makes the Project folder: the document, media, state and autosave",
           "[engine][PRJ-1]")
 {
@@ -544,7 +636,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
-        "loop_length"};
+        "loop_length", "cv_levels", "output", "level_volts"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

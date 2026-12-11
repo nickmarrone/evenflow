@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
@@ -129,6 +130,23 @@ public:
     // handed over earlier and not yet taken is dropped. Allocates.
     void update(const Project& project);
 
+    // The CV outputs: the output channels the user marked as CV, each with its
+    // name and span (CV-1, CV-2). They are device settings, not the Project's
+    // (PRJ-5): the Project's CV level devices name the output they send to
+    // (CV-3), and the Project last handed over by update() is compiled again
+    // for them. A CV output carries only CV: audio never reaches it (CV-1), and
+    // an output nothing sends to sits at 0 V. Throws std::invalid_argument,
+    // changing nothing, for a channel below 2 (Main goes to the first two
+    // outputs, TRK-13), a span that is not a positive finite number of volts, an
+    // empty name, or a name or channel used twice.
+    void set_cv_outputs(std::vector<CvOutput> outputs);
+
+    // Whether the CV output on `channel` is asked for a voltage beyond what it
+    // can produce, as of the Project in play (CV-4): the UI shows it. A
+    // problem of kind cv_clipping, its subject the channel, is posted when an
+    // output starts to clip.
+    [[nodiscard]] bool cv_clipping(std::uint32_t channel) const noexcept;
+
     // Hands the mixer's settings in `project` (each track's volume, pan, mute
     // and solo, and Main's volume) to the audio thread without compiling a
     // new graph, for a fader move (MIX-1..4, MIX-7). Cheap, never allocates.
@@ -235,6 +253,8 @@ private:
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
+    // Set by release(): until the next prepare(), every output reads 0 (CV-7).
+    std::atomic<bool> released_{false};
 
     // UI thread to audio thread.
     std::atomic<RenderGraph*> pending_{nullptr};
@@ -248,6 +268,7 @@ private:
         bool used = false;
     };
     std::optional<Project> compiled_project_;
+    std::vector<CvOutput> cv_outputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
 
