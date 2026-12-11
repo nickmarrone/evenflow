@@ -2,7 +2,7 @@
 #pragma once
 
 // Running a child process and waiting for it, with a time limit. Internal to
-// the engine: the scanner is the only user so far.
+// the engine: the scanner and the Sandbox use it.
 
 #include <chrono>
 #include <filesystem>
@@ -31,5 +31,11 @@ struct ProcessOutcome
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,
                            std::chrono::milliseconds timeout);
+
+#ifdef _WIN32
+// Quotes one argument of a command line the way CommandLineToArgvW and the C
+// runtime read it back.
+std::wstring quote_argument(const std::wstring& argument);
+#endif
 
 } // namespace evenflow::engine::detail

@@ -15,6 +15,7 @@ add_executable(evenflow_tests
     app/project_session_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
+    engine/autosave_test.cpp
     engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
@@ -24,10 +25,12 @@ add_executable(evenflow_tests
     engine/cv_output_test.cpp
     engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
+    engine/high_quality_stretch_test.cpp
     engine/decode_cache_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/grid_editing_test.cpp
+    engine/ipc_test.cpp
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
@@ -40,6 +43,7 @@ add_executable(evenflow_tests
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
     engine/performance_monitor_test.cpp
+    engine/plugin_effect_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_file_test.cpp
@@ -54,6 +58,8 @@ add_executable(evenflow_tests
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
+    plugins/plugin_effect_playback_test.cpp
+    plugins/sandbox_test.cpp
     plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp
@@ -64,8 +70,10 @@ target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
-    EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>")
-add_dependencies(evenflow_tests evenflow_test_plugin_probe evenflow_plugin_scanner)
+    EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>"
+    EVENFLOW_SANDBOX="$<TARGET_FILE:evenflow_sandbox>")
+add_dependencies(evenflow_tests evenflow_test_plugin_probe evenflow_plugin_scanner
+    evenflow_sandbox)
 find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine

@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "high_quality_voice.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace evenflow::engine {
+namespace {
+
+// The ratios the stretcher is ever set to, output frames per input frame.
+constexpr double min_ratio = 1.0 / 8.0;
+constexpr double max_ratio = 8.0;
+// What the stretcher is fed is heard a little later, so after a change of
+// tempo the sound is off by what was already on its way. The voice measures
+// that and takes it up over this many frames, never changing the speed by
+// more than max_correction to do so. A difference up to the dead zone (a third
+// of a millisecond) is left, for a steady speed.
+constexpr double correction_frames = 2'400.0;
+constexpr double max_correction = 0.3;
+constexpr double dead_zone_frames = 16.0;
+// The most pushes one render may make (a guard: a working stretcher needs a
+// handful per block, and a few more to fill up at the start).
+constexpr int max_pushes = 1024;
+
+double wrap_into_loop(const StretchPlan& plan, double tick) noexcept EVENFLOW_REALTIME
+{
+    if (plan.loop && tick >= plan.loop_end_tick) {
+        return plan.loop_start_tick
+               + std::fmod(tick - plan.loop_start_tick, plan.loop_end_tick - plan.loop_start_tick);
+    }
+    return tick;
+}
+
+double source_frame(const StretchPlan& plan, double tick) noexcept EVENFLOW_REALTIME
+{
+    std::size_t hint = 0;
+    return plan.map.frame_at(tick, hint);
+}
+
+std::int64_t whole_frame(double frame) noexcept EVENFLOW_REALTIME
+{
+    return static_cast<std::int64_t>(std::llround(frame));
+}
+
+// The ratio that plays the audio at the voice's feeding position at the
+// Transport's speed; the last one while the Transport stands still.
+double nominal_ratio(Voice& voice, double ticks_per_frame, double frames_per_tick) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!(ticks_per_frame > 0.0) || !(frames_per_tick > 0.0)) {
+        return voice.ratio > 0.0 ? voice.ratio : 1.0;
+    }
+    return std::clamp(1.0 / (ticks_per_frame * frames_per_tick), min_ratio, max_ratio);
+}
+
+// Copies frames [first, first + count) of the voice's audio into the
+// stretcher's input; frames before 0 or from `limit` on are silent.
+void fill_input(const Voice& voice, Stretcher& stretcher, std::int64_t first, std::size_t count,
+                std::int64_t limit) noexcept EVENFLOW_REALTIME
+{
+    const AudioData& audio = *voice.audio;
+    const float* source_left = audio.channel(0).data();
+    const float* source_right = audio.channel(audio.channel_count() - 1).data();
+    const std::int64_t end = std::min(limit, static_cast<std::int64_t>(audio.frames()));
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::int64_t frame = first + static_cast<std::int64_t>(n);
+        const bool inside = frame >= 0 && frame < end;
+        stretcher.in_left[n] = inside ? source_left[frame] : 0.0f;
+        stretcher.in_right[n] = inside ? source_right[frame] : 0.0f;
+    }
+}
+
+// Feeds the stretcher, which has no output ready, what it needs to make more,
+// up to the loop's end, at the ratio that keeps its output on the voice's tick.
+void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const StretchPlan& plan = *voice.plan;
+    Stretcher& stretcher = *voice.stretcher;
+    StretchEngine& engine = *stretcher.engine;
+
+    const std::size_t wanted = std::max<std::size_t>(engine.wanted(), 1);
+    std::size_t count = std::min(wanted, StretchEngine::max_push);
+    std::int64_t loop_end = 0;
+    if (plan.loop) {
+        loop_end = whole_frame(source_frame(plan, plan.loop_end_tick));
+        if (voice.feed_frame < loop_end) {
+            count = std::min(count, static_cast<std::size_t>(loop_end - voice.feed_frame));
+        }
+    }
+
+    // The middle of the window the stretcher takes next: where it is in the
+    // clip (in passes of the loop, as feed_tick), and so the speed there.
+    const double middle = static_cast<double>(engine.start_pad()) - static_cast<double>(wanted);
+    const double feed_speed =
+        plan.map.frames_per_tick_at(voice.feed_tick - voice.feed_offset, voice.anchor_hint);
+    const double middle_tick =
+        feed_speed > 0.0 ? voice.feed_tick - middle / feed_speed : voice.feed_tick;
+    double in_clip = middle_tick - voice.feed_offset;
+    if (voice.feed_offset > 0.0 && in_clip < plan.loop_start_tick) {
+        in_clip += plan.loop_end_tick - plan.loop_start_tick; // still in the pass before
+    }
+    double ratio = nominal_ratio(voice, ticks_per_frame,
+                                 plan.map.frames_per_tick_at(in_clip, voice.anchor_hint));
+    if (ticks_per_frame > 0.0) {
+        // When that is heard, and the tick the voice will be at then.
+        const double ahead =
+            static_cast<double>(engine.start_delay()) - static_cast<double>(voice.trim);
+        const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate
+                            + ahead * ticks_per_frame;
+        const double late = (tick - middle_tick) / ticks_per_frame;
+        if (std::abs(late) > dead_zone_frames) {
+            ratio *= 1.0 - std::clamp(late / correction_frames, -max_correction, max_correction);
+            ratio = std::clamp(ratio, min_ratio, max_ratio);
+        }
+    }
+    if (ratio != voice.ratio) {
+        engine.set_ratio(ratio);
+        voice.ratio = ratio;
+    }
+
+    // Without a loop the audio ends at the end marker.
+    const std::int64_t limit = plan.loop ? std::numeric_limits<std::int64_t>::max()
+                                         : whole_frame(source_frame(plan, plan.end_tick));
+    fill_input(voice, stretcher, voice.feed_frame, count, limit);
+    engine.push(stretcher.in_left.data(), stretcher.in_right.data(), count);
+    voice.feed_frame += static_cast<std::int64_t>(count);
+    if (plan.loop && voice.feed_frame >= loop_end) {
+        voice.feed_frame = whole_frame(source_frame(plan, plan.loop_start_tick));
+        voice.feed_offset += plan.loop_end_tick - plan.loop_start_tick;
+    }
+    voice.feed_tick = plan.map.tick_at(static_cast<double>(voice.feed_frame)) + voice.feed_offset;
+}
+
+// Fills the stretcher with what comes before the voice's tick and sets it to
+// drop its start delay: done on the voice's first render, when the
+// Transport's speed is known.
+void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const StretchPlan& plan = *voice.plan;
+    Stretcher& stretcher = *voice.stretcher;
+    StretchEngine& engine = *stretcher.engine;
+    engine.reset();
+
+    voice.feed_frame = whole_frame(source_frame(plan, voice.tick));
+    voice.feed_offset = 0.0;
+    voice.feed_tick = voice.tick;
+    voice.ratio = nominal_ratio(
+        voice, ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint));
+    engine.set_ratio(voice.ratio);
+
+    voice.trim = engine.start_delay();
+    std::size_t pad = engine.start_pad();
+    std::int64_t first = voice.feed_frame - static_cast<std::int64_t>(pad);
+    while (pad > 0) {
+        const std::size_t count = std::min(pad, StretchEngine::max_push);
+        // Silence is the audio from `first` on cut off at `first`.
+        fill_input(voice, stretcher, first, count,
+                   voice.lead_with_audio ? voice.feed_frame : first);
+        engine.push(stretcher.in_left.data(), stretcher.in_right.data(), count);
+        first += static_cast<std::int64_t>(count);
+        pad -= count;
+    }
+}
+
+} // namespace
+
+double stretched_tick(const Voice& voice) noexcept EVENFLOW_REALTIME
+{
+    return wrap_into_loop(*voice.plan, voice.tick + static_cast<double>(voice.elapsed) * voice.rate);
+}
+
+void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
+                        bool lead_with_audio) noexcept EVENFLOW_REALTIME
+{
+    voice.stretcher = &stretcher;
+    voice.tick = wrap_into_loop(*voice.plan, tick);
+    voice.elapsed = 0;
+    voice.rate = 0.0;
+    voice.ratio = 0.0; // primed on the first render
+    voice.lead_with_audio = lead_with_audio;
+}
+
+void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME
+{
+    StretcherPool::give_back(voice.stretcher);
+    voice = Voice{};
+}
+
+void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
+                         double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const StretchPlan& plan = *voice.plan;
+    Stretcher& stretcher = *voice.stretcher;
+    StretchEngine& engine = *stretcher.engine;
+    if (voice.ratio == 0.0) {
+        prime(voice, ticks_per_frame);
+    }
+    // As in render_stretched(): the voice is at tick + elapsed * rate, a new
+    // base whenever the Transport's speed changes.
+    if (voice.rate != ticks_per_frame) {
+        voice.tick += static_cast<double>(voice.elapsed) * voice.rate;
+        voice.elapsed = 0;
+        voice.rate = ticks_per_frame;
+    }
+    const std::size_t count = voice.fade_length != 0 ? std::min(frames, voice.fade_left) : frames;
+    const auto length = static_cast<double>(voice.fade_length);
+
+    std::size_t n = 0;
+    bool finished = false;
+    int pushes = 0;
+    while (n < count && !finished) {
+        if (engine.available() == 0) {
+            if (pushes++ == max_pushes) {
+                break; // never with a working stretcher; silence rather than a hang
+            }
+            feed(voice, ticks_per_frame);
+            continue;
+        }
+        if (voice.trim > 0) {
+            // The start delay: what the stretcher gives before the voice's tick.
+            voice.trim -= engine.pull(stretcher.out_left.data(), stretcher.out_right.data(),
+                                      std::min(voice.trim, StretchEngine::max_push));
+            continue;
+        }
+        const std::size_t got = engine.pull(stretcher.out_left.data(), stretcher.out_right.data(),
+                                            std::min(count - n, StretchEngine::max_push));
+        for (std::size_t i = 0; i < got; ++i, ++n, ++voice.elapsed) {
+            const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate;
+            if (!plan.loop && tick >= plan.end_tick) {
+                finished = true;
+                break;
+            }
+            if (voice.gain_left != 0) {
+                voice.gain += voice.gain_step;
+                if (--voice.gain_left == 0) {
+                    voice.gain = voice.gain_target;
+                }
+            }
+            double gain = voice.gain;
+            if (voice.fade_length != 0) {
+                --voice.fade_left;
+                gain *= static_cast<double>(voice.fade_left) / length;
+            }
+            left[n] += gain * static_cast<double>(stretcher.out_left[i]);
+            right[n] += gain * static_cast<double>(stretcher.out_right[i]);
+        }
+    }
+    const double frame = source_frame(plan, stretched_tick(voice));
+    voice.position = frame > 0.0 ? static_cast<std::size_t>(frame) : 0;
+
+    const bool at_end = !plan.loop
+                        && voice.tick + static_cast<double>(voice.elapsed) * voice.rate
+                               >= plan.end_tick;
+    if (finished || at_end || (voice.fade_length != 0 && voice.fade_left == 0)) {
+        clear_voice(voice);
+    }
+}
+
+} // namespace evenflow::engine
