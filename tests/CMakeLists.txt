@@ -7,12 +7,17 @@ add_subdirectory(test_plugins)
 add_executable(evenflow_tests
     app/audio_session_test.cpp
     app/audio_settings_test.cpp
+    app/chain_model_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/meter_model_test.cpp
     app/mixer_model_test.cpp
+    app/plugin_catalog_test.cpp
+    app/plugin_locations_test.cpp
+    app/plugin_manager_test.cpp
+    app/plugin_scan_service_test.cpp
     app/project_session_test.cpp
     app/status_model_test.cpp
     app/unsaved_changes_guard_test.cpp
@@ -94,6 +99,16 @@ target_link_libraries(evenflow_tests PRIVATE
 if(EVENFLOW_WITH_JACK)
     target_sources(evenflow_tests PRIVATE app/jack_client_test.cpp)
     target_link_libraries(evenflow_tests PRIVATE evenflow::app_jack PkgConfig::JACK)
+
+    # The build puts the plugin scanner and the Sandbox where the app looks for
+    # them: beside its executable (PLG-2, PLG-11).
+    add_test(NAME app.programs-beside-executable
+        COMMAND ${CMAKE_COMMAND}
+            -DFOLDER=$<TARGET_FILE_DIR:evenflow_app>
+            -DSCANNER=evenflow-plugin-scanner${CMAKE_EXECUTABLE_SUFFIX}
+            -DSANDBOX=evenflow-sandbox${CMAKE_EXECUTABLE_SUFFIX}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_app_programs.cmake")
+    set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
 
     # The VCV Rack tests (TEST-3) start real processes (a private PipeWire and a
     # headless Rack) and skip where those are missing. They are a CTest test of

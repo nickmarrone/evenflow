@@ -111,6 +111,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     mixer_.reset();
     grid_.reset();
     project_ = std::move(project);
+    ++generation_;
     engine_.update(*project_);
     engine_.transport().set_tempo(project_->tempo());
     grid_ = std::make_unique<GridModel>(*project_, engine_);

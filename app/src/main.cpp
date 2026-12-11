@@ -6,22 +6,28 @@
 // before the app exits.
 
 #include "audio_controller.hpp"
+#include "chain_view.hpp"
 #include "grid_view.hpp"
 #include "mixer_view.hpp"
+#include "settings_folder.hpp"
 #include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
+#include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <filesystem>
@@ -29,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace evenflow::app {
 namespace {
@@ -71,20 +78,24 @@ private:
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
-// middle with the mixer strips under its columns, then a line saying whether
-// audio runs, and the problems status area (UI-22) at the bottom.
+// middle with the chain area (UI-4) and the mixer strips under it, then a line
+// saying whether audio runs, and the problems status area (UI-22) at the
+// bottom.
 class MainView final : public juce::Component {
 public:
     static constexpr int status_area_height = 90;
     static constexpr int audio_status_height = 28;
 
     MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
-             MixerModel& mixer, AudioController& audio)
+             MixerModel& mixer, ChainModel& chain, const PluginCatalog& plugins,
+             AudioController& audio)
         : audio_(audio), transport_bar_(engine, project, grid), grid_(grid, scroll_),
-          mixer_(mixer, scroll_), status_(audio.status_line()), problems_(engine)
+          chain_(chain, plugins), mixer_(mixer, scroll_), status_(audio.status_line()),
+          problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
+        addAndMakeVisible(chain_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
@@ -112,6 +123,7 @@ public:
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
         mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
+        chain_.setBounds(area.removeFromBottom(ChainView::preferred_height));
         grid_.setBounds(area);
     }
 
@@ -131,6 +143,7 @@ private:
     SharedScroll scroll_;
     TransportBar transport_bar_;
     GridView grid_;
+    ChainView chain_;
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
@@ -192,13 +205,14 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, ProjectSession& session, AudioController& audio,
+    MainWindow(engine::Engine& engine, ProjectSession& session, ChainModel& chain,
+               const PluginCatalog& plugins, AudioController& audio,
                juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), session_(session), audio_(audio)
+          engine_(engine), session_(session), chain_(chain), plugins_(plugins), audio_(audio)
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
@@ -227,8 +241,9 @@ public:
         clearContentComponent();
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_.project(), session_.grid(),
-                                     session_.mixer(), audio_),
+                                     session_.mixer(), chain_, plugins_, audio_),
                         false);
+        show_scan_problems_in_view();
         show_title();
     }
 
@@ -250,6 +265,15 @@ public:
         } else {
             view->problems().resolve(engine::ProblemKind::autosave);
         }
+    }
+
+    // Says in the status area what the scan for plugins found (UI-22): one
+    // line each, replacing what it said before. The lines are kept, to show
+    // again in the view of the next Project.
+    void show_scan_problems(std::vector<std::string> lines)
+    {
+        scan_problems_ = std::move(lines);
+        show_scan_problems_in_view();
     }
 
     // The Grid in the window, or none while the Project is being replaced.
@@ -285,10 +309,28 @@ public:
     }
 
 private:
+    void show_scan_problems_in_view()
+    {
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        if (view == nullptr) {
+            return;
+        }
+        for (std::uint32_t line = 1; line <= PluginCatalog::max_problem_lines; ++line) {
+            view->problems().resolve(engine::ProblemKind::plugin_scan, line);
+        }
+        std::uint32_t line = 0;
+        for (const std::string& message : scan_problems_) {
+            view->problems().report({engine::ProblemKind::plugin_scan, ++line, 0}, message);
+        }
+    }
+
     engine::Engine& engine_;
     ProjectSession& session_;
+    ChainModel& chain_;
+    const PluginCatalog& plugins_;
     AudioController& audio_;
     std::optional<std::string> autosave_error_;
+    std::vector<std::string> scan_problems_;
 };
 
 std::filesystem::path path_of(const juce::File& file)
@@ -327,8 +369,12 @@ public:
                 window_->grid()->populate_menu(menu);
             }
         });
-        window_ = std::make_unique<MainWindow>(engine_, *session_, audio_, commands_, *menu_);
+        start_plugin_scan();
+        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, plugins_->catalog(),
+                                               audio_, commands_, *menu_);
+        window_->show_scan_problems(plugins_->catalog().problems());
         startTimer(1000); // autosave checks its interval (PRJ-20)
+        scan_timer_.start(plugin_poll_milliseconds, [this] { poll_plugin_scan(); });
     }
 
     void shutdown() override
@@ -336,10 +382,18 @@ public:
         // Stops the audio thread and releases the engine before anything else
         // goes away.
         stopTimer();
+        scan_timer_.stopTimer();
+        // A scan still running ends at once, even if a plugin hangs in it, so
+        // quitting never waits for it (PLG-2).
+        if (plugins_) {
+            plugins_->cancel();
+        }
         chooser_.reset();
         save_chooser_.reset();
         window_.reset();
         menu_.reset();
+        chain_.reset();
+        plugins_.reset();
         audio_.stop();
         guard_.reset();
         session_.reset();
@@ -445,6 +499,36 @@ public:
     }
 
 private:
+    // Starts looking for plugins in the background (PLG-1): the standard
+    // folders, with the scanner and the Sandbox next to this executable and
+    // the cache with the other settings (PLG-3). What it finds reaches the
+    // engine from poll_plugin_scan(), on this thread.
+    void start_plugin_scan()
+    {
+        const auto executable = path_of(
+            juce::File::getSpecialLocation(juce::File::currentExecutableFile));
+        plugins_ = std::make_unique<PluginManager>(
+            engine_,
+            PluginManagerSetup{
+                .programs = plugin_programs_beside(executable),
+                .folders = engine::standard_clap_folders(engine::scan_environment_from_process()),
+                .cache_file = plugin_scan_cache_file(path_of(settings_folder()))});
+        chain_ = std::make_unique<ChainModel>(*session_, engine_, plugins_->catalog());
+        plugins_->start();
+    }
+
+    // Takes a finished scan, sets the engine's hosting, and says in the status
+    // area what trouble it had. Stops polling when there is nothing left to wait for.
+    void poll_plugin_scan()
+    {
+        if (plugins_->poll() && window_ != nullptr) {
+            window_->show_scan_problems(plugins_->catalog().problems());
+        }
+        if (!plugins_->scanning()) {
+            scan_timer_.stopTimer();
+        }
+    }
+
     // Delete, Duplicate and Launch act on the Grid's selection. From the keyboard
     // they apply only while the Grid has the focus, so Delete pressed with a
     // slider or the transport focused never removes a track.
@@ -658,6 +742,22 @@ private:
         });
     }
 
+    // Calls a function now and then on the message thread.
+    class PollTimer final : private juce::Timer {
+    public:
+        void start(int milliseconds, std::function<void()> tick)
+        {
+            tick_ = std::move(tick);
+            startTimer(milliseconds);
+        }
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override { tick_(); }
+        std::function<void()> tick_;
+    };
+    static constexpr int plugin_poll_milliseconds = 100;
+
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
@@ -665,6 +765,11 @@ private:
     engine::Engine engine_;
     std::unique_ptr<ProjectSession> session_;
     std::unique_ptr<UnsavedChangesGuard> guard_;
+    // The scan for plugins and the chain area's model, which refer to the
+    // session and the engine.
+    std::unique_ptr<PluginManager> plugins_;
+    std::unique_ptr<ChainModel> chain_;
+    PollTimer scan_timer_;
     AudioController audio_{engine_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;
     std::unique_ptr<MenuBar> menu_;

@@ -7,11 +7,16 @@
 add_library(evenflow_app_ui
     ui/src/audio_session.cpp
     ui/src/audio_settings.cpp
+    ui/src/chain_model.cpp
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
     ui/src/meter_model.cpp
     ui/src/mixer_model.cpp
+    ui/src/plugin_catalog.cpp
+    ui/src/plugin_locations.cpp
+    ui/src/plugin_manager.cpp
+    ui/src/plugin_scan_service.cpp
     ui/src/project_session.cpp
     ui/src/status_model.cpp
     ui/src/unsaved_changes_guard.cpp
@@ -76,6 +81,7 @@ if(EVENFLOW_WITH_JACK)
     target_sources(evenflow_app PRIVATE
         src/audio_controller.cpp
         src/audio_settings_page.cpp
+        src/chain_view.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp
@@ -92,4 +98,19 @@ if(EVENFLOW_WITH_JACK)
         evenflow::app_jack
     )
     evenflow_target_defaults(evenflow_app)
+
+    # The app finds the plugin scanner and the Sandbox beside its own
+    # executable (app/ui/.../plugin_locations.hpp): on macOS that is inside the
+    # bundle, in Contents/MacOS, which TARGET_FILE_DIR names. They are rebuilt
+    # and copied whenever they change, not only when the app is relinked.
+    add_custom_target(evenflow_app_programs ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:evenflow_app>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:evenflow_plugin_scanner>"
+            "$<TARGET_FILE:evenflow_sandbox>"
+            "$<TARGET_FILE_DIR:evenflow_app>"
+        DEPENDS evenflow_plugin_scanner evenflow_sandbox
+        COMMENT "Putting the plugin scanner and the Sandbox beside the app"
+        VERBATIM)
+    add_dependencies(evenflow_app evenflow_app_programs)
 endif()

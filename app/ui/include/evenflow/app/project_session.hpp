@@ -9,6 +9,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -44,6 +45,12 @@ public:
     [[nodiscard]] engine::Project& project() noexcept { return *project_; }
     [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
     [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }
+
+    // Counts the Projects the session has shown: it changes whenever the
+    // Project is replaced (a new one, an opened one). Track ids are only
+    // unique within a Project, so a menu or a picker that outlives an Open
+    // keeps this with the id and acts on neither if it has changed.
+    [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
 
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }
@@ -100,6 +107,7 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    std::uint64_t generation_ = 0;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.
     std::string saved_document_;

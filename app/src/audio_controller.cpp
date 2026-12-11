@@ -3,6 +3,7 @@
 #include "audio_controller.hpp"
 
 #include "audio_settings_page.hpp"
+#include "settings_folder.hpp"
 #include "juce_audio_backend.hpp"
 
 #include <evenflow/app/jack_backend.hpp>
@@ -57,9 +58,7 @@ private:
 
 AudioController::AudioController(engine::Engine& engine, std::string client_name)
     : engine_(engine),
-      settings_file_(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                         .getChildFile("Evenflow")
-                         .getChildFile("audio.conf")),
+      settings_file_(settings_folder().getChildFile("audio.conf")),
       session_(engine, engine.transport(), candidates(client_name, &engine.performance()))
 {
 }
