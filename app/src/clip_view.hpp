@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "note_editor_view.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -17,8 +18,9 @@ namespace evenflow::app {
 
 // The selected clip in the detail area (UI-4): its properties at the left
 // and, for an audio clip, its waveform at the right with the part that plays
-// and the loop marked. The right side is the content of the clip: it is where
-// the note editor of a MIDI clip goes.
+// and the loop marked. A MIDI clip has its two rows of properties above the
+// note editor (MID-20), which takes the full width, so it needs more height:
+// wanted_height().
 //
 // The view only draws and forwards; ClipModel decides. A field being typed in
 // and an open menu are about the clip they were opened for, whatever is
@@ -31,7 +33,12 @@ public:
     // The least height that shows every property.
     static constexpr int preferred_height = 132;
 
-    explicit ClipView(ClipModel& model);
+    // The height of the detail area while a MIDI clip is selected: tall enough
+    // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
+    // lane).
+    static constexpr int midi_height = 320;
+
+    ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;
 
     ClipView(const ClipView&) = delete;
@@ -41,6 +48,14 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
+    // How tall the detail area would like to be for what is selected. When it
+    // changes, on_wanted_height_changed is called, for the window to lay out.
+    [[nodiscard]] int wanted_height() const noexcept
+    {
+        return view_.shown && view_.midi ? midi_height : preferred_height;
+    }
+    std::function<void()> on_wanted_height_changed;
 
 private:
     // An audio clip's waveform, filling in as it is computed (AUD-4).
@@ -104,6 +119,7 @@ private:
     ValueSlider gain_;
     ClipModel::Target gain_target_;
     Waveform waveform_;
+    NoteEditorView editor_;
 };
 
 } // namespace evenflow::app

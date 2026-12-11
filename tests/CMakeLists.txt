@@ -16,6 +16,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/meter_model_test.cpp
     app/mixer_model_test.cpp
+    app/note_editor_model_test.cpp
     app/plugin_catalog_test.cpp
     app/plugin_locations_test.cpp
     app/plugin_manager_test.cpp

@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "note_editor_view.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace evenflow::app {
+
+namespace {
+
+constexpr double wheel_notches_per_delta = 6.0;
+
+const juce::Colour white_row{0xff2b2f36};
+const juce::Colour black_row{0xff22252b};
+const juce::Colour bar_line{0xff8a93a0};
+const juce::Colour beat_line{0xff4b525c};
+const juce::Colour step_line{0xff343a43};
+
+juce::String text_of(const std::string& text)
+{
+    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
+}
+
+// A note's colour shows its velocity: brighter the harder it is (MID-27).
+juce::Colour note_colour(int velocity, bool silent)
+{
+    const float level = static_cast<float>(velocity) / 127.0f;
+    const auto colour = juce::Colour::fromHSV(0.55f - 0.12f * level, 0.65f, 0.45f + 0.5f * level, 1.0f);
+    return silent ? colour.withMultipliedSaturation(0.2f).withAlpha(0.45f) : colour;
+}
+
+juce::Rectangle<int> to_juce(const NoteEditorModel::Rect& rect)
+{
+    return {rect.x, rect.y, rect.width, rect.height};
+}
+
+} // namespace
+
+NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
+{
+    // Takes the focus on a click (see the class comment), but not by Tab.
+    setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(true);
+    setTooltip("Double-click empty space to add a note, a note to delete it. The wheel scrolls "
+               "pitch, Shift and the wheel scroll time, Ctrl and the wheel zoom.");
+}
+
+juce::Rectangle<int> NoteEditorView::notes_area() const
+{
+    return {keyboard_width, ruler_height, std::max(0, getWidth() - keyboard_width),
+            std::max(0, getHeight() - ruler_height - lane_height)};
+}
+
+juce::Rectangle<int> NoteEditorView::lane_area() const
+{
+    const auto notes = notes_area();
+    return {notes.getX(), notes.getBottom(), notes.getWidth(), std::min(lane_height, getHeight())};
+}
+
+void NoteEditorView::resized()
+{
+    const auto area = notes_area();
+    model_.set_size(area.getWidth(), area.getHeight());
+    repaint();
+}
+
+void NoteEditorView::refresh()
+{
+    if (model_.refresh()) {
+        repaint();
+    }
+}
+
+// ---- Drawing -----------------------------------------------------------------------
+
+void NoteEditorView::paint(juce::Graphics& g)
+{
+    const auto clip = g.getClipBounds();
+    g.fillAll(juce::Colours::black.withAlpha(0.35f));
+    if (!model_.view().shown) {
+        return;
+    }
+    paint_ruler(g, clip);
+    paint_keys(g, clip);
+    paint_notes(g, clip);
+    paint_lane(g, clip);
+}
+
+void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
+{
+    const auto area = notes_area();
+    const auto visible = clip.getIntersection(area);
+    if (visible.isEmpty()) {
+        return;
+    }
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(area);
+    g.setOrigin(area.getPosition());
+    const auto local = visible.translated(-area.getX(), -area.getY());
+
+    for (const auto& row : model_.key_rows()) {
+        const juce::Rectangle<int> rect(0, row.y, area.getWidth(), NoteEditorModel::row_height);
+        if (rect.intersects(local)) {
+            g.setColour(row.black ? black_row : white_row);
+            g.fillRect(rect);
+            if (row.pitch % 12 == 0) {
+                g.setColour(step_line);
+                g.fillRect(0, row.y + NoteEditorModel::row_height - 1, area.getWidth(), 1);
+            }
+        }
+    }
+
+    // Past the clip's end nothing plays; the part that does not play is dimmed.
+    const int end = std::clamp(model_.clip_end_x(), 0, area.getWidth());
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillRect(end, 0, area.getWidth() - end, area.getHeight());
+    const int from = std::clamp(model_.region_start_x(), 0, end);
+    const int to = std::clamp(model_.region_end_x(), from, end);
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.fillRect(0, 0, from, area.getHeight());
+    g.fillRect(to, 0, end - to, area.getHeight());
+
+    for (const auto& line : model_.grid_lines()) {
+        if (line.x >= local.getX() && line.x <= local.getRight()) {
+            g.setColour(line.kind == NoteEditorModel::GridLine::Kind::bar    ? bar_line
+                        : line.kind == NoteEditorModel::GridLine::Kind::beat ? beat_line
+                                                                              : step_line);
+            g.fillRect(line.x, 0, 1, area.getHeight());
+        }
+    }
+
+    for (const auto& note : model_.visible_notes()) {
+        const auto rect = to_juce(note.rect);
+        if (!rect.intersects(local)) {
+            continue;
+        }
+        const auto drawn = rect.withTrimmedBottom(1);
+        g.setColour(note_colour(note.velocity, note.silent));
+        g.fillRect(drawn.withWidth(std::max(2, drawn.getWidth())));
+        g.setColour(juce::Colours::black.withAlpha(0.5f));
+        g.drawRect(drawn.withWidth(std::max(2, drawn.getWidth())), 1);
+    }
+}
+
+void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
+{
+    const auto area = lane_area();
+    const auto visible = clip.getIntersection(area);
+    if (visible.isEmpty()) {
+        return;
+    }
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(area);
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.fillRect(area);
+    g.setColour(step_line);
+    g.fillRect(area.withHeight(1));
+
+    for (const auto& note : model_.visible_notes()) {
+        const int x = area.getX() + note.rect.x;
+        const int width = std::max(2, std::min(note.rect.width, 6));
+        if (x + width < visible.getX() || x > visible.getRight()) {
+            continue;
+        }
+        const int height = NoteEditorModel::velocity_bar_height(note.velocity, area.getHeight() - 2);
+        g.setColour(note_colour(note.velocity, note.silent));
+        g.fillRect(x, area.getBottom() - height, width, height);
+    }
+    // The strip at the left says what the lane is.
+    g.setColour(juce::Colours::lightgrey);
+    g.setFont(juce::FontOptions(11.0f));
+    g.drawText("Velocity", 0, area.getY(), keyboard_width - 4, area.getHeight(),
+               juce::Justification::centredRight);
+}
+
+void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
+{
+    const juce::Rectangle<int> strip(0, ruler_height, keyboard_width, notes_area().getHeight());
+    if (!clip.intersects(strip)) {
+        return;
+    }
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(strip);
+    g.setOrigin(strip.getPosition());
+    g.setFont(juce::FontOptions(10.0f));
+    for (const auto& row : model_.key_rows()) {
+        const juce::Rectangle<int> key(0, row.y, keyboard_width, NoteEditorModel::row_height);
+        g.setColour(row.black ? juce::Colour(0xff15171b) : juce::Colour(0xffe4e6ea));
+        g.fillRect(key.withTrimmedBottom(1));
+        if (!row.label.empty()) {
+            g.setColour(juce::Colours::black);
+            g.drawText(text_of(row.label), key.withTrimmedRight(3), juce::Justification::centredRight);
+        }
+    }
+}
+
+void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
+{
+    const juce::Rectangle<int> ruler(keyboard_width, 0, notes_area().getWidth(), ruler_height);
+    if (!clip.intersects(ruler)) {
+        return;
+    }
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(ruler);
+    g.setFont(juce::FontOptions(11.0f));
+    for (const auto& line : model_.grid_lines()) {
+        if (line.kind == NoteEditorModel::GridLine::Kind::step) {
+            continue;
+        }
+        const int x = keyboard_width + line.x;
+        const bool bar = line.kind == NoteEditorModel::GridLine::Kind::bar;
+        g.setColour(bar ? bar_line : beat_line);
+        g.fillRect(x, bar ? 0 : ruler_height / 2, 1, bar ? ruler_height : ruler_height / 2);
+        if (!line.label.empty()) {
+            g.setColour(bar ? juce::Colours::white : juce::Colours::lightgrey);
+            g.drawText(text_of(line.label), x + 3, 0, 48, ruler_height, juce::Justification::centredLeft);
+        }
+    }
+}
+
+// ---- The mouse ----------------------------------------------------------------------
+
+void NoteEditorView::mouseDown(const juce::MouseEvent&)
+{
+    // The focus has gone to the editor by now: see the class comment.
+}
+
+void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)
+{
+    const auto area = notes_area();
+    if (!area.contains(event.getPosition())) {
+        return;
+    }
+    const auto result = model_.double_click(model_.view().target, event.x - area.getX(),
+                                            event.y - area.getY());
+    if (result.dirty) {
+        // The note's place, and its bar in the lane under it.
+        const auto dirty = to_juce(*result.dirty).expanded(1).translated(area.getX(), area.getY());
+        repaint(dirty.getIntersection(area));
+        repaint(dirty.getX(), lane_area().getY(), dirty.getWidth(), lane_area().getHeight());
+    }
+    // The model has seen its own edit: the timer's refresh need not repaint it all.
+    (void)model_.refresh();
+    if (on_message) {
+        on_message(result.message);
+    }
+}
+
+void NoteEditorView::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    const auto area = notes_area();
+    const bool zoom = event.mods.isCtrlDown() || event.mods.isCommandDown();
+    const bool across = event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY);
+    const float moved = across && !event.mods.isShiftDown() ? wheel.deltaX : wheel.deltaY;
+    const double delta = static_cast<double>(moved) * wheel_notches_per_delta;
+    if (model_.wheel(delta, across, zoom, event.x - area.getX())) {
+        repaint();
+    }
+}
+
+} // namespace evenflow::app
