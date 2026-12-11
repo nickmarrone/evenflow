@@ -27,6 +27,7 @@ namespace evenflow::engine {
 enum class TrackId : std::uint64_t {};
 enum class ClipId : std::uint64_t {};
 enum class SceneId : std::uint64_t {};
+enum class DeviceId : std::uint64_t {};
 
 // Thrown when an edit would put a clip where it cannot go: an audio clip on a
 // MIDI Track (GRID-1). The Project is then unchanged.
@@ -145,6 +146,20 @@ enum class TrackKind : std::uint8_t { audio, midi };
     return kind == TrackKind::audio;
 }
 
+// The CV level device (CV-20): a device on any track that sends a voltage to
+// one CV output, and passes the track's audio and notes through unchanged
+// (CV-21). The output is named, as Projects refer to CV outputs by name
+// (CV-3); the CV outputs themselves are device settings that the Project
+// never holds (PRJ-5).
+struct CvLevelDevice {
+    DeviceId id{};
+    // The CV output it sends to; none means it sends nothing.
+    std::optional<std::string> output;
+    // The level parameter's Base Value, in volts across the output's span: a
+    // voltage beyond what the output can produce is clamped there (CV-4).
+    double level_volts = 0.0;
+};
+
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds no clips yet and does not play.
 struct Track {
@@ -155,6 +170,10 @@ struct Track {
     std::vector<Slot> slots;
     // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
     MixerStrip mixer;
+    // The CV level devices on the track, on an Audio Track or a MIDI Track
+    // alike. They are the only devices there are for now; a chain of devices
+    // in order (TRK-1) will hold them.
+    std::vector<CvLevelDevice> cv_level_devices;
 };
 
 // A row of the Grid (GRID-12). Its number is its position.
@@ -318,6 +337,22 @@ public:
     // the others.
     void move_track(TrackId track, std::size_t index);
 
+    // ---- CV level devices (CV-20, CV-21) --------------------------------------
+    //
+    // These change the Project only; the engine plays them once handed the
+    // Project with Engine::update(). Each throws std::out_of_range if there is
+    // no such track or device, and std::invalid_argument for a level that is
+    // not a finite number of volts or an empty output name; the Project is
+    // then unchanged.
+
+    // Adds a device to the track, after the others.
+    DeviceId add_cv_level_device(TrackId track, std::optional<std::string> output = std::nullopt,
+                                 double level_volts = 0.0);
+    void remove_cv_level_device(TrackId track, DeviceId device);
+    // The CV output the device sends to, or none (it then sends nothing).
+    void set_cv_level_output(TrackId track, DeviceId device, std::optional<std::string> output);
+    void set_cv_level(TrackId track, DeviceId device, double level_volts);
+
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
     //
@@ -381,6 +416,7 @@ private:
     Slot& slot(TrackId track, std::size_t scene);
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
+    CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
     AudioClip copy_of(const AudioClip& clip);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.

@@ -19,6 +19,7 @@
 // as are the tracks' level meters (MIX-5).
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -262,13 +263,34 @@ struct SceneNode {
     std::vector<SceneEntry> entries;
 };
 
+// What goes out of one CV output (CV-20): the voltage the CV level devices
+// aimed at it add up to, as the sample value that is written to every frame
+// of the channel, clamped to the output's span (CV-4). Fixed when the graph is
+// compiled; the audio thread only reads it, apart from `reported`.
+struct CvLine {
+    std::uint32_t channel = 0;
+    double volts = 0.0;      // the sum of the devices' levels
+    double span_volts = default_cv_span_volts;
+    float sample = 0.0f;     // volts over the span, clamped to -1..+1
+    bool clipping = false;   // volts is beyond what the output can produce
+    // Whether the clipping was already posted as a problem; carried over to the
+    // next graph so an edit that leaves it clipping does not post it again.
+    bool reported = false;
+};
+
 class RenderGraph {
 public:
     // Compiles the Project's tracks and clips; each clip plays the audio
-    // `select` returns for its own. UI thread; allocates.
-    RenderGraph(const Project& project, const AudioSelector& select);
+    // `select` returns for its own, and each CV level device sends to the CV
+    // output of `cv_outputs` it names (a device naming none is not sent).
+    // UI thread; allocates.
+    RenderGraph(const Project& project, const AudioSelector& select,
+                std::span<const CvOutput> cv_outputs = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // One for each CV output, in the order the outputs were given (CV-1).
+    [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
+    [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     // Ticks between the boundaries a track's stop control waits for: the
@@ -317,6 +339,7 @@ private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
     std::vector<SceneNode> scenes_;
+    std::vector<CvLine> cv_lines_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
     TimeSignature time_signature_;

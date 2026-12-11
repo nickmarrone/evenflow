@@ -55,6 +55,10 @@ private:
     void note(const SessionOutcome& outcome);
     void report_pending();
 
+    // Hands the CV outputs the settings mark to the engine (CV-1, CV-2).
+    void apply_cv_outputs(const AudioSettings& settings);
+
+    engine::Engine& engine_;
     juce::File settings_file_;
     AudioSession session_;
     AudioSettings settings_;
