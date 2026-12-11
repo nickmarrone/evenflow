@@ -78,6 +78,9 @@ public:
     // Lets go of the instances of plugins the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
+    // The devices of the last compile that cannot play: not installed, or
+    // would not load (PLG-50).
+    [[nodiscard]] std::vector<DeviceId> missing() const;
 
 private:
     struct Entry {

@@ -42,7 +42,8 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
                             ProblemKind::missing_plugin, ProblemKind::sandbox_crash,
                             ProblemKind::sandbox_late,
                             ProblemKind::lost_sync, ProblemKind::cv_clipping,
-                            ProblemKind::audio_device}) {
+                            ProblemKind::audio_device, ProblemKind::autosave,
+                            ProblemKind::project_file, ProblemKind::plugin_scan}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
     }
 }

@@ -14,7 +14,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -441,32 +443,47 @@ const clap_plugin_t* factory_create(const clap_plugin_factory_t*, const clap_hos
 
 const clap_plugin_factory_t factory = {factory_count, factory_descriptor, factory_create};
 
+// The value of an environment variable, or nothing if it is not set.
+[[maybe_unused]] std::optional<std::string> environment_value(const char* name)
+{
+#ifdef _WIN32
+    char* owned = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&owned, &length, name) != 0 || owned == nullptr) {
+        return std::nullopt;
+    }
+    std::string value{owned};
+    std::free(owned);
+    return value;
+#else
+    const char* value = std::getenv(name);
+    if (value == nullptr) {
+        return std::nullopt;
+    }
+    return std::string{value};
+#endif
+}
+
 // The crash plugin can also fail while a host only scans it (PLG-2): with the
 // environment variable EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR set to "crash" it
 // aborts when its library is initialised, and with "hang" it never returns.
+// Before it hangs it creates the file named by EVENFLOW_TEST_PLUGIN_SCAN_STARTED,
+// if that is set, so a test can wait for the hang to have begun.
 void misbehave_when_scanned()
 {
     if constexpr (plugin_kind == Kind::crash) {
-#ifdef _WIN32
-        char* owned = nullptr;
-        std::size_t length = 0;
-        if (_dupenv_s(&owned, &length, "EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR") != 0 ||
-            owned == nullptr) {
+        const std::optional<std::string> behaviour =
+            environment_value("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
+        if (!behaviour) {
             return;
         }
-        const std::string behaviour_text{owned};
-        std::free(owned);
-        const char* behaviour = behaviour_text.c_str();
-#else
-        const char* behaviour = std::getenv("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
-        if (behaviour == nullptr) {
-            return;
-        }
-#endif
-        if (std::strcmp(behaviour, "crash") == 0) {
+        if (*behaviour == "crash") {
             std::abort();
         }
-        if (std::strcmp(behaviour, "hang") == 0) {
+        if (*behaviour == "hang") {
+            if (const auto started = environment_value("EVENFLOW_TEST_PLUGIN_SCAN_STARTED")) {
+                std::ofstream{*started} << "hanging";
+            }
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(1));
             }

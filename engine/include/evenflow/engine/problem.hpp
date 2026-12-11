@@ -17,6 +17,7 @@ enum class ProblemKind : std::uint32_t {
     audio_device,   // no audio device or server could be opened (IO-1, IO-5)
     autosave,       // a recovery copy could not be written (PRJ-20)
     project_file,   // a Project could not be saved or opened (PRJ-10)
+    plugin_scan,    // the scan for plugins found trouble (PLG-1, PLG-2); the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

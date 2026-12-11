@@ -462,7 +462,7 @@ FileScan scan_clap_file(const fs::path& file, const ScanOptions& options)
     }
 
     const detail::ProcessOutcome outcome = detail::run_process(
-        options.scanner, {file, result_path}, options.timeout);
+        options.scanner, {file, result_path}, options.timeout, options.cancel);
     const std::optional<std::string> text = read_whole_file(result_path);
     fs::remove(result_path, error);
 
@@ -473,6 +473,8 @@ FileScan scan_clap_file(const fs::path& file, const ScanOptions& options)
     case State::timed_out:
         return fail(ScanFailureKind::timed_out,
                     "did not finish scanning in " + std::to_string(options.timeout.count()) + " ms");
+    case State::cancelled:
+        return fail(ScanFailureKind::cancelled, "the scan was cancelled");
     case State::killed:
         return fail(ScanFailureKind::crashed, "the scan " + outcome.detail);
     case State::exited:
@@ -736,7 +738,12 @@ ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cac
     report.files_found = files.size();
     cache.drop_missing();
 
+    const auto cancelled = [&] { return options.cancel != nullptr && options.cancel->load(); };
     for (const fs::path& file : files) {
+        if (cancelled()) {
+            report.cancelled = true;
+            break;
+        }
         const std::optional<FileStamp> stamp = stamp_of(file);
         if (!stamp) {
             report.failures.push_back(
@@ -759,6 +766,10 @@ ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cac
 
         ++report.files_scanned;
         FileScan scan = scan_clap_file(file, options);
+        if (scan.failure && scan.failure->kind == ScanFailureKind::cancelled) {
+            report.cancelled = true;  // not the file's fault: nothing is recorded
+            break;
+        }
         if (scan.failure) {
             cache.erase(file);  // what was known of an older version no longer holds
             const ScanFailureKind kind = scan.failure->kind;

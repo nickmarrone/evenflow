@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/plugin_catalog.hpp>
+#include <evenflow/app/plugin_locations.hpp>
+#include <evenflow/app/plugin_scan_service.hpp>
+#include <evenflow/engine/engine.hpp>
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace evenflow::app {
+
+// What the manager looks through and runs.
+struct PluginManagerSetup {
+    PluginPrograms programs;
+    std::vector<engine::ScanFolder> folders;
+    std::filesystem::path cache_file;
+    std::chrono::milliseconds scan_timeout{30'000};
+    // The longest a block waits for the Sandbox (PluginHosting::wait); tests
+    // that run faster or slower than real time set it. Empty: the engine's own.
+    std::optional<std::chrono::nanoseconds> sandbox_wait = std::nullopt;
+};
+
+// Finds the plugins in the background and tells the engine where they are
+// (PLG-1, PLG-3, PLG-13): start() begins a scan that never blocks the UI, and
+// poll(), called regularly from the UI thread, takes the result when it is
+// done and hands the plugins to Engine::set_plugin_hosting(). The engine then
+// compiles the Project it holds again, so a Project that was opened before the
+// scan finished plays its Instruments as soon as it does.
+//
+// The scan cannot keep the app from quitting: destroying the manager stops it
+// (see PluginScanService). The engine must outlive the manager.
+//
+// UI thread only.
+class PluginManager {
+public:
+    PluginManager(engine::Engine& engine, PluginManagerSetup setup);
+
+    // Begins the scan. Does nothing if one is running or has run.
+    void start();
+    // Stops a scan that runs, at once, without waiting for it.
+    void cancel() noexcept { service_.cancel(); }
+    // Takes a finished scan, if there is one. Returns true if it did, which
+    // is when the catalog and the engine's hosting changed.
+    bool poll();
+
+    [[nodiscard]] const PluginCatalog& catalog() const noexcept { return catalog_; }
+    // Whether the scan is still running.
+    [[nodiscard]] bool scanning() const noexcept { return service_.busy(); }
+
+private:
+    [[nodiscard]] engine::PluginHosting hosting() const;
+
+    engine::Engine& engine_;
+    PluginManagerSetup setup_;
+    PluginCatalog catalog_;
+    bool started_ = false;
+    bool sandbox_there_ = true;
+    PluginScanService service_; // last: stopped and joined first
+};
+
+} // namespace evenflow::app

@@ -12,6 +12,7 @@
 //
 // Only CLAP is scanned so far; the types here are not CLAP-specific.
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -100,6 +101,7 @@ enum class ScanFailureKind
     crashed,              // the scanner process died or exited abnormally
     timed_out,            // the scanner process did not finish in time and was killed
     bad_output,           // the scanner finished but its answer could not be read
+    cancelled,            // the caller asked to stop; says nothing about the file
 };
 
 struct ScanFailure
@@ -115,6 +117,11 @@ struct ScanOptions
     std::filesystem::path scanner;
     // A scan that takes longer is killed and reported as timed out.
     std::chrono::milliseconds timeout{30'000};
+    // Set to true from any thread to end the scan: a scanner process that is
+    // running is killed at once, and scan_clap_plugins() returns without
+    // scanning the files left. A scan stopped so is no fault of the plugin's:
+    // it is never counted as a crash (PLG-2). Must outlive the scan.
+    const std::atomic<bool>* cancel = nullptr;
 };
 
 struct FileScan
@@ -231,6 +238,9 @@ struct ScanReport
     std::size_t files_found = 0;
     std::size_t files_scanned = 0;  // files a scanner process was started for
     std::size_t files_cached = 0;   // files answered from the cache
+    // The scan was cancelled (ScanOptions::cancel): the plugins are those of
+    // the files done by then, and the rest were left alone.
+    bool cancelled = false;
 };
 
 // Finds the CLAP plugins in `folders`. A file whose stamp matches the cache is

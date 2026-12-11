@@ -69,6 +69,17 @@ void PluginHost::end_compile() noexcept
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
 }
 
+std::vector<DeviceId> PluginHost::missing() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.plugin == nullptr) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
+}
+
 std::shared_ptr<HostedPlugin> PluginHost::load(const PluginDevice& device)
 {
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {

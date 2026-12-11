@@ -31,6 +31,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "Could not autosave the Project";
     case engine::ProblemKind::project_file:
         return "The Project could not be saved or opened";
+    case engine::ProblemKind::plugin_scan:
+        return "The scan for plugins found trouble";
     }
     return "Unknown problem";
 }
@@ -62,6 +64,24 @@ std::size_t StatusModel::drain(engine::Engine& engine)
         ++taken;
     }
     return taken;
+}
+
+bool StatusModel::drop_found_plugins(const engine::Engine& engine)
+{
+    const auto missing_kind = [](const Entry& entry) {
+        return entry.problem.kind == engine::ProblemKind::missing_plugin;
+    };
+    if (std::ranges::none_of(entries_, missing_kind)) {
+        return false;
+    }
+    const std::vector<engine::DeviceId> missing = engine.missing_plugins();
+    return std::erase_if(entries_, [&](const Entry& entry) {
+               return missing_kind(entry)
+                      && std::ranges::none_of(missing, [&](engine::DeviceId device) {
+                             // As the engine names it in a Problem.
+                             return static_cast<std::uint32_t>(device) == entry.problem.subject;
+                         });
+           }) > 0;
 }
 
 void StatusModel::dismiss(int id)

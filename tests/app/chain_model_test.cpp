@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The chain area's Instrument and the edits the picker makes (UI-4, TRK-1,
+// PLG-4, PLG-50, UI-20).
+
+#include "plugin_test_support.hpp"
+
+#include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/engine.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+
+using namespace evenflow::app;
+using evenflow::engine::Engine;
+using evenflow::engine::PluginFormat;
+using evenflow::test::found_plugin;
+using evenflow::test::TempFolder;
+using evenflow::test_plugins::Kind;
+namespace fs = std::filesystem;
+
+namespace {
+
+InstrumentChoice choice_of(Kind kind)
+{
+    const auto plugin = found_plugin(kind);
+    return {plugin.format, plugin.id, plugin.name, plugin.vendor};
+}
+
+struct Rig {
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    ProjectSession session{engine, scratch.path() / "Untitled"};
+    PluginCatalog catalog;
+    ChainModel chain{session, engine, catalog};
+    std::size_t midi = 0;
+
+    Rig()
+    {
+        PluginScanResult result;
+        result.report.plugins = {found_plugin(Kind::recorder_instrument), found_plugin(Kind::crash),
+                                 found_plugin(Kind::recorder_effect)};
+        catalog.scan_done(result);
+        midi = session.grid().add_midi_track();
+        session.grid().select_track(midi);
+    }
+
+    // Saves the Project as it is, so that what changes after is an unsaved change.
+    void save_baseline()
+    {
+        session.save_as(elsewhere.path() / "Baseline");
+        REQUIRE_FALSE(session.has_unsaved_changes());
+    }
+
+    const evenflow::engine::Track& track() { return session.project().tracks().at(midi); }
+};
+
+} // namespace
+
+TEST_CASE("The chain area shows nothing until a track is selected", "[app][UI-4]")
+{
+    Rig rig;
+    rig.session.grid().clear_selection();
+    CHECK_FALSE(rig.chain.view().shown);
+    rig.session.grid().select_scene(0);
+    CHECK_FALSE(rig.chain.view().shown);
+}
+
+TEST_CASE("A MIDI Track has an Instrument position, an Audio Track has none", "[app][UI-4][TRK-1]")
+{
+    Rig rig;
+
+    auto view = rig.chain.view();
+    REQUIRE(view.shown);
+    CHECK(view.takes_instrument);
+    CHECK(view.track_name == rig.track().name);
+    CHECK_FALSE(view.instrument);
+
+    rig.session.grid().select_track(0); // the Audio Track
+    view = rig.chain.view();
+    REQUIRE(view.shown);
+    CHECK_FALSE(view.takes_instrument);
+    CHECK_FALSE(view.instrument);
+}
+
+TEST_CASE("The chain of a selected clip's track is shown too", "[app][UI-4]")
+{
+    Rig rig;
+    rig.session.grid().select_slot(rig.midi, 0);
+    const auto view = rig.chain.view();
+    REQUIRE(view.shown);
+    CHECK(view.target.track == rig.track().id);
+}
+
+TEST_CASE("Choosing an instrument puts it on the track, as an unsaved change", "[app][TRK-1][UI-20]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    rig.save_baseline();
+
+    CHECK(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+
+    REQUIRE(rig.track().instrument);
+    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.recorder-instrument");
+    CHECK(rig.track().instrument->name == "Evenflow Test Recorder Instrument");
+    CHECK(rig.session.has_unsaved_changes());
+    const auto view = rig.chain.view();
+    REQUIRE(view.instrument);
+    CHECK(view.instrument->state == InstrumentStatus::State::ready);
+}
+
+TEST_CASE("Choosing another instrument replaces the first", "[app][TRK-1]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+
+    CHECK(rig.chain.choose_instrument(target, choice_of(Kind::crash)).empty());
+
+    REQUIRE(rig.track().instrument);
+    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.crash");
+}
+
+TEST_CASE("The instrument can be taken away", "[app][TRK-1]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+
+    CHECK(rig.chain.remove_instrument(target).empty());
+    CHECK_FALSE(rig.track().instrument);
+    CHECK_FALSE(rig.chain.view().instrument);
+    // Taking away what is not there is nothing.
+    CHECK(rig.chain.remove_instrument(target).empty());
+}
+
+TEST_CASE("An effect cannot be put in the Instrument position", "[app][PLG-4]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    rig.save_baseline();
+
+    const std::string message =
+        rig.chain.choose_instrument(target, choice_of(Kind::recorder_effect));
+
+    CHECK_FALSE(message.empty());
+    CHECK_FALSE(rig.track().instrument);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("An Audio Track takes no Instrument", "[app][PLG-4]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0);
+    const auto target = rig.chain.view().target;
+
+    CHECK_FALSE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    CHECK_FALSE(rig.session.project().tracks()[0].instrument);
+}
+
+TEST_CASE("A plugin that is no longer found is not chosen", "[app][PLG-50]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    InstrumentChoice gone{PluginFormat::clap, "org.example.gone", "Gone", ""};
+
+    CHECK_FALSE(rig.chain.choose_instrument(target, gone).empty());
+    CHECK_FALSE(rig.track().instrument);
+}
+
+TEST_CASE("A choice made after the selection moved goes to the track it was opened for",
+          "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.chain.view().target;
+    rig.session.grid().select_track(0); // the picker is still open
+
+    CHECK(rig.chain.choose_instrument(opened_for, choice_of(Kind::recorder_instrument)).empty());
+
+    CHECK(rig.track().instrument);
+    CHECK_FALSE(rig.session.project().tracks()[0].instrument);
+}
+
+TEST_CASE("A choice for a track that was deleted changes nothing", "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.chain.view().target;
+    const std::size_t tracks = rig.session.project().tracks().size();
+    rig.session.grid().remove_track(rig.midi);
+    (void)rig.session.grid().add_midi_track(); // another track in its place
+    REQUIRE(rig.session.project().tracks().size() == tracks);
+
+    const std::string message =
+        rig.chain.choose_instrument(opened_for, choice_of(Kind::recorder_instrument));
+
+    CHECK_FALSE(message.empty());
+    for (const auto& track : rig.session.project().tracks()) {
+        CHECK_FALSE(track.instrument);
+    }
+    CHECK_FALSE(rig.chain.remove_instrument(opened_for).empty());
+}
+
+TEST_CASE("A choice made after another Project was opened changes nothing", "[app][UI-4]")
+{
+    Rig rig;
+    const auto opened_for = rig.chain.view().target;
+    rig.save_baseline();
+    // The same Project again: new in the session, with the same track ids.
+    rig.session.open(rig.elsewhere.path() / "Baseline");
+    REQUIRE(rig.session.project().tracks().size() > rig.midi);
+    REQUIRE(rig.session.project().tracks()[rig.midi].id == opened_for.track);
+
+    const std::string message =
+        rig.chain.choose_instrument(opened_for, choice_of(Kind::recorder_instrument));
+
+    CHECK_FALSE(message.empty());
+    CHECK_FALSE(rig.session.project().tracks()[rig.midi].instrument);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("An instrument that is not installed stays in the Project and is shown as not found",
+          "[app][PLG-50]")
+{
+    Rig rig;
+    // The Project came from a computer that has the plugin.
+    (void)rig.session.project().set_instrument(rig.track().id, found_plugin(Kind::recorder_instrument));
+    PluginCatalog without_it;
+    PluginScanResult result;
+    result.report.plugins = {found_plugin(Kind::crash)};
+    without_it.scan_done(result);
+    ChainModel chain(rig.session, rig.engine, without_it);
+
+    const auto view = chain.view();
+
+    REQUIRE(view.instrument);
+    CHECK(view.instrument->state == InstrumentStatus::State::not_found);
+    CHECK(view.instrument->text.find("Evenflow Test Recorder Instrument") != std::string::npos);
+    REQUIRE(rig.track().instrument);
+    // It can be replaced, or taken away, like any other.
+    CHECK(chain.choose_instrument(view.target, choice_of(Kind::crash)).empty());
+    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.crash");
+}
+
+TEST_CASE("The instrument is still there after saving and opening the Project", "[app][TRK-1][PRJ-2]")
+{
+    Rig rig;
+    (void)rig.chain.choose_instrument(rig.chain.view().target, choice_of(Kind::recorder_instrument));
+    rig.session.save_as(rig.elsewhere.path() / "Song");
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    rig.session.open(rig.elsewhere.path() / "Song");
+
+    REQUIRE(rig.session.project().tracks().size() > rig.midi);
+    const auto& instrument = rig.session.project().tracks()[rig.midi].instrument;
+    REQUIRE(instrument);
+    CHECK(instrument->plugin_id == "org.evenflow.test.recorder-instrument");
+    rig.session.grid().select_track(rig.midi);
+    const auto view = rig.chain.view();
+    REQUIRE(view.instrument);
+    CHECK(view.instrument->state == InstrumentStatus::State::ready);
+}

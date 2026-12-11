@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/plugin_scan_service.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace evenflow::app {
+
+// One Instrument the picker offers (PLG-4).
+struct InstrumentChoice {
+    engine::PluginFormat format = engine::PluginFormat::clap;
+    std::string id;
+    std::string name;
+    std::string vendor; // empty when the plugin does not say
+
+    friend bool operator==(const InstrumentChoice&, const InstrumentChoice&) = default;
+};
+
+// The instruments of one vendor, by name.
+struct InstrumentGroup {
+    std::string vendor; // "Other" for the plugins that name none
+    std::vector<InstrumentChoice> instruments;
+};
+
+// Whether a track's Instrument can play.
+struct InstrumentStatus {
+    enum class State {
+        scanning,  // the scan is not done, so it is not known yet
+        ready,     // installed (the scan found it)
+        not_found, // the scan did not find it: the Project keeps it (PLG-50)
+        no_host,   // the Sandbox program is missing, so no plugin can play
+        not_loaded, // installed, but it would not load (PLG-50)
+    };
+    State state = State::scanning;
+    // For the chain area: the plugin's name and, when it cannot play, why.
+    std::string text;
+};
+
+// What the background scan found, as the UI needs it (PLG-1, PLG-4): the
+// plugins, the instruments among them in an order that suits a long list, and
+// the trouble the scan had, in words for the status area (UI-22). The data is
+// replaced as a whole when a scan lands; it never changes on its own.
+//
+// UI thread only.
+class PluginCatalog {
+public:
+    // The most lines of trouble problems() gives; the last says how many more.
+    static constexpr std::size_t max_problem_lines = 5;
+
+    // A scan has been started and has not landed.
+    void begin_scan() noexcept { scanned_ = false; }
+    // Takes what a scan found.
+    void scan_done(const PluginScanResult& result);
+    // Whether the Sandbox program is there: without it no plugin can play.
+    void set_host_available(bool available) noexcept { host_available_ = available; }
+    // Trouble found before any scan, such as a program that is not installed.
+    void set_setup_problems(std::vector<std::string> problems) { setup_problems_ = std::move(problems); }
+
+    // Whether a scan has landed.
+    [[nodiscard]] bool scanned() const noexcept { return scanned_; }
+    // Every plugin found, instruments and effects, in scan order.
+    [[nodiscard]] const std::vector<engine::PluginInfo>& plugins() const noexcept
+    {
+        return plugins_;
+    }
+    // The plugin of this format and id, or null.
+    [[nodiscard]] const engine::PluginInfo* find(engine::PluginFormat format,
+                                                 std::string_view id) const;
+
+    // The instruments only (PLG-4), by name without regard to case, then by
+    // vendor and id.
+    [[nodiscard]] std::vector<InstrumentChoice> instruments() const;
+    // The same by vendor, vendors in order and the plugins that name none
+    // last: for a picker that has many.
+    [[nodiscard]] std::vector<InstrumentGroup> instrument_groups() const;
+
+    // How an Instrument that a Project holds stands (PLG-50), as far as the
+    // scan says: whether it loaded is the engine's to say (ChainModel).
+    [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device) const;
+
+    // Trouble to show in the status area, one line each, at most
+    // max_problem_lines of them.
+    [[nodiscard]] std::vector<std::string> problems() const;
+
+private:
+    std::vector<engine::PluginInfo> plugins_;
+    std::vector<std::string> scan_problems_;
+    std::vector<std::string> setup_problems_;
+    bool scanned_ = false;
+    bool host_available_ = true;
+};
+
+} // namespace evenflow::app
