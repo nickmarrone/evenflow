@@ -15,9 +15,11 @@
 // track node and the graph hold them as atomics, which the UI thread writes
 // (RenderGraph::set_mixer()) and the audio thread reads once per block, so a
 // fader move needs no new graph. The audio thread smooths what it reads with
-// GainRamps, and those, like the players, are carried over to the next graph.
+// GainRamps, and those, like the players, are carried over to the next graph,
+// as are the tracks' level meters (MIX-5).
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/musical_time.hpp>
@@ -179,12 +181,14 @@ struct MixerSettings {
 };
 
 // Where a mix is built: Main's 64-bit accumulators, and room for one track's
-// output at a time. Each holds at least `frames` samples.
+// output at a time. Each holds at least `frames` samples. `meter_slot_frames`
+// is the RMS window's slot length for the device's rate (LevelMeter).
 struct MixBus {
     double* left = nullptr;
     double* right = nullptr;
     double* track_left = nullptr;
     double* track_right = nullptr;
+    std::size_t meter_slot_frames = 1;
 };
 
 struct TrackNode {
@@ -195,6 +199,10 @@ struct TrackNode {
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
     GainRamp right_gain;
+    // The level of what the track adds to Main, after its strip (MIX-5): the
+    // audio thread measures it and publishes it after each block, for the UI.
+    LevelMeter meter;
+    PublishedLevel level;
     // Published by the audio thread after each block, for the UI: the id of
     // the clip playing (0 for none; Project ids start at 1), its position,
     // and the id of the clip waiting to launch (0 for none).
@@ -210,6 +218,20 @@ struct TrackNode {
 using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
 
+// What a Scene launch does to one track: launches the clip at index `clip`
+// in the track's list, stops the track, or leaves it alone.
+struct SceneEntry {
+    static constexpr std::size_t stop = static_cast<std::size_t>(-1);
+    static constexpr std::size_t skip = static_cast<std::size_t>(-2); // an inactive clip
+    std::size_t track = 0; // index in the graph's tracks
+    std::size_t clip = stop;
+};
+
+struct SceneNode {
+    SceneId id{};
+    std::vector<SceneEntry> entries;
+};
+
 class RenderGraph {
 public:
     // Compiles the Project's tracks and clips; each clip plays the audio
@@ -222,6 +244,12 @@ public:
     // Ticks between the boundaries a track's stop control waits for: the
     // Project's launch quantization (GRID-3); 0 for at once.
     [[nodiscard]] Tick stop_step() const noexcept { return stop_step_; }
+    // Audio thread: launches Scene `scene` as one action (GRID-10, GRID-11):
+    // every launch and stop waits for the same boundary, counted from tick
+    // `first_tick` with the Project's launch quantization, or happens at
+    // once if there is none. Does nothing for an unknown Scene.
+    void launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -234,7 +262,8 @@ public:
     // `bus.left` and `bus.right`, each through its strip's volume, pan, mute
     // and solo (`any_solo` is the answer for the graph in play). The tracks are
     // added in order, each product and sum in 64 bits (SIG-4); nothing is
-    // limited (SIG-2). Gains change over `ramp_frames` frames.
+    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's
+    // level, as it adds to the sum, is measured and published (MIX-5).
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: scales the first `frames` frames of Main's sum by Main's
@@ -256,6 +285,7 @@ public:
 private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    std::vector<SceneNode> scenes_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
     TimeSignature time_signature_;

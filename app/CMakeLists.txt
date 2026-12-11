@@ -9,6 +9,7 @@ add_library(evenflow_app_ui
     ui/src/audio_settings.cpp
     ui/src/control_model.cpp
     ui/src/grid_model.cpp
+    ui/src/meter_model.cpp
     ui/src/mixer_model.cpp
     ui/src/status_model.cpp
 )
@@ -75,6 +76,7 @@ if(EVENFLOW_WITH_JACK)
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp
+        src/meter_bar.cpp
         src/mixer_view.cpp
         src/status_area.cpp
         src/transport_bar.cpp

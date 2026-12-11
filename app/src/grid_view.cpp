@@ -14,6 +14,7 @@ constexpr int refreshes_per_second = 30;
 constexpr int header_height = 24;
 constexpr int slot_height = 30;
 constexpr int stop_height = 26;
+constexpr int scene_width = 150;
 constexpr int message_height = 24;
 // A pending Slot blinks, on and off this many times a second.
 constexpr juce::uint32 pending_blink_ms = 250;
@@ -48,6 +49,24 @@ juce::Rectangle<int> GridView::slot_bounds(Cell cell) const
     return {x, y, column_width, slot_height};
 }
 
+juce::Rectangle<int> GridView::scene_bounds(std::size_t scene) const
+{
+    // After the last track's column, in the row of its Slots.
+    const int x = margin + static_cast<int>(model_.track_count()) * (column_width + gap);
+    const int y = margin + header_height + gap + static_cast<int>(scene) * (slot_height + gap);
+    return {x, y, scene_width, slot_height};
+}
+
+std::optional<std::size_t> GridView::scene_at(juce::Point<int> point) const
+{
+    for (std::size_t scene = 0; scene < model_.scene_count(); ++scene) {
+        if (scene_bounds(scene).contains(point)) {
+            return scene;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 {
     for (std::size_t track = 0; track < model_.track_count(); ++track) {
@@ -64,6 +83,17 @@ void GridView::paint(juce::Graphics& g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
     g.setFont(juce::FontOptions(14.0f));
+
+    // Each Scene's launch control: its number and name (GRID-10, GRID-12).
+    for (std::size_t scene = 0; scene < model_.scene_count(); ++scene) {
+        const auto bounds = scene_bounds(scene).toFloat();
+        g.setColour(juce::Colours::dimgrey);
+        g.fillRoundedRectangle(bounds, 3.0f);
+        g.setColour(juce::Colours::white);
+        g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
+                       + juce::String::fromUTF8(model_.scene_label(scene).c_str()),
+                   bounds.reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
+    }
 
     for (std::size_t track = 0; track < model_.track_count(); ++track) {
         const auto first = slot_bounds({track, 0});
@@ -117,6 +147,12 @@ void GridView::resized()
 
 void GridView::mouseDown(const juce::MouseEvent& event)
 {
+    if (const auto scene = scene_at(event.getPosition())) {
+        if (!event.mods.isPopupMenu()) {
+            model_.launch_scene(*scene);
+        }
+        return;
+    }
     const auto cell = cell_at(event.getPosition());
     if (!cell) {
         return;

@@ -9,6 +9,7 @@ add_executable(evenflow_tests
     app/audio_settings_test.cpp
     app/control_model_test.cpp
     app/grid_model_test.cpp
+    app/meter_model_test.cpp
     app/mixer_model_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
@@ -22,6 +23,7 @@ add_executable(evenflow_tests
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/media_test.cpp
+    engine/meter_test.cpp
     engine/mixer_playback_test.cpp
     engine/mixer_test.cpp
     engine/metronome_test.cpp
@@ -33,6 +35,7 @@ add_executable(evenflow_tests
     engine/project_file_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
+    engine/scene_launch_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/spsc_queue_test.cpp
@@ -80,10 +83,19 @@ if(EVENFLOW_SANITIZER)
     set(evenflow_test_properties
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
 endif()
+# Tests tagged [serial] measure real time, so they run alone: with the rest of
+# the suite running beside them on every core, a busy machine makes them fail.
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
+    TEST_SPEC "~[serial]"
     PROPERTIES ${evenflow_test_properties}
+)
+catch_discover_tests(evenflow_tests
+    ADD_TAGS_AS_LABELS
+    DISCOVERY_MODE PRE_TEST
+    TEST_SPEC "[serial]"
+    PROPERTIES RUN_SERIAL TRUE ${evenflow_test_properties}
 )
 
 add_test(NAME engine.without-juce

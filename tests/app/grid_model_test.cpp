@@ -250,3 +250,42 @@ TEST_CASE("Grid edits reach the engine while a clip plays, and bad moves give a 
     (void)renderer.render(200);
     CHECK(grid.slot(1, 3).playing);
 }
+
+TEST_CASE("A Scene's launch control launches its row and stops tracks with an empty Slot",
+          "[app][GRID-10][GRID-12]")
+{
+    App app;
+    (void)evenflow::test::add_unity_track(app.project, "Audio 2");
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    REQUIRE(grid.import_file(1, 1, file).empty());
+    OfflineRenderer renderer(app.engine, stereo);
+
+    grid.launch_scene(0);
+    (void)renderer.render(640);
+    CHECK(grid.slot(0, 0).playing);
+    CHECK_FALSE(grid.slot(1, 1).playing);
+
+    // Scene 1 is empty on track 0 and filled on track 1.
+    grid.launch_scene(1);
+    (void)renderer.render(1000);
+    grid.refresh();
+    CHECK_FALSE(grid.slot(0, 0).playing);
+    CHECK(grid.slot(1, 1).playing);
+}
+
+TEST_CASE("Scenes are shown numbered by position, with their name", "[app][GRID-12]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    CHECK(grid.scene_label(0) == "1");
+    CHECK(grid.scene_label(2) == "3");
+    grid.rename_scene(2, "Chorus");
+    CHECK(grid.scene_label(2) == "3  Chorus");
+    // The number follows the position when the Scene moves.
+    grid.move_scene(2, 0);
+    CHECK(grid.scene_label(0) == "1  Chorus");
+    CHECK(grid.scene_label(2) == "3");
+}

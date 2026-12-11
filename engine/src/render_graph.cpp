@@ -316,11 +316,14 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         track.left_gain.set_target(gain * pan.left, ramp_frames);
         track.right_gain.set_target(gain * pan.right, ramp_frames);
 
+        track.meter.configure(bus.meter_slot_frames);
         // A track with nothing to play adds nothing (SIG-3); its gains still
-        // move on with the clock.
+        // move on with the clock, and its meter falls silent.
         if (track.player.idle()) {
             track.left_gain.advance(frames);
             track.right_gain.advance(frames);
+            track.meter.add_silence(frames);
+            track.level.publish(track.meter.take());
             continue;
         }
         std::fill_n(bus.track_left, frames, 0.0);
@@ -334,18 +337,25 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                 const double left_gain = track.left_gain.value();
                 const double right_gain = track.right_gain.value();
                 if (left_gain == 0.0 && right_gain == 0.0) {
-                    break; // silenced: the track plays on, unheard
+                    // Silenced: the track plays on, unheard.
+                    track.meter.add_silence(frames - n);
+                    break;
                 }
                 for (; n < frames; ++n) {
                     bus.left[n] += left_gain * bus.track_left[n];
                     bus.right[n] += right_gain * bus.track_right[n];
+                    track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
                 }
                 break;
             }
-            bus.left[n] += track.left_gain.next() * bus.track_left[n];
-            bus.right[n] += track.right_gain.next() * bus.track_right[n];
+            const double left_gain = track.left_gain.next();
+            const double right_gain = track.right_gain.next();
+            bus.left[n] += left_gain * bus.track_left[n];
+            bus.right[n] += right_gain * bus.track_right[n];
+            track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
             ++n;
         }
+        track.level.publish(track.meter.take());
     }
 }
 
@@ -367,6 +377,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
+    for (const Scene& scene : project.scenes()) {
+        scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
+    }
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
     // MIDI Tracks play nothing yet, so the graph holds only Audio Tracks.
@@ -377,7 +390,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
         }
         TrackNode& node = tracks_[next++];
         node.id = track.id;
-        for (const Slot& slot : track.slots) {
+        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
+            const Slot& slot = track.slots[scene];
+            if (scene < scenes_.size()) {
+                scenes_[scene].entries.push_back(SceneEntry{
+                    .track = next - 1,
+                    .clip = !slot.clip         ? SceneEntry::stop
+                            : slot.clip->active ? node.clips.size()
+                                                : SceneEntry::skip});
+            }
             if (slot.clip) {
                 const LaunchQuantization quantization =
                     slot.clip->launch_quantization.value_or(project.launch_quantization());
@@ -403,6 +424,37 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select)
         }
     }
     set_mixer(project);
+}
+
+void RenderGraph::launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (const SceneNode& node : scenes_) {
+        if (node.id != scene) {
+            continue;
+        }
+        // One boundary for the whole Scene, so its clips start together.
+        const bool at_once = stop_step_ == 0;
+        const Tick boundary = at_once ? 0 : next_launch_boundary(first_tick, stop_step_);
+        for (const SceneEntry& entry : node.entries) {
+            TrackNode& track = tracks_[entry.track];
+            if (entry.clip == SceneEntry::skip) {
+                continue;
+            }
+            if (entry.clip == SceneEntry::stop) {
+                if (at_once) {
+                    track.player.stop(fade_frames);
+                } else {
+                    track.player.stop_at(boundary);
+                }
+            } else if (at_once) {
+                track.player.launch(track.clips[entry.clip], fade_frames);
+            } else {
+                track.player.launch_at(track.clips[entry.clip], boundary);
+            }
+        }
+        return;
+    }
 }
 
 TrackNode* RenderGraph::find(TrackId id) noexcept EVENFLOW_REALTIME
@@ -434,6 +486,8 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             old->player = TrackPlayer{};
             track.left_gain = old->left_gain;
             track.right_gain = old->right_gain;
+            track.meter = old->meter;
+            track.level.take_over_from(old->level);
             track.player.keep_only(track.clips, fade_frames);
             track.published_clip.store(old->published_clip.load(std::memory_order_relaxed),
                                        std::memory_order_relaxed);

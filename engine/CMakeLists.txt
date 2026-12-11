@@ -12,6 +12,7 @@ add_library(evenflow_engine
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp
+    src/level_meter.cpp
     src/mixer.cpp
     src/metronome.cpp
     src/musical_time.cpp

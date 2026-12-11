@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -25,10 +26,11 @@ class RenderGraph;
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct ClipCommand {
-    enum class Kind : std::uint8_t { launch, stop };
+    enum class Kind : std::uint8_t { launch, stop, launch_scene };
     Kind kind = Kind::launch;
     TrackId track{};
     ClipId clip{};
+    SceneId scene{}; // for launch_scene
 };
 
 // What a track is playing, as the audio thread last reported it.
@@ -146,6 +148,20 @@ public:
     // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
 
+    // Launches Scene `scene` (GRID-10): every clip in its row on its Audio
+    // Track, and a stop for every Audio Track whose Slot in it is empty. The
+    // whole Scene is one command, applied in one block, and every launch and
+    // stop waits for the same boundary, the next one of the Project's global
+    // launch quantization (a clip's own quantization is not used, so that the
+    // clips start on the same sample, GRID-11); with none, they start at
+    // once. A clip that is inactive (AUD-46) is not launched and leaves its
+    // track as it is, as when launched alone. MIDI Tracks are skipped. Like
+    // launch_clip(), it starts a stopped transport and replaces pending
+    // launches and stops on the tracks it touches. Ignored if the Scene, as
+    // last handed over by update(), does not exist. Returns false if too
+    // many commands are waiting (nothing is sent).
+    bool launch_scene(SceneId scene) noexcept;
+
     // Stops the clip `track` is playing at the next boundary of the
     // Project's launch quantization (GRID-3), in place of a pending launch.
     // Returns false if too many commands are waiting.
@@ -158,6 +174,17 @@ public:
 
     // What `track` is playing, as of the last block.
     [[nodiscard]] TrackPlayback playback(TrackId track) const noexcept;
+
+    // The meters (MIX-5). A track's level is of what it adds to Main, after its
+    // strip's volume, pan, mute and solo; Main's is after Main's volume,
+    // metronome included when it goes to Main. Peaks are the highest sample
+    // since the previous call for the same meter, so none is missed whatever
+    // the poll rate; RMS is over the last 300 ms (see level_meter.hpp). Linear,
+    // 1.0 is 0 dBFS; nothing is limited, so a level above it reads true
+    // (SIG-2). An unknown track reads silence. Call from the UI thread, one
+    // thread at a time; the audio thread never waits for it.
+    [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
+    [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
@@ -243,6 +270,9 @@ private:
     std::vector<double> track_right_;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
+    std::size_t meter_slot_frames_ = 1;
+    LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
+    PublishedLevel main_level_;
 };
 
 } // namespace evenflow::engine
