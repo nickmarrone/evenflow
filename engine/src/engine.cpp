@@ -222,6 +222,13 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
             throw std::invalid_argument("Engine::set_cv_outputs: a span is a positive voltage");
         }
+        if (!is_valid(output.calibration)) {
+            throw std::invalid_argument(
+                "Engine::set_cv_outputs: a calibration has a positive gain");
+        }
+        if (output.test_volts && !std::isfinite(*output.test_volts)) {
+            throw std::invalid_argument("Engine::set_cv_outputs: a test level is a voltage");
+        }
         if (output.name.empty()) {
             throw std::invalid_argument("Engine::set_cv_outputs: a CV output has a name");
         }
@@ -233,6 +240,21 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
         }
     }
     cv_outputs_ = std::move(outputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+void Engine::hold_cv_test_level(const std::string& name, std::optional<double> volts)
+{
+    const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
+    if (found == cv_outputs_.end()) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: no such CV output");
+    }
+    if (volts && !std::isfinite(*volts)) {
+        throw std::invalid_argument("Engine::hold_cv_test_level: a test level is a voltage");
+    }
+    found->test_volts = volts;
     if (compiled_project_) {
         compile(*compiled_project_);
     }

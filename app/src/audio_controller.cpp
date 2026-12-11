@@ -82,7 +82,7 @@ void AudioController::apply_cv_outputs(const AudioSettings& settings)
     // Settings that break a rule are not opened either, so the engine keeps
     // the outputs it has.
     if (!settings.problem()) {
-        engine_.set_cv_outputs(settings.outputs.cv_outputs());
+        engine_.set_cv_outputs(settings.cv_outputs());
         engine_.set_midi_outputs(settings.midi_outputs);
     }
 }

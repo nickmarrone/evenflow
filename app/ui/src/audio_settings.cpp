@@ -362,8 +362,62 @@ AudioSettings::AudioSettings()
     outputs.make_pair(0, 1, "Main");
 }
 
+engine::CvCalibration AudioSettings::cv_calibration(std::string_view output) const
+{
+    for (const auto& entry : cv_calibrations) {
+        if (entry.device == device && entry.output == output) {
+            return entry.calibration;
+        }
+    }
+    return {};
+}
+
+bool AudioSettings::set_cv_calibration(std::string_view output,
+                                       const engine::CvCalibration& calibration)
+{
+    if (!engine::is_valid(calibration)) {
+        return false;
+    }
+    for (auto& entry : cv_calibrations) {
+        if (entry.device == device && entry.output == output) {
+            entry.calibration = calibration;
+            return true;
+        }
+    }
+    cv_calibrations.push_back({device, std::string(output), calibration});
+    return true;
+}
+
+void AudioSettings::clear_cv_calibration(std::string_view output)
+{
+    std::erase_if(cv_calibrations, [&](const CvCalibrationEntry& entry) {
+        return entry.device == device && entry.output == output;
+    });
+}
+
+std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
+{
+    auto outputs_by_name = this->outputs.cv_outputs();
+    for (auto& output : outputs_by_name) {
+        output.calibration = cv_calibration(output.name);
+    }
+    return outputs_by_name;
+}
+
 std::optional<std::string> AudioSettings::problem() const
 {
+    for (std::size_t n = 0; n < cv_calibrations.size(); ++n) {
+        const auto& entry = cv_calibrations[n];
+        if (!engine::is_valid(entry.calibration)) {
+            return "the calibration of \"" + entry.output + "\" needs a positive gain";
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (cv_calibrations[other].device == entry.device
+                && cv_calibrations[other].output == entry.output) {
+                return "\"" + entry.output + "\" is calibrated twice";
+            }
+        }
+    }
     if (!is_supported_sample_rate(sample_rate)) {
         return "the sample rate " + std::to_string(sample_rate) + " Hz is not supported";
     }
@@ -413,6 +467,11 @@ std::string to_text(const AudioSettings& settings)
     out << "buffer\t" << settings.buffer_frames << '\n';
     write_layout(out, "input", settings.inputs);
     write_layout(out, "output", settings.outputs);
+    for (const auto& entry : settings.cv_calibrations) {
+        out << "cv_calibration\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
+            << exact_text(entry.calibration.offset_volts) << '\t'
+            << exact_text(entry.calibration.gain) << '\n';
+    }
     out << "midi_output_count\t" << settings.midi_outputs.size() << '\n';
     for (const auto& name : settings.midi_outputs) {
         out << "midi_output\t" << escape(name) << '\n';
@@ -503,6 +562,15 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             }
             outputs.given = true;
             outputs.cv_marks.push_back({static_cast<std::size_t>(channel), span});
+        } else if (key == "cv_calibration") {
+            double offset = 0.0;
+            double gain = 0.0;
+            if (fields.size() != 5 || !parse_double(fields[3], offset)
+                || !parse_double(fields[4], gain)) {
+                return fail("a calibration line needs a device, an output, an offset and a gain");
+            }
+            settings.cv_calibrations.push_back(
+                {unescape(fields[1]), unescape(fields[2]), {offset, gain}});
         } else if (key == "input_pair" || key == "output_pair") {
             std::uint64_t left = 0;
             std::uint64_t right = 0;

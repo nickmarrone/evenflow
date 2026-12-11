@@ -818,8 +818,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 }
             }
         }
-        line.clipping = std::abs(line.volts) > line.span_volts;
-        line.sample = static_cast<float>(std::clamp(line.volts, -line.span_volts, line.span_volts)
+        // A held test level is raw; otherwise the output is asked for the
+        // voltage that its calibration turns into the requested one (CV-3).
+        const double asked = output.test_volts
+                                 ? *output.test_volts
+                                 : (line.volts - output.calibration.offset_volts)
+                                       / output.calibration.gain;
+        line.clipping = std::abs(asked) > line.span_volts;
+        line.sample = static_cast<float>(std::clamp(asked, -line.span_volts, line.span_volts)
                                          / line.span_volts);
         cv_lines_.push_back(line);
     }
