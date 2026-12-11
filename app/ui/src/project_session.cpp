@@ -28,7 +28,7 @@ std::string ProjectSession::title() const
         return "Untitled";
     }
     const std::u8string name = project_->folder().filename().u8string();
-    return {name.begin(), name.end()};
+    return {reinterpret_cast<const char*>(name.data()), name.size()};
 }
 
 void ProjectSession::save()

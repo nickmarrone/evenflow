@@ -101,7 +101,7 @@ Value tempo_value(Tempo tempo)
 Value path_value(const fs::path& path)
 {
     const std::u8string text = path.generic_u8string();
-    return Value::string(std::string(text.begin(), text.end()));
+    return Value::string(std::string(reinterpret_cast<const char*>(text.data()), text.size()));
 }
 
 Value id_value(auto id)
