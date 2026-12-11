@@ -25,6 +25,7 @@
 
 #ifndef _WIN32
 #include <signal.h>
+#include <sys/wait.h>
 #endif
 
 using namespace evenflow::engine;
@@ -336,8 +337,12 @@ TEST_CASE("A Sandbox that was late takes blocks again once it has caught up",
     const SandboxSlot slot = load_effect(sandbox);
     const auto pid = static_cast<pid_t>(sandbox.process_id());
 
-    // Stopped, it cannot answer.
+    // Stopped, it cannot answer. The signal only asks: until the stop is
+    // reported, the Sandbox may still be running and answer in time. WNOWAIT
+    // leaves the report for the Sandbox's own checks on its process.
     REQUIRE(::kill(pid, SIGSTOP) == 0);
+    siginfo_t stopped{};
+    REQUIRE(::waitid(P_PID, static_cast<id_t>(pid), &stopped, WSTOPPED | WNOWAIT) == 0);
     REQUIRE(sandbox.begin_block(32));
     sandbox.add_to_block(slot, false);
     std::fill_n(sandbox.input(slot, 0), 32, 0.75f);

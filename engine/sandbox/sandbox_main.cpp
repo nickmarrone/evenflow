@@ -166,10 +166,11 @@ ClapEvent to_clap(const PluginEvent& event, std::uint32_t time) noexcept
     case PluginEvent::Kind::note_on:
     case PluginEvent::Kind::note_off:
     case PluginEvent::Kind::note_choke: {
-        const std::uint16_t type = event.kind == PluginEvent::Kind::note_on    ? CLAP_EVENT_NOTE_ON
-                                   : event.kind == PluginEvent::Kind::note_off ? CLAP_EVENT_NOTE_OFF
-                                                                               : CLAP_EVENT_NOTE_CHOKE;
-        out.note.header = header_for(time, type, sizeof(clap_event_note_t));
+        const auto type = event.kind == PluginEvent::Kind::note_on    ? CLAP_EVENT_NOTE_ON
+                          : event.kind == PluginEvent::Kind::note_off ? CLAP_EVENT_NOTE_OFF
+                                                                      : CLAP_EVENT_NOTE_CHOKE;
+        out.note.header =
+            header_for(time, static_cast<std::uint16_t>(type), sizeof(clap_event_note_t));
         out.note.note_id = event.note_id;
         out.note.port_index = event.port;
         out.note.channel = event.channel;
