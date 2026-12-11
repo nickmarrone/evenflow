@@ -1,0 +1,36 @@
+{
+  "version": "2.6.4",
+  "zoom": 1.0,
+  "gridOffset": [0.0, 0.0],
+  "modules": [
+    {
+      "id": 1,
+      "plugin": "Core",
+      "model": "AudioInterface",
+      "version": "2.6.4",
+      "params": [],
+      "data": {
+        "audio": {"driver": 4, "deviceName": "evenflow-vcv", "offset": 0, "maxChannels": 8, "sampleRate": 48000, "blockSize": 256},
+        "dcFilter": false
+      },
+      "pos": [0, 0]
+    },
+    {
+      "id": 2,
+      "plugin": "Fundamental",
+      "model": "8vert",
+      "version": "2.6.4",
+      "params": [
+        {"id": 0, "value": 1.0},
+        {"id": 1, "value": 0.5}
+      ],
+      "pos": [20, 0]
+    }
+  ],
+  "cables": [
+    {"id": 1, "outputModuleId": 1, "outputId": 2, "inputModuleId": 2, "inputId": 0, "color": "#f3374b"},
+    {"id": 2, "outputModuleId": 2, "outputId": 0, "inputModuleId": 1, "inputId": 2, "color": "#ffb437"},
+    {"id": 3, "outputModuleId": 1, "outputId": 3, "inputModuleId": 2, "inputId": 1, "color": "#00b56e"},
+    {"id": 4, "outputModuleId": 2, "outputId": 1, "inputModuleId": 1, "inputId": 3, "color": "#47a2e6"}
+  ]
+}
