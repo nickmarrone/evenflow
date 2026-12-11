@@ -120,7 +120,7 @@ TEST_CASE("The detail area shows the selected clip and nothing else", "[app][UI-
 }
 
 TEST_CASE("Every property of an audio clip can be changed, as an unsaved change",
-          "[app][UI-4][UI-20][AUD-40][AUD-41][AUD-42][AUD-44][AUD-45][AUD-46][AUD-47]")
+          "[app][UI-4][AUD-40][AUD-41][AUD-42][AUD-44][AUD-45][AUD-46][AUD-47]")
 {
     Rig rig;
     const auto target = rig.select_audio();
@@ -211,7 +211,7 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
 }
 
 TEST_CASE("Every property of a MIDI clip can be changed, as an unsaved change",
-          "[app][UI-4][UI-20][MID-10]")
+          "[app][UI-4][MID-10]")
 {
     Rig rig;
     const auto target = rig.select_midi();

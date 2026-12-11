@@ -85,6 +85,7 @@ if(EVENFLOW_WITH_JACK)
         src/audio_controller.cpp
         src/audio_settings_page.cpp
         src/chain_view.cpp
+        src/clip_view.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp

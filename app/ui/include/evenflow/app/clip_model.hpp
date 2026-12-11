@@ -31,7 +31,7 @@ namespace evenflow::app {
 // What the detail area shows of the selected clip and the edits it makes
 // (UI-4, AUD-40 to AUD-48, MID-10), without widgets.
 //
-// Every edit goes to the Project, which counts as an unsaved change (UI-20),
+// Every edit goes to the Project, which then has unsaved changes,
 // and to the engine, so it is heard from the next block (AUD-48). Each returns
 // an empty string, or a message for the user saying why it was refused or
 // what it came to instead; none throws.
