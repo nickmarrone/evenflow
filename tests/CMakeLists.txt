@@ -23,6 +23,7 @@ add_executable(evenflow_tests
     engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/decode_cache_test.cpp
+    engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/grid_editing_test.cpp
     engine/launch_quantization_test.cpp
