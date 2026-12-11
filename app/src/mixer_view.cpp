@@ -226,6 +226,9 @@ void MixerView::apply_scroll()
 
 void MixerView::scroll_moved()
 {
+    // A track just added may be what is scrolled to: without its strip, the
+    // strips would be too narrow and would hold the scroll short of it.
+    sync_strips();
     apply_scroll();
 }
 
