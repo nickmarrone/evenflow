@@ -5,6 +5,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
@@ -30,7 +31,8 @@ enum class SceneId : std::uint64_t {};
 enum class DeviceId : std::uint64_t {};
 
 // Thrown when an edit would put a clip where it cannot go: an audio clip on a
-// MIDI Track (GRID-1). The Project is then unchanged.
+// MIDI Track or a MIDI clip on an Audio Track (GRID-1). The Project is then
+// unchanged.
 class IncompatibleSlot : public std::invalid_argument {
 public:
     using std::invalid_argument::invalid_argument;
@@ -121,6 +123,52 @@ struct AudioClip {
     [[nodiscard]] Tempo implied_tempo() const;
 };
 
+// A clip of notes in a Slot of a MIDI Track (MID-1..3, MID-10). It keeps no
+// link to the `.mid` file it may have been imported from, and holds its notes
+// itself: they are Project data, saved in the document (MID-2).
+struct MidiClip {
+    ClipId id{};
+    std::string name;
+    // How long the clip is, in ticks: one bar of the Project's time signature
+    // when created empty (MID-1).
+    Tick length = 0;
+    // The notes, in note_order(), with no two of one pitch overlapping
+    // (valid_notes(), MID-3). Edits keep that true (MID-25).
+    std::vector<MidiNote> notes;
+
+    // The part of the clip that plays (MID-10, AUD-40), in ticks from the
+    // clip's start: from `start` up to, not including, the region's end,
+    // `end`, or without one the clip's length. Without a loop, the clip plays
+    // from start to end and stops.
+    Tick start = 0;
+    std::optional<Tick> end{};
+    // Loop (MID-10, AUD-41), on by default: a looping clip plays from `start`
+    // to the end of the loop, then loops for as long as it plays. Without
+    // `loop_start` the loop starts at `start`; without `loop_length` it runs
+    // to the end of the clip's region.
+    bool loop = true;
+    std::optional<Tick> loop_start{};
+    std::optional<Tick> loop_length{};
+    // The clip's own launch quantization (TR-11); empty for Global.
+    std::optional<LaunchQuantization> launch_quantization{};
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
+    // Empty: the track's colour (AUD-45).
+    std::optional<Colour> colour{};
+    // For display only (AUD-47); empty: the Project's.
+    std::optional<TimeSignature> time_signature{};
+
+    // Where the region ends: `end`, or the clip's length.
+    [[nodiscard]] Tick region_end() const noexcept { return end.value_or(length); }
+    // Where the loop starts and ends: its own start (or the region's) and its
+    // length (or what is left of the region).
+    [[nodiscard]] Tick loop_begin() const noexcept { return loop_start.value_or(start); }
+    [[nodiscard]] Tick loop_end() const noexcept
+    {
+        return loop_begin() + loop_length.value_or(region_end() - loop_begin());
+    }
+};
+
 // What the Project uses to read and analyse media. Both are optional; tests
 // and the application pass their own.
 struct MediaServices {
@@ -134,8 +182,14 @@ struct MediaServices {
 };
 
 // One cell of the Grid, holding at most one clip (GRID-1).
+//
+// An Audio Track's Slots hold audio clips (`clip`) and a MIDI Track's hold MIDI
+// clips (`midi_clip`); never both at once.
 struct Slot {
     std::optional<AudioClip> clip;
+    std::optional<MidiClip> midi_clip;
+
+    [[nodiscard]] bool empty() const noexcept { return !clip && !midi_clip; }
 };
 
 enum class TrackKind : std::uint8_t { audio, midi };
@@ -145,6 +199,24 @@ enum class TrackKind : std::uint8_t { audio, midi };
 {
     return kind == TrackKind::audio;
 }
+// Whether a MIDI clip may sit on a track of this kind (GRID-1).
+[[nodiscard]] constexpr bool accepts_midi_clips(TrackKind kind) noexcept
+{
+    return kind == TrackKind::midi;
+}
+
+// Where a MIDI Track sends its notes (TRK-12): a MIDI output port, named as the
+// user named it in the device settings (PRJ-5), and a channel from 1 to 16.
+// The ports themselves are device settings that the Project never holds.
+struct MidiOutputTarget {
+    static constexpr std::uint8_t min_channel = 1;
+    static constexpr std::uint8_t max_channel = 16;
+
+    std::string port;
+    std::uint8_t channel = min_channel;
+
+    friend bool operator==(const MidiOutputTarget&, const MidiOutputTarget&) = default;
+};
 
 // The CV level device (CV-20): a device on any track that sends a voltage to
 // one CV output, and passes the track's audio and notes through unchanged
@@ -161,7 +233,8 @@ struct CvLevelDevice {
 };
 
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
-// MIDI Track holds no clips yet and does not play.
+// MIDI Track holds MIDI clips and plays them out of its MIDI output, if it has
+// one (TRK-12).
 struct Track {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
@@ -174,6 +247,9 @@ struct Track {
     // alike. They are the only devices there are for now; a chain of devices
     // in order (TRK-1) will hold them.
     std::vector<CvLevelDevice> cv_level_devices;
+    // A MIDI Track's output (TRK-12): empty sends its notes nowhere. Always
+    // empty on an Audio Track.
+    std::optional<MidiOutputTarget> midi_output;
 };
 
 // A row of the Grid (GRID-12). Its number is its position.
@@ -319,8 +395,7 @@ public:
 
     // Adds an Audio Track with an empty Slot for each Scene, after the others.
     TrackId add_audio_track(std::string name);
-    // Adds a MIDI Track the same way. It takes no audio clips and plays
-    // nothing yet.
+    // Adds a MIDI Track the same way. It takes MIDI clips and no audio clips.
     TrackId add_midi_track(std::string name);
 
     // Track editing (GRID-6). Each throws std::out_of_range for a track that
@@ -336,6 +411,63 @@ public:
     // Moves the track to position `index` (clamped to the last), shifting
     // the others.
     void move_track(TrackId track, std::size_t index);
+
+    // ---- MIDI output and MIDI clips (TRK-12, MID-1..3, MID-10) ----------------
+    //
+    // These change the Project only; the engine plays them once handed the
+    // Project with Engine::update(). Each throws std::out_of_range if there is
+    // no such track or Scene, IncompatibleSlot if the track is not a MIDI
+    // Track, and std::invalid_argument if the Slot holds no MIDI clip or a
+    // value is not valid (the clip is then unchanged).
+
+    // Where a MIDI Track sends its notes (TRK-12); empty for nowhere. Throws
+    // std::invalid_argument for an empty port name or a channel not from 1 to
+    // 16, and IncompatibleSlot for an Audio Track.
+    void set_track_midi_output(TrackId track, std::optional<MidiOutputTarget> output);
+
+    // Creates an empty clip in the Slot, replacing any clip there (MID-1): one
+    // bar of the Project's time signature long, looping.
+    const MidiClip& create_midi_clip(TrackId track, std::size_t scene);
+    // Imports the notes of the Standard MIDI File `file` into the Slot and the
+    // Slots below it (MID-2): a clip for each track of the file that holds
+    // notes, in order, replacing any clips there; if the file has more tracks
+    // than there are Scenes left, Scenes are added at the end. A clip keeps no
+    // link to the file, and the file is neither changed nor copied into the
+    // Project folder. Tempo and time signature in the file are ignored. A
+    // clip is named after its track in the file, or else after the file, and
+    // is as long as its notes, in whole bars of the Project's time signature
+    // (at least one). Returns the ids of the new clips, top to bottom.
+    //
+    // Throws MidiFileError if the file cannot be read as a MIDI file or holds
+    // no notes; the Project is then unchanged.
+    std::vector<ClipId> import_midi_file(TrackId track, std::size_t scene,
+                                         const std::filesystem::path& file);
+
+    // Adds a note, keeping the clip's notes free of overlaps (MID-3, MID-25).
+    void add_midi_note(TrackId track, std::size_t scene, const MidiNote& note);
+    // Removes the note at `index` in the clip's notes. Throws std::out_of_range
+    // for an index past the last.
+    void remove_midi_note(TrackId track, std::size_t scene, std::size_t index);
+
+    // The clip's length in ticks, above 0, and at least as far as its region
+    // reaches.
+    void set_midi_clip_length(TrackId track, std::size_t scene, Tick length);
+    // The part that plays (MID-10): `start` from 0, before `end`; `end` within
+    // the clip's length, empty for the length.
+    void set_midi_clip_region(TrackId track, std::size_t scene, Tick start,
+                              std::optional<Tick> end);
+    // Loop on or off, with a loop start and length in ticks; empty is the
+    // clip's region (MID-10). `length` must be positive.
+    void set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
+                            std::optional<Tick> loop_start = std::nullopt,
+                            std::optional<Tick> loop_length = std::nullopt);
+    void set_midi_clip_active(TrackId track, std::size_t scene, bool active);
+    void set_midi_clip_name(TrackId track, std::size_t scene, std::string name);
+    void set_midi_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
+    void set_midi_clip_time_signature(TrackId track, std::size_t scene,
+                                      std::optional<TimeSignature> signature);
+    void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
+                                           std::optional<LaunchQuantization> quantization);
 
     // ---- CV level devices (CV-20, CV-21) --------------------------------------
     //
@@ -372,14 +504,19 @@ public:
     // set_clip_name() and set_clip_colour() above. Each throws
     // std::out_of_range if there is no such track or Scene, and
     // std::invalid_argument if a Slot that must hold a clip is empty.
-    // Moves the clip to another Slot, keeping its id, and replacing any clip
-    // there. Throws IncompatibleSlot if the target track cannot hold it.
+    // Moves the clip (audio or MIDI) to another Slot, keeping its id, and
+    // replacing any clip there. Throws IncompatibleSlot if the target track
+    // cannot hold it.
     void move_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
                    std::size_t to_scene);
     // Copies the clip (a new id, the same audio) to another Slot, replacing
-    // any clip there. Throws IncompatibleSlot as move_clip() does.
+    // any clip there. Throws IncompatibleSlot as move_clip() does, and
+    // std::invalid_argument if the Slot holds no audio clip.
     const AudioClip& copy_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
                                std::size_t to_scene);
+    // The same for a MIDI clip.
+    const MidiClip& copy_midi_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
+                                   std::size_t to_scene);
     // Copies the clip into the next empty Slot below it on its track; returns
     // that Scene's position, or nothing (and changes nothing) if there is none.
     std::optional<std::size_t> duplicate_clip(TrackId track, std::size_t scene);
@@ -418,6 +555,8 @@ private:
     TrackId add_track(TrackKind kind, std::string name);
     CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
     AudioClip copy_of(const AudioClip& clip);
+    MidiClip copy_of(const MidiClip& clip);
+    MidiClip& midi_clip_in(TrackId track, std::size_t scene);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.
     void fit(AudioClip& clip, const FileTempo& metadata) const;

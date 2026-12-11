@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/midi_buffer.hpp>
+
 #include <cstdint>
 #include <span>
 
@@ -14,6 +16,9 @@ struct AudioFormat {
     std::uint32_t max_block_frames = 512;
     std::uint32_t input_channels = 0;
     std::uint32_t output_channels = 2;
+    // How many MIDI output ports the device has: AudioBlock::midi_outputs
+    // holds one buffer for each.
+    std::uint32_t midi_output_ports = 0;
 };
 
 // One block of audio as a device hands it to AudioCallback::process(). It owns
@@ -21,10 +26,16 @@ struct AudioFormat {
 // AudioFormat::input_channels inputs and AudioFormat::output_channels outputs,
 // each `frames` samples long, and `frames` is at most
 // AudioFormat::max_block_frames. Samples are 32-bit float (SIG-1).
+//
+// `midi_outputs` holds one buffer for each of AudioFormat::midi_output_ports
+// MIDI output ports (none, for a device without any). The callback clears each
+// and fills it with the events that leave in this block, each with its frame in
+// the block; the device sends them when the block is done (SYNC-6).
 struct AudioBlock {
     std::span<const float* const> inputs;
     std::span<float* const> outputs;
     std::uint32_t frames = 0;
+    std::span<MidiBuffer* const> midi_outputs{};
 };
 
 // What an audio device drives: the seam between the engine and whatever moves

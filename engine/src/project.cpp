@@ -5,6 +5,7 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/media.hpp>
+#include <evenflow/engine/midi_file.hpp>
 
 #include "path_text.hpp"
 
@@ -59,6 +60,13 @@ void require_audio_track(const Track& track)
 {
     if (!accepts_audio_clips(track.kind)) {
         throw IncompatibleSlot("Project: an audio clip cannot go on a MIDI Track");
+    }
+}
+
+void require_midi_track(const Track& track)
+{
+    if (!accepts_midi_clips(track.kind)) {
+        throw IncompatibleSlot("Project: a MIDI clip cannot go on an Audio Track");
     }
 }
 
@@ -169,13 +177,21 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .colour = std::nullopt,
                             .slots = std::vector<Slot>(scenes_.size()),
                             .mixer = {},
-                            .cv_level_devices = {}});
+                            .cv_level_devices = {},
+                            .midi_output = std::nullopt});
     return id;
 }
 
 AudioClip Project::copy_of(const AudioClip& clip)
 {
     AudioClip copy = clip;
+    copy.id = ClipId{next_id_++};
+    return copy;
+}
+
+MidiClip Project::copy_of(const MidiClip& clip)
+{
+    MidiClip copy = clip;
     copy.id = ClipId{next_id_++};
     return copy;
 }
@@ -197,6 +213,9 @@ TrackId Project::duplicate_track(TrackId track)
     for (Slot& slot : copy.slots) {
         if (slot.clip) {
             slot.clip = copy_of(*slot.clip);
+        }
+        if (slot.midi_clip) {
+            slot.midi_clip = copy_of(*slot.midi_clip);
         }
     }
     for (CvLevelDevice& device : copy.cv_level_devices) {
@@ -313,6 +332,9 @@ SceneId Project::duplicate_scene(std::size_t scene)
         if (slot.clip) {
             slot.clip = copy_of(*slot.clip);
         }
+        if (slot.midi_clip) {
+            slot.midi_clip = copy_of(*slot.midi_clip);
+        }
         track.slots.insert(track.slots.begin() + static_cast<std::ptrdiff_t>(scene) + 1,
                            std::move(slot));
     }
@@ -343,11 +365,19 @@ void Project::move_clip(TrackId from_track, std::size_t from_scene, TrackId to_t
 {
     Slot& from = slot(from_track, from_scene);
     Slot& to = slot(to_track, to_scene);
-    (void)filled(from);
-    require_audio_track(find_track(tracks_, to_track));
+    if (from.empty()) {
+        throw std::invalid_argument("Project: the Slot holds no clip");
+    }
+    if (from.clip) {
+        require_audio_track(find_track(tracks_, to_track));
+    } else {
+        require_midi_track(find_track(tracks_, to_track));
+    }
     if (&from != &to) {
         to.clip = std::move(from.clip);
+        to.midi_clip = std::move(from.midi_clip);
         from.clip.reset();
+        from.midi_clip.reset();
     }
 }
 
@@ -362,13 +392,32 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
     return *to.clip;
 }
 
+const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_scene,
+                                        TrackId to_track, std::size_t to_scene)
+{
+    const MidiClip& source = midi_clip_in(from_track, from_scene);
+    Slot& to = slot(to_track, to_scene);
+    require_midi_track(find_track(tracks_, to_track));
+    MidiClip copy = copy_of(source);
+    to.midi_clip = std::move(copy);
+    return *to.midi_clip;
+}
+
 std::optional<std::size_t> Project::duplicate_clip(TrackId track, std::size_t scene)
 {
-    const AudioClip& source = filled(slot(track, scene));
+    Slot& source = slot(track, scene);
+    if (source.empty()) {
+        throw std::invalid_argument("Project: the Slot holds no clip");
+    }
     auto& slots = find_track(tracks_, track).slots;
     for (std::size_t below = scene + 1; below < slots.size(); ++below) {
-        if (!slots[below].clip) {
-            slots[below].clip = copy_of(source);
+        if (slots[below].empty()) {
+            // `slots` does not move, so `source` is still good.
+            if (source.clip) {
+                slots[below].clip = copy_of(*source.clip);
+            } else {
+                slots[below].midi_clip = copy_of(*source.midi_clip);
+            }
             return below;
         }
     }
@@ -583,7 +632,165 @@ void Project::set_clip_time_signature(TrackId track, std::size_t scene,
 
 void Project::remove_clip(TrackId track, std::size_t scene)
 {
-    slot(track, scene).clip.reset();
+    Slot& target = slot(track, scene);
+    target.clip.reset();
+    target.midi_clip.reset();
+}
+
+// ---- MIDI output and MIDI clips ---------------------------------------------
+
+void Project::set_track_midi_output(TrackId track, std::optional<MidiOutputTarget> output)
+{
+    Track& target = find_track(tracks_, track);
+    if (!accepts_midi_clips(target.kind)) {
+        throw IncompatibleSlot("Project: only a MIDI Track has a MIDI output");
+    }
+    if (output && (output->port.empty() || output->channel < MidiOutputTarget::min_channel
+                   || output->channel > MidiOutputTarget::max_channel)) {
+        throw std::invalid_argument(
+            "Project: a MIDI output is a named port and a channel from 1 to 16");
+    }
+    target.midi_output = std::move(output);
+}
+
+MidiClip& Project::midi_clip_in(TrackId track, std::size_t scene)
+{
+    Slot& target = slot(track, scene);
+    require_midi_track(find_track(tracks_, track));
+    if (!target.midi_clip) {
+        throw std::invalid_argument("Project: the Slot holds no MIDI clip");
+    }
+    return *target.midi_clip;
+}
+
+const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
+{
+    Slot& target = slot(track, scene);
+    require_midi_track(find_track(tracks_, track));
+    MidiClip clip;
+    clip.id = ClipId{next_id_++};
+    clip.name = "MIDI clip";
+    clip.length = time_signature_.ticks_per_bar();
+    target.clip.reset();
+    target.midi_clip = std::move(clip);
+    return *target.midi_clip;
+}
+
+std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
+                                              const std::filesystem::path& file)
+{
+    (void)slot(track, scene);
+    require_midi_track(find_track(tracks_, track));
+    // Read first, so a file that is not a MIDI file changes nothing. The
+    // notes are copied out of it; nothing of the file is kept (MID-2).
+    std::vector<MidiFileTrack> parts = read_midi_file(file);
+    if (parts.empty()) {
+        throw MidiFileError("the file \"" + utf8(file) + "\" holds no notes");
+    }
+    // A track of the file for each Slot, so Scenes are added to fit them.
+    while (find_track(tracks_, track).slots.size() < scene + parts.size()) {
+        (void)add_scene();
+    }
+    const Tick bar = time_signature_.ticks_per_bar();
+    std::vector<ClipId> ids;
+    for (std::size_t n = 0; n < parts.size(); ++n) {
+        MidiClip clip;
+        clip.id = ClipId{next_id_++};
+        clip.name = !parts[n].name.empty() ? std::move(parts[n].name)
+                    : parts.size() > 1     ? utf8(file.stem()) + " " + std::to_string(n + 1)
+                                           : utf8(file.stem());
+        Tick last = 0;
+        for (const MidiNote& note : parts[n].notes) {
+            last = std::max(last, note.end());
+        }
+        clip.length = std::max<Tick>(1, (last + bar - 1) / bar) * bar;
+        clip.notes = std::move(parts[n].notes);
+        ids.push_back(clip.id);
+        Slot& target = slot(track, scene + n);
+        target.clip.reset();
+        target.midi_clip = std::move(clip);
+    }
+    return ids;
+}
+
+void Project::add_midi_note(TrackId track, std::size_t scene, const MidiNote& note)
+{
+    add_note(midi_clip_in(track, scene).notes, note);
+}
+
+void Project::remove_midi_note(TrackId track, std::size_t scene, std::size_t index)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    if (index >= clip.notes.size()) {
+        throw std::out_of_range("Project: no such note");
+    }
+    clip.notes.erase(clip.notes.begin() + static_cast<std::ptrdiff_t>(index));
+}
+
+void Project::set_midi_clip_length(TrackId track, std::size_t scene, Tick length)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    if (length <= 0 || length < clip.end.value_or(0) || clip.start >= length) {
+        throw std::invalid_argument(
+            "Project: a clip's length is above 0 and reaches past its region's start and end");
+    }
+    clip.length = length;
+}
+
+void Project::set_midi_clip_region(TrackId track, std::size_t scene, Tick start,
+                                   std::optional<Tick> end)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    if (start < 0 || end.value_or(clip.length) > clip.length || start >= end.value_or(clip.length)) {
+        throw std::invalid_argument(
+            "Project: a clip's start must be before its end, and its end within the clip");
+    }
+    clip.start = start;
+    clip.end = end;
+}
+
+void Project::set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
+                                 std::optional<Tick> loop_start, std::optional<Tick> loop_length)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    const Tick begin = loop_start.value_or(clip.start);
+    if (begin < 0 || loop_length.value_or(clip.region_end() - begin) <= 0) {
+        throw std::invalid_argument(
+            "Project: a loop starts at tick 0 or later and lasts longer than nothing");
+    }
+    clip.loop = loop;
+    clip.loop_start = loop_start;
+    clip.loop_length = loop_length;
+}
+
+void Project::set_midi_clip_active(TrackId track, std::size_t scene, bool active)
+{
+    midi_clip_in(track, scene).active = active;
+}
+
+void Project::set_midi_clip_name(TrackId track, std::size_t scene, std::string name)
+{
+    midi_clip_in(track, scene).name = std::move(name);
+}
+
+void Project::set_midi_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
+{
+    midi_clip_in(track, scene).colour = colour;
+}
+
+void Project::set_midi_clip_time_signature(TrackId track, std::size_t scene,
+                                           std::optional<TimeSignature> signature)
+{
+    if (signature && !signature->valid()) {
+        throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
+    }
+    midi_clip_in(track, scene).time_signature = signature;
+}
+
+void Project::set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
+                                                std::optional<LaunchQuantization> quantization)
+{
+    midi_clip_in(track, scene).launch_quantization = quantization;
 }
 
 Slot& Project::slot(TrackId track, std::size_t scene)
