@@ -66,6 +66,24 @@ std::size_t StatusModel::drain(engine::Engine& engine)
     return taken;
 }
 
+bool StatusModel::drop_found_plugins(const engine::Engine& engine)
+{
+    const auto missing_kind = [](const Entry& entry) {
+        return entry.problem.kind == engine::ProblemKind::missing_plugin;
+    };
+    if (std::ranges::none_of(entries_, missing_kind)) {
+        return false;
+    }
+    const std::vector<engine::DeviceId> missing = engine.missing_plugins();
+    return std::erase_if(entries_, [&](const Entry& entry) {
+               return missing_kind(entry)
+                      && std::ranges::none_of(missing, [&](engine::DeviceId device) {
+                             // As the engine names it in a Problem.
+                             return static_cast<std::uint32_t>(device) == entry.problem.subject;
+                         });
+           }) > 0;
+}
+
 void StatusModel::dismiss(int id)
 {
     std::erase_if(entries_, [id](const Entry& entry) { return entry.id == id; });

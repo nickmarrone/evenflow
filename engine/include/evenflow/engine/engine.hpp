@@ -189,6 +189,12 @@ public:
     // it is called, every plugin is missing.
     void set_plugin_hosting(PluginHosting hosting);
 
+    // The plugins of the Project last handed over that cannot play: not
+    // installed, or would not load (PLG-50). Empty before prepare(): nothing
+    // has been loaded yet. missing_plugin problems say the same when it
+    // happens; this says whether it is still so.
+    [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
+
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
     // problem of kind cv_clipping, its subject the channel, is posted when an

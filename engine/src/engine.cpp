@@ -322,6 +322,11 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
     return false;
 }
 
+std::vector<DeviceId> Engine::missing_plugins() const
+{
+    return plugins_.missing();
+}
+
 void Engine::set_plugin_hosting(PluginHosting hosting)
 {
     plugin_wait_.store(hosting.wait ? hosting.wait->count() : -1, std::memory_order_relaxed);

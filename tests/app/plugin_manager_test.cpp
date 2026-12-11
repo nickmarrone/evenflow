@@ -10,6 +10,7 @@
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/status_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -138,6 +139,75 @@ TEST_CASE("A Project opened before the scan is done plays its Instrument once it
     // The engine now has the plugins, and the Project plays through its Instrument.
     rig.launch();
     CHECK(rig.loudest(200) > 0.01f);
+}
+
+TEST_CASE("A plugin said to be missing is no longer once it is found, or taken out",
+          "[app][plugins][PLG-50][UI-22]")
+{
+    Rig rig;
+    const fs::path song = rig.files.path() / "Song";
+    save_song(song, true);
+    rig.session.open(song);
+    PluginManager manager(rig.engine, rig.setup());
+    StatusModel status;
+    const auto missing = [&] {
+        return std::ranges::count(status.entries(), ProblemKind::missing_plugin,
+                                  [](const StatusModel::Entry& e) { return e.problem.kind; });
+    };
+
+    (void)rig.loudest(1);
+    CHECK(status.drain(rig.engine) > 0);
+    // It is missing for now, and stays listed, whatever else is.
+    status.report({ProblemKind::lost_sync, 0, 0});
+    CHECK_FALSE(status.drop_found_plugins(rig.engine));
+    REQUIRE(missing() == 1);
+
+    SECTION("found by the scan")
+    {
+        manager.start();
+        REQUIRE(wait_until([&] { return manager.poll(); }));
+    }
+    SECTION("taken out of the Project")
+    {
+        rig.session.project().remove_instrument(rig.session.project().tracks().at(0).id);
+        rig.engine.update(rig.session.project());
+    }
+    CHECK(status.drop_found_plugins(rig.engine));
+    (void)rig.loudest(1);
+    (void)status.drain(rig.engine);
+    CHECK(missing() == 0);
+    CHECK(status.entries().size() == 1);
+}
+
+TEST_CASE("An installed Instrument that will not load says so, and stays a problem",
+          "[app][plugins][PLG-50][UI-22]")
+{
+    Rig rig;
+    const fs::path song = rig.files.path() / "Song";
+    save_song(song, true);
+    rig.session.open(song);
+    rig.session.grid().select_track(0);
+
+    // The scan found it, but the file has gone since.
+    PluginScanResult found;
+    found.report.plugins = {found_plugin(Kind::recorder_instrument)};
+    found.report.plugins[0].file = rig.files.path() / "gone.clap";
+    PluginCatalog catalog;
+    catalog.scan_done(found);
+    rig.engine.set_plugin_hosting({.sandbox = evenflow::test::real_programs().sandbox,
+                                   .plugins = catalog.plugins(),
+                                   .wait = std::chrono::seconds(10)});
+
+    ChainModel chain(rig.session, rig.engine, catalog);
+    const auto view = chain.view();
+    REQUIRE(view.instrument);
+    CHECK(view.instrument->state == InstrumentStatus::State::not_loaded);
+
+    StatusModel status;
+    (void)rig.loudest(1);
+    CHECK(status.drain(rig.engine) == 1);
+    CHECK_FALSE(status.drop_found_plugins(rig.engine));
+    CHECK(status.entries().size() == 1);
 }
 
 TEST_CASE("Choosing an instrument in the picker makes the track play through it, and removing it stops",

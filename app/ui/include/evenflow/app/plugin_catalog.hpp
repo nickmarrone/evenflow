@@ -35,6 +35,7 @@ struct InstrumentStatus {
         ready,     // installed (the scan found it)
         not_found, // the scan did not find it: the Project keeps it (PLG-50)
         no_host,   // the Sandbox program is missing, so no plugin can play
+        not_loaded, // installed, but it would not load (PLG-50)
     };
     State state = State::scanning;
     // For the chain area: the plugin's name and, when it cannot play, why.
@@ -79,7 +80,8 @@ public:
     // last: for a picker that has many.
     [[nodiscard]] std::vector<InstrumentGroup> instrument_groups() const;
 
-    // How an Instrument that a Project holds stands (PLG-50).
+    // How an Instrument that a Project holds stands (PLG-50), as far as the
+    // scan says: whether it loaded is the engine's to say (ChainModel).
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device) const;
 
     // Trouble to show in the status area, one line each, at most

@@ -92,7 +92,8 @@ void ChainView::paint(juce::Graphics& g)
     } else {
         line = text_of(view_.track_name) + ": Instrument " + text_of(view_.instrument->text);
         if (view_.instrument->state == InstrumentStatus::State::not_found
-            || view_.instrument->state == InstrumentStatus::State::no_host) {
+            || view_.instrument->state == InstrumentStatus::State::no_host
+            || view_.instrument->state == InstrumentStatus::State::not_loaded) {
             colour = juce::Colours::orange;
         }
     }

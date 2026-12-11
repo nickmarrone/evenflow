@@ -77,7 +77,9 @@ void StatusArea::mouseDown(const juce::MouseEvent& event)
 
 void StatusArea::timerCallback()
 {
-    if (model_.drain(engine_) > 0) {
+    const bool posted = model_.drain(engine_) > 0;
+    const bool dropped = model_.drop_found_plugins(engine_);
+    if (posted || dropped) {
         repaint();
     }
 }

@@ -38,6 +38,10 @@ public:
     // how many it took.
     std::size_t drain(engine::Engine& engine);
 
+    // Removes the missing plugins the engine no longer misses: found by a scan
+    // since, replaced, or taken out of the Project. Returns whether any were.
+    bool drop_found_plugins(const engine::Engine& engine);
+
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
     // opened after all), if it is listed.

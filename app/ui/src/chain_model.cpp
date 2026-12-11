@@ -47,6 +47,11 @@ ChainModel::View ChainModel::view() const
     view.takes_instrument = track.kind == engine::TrackKind::midi;
     if (track.instrument) {
         view.instrument = catalog_.status_of(*track.instrument);
+        if (view.instrument->state == InstrumentStatus::State::ready
+            && std::ranges::count(engine_.missing_plugins(), track.instrument->id) > 0) {
+            view.instrument->state = InstrumentStatus::State::not_loaded;
+            view.instrument->text += " (cannot play: it would not load)";
+        }
         view.instrument_id = track.instrument->plugin_id;
     }
     return view;
