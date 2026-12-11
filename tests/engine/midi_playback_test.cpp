@@ -397,6 +397,33 @@ TEST_CASE("Stopping the transport ends every sounding note", "[engine][MID-11][T
     CHECK(events[1].pitch == 60);
 }
 
+TEST_CASE("Releasing the engine ends every sounding note in the next block, once",
+          "[engine][MID-11]")
+{
+    Rig rig;
+    const ClipId clip = rig.clip(0, {note(60, 0, 3 * quarter), note(64, quarter, 3 * quarter)});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run(frame_of(2 * quarter));
+    REQUIRE(rig.synth().size() == 2); // C and E are on
+    const std::uint64_t released_at = rig.device.frames_run();
+
+    rig.engine.release();
+    rig.run(64 * 4);
+
+    const auto events = rig.synth();
+    REQUIRE(events.size() == 4);
+    for (std::size_t n = 2; n < 4; ++n) {
+        CHECK_FALSE(events[n].on);
+        CHECK(events[n].channel == 2);
+        CHECK(events[n].frame >= released_at);
+        CHECK(events[n].frame < released_at + 64);
+    }
+    CHECK(((events[2].pitch == 60 && events[3].pitch == 64) ||
+           (events[2].pitch == 64 && events[3].pitch == 60)));
+    CHECK(rig.drums().empty());
+}
+
 TEST_CASE("A track's stop control ends its notes on the launch boundary", "[engine][MID-11][GRID-3]")
 {
     Rig rig;
