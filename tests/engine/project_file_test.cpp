@@ -2,9 +2,11 @@
 
 // Saving and opening the Project document (PRJ-1..5, PRJ-11).
 
+#include "midi_bytes.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -29,6 +31,9 @@ using evenflow::engine::Colour;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
+using evenflow::engine::MidiClip;
+using evenflow::engine::MidiNote;
+using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::open_project;
 using evenflow::engine::Project;
@@ -40,6 +45,7 @@ using evenflow::engine::read_project_document;
 using evenflow::engine::save_project;
 using evenflow::engine::save_project_as;
 using evenflow::engine::Tempo;
+using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TimeSignature;
 using evenflow::engine::TrackId;
 using evenflow::engine::TrackKind;
@@ -116,6 +122,24 @@ struct FullProject {
         (void)project.add_cv_level_device(drums, "Mod ü", -10.0);
         (void)project.add_cv_level_device(keys, std::nullopt, 1.0 / 3.0);
 
+        // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
+        project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
+        (void)project.create_midi_clip(keys, 1);
+        project.add_midi_note(keys, 1, MidiNote{.pitch = 60, .start = 0, .length = 20'160, .velocity = 90});
+        project.add_midi_note(keys, 1, MidiNote{.pitch = 64, .start = 20'160, .length = 80'640, .velocity = 1});
+        project.add_midi_note(keys, 1, MidiNote{.pitch = 127, .start = 100'000, .length = 7, .velocity = 127});
+        project.set_midi_clip_length(keys, 1, 2 * 4 * ticks_per_quarter_note);
+        project.set_midi_clip_region(keys, 1, 10, 300'000);
+        project.set_midi_clip_loop(keys, 1, true, 5'000, 160'000);
+        project.set_midi_clip_name(keys, 1, "riff \"x\"");
+        project.set_midi_clip_colour(keys, 1, Colour{.red = 9, .green = 8, .blue = 7});
+        project.set_midi_clip_time_signature(keys, 1, TimeSignature{.numerator = 5, .denominator = 4});
+        project.set_midi_clip_launch_quantization(
+            keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
+        (void)project.create_midi_clip(keys, 3);
+        project.set_midi_clip_active(keys, 3, false);
+        project.set_midi_clip_loop(keys, 3, false);
+
         (void)project.import_audio_clip(drums, 0, kick);
         (void)project.import_audio_clip(drums, 2, kick);
         project.set_clip_region(drums, 2, 1, 3);
@@ -144,6 +168,26 @@ struct FullProject {
         project.set_clip_tick_region(drums, 0, 0, 1'000);
     }
 };
+
+void check_same_midi_clip(const MidiClip& a, const MidiClip& b)
+{
+    CHECK(a.id == b.id);
+    CHECK(a.name == b.name);
+    CHECK(a.length == b.length);
+    CHECK(a.notes == b.notes);
+    CHECK(a.start == b.start);
+    CHECK(a.end == b.end);
+    CHECK(a.loop == b.loop);
+    CHECK(a.loop_start == b.loop_start);
+    CHECK(a.loop_length == b.loop_length);
+    CHECK(a.launch_quantization == b.launch_quantization);
+    if (a.launch_quantization && b.launch_quantization) {
+        CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
+    }
+    CHECK(a.active == b.active);
+    CHECK(a.colour == b.colour);
+    CHECK(a.time_signature == b.time_signature);
+}
 
 void check_same_clip(const AudioClip& a, const AudioClip& b)
 {
@@ -219,11 +263,16 @@ void check_same(const Project& a, const Project& b)
             CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
         }
         CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
+        CHECK(x.midi_output == y.midi_output);
         REQUIRE(x.slots.size() == y.slots.size());
         for (std::size_t s = 0; s < x.slots.size(); ++s) {
             REQUIRE(x.slots[s].clip.has_value() == y.slots[s].clip.has_value());
             if (x.slots[s].clip) {
                 check_same_clip(*x.slots[s].clip, *y.slots[s].clip);
+            }
+            REQUIRE(x.slots[s].midi_clip.has_value() == y.slots[s].midi_clip.has_value());
+            if (x.slots[s].midi_clip) {
+                check_same_midi_clip(*x.slots[s].midi_clip, *y.slots[s].midi_clip);
             }
         }
     }
@@ -636,7 +685,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
-        "loop_length", "cv_levels", "output", "level_volts"};
+        "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
+        "channel", "length", "notes", "pitch", "velocity"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);
@@ -644,8 +694,11 @@ TEST_CASE("Device settings and calibration are never written into the Project",
     }
     CHECK(keys.size() == allowed.size());
 
+    // A MIDI channel is part of a track's MIDI output (TRK-12), so only the
+    // audio device's channels are kept out.
     for (const std::string_view word : {"device", "calibrat", "sample_rate", "buffer", "latency",
-                                        "driver", "channel", "scan", "cache", "plugin_path"}) {
+                                        "driver", "audio_channel", "cv_channel", "scan", "cache",
+                                        "plugin_path"}) {
         INFO(word);
         CHECK(document.find(word) == std::string::npos);
     }
@@ -878,6 +931,114 @@ TEST_CASE("Save As makes a new Project folder holding the document and its media
         CHECK_FALSE(fs::exists(elsewhere / "project.json"));
         CHECK_FALSE(fs::exists(elsewhere / "media"));
     }
+}
+
+TEST_CASE("MIDI clips are saved with their track, one note to a line (MID-3, PRJ-3)",
+          "[engine][PRJ-3][MID-3][MID-10][TRK-12]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 2);
+    const TrackId keys = project.add_midi_track("Keys");
+    (void)project.create_midi_clip(keys, 0);
+    project.add_midi_note(keys, 0, MidiNote{.pitch = 60, .start = 0, .length = 80'640, .velocity = 100});
+    project.add_midi_note(keys, 0, MidiNote{.pitch = 62, .start = 80'640, .length = 40'320, .velocity = 64});
+    project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth", .channel = 3});
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document, ContainsSubstring(R"("midi_output": {"port": "Synth", "channel": 3},)"));
+    CHECK_THAT(document, ContainsSubstring(R"(          "notes": [
+            {"pitch": 60, "start": 0, "length": 80640, "velocity": 100},
+            {"pitch": 62, "start": 80640, "length": 40320, "velocity": 64}
+          ])"));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(project_document(opened) == document);
+    REQUIRE(opened.track(keys).slots[0].midi_clip.has_value());
+    CHECK(opened.track(keys).slots[0].midi_clip->notes.size() == 2);
+
+    // A clip with no notes has an empty list, and a track with no output has no key.
+    Project bare(folder.path(), 1);
+    const TrackId empty = bare.add_midi_track("Empty");
+    (void)bare.create_midi_clip(empty, 0);
+    const std::string bare_document = project_document(bare);
+    CHECK(bare_document.find("midi_output") == std::string::npos);
+    CHECK_THAT(bare_document, ContainsSubstring(R"("notes": [])"));
+    check_same(bare, read_project_document(bare_document, folder.path()));
+}
+
+TEST_CASE("A MIDI clip is saved and reopened without any .mid file in the Project folder",
+          "[engine][MID-2][PRJ-3]")
+{
+    TempFolder sources;
+    TempFolder folder;
+    Project project(folder.path(), 2);
+    const TrackId keys = project.add_midi_track("Keys");
+    evenflow::test::MidiTrackBytes track;
+    track.note_on(0, 0, 60, 100).note_off(480, 0, 60).note_on(0, 0, 67, 90).note_off(240, 0, 67).end();
+    const auto file = sources.path() / "tune.mid";
+    evenflow::test::write_bytes(file, evenflow::test::midi_file_bytes(0, 480, {track}));
+    (void)project.import_midi_file(keys, 0, file);
+
+    save_project(project);
+    fs::remove(file); // the file is not needed to open the Project
+
+    const Project opened = open_project(folder.path());
+    check_same(project, opened);
+    REQUIRE(opened.track(keys).slots[0].midi_clip.has_value());
+    CHECK(opened.track(keys).slots[0].midi_clip->notes.size() == 2);
+    for (const auto& entry : fs::recursive_directory_iterator(folder.path())) {
+        CHECK(entry.path().extension() != ".mid");
+        CHECK(entry.path().extension() != ".midi");
+    }
+    CHECK_THAT(text_of(document_in(folder.path())), !ContainsSubstring(".mid"));
+}
+
+TEST_CASE("A document with a broken MIDI clip or MIDI output is refused, saying where",
+          "[engine][MID-3][TRK-12][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    const TrackId keys = project.add_midi_track("Keys");
+    (void)project.create_midi_clip(keys, 0);
+    project.add_midi_note(keys, 0, MidiNote{.pitch = 60, .start = 0, .length = 100, .velocity = 100});
+    project.add_midi_note(keys, 0, MidiNote{.pitch = 62, .start = 200, .length = 100, .velocity = 100});
+    project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth", .channel = 3});
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+
+    const auto refused = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        INFO(from << " -> " << to);
+        CHECK_THROWS_AS(read_project_document(text, folder.path()), ProjectFileError);
+    };
+    // Notes in range, in order and without overlaps (MID-3).
+    refused("\"pitch\": 60", "\"pitch\": 128");
+    refused("\"velocity\": 100},\n", "\"velocity\": 0},\n");
+    refused("\"velocity\": 100},\n", "\"velocity\": 128},\n");
+    refused("\"length\": 100, \"velocity\": 100},\n", "\"length\": 0, \"velocity\": 100},\n");
+    refused("{\"pitch\": 62, \"start\": 200", "{\"pitch\": 62, \"start\": -1");
+    refused("{\"pitch\": 62, \"start\": 200", "{\"pitch\": 62, \"start\": \"late\"");
+    refused("{\"pitch\": 62, \"start\": 200", "{\"pitch\": 60, \"start\": 50"); // overlaps the first
+    refused("{\"pitch\": 62, \"start\": 200", "{\"pitch\": 62, \"start\": -0.5");
+    // The first note must come first.
+    refused("\"start\": 0, \"length\": 100", "\"start\": 300, \"length\": 100");
+    // The clip's own values.
+    refused("\"length\": 322560,", "\"length\": 0,");
+    refused("\"loop\": true,", "\"loop\": 1,");
+    refused("\"notes\": [", "\"notes\": 4, \"x\": [");
+    // The output: a named port and a channel from 1 to 16.
+    refused("\"port\": \"Synth\"", "\"port\": \"\"");
+    refused("\"channel\": 3", "\"channel\": 0");
+    refused("\"channel\": 3", "\"channel\": 17");
+    refused("\"channel\": 3", "\"channel\": \"3\"");
+    refused("\"midi_output\": {", "\"midi_output\": 5, \"x\": {");
+
+    // An output on an Audio Track, a MIDI clip on one, and two clips in one Slot.
+    refused("\"kind\": \"midi\"", "\"kind\": \"audio\"");
 }
 
 TEST_CASE("A MIDI Track and its kind survive a save", "[engine][PRJ-3][GRID-1]")
