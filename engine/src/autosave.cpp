@@ -66,7 +66,7 @@ void Autosaver::watch(fs::path folder, std::string saved_document, Time now)
     folder_ = std::move(folder);
     last_document_ = std::move(saved_document);
     next_ = now + interval_;
-    failed_ = false;
+    clear_error();
 }
 
 void Autosaver::unwatch()
@@ -80,7 +80,9 @@ void Autosaver::saved(std::string saved_document, Time now)
 {
     last_document_ = std::move(saved_document);
     next_ = now + interval_;
-    failed_ = false;
+    // Everything is in the saved document, so a failed recovery copy no
+    // longer matters; one still being written tells by itself if it fails.
+    clear_error();
     if (folder_) {
         // Queued behind any write still pending, so the stale copy is gone.
         worker_.post([folder = *folder_] { discard_recovery(folder); });
@@ -120,6 +122,13 @@ void Autosaver::wait_idle()
     auto finished = done->get_future();
     worker_.post([done] { done->set_value(); });
     finished.wait();
+}
+
+void Autosaver::clear_error()
+{
+    failed_ = false;
+    const std::scoped_lock lock(error_mutex_);
+    error_.reset();
 }
 
 std::optional<std::string> Autosaver::last_error() const

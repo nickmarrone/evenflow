@@ -174,8 +174,18 @@ TEST_CASE("A failed write is reported and tried again", "[engine][PRJ-20]")
     s.autosaver.wait_idle();
     CHECK(s.autosaver.last_error());
 
+    // Saving the Project leaves nothing to recover, so nothing to report.
+    const std::string changed = project_document(s.project);
+    s.autosaver.saved(changed, start + 61s);
+    s.autosaver.wait_idle();
+    CHECK_FALSE(s.autosaver.last_error());
+    (void)s.project.add_audio_track("Audio 3");
+    REQUIRE(s.autosaver.poll(s.project, start + 121s));
+    s.autosaver.wait_idle();
+    CHECK(s.autosaver.last_error());
+
     fs::remove(s.folder.path() / "autosave");
-    CHECK(s.autosaver.poll(s.project, start + 120s));
+    CHECK(s.autosaver.poll(s.project, start + 181s));
     s.autosaver.wait_idle();
     CHECK_FALSE(s.autosaver.last_error());
     CHECK(fs::exists(autosave_document_path(s.folder.path())));

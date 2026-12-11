@@ -14,6 +14,7 @@ enum class ProblemKind : std::uint32_t {
     lost_sync,      // an external clock or sync source went away
     cv_clipping,    // a CV output is driven past its range
     audio_device,   // no audio device or server could be opened (IO-1, IO-5)
+    autosave,       // a recovery copy could not be written (PRJ-20)
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

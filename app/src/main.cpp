@@ -23,6 +23,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -89,6 +90,8 @@ public:
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
         audio.set_status_area(&problems_);
     }
+
+    StatusArea& problems() { return problems_; }
 
     ~MainView() override
     {
@@ -185,10 +188,31 @@ public:
     {
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
+        autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_.project(), session_.grid(),
                                      session_.mixer(), audio_),
                         false);
         show_title();
+    }
+
+    // Says in the status area why the last autosave failed, or no longer, if
+    // `error` is empty (UI-22).
+    void show_autosave_error(const std::optional<std::string>& error)
+    {
+        if (error == autosave_error_) {
+            return;
+        }
+        autosave_error_ = error;
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        if (view == nullptr) {
+            return;
+        }
+        if (error) {
+            view->problems().report({engine::ProblemKind::autosave, 0, 0},
+                                    "Could not autosave the Project: " + *error);
+        } else {
+            view->problems().resolve(engine::ProblemKind::autosave);
+        }
     }
 
     void show_title()
@@ -205,6 +229,7 @@ private:
     engine::Engine& engine_;
     ProjectSession& session_;
     AudioController& audio_;
+    std::optional<std::string> autosave_error_;
 };
 
 std::filesystem::path path_of(const juce::File& file)
@@ -340,7 +365,11 @@ private:
     }
 
     // Once a second: snapshots on this thread, writes on a background one.
-    void timerCallback() override { session_->poll_autosave(); }
+    void timerCallback() override
+    {
+        session_->poll_autosave();
+        window_->show_autosave_error(session_->autosaver().last_error());
+    }
 
     // A Project with a recovery copy newer than its saved document asks first
     // (PRJ-21): restore the copy, open the saved version, or both.

@@ -90,11 +90,13 @@ public:
     // Waits until every queued write has finished (for tests and shutdown).
     void wait_idle();
 
-    // The last write error, if the last write failed; it is retried at the
-    // next interval.
+    // The last write error, if the last write failed and the Project has not
+    // been saved since; it is retried at the next interval.
     [[nodiscard]] std::optional<std::string> last_error() const;
 
 private:
+    void clear_error();
+
     BackgroundWorker& worker_;
     std::chrono::seconds interval_;
     std::optional<std::filesystem::path> folder_;
