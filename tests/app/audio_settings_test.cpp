@@ -226,6 +226,19 @@ TEST_CASE("CV marks and spans persist in the user's settings, not a Project",
     CHECK(old->outputs.cv_marks().empty());
 }
 
+TEST_CASE("Main's outputs cannot be CV outputs", "[app][CV-1]")
+{
+    AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    settings.outputs.remove_pair(0);
+    REQUIRE(settings.outputs.mark_cv(2));
+    CHECK_FALSE(settings.problem());
+    REQUIRE(settings.outputs.mark_cv(1));
+    CHECK(settings.problem());
+    settings.outputs.clear_cv(1);
+    CHECK_FALSE(settings.problem());
+}
+
 TEST_CASE("Settings text with a broken CV mark is rejected", "[app][CV-1][CV-2]")
 {
     const std::string head = "evenflow-audio-settings\t1\noutput\tA\noutput\tB\noutput\tC\n";

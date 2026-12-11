@@ -51,7 +51,8 @@ private:
 };
 
 AudioController::AudioController(engine::Engine& engine, std::string client_name)
-    : settings_file_(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+    : engine_(engine),
+      settings_file_(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                          .getChildFile("Evenflow")
                          .getChildFile("audio.conf")),
       session_(engine, engine.transport(), candidates(client_name, &engine.performance()))
@@ -72,7 +73,17 @@ void AudioController::start()
         // A broken file is not thrown away: it stays until the user applies new settings.
         pending_trouble_ = "Using default audio settings: " + error;
     }
+    apply_cv_outputs(settings_);
     note(session_.start(settings_));
+}
+
+void AudioController::apply_cv_outputs(const AudioSettings& settings)
+{
+    // Settings that break a rule are not opened either, so the engine keeps
+    // the outputs it has.
+    if (!settings.problem()) {
+        engine_.set_cv_outputs(settings.outputs.cv_outputs());
+    }
 }
 
 void AudioController::stop() noexcept
@@ -120,6 +131,7 @@ void AudioController::apply(const AudioSettings& settings)
     note(outcome);
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
+        apply_cv_outputs(settings_);
         std::string error;
         if (!save_audio_settings(settings_file_.getFullPathName().toStdString(), settings_,
                                  &error)) {

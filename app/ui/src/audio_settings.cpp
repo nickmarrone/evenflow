@@ -377,6 +377,12 @@ std::optional<std::string> AudioSettings::problem() const
     if (auto found = outputs.problem()) {
         return "outputs: " + *found;
     }
+    // Main goes to the first two outputs (TRK-13), so they carry audio.
+    for (const auto& mark : outputs.cv_marks()) {
+        if (mark.channel < 2) {
+            return "outputs: Main uses the first two outputs, so they cannot be CV outputs";
+        }
+    }
     return std::nullopt;
 }
 
