@@ -125,6 +125,17 @@ struct FullProject {
         project.set_clip_region(pads, 3, 0, std::nullopt);
         project.set_clip_launch_quantization(
             pads, 3, LaunchQuantization{.grid = QuantizationGrid::eight_bars, .triplet = false});
+        // Stretch (AUD-10, AUD-26): three Anchors, a region with a lead-in
+        // before the loop, and another clip with a single Anchor.
+        project.set_clip_stretch(pads, 3, true);
+        project.set_clip_anchors(pads, 3, {{.sample = 0, .tick = 0},
+                                           {.sample = 1, .tick = 40'000},
+                                           {.sample = 3, .tick = 200'000}});
+        project.set_clip_tick_region(pads, 3, 10, 150'000);
+        project.set_clip_loop(pads, 3, true, 20, 5'000);
+        project.set_clip_stretch(drums, 0, true);
+        project.set_clip_anchors(drums, 0, {{.sample = 1, .tick = 500}});
+        project.set_clip_tick_region(drums, 0, 0, 1'000);
     }
 };
 
@@ -139,6 +150,15 @@ void check_same_clip(const AudioClip& a, const AudioClip& b)
     }
     CHECK(a.start == b.start);
     CHECK(a.end == b.end);
+    CHECK(a.stretch == b.stretch);
+    CHECK(a.stretch_mode == b.stretch_mode);
+    CHECK(a.anchors == b.anchors);
+    CHECK(a.source_tempo == b.source_tempo);
+    CHECK(a.start_tick == b.start_tick);
+    CHECK(a.end_tick == b.end_tick);
+    CHECK(a.loop == b.loop);
+    CHECK(a.loop_start == b.loop_start);
+    CHECK(a.loop_length == b.loop_length);
     CHECK(a.gain_db == b.gain_db);
     CHECK(a.declick == b.declick);
     CHECK(a.active == b.active);
@@ -284,7 +304,16 @@ TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
           "active": true,
           "colour": null,
           "time_signature": null,
-          "launch_quantization": null
+          "launch_quantization": null,
+          "stretch": false,
+          "stretch_mode": "repitch",
+          "source_tempo": 120,
+          "anchors": [],
+          "start_tick": 0,
+          "end_tick": null,
+          "loop": false,
+          "loop_start": null,
+          "loop_length": null
         }
       ]
     },
@@ -299,6 +328,58 @@ TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
   ]
 }
 )");
+}
+
+TEST_CASE("Anchors and a clip's loop are saved, one Anchor to a line", "[engine][PRJ-3][AUD-26]")
+{
+    FullProject full;
+    const std::string document = project_document(full.project);
+    CHECK_THAT(document, ContainsSubstring("\"stretch\": true,"));
+    CHECK_THAT(document, ContainsSubstring("          \"anchors\": [\n"
+                                           "            {\"sample\": 0, \"tick\": 0},\n"
+                                           "            {\"sample\": 1, \"tick\": 40000},\n"
+                                           "            {\"sample\": 3, \"tick\": 200000}\n"
+                                           "          ],\n"
+                                           "          \"start_tick\": 10,\n"
+                                           "          \"end_tick\": 150000,\n"
+                                           "          \"loop\": true,\n"
+                                           "          \"loop_start\": 20,\n"
+                                           "          \"loop_length\": 5000\n"));
+    save_project(full.project);
+    TempFolder cache;
+    const Project opened = open_project(full.folder.path(), services_in(cache));
+    const AudioClip& pad = *opened.tracks()[0].slots[3].clip;
+    CHECK(pad.anchors.size() == 3);
+    CHECK(pad.loop);
+    CHECK(pad.loop_start == 20);
+    CHECK(pad.loop_length == 5000);
+}
+
+TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched clip, is "
+          "refused",
+          "[engine][PRJ-2][AUD-12][AUD-21]")
+{
+    FullProject full;
+    save_project(full.project);
+    const std::string document = project_document(full.project);
+    const auto changed = [&](const std::string& from, const std::string& to) {
+        std::string copy = document;
+        const auto at = copy.find(from);
+        REQUIRE(at != std::string::npos);
+        return copy.replace(at, from.size(), to);
+    };
+    TempFolder cache;
+    CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
+                                                  "{\"sample\": 4, \"tick\": 200000}"),
+                                          full.folder.path(), services_in(cache)),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
+                                                  "{\"sample\": 3, \"tick\": 20000}"),
+                                          full.folder.path(), services_in(cache)),
+                    ProjectFileError);
+    CHECK_THROWS_AS(read_project_document(changed("\"stretch\": true,", "\"stretch\": false,"),
+                                          full.folder.path(), services_in(cache)),
+                    ProjectFileError);
 }
 
 TEST_CASE("Saving makes the Project folder: the document, media, state and autosave",
@@ -461,7 +542,9 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "time_signature", "numerator", "denominator", "launch_quantization", "grid",
         "triplet", "main", "volume_db", "scenes", "id", "name", "colour", "tracks",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
-        "end", "gain_db", "declick", "active"};
+        "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
+        "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
+        "loop_length"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

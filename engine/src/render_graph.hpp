@@ -24,6 +24,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
 
 #include <algorithm>
@@ -38,12 +39,28 @@
 
 namespace evenflow::engine {
 
+// How a stretched clip plays (AUD-10, AUD-30 Repitch): where each moment of
+// the clip falls in the audio, and the part of the clip that plays, in ticks.
+// Immutable once compiled; the graph's ClipNode owns it, and the voices
+// playing it point to it.
+struct StretchPlan {
+    AnchorMap map;
+    double start_tick = 0.0;
+    double end_tick = 0.0; // without a loop, where the clip stops
+    bool loop = false;
+    double loop_start_tick = 0.0;
+    double loop_end_tick = 0.0; // after loop_start_tick
+};
+
 // How a clip plays (AUD-40..46), in frames of the audio it plays.
 struct ClipSettings {
     std::size_t start = 0; // the first frame that plays
     std::size_t end = 0;   // the frame after the last one that plays
     double gain = 1.0;     // linear
     bool declick = true;
+    // Not null: the clip is stretched and plays by this plan; `start`, `end`
+    // and `declick` then do not apply.
+    const StretchPlan* stretch = nullptr;
     friend bool operator==(const ClipSettings&, const ClipSettings&) noexcept = default;
 };
 
@@ -53,6 +70,8 @@ struct ClipNode {
     // Keeps the samples alive for as long as any graph holding them does.
     std::shared_ptr<const AudioData> audio;
     ClipSettings settings;
+    // What settings.stretch points to, if the clip is stretched.
+    std::shared_ptr<const StretchPlan> plan;
     // An inactive clip does not play when launched (AUD-46).
     bool active = true;
     // Ticks between the boundaries a launch waits for: the clip's own launch
@@ -79,6 +98,15 @@ struct Voice {
     double gain_target = 1.0;
     double gain_step = 0.0;
     std::size_t gain_left = 0;
+    // A stretched voice (not null): where it is in the clip, in ticks, and the
+    // segment of the Anchors it was last in. `position` then follows the audio
+    // frame it plays.
+    const StretchPlan* plan = nullptr;
+    // The voice is at tick + elapsed * rate (render_stretched()).
+    double tick = 0.0;
+    double rate = 0.0;
+    std::size_t elapsed = 0;
+    std::size_t anchor_hint = 0;
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
@@ -134,8 +162,10 @@ public:
     // Adds the next `frames` frames of every voice to `left` and `right`,
     // carrying out the pending action on its sample. A block may be rendered
     // in several calls.
-    void render(double* left, double* right, std::size_t frames,
-                std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // `ticks_per_frame` is the Transport's speed over the block: how far
+    // stretched clips move on in the clip with each frame.
+    void render(double* left, double* right, std::size_t frames, std::size_t fade_frames,
+                double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
     // The clip playing (not fading out); audio is nullptr if none.
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
@@ -157,8 +187,8 @@ private:
     void update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
     void fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    void render_voices(double* left, double* right, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
+    void render_voices(double* left, double* right, std::size_t frames,
+                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
     Voice playing_;
     std::array<Voice, 3> fading_{};
@@ -265,7 +295,8 @@ public:
     // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's
     // level, as it adds to the sum, is measured and published (MIX-5).
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
-                    std::size_t fade_frames, std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+                    std::size_t fade_frames, std::size_t ramp_frames,
+                    double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // Audio thread: scales the first `frames` frames of Main's sum by Main's
     // volume (MIX-7).
     void apply_main_volume(double* left, double* right, std::size_t frames,

@@ -66,6 +66,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     // The transport runs whether or not anything plays (TR-1).
     const TransportBlock transport = transport_.process(block.frames);
+    // How far stretched clips move on in their clips with each frame (AUD-10).
+    ticks_per_frame_ = transport.rate().ticks_per_sample();
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -397,7 +399,7 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
     // out in a replaced graph with the mute and solo it had.
     const bool any_solo = current_ != nullptr && current_->any_solo();
     if (current_ != nullptr) {
-        current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_);
+        current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
     }
     // Replaced graphs play on only what is fading out in them (tracks an
     // edit removed); after fade_frames_ they go back to the UI thread.
@@ -405,7 +407,8 @@ void Engine::render(std::size_t frames) noexcept EVENFLOW_REALTIME
         if (retiring.graph == nullptr) {
             continue;
         }
-        retiring.graph->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_);
+        retiring.graph->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_,
+                                   ticks_per_frame_);
         retiring.frames_left -= std::min(retiring.frames_left, frames);
         if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {
             retiring.graph = nullptr;
