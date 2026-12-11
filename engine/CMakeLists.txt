@@ -35,6 +35,12 @@ add_library(evenflow_engine
     src/waveform_overview.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
+# Shared memory, cross-process signals and child processes (ADR 0014).
+if(WIN32)
+    target_sources(evenflow_engine PRIVATE src/ipc_windows.cpp)
+else()
+    target_sources(evenflow_engine PRIVATE src/ipc_posix.cpp)
+endif()
 
 target_include_directories(evenflow_engine PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
