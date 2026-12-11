@@ -36,7 +36,9 @@ PluginScanResult run_scan(const PluginScanSetup& setup, const std::atomic<bool>&
     PluginScanResult result;
     try {
         // A cache that cannot be read costs a rescan, nothing more.
-        engine::ScanCache cache = engine::ScanCache::from_text(read_text(setup.cache_file));
+        engine::ScanCache cache = setup.clean
+            ? engine::ScanCache{}
+            : engine::ScanCache::from_text(read_text(setup.cache_file));
         engine::ScanOptions options;
         options.scanner = setup.scanner;
         options.timeout = setup.timeout;

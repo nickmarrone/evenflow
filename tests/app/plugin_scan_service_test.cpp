@@ -253,3 +253,70 @@ TEST_CASE("A cache that cannot be saved is reported, and the plugins still come"
     CHECK(ids_of(*result).size() == 1);
     CHECK_FALSE(result->error.empty());
 }
+
+TEST_CASE("A clean scan ignores the cache and scans every file again", "[app][PLG-3]")
+{
+    PluginFolder folder;
+    folder.add("recorder-instrument");
+    folder.add("recorder-effect");
+    TempFolder settings;
+    {
+        PluginScanService first;
+        first.start(setup_for(folder, settings));
+        REQUIRE(wait_for_result(first));
+    }
+
+    PluginScanService service;
+    PluginScanSetup setup = setup_for(folder, settings);
+    setup.clean = true;
+    service.start(setup);
+    const auto result = wait_for_result(service);
+
+    REQUIRE(result);
+    CHECK(result->report.files_scanned == 2);
+    CHECK(result->report.files_cached == 0);
+    CHECK(ids_of(*result).size() == 2);
+    // What it found is the cache the next ordinary scan uses.
+    PluginScanService next;
+    PluginScanSetup after = setup_for(folder, settings);
+    after.scanner = settings.path() / "no-such-scanner";
+    next.start(after);
+    const auto again = wait_for_result(next);
+    REQUIRE(again);
+    CHECK(again->report.files_cached == 2);
+}
+
+TEST_CASE("A clean scan tries a disabled plugin again, and an ordinary one does not",
+          "[app][PLG-2][PLG-3]")
+{
+    PluginFolder folder;
+    const fs::path crashing = folder.add("crash");
+    TempFolder settings;
+    {
+        // Two scans that crash disable the file (PLG-2).
+        const ScanBehaviour crash_when_scanned("crash");
+        for (int run = 0; run < 2; ++run) {
+            PluginScanService service;
+            service.start(setup_for(folder, settings));
+            REQUIRE(wait_for_result(service));
+        }
+    }
+
+    // Without the crash, an ordinary scan still skips it.
+    PluginScanService ordinary;
+    ordinary.start(setup_for(folder, settings));
+    const auto skipped = wait_for_result(ordinary);
+    REQUIRE(skipped);
+    REQUIRE(skipped->report.disabled.size() == 1);
+    CHECK(skipped->report.disabled[0].file == crashing);
+    CHECK(skipped->report.files_scanned == 0);
+
+    PluginScanService clean;
+    PluginScanSetup setup = setup_for(folder, settings);
+    setup.clean = true;
+    clean.start(setup);
+    const auto result = wait_for_result(clean);
+    REQUIRE(result);
+    CHECK(result->report.disabled.empty());
+    CHECK(result->report.files_scanned == 1);
+}

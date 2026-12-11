@@ -22,6 +22,8 @@ add_executable(evenflow_tests
     app/plugin_locations_test.cpp
     app/plugin_manager_test.cpp
     app/plugin_scan_service_test.cpp
+    app/plugin_settings_model_test.cpp
+    app/plugin_settings_test.cpp
     app/project_session_test.cpp
     app/status_model_test.cpp
     app/unsaved_changes_guard_test.cpp

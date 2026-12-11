@@ -306,3 +306,82 @@ TEST_CASE("Quitting during a scan does not wait for it", "[app][plugins][PLG-2]"
     }
     SUCCEED();
 }
+
+TEST_CASE("A rescan finds a plugin added since, and the catalog keeps the old list meanwhile",
+          "[app][plugins][PLG-1][PLG-3]")
+{
+    Rig rig;
+    PluginManager manager(rig.engine, rig.setup());
+    manager.start();
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+    REQUIRE(manager.catalog().plugins().size() == 2);
+
+    rig.plugins.add("crash"); // a third plugin file
+    CHECK(manager.rescan(rig.plugins.folders(), false));
+
+    CHECK(manager.scanning());
+    // The old result is what the pickers use until the new one lands.
+    CHECK(manager.catalog().scanned());
+    CHECK(manager.catalog().plugins().size() == 2);
+    // One scan at a time.
+    CHECK_FALSE(manager.rescan(rig.plugins.folders(), true));
+
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+    CHECK_FALSE(manager.scanning());
+    CHECK(manager.catalog().plugins().size() == 3);
+    // The two files of the first scan came from the cache.
+    CHECK(manager.catalog().last_scan().files_cached == 2);
+    CHECK(manager.catalog().last_scan().files_scanned == 1);
+}
+
+TEST_CASE("A clean rescan scans every file again", "[app][plugins][PLG-3]")
+{
+    Rig rig;
+    PluginManager manager(rig.engine, rig.setup());
+    manager.start();
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+
+    REQUIRE(manager.rescan(rig.plugins.folders(), true));
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+
+    CHECK(manager.catalog().last_scan().files_scanned == 2);
+    CHECK(manager.catalog().last_scan().files_cached == 0);
+    CHECK(manager.catalog().plugins().size() == 2);
+}
+
+TEST_CASE("A rescan that no longer finds a plugin in use leaves it playing until the Project is reopened",
+          "[app][plugins][PLG-1][PLG-13]")
+{
+    Rig rig;
+    const fs::path song = rig.files.path() / "Song";
+    save_song(song, true);
+    rig.session.open(song);
+    PluginManager manager(rig.engine, rig.setup());
+    manager.start();
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+    rig.launch();
+    REQUIRE(rig.loudest(200) > 0.01f);
+    rig.stop();
+
+    // Every folder switched off: the rescan finds nothing.
+    REQUIRE(manager.rescan({{rig.plugins.path(), false}}, false));
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+
+    CHECK(manager.catalog().plugins().empty());
+    CHECK(manager.catalog().instruments().empty());
+    // The engine keeps the instance it has loaded, so the track still sounds.
+    rig.launch();
+    CHECK(rig.loudest(200) > 0.01f);
+}
+
+TEST_CASE("A rescan without the scanner program does nothing and says so", "[app][plugins][PLG-2]")
+{
+    Rig rig;
+    PluginManagerSetup setup = rig.setup();
+    setup.programs.scanner = rig.files.path() / "no-scanner";
+    PluginManager manager(rig.engine, setup);
+    manager.start();
+
+    CHECK_FALSE(manager.rescan(rig.plugins.folders(), false));
+    CHECK_FALSE(manager.scanning());
+}

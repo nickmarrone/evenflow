@@ -43,6 +43,12 @@ bool before(const PluginChoice& a, const PluginChoice& b)
 void PluginCatalog::scan_done(const PluginScanResult& result)
 {
     plugins_ = result.report.plugins;
+    disabled_ = result.report.disabled;
+    last_scan_ = {.files_found = result.report.files_found,
+                  .files_scanned = result.report.files_scanned,
+                  .files_cached = result.report.files_cached,
+                  .files_failed = result.report.failures.size(),
+                  .cancelled = result.cancelled};
     scan_problems_.clear();
     std::set<std::filesystem::path> disabled;
     for (const engine::ScanFailure& file : result.report.disabled) {

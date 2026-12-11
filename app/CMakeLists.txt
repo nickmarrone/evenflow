@@ -20,6 +20,8 @@ add_library(evenflow_app_ui
     ui/src/plugin_locations.cpp
     ui/src/plugin_manager.cpp
     ui/src/plugin_scan_service.cpp
+    ui/src/plugin_settings.cpp
+    ui/src/plugin_settings_model.cpp
     ui/src/project_session.cpp
     ui/src/status_model.cpp
     ui/src/unsaved_changes_guard.cpp
@@ -88,6 +90,7 @@ if(EVENFLOW_WITH_JACK)
         src/chain_view.cpp
         src/clip_view.cpp
         src/note_editor_view.cpp
+        src/plugin_settings_page.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/main.cpp

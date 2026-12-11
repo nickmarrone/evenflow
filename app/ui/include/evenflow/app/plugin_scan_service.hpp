@@ -22,6 +22,10 @@ struct PluginScanSetup {
     std::filesystem::path cache_file;
     // How long one file may take to scan before it is killed.
     std::chrono::milliseconds timeout{30'000};
+    // A clean rescan (PLG-3): the cache is dropped before the scan, so every
+    // file is scanned again, the ones disabled for crashing included. What the
+    // scan finds is cached as usual.
+    bool clean = false;
 };
 
 struct PluginScanResult {

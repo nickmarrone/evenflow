@@ -41,6 +41,16 @@ public:
 
     // Begins the scan. Does nothing if one is running or has run.
     void start();
+    // Looks again, in the background, in `folders` (PLG-1, PLG-3): the same
+    // scan as start(), over the folders as they are now. A `clean` rescan
+    // drops the cache first and scans every file again. Until it lands the
+    // catalog keeps what the last scan found, so the pickers do not empty; when
+    // it lands the catalog is replaced and the engine compiles the Project
+    // again. A plugin the Project uses that the rescan no longer finds stays
+    // loaded and keeps playing (PluginHost keeps its instances): only the
+    // catalog stops listing it, and it is then shown as not found. Returns
+    // false, doing nothing, while a scan runs or when there is no scanner.
+    bool rescan(std::vector<engine::ScanFolder> folders, bool clean);
     // Stops a scan that runs, at once, without waiting for it.
     void cancel() noexcept { service_.cancel(); }
     // Takes a finished scan, if there is one. Returns true if it did, which
@@ -53,6 +63,8 @@ public:
 
 private:
     [[nodiscard]] engine::PluginHosting hosting() const;
+    [[nodiscard]] bool scanner_there() const;
+    void begin(bool clean);
 
     engine::Engine& engine_;
     PluginManagerSetup setup_;
