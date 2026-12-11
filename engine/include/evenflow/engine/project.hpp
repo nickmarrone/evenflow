@@ -123,6 +123,8 @@ struct AudioClip {
     // The tempo the Anchors imply (AUD-23): from the first to the last, or
     // `source_tempo` with one Anchor.
     [[nodiscard]] Tempo implied_tempo() const;
+
+    friend bool operator==(const AudioClip&, const AudioClip&) = default;
 };
 
 // A clip of notes in a Slot of a MIDI Track (MID-1..3, MID-10). It keeps no
@@ -169,6 +171,8 @@ struct MidiClip {
     {
         return loop_begin() + loop_length.value_or(region_end() - loop_begin());
     }
+
+    friend bool operator==(const MidiClip&, const MidiClip&) = default;
 };
 
 // What the Project uses to read and analyse media. Both are optional; tests
@@ -192,6 +196,8 @@ struct Slot {
     std::optional<MidiClip> midi_clip;
 
     [[nodiscard]] bool empty() const noexcept { return !clip && !midi_clip; }
+
+    friend bool operator==(const Slot&, const Slot&) = default;
 };
 
 enum class TrackKind : std::uint8_t { audio, midi };
@@ -232,6 +238,8 @@ struct CvLevelDevice {
     // The level parameter's Base Value, in volts across the output's span: a
     // voltage beyond what the output can produce is clamped there (CV-4).
     double level_volts = 0.0;
+
+    friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;
 };
 
 // A Plugin in a track's chain (TRK-1): its Instrument or an audio effect. It
@@ -246,6 +254,8 @@ struct PluginDevice {
     std::string plugin_id;
     // The plugin's name, kept to show if the plugin goes missing (PLG-50).
     std::string name;
+
+    friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
 };
 
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
@@ -275,6 +285,8 @@ struct Track {
     // with an Instrument plays that instead, and keeps the output it was
     // given for when the Instrument goes. Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
+
+    friend bool operator==(const Track&, const Track&) = default;
 };
 
 // A row of the Grid (GRID-12). Its number is its position.
@@ -282,6 +294,48 @@ struct Scene {
     SceneId id{};
     std::string name; // may be empty
     std::optional<Colour> colour{};
+
+    friend bool operator==(const Scene&, const Scene&) = default;
+};
+
+class Project;
+
+// The document of a Project at one moment, kept for undo (PRJ-30): its tracks,
+// with their Slots and devices, its Scenes, its tempo, time signature, launch
+// quantization and Main volume, and its next id; not its folder or its media
+// services, which an undo leaves alone. Made by Project::snapshot() and put
+// back by Project::restore(); nothing else can change it.
+//
+// Tracks and Slots are held shared and immutable. A snapshot taken with the
+// one before it shares every track and Slot that the edit between them did
+// not change, and audio is shared with the clips as it always is, so a history
+// of snapshots costs about what its edits changed (PRJ-31: it has no limit).
+class ProjectSnapshot {
+public:
+    // The same document, shared or not.
+    friend bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b);
+
+    // About how many bytes of memory this snapshot holds that `other` does not
+    // share with it: what keeping both costs over keeping `other` alone.
+    // Counts the tracks, Slots, clips, notes and names, not the audio.
+    [[nodiscard]] std::size_t bytes_beyond(const ProjectSnapshot& other) const;
+
+private:
+    friend class Project;
+
+    // A track without its Slots, and the Slots, each shared.
+    struct TrackPart {
+        Track head;
+        std::vector<std::shared_ptr<const Slot>> slots;
+    };
+
+    std::vector<Scene> scenes_;
+    std::vector<std::shared_ptr<const TrackPart>> tracks_;
+    Tempo tempo_;
+    TimeSignature time_signature_;
+    LaunchQuantization launch_quantization_;
+    double main_volume_db_ = 0.0;
+    std::uint64_t next_id_ = 1;
 };
 
 namespace detail {
@@ -605,6 +659,22 @@ public:
     // if there is no such track or Scene.
     void remove_clip(TrackId track, std::size_t scene);
 
+    // ---- Undo (PRJ-30) ------------------------------------------------------
+
+    // The document as it is now. Each track and Slot that is as `previous`
+    // holds it is shared with `previous` rather than copied (a Slot is found
+    // by its clip's id, so Slots that only moved are shared too). Reads the
+    // whole document: about as costly as copying it, though little is kept.
+    [[nodiscard]] ProjectSnapshot snapshot(const ProjectSnapshot* previous = nullptr) const;
+
+    // Puts the document back as `snapshot` holds it: the tracks, clips,
+    // devices and Scenes with the ids they had then, and the next id that is
+    // saved with them, so the document is the same to the byte. The folder and
+    // the media services stay as they are. Ids made since the snapshot are
+    // never made again while the Project is open, so an id that something
+    // still holds names nothing rather than something new.
+    void restore(const ProjectSnapshot& snapshot);
+
 private:
     friend struct detail::ProjectFileAccess;
 
@@ -634,7 +704,15 @@ private:
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
     double main_volume_db_ = MixerStrip::default_volume_db;
+    // A new id, never made before while the Project has been open.
+    std::uint64_t new_id() noexcept;
+
+    // The next id, saved with the document as more than any id in it; an undo
+    // puts it back with the document.
     std::uint64_t next_id_ = 1;
+    // The next id never made while the Project has been open, which an undo
+    // does not put back: new_id() makes the larger of the two.
+    std::uint64_t unmade_id_ = 1;
     MediaServices services_;
 };
 

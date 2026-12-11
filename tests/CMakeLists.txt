@@ -61,6 +61,7 @@ add_executable(evenflow_tests
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_file_test.cpp
+    engine/project_snapshot_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/scene_launch_test.cpp
