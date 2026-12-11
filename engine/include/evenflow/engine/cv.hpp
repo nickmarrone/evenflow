@@ -56,6 +56,9 @@ struct CvTestLevels {
 [[nodiscard]] inline std::optional<CvCalibration> derive_cv_calibration(
     CvCalibrationPoint low, CvCalibrationPoint high) noexcept
 {
+    if (low.held_volts == high.held_volts) {
+        return std::nullopt;
+    }
     const double gain = (high.read_volts - low.read_volts) / (high.held_volts - low.held_volts);
     const CvCalibration result{.offset_volts = low.read_volts - gain * low.held_volts,
                                .gain = gain};
