@@ -91,6 +91,25 @@ target_link_libraries(evenflow_tests PRIVATE
 if(EVENFLOW_WITH_JACK)
     target_sources(evenflow_tests PRIVATE app/jack_client_test.cpp)
     target_link_libraries(evenflow_tests PRIVATE evenflow::app_jack PkgConfig::JACK)
+
+    # The VCV Rack tests (TEST-3) start real processes (a private PipeWire and a
+    # headless Rack) and skip where those are missing. They are a CTest test of
+    # their own, run alone through pw-jack, not one test per case.
+    set(EVENFLOW_VCV_RACK_DIR "" CACHE PATH
+        "Folder with VCV Rack's executable, for the TEST-3 tests (else ~/bin/Rack2Free)")
+    target_sources(evenflow_tests PRIVATE vcv/vcv_harness.cpp vcv/vcv_rack_test.cpp)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_VCV_PATCH="${CMAKE_CURRENT_SOURCE_DIR}/vcv/dc_loopback.json"
+        EVENFLOW_VCV_RACK_DIR="${EVENFLOW_VCV_RACK_DIR}")
+    find_program(EVENFLOW_PW_JACK pw-jack)
+    if(NOT EVENFLOW_PW_JACK)
+        set(EVENFLOW_PW_JACK "")
+    endif()
+    # Without pw-jack the tests skip themselves (they need PipeWire's libjack).
+    add_test(NAME vcv.rack
+        COMMAND ${EVENFLOW_PW_JACK} "$<TARGET_FILE:evenflow_tests>" "[vcv]")
+    set_tests_properties(vcv.rack PROPERTIES
+        LABELS "vcv;TEST-3" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4)
 endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
@@ -106,7 +125,7 @@ endif()
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
-    TEST_SPEC "~[serial]"
+    TEST_SPEC "~[serial]~[vcv]"
     PROPERTIES ${evenflow_test_properties}
 )
 catch_discover_tests(evenflow_tests
