@@ -14,7 +14,7 @@ pw-jack ctest --preset debug -L jack      # JACK client tests, through PipeWire'
 
 Tests that need a JACK server skip without one (as in CI); under PipeWire, run them through `pw-jack` as above.
 
-Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `debug` and `release` workflows on Linux (GCC 14), Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
+Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
 
 ## Sanitizers
 
