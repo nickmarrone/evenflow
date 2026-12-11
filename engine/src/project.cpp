@@ -769,6 +769,12 @@ void Project::add_midi_note(TrackId track, std::size_t scene, const MidiNote& no
     add_note(midi_clip_in(track, scene).notes, note);
 }
 
+void Project::place_midi_notes(TrackId track, std::size_t scene,
+                               std::span<const NotePlacement> placements, bool copy)
+{
+    place_notes(midi_clip_in(track, scene).notes, placements, copy);
+}
+
 void Project::remove_midi_note(TrackId track, std::size_t scene, std::size_t index)
 {
     MidiClip& clip = midi_clip_in(track, scene);

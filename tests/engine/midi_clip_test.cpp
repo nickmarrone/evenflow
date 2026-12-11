@@ -459,6 +459,102 @@ TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][M
     CHECK_THROWS_AS(project.remove_midi_note(midi, 0, 2), std::out_of_range);
 }
 
+TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine][MID-3][MID-25]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId midi = project.add_midi_track("Notes");
+    (void)project.create_midi_clip(midi, 0);
+    const auto notes = [&]() -> const std::vector<MidiNote>& {
+        return project.track(midi).slots[0].midi_clip->notes;
+    };
+    using evenflow::engine::NotePlacement;
+
+    SECTION("Notes moving over where each other were do not remove each other")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        project.add_midi_note(midi, 0, note(60, quarter, quarter));
+        // Both a quarter later: the first lands where the second was.
+        const std::vector<NotePlacement> moves{{0, note(60, quarter, quarter)},
+                                               {1, note(60, 2 * quarter, quarter)}};
+        project.place_midi_notes(midi, 0, moves, false);
+        REQUIRE(notes().size() == 2);
+        CHECK(notes()[0] == note(60, quarter, quarter));
+        CHECK(notes()[1] == note(60, 2 * quarter, quarter));
+    }
+    SECTION("A moved note that covers another's start removes it, and only its end shortens it")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        project.add_midi_note(midi, 0, note(64, 0, quarter));
+        project.add_midi_note(midi, 0, note(64, quarter, quarter));
+        project.add_midi_note(midi, 0, note(64, 2 * quarter, quarter));
+        // The C moves to E and lasts from 240 to 720: the E from 0 is cut
+        // short where it starts, the one from 480 is covered at its start so
+        // it goes, the one from 960 is not reached.
+        const std::vector<NotePlacement> moves{{0, note(64, quarter / 2, quarter)}};
+        project.place_midi_notes(midi, 0, moves, false);
+        CHECK(evenflow::engine::valid_notes(notes()));
+        REQUIRE(notes().size() == 3);
+        CHECK(notes()[0] == note(64, 0, quarter / 2));
+        CHECK(notes()[1] == note(64, quarter / 2, quarter));
+        CHECK(notes()[2] == note(64, 2 * quarter, quarter));
+    }
+    SECTION("A moved note that starts inside another shortens it")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, 2 * quarter));
+        project.add_midi_note(midi, 0, note(62, 3 * quarter, quarter));
+        const std::vector<NotePlacement> moves{{1, note(60, quarter, quarter)}};
+        project.place_midi_notes(midi, 0, moves, false);
+        REQUIRE(notes().size() == 2);
+        CHECK(notes()[0] == note(60, 0, quarter));
+        CHECK(notes()[1] == note(60, quarter, quarter));
+    }
+    SECTION("Moved notes that overlap each other keep the later")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        project.add_midi_note(midi, 0, note(60, quarter, quarter));
+        // Both stretched to the right by half a quarter: the first now runs
+        // into the second.
+        const std::vector<NotePlacement> moves{{0, note(60, 0, quarter + quarter / 2)},
+                                               {1, note(60, quarter, quarter + quarter / 2)}};
+        project.place_midi_notes(midi, 0, moves, false);
+        CHECK(evenflow::engine::valid_notes(notes()));
+        REQUIRE(notes().size() == 2);
+        CHECK(notes()[0] == note(60, 0, quarter));
+        CHECK(notes()[1] == note(60, quarter, quarter + quarter / 2));
+    }
+    SECTION("A copy leaves the originals, which the copies cover as MID-25 says")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        const std::vector<NotePlacement> copies{{0, note(60, quarter / 2, quarter)},
+                                                {0, note(67, 0, quarter)}};
+        project.place_midi_notes(midi, 0, copies, true);
+        CHECK(evenflow::engine::valid_notes(notes()));
+        REQUIRE(notes().size() == 3);
+        CHECK(notes()[0] == note(60, 0, quarter / 2));
+        CHECK(notes()[1] == note(67, 0, quarter));
+        CHECK(notes()[2] == note(60, quarter / 2, quarter));
+    }
+    SECTION("Anything wrong changes nothing")
+    {
+        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        project.add_midi_note(midi, 0, note(62, quarter, quarter));
+        const auto before = notes();
+        const std::vector<NotePlacement> bad_note{{0, note(60, quarter, quarter)},
+                                                  {1, note(62, -1, quarter)}};
+        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, bad_note, false), std::invalid_argument);
+        const std::vector<NotePlacement> bad_index{{0, note(61, 0, quarter)}, {2, note(61, 0, 5)}};
+        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, bad_index, false), std::out_of_range);
+        const std::vector<NotePlacement> twice{{0, note(61, 0, quarter)}, {0, note(63, 0, quarter)}};
+        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, twice, false), std::invalid_argument);
+        CHECK_THROWS_AS(project.place_midi_notes(midi, 3, twice, false), std::invalid_argument);
+        CHECK(notes() == before);
+        // Nothing to place is nothing done.
+        project.place_midi_notes(midi, 0, {}, false);
+        CHECK(notes() == before);
+    }
+}
+
 TEST_CASE("A MIDI clip's start, end and loop have the rules of an audio clip's", "[engine][MID-10]")
 {
     TempFolder folder;
