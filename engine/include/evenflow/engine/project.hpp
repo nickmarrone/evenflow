@@ -7,6 +7,7 @@
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
@@ -232,6 +233,19 @@ struct CvLevelDevice {
     double level_volts = 0.0;
 };
 
+// A Plugin that is an audio effect in a track's chain (TRK-1). It runs in the
+// shared Sandbox (ADR 0005, PLG-11). The Project names it by format and id;
+// where its file is belongs to the user's settings, with the scan (PRJ-5).
+// Its state is not kept yet (PLG-50, #49).
+struct PluginEffect {
+    DeviceId id{};
+    PluginFormat format = PluginFormat::clap;
+    // The format's id for the plugin (reverse-domain for CLAP).
+    std::string plugin_id;
+    // The plugin's name, kept to show if the plugin goes missing (PLG-50).
+    std::string name;
+};
+
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them out of its MIDI output, if it has
 // one (TRK-12).
@@ -247,6 +261,10 @@ struct Track {
     // alike. They are the only devices there are for now; a chain of devices
     // in order (TRK-1) will hold them.
     std::vector<CvLevelDevice> cv_level_devices;
+    // The plugin effects, in chain order (TRK-1, TRK-2): the track's audio
+    // passes through each in turn on its way to the mixer strip. Only an
+    // Audio Track's play for now; a MIDI Track has no audio yet (#46).
+    std::vector<PluginEffect> plugin_effects;
     // A MIDI Track's output (TRK-12): empty sends its notes nowhere. Always
     // empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
@@ -484,6 +502,20 @@ public:
     // The CV output the device sends to, or none (it then sends nothing).
     void set_cv_level_output(TrackId track, DeviceId device, std::optional<std::string> output);
     void set_cv_level(TrackId track, DeviceId device, double level_volts);
+
+    // ---- Plugin effects (TRK-1, PLG-4, PLG-11) --------------------------------
+    //
+    // These change the Project only; the engine loads and plays them once
+    // handed the Project with Engine::update().
+
+    // Adds `plugin` at the end of the track's chain of effects. Throws
+    // std::out_of_range if there is no such track, and std::invalid_argument,
+    // changing nothing, unless the plugin is an audio effect
+    // (is_audio_effect(): an Instrument goes only in a MIDI Track's
+    // Instrument position, PLG-4).
+    DeviceId add_plugin_effect(TrackId track, const PluginInfo& plugin);
+    // Throws std::out_of_range if there is no such track or effect.
+    void remove_plugin_effect(TrackId track, DeviceId device);
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.

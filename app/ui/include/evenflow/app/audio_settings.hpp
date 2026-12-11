@@ -51,6 +51,17 @@ struct CvMark {
     friend bool operator==(const CvMark&, const CvMark&) = default;
 };
 
+// The two-point calibration of one CV output of one device (CV-3), kept by the
+// device's name and the output's name: it belongs to the computer and
+// interface, so it is in the user's settings and never in a Project (PRJ-5).
+struct CvCalibrationEntry {
+    std::string device;
+    std::string output;
+    engine::CvCalibration calibration;
+
+    friend bool operator==(const CvCalibrationEntry&, const CvCalibrationEntry&) = default;
+};
+
 // The named channels of one direction (inputs or outputs) and the stereo pairs
 // the user made of them (IO-4). Names are what tracks choose from, so every
 // name is non-empty and unique among the channels and pairs. A channel is in at
@@ -144,7 +155,23 @@ struct AudioSettings {
     // are no MIDI ports yet, and notes are not sent.
     std::vector<std::string> midi_outputs{"MIDI Out"};
 
+    // The calibrations of the CV outputs of every device the user calibrated
+    // (CV-3), so choosing another device and back keeps them.
+    std::vector<CvCalibrationEntry> cv_calibrations;
+
     AudioSettings();
+
+    // The calibration of the CV output `output` on this settings' device;
+    // uncalibrated (offset 0, gain 1) if there is none.
+    [[nodiscard]] engine::CvCalibration cv_calibration(std::string_view output) const;
+    // Stores the calibration of `output` on this device, replacing an earlier
+    // one. False, changing nothing, if it has no positive finite gain.
+    bool set_cv_calibration(std::string_view output, const engine::CvCalibration& calibration);
+    // Forgets it: the output is uncalibrated again.
+    void clear_cv_calibration(std::string_view output);
+    // The CV outputs by name with their spans and this device's calibrations,
+    // as the engine takes them (Engine::set_cv_outputs()).
+    [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
 
     // Why the settings cannot be used, if they cannot.
     [[nodiscard]] std::optional<std::string> problem() const;

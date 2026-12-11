@@ -3,6 +3,7 @@
 
 add_library(evenflow_engine
     src/audio_data.cpp
+    src/autosave.cpp
     src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp
@@ -26,6 +27,8 @@ add_library(evenflow_engine
     src/process.cpp
     src/render_graph.cpp
     src/resample.cpp
+    src/plugin_host.cpp
+    src/sandbox.cpp
     src/stretch.cpp
     src/sha256.cpp
     src/project.cpp
@@ -35,6 +38,12 @@ add_library(evenflow_engine
     src/waveform_overview.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
+# Shared memory, cross-process signals and child processes (ADR 0014).
+if(WIN32)
+    target_sources(evenflow_engine PRIVATE src/ipc_windows.cpp)
+else()
+    target_sources(evenflow_engine PRIVATE src/ipc_posix.cpp)
+endif()
 
 target_include_directories(evenflow_engine PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -45,6 +54,21 @@ evenflow_target_defaults(evenflow_engine)
 target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
     evenflow::third_party::samplerate
+)
+
+# The Sandbox: the process plugins run in (ADR 0005, ADR 0014, PLG-11). Like
+# the scanner, the app finds it next to its own executable. It shares the
+# protocol header in src/ with the engine.
+find_package(Threads REQUIRED)
+add_executable(evenflow_sandbox sandbox/sandbox_main.cpp)
+evenflow_target_defaults(evenflow_sandbox)
+set_target_properties(evenflow_sandbox PROPERTIES OUTPUT_NAME "evenflow-sandbox")
+target_include_directories(evenflow_sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(evenflow_sandbox PRIVATE
+    evenflow::engine
+    evenflow::third_party::clap
+    Threads::Threads
+    ${CMAKE_DL_LIBS}
 )
 
 # The scanner: one short-lived process per plugin file, so a plugin that crashes

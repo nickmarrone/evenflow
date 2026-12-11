@@ -239,6 +239,13 @@ void MidiPlayer::end_all(std::uint32_t frame, MidiDestination where,
     }
 }
 
+void MidiPlayer::silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    end_all(0, sent_to_, ports);
+    playing_ = false;
+    pending_ = Pending::none;
+}
+
 void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME
 {
     playing_ = true;
@@ -646,19 +653,30 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         track.right_gain.set_target(gain * pan.right, ramp_frames);
 
         track.meter.configure(bus.meter_slot_frames);
-        // A track with nothing to play adds nothing (SIG-3); its gains still
-        // move on with the clock, and its meter falls silent.
-        if (track.player.idle()) {
+        if (track.chain == EffectChain::sent) {
+            // The chain's output (PLG-11), exact in 64 bits.
+            const HostedPlugin& last = *track.effects.back().plugin;
+            const float* left = last.sandbox().output(last.slot(), 0);
+            const float* right = last.sandbox().output(last.slot(), 1);
+            std::copy_n(left, frames, bus.track_left);
+            std::copy_n(right, frames, bus.track_right);
+        } else if (track.chain == EffectChain::silent) {
+            std::fill_n(bus.track_left, frames, 0.0);
+            std::fill_n(bus.track_right, frames, 0.0);
+        } else if (track.player.idle()) {
+            // A track with nothing to play adds nothing (SIG-3); its gains
+            // still move on with the clock, and its meter falls silent.
             track.left_gain.advance(frames);
             track.right_gain.advance(frames);
             track.meter.add_silence(frames);
             track.level.publish(track.meter.take());
             continue;
+        } else {
+            std::fill_n(bus.track_left, frames, 0.0);
+            std::fill_n(bus.track_right, frames, 0.0);
+            track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
+                                ticks_per_frame);
         }
-        std::fill_n(bus.track_left, frames, 0.0);
-        std::fill_n(bus.track_right, frames, 0.0);
-        track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
-                            ticks_per_frame);
 
         // Track by track, sample by sample, in 64-bit accumulators (SIG-4).
         std::size_t n = 0;
@@ -689,11 +707,79 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
     }
 }
 
+Sandbox* RenderGraph::effects_sandbox() noexcept EVENFLOW_REALTIME
+{
+    for (const TrackNode& track : tracks_) {
+        if (track.effects_live && !track.effects.empty() && track.effects.front().plugin) {
+            return &track.effects.front().plugin->sandbox();
+        }
+    }
+    return nullptr;
+}
+
+bool RenderGraph::send_effects(Sandbox* sandbox, const MixBus& bus, std::size_t frames,
+                               std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
+{
+    bool sent = false;
+    for (TrackNode& track : tracks_) {
+        track.chain = EffectChain::none;
+        if (!track.effects_live || track.effects.empty()) {
+            continue;
+        }
+        // The clips play on whatever becomes of their sound, so the track is
+        // where it should be when its chain plays again.
+        std::fill_n(bus.track_left, frames, 0.0);
+        std::fill_n(bus.track_right, frames, 0.0);
+        track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
+                            ticks_per_frame);
+        const bool complete =
+            std::all_of(track.effects.begin(), track.effects.end(),
+                        [](const EffectNode& effect) { return effect.plugin != nullptr; });
+        if (sandbox == nullptr || !complete) {
+            track.chain = EffectChain::silent;
+            continue;
+        }
+        // The first effect takes the clips' sound; each next one the output of
+        // the one before (TRK-1).
+        const SandboxSlot first = track.effects.front().plugin->slot();
+        sandbox->add_to_block(first, false);
+        float* left = sandbox->input(first, 0);
+        float* right = sandbox->input(first, 1);
+        for (std::size_t n = 0; n < frames; ++n) {
+            left[n] = static_cast<float>(bus.track_left[n]);
+            right[n] = static_cast<float>(bus.track_right[n]);
+        }
+        for (std::size_t e = 1; e < track.effects.size(); ++e) {
+            sandbox->add_to_block(track.effects[e].plugin->slot(), true);
+        }
+        track.chain = EffectChain::sent;
+        sent = true;
+    }
+    return sent;
+}
+
+void RenderGraph::effects_late() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        if (track.chain == EffectChain::sent) {
+            track.chain = EffectChain::silent;
+        }
+    }
+}
+
 void RenderGraph::render_midi(const TransportBlock& block,
                               std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
         track.midi_player.render(block, track.midi_clips, track.midi_destination, ports);
+    }
+}
+
+void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.midi_player.silence(ports);
     }
 }
 
@@ -710,7 +796,8 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
 
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
-                         std::span<const std::string> midi_ports)
+                         std::span<const std::string> midi_ports,
+                         const EffectResolver& resolve)
     : tracks_(project.tracks().size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
@@ -725,6 +812,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         TrackNode& node = tracks_[next++];
         node.id = track.id;
         node.kind = track.kind;
+        // Only an Audio Track's play for now: a MIDI Track has no audio yet.
+        if (track.kind == TrackKind::audio) {
+            for (const PluginEffect& effect : track.plugin_effects) {
+                node.effects.push_back(
+                    EffectNode{.id = effect.id, .plugin = resolve ? resolve(effect) : nullptr});
+            }
+        }
         if (track.midi_output) {
             // Where the track's output port is among the device's, if it is.
             const auto port = std::ranges::find(midi_ports, track.midi_output->port);
@@ -818,8 +912,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 }
             }
         }
-        line.clipping = std::abs(line.volts) > line.span_volts;
-        line.sample = static_cast<float>(std::clamp(line.volts, -line.span_volts, line.span_volts)
+        // A held test level is raw; otherwise the output is asked for the
+        // voltage that its calibration turns into the requested one (CV-3).
+        const double asked = output.test_volts
+                                 ? *output.test_volts
+                                 : (line.volts - output.calibration.offset_volts)
+                                       / output.calibration.gain;
+        line.clipping = std::abs(asked) > line.span_volts;
+        line.sample = static_cast<float>(std::clamp(asked, -line.span_volts, line.span_volts)
                                          / line.span_volts);
         cv_lines_.push_back(line);
     }
@@ -906,6 +1006,15 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             track.right_gain = old->right_gain;
             track.meter = old->meter;
             track.level.take_over_from(old->level);
+            // The instances are this graph's to run now.
+            old->effects_live = false;
+            for (EffectNode& effect : track.effects) {
+                for (const EffectNode& before : old->effects) {
+                    if (before.id == effect.id) {
+                        effect.reported = before.reported;
+                    }
+                }
+            }
             track.player.keep_only(track.clips, fade_frames);
             track.published_clip.store(old->published_clip.load(std::memory_order_relaxed),
                                        std::memory_order_relaxed);
