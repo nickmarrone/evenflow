@@ -2,6 +2,7 @@
 
 #include <evenflow/app/project_session.hpp>
 
+#include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <stdexcept>
@@ -10,8 +11,11 @@
 namespace evenflow::app {
 
 ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
-                               engine::MediaServices services)
-    : engine_(engine), services_(std::move(services))
+                               engine::MediaServices services, Clock clock)
+    : engine_(engine),
+      services_(std::move(services)),
+      clock_(clock ? std::move(clock) : Clock([] { return engine::Autosaver::Time::clock::now(); })),
+      autosaver_(autosave_worker_, clock_())
 {
     auto project = std::make_unique<engine::Project>(std::move(scratch_folder),
                                                      engine::Project::default_scene_count,
@@ -37,24 +41,53 @@ void ProjectSession::save()
         throw std::logic_error("an untitled Project is saved with Save As");
     }
     engine::save_project(*project_);
+    autosaver_.saved(engine::project_document(*project_), clock_());
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     engine::save_project_as(*project_, folder);
     untitled_ = false;
+    watch_for_autosave();
+}
+
+bool ProjectSession::has_recovery(const std::filesystem::path& folder)
+{
+    return engine::recovery_available(folder);
 }
 
 void ProjectSession::open(const std::filesystem::path& folder)
 {
     // Read first, so a Project that cannot be opened changes nothing.
-    auto project = std::make_unique<engine::Project>(engine::open_project(folder, services_));
+    install(std::make_unique<engine::Project>(engine::open_project(folder, services_)));
+}
+
+void ProjectSession::open_recovered(const std::filesystem::path& folder)
+{
+    install(std::make_unique<engine::Project>(engine::read_recovery(folder, services_)));
+}
+
+void ProjectSession::install(std::unique_ptr<engine::Project> project)
+{
     // Stop, then return to the start (TR-2), so nothing of the old Project
     // plays on in the new one.
     (void)engine_.transport().stop();
     (void)engine_.transport().stop();
     show(std::move(project));
     untitled_ = false;
+    watch_for_autosave();
+}
+
+void ProjectSession::watch_for_autosave()
+{
+    autosaver_.watch(project_->folder(), engine::project_document(*project_), clock_());
+}
+
+void ProjectSession::poll_autosave()
+{
+    if (!untitled_) {
+        (void)autosaver_.poll(*project_, clock_());
+    }
 }
 
 void ProjectSession::show(std::unique_ptr<engine::Project> project)

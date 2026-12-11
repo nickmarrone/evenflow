@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The memory the engine and a Sandbox process share (ADR 0014): its layout is
+// the whole protocol between them. Internal to the engine (sandbox.cpp) and
+// the Sandbox executable (engine/sandbox/); both are built from this header,
+// so they always agree, and the Sandbox checks the version and size anyway.
+//
+// The engine creates the memory, writes the header, sets up the signals and
+// starts `evenflow-sandbox <memory name> <engine process id>`.
+//
+// Control (UI thread <-> the Sandbox's main thread): one request at a time.
+// The engine writes the request's fields, then `request_id` (release), and
+// posts `control_request`. The Sandbox answers in the reply fields, then
+// `reply_id` = request_id (release), and posts `control_reply`.
+//
+// Blocks (audio thread <-> the Sandbox's audio thread): the engine writes the
+// block's frames, entries, inputs and events, then `block_requested` (release)
+// = the block's number, and posts `block_request`. The Sandbox runs the
+// entries in order and writes each slot's output, then `block_done` (release)
+// = that number, and posts `block_done_signal`. The engine writes a new block
+// only once `block_done` equals the last number it handed over, so the two
+// sides never touch a block's memory at once. Signals only wake: each side
+// reads the counters to see what is new, so a late or lost wake-up is harmless.
+
+#include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/sandbox.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <type_traits>
+
+namespace evenflow::engine {
+
+namespace sandbox_protocol {
+
+inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
+inline constexpr std::uint32_t version = 1;
+
+inline constexpr std::size_t path_capacity = 4096;
+inline constexpr std::size_t id_capacity = 256;
+inline constexpr std::size_t message_capacity = 1024;
+
+enum class Command : std::uint32_t {
+    none = 0,
+    hello,     // reply: the Sandbox's process id
+    load_clap, // path, plugin_id, slot, sample_rate, max_frames
+    activate,  // slot, sample_rate, max_frames
+    unload,    // slot
+    quit,      // unload everything and end; no reply
+};
+
+// One plugin instance to run in a block.
+struct Entry {
+    std::uint32_t slot = 0;
+    std::uint32_t chained = 0; // nonzero: its input is the previous entry's output
+};
+
+// What one plugin instance gets and gives in a block.
+struct SlotMemory {
+    float input[2][Sandbox::max_block_frames];
+    float output[2][Sandbox::max_block_frames];
+    std::uint32_t event_count;
+    PluginEvent events[Sandbox::event_capacity];
+};
+
+// Names the signals by (Windows); POSIX keeps them in the memory itself.
+inline std::string signal_name(const std::string& memory, const char* which)
+{
+    return memory + "-" + which;
+}
+
+} // namespace sandbox_protocol
+
+// Every field is either an atomic or written by one side before a release
+// store that the other side's acquire load sees, as described above. The
+// engine constructs it in place in the zeroed memory before starting the
+// Sandbox.
+struct Sandbox::Shared {
+    std::uint32_t magic;
+    std::uint32_t version;
+    std::uint64_t size; // sizeof(Shared), so a mismatched build is refused
+
+    ipc::SignalStorage control_request;
+    ipc::SignalStorage control_reply;
+    ipc::SignalStorage block_request;
+    ipc::SignalStorage block_done_signal;
+
+    // ---- Control ----
+    alignas(64) std::atomic<std::uint64_t> request_id;
+    sandbox_protocol::Command command;
+    std::uint32_t slot;
+    double sample_rate;
+    std::uint32_t max_frames;
+    char path[sandbox_protocol::path_capacity];         // UTF-8, ends with a 0
+    char plugin_id[sandbox_protocol::id_capacity];      // ends with a 0
+    alignas(64) std::atomic<std::uint64_t> reply_id;
+    std::uint32_t ok; // nonzero: the request succeeded
+    std::int64_t process_id;
+    char message[sandbox_protocol::message_capacity]; // why it failed; ends with a 0
+
+    // ---- Blocks ----
+    alignas(64) std::atomic<std::uint64_t> block_requested;
+    alignas(64) std::atomic<std::uint64_t> block_done;
+    std::uint32_t frames;
+    std::uint32_t entry_count;
+    sandbox_protocol::Entry entries[Sandbox::slot_capacity];
+    sandbox_protocol::SlotMemory slots[Sandbox::slot_capacity];
+};
+
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
+              "the counters must work across processes, so they must be lock-free");
+static_assert(std::is_trivially_copyable_v<PluginEvent>);
+
+} // namespace evenflow::engine

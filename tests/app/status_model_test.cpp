@@ -40,6 +40,7 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
 {
     for (const auto kind : {ProblemKind::test, ProblemKind::missing_media,
                             ProblemKind::missing_plugin, ProblemKind::sandbox_crash,
+                            ProblemKind::sandbox_late,
                             ProblemKind::lost_sync, ProblemKind::cv_clipping,
                             ProblemKind::audio_device}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);

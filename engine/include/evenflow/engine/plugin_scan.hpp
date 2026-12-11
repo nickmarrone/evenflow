@@ -45,6 +45,11 @@ struct PluginInfo
     friend bool operator==(const PluginInfo&, const PluginInfo&) = default;
 };
 
+// Whether `plugin` is an audio effect: the format's feature tags say so (for
+// CLAP, "audio-effect") and do not make it an Instrument, which goes only in
+// a MIDI Track's Instrument position (PLG-4).
+[[nodiscard]] bool is_audio_effect(const PluginInfo& plugin) noexcept;
+
 // ---- Where to look ----------------------------------------------------------
 
 struct ScanFolder

@@ -12,11 +12,12 @@
 
 namespace evenflow::engine {
 
-// How a stretched clip changes speed (AUD-30). Milestone 1 plays Repitch; the
-// high-quality mode comes with ADR 0009's interface in a later ticket.
+// How a stretched clip changes speed (AUD-30).
 enum class StretchMode : std::uint8_t {
     // Speed and pitch change together, like tape.
     repitch,
+    // Time and pitch change independently, through Rubber Band (ADR 0009).
+    high_quality,
 };
 
 // An Anchor ties a frame of the clip's file to a musical position in the clip
@@ -86,12 +87,18 @@ public:
     [[nodiscard]] double frame_at(double tick, std::size_t& hint) const noexcept;
     // The tick at which `frame` plays.
     [[nodiscard]] double tick_at(double frame) const noexcept;
+    // The frames that last one tick at `tick`: the speed of its segment.
+    [[nodiscard]] double frames_per_tick_at(double tick, std::size_t& hint) const noexcept;
+
+    friend bool operator==(const AnchorMap&, const AnchorMap&) noexcept = default;
 
 private:
     struct Point {
         double frame = 0.0;
         double tick = 0.0;
         double frames_per_tick = 0.0; // of the segment starting here
+
+        friend bool operator==(const Point&, const Point&) noexcept = default;
     };
     std::vector<Point> points_;
 };

@@ -412,3 +412,73 @@ TEST_CASE("MIDI output port names must be usable as port names", "[app][TRK-12][
     CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\tX\nmidi_output\tX\n"));
     CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\n"));
 }
+
+TEST_CASE("Calibration survives a restart, by device and channel name, and is not a Project's",
+          "[app][CV-3][PRJ-5]")
+{
+    AudioSettings settings = customised();
+    settings.outputs.set_count(6, "Out");
+    REQUIRE(settings.outputs.mark_cv(4));
+    REQUIRE(settings.outputs.mark_cv(5, 1.0));
+    REQUIRE(settings.outputs.rename_channel(4, "Pitch\tCV"));
+    REQUIRE(settings.outputs.rename_channel(5, "Mod"));
+
+    // Uncalibrated until it is done; the engine gets the identity.
+    CHECK(settings.cv_calibration("Pitch\tCV") == evenflow::engine::CvCalibration{});
+    CHECK(settings.cv_outputs()[0].calibration == evenflow::engine::CvCalibration{});
+
+    const evenflow::engine::CvCalibration pitch{0.1 + 0.2, 0.98};
+    REQUIRE(settings.set_cv_calibration("Pitch\tCV", pitch));
+    // Another device's calibration of the same name is kept apart.
+    const std::string first_device = settings.device;
+    settings.device = "other interface";
+    REQUIRE(settings.set_cv_calibration("Pitch\tCV", {-0.5, 1.1}));
+    CHECK(settings.cv_calibration("Mod") == evenflow::engine::CvCalibration{});
+    settings.device = first_device;
+
+    CHECK(settings.cv_calibration("Pitch\tCV") == pitch);
+    const auto for_engine = settings.cv_outputs();
+    REQUIRE(for_engine.size() == 2);
+    CHECK(for_engine[0].name == "Pitch\tCV");
+    CHECK(for_engine[0].calibration == pitch);
+    CHECK(for_engine[1].calibration == evenflow::engine::CvCalibration{});
+
+    // The round trip is exact.
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+    CHECK(loaded->cv_calibration("Pitch\tCV") == pitch);
+    CHECK(loaded->cv_outputs()[0].calibration == pitch);
+
+    // Calibrating again replaces; clearing forgets.
+    REQUIRE(settings.set_cv_calibration("Pitch\tCV", {0.0, 1.0}));
+    CHECK(settings.cv_calibrations.size() == 2);
+    settings.clear_cv_calibration("Pitch\tCV");
+    CHECK(settings.cv_calibration("Pitch\tCV") == evenflow::engine::CvCalibration{});
+    CHECK(settings.cv_calibrations.size() == 1);
+
+    // Settings from before calibration load uncalibrated.
+    const auto old = evenflow::app::audio_settings_from_text("evenflow-audio-settings\t1\n");
+    REQUIRE(old);
+    CHECK(old->cv_calibrations.empty());
+}
+
+TEST_CASE("A calibration needs a positive gain and is given once", "[app][CV-3]")
+{
+    AudioSettings settings;
+    CHECK_FALSE(settings.set_cv_calibration("A", {0.0, 0.0}));
+    CHECK_FALSE(settings.set_cv_calibration("A", {0.0, -1.0}));
+    CHECK_FALSE(settings.set_cv_calibration("A", {std::numeric_limits<double>::quiet_NaN(), 1.0}));
+    CHECK(settings.cv_calibrations.empty());
+
+    const std::string head = "evenflow-audio-settings\t1\n";
+    CHECK(evenflow::app::audio_settings_from_text(head + "cv_calibration\td\tA\t0.1\t0.9\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "cv_calibration\td\tA\t0.1\t0\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "cv_calibration\td\tA\t0.1\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "cv_calibration\td\tA\tx\t1\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(
+        head + "cv_calibration\td\tA\t0\t1\ncv_calibration\td\tA\t1\t1\n"));
+    // The same name on another device is not a duplicate.
+    CHECK(evenflow::app::audio_settings_from_text(
+        head + "cv_calibration\td\tA\t0\t1\ncv_calibration\te\tA\t1\t1\n"));
+}

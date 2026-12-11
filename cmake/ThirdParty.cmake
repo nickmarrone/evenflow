@@ -14,7 +14,7 @@
 #   evenflow::third_party::audio_decoders  dr_flac, dr_mp3 and stb_vorbis (ADR 0012)
 #   evenflow::third_party::samplerate  libsamplerate (ADR 0012)
 #
-# The engine links audio_decoders and samplerate. JUCE must never reach it.
+# The engine links audio_decoders, samplerate and rubberband. JUCE must never reach it.
 
 set(EVENFLOW_THIRD_PARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
 
@@ -145,8 +145,51 @@ unset(vst3_main_source)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
 # The single-file build: built-in FFT and resampler, except on Apple (vDSP).
+#
+# RubberBandStretcher::reset() runs on the audio thread, when a clip launches,
+# but BinClassifier::reset() frees its queue of delayed frames and allocates
+# it again (RT-1). So we build a copy of the sources in which it zeroes the
+# queue in place instead, which leaves the same queue. The submodule itself
+# stays as released.
+set(rubberband_source "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
+set(rubberband_copy "${CMAKE_CURRENT_BINARY_DIR}/rubberband")
+set(rubberband_classifier "src/finer/BinClassifier.h")
+file(COPY "${rubberband_source}/src" "${rubberband_source}/single"
+    "${rubberband_source}/rubberband" DESTINATION "${rubberband_copy}"
+    PATTERN BinClassifier.h EXCLUDE)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${rubberband_source}/${rubberband_classifier}")
+file(READ "${rubberband_source}/${rubberband_classifier}" original)
+string(REPLACE "\r\n" "\n" original "${original}")
+set(reset_allocating [=[
+        while (m_vfQueue.getReadSpace() > 0) {
+            process_t *entry = m_vfQueue.readOne();
+            deallocate(entry);
+        }
+        
+        for (int i = 0; i < m_parameters.horizontalFilterLag; ++i) {
+            process_t *entry =
+                allocate_and_zero<process_t>(m_parameters.binCount);
+            m_vfQueue.write(&entry, 1);
+        }
+]=])
+set(reset_in_place [=[
+        // Changed by Evenflow: the queue's entries are zeroed, not replaced.
+        for (int i = 0; i < m_parameters.horizontalFilterLag; ++i) {
+            process_t *entry = m_vfQueue.readOne();
+            v_zero(entry, m_parameters.binCount);
+            m_vfQueue.write(&entry, 1);
+        }
+]=])
+string(REPLACE "${reset_allocating}" "${reset_in_place}" patched "${original}")
+if(patched STREQUAL original)
+    message(FATAL_ERROR
+        "Rubber Band's BinClassifier::reset() is not the one cmake/ThirdParty.cmake changes. "
+        "If it still allocates, update the change; if not, remove it.")
+endif()
+file(CONFIGURE OUTPUT "${rubberband_copy}/${rubberband_classifier}" CONTENT "${patched}" @ONLY)
 add_library(evenflow_third_party_rubberband STATIC
-    "${EVENFLOW_THIRD_PARTY_DIR}/rubberband/single/RubberBandSingle.cpp")
+    "${rubberband_copy}/single/RubberBandSingle.cpp")
 add_library(evenflow::third_party::rubberband ALIAS evenflow_third_party_rubberband)
 target_include_directories(evenflow_third_party_rubberband SYSTEM PUBLIC
     "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
