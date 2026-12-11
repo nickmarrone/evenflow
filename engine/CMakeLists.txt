@@ -3,6 +3,7 @@
 
 add_library(evenflow_engine
     src/audio_data.cpp
+    src/autosave.cpp
     src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp

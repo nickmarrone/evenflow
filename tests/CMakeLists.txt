@@ -14,6 +14,7 @@ add_executable(evenflow_tests
     app/project_session_test.cpp
     app/status_model_test.cpp
     engine/audio_file_test.cpp
+    engine/autosave_test.cpp
     engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
