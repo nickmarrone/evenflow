@@ -10,9 +10,18 @@
 
 namespace evenflow::app {
 
-// The note editor of a MIDI clip (MID-20 to MID-25): bars and beats across, a
-// keyboard strip at the left, the notes, and under them a lane showing each
-// note's velocity (not yet editable).
+// The note editor of a MIDI clip (MID-20 to MID-27): a toolbar, bars and beats
+// across, a keyboard strip at the left, the notes, and under them a lane of
+// each note's velocity.
+//
+// The toolbar holds the Grid button (a menu of the grid step: follow the zoom,
+// or 1/1 to 1/64, straight or triplet) and the Snap toggle (MID-26). Hold Alt
+// while dragging or double-clicking to ignore snapping for that gesture.
+//
+// Velocity (MID-27): drag the handle at the top of a note's bar in the lane (the
+// selected notes change together), or Shift+Alt-drag a note itself, or type a
+// value 1 to 127 in the field in the lane's left strip and press Return (it sets
+// the selected notes; it shows their velocity when they share one).
 //
 // It only draws and forwards: NoteEditorModel decides where things are and
 // what a click, a drag or a key does. Mouse: a click selects a note, Shift-click
@@ -33,10 +42,12 @@ namespace evenflow::app {
 class NoteEditorView final : public juce::Component, public juce::SettableTooltipClient {
 public:
     static constexpr int keyboard_width = 52;
+    static constexpr int toolbar_height = 24;
     static constexpr int ruler_height = 18;
     static constexpr int lane_height = 44;
 
     explicit NoteEditorView(NoteEditorModel& model);
+    ~NoteEditorView() override;
 
     // Called regularly: follows the model, repainting if what is shown has
     // changed.
@@ -66,7 +77,14 @@ private:
     void apply(const NoteEditorModel::Result& result);
     [[nodiscard]] juce::Point<int> in_notes(const juce::MouseEvent& event) const;
 
+    void show_grid_menu();
+    void apply_velocity_text();
+    void update_toolbar();
+
     NoteEditorModel& model_;
+    juce::TextButton grid_button_;
+    juce::ToggleButton snap_button_{"Snap"};
+    juce::TextEditor velocity_field_;
 };
 
 } // namespace evenflow::app

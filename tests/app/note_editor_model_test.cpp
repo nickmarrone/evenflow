@@ -1211,3 +1211,459 @@ TEST_CASE("A note moved while a clip plays is heard moved on its next pass",
     CHECK(std::ranges::none_of(heard, [](const std::string& e) { return e.starts_with("on 60"); }));
     CHECK(std::ranges::count(heard, "on 64 @ " + std::to_string(bar_frames + 24000)) == 1);
 }
+
+// ---- Snapping and the grid (MID-26) ------------------------------------------------
+
+namespace {
+
+// A note whose timing is loose, well off every grid.
+MidiNote loose_note() { return note(60, 1234, 40'000); }
+
+// Moves the loose note by the pointer going `distance` ticks on, from the
+// note's body; `free` holds the modifier that ignores snapping.
+Tick moved_start(Rig& rig, Tick distance, bool free = false)
+{
+    // Room for a move of any step up to a whole note, and a note wide enough to
+    // be pressed on its body.
+    rig.session.project().set_midi_clip_length(rig.track, 0, 4 * bar);
+    rig.engine.update(rig.session.project());
+    rig.editor.refresh();
+    const MidiNote start = loose_note();
+    rig.put(start);
+    const Tick from = start.start + 20'000;
+    (void)rig.editor.press(rig.target(), rig.x_at(from), rig.y_at(60), false);
+    (void)rig.editor.drag(rig.x_at(from + distance), rig.y_at(60), false, free);
+    (void)rig.editor.release(rig.x_at(from + distance), rig.y_at(60), false, free);
+    REQUIRE(rig.clip().notes.size() == 1);
+    return rig.clip().notes[0].start;
+}
+
+} // namespace
+
+TEST_CASE("The grid is chosen from 1/1 to 1/64, triplets included, or follows the zoom",
+          "[app][MID-26]")
+{
+    const auto choices = NoteEditorModel::grid_choices();
+    REQUIRE(choices.size() == 15);
+    CHECK(choices.front() == NoteEditorModel::Grid{});
+    CHECK(NoteEditorModel::grid_name(choices[0]) == "Follow zoom");
+    CHECK(NoteEditorModel::grid_name({.division = 1, .triplet = false}) == "1/1");
+    CHECK(NoteEditorModel::grid_name({.division = 16, .triplet = true}) == "1/16T");
+    CHECK(NoteEditorModel::grid_name({.division = 64, .triplet = false}) == "1/64");
+    CHECK(NoteEditorModel::step_of({.division = 1, .triplet = false}) == bar);
+    CHECK(NoteEditorModel::step_of({.division = 4, .triplet = false}) == quarter);
+    CHECK(NoteEditorModel::step_of({.division = 8, .triplet = true}) == bar / 12);
+    CHECK(NoteEditorModel::step_of({.division = 64, .triplet = true}) == bar / 96);
+    CHECK(NoteEditorModel::step_of({}) == 0);
+    // Three triplet steps fill two straight ones.
+    for (int division = 1; division <= 64; division *= 2) {
+        CHECK(3 * NoteEditorModel::step_of({.division = division, .triplet = true})
+              == 2 * NoteEditorModel::step_of({.division = division, .triplet = false}));
+    }
+
+    Rig rig;
+    CHECK(rig.editor.grid() == NoteEditorModel::Grid{});
+    CHECK(rig.editor.grid_step() == step_ticks);
+    CHECK(rig.editor.set_grid({.division = 8, .triplet = true}));
+    CHECK(rig.editor.grid_step() == bar / 12);
+    // It does not follow the zoom any more.
+    CHECK(rig.editor.zoom_by(2.0, 0));
+    CHECK(rig.editor.grid_step() == bar / 12);
+    // Not a choice: refused, nothing changes.
+    CHECK_FALSE(rig.editor.set_grid({.division = 5, .triplet = false}));
+    CHECK_FALSE(rig.editor.set_grid({.division = 0, .triplet = true}));
+    CHECK_FALSE(rig.editor.set_grid({.division = 128, .triplet = false}));
+    CHECK(rig.editor.grid() == NoteEditorModel::Grid{.division = 8, .triplet = true});
+    CHECK(rig.editor.set_grid({}));
+    CHECK(rig.editor.grid_step() == NoteEditorModel::step_for(rig.editor.ticks_per_pixel()));
+}
+
+TEST_CASE("A loosely timed note keeps its offset when moved one grid step, straight or triplet",
+          "[app][MID-26]")
+{
+    for (const auto& grid : NoteEditorModel::grid_choices()) {
+        if (grid.division == 0) {
+            continue;
+        }
+        CAPTURE(NoteEditorModel::grid_name(grid));
+        Rig rig;
+        REQUIRE(rig.editor.set_grid(grid));
+        const Tick step = rig.editor.grid_step();
+        REQUIRE(step == NoteEditorModel::step_of(grid));
+        // The pointer goes a little more than a step; the note goes one.
+        const Tick start = moved_start(rig, step + step / 5);
+        CHECK(start == loose_note().start + step);
+        CHECK(rig.clip().notes[0].length == loose_note().length);
+        CHECK(valid_notes(rig.clip().notes));
+    }
+}
+
+TEST_CASE("Snapping off, or a modifier held, moves by the pointer's own distance",
+          "[app][MID-26]")
+{
+    constexpr Tick distance = 28'000; // 1.39 steps of 1/16 (20160)
+    SECTION("on: whole steps")
+    {
+        Rig rig;
+        REQUIRE(rig.editor.set_grid({.division = 16, .triplet = false}));
+        CHECK(moved_start(rig, distance) == loose_note().start + 20160);
+    }
+    SECTION("the modifier ignores it, only while held")
+    {
+        Rig rig;
+        REQUIRE(rig.editor.set_grid({.division = 16, .triplet = false}));
+        const Tick start = moved_start(rig, distance, true);
+        // Within a pixel of the pointer's distance, and not on a step.
+        CHECK(std::abs(start - (loose_note().start + distance)) <= 1100);
+        CHECK(start != loose_note().start + 20160);
+        CHECK(rig.editor.snap());
+    }
+    SECTION("off: single ticks")
+    {
+        Rig rig;
+        REQUIRE(rig.editor.set_grid({.division = 16, .triplet = false}));
+        rig.editor.set_snap(false);
+        CHECK_FALSE(rig.editor.snap());
+        const Tick start = moved_start(rig, distance);
+        CHECK(std::abs(start - (loose_note().start + distance)) <= 1100);
+        CHECK(start != loose_note().start + 20160);
+        CHECK(valid_notes(rig.clip().notes));
+    }
+}
+
+TEST_CASE("Snapping off, or a modifier held, resizes by single ticks", "[app][MID-26][MID-24]")
+{
+    for (const bool free : {false, true}) {
+        CAPTURE(free);
+        Rig rig;
+        rig.put(note(60, 4 * step_ticks, 4 * step_ticks));
+        const int right = rig.x_at(8 * step_ticks) - 1;
+        const int y = rig.y_at(60);
+        (void)rig.editor.press(rig.target(), right, y, false);
+        (void)rig.editor.drag(right + 7, y, false, free);
+        (void)rig.editor.release(right + 7, y, false, free);
+        REQUIRE(rig.clip().notes.size() == 1);
+        // Seven pixels is under a tenth of a step: on the grid the end stays; free it moves.
+        CHECK((rig.clip().notes[0].length == 4 * step_ticks) == !free);
+        if (free) {
+            CHECK(rig.clip().notes[0].length > 4 * step_ticks);
+            CHECK(rig.clip().notes[0].length < 5 * step_ticks);
+        }
+    }
+}
+
+TEST_CASE("A double-click adds on the chosen grid, or where it was made with snapping off",
+          "[app][MID-21][MID-26]")
+{
+    SECTION("the chosen step is the note's length and the grid it starts on")
+    {
+        Rig rig;
+        REQUIRE(rig.editor.set_grid({.division = 8, .triplet = true}));
+        const Tick step = bar / 12;
+        REQUIRE(rig.click(2 * step + step / 3, 60).message.empty());
+        CHECK(rig.clip().notes == std::vector{note(60, 2 * step, step)});
+    }
+    SECTION("off: it starts where the click was, one step long")
+    {
+        Rig rig;
+        rig.editor.set_snap(false);
+        const int x = rig.x_at(2 * step_ticks + 4000);
+        REQUIRE(rig.editor.double_click(rig.target(), x, rig.y_at(60)).message.empty());
+        REQUIRE(rig.clip().notes.size() == 1);
+        CHECK(rig.clip().notes[0].start == rig.editor.tick_at(x));
+        CHECK(rig.clip().notes[0].length == step_ticks);
+    }
+    SECTION("the modifier does the same for one click")
+    {
+        Rig rig;
+        const int x = rig.x_at(2 * step_ticks + 4000);
+        REQUIRE(rig.editor.double_click(rig.target(), x, rig.y_at(60), true).message.empty());
+        CHECK(rig.clip().notes[0].start == rig.editor.tick_at(x));
+        REQUIRE(rig.click(6 * step_ticks + 4000, 60).message.empty());
+        CHECK(rig.clip().notes[1].start == 6 * step_ticks);
+    }
+}
+
+TEST_CASE("The arrow keys move by the chosen step, snapping on or off", "[app][MID-23][MID-26]")
+{
+    Rig rig;
+    rig.put(loose_note());
+    rig.editor.select_all(rig.target());
+    REQUIRE(rig.editor.set_grid({.division = 4, .triplet = true}));
+    rig.editor.set_snap(false);
+    (void)rig.editor.nudge(rig.target(), 1, 0);
+    CHECK(rig.clip().notes[0].start == loose_note().start + bar / 6);
+}
+
+TEST_CASE("The grid lines follow the chosen step and keep the beats and bars",
+          "[app][MID-20][MID-26]")
+{
+    Rig rig;
+    const auto xs_of = [&](Kind kind) {
+        std::vector<int> xs;
+        for (const auto& line : rig.editor.grid_lines()) {
+            if (line.kind == kind) {
+                xs.push_back(line.x);
+            }
+        }
+        return xs;
+    };
+    REQUIRE(rig.editor.set_grid({.division = 8, .triplet = true}));
+    const auto steps = xs_of(Kind::step);
+    // 12 steps in the bar; those that are not on a beat are step lines (8 of 12).
+    CHECK(steps.size() == 8);
+    CHECK(std::ranges::count(steps, rig.x_at(bar / 12)) == 1);
+    CHECK(std::ranges::count(steps, rig.x_at(bar / 6)) == 1);
+    CHECK(xs_of(Kind::beat) == std::vector{rig.x_at(quarter), rig.x_at(2 * quarter),
+                                           rig.x_at(3 * quarter)});
+    CHECK(xs_of(Kind::bar) == std::vector{0});
+    const auto lines = rig.editor.grid_lines();
+    CHECK(std::ranges::is_sorted(lines, {}, &NoteEditorModel::GridLine::x));
+
+    // A step too fine for the zoom is not drawn: only beats and bar remain.
+    rig.editor.set_size(300, area_height);
+    CHECK(xs_of(Kind::step).size() > 0);
+    REQUIRE(rig.editor.set_grid({.division = 64, .triplet = true}));
+    CHECK(xs_of(Kind::step).empty());
+    CHECK(xs_of(Kind::beat).size() == 3);
+}
+
+// ---- Velocity (MID-27) --------------------------------------------------------------
+
+namespace {
+
+constexpr int lane = 44; // the lane's height, as the view draws it
+
+// Where, in the note area's pixels, the handle of a bar of `velocity` is.
+int handle_y(int velocity)
+{
+    return area_height + lane - NoteEditorModel::velocity_bar_height(velocity, lane - 2);
+}
+
+NoteEditorModel::Result press_handle(Rig& rig, Tick start, int velocity)
+{
+    return rig.editor.press_lane(rig.target(), rig.x_at(start, 1), handle_y(velocity), lane);
+}
+
+int velocity_at(Rig& rig, std::size_t index) { return rig.clip().notes.at(index).velocity; }
+
+} // namespace
+
+TEST_CASE("Dragging a handle in the lane changes the velocity, one edit on release",
+          "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 4 * step_ticks, 2 * step_ticks, 100));
+    rig.session.save();
+    REQUIRE_FALSE(rig.session.has_unsaved_changes());
+
+    const auto pressed = press_handle(rig, 4 * step_ticks, 100);
+    CHECK(pressed.message.empty());
+    CHECK(rig.editor.selected_count() == 1);
+    // Five pixels up is 127 / 42 a pixel: about 15.
+    const int y = handle_y(100) - 5;
+    CHECK(rig.editor.drag(rig.x_at(4 * step_ticks, 1), y, false).dirty.has_value());
+    CHECK(rig.editor.dragging());
+    // Shown while it goes on, not yet in the Project.
+    REQUIRE(rig.editor.visible_notes().size() == 1);
+    CHECK(rig.editor.visible_notes()[0].velocity == 115);
+    CHECK(velocity_at(rig, 0) == 100);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    CHECK(rig.editor.landing_notes().empty());
+
+    const auto released = rig.editor.release(rig.x_at(4 * step_ticks, 1), y, false);
+    CHECK(released.message.empty());
+    CHECK(released.dirty.has_value());
+    CHECK(rig.clip().notes == std::vector{note(60, 4 * step_ticks, 2 * step_ticks, 115)});
+    CHECK(rig.session.has_unsaved_changes());
+    CHECK_FALSE(rig.editor.dragging());
+    CHECK(rig.editor.visible_notes()[0].velocity == 115);
+}
+
+TEST_CASE("A handle drag that goes nowhere changes nothing", "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 100));
+    rig.session.save();
+    (void)press_handle(rig, 0, 100);
+    (void)rig.editor.drag(rig.x_at(0, 1), handle_y(100), false);
+    (void)rig.editor.release(rig.x_at(0, 1), handle_y(100), false);
+    CHECK(velocity_at(rig, 0) == 100);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    // Up and back down to where it began is the same.
+    (void)press_handle(rig, 0, 100);
+    (void)rig.editor.drag(rig.x_at(0, 1), handle_y(100) - 9, false);
+    (void)rig.editor.release(rig.x_at(0, 1), handle_y(100), false);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("Selected notes change velocity together by the same amount, each kept in 1..127",
+          "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 50));
+    rig.put(note(62, 4 * step_ticks, step_ticks, 120));
+    rig.put(note(64, 8 * step_ticks, step_ticks, 100));
+    rig.put(note(65, 12 * step_ticks, step_ticks, 70)); // not selected
+    (void)rig.press(0, 60);
+    (void)rig.press(4 * step_ticks, 62, true);
+    (void)rig.press(8 * step_ticks, 64, true);
+    REQUIRE(rig.editor.selected_count() == 3);
+    REQUIRE_FALSE(rig.editor.selected_velocity().has_value()); // they differ
+
+    SECTION("up: the top clamps at 127")
+    {
+        (void)press_handle(rig, 0, 50);
+        (void)rig.editor.drag(rig.x_at(0, 1), handle_y(50) - 10, false); // +30
+        (void)rig.editor.release(rig.x_at(0, 1), handle_y(50) - 10, false);
+        CHECK(velocity_at(rig, 0) == 80);
+        CHECK(velocity_at(rig, 1) == 127);
+        CHECK(velocity_at(rig, 2) == 127);
+        CHECK(velocity_at(rig, 3) == 70);
+        CHECK(rig.editor.selected_count() == 3);
+    }
+    SECTION("down: the bottom clamps at 1, and the others still move by the same amount")
+    {
+        (void)press_handle(rig, 0, 50);
+        (void)rig.editor.drag(rig.x_at(0, 1), handle_y(50) + 20, false); // -60
+        (void)rig.editor.release(rig.x_at(0, 1), handle_y(50) + 20, false);
+        CHECK(velocity_at(rig, 0) == 1);
+        CHECK(velocity_at(rig, 1) == 60);
+        CHECK(velocity_at(rig, 2) == 40);
+        CHECK(velocity_at(rig, 3) == 70);
+        CHECK(valid_notes(rig.clip().notes));
+    }
+}
+
+TEST_CASE("Pressing the handle of a note that is not selected selects only it; empty lane does "
+          "nothing",
+          "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 50));
+    rig.put(note(62, 8 * step_ticks, step_ticks, 100));
+    (void)rig.press(0, 60);
+    REQUIRE(rig.editor.selected_count() == 1);
+
+    // Nothing under the pointer: no gesture, the selection stays.
+    CHECK_FALSE(rig.editor.press_lane(rig.target(), rig.x_at(4 * step_ticks), handle_y(100), lane)
+                    .dirty.has_value());
+    CHECK_FALSE(rig.editor.drag(rig.x_at(4 * step_ticks), 0, false).dirty.has_value());
+    CHECK_FALSE(rig.editor.dragging());
+    CHECK(rig.selected_notes() == std::vector{note(60, 0, step_ticks, 50)});
+    // Above the bar, out of reach of its handle: nothing either.
+    CHECK_FALSE(rig.editor.press_lane(rig.target(), rig.x_at(8 * step_ticks, 1), handle_y(100) - 20,
+                                       lane)
+                    .dirty.has_value());
+
+    CHECK(press_handle(rig, 8 * step_ticks, 100).dirty.has_value());
+    CHECK(rig.selected_notes() == std::vector{note(62, 8 * step_ticks, step_ticks, 100)});
+}
+
+TEST_CASE("Of notes that start together, the handle nearest the pointer is the one grabbed",
+          "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 40));
+    rig.put(note(64, 0, step_ticks, 110));
+    (void)press_handle(rig, 0, 40);
+    CHECK(rig.selected_notes() == std::vector{note(60, 0, step_ticks, 40)});
+    (void)rig.editor.cancel();
+    (void)press_handle(rig, 0, 110);
+    CHECK(rig.selected_notes() == std::vector{note(64, 0, step_ticks, 110)});
+}
+
+TEST_CASE("A modifier-drag on the note itself changes its velocity and does not move it",
+          "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 4 * step_ticks, 2 * step_ticks, 64));
+    rig.put(note(67, 4 * step_ticks, 2 * step_ticks, 64));
+    const int x = rig.x_at(5 * step_ticks);
+    const int y = rig.y_at(60);
+    CHECK(rig.editor.press_note_velocity(rig.target(), x, y).dirty.has_value());
+    CHECK(rig.editor.selected_count() == 1);
+    // A pixel is a velocity step here; also sideways and across pitches changes nothing else.
+    (void)rig.editor.drag(x + 30, y - 12, false);
+    CHECK(rig.editor.visible_notes()[0].velocity == 76);
+    CHECK(velocity_at(rig, 0) == 64);
+    CHECK(rig.editor.landing_notes().empty());
+    (void)rig.editor.release(x + 30, y - 12, false);
+    CHECK(rig.clip().notes == std::vector{note(60, 4 * step_ticks, 2 * step_ticks, 76),
+                                          note(67, 4 * step_ticks, 2 * step_ticks, 64)});
+
+    // On empty space there is no note to change.
+    CHECK_FALSE(rig.editor.press_note_velocity(rig.target(), x, rig.y_at(80)).dirty.has_value());
+    CHECK_FALSE(rig.editor.dragging());
+}
+
+TEST_CASE("A value typed sets the selected notes' velocity, clamped to 1..127", "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 50));
+    rig.put(note(62, 4 * step_ticks, step_ticks, 90));
+    rig.put(note(64, 8 * step_ticks, step_ticks, 90));
+    rig.session.save();
+    CHECK_FALSE(rig.editor.selected_velocity().has_value()); // none selected
+
+    // With nothing selected, nothing changes.
+    CHECK_FALSE(rig.editor.set_velocity(rig.target(), 30).dirty.has_value());
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    (void)rig.press(4 * step_ticks, 62);
+    (void)rig.press(8 * step_ticks, 64, true);
+    CHECK(rig.editor.selected_velocity() == 90);
+    CHECK(rig.editor.set_velocity(rig.target(), 33).message.empty());
+    CHECK(velocity_at(rig, 0) == 50);
+    CHECK(velocity_at(rig, 1) == 33);
+    CHECK(velocity_at(rig, 2) == 33);
+    CHECK(rig.session.has_unsaved_changes());
+    CHECK(rig.editor.selected_velocity() == 33);
+    (void)rig.editor.set_velocity(rig.target(), 0);
+    CHECK(velocity_at(rig, 1) == 1);
+    (void)rig.editor.set_velocity(rig.target(), 500);
+    CHECK(velocity_at(rig, 2) == 127);
+    CHECK(velocity_at(rig, 0) == 50);
+    // The same value again is not an edit.
+    rig.session.save();
+    CHECK_FALSE(rig.editor.set_velocity(rig.target(), 127).dirty.has_value());
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("Velocity edits to a clip that has gone do nothing and say so", "[app][MID-27]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks, 50));
+    (void)rig.press(0, 60);
+    const auto target = rig.target();
+    rig.session.grid().select_track(rig.track_index);
+    rig.editor.refresh();
+    CHECK_FALSE(rig.editor.press_lane(target, 1, handle_y(50), lane).message.empty());
+    CHECK_FALSE(rig.editor.press_note_velocity(target, 1, 1).message.empty());
+    CHECK_FALSE(rig.editor.set_velocity(target, 20).message.empty());
+    CHECK(velocity_at(rig, 0) == 50);
+}
+
+TEST_CASE("A velocity change is heard on the clip's next pass", "[app][MID-27][RT-2]")
+{
+    Rig rig;
+    rig.put(note(60, 0, quarter, 100));
+    REQUIRE(rig.engine.launch_clip(rig.track, rig.target().clip));
+    constexpr std::size_t bar_frames = 2 * sample_rate;
+    rig.device.step(bar_frames / 2);
+    const auto on_velocity = [&] {
+        for (const auto& record : rig.device.midi_events(0)) {
+            if (record.message.is_note_on()) {
+                return static_cast<int>(record.message.data2);
+            }
+        }
+        return -1;
+    };
+    CHECK(on_velocity() == 100);
+
+    (void)rig.press(quarter / 2, 60);
+    REQUIRE(rig.editor.set_velocity(rig.target(), 40).message.empty());
+    rig.device.clear_midi_events();
+    rig.device.step(bar_frames);
+    CHECK(on_velocity() == 40);
+}

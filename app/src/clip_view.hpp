@@ -36,7 +36,7 @@ public:
     // The height of the detail area while a MIDI clip is selected: tall enough
     // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
     // lane).
-    static constexpr int midi_height = 320;
+    static constexpr int midi_height = 344;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;
