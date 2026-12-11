@@ -19,6 +19,21 @@
 #include <string>
 #include <vector>
 
+#include <catch2/catch_tostring.hpp>
+
+namespace Catch {
+// So that a failed comparison of notes shows them.
+template <>
+struct StringMaker<evenflow::engine::MidiNote> {
+    static std::string convert(const evenflow::engine::MidiNote& n)
+    {
+        return "{pitch " + std::to_string(n.pitch) + ", start " + std::to_string(n.start)
+               + ", length " + std::to_string(n.length) + ", velocity "
+               + std::to_string(n.velocity) + "}";
+    }
+};
+} // namespace Catch
+
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
@@ -77,6 +92,44 @@ struct Rig {
     NoteEditorModel::Result click(Tick tick, int pitch, int dx = 0)
     {
         return editor.double_click(target(), editor.x_of(tick) + dx, editor.y_of(pitch) + 5);
+    }
+    // Puts a note in the clip without going through the editor.
+    void put(const MidiNote& n)
+    {
+        session.project().add_midi_note(track, 0, n);
+        engine.update(session.project());
+        editor.refresh();
+    }
+    [[nodiscard]] int x_at(Tick tick, int dx = 0) const { return editor.x_of(tick) + dx; }
+    [[nodiscard]] int y_at(int pitch) const { return editor.y_of(pitch) + 5; }
+    NoteEditorModel::Result press(Tick tick, int pitch, bool extend = false, int dx = 0)
+    {
+        return editor.press(target(), x_at(tick, dx), y_at(pitch), extend);
+    }
+    NoteEditorModel::Result drag_to(Tick tick, int pitch, bool copy = false, int dx = 0)
+    {
+        return editor.drag(x_at(tick, dx), y_at(pitch), copy);
+    }
+    NoteEditorModel::Result release_at(Tick tick, int pitch, bool copy = false, int dx = 0)
+    {
+        return editor.release(x_at(tick, dx), y_at(pitch), copy);
+    }
+    // A whole gesture on a note's body: press at `from`, release at `to`.
+    NoteEditorModel::Result move(Tick from, int from_pitch, Tick to, int to_pitch, bool copy = false)
+    {
+        (void)press(from, from_pitch);
+        (void)drag_to(to, to_pitch, copy);
+        return release_at(to, to_pitch, copy);
+    }
+    [[nodiscard]] std::vector<MidiNote> selected_notes()
+    {
+        std::vector<MidiNote> found;
+        for (const auto& box : editor.visible_notes()) {
+            if (box.selected) {
+                found.push_back(note(box.pitch, box.start, box.length, box.velocity));
+            }
+        }
+        return found;
     }
     // The pitches and frames of what the port has received, as "on 64 @ 120000".
     [[nodiscard]] std::vector<std::string> heard() const
@@ -605,4 +658,556 @@ TEST_CASE("A deleted note falls silent on the clip's next pass", "[app][MID-21][
     // does not start again.
     CHECK(std::ranges::none_of(heard, [](const std::string& e) { return e.starts_with("on 64"); }));
     CHECK(std::ranges::any_of(heard, [](const std::string& e) { return e.find("on 60") == 0; }));
+}
+
+// ---- Selecting, moving, copying and resizing (MID-22 to MID-25) ------------------------
+
+namespace {
+constexpr Tick step_ticks = bar / 16; // the grid step of a fitted 1200-pixel editor
+}
+
+TEST_CASE("Clicking selects a note, a modifier adds and removes, empty space clears",
+          "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, 2 * step_ticks));
+    rig.put(note(64, 6 * step_ticks, 2 * step_ticks));
+    const Tick a = 3 * step_ticks;
+    const Tick b = 7 * step_ticks;
+    CHECK(rig.editor.selected_count() == 0);
+    rig.session.save();
+
+    CHECK(rig.press(a, 60).dirty.has_value());
+    CHECK(rig.release_at(a, 60).message.empty());
+    CHECK(rig.selected_notes() == std::vector{note(60, 2 * step_ticks, 2 * step_ticks)});
+    // Another click replaces the selection.
+    (void)rig.press(b, 64);
+    (void)rig.release_at(b, 64);
+    CHECK(rig.selected_notes() == std::vector{note(64, 6 * step_ticks, 2 * step_ticks)});
+    // With the modifier, the first is added; again, it is taken out.
+    (void)rig.press(a, 60, true);
+    (void)rig.release_at(a, 60, false);
+    CHECK(rig.editor.selected_count() == 2);
+    CHECK_FALSE(rig.editor.dragging());
+    (void)rig.press(b, 64, true);
+    (void)rig.release_at(b, 64);
+    CHECK(rig.selected_notes() == std::vector{note(60, 2 * step_ticks, 2 * step_ticks)});
+    // Empty space clears.
+    (void)rig.press(0, 70);
+    (void)rig.release_at(0, 70);
+    CHECK(rig.editor.selected_count() == 0);
+    // Selecting changes nothing in the Project.
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    CHECK(rig.clip().notes.size() == 2);
+}
+
+TEST_CASE("A click on one of several selected notes picks that note out, a drag does not",
+          "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 0, 2 * step_ticks));
+    rig.put(note(64, 0, 2 * step_ticks));
+    rig.editor.select_all(rig.target());
+    REQUIRE(rig.editor.selected_count() == 2);
+    (void)rig.press(step_ticks, 60);
+    (void)rig.release_at(step_ticks, 60);
+    CHECK(rig.selected_notes() == std::vector{note(60, 0, 2 * step_ticks)});
+
+    rig.editor.select_all(rig.target());
+    (void)rig.move(step_ticks, 60, 5 * step_ticks, 60);
+    CHECK(rig.editor.selected_count() == 2);
+    CHECK(rig.clip().notes == std::vector{note(60, 4 * step_ticks, 2 * step_ticks),
+                                          note(64, 4 * step_ticks, 2 * step_ticks)});
+}
+
+TEST_CASE("Dragging a rectangle selects the notes it touches", "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, step_ticks));
+    rig.put(note(62, 4 * step_ticks, step_ticks));
+    rig.put(note(72, 4 * step_ticks, step_ticks));
+    rig.put(note(60, 10 * step_ticks, step_ticks));
+
+    // From above the second note's end, down to below the first note.
+    (void)rig.press(step_ticks, 65);
+    CHECK_FALSE(rig.editor.selection_rect().has_value()); // not yet a drag
+    CHECK_FALSE(rig.drag_to(step_ticks, 65, false, 1).dirty.has_value());
+    CHECK(rig.drag_to(5 * step_ticks, 59).dirty.has_value());
+    CHECK(rig.editor.dragging());
+    REQUIRE(rig.editor.selection_rect().has_value());
+    CHECK(rig.editor.selection_rect()->x == rig.x_at(step_ticks));
+    CHECK(rig.selected_notes() == std::vector{note(60, 2 * step_ticks, step_ticks),
+                                              note(62, 4 * step_ticks, step_ticks)});
+    // Shrinking the rectangle takes one out again.
+    (void)rig.drag_to(3 * step_ticks, 59);
+    CHECK(rig.selected_notes() == std::vector{note(60, 2 * step_ticks, step_ticks)});
+    CHECK(rig.release_at(3 * step_ticks, 59).message.empty());
+    CHECK_FALSE(rig.editor.selection_rect().has_value());
+    CHECK_FALSE(rig.editor.dragging());
+    CHECK(rig.editor.selected_count() == 1);
+
+    // With the modifier it adds to what was selected.
+    (void)rig.press(9 * step_ticks, 62, true);
+    (void)rig.drag_to(12 * step_ticks, 58);
+    (void)rig.release_at(12 * step_ticks, 58);
+    CHECK(rig.selected_notes() == std::vector{note(60, 2 * step_ticks, step_ticks),
+                                              note(60, 10 * step_ticks, step_ticks)});
+    CHECK(rig.clip().notes.size() == 4);
+}
+
+TEST_CASE("Select all and clear selection", "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(64, 5 * step_ticks, step_ticks));
+    CHECK(rig.editor.select_all(rig.target()).dirty.has_value());
+    CHECK(rig.editor.selected_count() == 2);
+    CHECK_FALSE(rig.editor.select_all(rig.target()).dirty.has_value());
+    CHECK(rig.editor.clear_selection(rig.target()).dirty.has_value());
+    CHECK(rig.editor.selected_count() == 0);
+    CHECK_FALSE(rig.editor.clear_selection(rig.target()).dirty.has_value());
+    // A clip that is not the one shown is not touched.
+    rig.session.grid().select_track(rig.track_index);
+    rig.editor.refresh();
+    CHECK(rig.editor.select_all(rig.target()).message == "That clip is no longer in the Project.");
+}
+
+TEST_CASE("The selection goes with notes that are gone and with the clip", "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(64, 5 * step_ticks, step_ticks));
+    rig.editor.select_all(rig.target());
+    rig.session.project().remove_midi_note(rig.track, 0, 0);
+    CHECK(rig.editor.refresh());
+    CHECK(rig.editor.selected_count() == 1);
+
+    // A double-click that deletes a selected note takes it out too.
+    CHECK(rig.click(5 * step_ticks, 64).message.empty());
+    CHECK(rig.editor.selected_count() == 0);
+
+    rig.put(note(60, 0, step_ticks));
+    rig.editor.select_all(rig.target());
+    REQUIRE(rig.session.grid().create_midi_clip(rig.track_index, 1).empty());
+    rig.session.grid().select_slot(rig.track_index, 1);
+    rig.editor.refresh();
+    CHECK(rig.editor.selected_count() == 0);
+    rig.session.grid().select_slot(rig.track_index, 0);
+    rig.editor.refresh();
+    CHECK(rig.editor.selected_count() == 0);
+}
+
+TEST_CASE("Dragging moves the notes, one edit when the drag ends", "[app][MID-23]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, 2 * step_ticks));
+    REQUIRE(rig.session.has_unsaved_changes()); // the put above
+    rig.session.save();
+    REQUIRE_FALSE(rig.session.has_unsaved_changes());
+    const auto before = rig.clip().notes;
+
+    (void)rig.press(3 * step_ticks, 60);
+    CHECK(rig.drag_to(5 * step_ticks, 64).dirty.has_value());
+    // Mid-drag the Project has not changed; the note is shown where it would
+    // land, and the one that is there is faint.
+    CHECK(rig.clip().notes == before);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    const auto landing = rig.editor.landing_notes();
+    REQUIRE(landing.size() == 1);
+    CHECK(landing[0].pitch == 64);
+    CHECK(landing[0].start == 4 * step_ticks);
+    CHECK(landing[0].length == 2 * step_ticks);
+    CHECK(landing[0].rect.x == rig.x_at(4 * step_ticks));
+    CHECK(landing[0].rect.y == rig.editor.y_of(64));
+    REQUIRE(rig.editor.visible_notes().size() == 1);
+    CHECK(rig.editor.visible_notes()[0].lifted);
+    // Moving the pointer on shows it somewhere else, still not an edit.
+    (void)rig.drag_to(6 * step_ticks, 60);
+    CHECK(rig.editor.landing_notes()[0].start == 5 * step_ticks);
+    CHECK(rig.clip().notes == before);
+
+    const auto result = rig.release_at(5 * step_ticks, 64);
+    CHECK(result.message.empty());
+    CHECK(result.dirty.has_value());
+    CHECK(rig.clip().notes == std::vector{note(64, 4 * step_ticks, 2 * step_ticks)});
+    CHECK(rig.session.has_unsaved_changes());
+    CHECK_FALSE(rig.editor.dragging());
+    CHECK(rig.editor.landing_notes().empty());
+    // It stays selected, where it is now.
+    CHECK(rig.selected_notes() == rig.clip().notes);
+    CHECK_FALSE(rig.editor.visible_notes()[0].lifted);
+}
+
+TEST_CASE("A press that does not go far enough changes nothing", "[app][MID-23]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, 2 * step_ticks));
+    rig.session.save();
+    (void)rig.press(3 * step_ticks, 60);
+    (void)rig.drag_to(3 * step_ticks, 60, false, 2);
+    CHECK_FALSE(rig.editor.dragging());
+    (void)rig.release_at(3 * step_ticks, 60, false, 2);
+    // Far enough to start, but back where it began: nothing moves.
+    (void)rig.press(3 * step_ticks, 60);
+    (void)rig.drag_to(3 * step_ticks, 60, false, 20);
+    CHECK(rig.editor.dragging());
+    (void)rig.release_at(3 * step_ticks, 60, false, 5);
+    CHECK(rig.clip().notes == std::vector{note(60, 2 * step_ticks, 2 * step_ticks)});
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("A move keeps each note's offset from the grid", "[app][MID-23][MID-26]")
+{
+    Rig rig;
+    const Tick s = step_ticks;
+    rig.put(note(60, 2 * s + s / 8, s / 2));
+    rig.put(note(64, 3 * s + s / 16, s / 2));
+    rig.editor.select_all(rig.target());
+    // The pointer goes 3 steps and an eighth: the notes go 3 whole steps.
+    (void)rig.press(2 * s + 3 * s / 8, 60);
+    (void)rig.drag_to(5 * s + s / 2, 60);
+    (void)rig.release_at(5 * s + s / 2, 60);
+    CHECK(rig.clip().notes == std::vector{note(60, 5 * s + s / 8, s / 2),
+                                          note(64, 6 * s + s / 16, s / 2)});
+}
+
+TEST_CASE("A modifier while dragging copies instead of moving", "[app][MID-23]")
+{
+    Rig rig;
+    rig.put(note(60, 0, 2 * step_ticks, 90));
+    rig.put(note(64, 0, 2 * step_ticks, 80));
+    rig.editor.select_all(rig.target());
+    (void)rig.press(step_ticks, 60);
+    (void)rig.drag_to(5 * step_ticks, 60, true);
+    CHECK_FALSE(rig.editor.visible_notes()[0].lifted); // the originals stay
+    CHECK(rig.editor.landing_notes().size() == 2);
+    (void)rig.release_at(5 * step_ticks, 60, true);
+    CHECK(rig.clip().notes == std::vector{note(60, 0, 2 * step_ticks, 90),
+                                          note(64, 0, 2 * step_ticks, 80),
+                                          note(60, 4 * step_ticks, 2 * step_ticks, 90),
+                                          note(64, 4 * step_ticks, 2 * step_ticks, 80)});
+    // The copies are what is selected.
+    CHECK(rig.editor.selected_count() == 2);
+    CHECK(rig.selected_notes() == std::vector{note(60, 4 * step_ticks, 2 * step_ticks, 90),
+                                              note(64, 4 * step_ticks, 2 * step_ticks, 80)});
+    // Released without it, a drag that began as a copy is a move.
+    (void)rig.press(5 * step_ticks, 60);
+    (void)rig.drag_to(8 * step_ticks, 60, true);
+    (void)rig.release_at(8 * step_ticks, 60, false);
+    CHECK(rig.clip().notes.size() == 4);
+    CHECK(rig.clip().notes[2].start == 7 * step_ticks);
+}
+
+TEST_CASE("A moved group stops at the clip's start and end and keeps its shape",
+          "[app][MID-23]")
+{
+    Rig rig;
+    const Tick s = step_ticks;
+    rig.put(note(60, s, s));
+    rig.put(note(62, 3 * s + s / 8, s));
+    rig.editor.select_all(rig.target());
+    // Far to the left: the first note reaches tick 0, the second keeps its
+    // distance from it.
+    (void)rig.press(s + s / 2, 60);
+    (void)rig.drag_to(-20 * s, 60);
+    (void)rig.release_at(-20 * s, 60);
+    CHECK(rig.clip().notes == std::vector{note(60, 0, s), note(62, 2 * s + s / 8, s)});
+    // Far to the right: the second note's end is the clip's end.
+    (void)rig.press(s / 2, 60);
+    (void)rig.drag_to(40 * s, 60);
+    (void)rig.release_at(40 * s, 60);
+    CHECK(rig.clip().notes == std::vector{note(60, bar - 3 * s - s / 8, s), note(62, bar - s, s)});
+    CHECK(evenflow::engine::valid_notes(rig.clip().notes));
+}
+
+TEST_CASE("The arrow keys move the selection by a step, a semitone or an octave",
+          "[app][MID-23]")
+{
+    Rig rig;
+    rig.put(note(60, 4 * step_ticks, step_ticks));
+    rig.put(note(126, 8 * step_ticks, step_ticks));
+    const auto target = rig.target();
+    rig.session.save();
+    // Nothing selected, nothing moves.
+    CHECK_FALSE(rig.editor.nudge(target, 1, 0).dirty.has_value());
+
+    rig.editor.select_all(target);
+    CHECK(rig.editor.nudge(target, 1, 0).dirty.has_value());
+    CHECK(rig.clip().notes == std::vector{note(60, 5 * step_ticks, step_ticks),
+                                          note(126, 9 * step_ticks, step_ticks)});
+    (void)rig.editor.nudge(target, -2, 0);
+    CHECK(rig.clip().notes[0].start == 3 * step_ticks);
+    (void)rig.editor.nudge(target, 0, -1);
+    CHECK(rig.clip().notes[0].pitch == 59);
+    CHECK(rig.clip().notes[1].pitch == 125);
+    // An octave up: the group stops where its top note reaches 127.
+    (void)rig.editor.nudge(target, 0, 12);
+    CHECK(rig.clip().notes[0].pitch == 61);
+    CHECK(rig.clip().notes[1].pitch == 127);
+    CHECK_FALSE(rig.editor.nudge(target, 0, 12).dirty.has_value());
+    (void)rig.editor.nudge(target, 0, -127);
+    CHECK(rig.clip().notes[0].pitch == 0);
+    CHECK(rig.clip().notes[1].pitch == 66);
+    // At the clip's start a step left goes only as far as tick 0, and then
+    // nowhere.
+    (void)rig.editor.nudge(target, -100, 0);
+    CHECK(rig.clip().notes[0].start == 0);
+    CHECK_FALSE(rig.editor.nudge(target, -1, 0).dirty.has_value());
+    CHECK(rig.session.has_unsaved_changes());
+    CHECK(evenflow::engine::valid_notes(rig.clip().notes));
+}
+
+TEST_CASE("Dragging a note's edge changes its start or its length", "[app][MID-24]")
+{
+    Rig rig;
+    rig.put(note(60, 4 * step_ticks, 4 * step_ticks));
+    const Tick end = 8 * step_ticks;
+    REQUIRE(rig.editor.hit_at(rig.x_at(4 * step_ticks, 1), rig.y_at(60)) == NoteEditorModel::Hit::left_edge);
+    REQUIRE(rig.editor.hit_at(rig.x_at(end, -2), rig.y_at(60)) == NoteEditorModel::Hit::right_edge);
+    REQUIRE(rig.editor.hit_at(rig.x_at(6 * step_ticks), rig.y_at(60)) == NoteEditorModel::Hit::body);
+    REQUIRE(rig.editor.hit_at(rig.x_at(end, 2), rig.y_at(60)) == NoteEditorModel::Hit::none);
+
+    // The right edge to the right: longer.
+    (void)rig.press(end, 60, false, -2);
+    (void)rig.drag_to(end + 2 * step_ticks, 60, false, -2);
+    CHECK(rig.editor.landing_notes().at(0).length == 6 * step_ticks);
+    CHECK(rig.release_at(end + 2 * step_ticks, 60, false, -2).message.empty());
+    CHECK(rig.clip().notes == std::vector{note(60, 4 * step_ticks, 6 * step_ticks)});
+    // The left edge to the left: earlier and longer, the end where it was.
+    (void)rig.press(4 * step_ticks, 60, false, 1);
+    (void)rig.drag_to(2 * step_ticks, 62, false, 1);
+    (void)rig.release_at(2 * step_ticks, 62, false, 1);
+    CHECK(rig.clip().notes == std::vector{note(60, 2 * step_ticks, 8 * step_ticks)});
+    // The left edge to the right shortens it from the front.
+    (void)rig.press(2 * step_ticks, 60, false, 1);
+    (void)rig.drag_to(7 * step_ticks, 60, false, 1);
+    (void)rig.release_at(7 * step_ticks, 60, false, 1);
+    CHECK(rig.clip().notes == std::vector{note(60, 7 * step_ticks, 3 * step_ticks)});
+    // Never shorter than a tick, never past the clip's ends.
+    (void)rig.press(7 * step_ticks, 60, false, 1);
+    (void)rig.drag_to(60 * step_ticks, 60, false, 1);
+    (void)rig.release_at(60 * step_ticks, 60, false, 1);
+    CHECK(rig.clip().notes == std::vector{note(60, 10 * step_ticks - 1, 1)});
+    (void)rig.press(10 * step_ticks - 1, 60, false, 3);
+    (void)rig.drag_to(60 * step_ticks, 60, false, 3);
+    (void)rig.release_at(60 * step_ticks, 60, false, 3);
+    CHECK(rig.clip().notes == std::vector{note(60, 10 * step_ticks - 1, 6 * step_ticks + 1)});
+    CHECK(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("Selected notes resize together by the same amount", "[app][MID-24]")
+{
+    Rig rig;
+    rig.put(note(60, 2 * step_ticks, 2 * step_ticks));
+    rig.put(note(64, 5 * step_ticks, 3 * step_ticks));
+    rig.put(note(67, 9 * step_ticks, 2 * step_ticks)); // not selected
+    rig.editor.select_all(rig.target());
+    (void)rig.press(9 * step_ticks, 67, true); // takes the third out
+    REQUIRE(rig.editor.selected_count() == 2);
+    // Drag the first note's right edge one step to the right.
+    (void)rig.press(4 * step_ticks, 60, false, -2);
+    (void)rig.drag_to(5 * step_ticks, 60, false, -2);
+    (void)rig.release_at(5 * step_ticks, 60, false, -2);
+    CHECK(rig.clip().notes == std::vector{note(60, 2 * step_ticks, 3 * step_ticks),
+                                          note(64, 5 * step_ticks, 4 * step_ticks),
+                                          note(67, 9 * step_ticks, 2 * step_ticks)});
+    // A note that is not selected is resized alone, and the selection moves to it.
+    (void)rig.press(11 * step_ticks, 67, false, -2);
+    (void)rig.drag_to(10 * step_ticks, 67, false, -2);
+    (void)rig.release_at(10 * step_ticks, 67, false, -2);
+    CHECK(rig.clip().notes[2] == note(67, 9 * step_ticks, step_ticks));
+    CHECK(rig.editor.selected_count() == 1);
+    // Left edges: both starts move, both ends stay.
+    rig.editor.select_all(rig.target());
+    (void)rig.press(2 * step_ticks, 60, false, 1);
+    (void)rig.drag_to(step_ticks, 60, false, 1);
+    (void)rig.release_at(step_ticks, 60, false, 1);
+    CHECK(rig.clip().notes == std::vector{note(60, step_ticks, 4 * step_ticks),
+                                          note(64, 4 * step_ticks, 5 * step_ticks),
+                                          note(67, 8 * step_ticks, 2 * step_ticks)});
+}
+
+TEST_CASE("A moved note that covers another note's start removes it, and one that covers only "
+          "its end shortens it",
+          "[app][MID-25][MID-3]")
+{
+    const Tick s = step_ticks;
+    SECTION("moving by the mouse onto another note of the same pitch")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 2 * s));
+        rig.put(note(64, 6 * s, 4 * s));
+        rig.put(note(64, 12 * s, 2 * s)); // covered only at its start by the move below
+        // The first note goes to E and covers 5..7: the start of the E at 6 is
+        // covered, so that one goes.
+        (void)rig.move(s, 60, 6 * s, 64);
+        CHECK(rig.clip().notes == std::vector{note(64, 5 * s, 2 * s), note(64, 12 * s, 2 * s)});
+        CHECK(evenflow::engine::valid_notes(rig.clip().notes));
+    }
+    SECTION("covering only the end of the other note")
+    {
+        Rig rig;
+        rig.put(note(64, 0, 4 * s));
+        rig.put(note(60, 8 * s, 2 * s));
+        // The C goes to E at step 2, inside the E that lasts to step 4.
+        (void)rig.move(9 * s, 60, 3 * s, 64);
+        CHECK(rig.clip().notes == std::vector{note(64, 0, 2 * s), note(64, 2 * s, 2 * s)});
+    }
+    SECTION("several notes moved at once, over each other and over a note that stays")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 2 * s));
+        rig.put(note(60, 2 * s, 2 * s));
+        rig.put(note(60, 4 * s, 2 * s)); // stays: covered at its start
+        rig.put(note(60, 7 * s, 4 * s)); // stays: covered at its start by the second
+        (void)rig.press(s, 60);
+        (void)rig.press(3 * s, 60, true);
+        REQUIRE(rig.editor.selected_count() == 2);
+        // Two steps right: the first lands where the second was, the second
+        // lands on the one at 4.
+        CHECK(rig.editor.nudge(rig.target(), 2, 0).message.empty());
+        CHECK(rig.clip().notes == std::vector{note(60, 2 * s, 2 * s), note(60, 4 * s, 2 * s),
+                                              note(60, 7 * s, 4 * s)});
+        // Three more steps: the second reaches 7 and covers the start of the
+        // last note, which goes; the first lands where the second was.
+        CHECK(rig.editor.nudge(rig.target(), 3, 0).message.empty());
+        CHECK(rig.clip().notes == std::vector{note(60, 5 * s, 2 * s), note(60, 7 * s, 2 * s)});
+        CHECK(evenflow::engine::valid_notes(rig.clip().notes));
+    }
+    SECTION("several notes moved at once over notes that stay, cut or removed")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 2 * s));
+        rig.put(note(62, 0, 2 * s));
+        rig.put(note(61, 0, 4 * s));
+        rig.put(note(60, 3 * s, 4 * s)); // the moved C at 4 starts inside it: cut
+        rig.put(note(62, 4 * s, 2 * s)); // the moved D at 4 covers its start: removed
+        (void)rig.press(s, 60);
+        (void)rig.press(s, 62, true);
+        CHECK(rig.editor.nudge(rig.target(), 4, 0).message.empty());
+        CHECK(rig.clip().notes == std::vector{note(61, 0, 4 * s), note(60, 3 * s, s),
+                                              note(60, 4 * s, 2 * s), note(62, 4 * s, 2 * s)});
+        CHECK(evenflow::engine::valid_notes(rig.clip().notes));
+    }
+    SECTION("a resize covering the next note")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 2 * s));
+        rig.put(note(60, 3 * s, 2 * s));
+        rig.put(note(60, 6 * s, 2 * s));
+        // The first note's right edge to step 7: the second goes (start
+        // covered), the third is cut to start at 7.
+        (void)rig.press(2 * s, 60, false, -2);
+        (void)rig.drag_to(7 * s, 60, false, -2);
+        (void)rig.release_at(7 * s, 60, false, -2);
+        CHECK(rig.clip().notes == std::vector{note(60, 0, 7 * s)});
+    }
+    SECTION("a resize of the left edge over the end of the note before")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 3 * s));
+        rig.put(note(60, 4 * s, 2 * s));
+        (void)rig.press(4 * s, 60, false, 1);
+        (void)rig.drag_to(2 * s, 60, false, 1);
+        (void)rig.release_at(2 * s, 60, false, 1);
+        CHECK(rig.clip().notes == std::vector{note(60, 0, 2 * s), note(60, 2 * s, 4 * s)});
+    }
+    SECTION("a copy")
+    {
+        Rig rig;
+        rig.put(note(60, 0, 4 * s));
+        (void)rig.move(s, 60, 3 * s, 60, true);
+        // Selected first by the press; the copy starts inside the original.
+        CHECK(rig.clip().notes == std::vector{note(60, 0, 2 * s), note(60, 2 * s, 4 * s)});
+    }
+}
+
+TEST_CASE("Delete removes the selected notes and never the clip", "[app][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(62, 0, step_ticks));
+    rig.put(note(64, 0, step_ticks));
+    CHECK_FALSE(rig.editor.delete_selected(rig.target()).dirty.has_value());
+    rig.session.save();
+    (void)rig.press(10, 60);
+    (void)rig.release_at(10, 60);
+    (void)rig.press(10, 64, true);
+    (void)rig.release_at(10, 64);
+    const auto result = rig.editor.delete_selected(rig.target());
+    CHECK(result.message.empty());
+    CHECK(result.dirty.has_value());
+    CHECK(rig.clip().notes == std::vector{note(62, 0, step_ticks)});
+    CHECK(rig.editor.selected_count() == 0);
+    CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip.has_value());
+    CHECK(rig.session.has_unsaved_changes());
+}
+
+TEST_CASE("Edits to a clip that has gone, or a Project that was replaced, do nothing and say so",
+          "[app][UI-4][MID-22]")
+{
+    Rig rig;
+    rig.put(note(60, 0, 2 * step_ticks));
+    rig.editor.select_all(rig.target());
+    const auto target = rig.target();
+
+    SECTION("the clip is deleted in the middle of a drag")
+    {
+        (void)rig.press(step_ticks, 60);
+        (void)rig.drag_to(4 * step_ticks, 60);
+        REQUIRE(rig.session.grid().delete_selection());
+        const auto result = rig.release_at(4 * step_ticks, 60);
+        CHECK(result.message == "That clip is no longer in the Project.");
+        CHECK_FALSE(rig.editor.dragging());
+    }
+    SECTION("the Project is replaced in the middle of a drag")
+    {
+        (void)rig.press(step_ticks, 60);
+        (void)rig.drag_to(4 * step_ticks, 60);
+        rig.session.save();
+        rig.session.open(rig.session.project().folder());
+        const auto result = rig.release_at(4 * step_ticks, 60);
+        CHECK(result.message == "That clip is no longer in the Project.");
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes.size() == 1);
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes[0]
+              == note(60, 0, 2 * step_ticks));
+    }
+    SECTION("the keys and the mouse, after the clip is gone")
+    {
+        REQUIRE(rig.session.grid().delete_selection());
+        const std::string gone = "That clip is no longer in the Project.";
+        CHECK(rig.editor.press(target, 5, 5, false).message == gone);
+        CHECK(rig.editor.nudge(target, 1, 0).message == gone);
+        CHECK(rig.editor.delete_selected(target).message == gone);
+        CHECK(rig.editor.clear_selection(target).message == gone);
+    }
+    SECTION("the notes changed under a drag")
+    {
+        (void)rig.press(step_ticks, 60);
+        (void)rig.drag_to(4 * step_ticks, 60);
+        rig.session.project().remove_midi_note(rig.track, 0, 0);
+        rig.session.project().add_midi_note(rig.track, 0, note(70, 0, step_ticks));
+        rig.editor.refresh();
+        CHECK(rig.release_at(4 * step_ticks, 60).message.empty());
+        CHECK(rig.clip().notes == std::vector{note(70, 0, step_ticks)});
+    }
+}
+
+TEST_CASE("A note moved while a clip plays is heard moved on its next pass",
+          "[app][MID-23][RT-2]")
+{
+    Rig rig;
+    rig.put(note(60, 0, quarter));
+    REQUIRE(rig.engine.launch_clip(rig.track, rig.target().clip));
+    constexpr std::size_t bar_frames = 2 * sample_rate;
+    rig.device.step(bar_frames / 2);
+    CHECK(rig.heard() == std::vector<std::string>{"on 60 @ 0", "off 60 @ 24000"});
+
+    // C up to E, one beat later, by dragging.
+    REQUIRE(rig.move(quarter / 2, 60, quarter + quarter / 2, 64).message.empty());
+    rig.device.clear_midi_events();
+    rig.device.step(bar_frames);
+    const auto heard = rig.heard();
+    CHECK(std::ranges::none_of(heard, [](const std::string& e) { return e.starts_with("on 60"); }));
+    CHECK(std::ranges::count(heard, "on 64 @ " + std::to_string(bar_frames + 24000)) == 1);
 }

@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -469,6 +470,16 @@ public:
 
     // Adds a note, keeping the clip's notes free of overlaps (MID-3, MID-25).
     void add_midi_note(TrackId track, std::size_t scene, const MidiNote& note);
+    // Moves, resizes or copies several notes in one change (MID-23..25): see
+    // place_notes(). Throws what it does, and for a clip that is not there as
+    // add_midi_note() does; the clip is then unchanged.
+    void place_midi_notes(TrackId track, std::size_t scene,
+                          std::span<const NotePlacement> placements, bool copy);
+    // Removes the notes at `indices` in the clip's notes, all or none. Throws
+    // std::out_of_range for an index past the last note and
+    // std::invalid_argument for one given twice.
+    void remove_midi_notes(TrackId track, std::size_t scene,
+                           std::span<const std::size_t> indices);
     // Removes the note at `index` in the clip's notes. Throws std::out_of_range
     // for an index past the last.
     void remove_midi_note(TrackId track, std::size_t scene, std::size_t index);

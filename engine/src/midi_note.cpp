@@ -54,6 +54,41 @@ void add_note(std::vector<MidiNote>& notes, const MidiNote& note)
     notes = std::move(result);
 }
 
+void place_notes(std::vector<MidiNote>& notes, std::span<const NotePlacement> placements,
+                 bool copy)
+{
+    std::vector<bool> lifted(notes.size(), false);
+    std::vector<MidiNote> landing;
+    landing.reserve(placements.size());
+    for (const NotePlacement& placement : placements) {
+        if (placement.index >= notes.size()) {
+            throw std::out_of_range("no such note");
+        }
+        if (!placement.note.valid()) {
+            throw std::invalid_argument("a note's pitch is 0 to 127, its velocity 1 to 127, and "
+                                        "it starts at tick 0 or later and lasts longer than "
+                                        "nothing");
+        }
+        if (!copy && lifted[placement.index]) {
+            throw std::invalid_argument("a note is placed once");
+        }
+        lifted[placement.index] = true;
+        landing.push_back(placement.note);
+    }
+    std::vector<MidiNote> result;
+    result.reserve(notes.size() + landing.size());
+    for (std::size_t index = 0; index < notes.size(); ++index) {
+        if (copy || !lifted[index]) {
+            result.push_back(notes[index]);
+        }
+    }
+    std::ranges::stable_sort(landing, note_order);
+    for (const MidiNote& note : landing) {
+        add_note(result, note);
+    }
+    notes = std::move(result);
+}
+
 void normalize_notes(std::vector<MidiNote>& notes)
 {
     std::erase_if(notes, [](const MidiNote& note) { return !note.valid(); });

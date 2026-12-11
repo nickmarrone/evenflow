@@ -53,6 +53,24 @@ struct MidiNote {
 // valid().
 void add_note(std::vector<MidiNote>& notes, const MidiNote& note);
 
+// One note of a clip, by its index in the clip's notes, and what it becomes.
+struct NotePlacement {
+    std::size_t index = 0;
+    MidiNote note;
+};
+
+// Moves, resizes or copies notes of `notes`, which must satisfy valid_notes(),
+// as one change that keeps it true (MID-3, MID-25). Each placement says the
+// note at its index is now `note`; with `copy` the original stays and `note`
+// is a new one. The notes being placed are first taken out, so they never
+// cut each other where they were; they are then laid down in start order the
+// way add_note() does it, each cutting the notes it covers. Throws
+// std::out_of_range for an index past the last note and std::invalid_argument
+// for an index given twice or a note that is not valid(); `notes` is then
+// unchanged.
+void place_notes(std::vector<MidiNote>& notes, std::span<const NotePlacement> placements,
+                 bool copy);
+
 // Makes any list of notes (as read from a file) satisfy valid_notes(): drops
 // the notes that are not valid(), sorts the rest, and where notes of one
 // pitch overlap, the later one wins as add_note() has it.
