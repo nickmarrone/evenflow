@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// How the engine runs the plugin effects in a Project: in one shared Sandbox
-// process (ADR 0005, PLG-11), one instance for each effect of the Project
+// How the engine runs the plugins in a Project: in one shared Sandbox
+// process (ADR 0005, PLG-11), one instance for each plugin of the Project
 // last compiled, loaded on the UI thread before the graph that plays it is
 // handed over (PLG-13).
 
@@ -25,7 +25,7 @@ struct PluginHosting {
     // The Sandbox program, started when the first plugin loads. Empty: there
     // is none, and every plugin is missing.
     std::filesystem::path sandbox;
-    // The plugins the scan found (PLG-1). An effect loads from the file of the
+    // The plugins the scan found (PLG-1). A plugin loads from the file of the
     // one with its format and id; with none, it is missing (PLG-50).
     std::vector<PluginInfo> plugins;
     // The longest the audio thread waits for the Sandbox in a block. Without
@@ -63,19 +63,19 @@ private:
 // The engine's plugin instances (used inside Engine; UI thread only).
 class PluginHost {
 public:
-    // New settings. Effects that could not load are tried again at the next
+    // New settings. Plugins that could not load are tried again at the next
     // compile; instances already loaded stay.
     void set_hosting(PluginHosting hosting);
     [[nodiscard]] const PluginHosting& hosting() const noexcept { return hosting_; }
 
     // A compile for blocks of up to `max_frames` frames at `sample_rate`
-    // begins: resolve() each effect it plays, then end_compile().
+    // begins: resolve() each plugin it plays, then end_compile().
     void begin_compile(double sample_rate, std::uint32_t max_frames) noexcept;
-    // The instance that plays `effect`: the one it had, activated again if
+    // The instance that plays `device`: the one it had, activated again if
     // the rate or block size changed, or a new one. Null if the plugin is not
     // installed or will not load (PLG-50), and before the engine has a rate.
-    [[nodiscard]] std::shared_ptr<HostedPlugin> resolve(const PluginDevice& effect);
-    // Lets go of the instances of effects the compile did not resolve: each
+    [[nodiscard]] std::shared_ptr<HostedPlugin> resolve(const PluginDevice& device);
+    // Lets go of the instances of plugins the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
 
@@ -87,7 +87,7 @@ private:
         bool used = false;
     };
 
-    std::shared_ptr<HostedPlugin> load(const PluginDevice& effect);
+    std::shared_ptr<HostedPlugin> load(const PluginDevice& device);
 
     PluginHosting hosting_;
     std::shared_ptr<Sandbox> sandbox_;

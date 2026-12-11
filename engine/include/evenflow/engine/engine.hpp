@@ -67,7 +67,7 @@ struct TrackPlayback {
 // outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
-// A MIDI Track plays its clips out of the device's MIDI output ports (TRK-12):
+// A MIDI Track without an Instrument plays its clips out of the device's MIDI output ports (TRK-12):
 // each track names the port and channel it sends to, and each message leaves
 // with the frame of its tick inside the block (SYNC-6, TR-6). A clip launches,
 // replaces another and stops on the same boundaries as an audio clip, and
@@ -92,15 +92,18 @@ struct TrackPlayback {
 // Edits never click (RT-2): a clip that is removed, replaced, or stopped
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
 //
-// An Audio Track's plugin effects run in one shared Sandbox process (ADR 0005,
-// PLG-11), loaded by update() from the plugins set_plugin_hosting() names.
-// Each block the tracks with effects hand their audio to the Sandbox, which
+// A track's plugins (an Audio Track's effects; a MIDI Track's Instrument and
+// the effects after it) run in one shared Sandbox process (ADR 0005, PLG-11),
+// loaded by update() from the plugins set_plugin_hosting() names. Each block
+// the tracks with plugins hand their audio, or the notes for their Instrument
+// on their frames with note ids (PLG-24), to the Sandbox, which
 // processes every chain while the engine waits, and their sound in the mix is
 // what comes back: no latency is added. The wait is bounded: a Sandbox that
 // misses it leaves those tracks silent, without stalling the rest (PLG-12),
 // and posts a sandbox_late problem; until it has caught up it is not waited
-// for again. A missing effect silences its track and posts missing_plugin
-// (PLG-50).
+// for again. A missing plugin silences its track and posts missing_plugin
+// (PLG-50). An Instrument an edit takes away fades out like a removed clip. A
+// track with an Instrument sends no notes to a MIDI output port (TRK-12).
 //
 // The UI-thread functions (update, launch_clip, stop_track, reclaim,
 // playback) must be called from one thread at a time, normally the UI thread.
@@ -182,8 +185,8 @@ public:
 
     // Where the plugins are and how long a block waits for the Sandbox
     // (PLG-11). The Project last handed over by update() is compiled again
-    // with them, loading what it can of the effects that were missing. Until
-    // it is called, every plugin effect is missing.
+    // with them, loading what it can of the plugins that were missing. Until
+    // it is called, every plugin is missing.
     void set_plugin_hosting(PluginHosting hosting);
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
@@ -291,8 +294,10 @@ private:
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, const ClipCommand& command,
                     const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
-    void render(std::size_t frames) noexcept EVENFLOW_REALTIME;
-    void run_effects(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // `first`: where in the device block the frames begin.
+    void render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;

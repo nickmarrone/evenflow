@@ -13,6 +13,7 @@ add_library(evenflow_engine
     src/engine.cpp
     src/file_tempo.cpp
     src/high_quality_voice.cpp
+    src/instrument_notes.cpp
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp
