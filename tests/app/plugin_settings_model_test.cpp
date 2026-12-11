@@ -78,7 +78,7 @@ struct Rig {
         model.reset();
         manager.reset();
         std::string trouble;
-        PluginSettings saved = load_plugin_settings(settings_file(), &trouble).value_or({});
+        PluginSettings saved = load_plugin_settings(settings_file(), &trouble).value_or(PluginSettings{});
         const std::vector<ScanFolder> standard = system.folders();
         manager = std::make_unique<PluginManager>(
             engine,
