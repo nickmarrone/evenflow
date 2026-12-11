@@ -12,6 +12,7 @@ add_library(evenflow_engine
     src/durable_file.cpp
     src/engine.cpp
     src/file_tempo.cpp
+    src/high_quality_voice.cpp
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp
@@ -27,6 +28,7 @@ add_library(evenflow_engine
     src/process.cpp
     src/render_graph.cpp
     src/resample.cpp
+    src/rubber_band_engine.cpp
     src/plugin_host.cpp
     src/sandbox.cpp
     src/stretch.cpp
@@ -53,6 +55,7 @@ target_compile_definitions(evenflow_engine PRIVATE EVENFLOW_VERSION="${PROJECT_V
 evenflow_target_defaults(evenflow_engine)
 target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
+    evenflow::third_party::rubberband
     evenflow::third_party::samplerate
 )
 
