@@ -222,3 +222,32 @@ TEST_CASE("Many problems are cut to a few lines that say how many more", "[app][
     CHECK(problems[0] == "The program x was not found.");
     CHECK(problems.back().find("17 more") != std::string::npos);
 }
+
+TEST_CASE("The files the scan disabled, and what the scan did, are kept for the plugins page",
+          "[app][plugins][PLG-2][PLG-3]")
+{
+    PluginCatalog catalog;
+    CHECK(catalog.disabled_files().empty());
+    CHECK(catalog.last_scan().files_found == 0);
+
+    PluginScanResult result;
+    result.report.files_found = 4;
+    result.report.files_scanned = 3;
+    result.report.files_cached = 1;
+    result.report.failures.push_back({"/p/bad.clap", ScanFailureKind::load_failed, "not a plugin"});
+    result.report.failures.push_back({"/p/crashy.clap", ScanFailureKind::crashed, "crashed"});
+    result.report.disabled.push_back({"/p/crashy.clap", ScanFailureKind::crashed, "crashed"});
+    catalog.scan_done(result);
+
+    REQUIRE(catalog.disabled_files().size() == 1);
+    CHECK(catalog.disabled_files()[0].file == std::filesystem::path("/p/crashy.clap"));
+    CHECK(catalog.last_scan().files_found == 4);
+    CHECK(catalog.last_scan().files_scanned == 3);
+    CHECK(catalog.last_scan().files_cached == 1);
+    CHECK(catalog.last_scan().files_failed == 2);
+    CHECK_FALSE(catalog.last_scan().cancelled);
+
+    // The next scan replaces them.
+    catalog.scan_done(PluginScanResult{});
+    CHECK(catalog.disabled_files().empty());
+}

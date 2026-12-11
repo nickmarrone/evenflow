@@ -46,6 +46,15 @@ struct InstrumentStatus {
     std::string text;
 };
 
+// What the last scan did, in counts (PLG-3).
+struct ScanSummary {
+    std::size_t files_found = 0;
+    std::size_t files_scanned = 0; // a scanner process was started for them
+    std::size_t files_cached = 0;  // answered from the cache
+    std::size_t files_failed = 0;  // could not be scanned this time
+    bool cancelled = false;
+};
+
 // What the background scan found, as the UI needs it (PLG-1, PLG-4): the
 // plugins, the instruments among them in an order that suits a long list, and
 // the trouble the scan had, in words for the status area (UI-22). The data is
@@ -61,6 +70,15 @@ public:
     void begin_scan() noexcept { scanned_ = false; }
     // Takes what a scan found.
     void scan_done(const PluginScanResult& result);
+    // The files that crashed or hung the last scan twice and are skipped until
+    // they change or the user enables them (PLG-2), each with the last crash.
+    [[nodiscard]] const std::vector<engine::ScanFailure>& disabled_files() const noexcept
+    {
+        return disabled_;
+    }
+    // What the last scan to land did.
+    [[nodiscard]] const ScanSummary& last_scan() const noexcept { return last_scan_; }
+
     // Whether the Sandbox program is there: without it no plugin can play.
     void set_host_available(bool available) noexcept { host_available_ = available; }
     // Trouble found before any scan, such as a program that is not installed.
@@ -102,6 +120,8 @@ private:
     std::vector<engine::PluginInfo> plugins_;
     std::vector<std::string> scan_problems_;
     std::vector<std::string> setup_problems_;
+    std::vector<engine::ScanFailure> disabled_;
+    ScanSummary last_scan_;
     bool scanned_ = false;
     bool host_available_ = true;
 };

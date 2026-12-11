@@ -2,6 +2,7 @@
 
 #include <evenflow/app/plugin_manager.hpp>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -31,6 +32,22 @@ engine::PluginHosting PluginManager::hosting() const
             .wait = setup_.sandbox_wait};
 }
 
+bool PluginManager::scanner_there() const
+{
+    return std::ranges::none_of(missing_programs(setup_.programs), [](std::string_view program) {
+        return program == scanner_program_name;
+    });
+}
+
+void PluginManager::begin(bool clean)
+{
+    service_.start({.folders = setup_.folders,
+                    .scanner = setup_.programs.scanner,
+                    .cache_file = setup_.cache_file,
+                    .timeout = setup_.scan_timeout,
+                    .clean = clean});
+}
+
 void PluginManager::start()
 {
     if (started_) {
@@ -39,23 +56,31 @@ void PluginManager::start()
     started_ = true;
     catalog_.begin_scan();
     std::vector<std::string> problems;
-    bool scanner_there = true;
     for (const std::string_view program : missing_programs(setup_.programs)) {
         problems.push_back(say_missing(program));
-        (program == scanner_program_name ? scanner_there : sandbox_there_) = false;
+        if (program == sandbox_program_name) {
+            sandbox_there_ = false;
+        }
     }
     catalog_.set_host_available(sandbox_there_);
     catalog_.set_setup_problems(std::move(problems));
-    if (!scanner_there) {
+    if (!scanner_there()) {
         // Nothing to scan with: the scan is done, with nothing found.
         catalog_.scan_done({});
         engine_.set_plugin_hosting(hosting());
         return;
     }
-    service_.start({.folders = setup_.folders,
-                    .scanner = setup_.programs.scanner,
-                    .cache_file = setup_.cache_file,
-                    .timeout = setup_.scan_timeout});
+    begin(false);
+}
+
+bool PluginManager::rescan(std::vector<engine::ScanFolder> folders, bool clean)
+{
+    if (!started_ || service_.busy() || !scanner_there()) {
+        return false;
+    }
+    setup_.folders = std::move(folders);
+    begin(clean);
+    return true;
 }
 
 bool PluginManager::poll()
