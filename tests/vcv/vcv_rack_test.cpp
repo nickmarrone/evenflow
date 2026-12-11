@@ -39,9 +39,11 @@ struct Rig {
             },
             seconds(30));
         INFO(rack.log_tail());
+        std::string ports;
         for (const auto& port : daemon.probe().ports()) {
-            INFO("port " << port);
+            ports += port + "\n";
         }
+        INFO("ports:\n" << ports);
         REQUIRE(rack.process().running());
         REQUIRE(linked);
         daemon.require_no_hardware();
@@ -121,11 +123,15 @@ TEST_CASE("A DC level sent from the app is read back from Rack", "[vcv][TEST-3]"
         } levels[] = {{2.5, -4.0}, {-3.25, 6.0}, {7.5, -1.5}, {-9.0, 3.0}, {1.0, 8.0}};
         for (const auto& level : levels) {
             rig.app.send(level.pitch, level.mod);
+            const bool pitch_came_back =
+                rig.app.wait_for_volts(2, level.pitch, 0.001, seconds(10));
+            const bool mod_came_back =
+                rig.app.wait_for_volts(3, level.mod * 0.5, 0.001, seconds(10));
             INFO("sent " << level.pitch << " V and " << level.mod << " V; read "
                          << rig.app.read_volts(2) << " V and " << rig.app.read_volts(3) << " V\n"
                          << rig.rack.log_tail());
-            CHECK(rig.app.wait_for_volts(2, level.pitch, 0.001, seconds(10)));
-            CHECK(rig.app.wait_for_volts(3, level.mod * 0.5, 0.001, seconds(10)));
+            CHECK(pitch_came_back);
+            CHECK(mod_came_back);
         }
         // Back to 0 V.
         rig.app.send(0.0, 0.0);

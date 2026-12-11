@@ -561,6 +561,10 @@ RackProcess::RackProcess(const PrivatePipeWire& daemon, const fs::path& rack_fol
     std::vector<std::string> env = daemon.client_environment();
     env.push_back("HOME=" + home.string());
     env.push_back("ALSA_CONFIG_PATH=" + (folder_->path() / "alsa.conf").string());
+    // Only Rack's own libraries: pw-jack puts PipeWire's libjack before them.
+    std::erase_if(env, [](const std::string& entry) {
+        return entry.rfind("LD_LIBRARY_PATH=", 0) == 0;
+    });
     env.push_back("LD_LIBRARY_PATH=" + rack_folder.string());
 
     process_ = std::make_unique<ChildProcess>(ChildProcess::Spec{

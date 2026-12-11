@@ -240,8 +240,8 @@ public:
     // The latest sample on input channel `channel` (counted from 0), in volts at
     // the default span.
     [[nodiscard]] double read_volts(std::uint32_t channel) const;
-    // True once `channel` has read `volts` within `tolerance` volts for
-    // `timeout`'s worth of polling.
+    // Polls `channel` until it reads `volts` within `tolerance` volts (true) or
+    // `timeout` has passed (false).
     [[nodiscard]] bool wait_for_volts(std::uint32_t channel, double volts, double tolerance,
                                       std::chrono::milliseconds timeout) const;
     [[nodiscard]] std::uint64_t blocks() const noexcept;
