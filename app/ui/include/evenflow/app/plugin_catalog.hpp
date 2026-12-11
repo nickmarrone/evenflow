@@ -12,23 +12,27 @@
 
 namespace evenflow::app {
 
-// One Instrument the picker offers (PLG-4).
-struct InstrumentChoice {
+// One plugin a picker offers (PLG-4): an Instrument or an audio effect.
+struct PluginChoice {
     engine::PluginFormat format = engine::PluginFormat::clap;
     std::string id;
     std::string name;
     std::string vendor; // empty when the plugin does not say
 
-    friend bool operator==(const InstrumentChoice&, const InstrumentChoice&) = default;
+    friend bool operator==(const PluginChoice&, const PluginChoice&) = default;
 };
+using InstrumentChoice = PluginChoice;
+using EffectChoice = PluginChoice;
 
-// The instruments of one vendor, by name.
-struct InstrumentGroup {
+// The plugins of one vendor, by name.
+struct PluginGroup {
     std::string vendor; // "Other" for the plugins that name none
-    std::vector<InstrumentChoice> instruments;
+    std::vector<PluginChoice> plugins;
 };
+using InstrumentGroup = PluginGroup;
+using EffectGroup = PluginGroup;
 
-// Whether a track's Instrument can play.
+// Whether a track's Instrument or effect can play.
 struct InstrumentStatus {
     enum class State {
         scanning,  // the scan is not done, so it is not known yet
@@ -80,6 +84,10 @@ public:
     // last: for a picker that has many.
     [[nodiscard]] std::vector<InstrumentGroup> instrument_groups() const;
 
+    // The audio effects only (PLG-4), sorted and grouped as the instruments are.
+    [[nodiscard]] std::vector<EffectChoice> effects() const;
+    [[nodiscard]] std::vector<EffectGroup> effect_groups() const;
+
     // How an Instrument that a Project holds stands (PLG-50), as far as the
     // scan says: whether it loaded is the engine's to say (ChainModel).
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device) const;
@@ -89,6 +97,8 @@ public:
     [[nodiscard]] std::vector<std::string> problems() const;
 
 private:
+    [[nodiscard]] std::vector<PluginChoice> choices(bool instruments) const;
+
     std::vector<engine::PluginInfo> plugins_;
     std::vector<std::string> scan_problems_;
     std::vector<std::string> setup_problems_;
