@@ -33,6 +33,7 @@ void Engine::prepare(const AudioFormat& format)
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
+    midi_silenced_ = false;
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -63,7 +64,19 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (released_.load(std::memory_order_acquire)) {
         // The engine has stopped: nothing is played and every output, CV
-        // included, is at 0 at once (CV-7).
+        // included, is at 0 at once (CV-7). Notes still sounding end first,
+        // once (MID-11).
+        if (!midi_silenced_) {
+            midi_silenced_ = true;
+            if (current_ != nullptr) {
+                current_->silence_midi(block.midi_outputs);
+            }
+            for (Retiring& retiring : retiring_) {
+                if (retiring.graph != nullptr) {
+                    retiring.graph->silence_midi(block.midi_outputs);
+                }
+            }
+        }
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
         }

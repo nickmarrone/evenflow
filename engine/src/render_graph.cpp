@@ -239,6 +239,13 @@ void MidiPlayer::end_all(std::uint32_t frame, MidiDestination where,
     }
 }
 
+void MidiPlayer::silence(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    end_all(0, sent_to_, ports);
+    playing_ = false;
+    pending_ = Pending::none;
+}
+
 void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME
 {
     playing_ = true;
@@ -694,6 +701,13 @@ void RenderGraph::render_midi(const TransportBlock& block,
 {
     for (TrackNode& track : tracks_) {
         track.midi_player.render(block, track.midi_clips, track.midi_destination, ports);
+    }
+}
+
+void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.midi_player.silence(ports);
     }
 }
 

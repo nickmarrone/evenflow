@@ -283,6 +283,8 @@ private:
     std::atomic<bool> test_problem_requested_{false};
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
+    // Audio thread (and prepare()): the notes were ended after release().
+    bool midi_silenced_ = false;
 
     // UI thread to audio thread.
     std::atomic<RenderGraph*> pending_{nullptr};
