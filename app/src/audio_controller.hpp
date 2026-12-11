@@ -43,6 +43,10 @@ public:
     // The window with the audio settings page, brought forward (made on first use).
     void show_settings();
 
+    // The settings the audio runs on: its CV outputs and MIDI ports are what a
+    // track's chain can send to.
+    [[nodiscard]] const AudioSettings& settings() const noexcept { return settings_; }
+
     // One line on what the audio is running on, or why it is not.
     [[nodiscard]] juce::String status_line() const;
     // Called when status_line() changes.

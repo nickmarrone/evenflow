@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -30,6 +31,10 @@ struct DeviceOutputs {
     std::vector<CvOutputChoice> cv;
     std::vector<std::string> midi_ports;
 };
+
+// What the user's device settings offer (CV-1, CV-2, TRK-12): the outputs marked
+// as CV, with their spans, and the names of the MIDI output ports.
+[[nodiscard]] DeviceOutputs device_outputs_of(const AudioSettings& settings);
 
 // What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
 // PLG-4, CV-20): the selected track's chain, and the edits that put devices in

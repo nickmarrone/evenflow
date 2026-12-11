@@ -540,7 +540,10 @@ private:
                 .programs = plugin_programs_beside(executable),
                 .folders = engine::standard_clap_folders(engine::scan_environment_from_process()),
                 .cache_file = plugin_scan_cache_file(path_of(settings_folder()))});
-        chain_ = std::make_unique<ChainModel>(*session_, engine_, plugins_->catalog());
+        // The chain offers the CV outputs and MIDI ports the audio runs on now.
+        chain_ = std::make_unique<ChainModel>(
+            *session_, engine_, plugins_->catalog(),
+            [this] { return device_outputs_of(audio_.settings()); });
         clips_ = std::make_unique<ClipModel>(*session_, engine_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
         plugins_->start();

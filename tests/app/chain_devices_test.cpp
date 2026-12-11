@@ -7,6 +7,7 @@
 
 #include "plugin_test_support.hpp"
 
+#include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -76,8 +78,17 @@ struct Rig {
     ProjectSession session{engine, scratch.path() / "Untitled"};
     PluginCatalog catalog;
     DeviceOutputs outputs{{{"Pitch", 10.0}, {"Mod", 1.0}}, {"Synth", "Drums"}};
+    // Makes the device's answer fail, as anything under an edit might.
+    bool outputs_fail = false;
     std::chrono::steady_clock::time_point now{};
-    ChainModel chain{session, engine, catalog, [this] { return outputs; }, [this] { return now; }};
+    ChainModel chain{session, engine, catalog,
+                     [this] {
+                         if (outputs_fail) {
+                             throw std::runtime_error("the device went away");
+                         }
+                         return outputs;
+                     },
+                     [this] { return now; }};
     std::size_t audio = 0; // positions in the Grid
     std::size_t midi = 0;
 
@@ -127,6 +138,23 @@ float voltage_of(Engine& engine, std::size_t channel)
 }
 
 } // namespace
+
+TEST_CASE("The device settings give the chain its CV outputs and MIDI ports",
+          "[app][CV-1][CV-2][TRK-12]")
+{
+    AudioSettings settings;
+    settings.outputs = ChannelLayout("Out", 6);
+    REQUIRE(settings.outputs.mark_cv(4, 5.0));
+    REQUIRE(settings.outputs.mark_cv(5));
+    settings.midi_outputs = {"Synth", "Drums"};
+
+    const DeviceOutputs outputs = device_outputs_of(settings);
+
+    REQUIRE(outputs.cv.size() == 2);
+    CHECK(outputs.cv[0] == CvOutputChoice{"Out 5", 5.0});
+    CHECK(outputs.cv[1] == CvOutputChoice{"Out 6", default_cv_span_volts});
+    CHECK(outputs.midi_ports == std::vector<std::string>{"Synth", "Drums"});
+}
 
 // ---- CV level devices (CV-20) ---------------------------------------------------
 
@@ -327,6 +355,28 @@ TEST_CASE("A CV edit that is refused changes nothing", "[app][CV-20]")
 
     CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
     CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.0);
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("An edit that fails inside never throws, it says so and changes nothing", "[app][UI-4][UI-22]")
+{
+    Rig rig;
+    const auto audio = rig.select_audio();
+    const auto midi = rig.select_midi();
+    REQUIRE(rig.chain.add_cv_level_device(audio).empty());
+    const DeviceId cv = rig.audio_track().cv_level_devices.at(0).id;
+    rig.save_baseline();
+
+    rig.outputs_fail = true;
+    // Each of these asks the device what it has, which throws.
+    CHECK_FALSE(rig.chain.add_cv_level_device(audio).empty());
+    CHECK_FALSE(rig.chain.set_cv_output(audio, cv, "Mod").empty());
+    CHECK_FALSE(rig.chain.set_midi_port(midi, "Synth").empty());
+    rig.outputs_fail = false;
+
+    CHECK(rig.audio_track().cv_level_devices.size() == 1);
+    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+    CHECK_FALSE(rig.midi_track().midi_output.has_value());
     CHECK_FALSE(rig.changed());
 }
 

@@ -28,6 +28,16 @@ std::string quoted(const std::string& name)
 
 } // namespace
 
+DeviceOutputs device_outputs_of(const AudioSettings& settings)
+{
+    DeviceOutputs outputs;
+    for (const engine::CvOutput& output : settings.cv_outputs()) {
+        outputs.cv.push_back({output.name, output.span_volts});
+    }
+    outputs.midi_ports = settings.midi_outputs;
+    return outputs;
+}
+
 ChainModel::ChainModel(ProjectSession& session, engine::Engine& engine,
                        const PluginCatalog& catalog, OutputsSource outputs, Clock clock)
     : session_(session),
