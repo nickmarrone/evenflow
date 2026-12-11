@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Evenflow application: a window, the Project, the engine, and the JACK
-// client that connects the engine to the audio device (IO-1). Closing the
-// window stops the JACK client, which releases the engine, before the app
-// exits.
+// The Evenflow application: a window with the File menu, the Project, the
+// engine, and the JACK client that connects the engine to the audio device
+// (IO-1). Closing the window stops the JACK client, which releases the engine,
+// before the app exits.
 
 #include "audio_controller.hpp"
 #include "grid_view.hpp"
@@ -13,12 +13,14 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -113,27 +115,108 @@ private:
     StatusArea problems_;
 };
 
+// The commands of the File menu (PRJ-1, PRJ-11).
+enum CommandId : juce::CommandID {
+    open_command = 0x2001,
+    save_command,
+    save_as_command,
+};
+
+// The menu bar: File, with Open, Save, Save As and Quit.
+class MenuBar final : public juce::MenuBarModel {
+public:
+    explicit MenuBar(juce::ApplicationCommandManager& commands) : commands_(commands)
+    {
+        setApplicationCommandManagerToWatch(&commands_);
+    }
+
+    juce::StringArray getMenuBarNames() override { return {"File"}; }
+
+    juce::PopupMenu getMenuForIndex(int, const juce::String&) override
+    {
+        juce::PopupMenu menu;
+        menu.addCommandItem(&commands_, open_command);
+        menu.addSeparator();
+        menu.addCommandItem(&commands_, save_command);
+        menu.addCommandItem(&commands_, save_as_command);
+        menu.addSeparator();
+        menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
+        return menu;
+    }
+
+    void menuItemSelected(int, int) override {}
+
+private:
+    juce::ApplicationCommandManager& commands_;
+};
+
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, engine::Project& project, GridModel& grid,
-               MixerModel& mixer, AudioController& audio)
+    MainWindow(engine::Engine& engine, ProjectSession& session, AudioController& audio,
+               juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
-                         DocumentWindow::allButtons)
+                         DocumentWindow::allButtons),
+          engine_(engine), session_(session), audio_(audio)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new MainView(engine, project, grid, mixer, audio), false);
+        setMenuBar(&menu);
+        addKeyListener(commands.getKeyMappings());
+        show_project();
         setResizable(true, true);
         centreWithSize(1280, 760);
         setVisible(true);
+    }
+
+    ~MainWindow() override { setMenuBar(nullptr); }
+
+    MainWindow(const MainWindow&) = delete;
+    MainWindow& operator=(const MainWindow&) = delete;
+    MainWindow(MainWindow&&) = delete;
+    MainWindow& operator=(MainWindow&&) = delete;
+
+    // Drops the view, which refers to the session's Project and models, before
+    // they are replaced.
+    void hide_project() { clearContentComponent(); }
+
+    // Builds the view over the session's Project.
+    void show_project()
+    {
+        // The old view goes first: it unhooks itself from the audio status.
+        clearContentComponent();
+        setContentOwned(new MainView(engine_, session_.project(), session_.grid(),
+                                     session_.mixer(), audio_),
+                        false);
+        show_title();
+    }
+
+    void show_title()
+    {
+        setName(juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name);
     }
 
     void closeButtonPressed() override
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
     }
+
+private:
+    engine::Engine& engine_;
+    ProjectSession& session_;
+    AudioController& audio_;
 };
+
+std::filesystem::path path_of(const juce::File& file)
+{
+    return {reinterpret_cast<const char8_t*>(file.getFullPathName().toRawUTF8())};
+}
+
+juce::File file_of(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return juce::File(juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str())));
+}
 
 class Application final : public juce::JUCEApplication {
 public:
@@ -146,51 +229,168 @@ public:
 
     void initialise(const juce::String&) override
     {
-        open_project();
+        // Until its first Save As, the new Project keeps the media it imports
+        // (AUD-2) in a new folder in the temporary directory.
+        scratch_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                              .getNonexistentChildFile("Evenflow Project", "", false);
+        (void)scratch_folder_.createDirectory();
+        session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
         audio_.start();
-        window_ = std::make_unique<MainWindow>(engine_, *project_, *grid_, *mixer_, audio_);
+        commands_.registerAllCommandsForTarget(this);
+        menu_ = std::make_unique<MenuBar>(commands_);
+        window_ = std::make_unique<MainWindow>(engine_, *session_, audio_, commands_, *menu_);
     }
 
     void shutdown() override
     {
         // Stops the audio thread and releases the engine before anything else
         // goes away.
+        chooser_.reset();
         window_.reset();
+        menu_.reset();
         audio_.stop();
-        mixer_.reset();
-        grid_.reset();
-        // Nothing saves a Project yet (#28), so its folder goes with the app.
-        project_folder_.deleteRecursively();
+        session_.reset();
+        // Media imported into a Project never saved goes with the app; nothing
+        // asks to save first yet.
+        scratch_folder_.deleteRecursively();
     }
 
     void systemRequestedQuit() override { quit(); }
 
-private:
-    // A new Project with one Audio Track. Until Projects can be saved and
-    // opened (#28), its folder, which receives imported media (AUD-2), is a
-    // new folder in the temporary directory.
-    void open_project()
+    // ---- The File menu (ApplicationCommandTarget) ---------------------------
+
+    void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
-        project_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                              .getNonexistentChildFile("Evenflow Project", "", false);
-        (void)project_folder_.createDirectory();
-        const juce::String folder = project_folder_.getFullPathName();
-        project_ = std::make_unique<engine::Project>(
-            std::filesystem::path(reinterpret_cast<const char8_t*>(folder.toRawUTF8())));
-        (void)project_->add_audio_track("Audio 1");
-        engine_.update(*project_);
-        grid_ = std::make_unique<GridModel>(*project_, engine_);
-        mixer_ = std::make_unique<MixerModel>(*project_, engine_);
+        JUCEApplication::getAllCommands(commands);
+        commands.addArray({open_command, save_command, save_as_command});
     }
 
-    juce::File project_folder_;
-    std::unique_ptr<engine::Project> project_;
+    void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
+    {
+        const auto command = juce::ModifierKeys::commandModifier;
+        switch (id) {
+        case open_command:
+            info.setInfo("Open...", "Opens a Project folder", "File", 0);
+            info.addDefaultKeypress('o', command);
+            break;
+        case save_command:
+            info.setInfo("Save", "Saves the Project into its folder", "File", 0);
+            info.addDefaultKeypress('s', command);
+            break;
+        case save_as_command:
+            info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
+            info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        default:
+            JUCEApplication::getCommandInfo(id, info);
+            break;
+        }
+    }
+
+    bool perform(const InvocationInfo& info) override
+    {
+        switch (info.commandID) {
+        case open_command:
+            choose_project_to_open();
+            return true;
+        case save_command:
+            save();
+            return true;
+        case save_as_command:
+            choose_folder_to_save_as();
+            return true;
+        default:
+            return JUCEApplication::perform(info);
+        }
+    }
+
+private:
+    static void show_error(const juce::String& title, const std::exception& error)
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, title,
+                                               juce::String::fromUTF8(error.what()));
+    }
+
+    // Where the choosers start: beside the open Project, or in Documents.
+    juce::File start_folder() const
+    {
+        if (session_->untitled()) {
+            return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+        }
+        return file_of(session_->project().folder()).getParentDirectory();
+    }
+
+    void choose_project_to_open()
+    {
+        chooser_ = std::make_unique<juce::FileChooser>("Open a Project folder", start_folder(),
+                                                       "project.json");
+        chooser_->launchAsync(juce::FileBrowserComponent::openMode |
+                                  juce::FileBrowserComponent::canSelectFiles |
+                                  juce::FileBrowserComponent::canSelectDirectories,
+                              [this](const juce::FileChooser& chooser) {
+                                  const juce::File chosen = chooser.getResult();
+                                  if (chosen != juce::File{}) {
+                                      // The folder, or its project.json.
+                                      open(chosen.isDirectory() ? chosen
+                                                                : chosen.getParentDirectory());
+                                  }
+                              });
+    }
+
+    void open(const juce::File& folder)
+    {
+        window_->hide_project();
+        try {
+            session_->open(path_of(folder));
+        } catch (const std::exception& error) {
+            show_error("Could not open the Project", error);
+        }
+        // The opened Project, or, if it could not be opened, the one before.
+        window_->show_project();
+    }
+
+    void save()
+    {
+        if (session_->untitled()) {
+            choose_folder_to_save_as();
+            return;
+        }
+        try {
+            session_->save();
+        } catch (const std::exception& error) {
+            show_error("Could not save the Project", error);
+        }
+    }
+
+    void choose_folder_to_save_as()
+    {
+        chooser_ = std::make_unique<juce::FileChooser>(
+            "Save the Project as a new folder", start_folder().getChildFile("New Project"));
+        chooser_->launchAsync(juce::FileBrowserComponent::saveMode |
+                                  juce::FileBrowserComponent::canSelectFiles,
+                              [this](const juce::FileChooser& chooser) {
+                                  const juce::File chosen = chooser.getResult();
+                                  if (chosen == juce::File{}) {
+                                      return;
+                                  }
+                                  try {
+                                      session_->save_as(path_of(chosen));
+                                      window_->show_title();
+                                  } catch (const std::exception& error) {
+                                      show_error("Could not save the Project", error);
+                                  }
+                              });
+    }
+
+    juce::File scratch_folder_;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
-    std::unique_ptr<GridModel> grid_;
-    std::unique_ptr<MixerModel> mixer_;
+    std::unique_ptr<ProjectSession> session_;
     AudioController audio_{engine_, application_name.toStdString()};
+    juce::ApplicationCommandManager commands_;
+    std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
+    std::unique_ptr<juce::FileChooser> chooser_;
 };
 
 
