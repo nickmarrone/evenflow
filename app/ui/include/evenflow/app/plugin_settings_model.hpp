@@ -16,7 +16,8 @@ namespace evenflow::app {
 // PLG-3), without any widgets: the folders that are scanned, each with its
 // switch, and the folders the user added; a rescan and a clean rescan; and the
 // plugin files disabled for crashing or hanging the scan, which can be
-// enabled again.
+// enabled again. And how plugins are spread over Sandbox processes (PLG-10):
+// the mode, and a switch on each plugin found to run it alone.
 //
 // Every edit is kept in the user's settings folder at once, so it holds after
 // a restart. An edit does not scan by itself: it says the page needs a rescan
@@ -85,6 +86,34 @@ public:
     [[nodiscard]] std::string scan_status() const;
     // Takes what a scan that has just landed says about disabled files.
     void scan_landed();
+
+    // ---- Sandboxes (PLG-10) --------------------------------------------------
+
+    // One line of the list of plugins, each with its switch to run alone.
+    struct SandboxRow {
+        engine::PluginKey key;
+        std::string name;
+        std::string vendor;
+        bool alone = false;
+        // The last scan found it: a plugin that was set to run alone and is no
+        // longer found stays listed, so the user can switch it back.
+        bool found = true;
+    };
+
+    [[nodiscard]] engine::SandboxMode sandbox_mode() const noexcept
+    {
+        return settings_.sandbox_mode();
+    }
+    // Chooses the mode: kept in the settings and handed to the engine at once.
+    std::string set_sandbox_mode(engine::SandboxMode mode);
+    // The plugins the last scan found, then those set to run alone it did not.
+    [[nodiscard]] std::vector<SandboxRow> sandbox_rows() const;
+    // Sets or clears a row's switch to run alone.
+    std::string set_run_alone(std::size_t row, bool alone);
+    // What to tell the user about when a change takes effect: plugins loaded
+    // from now on follow it, and the ones already loaded move when the Project
+    // is next opened.
+    [[nodiscard]] static std::string sandbox_help();
 
     // ---- Disabled plugins (PLG-2) -------------------------------------------
 

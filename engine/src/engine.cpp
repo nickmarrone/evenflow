@@ -17,6 +17,13 @@
 
 namespace evenflow::engine {
 
+Engine::Engine() : block_sandboxes_(std::make_unique<BlockSandboxes>()) {}
+
+Engine::Engine(PerformanceMonitor::Clock clock)
+    : performance_(clock), block_sandboxes_(std::make_unique<BlockSandboxes>())
+{
+}
+
 Engine::~Engine()
 {
     delete pending_.exchange(nullptr);
@@ -421,6 +428,11 @@ std::vector<DeviceId> Engine::plugins_with_refused_state() const
     return plugins_.state_refused();
 }
 
+std::vector<std::int64_t> Engine::plugin_sandbox_processes() const
+{
+    return plugins_.sandbox_processes();
+}
+
 std::vector<DeviceId> Engine::missing_plugins() const
 {
     return plugins_.missing();
@@ -781,17 +793,17 @@ void Engine::take_parameters() noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::send_parameters(Sandbox& sandbox) noexcept EVENFLOW_REALTIME
+void Engine::send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME
 {
     std::size_t kept = 0;
     for (std::size_t n = 0; n < held_parameter_count_; ++n) {
         const ParameterCommand& command = held_parameters_[n];
         bool sent = current_ != nullptr
-                    && current_->send_parameter(sandbox, command.instance, command.parameter,
+                    && current_->send_parameter(round, command.instance, command.parameter,
                                                 command.value);
         for (const Retiring& retiring : retiring_) {
             if (!sent && retiring.graph != nullptr) {
-                sent = retiring.graph->send_parameter(sandbox, command.instance,
+                sent = retiring.graph->send_parameter(round, command.instance,
                                                       command.parameter, command.value);
             }
         }
@@ -868,57 +880,85 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
 void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
-    // One Sandbox for the engine (ADR 0005), whichever graph names it.
-    Sandbox* sandbox = current_ != nullptr ? current_->plugins_sandbox() : nullptr;
-    for (const Retiring& retiring : retiring_) {
-        if (sandbox == nullptr && retiring.graph != nullptr) {
-            sandbox = retiring.graph->plugins_sandbox();
-        }
-    }
-    // A Sandbox still busy with a block it was late for is not waited for
-    // again: its tracks play silence until it has caught up.
-    const bool begun =
-        sandbox != nullptr && sandbox->begin_block(static_cast<std::uint32_t>(frames));
-    Sandbox* block = begun ? sandbox : nullptr;
-    bool sent = current_ != nullptr
-                && current_->send_plugins(block, bus, first, frames, fade_frames_,
-                                          ticks_per_frame_);
+    // The tracks' clips render, and each chain is told whether it can play.
+    bool any = current_ != nullptr
+               && current_->prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_);
     for (const Retiring& retiring : retiring_) {
         if (retiring.graph != nullptr) {
-            sent = retiring.graph->send_plugins(block, bus, first, frames, fade_frames_,
-                                                ticks_per_frame_)
-                   || sent;
+            any = retiring.graph->prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_)
+                  || any;
         }
     }
-    if (sandbox == nullptr) {
+    if (!any) {
         return;
     }
-    bool on_time = begun;
-    if (begun && sent) {
+    // Round by round (see render_graph.hpp): every Sandbox that has work in a
+    // round is begun and handed its blocks before any is waited for, so they
+    // run at once; then each is waited for against one deadline for the whole
+    // block, the plugin wait from the first submit. A chain in one Sandbox is
+    // done in the first round; one across Sandboxes takes a round for each run
+    // of consecutive plugins in one Sandbox, so a block costs the longest chain's
+    // rounds, never a block of latency. The set of Sandboxes is gathered in a
+    // fixed array as the chains ask for them: nothing here allocates (RT-1).
+    BlockSandboxes& sandboxes = *block_sandboxes_;
+    sandboxes.begin_block(static_cast<std::uint32_t>(frames));
+    const std::int64_t limit = plugin_wait_.load(std::memory_order_relaxed);
+    const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;
+    const auto wait = std::chrono::nanoseconds{limit >= 0 ? limit : std::llround(half_block)};
+    std::chrono::steady_clock::time_point deadline{};
+    bool deadline_set = false;
+    for (std::uint32_t round = 0;; ++round) {
+        sandboxes.begin_round();
+        bool more = current_ != nullptr
+                    && current_->send_plugins(round, sandboxes, first, frames);
+        for (const Retiring& retiring : retiring_) {
+            if (retiring.graph != nullptr) {
+                more = retiring.graph->send_plugins(round, sandboxes, first, frames) || more;
+            }
+        }
         // Values the user set go with the block, on its first frame (PLG-20).
-        send_parameters(*sandbox);
-        sandbox->submit();
-        const std::int64_t limit = plugin_wait_.load(std::memory_order_relaxed);
-        const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;
-        const auto wait = std::chrono::nanoseconds{limit >= 0 ? limit : std::llround(half_block)};
-        on_time = sandbox->wait(wait);
-    }
-    if (on_time) {
-        sandbox_late_ = false;
-        return;
-    }
-    // Silence from the chains, not a stalled block (PLG-12).
-    if (current_ != nullptr) {
-        current_->plugins_late();
-    }
-    for (const Retiring& retiring : retiring_) {
-        if (retiring.graph != nullptr) {
-            retiring.graph->plugins_late();
+        send_parameters(round);
+        for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
+            if (turn.open) {
+                turn.sandbox->submit();
+            }
+        }
+        if (!deadline_set) {
+            deadline = std::chrono::steady_clock::now() + wait;
+            deadline_set = true;
+        }
+        for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
+            if (!turn.open) {
+                continue;
+            }
+            const auto left = std::max(deadline - std::chrono::steady_clock::now(),
+                                       std::chrono::steady_clock::duration::zero());
+            if (turn.sandbox->wait(std::chrono::duration_cast<std::chrono::nanoseconds>(left))) {
+                continue;
+            }
+            // Silence from the chains that ran in it, not a stalled block (PLG-12).
+            turn.late = true;
+            if (current_ != nullptr) {
+                current_->plugins_late(round, *turn.sandbox);
+            }
+            for (const Retiring& retiring : retiring_) {
+                if (retiring.graph != nullptr) {
+                    retiring.graph->plugins_late(round, *turn.sandbox);
+                }
+            }
+        }
+        if (!more) {
+            break;
         }
     }
-    if (!sandbox_late_) {
-        sandbox_late_ = true;
-        post_problem({ProblemKind::sandbox_late, 0, 0});
+    // Each Sandbox is reported once as late, until it has caught up.
+    for (const BlockSandboxes::Turn& turn : sandboxes.turns()) {
+        if (!turn.late) {
+            turn.sandbox->set_late_reported(false);
+        } else if (!turn.sandbox->late_reported()) {
+            turn.sandbox->set_late_reported(true);
+            post_problem({ProblemKind::sandbox_late, 0, 0});
+        }
     }
 }
 

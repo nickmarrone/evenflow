@@ -387,3 +387,65 @@ TEST_CASE("A rescan without the scanner program does nothing and says so", "[app
     CHECK_FALSE(manager.rescan(rig.plugins.folders(), false));
     CHECK_FALSE(manager.scanning());
 }
+
+TEST_CASE("The Sandbox mode and the plugins run alone reach the engine's Sandboxes",
+          "[app][plugins][PLG-10]")
+{
+    struct Case {
+        const char* what;
+        SandboxMode mode;
+        bool effect_alone;
+        std::size_t processes;
+    };
+    // The instrument and the effect, which the test plugins give one vendor.
+    const Case cases[] = {
+        {"Shared", SandboxMode::shared, false, 1},
+        {"By vendor", SandboxMode::by_vendor, false, 1},
+        {"Each plugin alone", SandboxMode::each_alone, false, 2},
+        {"Shared, the effect set to run alone", SandboxMode::shared, true, 2},
+    };
+    for (const Case& test : cases) {
+        DYNAMIC_SECTION(test.what)
+        {
+            Rig rig;
+            PluginManager manager(rig.engine, rig.setup());
+            std::vector<PluginKey> alone;
+            if (test.effect_alone) {
+                alone.push_back({PluginFormat::clap,
+                                 found_plugin(Kind::recorder_effect).id});
+            }
+            manager.set_sandbox_options(test.mode, alone);
+            manager.start();
+            REQUIRE(wait_until([&] { return manager.poll(); }));
+
+            Project project{rig.files.path() / "scratch", 4};
+            const TrackId keys = project.add_midi_track("Keys");
+            (void)project.set_instrument(keys, found_plugin(Kind::recorder_instrument));
+            const TrackId audio = project.add_audio_track("Audio");
+            (void)project.add_plugin_effect(audio, found_plugin(Kind::recorder_effect));
+            rig.engine.update(project);
+            CHECK(rig.engine.plugin_sandbox_processes().size() == test.processes);
+        }
+    }
+}
+
+TEST_CASE("A change of mode after the scan applies to the plugins that load from then on",
+          "[app][plugins][PLG-10]")
+{
+    Rig rig;
+    PluginManager manager(rig.engine, rig.setup());
+    manager.start();
+    REQUIRE(wait_until([&] { return manager.poll(); }));
+    Project project{rig.files.path() / "scratch", 4};
+    const TrackId keys = project.add_midi_track("Keys");
+    (void)project.set_instrument(keys, found_plugin(Kind::recorder_instrument));
+    rig.engine.update(project);
+    CHECK(rig.engine.plugin_sandbox_processes().size() == 1);
+
+    manager.set_sandbox_options(SandboxMode::each_alone, {});
+    CHECK(rig.engine.plugin_sandbox_processes().size() == 1); // the loaded one stays
+    const TrackId audio = project.add_audio_track("Audio");
+    (void)project.add_plugin_effect(audio, found_plugin(Kind::recorder_effect));
+    rig.engine.update(project);
+    CHECK(rig.engine.plugin_sandbox_processes().size() == 2);
+}

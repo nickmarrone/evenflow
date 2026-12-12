@@ -15,7 +15,8 @@
 // memory both processes share, wakes the Sandbox, and waits a bounded time for
 // the output, within the same block. A slot can take the output of the slot
 // before it, so a track's chain of effects costs one round trip, and every chain
-// in the Sandbox shares it. Nothing on the audio-thread side allocates, locks or
+// in the Sandbox shares it. With several Sandboxes (PLG-10) the engine begins
+// and submits each that has work, then waits for each in turn. Nothing on the audio-thread side allocates, locks or
 // performs I/O; its one wait is bounded (ADR 0014).
 //
 // A Sandbox that does not answer in time (it is slow, stopped, or has crashed)
@@ -215,6 +216,12 @@ public:
     [[nodiscard]] const float* output(SandboxSlot slot, std::size_t channel) const noexcept
         EVENFLOW_REALTIME;
 
+    // A mark for the owner of the audio thread: whether it has said, as a
+    // problem, that this Sandbox is late and has not caught up since. The
+    // Sandbox does nothing with it.
+    [[nodiscard]] bool late_reported() const noexcept EVENFLOW_REALTIME { return late_reported_; }
+    void set_late_reported(bool reported) noexcept EVENFLOW_REALTIME { late_reported_ = reported; }
+
     // Internal: the memory the two processes share (sandbox_protocol.hpp).
     struct Shared;
 
@@ -255,6 +262,7 @@ private:
     std::array<bool, slot_capacity> used_{};
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
+    bool late_reported_ = false;     // audio thread, see late_reported()
 };
 
 } // namespace evenflow::engine

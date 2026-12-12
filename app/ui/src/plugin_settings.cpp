@@ -160,6 +160,21 @@ bool PluginSettings::set_added_enabled(const std::filesystem::path& folder, bool
     return true;
 }
 
+bool PluginSettings::runs_alone(const engine::PluginKey& plugin) const
+{
+    return std::ranges::find(run_alone_, plugin) != run_alone_.end();
+}
+
+void PluginSettings::set_run_alone(const engine::PluginKey& plugin, bool alone)
+{
+    const auto found = std::ranges::find(run_alone_, plugin);
+    if (alone && found == run_alone_.end()) {
+        run_alone_.push_back(plugin);
+    } else if (!alone && found != run_alone_.end()) {
+        run_alone_.erase(found);
+    }
+}
+
 std::filesystem::path plugin_settings_file(const std::filesystem::path& settings_folder)
 {
     return settings_folder / "plugins.conf";
@@ -175,6 +190,13 @@ std::string to_text(const PluginSettings& settings)
     for (const engine::ScanFolder& folder : settings.added()) {
         out << "folder\t" << (folder.enabled ? "on" : "off") << '\t'
             << escape(text_of(folder.path)) << '\n';
+    }
+    if (settings.sandbox_mode() != engine::SandboxMode::shared) {
+        out << "sandbox_mode\t" << engine::sandbox_mode_word(settings.sandbox_mode()) << '\n';
+    }
+    for (const engine::PluginKey& plugin : settings.run_alone()) {
+        out << "run_alone\t" << engine::plugin_format_word(plugin.format) << '\t'
+            << escape(plugin.id) << '\n';
     }
     return out.str();
 }
@@ -230,6 +252,20 @@ std::optional<PluginSettings> plugin_settings_from_text(std::string_view text, s
             // A repeat of a folder keeps the first.
             if (settings.add_folder(folder, {})) {
                 settings.set_added_enabled(folder, fields[1] == "on");
+            }
+        } else if (key == "sandbox_mode") {
+            // A word this version does not know leaves the mode as it was.
+            if (fields.size() == 2) {
+                if (const auto mode = engine::sandbox_mode_from_word(fields[1])) {
+                    settings.set_sandbox_mode(*mode);
+                }
+            }
+        } else if (key == "run_alone") {
+            // A plugin of a format this version does not know, or with no id, is skipped.
+            if (fields.size() == 3 && !fields[2].empty()) {
+                if (const auto format = engine::plugin_format_from_word(fields[1])) {
+                    settings.set_run_alone({*format, unescape(fields[2])}, true);
+                }
             }
         }
         // Anything else is from a newer version: ignored.

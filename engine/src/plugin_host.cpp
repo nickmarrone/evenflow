@@ -66,6 +66,27 @@ StateFile read_state_file(const std::vector<std::filesystem::path>& folders, Dev
 
 } // namespace
 
+std::string_view sandbox_mode_word(SandboxMode mode) noexcept
+{
+    switch (mode) {
+    case SandboxMode::shared: return "shared";
+    case SandboxMode::by_vendor: return "by_vendor";
+    case SandboxMode::each_alone: return "each_alone";
+    }
+    return "shared";
+}
+
+std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcept
+{
+    for (const SandboxMode mode :
+         {SandboxMode::shared, SandboxMode::by_vendor, SandboxMode::each_alone}) {
+        if (word == sandbox_mode_word(mode)) {
+            return mode;
+        }
+    }
+    return std::nullopt;
+}
+
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames) noexcept
     : sandbox_(std::move(sandbox)),
@@ -98,6 +119,7 @@ void PluginHost::set_state_folders(std::vector<std::filesystem::path> folders)
 void PluginHost::forget() noexcept
 {
     entries_.clear();
+    prune_cells();
 }
 
 std::vector<DeviceId> PluginHost::state_refused() const
@@ -124,8 +146,11 @@ void PluginHost::set_hosting(PluginHosting hosting)
     std::erase_if(entries_, [](const Entry& entry) {
         return entry.plugin == nullptr && entry.job == nullptr;
     });
-    const std::lock_guard lock(sandbox_->mutex);
-    sandbox_->failed = false;
+    prune_cells();
+    for (const CellEntry& entry : cells_) {
+        const std::lock_guard lock(entry.cell->mutex);
+        entry.cell->failed = false;
+    }
 }
 
 void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noexcept
@@ -160,13 +185,14 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
                 plugin->max_frames_ = max_frames_;
             } catch (const SandboxError&) {
                 entry.plugin = nullptr;
+                entry.cell = nullptr;
             }
         }
         return {.plugin = entry.plugin, .loading = false};
     }
     Entry entry{.id = device.id, .format = device.format, .plugin_id = device.plugin_id,
-                .plugin = nullptr, .job = nullptr, .used = true};
-    entry.job = start_load(device);
+                .plugin = nullptr, .job = nullptr, .cell = nullptr, .used = true};
+    entry.job = start_load(entry, device);
     if (entry.job != nullptr && hosting_.loading == PluginLoading::blocking) {
         // Waits for it here, on this thread.
         while (!entry.job->done.load(std::memory_order_acquire)) {
@@ -175,6 +201,9 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         entry.plugin = std::move(entry.job->result);
         entry.state_refused = entry.job->state_refused;
         entry.job = nullptr;
+        if (entry.plugin == nullptr) {
+            entry.cell = nullptr;
+        }
     }
     entries_.push_back(std::move(entry));
     const Entry& added = entries_.back();
@@ -189,8 +218,14 @@ bool PluginHost::collect_loads()
             entry.plugin = std::move(entry.job->result);
             entry.state_refused = entry.job->state_refused;
             entry.job = nullptr;
+            if (entry.plugin == nullptr) {
+                entry.cell = nullptr; // it did not load: nothing of it is in the Sandbox
+            }
             any = true;
         }
+    }
+    if (any) {
+        prune_cells();
     }
     return any;
 }
@@ -214,6 +249,7 @@ std::vector<DeviceId> PluginHost::loading_devices() const
 void PluginHost::end_compile() noexcept
 {
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
+    prune_cells();
 }
 
 std::shared_ptr<HostedPlugin> PluginHost::find(DeviceId device) const
@@ -237,7 +273,55 @@ std::vector<DeviceId> PluginHost::missing() const
     return devices;
 }
 
-std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& device)
+std::vector<std::int64_t> PluginHost::sandbox_processes() const
+{
+    std::vector<std::int64_t> processes;
+    for (const Entry& entry : entries_) {
+        if (entry.plugin == nullptr) {
+            continue;
+        }
+        const std::int64_t id = entry.plugin->sandbox().process_id();
+        if (std::ranges::find(processes, id) == processes.end()) {
+            processes.push_back(id);
+        }
+    }
+    return processes;
+}
+
+std::shared_ptr<PluginHost::SandboxCell> PluginHost::cell_for(const PluginInfo& plugin,
+                                                              DeviceId device)
+{
+    // What the instance shares its Sandbox with (PLG-10). A plugin set to run
+    // alone has a Sandbox for each instance, whatever the mode.
+    std::string key = "all";
+    const bool alone = hosting_.sandbox_mode == SandboxMode::each_alone
+                       || std::ranges::any_of(hosting_.run_alone, [&](const PluginKey& listed) {
+                              return listed.format == plugin.format && listed.id == plugin.id;
+                          });
+    if (alone) {
+        key = "instance " + std::to_string(static_cast<std::uint64_t>(device));
+    } else if (hosting_.sandbox_mode == SandboxMode::by_vendor) {
+        key = "vendor " + plugin.vendor; // no vendor: all of those share one
+    }
+    for (const CellEntry& entry : cells_) {
+        if (entry.key == key) {
+            return entry.cell;
+        }
+    }
+    cells_.push_back({std::move(key), std::make_shared<SandboxCell>()});
+    return cells_.back().cell;
+}
+
+void PluginHost::prune_cells()
+{
+    std::erase_if(cells_, [this](const CellEntry& cell) {
+        return std::ranges::none_of(entries_, [&](const Entry& entry) {
+            return entry.cell == cell.cell && (entry.plugin != nullptr || entry.job != nullptr);
+        });
+    });
+}
+
+std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const PluginDevice& device)
 {
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {
         return plugin.format == device.format && plugin.id == device.plugin_id;
@@ -249,7 +333,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
         loader_ = std::make_unique<BackgroundWorker>();
     }
     auto job = std::make_shared<LoadJob>();
-    loader_->post([job, cell = sandbox_, executable = hosting_.sandbox, file = installed->file,
+    entry.cell = cell_for(*installed, device.id);
+    loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
                    folders = state_folders_, device_id = device.id] {
         try {

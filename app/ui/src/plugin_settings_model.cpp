@@ -57,6 +57,8 @@ PluginSettingsModel::PluginSettingsModel(PluginManager& manager, Setup setup)
       load_trouble_(std::move(setup.load_trouble))
 {
     refresh_disabled();
+    // The saved choices are the engine's from the start.
+    manager_.set_sandbox_options(settings_.sandbox_mode(), settings_.run_alone());
 }
 
 std::vector<PluginSettingsModel::FolderRow> PluginSettingsModel::folders() const
@@ -128,6 +130,55 @@ std::string PluginSettingsModel::remove_folder(std::size_t row)
     settings_.remove_folder(settings_.added()[row - standard_.size()].path);
     needs_rescan_ = true;
     return save();
+}
+
+std::string PluginSettingsModel::set_sandbox_mode(engine::SandboxMode mode)
+{
+    if (mode == settings_.sandbox_mode()) {
+        return {};
+    }
+    settings_.set_sandbox_mode(mode);
+    manager_.set_sandbox_options(settings_.sandbox_mode(), settings_.run_alone());
+    return save();
+}
+
+std::vector<PluginSettingsModel::SandboxRow> PluginSettingsModel::sandbox_rows() const
+{
+    std::vector<SandboxRow> rows;
+    for (const engine::PluginInfo& plugin : manager_.catalog().plugins()) {
+        const engine::PluginKey key{plugin.format, plugin.id};
+        rows.push_back({key, plugin.name, plugin.vendor, settings_.runs_alone(key), true});
+    }
+    for (const engine::PluginKey& key : settings_.run_alone()) {
+        if (std::ranges::none_of(rows, [&](const SandboxRow& row) { return row.key == key; })) {
+            rows.push_back({key, key.id, {}, true, false});
+        }
+    }
+    return rows;
+}
+
+std::string PluginSettingsModel::set_run_alone(std::size_t row, bool alone)
+{
+    const std::vector<SandboxRow> rows = sandbox_rows();
+    if (row >= rows.size()) {
+        return "There is no such plugin.";
+    }
+    if (rows[row].alone == alone) {
+        return {};
+    }
+    settings_.set_run_alone(rows[row].key, alone);
+    manager_.set_sandbox_options(settings_.sandbox_mode(), settings_.run_alone());
+    return save();
+}
+
+std::string PluginSettingsModel::sandbox_help()
+{
+    return "Shared runs every plugin in one process. By vendor runs each vendor's plugins in "
+           "a process of their own, and Each plugin alone gives every plugin its own. A "
+           "plugin set to run alone gets a process for each of its instances in any mode. "
+           "Each extra process adds a little CPU time, but no delay. A change applies to "
+           "plugins loaded from now on; the plugins already loaded move when the Project is "
+           "next opened.";
 }
 
 std::string PluginSettingsModel::rescan(bool clean)

@@ -16,6 +16,9 @@
 #include <vector>
 
 using namespace evenflow::app;
+using evenflow::engine::PluginFormat;
+using evenflow::engine::PluginKey;
+using evenflow::engine::SandboxMode;
 using evenflow::engine::ScanFolder;
 using evenflow::test::TempFolder;
 namespace fs = std::filesystem;
@@ -178,4 +181,82 @@ TEST_CASE("Saving over a file of ours replaces it and a failed save says why", "
     std::string error;
     CHECK_FALSE(save_plugin_settings(blocked, first, &error));
     CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("Plugins share one Sandbox and none runs alone until the user says otherwise",
+          "[app][plugins][PLG-10]")
+{
+    const PluginSettings settings;
+    CHECK(settings.sandbox_mode() == SandboxMode::shared);
+    CHECK(settings.run_alone().empty());
+    CHECK_FALSE(settings.runs_alone({PluginFormat::clap, "org.example.reverb"}));
+}
+
+TEST_CASE("The Sandbox mode and the plugins run alone survive a save and a load",
+          "[app][plugins][PLG-10]")
+{
+    PluginSettings settings;
+    settings.set_sandbox_mode(SandboxMode::by_vendor);
+    settings.set_run_alone({PluginFormat::clap, "org.example.reverb"}, true);
+    settings.set_run_alone({PluginFormat::vst3, "ABCDEF0123456789ABCDEF0123456789"}, true);
+    settings.set_run_alone({PluginFormat::clap, "tab\tand\\slash"}, true);
+    // The CLAP and VST3 builds of a plugin are two plugins; a repeat is one.
+    settings.set_run_alone({PluginFormat::clap, "org.example.reverb"}, true);
+    CHECK(settings.run_alone().size() == 3);
+    CHECK(settings.runs_alone({PluginFormat::clap, "org.example.reverb"}));
+    CHECK_FALSE(settings.runs_alone({PluginFormat::vst3, "org.example.reverb"}));
+    settings.set_run_alone({PluginFormat::clap, "org.example.reverb"}, false);
+    settings.set_run_alone({PluginFormat::clap, "org.example.reverb"}, false);
+    CHECK(settings.run_alone().size() == 2);
+    settings.set_run_alone({PluginFormat::clap, "org.example.reverb"}, true);
+
+    TempFolder folder;
+    const fs::path file = plugin_settings_file(folder.path());
+    REQUIRE(save_plugin_settings(file, settings));
+    const auto loaded = load_plugin_settings(file);
+
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+    CHECK(loaded->sandbox_mode() == SandboxMode::by_vendor);
+    CHECK(loaded->run_alone().size() == 3);
+    CHECK(loaded->runs_alone({PluginFormat::clap, "tab\tand\\slash"}));
+    CHECK(loaded->runs_alone({PluginFormat::vst3, "ABCDEF0123456789ABCDEF0123456789"}));
+}
+
+TEST_CASE("A settings file from before the Sandbox modes reads as Shared with none alone",
+          "[app][plugins][PLG-10]")
+{
+    const auto loaded = plugin_settings_from_text(
+        "evenflow-plugin-settings\t1\n"
+        "folder_off\t/usr/lib/clap\n"
+        "folder\ton\t/opt/a\n");
+
+    REQUIRE(loaded);
+    CHECK(loaded->sandbox_mode() == SandboxMode::shared);
+    CHECK(loaded->run_alone().empty());
+    // The file's version is still 1: a settings file of ours does not change
+    // shape, it only has lines more.
+    CHECK(to_text(*loaded).starts_with("evenflow-plugin-settings\t1\n"));
+    // A default is not written, so an older version reads what a newer wrote.
+    CHECK(to_text(*loaded).find("sandbox_mode") == std::string::npos);
+}
+
+TEST_CASE("A mode word or a plugin line that is not understood is ignored",
+          "[app][plugins][PLG-10]")
+{
+    const auto loaded = plugin_settings_from_text(
+        "evenflow-plugin-settings\t1\n"
+        "sandbox_mode\tby_vendor\n"
+        "sandbox_mode\tsomething_newer\n"
+        "run_alone\tclap\torg.example.a\n"
+        "run_alone\tclap\torg.example.a\n"
+        "run_alone\tau\torg.example.b\n"
+        "run_alone\tclap\n"
+        "run_alone\tvst3\t\n");
+
+    REQUIRE(loaded);
+    // The mode is the last one that was understood.
+    CHECK(loaded->sandbox_mode() == SandboxMode::by_vendor);
+    REQUIRE(loaded->run_alone().size() == 1);
+    CHECK(loaded->run_alone()[0] == PluginKey{PluginFormat::clap, "org.example.a"});
 }

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// How the engine runs the plugins in a Project: in one shared Sandbox
-// process (ADR 0005, PLG-11), one instance for each plugin of the Project
-// last compiled. A plugin loads on a thread of its own, off the audio thread
+// How the engine runs the plugins in a Project: in Sandbox processes (ADR
+// 0005, PLG-10, PLG-11), one instance for each plugin of the Project last
+// compiled. Which Sandbox an instance goes to follows the Sandbox mode: one for
+// all of them (the default), one for each vendor, or one for each instance; and
+// a plugin set to run alone gets a Sandbox for each of its instances, in any
+// mode. A Sandbox with no plugins left ends. A plugin loads on a thread of its own, off the audio thread
 // and the UI thread (PLG-13): until it is ready the render graph plays its
 // place in the chain as a pass-through, and the engine compiles the Project
 // again, handing over a graph that runs it, once it is.
@@ -21,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace evenflow::engine {
@@ -36,6 +40,30 @@ enum class PluginLoading : std::uint8_t {
     blocking,
 };
 
+// How plugins are spread over Sandbox processes (PLG-10).
+enum class SandboxMode : std::uint8_t {
+    // One Sandbox runs every plugin. The default: each extra process adds a
+    // cross-process round trip to the block (ADR 0005).
+    shared,
+    // One Sandbox for each vendor the scan found (PluginInfo::vendor); plugins
+    // with no vendor share one.
+    by_vendor,
+    // One Sandbox for each plugin instance.
+    each_alone,
+};
+
+// The word a mode is stored as ("shared", "by_vendor", "each_alone"), and back.
+[[nodiscard]] std::string_view sandbox_mode_word(SandboxMode mode) noexcept;
+[[nodiscard]] std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcept;
+
+// A plugin by its identity: its format and id (the scan's PluginInfo).
+struct PluginKey {
+    PluginFormat format = PluginFormat::clap;
+    std::string id;
+
+    friend bool operator==(const PluginKey&, const PluginKey&) = default;
+};
+
 // Where the engine finds the plugins a Project uses, and how it runs them.
 struct PluginHosting {
     // The Sandbox program, started when the first plugin loads. Empty: there
@@ -49,6 +77,11 @@ struct PluginHosting {
     // leaves half the block for the rest of the Project.
     std::optional<std::chrono::nanoseconds> wait;
     PluginLoading loading = PluginLoading::background;
+    // How plugins are spread over Sandboxes, and the plugins set to run alone
+    // on top of that (PLG-10). Plugins that load from now on go where this says;
+    // an instance already loaded stays in the Sandbox it is in.
+    SandboxMode sandbox_mode = SandboxMode::shared;
+    std::vector<PluginKey> run_alone = {};
 };
 
 
@@ -145,6 +178,10 @@ public:
     // The devices of the last compile that cannot play: not installed, or
     // would not load (PLG-50); not those still loading.
     [[nodiscard]] std::vector<DeviceId> missing() const;
+    // The process ids of the Sandboxes that hold a plugin of the last compile,
+    // each once, in no particular order: with the mode, one for the lot, one for
+    // each vendor, or one for each instance (PLG-10).
+    [[nodiscard]] std::vector<std::int64_t> sandbox_processes() const;
 
 private:
     // A load in progress on the loader thread.
@@ -153,12 +190,18 @@ private:
         std::shared_ptr<HostedPlugin> result; // written before `done`
         bool state_refused = false;           // written before `done`
     };
-    // The one Sandbox, started by the first load, which runs on the loader
+    // A Sandbox, started by the first load into it, which runs on the loader
     // thread, so the UI thread never waits for the process to start.
     struct SandboxCell {
         std::mutex mutex;
         std::shared_ptr<Sandbox> sandbox;
         bool failed = false;
+    };
+    // The cell that groups the plugins sharing a Sandbox (PLG-10): `key` says
+    // which (see cell_for()).
+    struct CellEntry {
+        std::string key;
+        std::shared_ptr<SandboxCell> cell;
     };
     struct Entry {
         DeviceId id{};
@@ -166,17 +209,24 @@ private:
         std::string plugin_id;
         std::shared_ptr<HostedPlugin> plugin; // null: it did not load, or is loading
         std::shared_ptr<LoadJob> job;         // set while it loads
+        std::shared_ptr<SandboxCell> cell;    // the Sandbox it loads into or is in
         bool state_refused = false;
         bool used = false;
     };
 
     // Starts loading `device` as of the settings now; false if it can never
     // load (not installed...), in which case it is missing.
-    std::shared_ptr<LoadJob> start_load(const PluginDevice& device);
+    std::shared_ptr<LoadJob> start_load(Entry& entry, const PluginDevice& device);
+    // The cell the instance of `device` of `plugin` goes in, as of the mode now
+    // (made if there is none yet).
+    std::shared_ptr<SandboxCell> cell_for(const PluginInfo& plugin, DeviceId device);
+    // Lets go of the cells no plugin loaded or loading uses, so their
+    // Sandboxes end once no graph runs a plugin in them either.
+    void prune_cells();
 
     PluginHosting hosting_;
     std::vector<std::filesystem::path> state_folders_;
-    std::shared_ptr<SandboxCell> sandbox_ = std::make_shared<SandboxCell>();
+    std::vector<CellEntry> cells_;
     std::vector<Entry> entries_;
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;

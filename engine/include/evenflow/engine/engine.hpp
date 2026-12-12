@@ -29,6 +29,7 @@
 namespace evenflow::engine {
 
 class RenderGraph;
+class BlockSandboxes;
 class StretcherPool;
 struct PitchSetting;
 struct MixBus;
@@ -113,15 +114,21 @@ struct TrackPlayback {
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
 //
 // A track's plugins (an Audio Track's effects; a MIDI Track's Instrument and
-// the effects after it) run in one shared Sandbox process (ADR 0005, PLG-11),
-// loaded by update() from the plugins set_plugin_hosting() names. Each block
-// the tracks with plugins hand their audio, or the notes for their Instrument
-// on their frames with note ids (PLG-24), to the Sandbox, which
-// processes every chain while the engine waits, and their sound in the mix is
-// what comes back: no latency is added. The wait is bounded: a Sandbox that
-// misses it leaves those tracks silent, without stalling the rest (PLG-12),
-// and posts a sandbox_late problem; until it has caught up it is not waited
-// for again. A missing plugin silences its track and posts missing_plugin
+// the effects after it) run in Sandbox processes (ADR 0005, PLG-10, PLG-11),
+// loaded by update() from the plugins set_plugin_hosting() names: one shared
+// Sandbox, one for each vendor, or one for each plugin, as the hosting says
+// (plus the plugins it sets to run alone). Each block the tracks with plugins
+// hand their audio, or the notes for their Instrument on their frames with
+// note ids (PLG-24), to their Sandboxes, which process every chain while the
+// engine waits, and their sound in the mix is what comes back: no latency is
+// added. Every Sandbox with work is handed its block before any is waited for,
+// so they run at once, and all waits end by one deadline for the block. A chain
+// of plugins across Sandboxes runs in the block too, in rounds: one round trip
+// for each run of consecutive plugins in one Sandbox (see render_graph.hpp). The
+// wait is bounded: a Sandbox that misses it leaves its own plugins' tracks
+// silent, without stalling the rest or the other Sandboxes (PLG-12), and posts
+// a sandbox_late problem, once for each Sandbox; until it has caught up it is
+// not waited for again. A missing plugin silences its track and posts missing_plugin
 // (PLG-50). An Instrument an edit takes away fades out like a removed clip. A
 // track with an Instrument sends no notes to a MIDI output port (TRK-12).
 //
@@ -140,10 +147,10 @@ public:
     // every one ends by itself (proposed).
     static constexpr double preview_seconds = 0.25;
 
-    Engine() = default;
+    Engine();
     // With another time source for the dropout and CPU load measurement
     // (RT-4), so a test can stall a block deterministically.
-    explicit Engine(PerformanceMonitor::Clock clock) : performance_(clock) {}
+    explicit Engine(PerformanceMonitor::Clock clock);
     ~Engine() override;
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -238,6 +245,12 @@ public:
     // (PLG-13): their place in the chain passes audio through until they are
     // ready.
     [[nodiscard]] std::vector<DeviceId> loading_plugins() const;
+
+    // The process ids of the Sandboxes running the plugins of the Project last
+    // handed over, each once (PLG-10): how many there are follows the mode in
+    // the hosting, and a Sandbox none of them is in has ended or is ending.
+    // Only plugins that finished loading count.
+    [[nodiscard]] std::vector<std::int64_t> plugin_sandbox_processes() const;
 
     // The plugins of the Project last handed over that cannot play: not
     // installed, or would not load (PLG-50); not those still loading. Empty before prepare(): nothing
@@ -411,8 +424,9 @@ private:
     void apply_previews() noexcept EVENFLOW_REALTIME;
     // Takes the parameter values the UI set into `held_parameters_`.
     void take_parameters() noexcept EVENFLOW_REALTIME;
-    // Sends the held parameter values to their plugins' chains in the block begun.
-    void send_parameters(Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
+    // Sends the held parameter values whose plugins run in `round` of the
+    // block, to their Sandboxes' blocks begun.
+    void send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, const ClipCommand& command,
@@ -497,8 +511,8 @@ private:
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;
-    // The Sandbox missed a block and has not caught up yet: already reported.
-    bool sandbox_late_ = false;
+    // Audio thread: the Sandboxes with work in the device block being rendered.
+    std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.
     double ticks_per_frame_ = 0.0;
