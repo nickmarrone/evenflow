@@ -6,6 +6,7 @@ add_subdirectory(test_plugins)
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     app/audio_session_test.cpp
+    app/app_preferences_test.cpp
     app/audio_settings_test.cpp
     app/chain_devices_test.cpp
     app/chain_model_test.cpp
@@ -43,6 +44,7 @@ add_executable(evenflow_tests
     engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp
+    engine/transpose_test.cpp
     engine/live_tempo_test.cpp
     engine/decode_cache_test.cpp
     engine/durable_file_test.cpp

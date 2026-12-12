@@ -33,7 +33,7 @@ namespace evenflow::app {
 class ClipView final : public juce::Component, private juce::Timer {
 public:
     // The least height that shows every property.
-    static constexpr int preferred_height = 164;
+    static constexpr int preferred_height = 194;
 
     // The height of the detail area while a MIDI clip is selected: tall enough
     // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
@@ -156,6 +156,14 @@ private:
     juce::Label gain_caption_;
     ValueSlider gain_;
     ClipModel::Target gain_target_;
+    // Pitch (AUD-43): only a stretched clip in High quality has them.
+    juce::Label transpose_caption_;
+    ValueSlider transpose_;
+    ClipModel::Target transpose_target_;
+    juce::Label detune_caption_;
+    ValueSlider detune_;
+    ClipModel::Target detune_target_;
+    juce::ToggleButton formants_{"Keep formants"};
     Waveform waveform_;
     NoteEditorView editor_;
 };

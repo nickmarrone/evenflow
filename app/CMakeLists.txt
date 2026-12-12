@@ -6,6 +6,7 @@
 # JUCE-free and GUI-free, so it builds and is tested on every platform.
 add_library(evenflow_app_ui
     ui/src/audio_session.cpp
+    ui/src/app_preferences.cpp
     ui/src/audio_settings.cpp
     ui/src/chain_model.cpp
     ui/src/clip_model.cpp

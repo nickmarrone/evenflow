@@ -1189,7 +1189,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     const bool loops = clip.loop && loop_length > 0;
                     plan = std::make_shared<const StretchPlan>(StretchPlan{
                         .stretchers = clip.stretch_mode == StretchMode::high_quality && stretchers
-                                          ? stretchers(track.id)
+                                          ? stretchers(track.id,
+                                                       {.scale = clip.sounding_pitch_scale(),
+                                                        .preserve_formants =
+                                                            clip.sounding_pitch_scale() != 1.0
+                                                            && clip.preserve_formants})
                                           : nullptr,
                         .map = AnchorMap(clip.anchors,
                                          static_cast<double>(played.sample_rate())
@@ -1199,7 +1203,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                         .end_tick = static_cast<double>(end),
                         .loop = loops,
                         .loop_start_tick = static_cast<double>(loop_start),
-                        .loop_end_tick = static_cast<double>(loop_start + loop_length)});
+                        .loop_end_tick = static_cast<double>(loop_start + loop_length),
+                        .pitch_scale = clip.sounding_pitch_scale()});
                 }
                 node.clips.push_back(ClipNode{
                     .id = clip.id,

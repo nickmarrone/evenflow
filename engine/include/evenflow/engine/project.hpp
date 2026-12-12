@@ -52,6 +52,10 @@ struct Colour {
 struct AudioClip {
     // The loudest gain a clip can have, in decibels (AUD-42).
     static constexpr double max_gain_db = 24.0;
+    // The most a clip is transposed, in semitones either way, and detuned, in
+    // cents either way (AUD-43).
+    static constexpr int max_transpose = 48;
+    static constexpr double max_detune_cents = 50.0;
 
     ClipId id{};
     // The file's name without its extension (AUD-45).
@@ -111,6 +115,25 @@ struct AudioClip {
     bool loop = false;
     std::optional<Tick> loop_start{};
     std::optional<Tick> loop_length{};
+
+    // Pitch (AUD-43): the clip's pitch is moved by `transpose` semitones and
+    // `detune_cents` cents without changing its timing. It needs Stretch on
+    // and High quality (AUD-30); the values are kept, but do not sound, while
+    // the clip is in Repitch or unstretched. `preserve_formants` keeps the
+    // timbre of voices where it is when the pitch moves.
+    int transpose = 0;
+    double detune_cents = 0.0;
+    bool preserve_formants = false;
+
+    // The factor the clip's frequencies are multiplied by: exactly 1 without a
+    // transposition or detune.
+    [[nodiscard]] double pitch_scale() const;
+    // The pitch scale that sounds: 1 unless the clip is stretched in High
+    // quality.
+    [[nodiscard]] double sounding_pitch_scale() const
+    {
+        return stretch && stretch_mode == StretchMode::high_quality ? pitch_scale() : 1.0;
+    }
 
     // The end of the part that plays: `end`, or the file's end.
     [[nodiscard]] std::size_t region_end() const noexcept
@@ -418,6 +441,14 @@ public:
     // signature. Turning it off ends the clip's loop (AUD-12).
     void set_clip_stretch(TrackId track, std::size_t scene, bool stretch);
     void set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode);
+    // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
+    // either way. Throws std::invalid_argument outside that, or if the clip is
+    // not stretched in High quality (AUD-30).
+    void set_clip_transpose(TrackId track, std::size_t scene, int semitones);
+    // Detunes by `cents`, within AudioClip::max_detune_cents either way; same
+    // requirements.
+    void set_clip_detune_cents(TrackId track, std::size_t scene, double cents);
+    void set_clip_preserve_formants(TrackId track, std::size_t scene, bool preserve);
     // Replaces the Anchors (AUD-21, AUD-26): see valid_anchors(). The clip's
     // region and loop stay where they are in ticks.
     void set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors);

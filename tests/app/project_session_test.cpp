@@ -250,3 +250,17 @@ TEST_CASE("Save As from a never-saved Project brings its imported media along",
     REQUIRE(reopened.tracks()[0].slots[0].clip.has_value());
     CHECK(reopened.tracks()[0].slots[0].clip->audio->frames() == 10);
 }
+
+TEST_CASE("The default Stretch mode lasts across new and opened Projects", "[app][AUD-31]")
+{
+    using evenflow::engine::StretchMode;
+    App app;
+    CHECK(app.session.default_stretch_mode() == StretchMode::high_quality);
+    CHECK(app.session.grid().default_stretch_mode() == StretchMode::high_quality);
+    app.session.set_default_stretch_mode(StretchMode::repitch);
+    CHECK(app.session.grid().default_stretch_mode() == StretchMode::repitch);
+
+    app.session.save_as(app.elsewhere.path() / "Saved");
+    app.session.open(app.elsewhere.path() / "Saved");
+    CHECK(app.session.grid().default_stretch_mode() == StretchMode::repitch);
+}

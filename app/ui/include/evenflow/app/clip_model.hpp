@@ -98,6 +98,13 @@ public:
         bool declick = true;
         bool stretch = false;
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
+        // Pitch (AUD-43): semitones and cents, whether the formants are kept,
+        // and whether the clip can be transposed at all: only a stretched clip
+        // in High quality can (AUD-30).
+        int transpose = 0;
+        double detune_cents = 0.0;
+        bool preserve_formants = false;
+        bool can_transpose = false;
         std::shared_ptr<const engine::WaveformOverview> overview;
         Markers markers;
 
@@ -145,6 +152,17 @@ public:
     // Project. poll() hands over the last of a drag.
     std::string set_gain_db(const Target& target, double gain_db, Gesture gesture = {});
     static constexpr std::chrono::milliseconds gain_interval{50};
+    // Transpose by `semitones` and detune by `cents` (AUD-43), from -48 to 48
+    // and -50 to 50 (what is beyond is the limit). Only a stretched clip in
+    // High quality sounds transposed or detuned; any other is refused, saying
+    // so. A drag, made with a gesture, is one undo step; the engine is handed
+    // it, by poll(), once the drag has been still for pitch_interval, because
+    // each new pitch makes stretchers for it, which takes a moment.
+    std::string set_transpose(const Target& target, int semitones, Gesture gesture = {});
+    std::string set_detune_cents(const Target& target, double cents, Gesture gesture = {});
+    // Keeps a transposed voice's timbre where it was (AUD-30).
+    std::string set_preserve_formants(const Target& target, bool preserve);
+    static constexpr std::chrono::milliseconds pitch_interval{250};
 
     // Anchors of a stretched audio clip (AUD-22 to AUD-25). `tick` is a
     // position in the clip, `index` an Anchor's place in View::anchors, and
@@ -191,6 +209,10 @@ public:
     // silence, to +24 dB (AUD-42).
     static constexpr double gain_floor_db = -60.0;
     [[nodiscard]] static ControlSpec gain_control();
+    // The transpose slider, -48 to +48 semitones in whole steps, and the detune
+    // slider, -50 to +50 cents (AUD-43).
+    [[nodiscard]] static ControlSpec transpose_control();
+    [[nodiscard]] static ControlSpec detune_control();
     [[nodiscard]] static double gain_from_control(double value) noexcept;
     [[nodiscard]] static double control_from_gain(double gain_db) noexcept;
 
@@ -213,7 +235,10 @@ private:
     // the message, if any, and may throw what a Project's setters throw.
     // The edit is recorded as an undo step called `name`.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {});
+    // A drag's edit (`gesture`) is handed over at most every `interval`, or,
+    // with `settle`, only once no edit has come for `interval`.
+    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+                     std::chrono::milliseconds interval = gain_interval, bool settle = false);
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
     std::string edit_anchors(const Target& target, std::string name, Make&& make,
@@ -227,6 +252,9 @@ private:
     Clock clock_;
     std::optional<std::chrono::steady_clock::time_point> handed_over_;
     bool held_back_ = false;
+    std::chrono::milliseconds hold_ = gain_interval; // how long the edit held back waits
+    bool settle_ = false;                            // ... for quiet rather than since the last
+    std::chrono::steady_clock::time_point last_edit_{};
 };
 
 } // namespace evenflow::app

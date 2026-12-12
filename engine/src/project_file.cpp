@@ -136,6 +136,9 @@ Value clip_value(const AudioClip& clip, SceneId scene)
     value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
                                                 ? "high_quality"
                                                 : "repitch"));
+    value.add("transpose", Value::number(clip.transpose));
+    value.add("detune_cents", Value::number(clip.detune_cents));
+    value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
     // One Anchor to a line (PRJ-3).
     Value& anchors = value.add("anchors", Value::array());
@@ -772,6 +775,28 @@ private:
         } else {
             invalid(member(value, "stretch_mode"),
                     "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
+        }
+        // Pitch (AUD-43) came after the first documents: without these keys, a
+        // clip is not transposed.
+        if (value.find("transpose") != nullptr) {
+            const double semitones = number(value, "transpose");
+            if (!(semitones >= -AudioClip::max_transpose && semitones <= AudioClip::max_transpose)
+                || semitones != std::floor(semitones)) {
+                invalid(member(value, "transpose"),
+                        "\"transpose\" must be a whole number of semitones from -48 to 48");
+            }
+            clip.transpose = static_cast<int>(semitones);
+        }
+        if (value.find("detune_cents") != nullptr) {
+            const double cents = number(value, "detune_cents");
+            if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
+                invalid(member(value, "detune_cents"),
+                        "\"detune_cents\" must be from -50 to 50");
+            }
+            clip.detune_cents = cents;
+        }
+        if (value.find("preserve_formants") != nullptr) {
+            clip.preserve_formants = boolean(value, "preserve_formants");
         }
         const double bpm = number(value, "source_tempo");
         if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&

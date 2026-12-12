@@ -109,6 +109,12 @@ void ProjectSession::poll_autosave()
     }
 }
 
+void ProjectSession::set_default_stretch_mode(engine::StretchMode mode)
+{
+    default_stretch_mode_ = mode;
+    grid_->set_default_stretch_mode(mode);
+}
+
 void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
     // The models and the history refer to the Project: gone before it is
@@ -122,6 +128,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     engine_.transport().set_tempo(project_->tempo());
     history_ = std::make_unique<UndoHistory>(*project_);
     grid_ = std::make_unique<GridModel>(*project_, engine_, history_.get());
+    grid_->set_default_stretch_mode(default_stretch_mode_);
     mixer_ = std::make_unique<MixerModel>(*project_, engine_, history_.get());
 }
 
