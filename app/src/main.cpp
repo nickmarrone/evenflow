@@ -10,8 +10,9 @@
 #include "clip_view.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
-#include "mixer_view.hpp"
 #include "midi_port_settings_page.hpp"
+#include "mixer_view.hpp"
+#include "modulation_view.hpp"
 #include "plugin_settings_page.hpp"
 #include "settings_folder.hpp"
 #include "shared_scroll.hpp"
@@ -114,12 +115,14 @@ public:
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
              std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
-          chain_(chain, plugins), clip_(clips, notes), mixer_(mixer, scroll_), status_(audio.status_line()),
+          modulation_model_(session, engine), chain_(chain, plugins), modulation_(modulation_model_),
+          clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine)
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(chain_);
+        addAndMakeVisible(modulation_);
         addAndMakeVisible(clip_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
@@ -151,12 +154,14 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
-        const int fixed = ChainView::preferred_height + MixerView::preferred_height;
+        const int fixed = ChainView::preferred_height + ModulationView::preferred_height
+                          + MixerView::preferred_height;
         // The detail area takes what it wants, but leaves the Grid some rows.
         const int clip_height = std::clamp(clip_.wanted_height(), ClipView::preferred_height,
                                            std::max(ClipView::preferred_height,
                                                     area.getHeight() - fixed - min_grid_height));
         clip_.setBounds(area.removeFromBottom(clip_height));
+        modulation_.setBounds(area.removeFromBottom(ModulationView::preferred_height));
         chain_.setBounds(area.removeFromBottom(ChainView::preferred_height));
         mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
         grid_.setBounds(area);
@@ -178,7 +183,10 @@ private:
     SharedScroll scroll_;
     TransportBar transport_bar_;
     GridView grid_;
+    // The track's LFOs and their mappings (UI-5); the mixer maps to volumes.
+    ModulationModel modulation_model_;
     ChainView chain_;
+    ModulationView modulation_;
     ClipView clip_;
     MixerView mixer_;
     StatusView status_;

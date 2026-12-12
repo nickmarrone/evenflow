@@ -8,6 +8,7 @@
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
@@ -318,6 +319,9 @@ struct Track {
     // with an Instrument plays that instead, and keeps the output it was
     // given for when the Instrument goes. Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
+    // The track's Modulators (LFO-1), in the order they were added. Their
+    // Amounts are the Project's (Project::amounts()).
+    std::vector<Lfo> modulators;
 
     friend bool operator==(const Track&, const Track&) = default;
 };
@@ -364,6 +368,7 @@ private:
 
     std::vector<Scene> scenes_;
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
+    std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
@@ -722,6 +727,34 @@ public:
     // if there is no such track or Scene.
     void remove_clip(TrackId track, std::size_t scene);
 
+    // ---- Modulation (LFO-1, MOD-2, MOD-9, MOD-10) ---------------------------
+    //
+    // These change the Project only; the engine plays them once handed the
+    // Project with Engine::update(). Each throws std::out_of_range for a
+    // track, Modulator or Amount that does not exist, and
+    // std::invalid_argument for a value out of range; the Project is then
+    // unchanged.
+
+    // Adds a sine LFO at the default rate to the track, after its others.
+    ModulatorId add_lfo(TrackId track);
+    // Removes the LFO and its Amounts (MOD-12).
+    void remove_lfo(ModulatorId lfo);
+    // From Lfo::min_rate_hz to Lfo::max_rate_hz.
+    void set_lfo_rate(ModulatorId lfo, double rate_hz);
+    // The track that holds the LFO.
+    [[nodiscard]] TrackId lfo_track(ModulatorId lfo) const;
+    [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
+
+    // Every Amount, in the order they were made (MOD-9: no limit).
+    [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
+    // Maps the LFO to `destination` with an Offset of `strength` (MOD-2,
+    // MOD-10). For now the Destination is on the LFO's own track
+    // (std::invalid_argument otherwise); MOD-11 lifts that.
+    AmountId add_offset(ModulatorId source, ModulationDestination destination, double strength);
+    // From -1 to +1 (MOD-2).
+    void set_amount_strength(AmountId amount, double strength);
+    void remove_amount(AmountId amount);
+
     // ---- Undo (PRJ-30) ------------------------------------------------------
 
     // The document as it is now. Each track and Slot that is as `previous`
@@ -745,6 +778,8 @@ private:
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
     CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
+    Lfo& lfo_in(ModulatorId lfo);
+    ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);
     MidiClip& midi_clip_in(TrackId track, std::size_t scene);
@@ -763,6 +798,7 @@ private:
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;
     std::vector<Track> tracks_;
+    std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;

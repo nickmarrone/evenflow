@@ -637,6 +637,21 @@ LevelReading Engine::track_level(TrackId track) noexcept
     return node != nullptr ? node->level.read() : LevelReading{};
 }
 
+std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
+{
+    // As in playback(): the adopted graph stays valid for this call.
+    RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    const TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
+    if (node == nullptr) {
+        return std::nullopt;
+    }
+    const double value = node->published_volume_db.load(std::memory_order_relaxed);
+    if (std::isnan(value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
@@ -854,7 +869,8 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
     const MixBus bus{.left = left_.data(),
                      .right = right_.data(),
                      .pool = pool_.get(),
-                     .meter_slot_frames = meter_slot_frames_};
+                     .meter_slot_frames = meter_slot_frames_,
+                     .seconds_per_frame = seconds_per_frame_};
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     const bool any_solo = current_ != nullptr && current_->any_solo();
