@@ -355,6 +355,10 @@ ClipModel::View ClipModel::view() const
     view.declick = clip.declick;
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
+    view.transpose = clip.transpose;
+    view.detune_cents = clip.detune_cents;
+    view.preserve_formants = clip.preserve_formants;
+    view.can_transpose = clip.stretch && clip.stretch_mode == engine::StretchMode::high_quality;
     view.overview = clip.overview;
     view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
@@ -395,13 +399,14 @@ void ClipModel::hand_over()
 
 void ClipModel::poll()
 {
-    if (held_back_ && clock_() - *handed_over_ >= gain_interval) {
+    if (held_back_ && clock_() - *handed_over_ >= hold_) {
         hand_over();
     }
 }
 
 template <class Make>
-std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture)
+std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
+                            std::chrono::milliseconds interval)
 {
     const std::optional<Place> place = find(target);
     if (!place) {
@@ -415,8 +420,9 @@ std::string ClipModel::edit(const Target& target, std::string name, Make&& make,
         // was missed, so that it is a message and not the end of the app.
         return "That cannot be done to this clip.";
     }
-    if (gesture && handed_over_ && clock_() - *handed_over_ < gain_interval) {
+    if (gesture && handed_over_ && clock_() - *handed_over_ < interval) {
         held_back_ = true; // a drag: poll() hands over the last of it
+        hold_ = interval;
     } else {
         hand_over();
     }
@@ -593,6 +599,69 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
         session_.project().set_clip_stretch_mode(place.track, place.scene, mode);
         return {};
     });
+}
+
+namespace {
+const char* const need_high_quality =
+    "Only a stretched clip in High quality can be transposed or detuned.";
+}
+
+std::string ClipModel::set_transpose(const Target& target, int semitones, Gesture gesture)
+{
+    semitones = std::clamp(semitones, -engine::AudioClip::max_transpose,
+                           engine::AudioClip::max_transpose);
+    return edit(
+        target, "Change Transpose",
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return not_audio;
+            }
+            if (semitones != 0 && !(place.audio->stretch
+                                    && place.audio->stretch_mode
+                                           == engine::StretchMode::high_quality)) {
+                return need_high_quality;
+            }
+            session_.project().set_clip_transpose(place.track, place.scene, semitones);
+            return {};
+        },
+        gesture, pitch_interval);
+}
+
+std::string ClipModel::set_detune_cents(const Target& target, double cents, Gesture gesture)
+{
+    if (std::isnan(cents)) {
+        return "That is not an amount of cents.";
+    }
+    cents = std::clamp(cents, -engine::AudioClip::max_detune_cents,
+                       engine::AudioClip::max_detune_cents);
+    return edit(
+        target, "Change Detune",
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return not_audio;
+            }
+            if (cents != 0.0 && !(place.audio->stretch
+                                  && place.audio->stretch_mode
+                                         == engine::StretchMode::high_quality)) {
+                return need_high_quality;
+            }
+            session_.project().set_clip_detune_cents(place.track, place.scene, cents);
+            return {};
+        },
+        gesture, pitch_interval);
+}
+
+std::string ClipModel::set_preserve_formants(const Target& target, bool preserve)
+{
+    return edit(target, preserve ? "Preserve Formants" : "Do Not Preserve Formants",
+                [&](const Place& place) -> std::string {
+                    if (place.audio == nullptr) {
+                        return not_audio;
+                    }
+                    session_.project().set_clip_preserve_formants(place.track, place.scene,
+                                                                  preserve);
+                    return {};
+                });
 }
 
 std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture gesture)
