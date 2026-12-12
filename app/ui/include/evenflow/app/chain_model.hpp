@@ -37,14 +37,27 @@ struct DeviceOutputs {
 // as CV, with their spans, and the names of the MIDI output ports.
 [[nodiscard]] DeviceOutputs device_outputs_of(const AudioSettings& settings);
 
+// A setting of the pitch and gate device (CV-11..CV-14), each with its own
+// control (ChainModel::pitch_gate_control()).
+enum class PitchGateSetting : std::uint8_t {
+    reference_note,
+    transpose,
+    fine_tune,
+    bend_range,
+    gate_volts,
+    retrigger_ms,
+    velocity_max_volts,
+};
+
 // What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
-// PLG-4, CV-20): the selected track's chain, and the edits that put devices in
-// it. Without widgets.
+// PLG-4, CV-10, CV-20): the selected track's chain, and the edits that put
+// devices in it. Without widgets.
 //
-// The chain shows, in signal order, a MIDI Track's Instrument or, when it has
-// none, where it sends its notes (TRK-12); then the audio effects (an Audio
-// Track holds nothing else, TRK-1); then the CV level devices (CV-20), which
-// either kind of track takes.
+// The chain shows, in signal order, a MIDI Track's Instrument (a plugin, or
+// the pitch and gate device, CV-10) or, when it has none, where it sends its
+// notes (TRK-12); then the audio effects (an Audio Track holds nothing else,
+// TRK-1, and the pitch and gate device makes no audio for them); then the CV
+// level devices (CV-20), which either kind of track takes.
 //
 // Every edit goes to the Project, which counts as an unsaved change (UI-20),
 // and is handed to the engine at once, so it plays from then on (PLG-13). Each
@@ -98,6 +111,33 @@ public:
         ControlSpec control;
     };
 
+    // One output of the pitch and gate device: the CV output it is sent to, as
+    // the Project names it (none sends nothing, CV-10).
+    struct PitchGateOutputView {
+        std::optional<std::string> name;
+        // False if the device has no such CV output now; the device keeps the name.
+        bool found = true;
+    };
+
+    // The pitch and gate device on a MIDI Track (CV-10). It has one voice for
+    // now; the outputs are that voice's.
+    struct PitchGateView {
+        engine::DeviceId id{};
+        PitchGateOutputView pitch;
+        PitchGateOutputView gate;
+        PitchGateOutputView velocity;
+        // The settings, in the units of their controls (PitchGateSetting).
+        double reference_note = engine::PitchGateDevice::default_reference_note;
+        double transpose = 0.0;
+        double fine_tune_cents = 0.0;
+        double bend_range = engine::PitchGateDevice::default_bend_range;
+        double gate_volts = engine::PitchGateDevice::default_gate_volts;
+        double retrigger_ms = engine::PitchGateDevice::default_retrigger_ms;
+        double velocity_max_volts = engine::PitchGateDevice::default_velocity_max_volts;
+
+        [[nodiscard]] double value(PitchGateSetting setting) const noexcept;
+    };
+
     // An audio effect on the track.
     struct EffectView {
         engine::DeviceId id{};
@@ -134,6 +174,9 @@ public:
         engine::DeviceId instrument_device{};
         // Switched on (TRK-3). Off, the Instrument plays nothing.
         bool instrument_enabled = true;
+        // The pitch and gate device, which takes the Instrument's place: when
+        // it is there, `instrument` is empty (CV-10).
+        std::optional<PitchGateView> pitch_gate;
 
         MidiOutputView midi_output;
         // Audio effects follow the Instrument on a MIDI Track, so one with no
@@ -161,6 +204,26 @@ public:
     std::string choose_instrument(const Target& target, const InstrumentChoice& choice);
     // Takes the track's Instrument away.
     std::string remove_instrument(const Target& target);
+
+    // ---- Pitch and gate device (CV-10..CV-14) -------------------------------
+
+    // Puts the pitch and gate device in the MIDI Track's Instrument position,
+    // in place of the Instrument there, pitch to the first CV output there is
+    // and the gate to the second; velocity is sent nowhere until it is chosen.
+    std::string choose_pitch_gate_device(const Target& target);
+    // Takes the device away.
+    std::string remove_pitch_gate_device(const Target& target);
+    // Sends the voice's `which` output to the CV output `output`, or to none.
+    std::string set_pitch_gate_output(const Target& target, engine::PitchGateOutput which,
+                                      const std::optional<std::string>& output);
+    // A setting, as its slider moves: a value beyond the control's range is held
+    // to it and a whole-number setting rounds, as the slider does. The Project
+    // has it at once; the engine is given it at most every level_interval (see
+    // set_cv_level()).
+    std::string set_pitch_gate_setting(const Target& target, PitchGateSetting setting,
+                                       double value, Gesture gesture = {});
+    // The control of a setting: its range, default and unit (UI-21).
+    [[nodiscard]] static ControlSpec pitch_gate_control(PitchGateSetting setting);
 
     // ---- Audio effects (TRK-1, PLG-4) ---------------------------------------
 
