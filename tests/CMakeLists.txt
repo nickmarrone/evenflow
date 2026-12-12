@@ -65,6 +65,7 @@ add_executable(evenflow_tests
     engine/plugin_state_files_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/missing_media_test.cpp
     engine/midi_playback_test.cpp
     engine/meter_test.cpp
     engine/mixer_playback_test.cpp
