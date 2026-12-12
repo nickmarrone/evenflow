@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "pitch_gate_voice.hpp"
+
+#include <algorithm>
+
+namespace evenflow::engine {
+
+double PitchGateVoice::pitch_volts(int note, const PitchGateDevice& settings,
+                                   double bend) noexcept EVENFLOW_REALTIME
+{
+    const double semitones = static_cast<double>(note - settings.reference_note)
+                             + static_cast<double>(settings.transpose)
+                             + settings.fine_tune_cents / 100.0 + bend * settings.bend_range;
+    return semitones / 12.0;
+}
+
+double PitchGateVoice::velocity_volts(std::uint8_t velocity,
+                                      const PitchGateDevice& settings) noexcept EVENFLOW_REALTIME
+{
+    const int steps = std::clamp<int>(velocity, MidiNote::min_velocity, MidiNote::max_velocity)
+                      - MidiNote::min_velocity;
+    return settings.velocity_max_volts * static_cast<double>(steps)
+           / static_cast<double>(MidiNote::max_velocity - MidiNote::min_velocity);
+}
+
+void PitchGateVoice::begin_block() noexcept EVENFLOW_REALTIME
+{
+    segment_count_ = 0;
+    next_segment_ = 0;
+    emptied_at_ = no_frame;
+}
+
+void PitchGateVoice::add_segment(std::uint32_t frame, bool retrigger) noexcept EVENFLOW_REALTIME
+{
+    const Segment segment{.frame = frame,
+                          .note = note_,
+                          .velocity = velocity_,
+                          .gate = held_count_ > 0,
+                          .retrigger = retrigger};
+    // Full: the last takes the newest state, which is the one that counts.
+    const std::size_t at = segment_count_ < segment_capacity ? segment_count_++
+                                                             : segment_capacity - 1;
+    segments_[at] = segment;
+}
+
+void PitchGateVoice::note_on(std::uint8_t pitch, std::uint8_t velocity,
+                             std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    if (pitch > MidiNote::max_pitch) {
+        return;
+    }
+    // A pitch is held once: pressed again, it moves to the end.
+    std::size_t at = 0;
+    while (at < held_count_ && held_[at].pitch != pitch) {
+        ++at;
+    }
+    const bool was_held = held_count_ > 0;
+    if (at < held_count_) {
+        for (; at + 1 < held_count_; ++at) {
+            held_[at] = held_[at + 1];
+        }
+        --held_count_;
+    }
+    held_[held_count_++] = Held{.pitch = pitch, .velocity = velocity};
+    note_ = pitch;
+    velocity_ = velocity;
+    // Moving straight from a note to this one: one was held, or one ended on
+    // this very frame.
+    const bool retrigger = was_held || emptied_at_ == static_cast<std::int32_t>(frame);
+    add_segment(frame, retrigger);
+}
+
+void PitchGateVoice::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    std::size_t at = 0;
+    while (at < held_count_ && held_[at].pitch != pitch) {
+        ++at;
+    }
+    if (at == held_count_) {
+        return; // not held
+    }
+    const bool was_last = at + 1 == held_count_;
+    for (; at + 1 < held_count_; ++at) {
+        held_[at] = held_[at + 1];
+    }
+    --held_count_;
+    if (held_count_ == 0) {
+        emptied_at_ = static_cast<std::int32_t>(frame);
+    } else if (was_last) {
+        // Back to the note before: the gate stays as it is (CV-16).
+        note_ = held_[held_count_ - 1].pitch;
+        velocity_ = held_[held_count_ - 1].velocity;
+    }
+    add_segment(frame, false);
+}
+
+void PitchGateVoice::set_bend(double bend) noexcept EVENFLOW_REALTIME
+{
+    bend_ = std::clamp(bend, -1.0, 1.0);
+}
+
+void PitchGateVoice::silence() noexcept EVENFLOW_REALTIME
+{
+    held_count_ = 0;
+    segment_count_ = 0;
+    next_segment_ = 0;
+    emptied_at_ = no_frame;
+    out_gate_ = false;
+    gap_left_ = 0;
+}
+
+void PitchGateVoice::render(std::uint32_t first, std::size_t count,
+                            const PitchGateDevice& settings, std::uint32_t retrigger_frames,
+                            double* pitch, double* gate, double* velocity) noexcept
+    EVENFLOW_REALTIME
+{
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::uint64_t frame = std::uint64_t{first} + n;
+        while (next_segment_ < segment_count_ && segments_[next_segment_].frame <= frame) {
+            const Segment& segment = segments_[next_segment_++];
+            out_note_ = segment.note;
+            out_velocity_ = segment.velocity;
+            out_has_note_ = true;
+            out_gate_ = segment.gate;
+            if (!segment.gate) {
+                gap_left_ = 0;
+            } else if (segment.retrigger) {
+                gap_left_ = retrigger_frames;
+            }
+        }
+        const bool high = out_gate_ && gap_left_ == 0;
+        if (gap_left_ > 0) {
+            --gap_left_;
+        }
+        if (pitch != nullptr) {
+            // Before the first note, the pitch is that of the reference note.
+            pitch[n] += pitch_volts(out_has_note_ ? out_note_ : settings.reference_note, settings,
+                                    bend_);
+        }
+        if (gate != nullptr) {
+            gate[n] += high ? settings.gate_volts : 0.0;
+        }
+        if (velocity != nullptr) {
+            velocity[n] += velocity_volts(out_velocity_, settings);
+        }
+    }
+}
+
+} // namespace evenflow::engine

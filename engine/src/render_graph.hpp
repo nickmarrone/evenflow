@@ -18,6 +18,13 @@
 // GainRamps, and those, like the players, are carried over to the next graph,
 // as are the tracks' level meters (MIX-5).
 //
+// A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
+// the graph, not in a Sandbox: the MIDI player puts its notes into the device's
+// voice on their frames, and render_cv() writes the voltages of its outputs to
+// the CV outputs, through the same lines as the CV level devices. The voice's
+// held notes, gate and retrigger countdown are carried over to the next graph
+// by track, as the players are.
+//
 // Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
 // with a chain of plugins hands it its audio, or its Instrument its notes
@@ -52,6 +59,7 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
+#include "pitch_gate_voice.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
@@ -64,6 +72,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -344,14 +353,18 @@ struct MidiDestination {
     std::uint8_t channel = 0;
     // Which instance, only ever compared.
     const HostedPlugin* instrument = nullptr;
+    // The notes are for the track's pitch and gate device (CV-10).
+    bool pitch_gate = false;
     friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
 };
 
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
-// MIDI output ports, and the notes of the track's Instrument, if it has one.
+// MIDI output ports, and the notes of the track's Instrument, if it has one:
+// a plugin's, or the voice of its pitch and gate device.
 struct NoteOutputs {
     std::span<MidiBuffer* const> ports;
     InstrumentNotes* instrument = nullptr;
+    PitchGateVoice* pitch_gate = nullptr;
 };
 
 // What one MIDI Track plays: at most one clip at a time (GRID-2), the notes
@@ -644,6 +657,22 @@ struct PluginNode {
     [[nodiscard]] bool missing() const noexcept { return !skipped() && plugin == nullptr; }
 };
 
+// A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
+// CV lines its outputs go to, and its voice, which the audio thread keeps and
+// the next graph takes over by track.
+struct PitchGateNode {
+    // The index in RenderGraph::cv_lines() of the CV output each output is
+    // assigned to, or none: unassigned, or an output the settings do not mark
+    // (it is then not sent, CV-10).
+    static constexpr std::ptrdiff_t no_line = -1;
+
+    PitchGateDevice settings;
+    std::ptrdiff_t pitch_line = no_line;
+    std::ptrdiff_t gate_line = no_line;
+    std::ptrdiff_t velocity_line = no_line;
+    PitchGateVoice voice;
+};
+
 // Where a track's sound comes from in the block being rendered.
 enum class PluginChain : std::uint8_t {
     none,   // it has no plugins running in this graph: its clips, as they are
@@ -669,6 +698,9 @@ struct TrackNode {
     // one, or if it did not load. Kept while the Instrument is switched off
     // (its notes are then dropped, and the ends owed to it wait).
     std::unique_ptr<InstrumentNotes> instrument_notes;
+    // A MIDI Track's pitch and gate device, in place of an Instrument (CV-10):
+    // null without one. It has no plugin, so the track has no chain.
+    std::unique_ptr<PitchGateNode> pitch_gate;
     // Whether this graph runs them: a newer graph that takes the track over
     // runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
@@ -774,6 +806,11 @@ struct SceneNode {
 // aimed at it add up to, as the sample value that is written to every frame
 // of the channel, clamped to the output's span (CV-4). Fixed when the graph is
 // compiled; the audio thread only reads it, apart from `reported`.
+//
+// A line that pitch and gate devices send to (`dynamic`) has a voltage that
+// changes from sample to sample: the devices' voltages add to `volts`, and each
+// sample goes through the same calibration, span and clamp (sample_for(),
+// CV-2..CV-5). It is held in `scratch` for a run of frames before it is written.
 struct CvLine {
     std::uint32_t channel = 0;
     double volts = 0.0;      // the sum of the devices' levels
@@ -783,6 +820,35 @@ struct CvLine {
     // Whether the clipping was already posted as a problem; carried over to the
     // next graph so an edit that leaves it clipping does not post it again.
     bool reported = false;
+    CvCalibration calibration;
+    // The raw voltage the output is held at for calibration, if any (CV-3).
+    std::optional<double> test_volts;
+    // A pitch and gate device sends to it.
+    bool dynamic = false;
+    std::vector<double> scratch;
+    // Audio thread: frames left in which a dynamic line still shows that it
+    // clipped, so that a single clipped sample is not gone before it is seen.
+    std::size_t clip_hold = 0;
+    // Published for the UI: a dynamic line clipped lately.
+    std::atomic<bool> dynamic_clipping{false};
+
+    // The sample for a voltage requested of the output: corrected by its
+    // calibration (CV-3) and clamped to the span, with `clipped` telling
+    // whether it had to be (CV-4). A held test level is raw.
+    [[nodiscard]] float sample_for(double requested_volts, bool& clipped) const noexcept
+        EVENFLOW_REALTIME
+    {
+        const double asked = test_volts ? *test_volts
+                                        : (requested_volts - calibration.offset_volts)
+                                              / calibration.gain;
+        clipped = std::abs(asked) > span_volts;
+        return static_cast<float>(std::clamp(asked, -span_volts, span_volts) / span_volts);
+    }
+    // Clipping now, as far as the UI can tell.
+    [[nodiscard]] bool is_clipping() const noexcept
+    {
+        return clipping || dynamic_clipping.load(std::memory_order_relaxed);
+    }
 };
 
 class RenderGraph {
@@ -874,8 +940,19 @@ public:
     void render_midi(const TransportBlock& block, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;
 
-    // Audio thread: ends every sounding MIDI note at the block's first frame.
+    // Audio thread: ends every sounding MIDI note at the block's first frame,
+    // and drops the gates of the pitch and gate devices (CV-7).
     void silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+
+    // Audio thread, for each run of `count` frames of a device block from
+    // frame `first` on, after render_midi(): writes the CV outputs that pitch
+    // and gate devices send to into `outputs` (indexed by channel), a voltage
+    // for each frame, through the calibration and span (CV-5). Every device
+    // advances, whether or not its outputs go anywhere. `seconds_per_frame`
+    // turns the retrigger gap into frames. `count` is at most what
+    // reserve_block() made room for.
+    void render_cv(std::span<float* const> outputs, std::size_t first, std::size_t count,
+                   double seconds_per_frame) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: scales the first `frames` frames of Main's sum by Main's
     // volume (MIX-7).

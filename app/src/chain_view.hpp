@@ -20,8 +20,10 @@ namespace evenflow::app {
 //   track name | Instrument | MIDI out | effects... | CV level devices... | add
 //
 // A MIDI Track shows its Instrument (TRK-1, PLG-4), picked from the instruments
-// the scan found, and, beside it, the MIDI output port and channel its notes
-// go to while it has no Instrument (TRK-12). Audio effects (PLG-4) are picked
+// the scan found or the pitch and gate device (CV-10), and, beside it, the MIDI
+// output port and channel its notes go to while it has no Instrument (TRK-12).
+// The pitch and gate device has three more cards: the CV outputs of its pitch,
+// gate and velocity, and sliders for its settings (CV-11..CV-14). Audio effects (PLG-4) are picked
 // from the effects the scan found. A CV level device (CV-20) has a CV output
 // to send to and a slider for its level in volts (UI-21). The two add buttons
 // stay in view at the right; the cards scroll sideways when they do not fit.
@@ -78,10 +80,11 @@ private:
     using Chosen = std::function<std::string(const ChainModel::Target&, const PluginChoice&)>;
     // A picker over `plugins` (grouped by vendor when there are many), under
     // `under`, for the track `target`.
+    // `first` adds items ahead of the plugins, if given.
     void show_plugins(juce::Component& under, const ChainModel::Target& target,
                       const std::vector<PluginChoice>& plugins,
                       const std::vector<PluginGroup>& groups, const std::string& current_id,
-                      Chosen chosen);
+                      Chosen chosen, const std::function<void(juce::PopupMenu&)>& first = {});
     void show_instruments(juce::Component& under);
     // Opens the parameter panel for the plugin of `device`, under `title`.
     void show_parameters(engine::DeviceId device, const std::string& title);

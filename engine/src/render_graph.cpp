@@ -8,10 +8,15 @@
 #include <cmath>
 #include <numbers>
 #include <span>
+#include <string>
 #include <variant>
 
 namespace evenflow::engine {
 namespace {
+
+// How long a CV output that a pitch and gate device sends to goes on showing
+// that it clipped, after the last sample that did, in seconds.
+constexpr double clip_seconds = 0.25;
 
 // `frames` of a file at rate `from`, as frames at rate `to`, no more than
 // `limit`.
@@ -250,14 +255,7 @@ void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, const NoteOut
 {
     ends_at_[pitch] = not_sounding;
     --sounding_;
-    if (sent_to_.instrument != nullptr) {
-        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
-            out.instrument->note_off(pitch, frame);
-        }
-    } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
-        out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-            frame, MidiMessage::note_off(sent_to_.channel, pitch));
-    }
+    send_note_off(sent_to_, pitch, frame, out);
 }
 
 void MidiPlayer::end_all(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
@@ -277,6 +275,10 @@ void MidiPlayer::send_note_on(const MidiDestination& to, std::uint8_t pitch,
         if (out.instrument != nullptr && out.instrument->play(to.instrument)) {
             out.instrument->note_on(pitch, velocity, frame);
         }
+    } else if (to.pitch_gate) {
+        if (out.pitch_gate != nullptr) {
+            out.pitch_gate->note_on(pitch, velocity, frame);
+        }
     } else if (to.port >= 0 && static_cast<std::size_t>(to.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(to.port)]->push(
             frame, MidiMessage::note_on(to.channel, pitch, velocity));
@@ -289,6 +291,10 @@ void MidiPlayer::send_note_off(const MidiDestination& to, std::uint8_t pitch, st
     if (to.instrument != nullptr) {
         if (out.instrument != nullptr && out.instrument->play(to.instrument)) {
             out.instrument->note_off(pitch, frame);
+        }
+    } else if (to.pitch_gate) {
+        if (out.pitch_gate != nullptr) {
+            out.pitch_gate->note_off(pitch, frame);
         }
     } else if (to.port >= 0 && static_cast<std::size_t>(to.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(to.port)]->push(frame,
@@ -495,15 +501,7 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
             ends_at_[note.pitch] =
                 anchor_transport_ + (std::min(note.end(), clip->segment_end()) - anchor_clip_);
             ++sounding_;
-            if (sent_to_.instrument != nullptr) {
-                if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
-                    out.instrument->note_on(note.pitch, note.velocity, frame);
-                }
-            } else if (sent_to_.port >= 0
-                       && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
-                out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-                    frame, MidiMessage::note_on(sent_to_.channel, note.pitch, note.velocity));
-            }
+            send_note_on(sent_to_, note.pitch, note.velocity, frame, out);
         }
     }
     position_ = playing_ ? anchor_clip_ + (block_end - anchor_transport_) : 0;
@@ -859,6 +857,11 @@ void RenderGraph::reserve_block(std::size_t frames)
             lfo.values.assign(frames, 0.0);
         }
     }
+    for (CvLine& line : cv_lines_) {
+        if (line.dynamic && line.scratch.size() < frames) {
+            line.scratch.assign(frames, 0.0);
+        }
+    }
 }
 
 namespace {
@@ -1212,22 +1215,77 @@ void RenderGraph::render_midi(const TransportBlock& block,
         if (notes != nullptr) {
             notes->begin_block();
         }
+        PitchGateVoice* const voice =
+            track.pitch_gate != nullptr ? &track.pitch_gate->voice : nullptr;
+        if (voice != nullptr) {
+            voice->begin_block();
+        }
         // An Instrument on its way out fades with its notes held: ending them
         // would cut off one that has no release.
-        track.midi_player.render(
-            block, track.midi_clips, track.midi_destination,
-            NoteOutputs{.ports = ports, .instrument = track.leaving ? nullptr : notes});
-        track.midi_player.render_preview(
-            block.frames(), track.midi_destination,
-            NoteOutputs{.ports = ports, .instrument = track.leaving ? nullptr : notes});
+        const NoteOutputs out{.ports = ports,
+                              .instrument = track.leaving ? nullptr : notes,
+                              .pitch_gate = voice};
+        track.midi_player.render(block, track.midi_clips, track.midi_destination, out);
+        track.midi_player.render_preview(block.frames(), track.midi_destination, out);
     }
 }
 
 void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        track.midi_player.silence(
-            NoteOutputs{.ports = ports, .instrument = track.instrument_notes.get()});
+        PitchGateVoice* const voice =
+            track.pitch_gate != nullptr ? &track.pitch_gate->voice : nullptr;
+        track.midi_player.silence(NoteOutputs{
+            .ports = ports, .instrument = track.instrument_notes.get(), .pitch_gate = voice});
+        if (voice != nullptr) {
+            voice->silence();
+        }
+    }
+}
+
+void RenderGraph::render_cv(std::span<float* const> outputs, std::size_t first,
+                            std::size_t count, double seconds_per_frame) noexcept EVENFLOW_REALTIME
+{
+    // The static part of every line a device sends to, which the devices' voltages add to.
+    for (CvLine& line : cv_lines_) {
+        if (line.dynamic) {
+            std::fill_n(line.scratch.data(), count, line.volts);
+        }
+    }
+    for (TrackNode& track : tracks_) {
+        if (track.pitch_gate == nullptr) {
+            continue;
+        }
+        PitchGateNode& node = *track.pitch_gate;
+        const auto frames = static_cast<std::uint32_t>(
+            std::llround(node.settings.retrigger_ms * 1.0e-3 / seconds_per_frame));
+        const auto scratch = [this](std::ptrdiff_t line) -> double* {
+            return line == PitchGateNode::no_line
+                       ? nullptr
+                       : cv_lines_[static_cast<std::size_t>(line)].scratch.data();
+        };
+        node.voice.render(static_cast<std::uint32_t>(first), count, node.settings, frames,
+                          scratch(node.pitch_line), scratch(node.gate_line),
+                          scratch(node.velocity_line));
+    }
+    // Then through each line's calibration, span and clamp (CV-3, CV-4, CV-5).
+    const auto hold = static_cast<std::size_t>(clip_seconds / seconds_per_frame);
+    for (CvLine& line : cv_lines_) {
+        if (!line.dynamic) {
+            continue;
+        }
+        bool clipped_any = false;
+        float* const output = line.channel < outputs.size() ? outputs[line.channel] + first : nullptr;
+        for (std::size_t n = 0; n < count; ++n) {
+            bool clipped = false;
+            const float sample = line.sample_for(line.scratch[n], clipped);
+            clipped_any = clipped_any || clipped;
+            if (output != nullptr) {
+                output[n] = sample;
+            }
+        }
+        line.clip_hold = clipped_any ? hold : line.clip_hold - std::min(line.clip_hold, count);
+        line.dynamic_clipping.store(line.clip_hold > 0, std::memory_order_relaxed);
     }
 }
 
@@ -1247,6 +1305,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const std::string> midi_ports,
                          const PluginResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
+      cv_lines_(cv_outputs.size()),
       time_signature_(project.time_signature()),
       stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
@@ -1275,6 +1334,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 node.midi_destination = MidiDestination{.instrument = instrument};
             }
         }
+        // The pitch and gate device plays the track's notes in place of an
+        // Instrument; its outputs are found among the CV outputs below.
+        if (track.pitch_gate && track.kind == TrackKind::midi) {
+            node.pitch_gate = std::make_unique<PitchGateNode>();
+            node.pitch_gate->settings = *track.pitch_gate;
+            node.midi_destination = MidiDestination{.pitch_gate = true};
+        }
         // A MIDI Track without an Instrument has no audio to put through them.
         if (track.kind == TrackKind::audio || track.instrument) {
             for (const PluginDevice& effect : track.plugin_effects) {
@@ -1299,7 +1365,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
         // With an Instrument, the notes are for it alone (TRK-12).
-        if (track.midi_output && !track.instrument) {
+        if (track.midi_output && !track.instrument && !track.pitch_gate) {
             // Where the track's output port is among the device's, if it is.
             const auto port = std::ranges::find(midi_ports, track.midi_output->port);
             if (port != midi_ports.end()) {
@@ -1410,8 +1476,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
 
     // The CV level devices on every track, Audio or MIDI (CV-20): those
     // aimed at one output add their voltages (clamped once, after the sum).
-    for (const CvOutput& output : cv_outputs) {
-        CvLine line{.channel = output.channel, .span_volts = output.span_volts};
+    for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
+        const CvOutput& output = cv_outputs[n];
+        CvLine& line = cv_lines_[n];
+        line.channel = output.channel;
+        line.span_volts = output.span_volts;
+        line.calibration = output.calibration;
+        line.test_volts = output.test_volts;
         for (const Track& track : project.tracks()) {
             for (const CvLevelDevice& device : track.cv_level_devices) {
                 if (device.output && *device.output == output.name) {
@@ -1421,14 +1492,30 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         // A held test level is raw; otherwise the output is asked for the
         // voltage that its calibration turns into the requested one (CV-3).
-        const double asked = output.test_volts
-                                 ? *output.test_volts
-                                 : (line.volts - output.calibration.offset_volts)
-                                       / output.calibration.gain;
-        line.clipping = std::abs(asked) > line.span_volts;
-        line.sample = static_cast<float>(std::clamp(asked, -line.span_volts, line.span_volts)
-                                         / line.span_volts);
-        cv_lines_.push_back(line);
+        line.sample = line.sample_for(line.volts, line.clipping);
+    }
+    // The CV lines that pitch and gate devices send to (CV-10): an output
+    // naming none of the device's CV outputs is not sent.
+    const auto line_of = [&](const std::optional<std::string>& name) {
+        if (!name) {
+            return PitchGateNode::no_line;
+        }
+        const auto found = std::ranges::find(cv_outputs, *name, &CvOutput::name);
+        if (found == cv_outputs.end()) {
+            return PitchGateNode::no_line;
+        }
+        const auto index = found - cv_outputs.begin();
+        cv_lines_[static_cast<std::size_t>(index)].dynamic = true;
+        return static_cast<std::ptrdiff_t>(index);
+    };
+    for (TrackNode& node : tracks_) {
+        if (node.pitch_gate == nullptr) {
+            continue;
+        }
+        const PitchGateVoiceOutputs& outputs = node.pitch_gate->settings.voices.front();
+        node.pitch_gate->pitch_line = line_of(outputs.pitch);
+        node.pitch_gate->gate_line = line_of(outputs.gate);
+        node.pitch_gate->velocity_line = line_of(outputs.velocity);
     }
 }
 
@@ -1557,6 +1644,11 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
                 && track.instrument_notes->play(old->midi_destination.instrument)) {
                 *track.instrument_notes = *old->instrument_notes;
             }
+            // The held notes, the gate and its retrigger countdown go on, so
+            // an edit does not cut a note that is held (RT-2).
+            if (track.pitch_gate && old->pitch_gate) {
+                track.pitch_gate->voice = old->pitch_gate->voice;
+            }
             // The instances are this graph's to run now. If none of them is,
             // and an Instrument was playing, that fades out in the old graph.
             bool shared = false;
@@ -1593,8 +1685,13 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     }
     for (CvLine& line : cv_lines_) {
         for (const CvLine& old : previous.cv_lines_) {
-            if (old.channel == line.channel && line.clipping) {
+            if (old.channel == line.channel && (line.clipping || line.dynamic)) {
                 line.reported = old.reported;
+            }
+            if (old.channel == line.channel && line.dynamic && old.dynamic) {
+                line.clip_hold = old.clip_hold;
+                line.dynamic_clipping.store(old.dynamic_clipping.load(std::memory_order_relaxed),
+                                            std::memory_order_relaxed);
             }
         }
     }

@@ -184,6 +184,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .mixer = {},
                             .cv_level_devices = {},
                             .instrument = std::nullopt,
+                            .pitch_gate = std::nullopt,
                             .plugin_effects = {},
                             .midi_output = std::nullopt,
                             .modulators = {}});
@@ -239,6 +240,9 @@ TrackId Project::duplicate_track(TrackId track)
     }
     if (copy.instrument) {
         copy.instrument->id = DeviceId{new_id()};
+    }
+    if (copy.pitch_gate) {
+        copy.pitch_gate->id = DeviceId{new_id()};
     }
     for (PluginDevice& effect : copy.plugin_effects) {
         effect.id = DeviceId{new_id()};
@@ -445,12 +449,129 @@ DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
     const DeviceId id{new_id()};
     target.instrument =
         PluginDevice{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name};
+    // The Instrument position holds one or the other (CV-10).
+    target.pitch_gate.reset();
     return id;
 }
 
 void Project::remove_instrument(TrackId track)
 {
     find_track(tracks_, track).instrument.reset();
+}
+
+namespace {
+
+// The track's pitch and gate device; throws if it has none.
+PitchGateDevice& pitch_gate_of(Track& track)
+{
+    if (!track.pitch_gate) {
+        throw std::out_of_range("Project: no such device");
+    }
+    return *track.pitch_gate;
+}
+
+[[noreturn]] void out_of_range_value(const char* what)
+{
+    throw std::invalid_argument(std::string("Project: ") + what);
+}
+
+} // namespace
+
+DeviceId Project::set_pitch_gate_device(TrackId track)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
+    }
+    const DeviceId id{new_id()};
+    target.pitch_gate = PitchGateDevice{.id = id};
+    target.instrument.reset();
+    return id;
+}
+
+void Project::remove_pitch_gate_device(TrackId track)
+{
+    find_track(tracks_, track).pitch_gate.reset();
+}
+
+void Project::set_pitch_gate_output(TrackId track, std::size_t voice, PitchGateOutput which,
+                                    std::optional<std::string> output)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (voice >= device.voices.size()) {
+        throw std::out_of_range("Project: no such voice");
+    }
+    if (output && output->empty()) {
+        throw std::invalid_argument("Project: a CV output has a name");
+    }
+    PitchGateVoiceOutputs& outputs = device.voices[voice];
+    (which == PitchGateOutput::pitch  ? outputs.pitch
+     : which == PitchGateOutput::gate ? outputs.gate
+                                      : outputs.velocity) = std::move(output);
+}
+
+void Project::set_pitch_gate_reference_note(TrackId track, int note)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (note < 0 || note > PitchGateDevice::max_reference_note) {
+        out_of_range_value("the reference note is a MIDI note, 0 to 127");
+    }
+    device.reference_note = static_cast<std::uint8_t>(note);
+}
+
+void Project::set_pitch_gate_transpose(TrackId track, int semitones)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (semitones < -PitchGateDevice::max_transpose || semitones > PitchGateDevice::max_transpose) {
+        out_of_range_value("transpose is within 48 semitones");
+    }
+    device.transpose = semitones;
+}
+
+void Project::set_pitch_gate_fine_tune(TrackId track, double cents)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (!(std::abs(cents) <= PitchGateDevice::max_fine_tune_cents)) {
+        out_of_range_value("fine tune is within 100 cents");
+    }
+    device.fine_tune_cents = cents;
+}
+
+void Project::set_pitch_gate_bend_range(TrackId track, double semitones)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (!(semitones >= 0.0 && semitones <= PitchGateDevice::max_bend_range)) {
+        out_of_range_value("the pitch bend range is from 0 to 48 semitones");
+    }
+    device.bend_range = semitones;
+}
+
+void Project::set_pitch_gate_gate_volts(TrackId track, double volts)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (!(volts >= PitchGateDevice::min_gate_volts && volts <= PitchGateDevice::max_gate_volts)) {
+        out_of_range_value("the gate level is from 1 to 10 V");
+    }
+    device.gate_volts = volts;
+}
+
+void Project::set_pitch_gate_retrigger(TrackId track, double milliseconds)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (!(milliseconds >= 0.0 && milliseconds <= PitchGateDevice::max_retrigger_ms)) {
+        out_of_range_value("the retrigger gap is from 0 to 100 ms");
+    }
+    device.retrigger_ms = milliseconds;
+}
+
+void Project::set_pitch_gate_velocity_max(TrackId track, double volts)
+{
+    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
+    if (!(volts >= PitchGateDevice::min_velocity_max_volts
+          && volts <= PitchGateDevice::max_velocity_max_volts)) {
+        out_of_range_value("the velocity's maximum is from 0.1 to 10 V");
+    }
+    device.velocity_max_volts = volts;
 }
 
 DeviceId Project::add_plugin_effect(TrackId track, const PluginInfo& plugin)
@@ -1201,7 +1322,7 @@ namespace {
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, instrument,
+    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, instrument, pitch_gate,
                  plugin_effects, midi_output, modulators] = track;
     (void)slots;
     return Track{.id = id,
@@ -1212,6 +1333,7 @@ Track head_of(const Track& track)
                  .mixer = mixer,
                  .cv_level_devices = cv_level_devices,
                  .instrument = instrument,
+                 .pitch_gate = pitch_gate,
                  .plugin_effects = plugin_effects,
                  .midi_output = midi_output,
                  .modulators = modulators};
@@ -1384,6 +1506,14 @@ std::size_t bytes_of(const Track& head) noexcept
     std::size_t bytes = sizeof(Track) + bytes_of(head.name);
     bytes += head.cv_level_devices.capacity() * sizeof(CvLevelDevice);
     bytes += head.plugin_effects.capacity() * sizeof(PluginDevice);
+    if (head.pitch_gate) {
+        bytes += head.pitch_gate->voices.capacity() * sizeof(PitchGateVoiceOutputs);
+        for (const PitchGateVoiceOutputs& voice : head.pitch_gate->voices) {
+            for (const auto* output : {&voice.pitch, &voice.gate, &voice.velocity}) {
+                bytes += output->has_value() ? bytes_of(**output) : 0;
+            }
+        }
+    }
     bytes += head.modulators.capacity() * sizeof(Lfo);
     return bytes;
 }

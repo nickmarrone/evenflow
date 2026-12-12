@@ -932,6 +932,291 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     CHECK(voltage_of(rig.engine, 3) == Approx(-0.25));
 }
 
+// ---- The pitch and gate device (CV-10..CV-14) -----------------------------------
+
+TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and removes it",
+          "[app][CV-10][PLG-4][UI-4]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    rig.save_baseline();
+    CHECK_FALSE(rig.chain.view().pitch_gate.has_value());
+
+    CHECK(rig.chain.choose_pitch_gate_device(target).empty());
+
+    REQUIRE(rig.midi_track().pitch_gate.has_value());
+    CHECK_FALSE(rig.midi_track().instrument.has_value());
+    CHECK(rig.changed());
+    auto view = rig.chain.view();
+    REQUIRE(view.pitch_gate.has_value());
+    // The first two CV outputs there are take the pitch and the gate; velocity
+    // is sent nowhere until it is chosen.
+    CHECK(view.pitch_gate->pitch.name == "Pitch");
+    CHECK(view.pitch_gate->gate.name == "Mod");
+    CHECK_FALSE(view.pitch_gate->velocity.name.has_value());
+    CHECK(view.pitch_gate->pitch.found);
+    CHECK(view.pitch_gate->reference_note == 60.0);
+    CHECK(view.pitch_gate->transpose == 0.0);
+    CHECK(view.pitch_gate->bend_range == 2.0);
+    CHECK(view.pitch_gate->gate_volts == 5.0);
+    CHECK(view.pitch_gate->retrigger_ms == 2.0);
+    CHECK(view.pitch_gate->velocity_max_volts == 5.0);
+    // No plugin plays, so there is no audio for an effect, and the notes go
+    // to the device and not to a MIDI port.
+    CHECK_FALSE(view.instrument.has_value());
+    CHECK_FALSE(view.takes_effects);
+    CHECK_FALSE(view.midi_output.in_use);
+    CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    CHECK(rig.midi_track().plugin_effects.empty());
+
+    // Choosing it again changes nothing, and so adds no step.
+    const std::size_t steps = rig.session.history().size();
+    const DeviceId device = rig.midi_track().pitch_gate->id;
+    CHECK(rig.chain.choose_pitch_gate_device(target).empty());
+    CHECK(rig.midi_track().pitch_gate->id == device);
+    CHECK(rig.session.history().size() == steps);
+
+    CHECK(rig.chain.remove_pitch_gate_device(target).empty());
+    CHECK_FALSE(rig.midi_track().pitch_gate.has_value());
+    CHECK_FALSE(rig.chain.view().pitch_gate.has_value());
+    CHECK(rig.chain.view().midi_output.in_use);
+    // Nothing to take away is no change either.
+    const std::size_t after = rig.session.history().size();
+    CHECK(rig.chain.remove_pitch_gate_device(target).empty());
+    CHECK(rig.session.history().size() == after);
+}
+
+TEST_CASE("The pitch and gate device and a plugin Instrument take each other's place",
+          "[app][CV-10][PLG-4]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    CHECK_FALSE(rig.midi_track().instrument.has_value());
+    CHECK(rig.midi_track().pitch_gate.has_value());
+    // The effect stays in the Project for when an Instrument is back.
+    CHECK(rig.midi_track().plugin_effects.size() == 1);
+
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    CHECK(rig.midi_track().instrument.has_value());
+    CHECK_FALSE(rig.midi_track().pitch_gate.has_value());
+    CHECK(rig.chain.view().takes_effects);
+}
+
+TEST_CASE("An Audio Track has no Instrument position for the pitch and gate device",
+          "[app][CV-10]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    CHECK_FALSE(rig.chain.choose_pitch_gate_device(target).empty());
+    CHECK_FALSE(rig.audio_track().pitch_gate.has_value());
+    CHECK_FALSE(rig.chain.view().pitch_gate.has_value());
+}
+
+TEST_CASE("With no CV output marked a new pitch and gate device sends nowhere",
+          "[app][CV-10][CV-1]")
+{
+    Rig rig;
+    rig.outputs.cv.clear();
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    const auto view = rig.chain.view();
+    REQUIRE(view.pitch_gate.has_value());
+    CHECK_FALSE(view.pitch_gate->pitch.name.has_value());
+    CHECK_FALSE(view.pitch_gate->gate.name.has_value());
+    CHECK(view.pitch_gate->pitch.found); // sending nowhere is not a missing output
+}
+
+TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or nowhere",
+          "[app][CV-10]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    rig.save_baseline();
+
+    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::velocity, "Mod").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, std::nullopt).empty());
+    CHECK(rig.changed());
+    const PitchGateVoiceOutputs& outputs = rig.midi_track().pitch_gate->voices.at(0);
+    CHECK(outputs.velocity == "Mod");
+    CHECK(outputs.gate == "Pitch");
+    CHECK_FALSE(outputs.pitch.has_value());
+
+    // An output the device does not have is refused; the same one again is
+    // no change.
+    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, "Nowhere").empty());
+    CHECK_FALSE(rig.midi_track().pitch_gate->voices.at(0).pitch.has_value());
+    const std::size_t steps = rig.session.history().size();
+    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
+    CHECK(rig.session.history().size() == steps);
+
+    // One that was unmarked since is kept, and shown as not found.
+    rig.outputs.cv = {{"Pitch", 10.0}};
+    const auto view = rig.chain.view();
+    CHECK(view.pitch_gate->gate.found);
+    CHECK_FALSE(view.pitch_gate->velocity.found);
+    CHECK(rig.midi_track().pitch_gate->voices.at(0).velocity == "Mod");
+}
+
+TEST_CASE("The settings of the pitch and gate device are set within their limits",
+          "[app][CV-11][CV-12][CV-13][CV-14]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    rig.now += 1s;
+    using Setting = PitchGateSetting;
+
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::reference_note, 48.0).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::transpose, -7.0).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::fine_tune, 33.5).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::bend_range, 12.0).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::gate_volts, 8.0).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::retrigger_ms, 0.0).empty());
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::velocity_max_volts, 2.5).empty());
+    const PitchGateDevice& device = *rig.midi_track().pitch_gate;
+    CHECK(device.reference_note == 48);
+    CHECK(device.transpose == -7);
+    CHECK(device.fine_tune_cents == 33.5);
+    CHECK(device.bend_range == 12.0);
+    CHECK(device.gate_volts == 8.0);
+    CHECK(device.retrigger_ms == 0.0);
+    CHECK(device.velocity_max_volts == 2.5);
+
+    // The whole-number settings round, and a value beyond a limit is held to it
+    // as a slider holds it.
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::transpose, 3.4).empty());
+    CHECK(rig.midi_track().pitch_gate->transpose == 3);
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::transpose, 99.0).empty());
+    CHECK(rig.midi_track().pitch_gate->transpose == 48);
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::reference_note, -3.0).empty());
+    CHECK(rig.midi_track().pitch_gate->reference_note == 0);
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::fine_tune, 500.0).empty());
+    CHECK(rig.midi_track().pitch_gate->fine_tune_cents == 100.0);
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::gate_volts, 0.0).empty());
+    CHECK(rig.midi_track().pitch_gate->gate_volts == 1.0);
+    CHECK(rig.chain.set_pitch_gate_setting(target, Setting::velocity_max_volts, 0.0).empty());
+    CHECK(rig.midi_track().pitch_gate->velocity_max_volts == 0.1);
+
+    // Not a number is refused, and changes nothing.
+    const PitchGateDevice before = *rig.midi_track().pitch_gate;
+    CHECK_FALSE(rig.chain.set_pitch_gate_setting(target, Setting::bend_range,
+                                                 std::numeric_limits<double>::quiet_NaN())
+                    .empty());
+    CHECK_FALSE(rig.chain.set_pitch_gate_setting(target, Setting::bend_range,
+                                                 std::numeric_limits<double>::infinity())
+                    .empty());
+    CHECK(*rig.midi_track().pitch_gate == before);
+
+    // The view shows them, and the control of each runs over its limits.
+    const auto view = rig.chain.view();
+    CHECK(view.pitch_gate->transpose == 48.0);
+    CHECK(view.pitch_gate->velocity_max_volts == 0.1);
+    for (const Setting setting : {Setting::reference_note, Setting::transpose, Setting::fine_tune,
+                                  Setting::bend_range, Setting::gate_volts, Setting::retrigger_ms,
+                                  Setting::velocity_max_volts}) {
+        const ControlSpec spec = ChainModel::pitch_gate_control(setting);
+        CHECK(spec.min < spec.max);
+        CHECK(spec.default_value >= spec.min);
+        CHECK(spec.default_value <= spec.max);
+        CHECK((!spec.unit.empty() || setting == Setting::reference_note));
+    }
+    CHECK(ChainModel::pitch_gate_control(Setting::transpose).min == -48.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::transpose).max == 48.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::fine_tune).max == 100.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::gate_volts).min == 1.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::gate_volts).max == 10.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::gate_volts).default_value == 5.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::bend_range).default_value == 2.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::reference_note).default_value == 60.0);
+    CHECK(ChainModel::pitch_gate_control(Setting::retrigger_ms).default_value == 2.0);
+    ControlModel control(ChainModel::pitch_gate_control(Setting::transpose));
+    CHECK(control.set_text("-12 st"));
+    CHECK(control.value() == -12.0);
+}
+
+TEST_CASE("The pitch and gate device's settings reach the engine, at most every interval",
+          "[app][CV-10][CV-11][CV-12][UI-21]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    // Pitch to "Pitch" (10 V span) and the gate to "Mod" (1 V); with no note
+    // the pitch is that of the reference note, offset by transpose.
+    OfflineRenderer renderer(rig.engine, format);
+    const auto pitch = [&] { return renderer.render(2 * block)[2].back(); };
+    CHECK(pitch() == 0.0f);
+
+    rig.now += 1s;
+    CHECK(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 12.0).empty());
+    CHECK(pitch() == 0.1f); // +1 V of 10
+    // Those just after are in the Project but held back, the last never lost.
+    rig.now += ChainModel::level_interval / 2;
+    CHECK(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 24.0).empty());
+    CHECK(rig.midi_track().pitch_gate->transpose == 24);
+    rig.chain.poll();
+    CHECK(pitch() == 0.1f);
+    rig.now += ChainModel::level_interval;
+    rig.chain.poll();
+    CHECK(pitch() == 0.2f);
+    // Another edit hands over what was held back.
+    rig.now += 1s;
+    REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 36.0).empty());
+    REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 48.0).empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::velocity, "Mod").empty());
+    CHECK(pitch() == 0.4f);
+}
+
+TEST_CASE("A note played through the chosen device sounds as its voltages", "[app][CV-10][MID-28]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
+    rig.now += 1s;
+    REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::gate_volts, 8.0).empty());
+    REQUIRE(rig.engine.preview_note(rig.midi_track().id, 66, 100));
+
+    OfflineRenderer renderer(rig.engine, format);
+    const RenderedChannels out = renderer.render(4 * block);
+    // The gate is 8 V of a 10 V span, and the pitch 6 semitones above the
+    // reference: +0.5 V of a 1 V span.
+    CHECK(out[2].back() == 0.8f);
+    CHECK(out[3].back() == 0.5f);
+}
+
+TEST_CASE("The pitch and gate device is there after saving and opening the Project",
+          "[app][CV-10][PRJ-2]")
+{
+    Rig rig;
+    const auto midi = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(midi).empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(midi, PitchGateOutput::velocity, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::transpose, 12.0).empty());
+    REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::gate_volts, 7.5).empty());
+    const PitchGateDevice device = *rig.midi_track().pitch_gate;
+    rig.session.save_as(rig.elsewhere.path() / "Song");
+
+    rig.session.open(rig.elsewhere.path() / "Song");
+
+    rig.select_midi();
+    const auto view = rig.chain.view();
+    REQUIRE(view.pitch_gate.has_value());
+    CHECK(*rig.midi_track().pitch_gate == device);
+    CHECK(view.pitch_gate->velocity.name == "Mod");
+    CHECK(view.pitch_gate->transpose == 12.0);
+    CHECK(view.pitch_gate->gate_volts == 7.5);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    // It plays: with no note, the pitch is the reference note's plus 12 semitones.
+    CHECK(voltage_of(rig.engine, 2) == 0.1f);
+}
+
 TEST_CASE("The chain shows a device as loading until the engine has it, and switching it off stops its blocks",
           "[app][PLG-13][TRK-3][test_plugins][TEST-5]")
 {
