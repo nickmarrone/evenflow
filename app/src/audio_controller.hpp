@@ -5,6 +5,7 @@
 
 #include <evenflow/app/audio_session.hpp>
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/app/midi_port_settings.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/engine/engine.hpp>
 
@@ -33,6 +34,10 @@ public:
     AudioController(AudioController&&) = delete;
     AudioController& operator=(AudioController&&) = delete;
 
+    // What the user chose for each MIDI port: which inputs the MIDI Tracks
+    // hear (SYNC-4). Call it before start() and when it changes.
+    void set_midi_port_settings(const MidiPortSettings& settings);
+
     // Reads the settings file and opens the audio.
     void start();
     // Stops the audio and releases the engine.
@@ -60,7 +65,7 @@ private:
     void note(const SessionOutcome& outcome);
 
     // Hands the CV outputs the settings mark to the engine (CV-1, CV-2), the
-    // names of the MIDI output ports (TRK-12) and the render thread count
+    // MIDI ports (TRK-10, TRK-12) and the render thread count
     // (RT-3).
     void apply_engine_settings(const AudioSettings& settings);
 
@@ -69,6 +74,7 @@ private:
     juce::File settings_file_;
     AudioSession session_;
     AudioSettings settings_;
+    MidiPortSettings midi_port_settings_;
     juce::String status_line_ = "Audio not started";
     std::unique_ptr<ToolWindow<AudioSettingsPage>> window_;
 };

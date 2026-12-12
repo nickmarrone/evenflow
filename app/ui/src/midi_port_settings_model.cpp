@@ -21,7 +21,8 @@ bool contains(const std::vector<std::string>& names, const std::string& name)
 MidiPortSettingsModel::MidiPortSettingsModel(Setup setup)
     : settings_(std::move(setup.settings)),
       settings_file_(std::move(setup.settings_file)),
-      load_trouble_(std::move(setup.load_trouble))
+      load_trouble_(std::move(setup.load_trouble)),
+      changed_(std::move(setup.changed))
 {
 }
 
@@ -75,6 +76,10 @@ std::string MidiPortSettingsModel::edit(std::size_t row, Change&& change)
         }
         if (!settings_.set_choice(all[row].direction, all[row].port, choice)) {
             return "That MIDI port setting is not allowed.";
+        }
+        // It holds even if it cannot be saved.
+        if (changed_) {
+            changed_();
         }
         return save();
     } catch (const std::exception& problem) {

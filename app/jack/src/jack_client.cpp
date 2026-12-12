@@ -43,6 +43,8 @@ struct JackClient::Impl {
     // JACK reports an xrun (RT-4).
     static int xrun(void* arg) noexcept;
 
+    static void read_midi(void* port, std::uint32_t offset, std::uint32_t frames,
+                          engine::MidiBuffer& buffer) noexcept;
     void register_ports(const std::vector<std::string>& names, unsigned long flags,
                         std::vector<jack_port_t*>& ports, const char* type = JACK_DEFAULT_AUDIO_TYPE);
 
@@ -61,10 +63,14 @@ struct JackClient::Impl {
     std::vector<float*> outputs;
     // The MIDI output ports and, for each, the buffer the callback fills; the
     // pointers are what the callback is handed. All allocated here.
-    std::vector<jack_port_t*> midi_ports;
+    std::vector<jack_port_t*> midi_output_ports;
     std::vector<void*> midi_out; // the ports' buffers in the period being processed
-    std::vector<engine::MidiBuffer> midi_buffers;
-    std::vector<engine::MidiBuffer*> midi_pointers;
+    std::vector<engine::MidiBuffer> midi_outputs;
+    std::vector<engine::MidiBuffer*> midi_output_pointers;
+    // The same for the MIDI input ports, whose buffers the callback reads.
+    std::vector<jack_port_t*> midi_input_ports;
+    std::vector<engine::MidiBuffer> midi_inputs;
+    std::vector<const engine::MidiBuffer*> midi_input_pointers;
     bool active = false;
 };
 
@@ -87,14 +93,20 @@ JackClient::Impl::Impl(engine::AudioCallback& callback_, const JackClientOptions
 
     register_ports(options.input_names, JackPortIsInput, input_ports);
     register_ports(options.output_names, JackPortIsOutput, output_ports);
-    register_ports(options.midi_output_names, JackPortIsOutput, midi_ports,
+    register_ports(options.midi_output_names, JackPortIsOutput, midi_output_ports,
+                   JACK_DEFAULT_MIDI_TYPE);
+    register_ports(options.midi_input_names, JackPortIsInput, midi_input_ports,
                    JACK_DEFAULT_MIDI_TYPE);
     inputs.resize(input_ports.size());
     outputs.resize(output_ports.size());
-    midi_out.resize(midi_ports.size());
-    midi_buffers.assign(midi_ports.size(), engine::MidiBuffer());
-    for (engine::MidiBuffer& buffer : midi_buffers) {
-        midi_pointers.push_back(&buffer);
+    midi_out.resize(midi_output_ports.size());
+    midi_outputs.assign(midi_output_ports.size(), engine::MidiBuffer());
+    for (engine::MidiBuffer& buffer : midi_outputs) {
+        midi_output_pointers.push_back(&buffer);
+    }
+    midi_inputs.assign(midi_input_ports.size(), engine::MidiBuffer());
+    for (const engine::MidiBuffer& buffer : midi_inputs) {
+        midi_input_pointers.push_back(&buffer);
     }
 
     format = engine::AudioFormat{
@@ -102,7 +114,8 @@ JackClient::Impl::Impl(engine::AudioCallback& callback_, const JackClientOptions
         .max_block_frames = jack_get_buffer_size(client.get()),
         .input_channels = static_cast<std::uint32_t>(input_ports.size()),
         .output_channels = static_cast<std::uint32_t>(output_ports.size()),
-        .midi_output_ports = static_cast<std::uint32_t>(midi_ports.size()),
+        .midi_output_ports = static_cast<std::uint32_t>(midi_output_ports.size()),
+        .midi_input_ports = static_cast<std::uint32_t>(midi_input_ports.size()),
     };
 
     if (jack_set_process_callback(client.get(), &Impl::process, this) != 0) {
@@ -143,6 +156,35 @@ JackClient::Impl::~Impl()
     callback.release();
 }
 
+// The messages of a MIDI input port's period that belong to the sub-block of
+// `frames` frames at `offset`, at their frames in it. JACK gives a period the
+// messages that arrived in the one before, each at the frame it arrived on
+// there, which is the engine's one buffer of delay (SYNC-6). System messages
+// are not notes and have no use yet; those longer than a MidiMessage never do.
+void JackClient::Impl::read_midi(void* port, std::uint32_t offset, std::uint32_t frames,
+                                 engine::MidiBuffer& buffer) noexcept
+{
+    buffer.clear();
+    const std::uint32_t count = jack_midi_get_event_count(port);
+    for (std::uint32_t n = 0; n < count; ++n) {
+        jack_midi_event_t event;
+        if (jack_midi_event_get(&event, port, n) != 0 || event.time < offset
+            || event.time - offset >= frames) {
+            continue;
+        }
+        const bool from_channel = event.size > 0 && event.size <= 3 && event.buffer[0] >= 0x80
+                                  && event.buffer[0] < 0xF0;
+        if (!from_channel) {
+            continue;
+        }
+        buffer.push(event.time - offset,
+                    engine::MidiMessage{
+                        .status = event.buffer[0],
+                        .data1 = event.size > 1 ? event.buffer[1] : std::uint8_t{0},
+                        .data2 = event.size > 2 ? event.buffer[2] : std::uint8_t{0}});
+    }
+}
+
 int JackClient::Impl::process(jack_nframes_t frames, void* arg) noexcept
 {
     auto& self = *static_cast<Impl*>(arg);
@@ -154,8 +196,8 @@ int JackClient::Impl::process(jack_nframes_t frames, void* arg) noexcept
     // The MIDI ports' buffers in this period, empty until the engine's events
     // are written into them below (SYNC-6).
     std::vector<void*>& midi_out = self.midi_out;
-    for (std::size_t m = 0; m < self.midi_ports.size(); ++m) {
-        midi_out[m] = jack_port_get_buffer(self.midi_ports[m], frames);
+    for (std::size_t m = 0; m < self.midi_output_ports.size(); ++m) {
+        midi_out[m] = jack_port_get_buffer(self.midi_output_ports[m], frames);
         jack_midi_clear_buffer(midi_out[m]);
     }
     for (std::uint32_t offset = 0; offset < frames;) {
@@ -168,15 +210,20 @@ int JackClient::Impl::process(jack_nframes_t frames, void* arg) noexcept
             self.outputs[o] =
                 static_cast<float*>(jack_port_get_buffer(self.output_ports[o], frames)) + offset;
         }
+        for (std::size_t m = 0; m < self.midi_input_ports.size(); ++m) {
+            read_midi(jack_port_get_buffer(self.midi_input_ports[m], frames), offset, block_frames,
+                      self.midi_inputs[m]);
+        }
         self.callback.process(engine::AudioBlock{.inputs = self.inputs,
                                                  .outputs = self.outputs,
                                                  .frames = block_frames,
-                                                 .midi_outputs = self.midi_pointers});
+                                                 .midi_outputs = self.midi_output_pointers,
+                                                 .midi_inputs = self.midi_input_pointers});
         // Each event leaves at its frame of the period: the sub-block's offset
         // plus its frame in the block. JACK wants them in time order, which
         // sub-blocks and the buffers keep.
-        for (std::size_t m = 0; m < self.midi_ports.size(); ++m) {
-            for (const engine::MidiEvent& event : self.midi_buffers[m].events()) {
+        for (std::size_t m = 0; m < self.midi_output_ports.size(); ++m) {
+            for (const engine::MidiEvent& event : self.midi_outputs[m].events()) {
                 const auto bytes = std::array<jack_midi_data_t, 3>{
                     event.message.status, event.message.data1, event.message.data2};
                 jack_midi_event_write(midi_out[m], offset + event.frame, bytes.data(),

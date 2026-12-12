@@ -358,20 +358,13 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                        juce::dontSendNotification);
     jack_note_.setFont(juce::FontOptions(13.0f));
     addAndMakeVisible(jack_note_);
-    addAndMakeVisible(midi_caption_);
-    midi_.setTooltip("The MIDI output ports, separated by commas; a MIDI Track sends to one by name "
-                     "(under JACK only)");
-    midi_.onTextChange = [this] {
-        draft_.midi_outputs.clear();
-        const auto names = juce::StringArray::fromTokens(midi_.getText(), ",", "");
-        for (const auto& name : names) {
-            if (name.trim().isNotEmpty()) {
-                draft_.midi_outputs.push_back(name.trim().toStdString());
-            }
-        }
-    };
-    addAndMakeVisible(midi_);
-    show_midi_outputs();
+    add_port_names(midi_outputs_caption_, midi_outputs_, &AudioSettings::midi_outputs,
+                   "The MIDI output ports, separated by commas; a MIDI Track sends to one by name "
+                   "(under JACK only)");
+    add_port_names(midi_inputs_caption_, midi_inputs_, &AudioSettings::midi_inputs,
+                   "The MIDI input ports, separated by commas; a MIDI Track plays what comes in on "
+                   "one of them or all (under JACK only)");
+    show_midi_ports();
 
     editor_ = std::make_unique<ChannelEditor>(
         *this, [this](const juce::String& text) { set_note(text); });
@@ -500,13 +493,35 @@ void AudioSettingsPage::fill_rates_and_buffers()
     }
 }
 
-void AudioSettingsPage::show_midi_outputs()
+void AudioSettingsPage::add_port_names(juce::Label& caption, juce::TextEditor& field,
+                                       std::vector<std::string> AudioSettings::*names,
+                                       const juce::String& tooltip)
 {
-    juce::StringArray names;
-    for (const auto& name : draft_.midi_outputs) {
-        names.add(name);
-    }
-    midi_.setText(names.joinIntoString(", "), juce::dontSendNotification);
+    addAndMakeVisible(caption);
+    field.setTooltip(tooltip);
+    field.onTextChange = [this, &field, names] {
+        auto& ports = draft_.*names;
+        ports.clear();
+        for (const auto& name : juce::StringArray::fromTokens(field.getText(), ",", "")) {
+            if (name.trim().isNotEmpty()) {
+                ports.push_back(name.trim().toStdString());
+            }
+        }
+    };
+    addAndMakeVisible(field);
+}
+
+void AudioSettingsPage::show_midi_ports()
+{
+    const auto show = [](juce::TextEditor& field, const std::vector<std::string>& ports) {
+        juce::StringArray names;
+        for (const auto& name : ports) {
+            names.add(name);
+        }
+        field.setText(names.joinIntoString(", "), juce::dontSendNotification);
+    };
+    show(midi_outputs_, draft_.midi_outputs);
+    show(midi_inputs_, draft_.midi_inputs);
 }
 
 void AudioSettingsPage::reset_to_defaults()
@@ -518,14 +533,14 @@ void AudioSettingsPage::reset_to_defaults()
     draft_ = std::move(defaults);
     editor_->rebuild();
     show_devices();
-    show_midi_outputs();
+    show_midi_ports();
     set_note({});
 }
 
 void AudioSettingsPage::resized()
 {
     auto area = getLocalBounds().reduced(12);
-    const auto row = [&area](juce::Label& caption, juce::ComboBox& box) {
+    const auto row = [&area](juce::Label& caption, juce::Component& box) {
         auto line = area.removeFromTop(row_height);
         caption.setBounds(line.removeFromLeft(110));
         box.setBounds(line.removeFromLeft(320));
@@ -534,12 +549,8 @@ void AudioSettingsPage::resized()
     row(device_caption_, device_);
     row(rate_caption_, rate_);
     row(buffer_caption_, buffer_);
-    {
-        auto line = area.removeFromTop(row_height);
-        midi_caption_.setBounds(line.removeFromLeft(110));
-        midi_.setBounds(line.removeFromLeft(320));
-        area.removeFromTop(gap);
-    }
+    row(midi_outputs_caption_, midi_outputs_);
+    row(midi_inputs_caption_, midi_inputs_);
     jack_note_.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(gap);
 

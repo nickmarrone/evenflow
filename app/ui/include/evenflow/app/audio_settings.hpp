@@ -154,6 +154,9 @@ struct AudioSettings {
     // it shares the namespace of the audio channels' names. Without JACK there
     // are no MIDI ports yet, and notes are not sent.
     std::vector<std::string> midi_outputs{"MIDI Out"};
+    // The names of its MIDI input ports, which a MIDI Track's input may name
+    // (TRK-10). The same holds for them.
+    std::vector<std::string> midi_inputs{"MIDI In"};
 
     // The calibrations of the CV outputs of every device the user calibrated
     // (CV-3), so choosing another device and back keeps them.

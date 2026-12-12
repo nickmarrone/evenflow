@@ -122,3 +122,19 @@ TEST_CASE("Unknown lines are ignored and a repeated port keeps the first", "[app
     REQUIRE(settings);
     CHECK(settings->choice(PortDirection::output, "A") == MidiPortChoice{true, true, 10});
 }
+
+TEST_CASE("The engine gets the device's inputs with their Track switches",
+          "[app][midi][SYNC-4][TRK-10]")
+{
+    MidiPortSettings settings;
+    REQUIRE(settings.set_choice(PortDirection::input, "Pads", {.track = false}));
+    // An output of the same name has its own switch.
+    REQUIRE(settings.set_choice(PortDirection::output, "Keys", {.track = true}));
+
+    const auto ports = evenflow::app::engine_midi_inputs({"Keys", "Pads"}, settings);
+    REQUIRE(ports.size() == 2);
+    CHECK(ports[0].name == "Keys");
+    CHECK(ports[0].track);
+    CHECK(ports[1].name == "Pads");
+    CHECK_FALSE(ports[1].track);
+}

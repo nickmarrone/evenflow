@@ -3,6 +3,7 @@
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -456,6 +457,57 @@ TEST_CASE("MIDI output ports persist in the user's settings, not a Project",
     const auto old = evenflow::app::audio_settings_from_text("evenflow-audio-settings\t1\n");
     REQUIRE(old);
     CHECK(old->midi_outputs == std::vector<std::string>{"MIDI Out"});
+}
+
+TEST_CASE("MIDI input ports persist in the user's settings too", "[app][TRK-10][PRJ-5]")
+{
+    // A fresh setup has one port to play into.
+    CHECK(AudioSettings{}.midi_inputs == std::vector<std::string>{"MIDI In"});
+
+    AudioSettings settings = customised();
+    settings.midi_inputs = {"Keys", "Pads"};
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+
+    settings.midi_inputs.clear();
+    const auto none = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(none);
+    CHECK(none->midi_inputs.empty());
+}
+
+TEST_CASE("Settings from before MIDI inputs still load", "[app][TRK-10][IO-4]")
+{
+    const std::string head = "evenflow-audio-settings\t1\n";
+    const auto old = evenflow::app::audio_settings_from_text(head + "midi_output\tSynth\n");
+    REQUIRE(old);
+    CHECK(old->midi_inputs == std::vector<std::string>{"MIDI In"});
+
+    // The user's own port may already have the new default's name: it keeps it.
+    const auto taken = evenflow::app::audio_settings_from_text(head + "midi_output\tMIDI In\n");
+    REQUIRE(taken);
+    CHECK(taken->midi_outputs == std::vector<std::string>{"MIDI In"});
+    CHECK(taken->midi_inputs.empty());
+}
+
+TEST_CASE("MIDI input port names must be usable as port names", "[app][TRK-10][IO-4]")
+{
+    AudioSettings settings;
+    settings.midi_inputs = {"A", "B"};
+    CHECK_FALSE(settings.problem());
+    for (const std::string name : {"A", "", " B", "Main L", "MIDI Out"}) {
+        CAPTURE(name);
+        settings.midi_inputs = {"A", name};
+        CHECK(settings.problem());
+    }
+    // As many as the engine takes.
+    settings.midi_inputs.clear();
+    for (std::size_t n = 0; n < evenflow::engine::Engine::max_midi_inputs; ++n) {
+        settings.midi_inputs.push_back("Port " + std::to_string(n));
+    }
+    CHECK_FALSE(settings.problem());
+    settings.midi_inputs.emplace_back("One more");
+    CHECK(settings.problem());
 }
 
 TEST_CASE("MIDI output port names must be usable as port names", "[app][TRK-12][IO-4]")

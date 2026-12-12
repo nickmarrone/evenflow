@@ -58,7 +58,11 @@ private:
     void show_devices();
     void fill_rates_and_buffers();
     void reset_to_defaults();
-    void show_midi_outputs();
+    // A field that edits a list of port names, separated by commas.
+    void add_port_names(juce::Label& caption, juce::TextEditor& field,
+                        std::vector<std::string> AudioSettings::*names,
+                        const juce::String& tooltip);
+    void show_midi_ports();
 
     std::vector<DeviceInfo> devices_;
     AudioSettings draft_;
@@ -72,8 +76,10 @@ private:
     juce::Label buffer_caption_{{}, "Buffer size"};
     juce::ComboBox buffer_;
     juce::Label jack_note_;
-    juce::Label midi_caption_{{}, "MIDI outputs"};
-    juce::TextEditor midi_;
+    juce::Label midi_outputs_caption_{{}, "MIDI outputs"};
+    juce::TextEditor midi_outputs_;
+    juce::Label midi_inputs_caption_{{}, "MIDI inputs"};
+    juce::TextEditor midi_inputs_;
     juce::Viewport channels_view_;
     std::unique_ptr<ChannelEditor> editor_;
     juce::TextButton apply_{"Apply"};

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/midi_input_port.hpp>
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -57,6 +59,11 @@ public:
 private:
     std::vector<Entry> entries_;
 };
+
+// The device's MIDI input ports as the engine takes them
+// (Engine::set_midi_inputs()): each name with its Track switch.
+[[nodiscard]] std::vector<engine::MidiInputPort> engine_midi_inputs(
+    const std::vector<std::string>& names, const MidiPortSettings& settings);
 
 [[nodiscard]] std::filesystem::path midi_port_settings_file(
     const std::filesystem::path& settings_folder);
