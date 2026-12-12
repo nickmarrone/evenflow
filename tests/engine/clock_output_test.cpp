@@ -8,6 +8,7 @@
 // whole number of frames between pulses, and each pulse falls on exactly the
 // frame k * 24 000 / rate.
 
+#include "output_tap.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
@@ -30,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-using evenflow::engine::AudioBlock;
-using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClockDevice;
 using evenflow::engine::ClockWidthMode;
@@ -41,6 +40,7 @@ using evenflow::engine::Engine;
 using evenflow::engine::LoopbackDevice;
 using evenflow::engine::Project;
 using evenflow::engine::TrackId;
+using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -54,37 +54,6 @@ const AudioFormat format{.sample_rate = 48000.0,
                          .input_channels = 4,
                          .output_channels = 4,
                          .midi_output_ports = 0};
-
-// Records what the device feeds back: the samples the engine wrote one block
-// earlier.
-class Tap final : public AudioCallback {
-public:
-    explicit Tap(Engine& engine) : engine_(engine) {}
-
-    void prepare(const AudioFormat& stream) override
-    {
-        heard.assign(stream.input_channels, {});
-        engine_.prepare(stream);
-    }
-    void process(const AudioBlock& block) noexcept override
-    {
-        for (std::size_t c = 0; c < heard.size(); ++c) {
-            heard[c].insert(heard[c].end(), block.inputs[c], block.inputs[c] + block.frames);
-        }
-        engine_.process(block);
-    }
-    void release() noexcept override { engine_.release(); }
-
-    [[nodiscard]] float output(std::size_t c, std::size_t frame) const
-    {
-        return heard[c].at(frame + block_frames);
-    }
-
-    std::vector<std::vector<float>> heard;
-
-private:
-    Engine& engine_;
-};
 
 // A volts value as the sample a 10 V span gives for it.
 constexpr float sample(double volts)

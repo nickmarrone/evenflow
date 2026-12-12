@@ -23,9 +23,9 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 - **CV-14** Velocity, when used, maps 1–127 onto 0 V to a configurable maximum, default +5 V *(proposed)*.
 - **CV-15** Voice allocation modes:
   - *Rotate* (default): each new note takes the next free voice in turn.
-  - *Reuse*: a note goes to the voice that last played the same pitch, if free, so repeated notes land on the same oscillator.
+  - *Reuse*: a note goes to the voice that last played the same pitch, if free, so repeated notes land on the same oscillator; otherwise it takes the next free voice, as in *Rotate* *(proposed)*.
   - *Lowest*: each new note takes the lowest-numbered free voice.
-- **CV-16** When all voices are busy, a new note steals the voice held longest. With one voice, the device is monophonic with last-note priority: releasing a note returns to the most recent still-held note without a gate gap.
+- **CV-16** When all voices are busy, a new note steals the voice held longest; the stolen note does not come back *(proposed)*. With one voice, the device is monophonic with last-note priority: releasing a note returns to the most recent still-held note without a gate gap.
 - **CV-17** Each voice's pitch, gate and velocity are Modulation Sources, and each voice's pitch is also a Destination, so a Modulator can add vibrato to the voltage (the per-voice model of [ADR 0010](../../adr/0010-modulation-offset-and-range.md)).
 
 ## CV modulation output device

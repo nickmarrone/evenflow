@@ -289,8 +289,17 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
          [&] { CHECK(rig.chain.choose_pitch_gate_device(rig.select_track(midi)).empty()); }},
         {"Change Pitch Gate Output",
          [&] {
-             CHECK(rig.chain.set_pitch_gate_output(rig.select_track(midi),
+             CHECK(rig.chain.set_pitch_gate_output(rig.select_track(midi), 0,
                                                    &PitchGateVoiceOutputs::velocity, "Pitch")
+                       .empty());
+         }},
+        {"Change Voices",
+         [&] { CHECK(rig.chain.set_pitch_gate_voices(rig.select_track(midi), 4).empty()); }},
+        {"Change Voice Allocation",
+         [&] {
+             CHECK(rig.chain
+                       .set_voice_allocation(rig.select_track(midi),
+                                             evenflow::engine::VoiceAllocation::lowest)
                        .empty());
          }},
         {"Change Transpose",

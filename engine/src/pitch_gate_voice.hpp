@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The voice of the pitch and gate device (CV-10..CV-14, CV-16): one note at a
+// One voice of the pitch and gate device (CV-10..CV-14, CV-16): one note at a
 // time, turned into the voltages of a pitch, a gate and a velocity output,
-// sample by sample. Audio thread only, once made. It holds no memory of its
-// own beyond fixed arrays, so taking over another's state allocates nothing.
+// sample by sample. Which voice plays a note is PitchGateVoices' to say. Audio
+// thread only, once made. It holds no memory of its own beyond fixed arrays, so
+// taking over another's state allocates nothing.
 //
 // Notes reach it as the MIDI player sends them to an Instrument: on a frame of
 // the device block, in order. They change the voice's held notes at once and
@@ -49,6 +50,9 @@ public:
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // Holds the last note pressed and no other: the others' ends do nothing,
+    // and none of them comes back when it ends.
+    void forget_others() noexcept EVENFLOW_REALTIME;
     // The pitch bend, -1 to +1 of the range, from the next frame rendered on.
     void set_bend(double bend) noexcept EVENFLOW_REALTIME;
     // The gate falls at once and nothing is held: the engine stopped (CV-7).
@@ -62,10 +66,12 @@ public:
                 std::uint32_t retrigger_frames, double* pitch, double* gate,
                 double* velocity) noexcept EVENFLOW_REALTIME;
 
-    // Where the voice is, for tests and the UI: the notes held, in the order
-    // they were pressed, the note it plays, and whether the gate is high.
-    [[nodiscard]] std::size_t held_count() const noexcept { return held_count_; }
-    [[nodiscard]] bool gate_high() const noexcept { return out_gate_ && gap_left_ == 0; }
+    // How many notes the voice holds, and whether `pitch` is one of them.
+    [[nodiscard]] std::size_t held_count() const noexcept EVENFLOW_REALTIME
+    {
+        return held_count_;
+    }
+    [[nodiscard]] bool holds(std::uint8_t pitch) const noexcept EVENFLOW_REALTIME;
 
 private:
     static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;

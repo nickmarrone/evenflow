@@ -4,6 +4,7 @@
 // level device's voltage as sample values (CV-1, CV-2, CV-4, CV-5, CV-7,
 // CV-20, CV-21).
 
+#include "output_tap.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
@@ -29,7 +30,6 @@
 #include <vector>
 
 using evenflow::engine::AudioBlock;
-using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DeviceId;
@@ -41,6 +41,7 @@ using evenflow::engine::ProblemKind;
 using evenflow::engine::Project;
 using evenflow::engine::TrackId;
 using evenflow::test::float_wav_file;
+using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -52,44 +53,6 @@ const AudioFormat format{.sample_rate = 48000.0,
                          .max_block_frames = block_frames,
                          .input_channels = 4,
                          .output_channels = 4};
-
-// Sits between the loopback device and the engine and records what the device
-// feeds back: the samples the engine wrote one block earlier.
-class Tap final : public AudioCallback {
-public:
-    explicit Tap(Engine& engine) : engine_(engine) {}
-
-    void prepare(const AudioFormat& stream) override
-    {
-        heard.assign(stream.input_channels, {});
-        engine_.prepare(stream);
-    }
-    void process(const AudioBlock& block) noexcept override
-    {
-        for (std::size_t c = 0; c < heard.size(); ++c) {
-            heard[c].insert(heard[c].end(), block.inputs[c], block.inputs[c] + block.frames);
-        }
-        engine_.process(block);
-    }
-    void release() noexcept override { engine_.release(); }
-
-    // What output channel `c` carried at device frame `frame` (the loopback's
-    // latency is one block).
-    [[nodiscard]] float output(std::size_t c, std::size_t frame) const
-    {
-        return heard[c].at(frame + block_frames);
-    }
-    // Output `c` from device frame 0 on.
-    [[nodiscard]] std::vector<float> output(std::size_t c) const
-    {
-        return {heard[c].begin() + block_frames, heard[c].end()};
-    }
-
-    std::vector<std::vector<float>> heard;
-
-private:
-    Engine& engine_;
-};
 
 // How many of the frames [from, to) of output `c` differ from `value`.
 std::size_t count_not_equal(const Tap& tap, std::size_t c, std::size_t from, std::size_t to,
