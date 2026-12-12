@@ -2,7 +2,10 @@
 
 #include "clip_view.hpp"
 
+#include "keyboard_focus.hpp"
+
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -24,11 +27,6 @@ constexpr int properties_width = 660;
 constexpr int anchor_grab = 5;
 
 const juce::Colour wave_colour = juce::Colours::lightsteelblue;
-
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
-}
 
 juce::String mode_name(engine::StretchMode mode)
 {
@@ -80,7 +78,8 @@ void ClipView::Waveform::paint(juce::Graphics& g)
         // Nothing of the file is known (AUD-50): say what is wrong, in the
         // place where the waveform would be.
         g.setColour(juce::Colours::indianred);
-        g.drawFittedText(text_of(offline_ + "\nThis clip plays silence until its file is linked."),
+        g.drawFittedText(juce::String(
+                             offline_ + "\nThis clip plays silence until its file is linked."),
                          getLocalBounds().reduced(12, 4).withTrimmedBottom(row_height + 8),
                          juce::Justification::centred, 3);
         return;
@@ -338,7 +337,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     add_button(link_file_, "Choose the file for this clip's missing file; every clip that names it follows");
     link_file_.onClick = [this] {
         if (on_link_file && view_.offline) {
-            on_link_file(std::filesystem::path(reinterpret_cast<const char8_t*>(view_.file.c_str())));
+            on_link_file(engine::path_from_utf8(view_.file));
         }
     };
     add_button(search_folder_, "Search a folder and its subfolders for every missing file");
@@ -386,16 +385,14 @@ void ClipView::add_field(
 void ClipView::add_button(juce::Button& button, const juce::String& tooltip)
 {
     button.setTooltip(tooltip);
-    // Space plays and stops from wherever the user last clicked.
-    button.setWantsKeyboardFocus(false);
-    button.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(button);
     addChildComponent(button);
 }
 
 void ClipView::show_text(TextField& field, const std::string& text)
 {
     if (!field.text.isBeingEdited()) {
-        field.text.setText(text_of(text), juce::dontSendNotification);
+        field.text.setText(juce::String(text), juce::dontSendNotification);
     }
 }
 
@@ -472,11 +469,12 @@ void ClipView::refresh()
                                                   view_.colour->blue)
                                    : look);
     signature_.setButtonText(view_.time_signature
-                                 ? text_of(time_signature_name(*view_.time_signature))
+                                 ? juce::String(time_signature_name(*view_.time_signature))
                                  : juce::String("Project's"));
     quantization_.setButtonText(
         "Launch: "
-        + (view_.launch_quantization ? text_of(launch_quantization_name(*view_.launch_quantization))
+        + (view_.launch_quantization
+                   ? juce::String(launch_quantization_name(*view_.launch_quantization))
                                      : juce::String("Global")));
     if (audio) {
         stretch_.setToggleState(view_.stretch, juce::dontSendNotification);
@@ -588,7 +586,7 @@ void ClipView::paint(juce::Graphics& g)
     }
     if (!message_.empty()) {
         g.setColour(juce::Colours::orange);
-        g.drawFittedText(text_of(message_),
+        g.drawFittedText(juce::String(message_),
                          getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height),
                          juce::Justification::centredLeft, 1);
     }
@@ -614,7 +612,7 @@ void ClipView::show_colours()
     juce::PopupMenu menu;
     menu.addItem("Track's colour", true, !view_.colour.has_value(), choose(std::nullopt));
     for (const NamedColour& named : colour_choices()) {
-        juce::PopupMenu::Item item(text_of(named.name));
+        juce::PopupMenu::Item item(juce::String(named.name));
         item.setColour(juce::Colour(named.colour.red, named.colour.green, named.colour.blue))
             .setTicked(view_.colour == named.colour)
             .setAction(choose(named.colour));
@@ -636,7 +634,7 @@ void ClipView::show_signatures()
     juce::PopupMenu menu;
     menu.addItem("Project's", true, !view_.time_signature.has_value(), choose(std::nullopt));
     for (const engine::TimeSignature& signature : time_signature_choices()) {
-        menu.addItem(text_of(time_signature_name(signature)), true,
+        menu.addItem(juce::String(time_signature_name(signature)), true,
                      view_.time_signature == signature, choose(signature));
     }
     show_menu(menu, signature_);
@@ -656,7 +654,7 @@ void ClipView::show_quantizations()
     juce::PopupMenu menu;
     menu.addItem("Global", true, !view_.launch_quantization.has_value(), choose(std::nullopt));
     for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
-        menu.addItem(text_of(launch_quantization_name(choice)), true,
+        menu.addItem(juce::String(launch_quantization_name(choice)), true,
                      view_.launch_quantization == choice, choose(choice));
     }
     show_menu(menu, quantization_);

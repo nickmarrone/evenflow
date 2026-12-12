@@ -2,83 +2,17 @@
 
 #include <evenflow/app/midi_port_settings.hpp>
 
-#include <evenflow/engine/durable_file.hpp>
+#include "settings_text.hpp"
 
 #include <algorithm>
-#include <charconv>
-#include <exception>
-#include <fstream>
-#include <iterator>
 #include <sstream>
-#include <system_error>
 #include <utility>
 
 namespace evenflow::app {
 
 namespace {
 
-constexpr std::string_view file_header = "evenflow-midi-port-settings";
-constexpr int file_version = 1;
-
-std::string escape(std::string_view text)
-{
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-        case '\\': out += "\\\\"; break;
-        case '\t': out += "\\t"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
-}
-
-std::string unescape(std::string_view text)
-{
-    std::string out;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == '\\' && i + 1 < text.size()) {
-            ++i;
-            switch (text[i]) {
-            case 't': out += '\t'; break;
-            case 'n': out += '\n'; break;
-            case 'r': out += '\r'; break;
-            default: out += text[i]; break;
-            }
-        } else {
-            out += text[i];
-        }
-    }
-    return out;
-}
-
-std::vector<std::string_view> split(std::string_view text, char separator)
-{
-    std::vector<std::string_view> parts;
-    while (true) {
-        const auto at = text.find(separator);
-        if (at == std::string_view::npos) {
-            parts.push_back(text);
-            return parts;
-        }
-        parts.push_back(text.substr(0, at));
-        text.remove_prefix(at + 1);
-    }
-}
-
-bool whole_int(std::string_view text, int& value)
-{
-    const auto [end, code] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return code == std::errc{} && end == text.data() + text.size();
-}
-
-std::string message_of(const std::filesystem::path& file)
-{
-    const std::u8string text = file.u8string();
-    return std::string(reinterpret_cast<const char*>(text.data()), text.size());
-}
+constexpr SettingsFormat file_format{"evenflow-midi-port-settings", 1, "MIDI port settings"};
 
 } // namespace
 
@@ -129,7 +63,7 @@ std::filesystem::path midi_port_settings_file(const std::filesystem::path& setti
 std::string to_text(const MidiPortSettings& settings)
 {
     std::ostringstream out;
-    out << file_header << '\t' << file_version << '\n';
+    out << settings_header(file_format);
     for (const auto& entry : settings.entries()) {
         out << "port\t" << (entry.direction == PortDirection::input ? "in" : "out") << '\t'
             << (entry.choice.track ? "on" : "off") << '\t' << (entry.choice.sync ? "on" : "off")
@@ -142,35 +76,16 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
                                                              std::string* error)
 {
     const auto fail = [error](std::string message) -> std::optional<MidiPortSettings> {
-        if (error != nullptr) {
-            *error = std::move(message);
-        }
-        return std::nullopt;
+        return settings_error(error, std::move(message));
     };
 
+    const auto lines = read_settings_lines(text, file_format, error);
+    if (!lines) {
+        return std::nullopt;
+    }
     MidiPortSettings settings;
-    bool header_seen = false;
-    for (auto line : split(text, '\n')) {
-        if (!line.empty() && line.back() == '\r') {
-            line.remove_suffix(1);
-        }
-        if (line.empty()) {
-            continue;
-        }
-        const auto fields = split(line, '\t');
+    for (const SettingsLine& fields : *lines) {
         const std::string_view key = fields[0];
-        if (!header_seen) {
-            int version = 0;
-            if (key != file_header || fields.size() != 2 || !whole_int(fields[1], version)) {
-                return fail("not an Evenflow MIDI port settings file");
-            }
-            if (version != file_version) {
-                return fail("MIDI port settings file version " + std::to_string(version)
-                            + " is not supported");
-            }
-            header_seen = true;
-            continue;
-        }
         if (key != "port") {
             continue; // from a newer version: ignored
         }
@@ -196,51 +111,20 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
             return fail("a port line has an offset outside -100 ms to +100 ms or a bad name");
         }
     }
-    if (!header_seen) {
-        return fail("not an Evenflow MIDI port settings file");
-    }
     return settings;
 }
 
 bool save_midi_port_settings(const std::filesystem::path& file, const MidiPortSettings& settings,
                              std::string* error)
 {
-    try {
-        if (file.has_parent_path()) {
-            std::filesystem::create_directories(file.parent_path());
-        }
-        engine::write_file_durably(file, to_text(settings));
-    } catch (const std::exception& problem) {
-        if (error != nullptr) {
-            *error = problem.what();
-        }
-        return false;
-    }
-    if (error != nullptr) {
-        error->clear();
-    }
-    return true;
+    return save_settings_text(file, to_text(settings), error);
 }
 
 std::optional<MidiPortSettings> load_midi_port_settings(const std::filesystem::path& file,
                                                         std::string* error)
 {
-    if (error != nullptr) {
-        error->clear();
-    }
-    std::error_code code;
-    if (!std::filesystem::exists(file, code)) {
-        return std::nullopt;
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        if (error != nullptr) {
-            *error = "cannot read " + message_of(file);
-        }
-        return std::nullopt;
-    }
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    return midi_port_settings_from_text(text, error);
+    const auto text = load_settings_text(file, error);
+    return text ? midi_port_settings_from_text(*text, error) : std::nullopt;
 }
 
 } // namespace evenflow::app

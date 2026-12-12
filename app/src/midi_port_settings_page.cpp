@@ -2,6 +2,8 @@
 
 #include "midi_port_settings_page.hpp"
 
+#include "keyboard_focus.hpp"
+
 #include <algorithm>
 #include <exception>
 #include <utility>
@@ -15,19 +17,13 @@ constexpr int gap = 6;
 constexpr int switch_width = 70;
 constexpr int offset_width = 150;
 
-void never_take_focus(juce::Component& component)
-{
-    component.setWantsKeyboardFocus(false);
-    component.setMouseClickGrabsKeyboardFocus(false);
-}
-
 } // namespace
 
 // The port rows, rebuilt whenever the model changes. Remote is not offered
 // yet: it comes with control mapping.
 class MidiPortSettingsPage::Content final : public juce::Component {
 public:
-    explicit Content(MidiPortSettingsPage& page) : page_(page) { never_take_focus(*this); }
+    explicit Content(MidiPortSettingsPage& page) : page_(page) { keep_focus_away(*this); }
 
     void rebuild(int width)
     {
@@ -52,7 +48,7 @@ private:
         owned_.add(item);
         addAndMakeVisible(item);
         item->setBounds(x, y, width, row_height);
-        never_take_focus(*item);
+        keep_focus_away(*item);
         return *item;
     }
 
@@ -137,7 +133,7 @@ private:
 MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     : model_(model), content_(std::make_unique<Content>(*this))
 {
-    never_take_focus(*this);
+    keep_focus_away(*this);
     help_.setText("Track sends a port's notes to and from the tracks. Sync sends and follows "
                   "its clock. Offset shifts everything on the port, clock and notes alike, "
                   "from -100 ms to +100 ms. These choices are saved, and are not yet applied "
@@ -148,7 +144,7 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     note_.setColour(juce::Label::textColourId, juce::Colours::orange);
     addAndMakeVisible(help_);
     addAndMakeVisible(note_);
-    never_take_focus(view_);
+    keep_focus_away(view_);
     view_.setViewedComponent(content_.get(), false);
     view_.setScrollBarsShown(true, false);
     addAndMakeVisible(view_);
@@ -198,24 +194,6 @@ void MidiPortSettingsPage::act(Action&& action)
     }
     say(message);
     // The switches and the slider already show the new value: no redraw.
-}
-
-MidiPortSettingsWindow::MidiPortSettingsWindow(MidiPortSettingsModel& model,
-                                               juce::KeyListener* keys)
-    : DocumentWindow("MIDI ports",
-                     juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
-                         juce::ResizableWindow::backgroundColourId),
-                     DocumentWindow::closeButton)
-{
-    page_ = new MidiPortSettingsPage(model);
-    setContentOwned(page_, true);
-    setUsingNativeTitleBar(true);
-    setResizable(true, false);
-    if (keys != nullptr) {
-        addKeyListener(keys);
-    }
-    centreWithSize(getWidth(), getHeight());
-    setVisible(true);
 }
 
 } // namespace evenflow::app

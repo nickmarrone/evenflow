@@ -16,11 +16,6 @@ constexpr int title_height = 22;
 constexpr int lfo_width = 360;
 constexpr int text_box_width = 64;
 
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
-
 void keep_focus_away(juce::Button& button)
 {
     // Space plays and stops the Transport even after a click on these.
@@ -176,7 +171,7 @@ void ModulationView::show_values()
     for (std::size_t n = 0; n < lfos_.size() && n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
         LfoRow& row = *lfos_[n];
-        row.name.setButtonText(text_of(lfo.name + " " + lfo.waveform));
+        row.name.setButtonText(juce::String(lfo.name + " " + lfo.waveform));
         row.name.setToggleState(view_.selected == lfo.id, juce::dontSendNotification);
         row.rate.setValue(lfo.rate_hz, juce::dontSendNotification);
         const bool picked = view_.mapping && view_.selected == lfo.id;
@@ -186,17 +181,17 @@ void ModulationView::show_values()
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
-        row.destination.setText(text_of(amount.destination), juce::dontSendNotification);
+        row.destination.setText(juce::String(amount.destination), juce::dontSendNotification);
         row.strength.setValue(ModulationModel::control_from_strength(amount.strength),
                               juce::dontSendNotification);
-        row.curve.setText(text_of(amount.curve), juce::dontSendNotification);
-        row.mode.setText(text_of(amount.mode), juce::dontSendNotification);
+        row.curve.setText(juce::String(amount.curve), juce::dontSendNotification);
+        row.mode.setText(juce::String(amount.mode), juce::dontSendNotification);
     }
     juce::String panel = "Mappings";
     if (view_.selected) {
         const auto lfo = std::ranges::find(view_.lfos, *view_.selected, &ModulationModel::LfoView::id);
         if (lfo != view_.lfos.end()) {
-            panel = text_of(lfo->name) + " mappings";
+            panel = juce::String(lfo->name) + " mappings";
         }
         if (view_.amounts.empty()) {
             panel += view_.mapping ? ": click a volume in the mixer" : ": none (press Map)";
@@ -214,7 +209,8 @@ void ModulationView::paint(juce::Graphics& g)
     g.drawVerticalLine(lfo_width + 4, 2.0f, static_cast<float>(getHeight() - 2));
     if (!message_.empty()) {
         g.setColour(juce::Colours::orange);
-        g.drawFittedText(text_of(message_), getLocalBounds().removeFromBottom(row_height).reduced(4, 0),
+        g.drawFittedText(juce::String(message_),
+                         getLocalBounds().removeFromBottom(row_height).reduced(4, 0),
                          juce::Justification::centredLeft, 1, 1.0f);
     }
 }

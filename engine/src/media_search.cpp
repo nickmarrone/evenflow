@@ -3,8 +3,8 @@
 #include <evenflow/engine/media_search.hpp>
 
 #include <evenflow/engine/media.hpp>
+#include <evenflow/engine/path_text.hpp>
 
-#include "path_text.hpp"
 
 #include <algorithm>
 #include <cstdint>

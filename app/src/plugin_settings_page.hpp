@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "tool_window.hpp"
+
 #include <evenflow/app/plugin_settings_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -64,18 +66,6 @@ private:
     bool was_scanning_ = false;
 };
 
-// A window of its own for the page, not a dialog: it does not block the main
-// window or playback. Closing it only hides it. Keys the window does not use
-// go to `keys`, so Space still plays and stops from here.
-class PluginSettingsWindow final : public juce::DocumentWindow {
-public:
-    PluginSettingsWindow(PluginSettingsModel& model, juce::KeyListener* keys);
-
-    void closeButtonPressed() override { setVisible(false); }
-    PluginSettingsPage& page() { return *page_; }
-
-private:
-    PluginSettingsPage* page_ = nullptr;
-};
+using PluginSettingsWindow = ToolWindow<PluginSettingsPage>;
 
 } // namespace evenflow::app

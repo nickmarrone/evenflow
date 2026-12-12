@@ -65,7 +65,7 @@ ChainModel::ChainModel(ProjectSession& session, engine::Engine& engine,
       engine_(engine),
       catalog_(catalog),
       outputs_(std::move(outputs)),
-      clock_(std::move(clock))
+      hand_over_(session, engine, std::move(clock))
 {
 }
 
@@ -215,23 +215,9 @@ ChainModel::View ChainModel::view() const
     return view;
 }
 
-void ChainModel::hand_over()
-{
-    held_back_ = false;
-    handed_over_ = clock_();
-    engine_.update(session_.project());
-}
-
 void ChainModel::poll()
 {
-    if (!held_back_ || !handed_over_ || clock_() - *handed_over_ < level_interval) {
-        return;
-    }
-    try {
-        hand_over();
-    } catch (const std::exception&) {
-        held_back_ = false; // the next edit hands over the Project again
-    }
+    hand_over_.poll();
 }
 
 template <class Make>
@@ -245,7 +231,7 @@ std::string ChainModel::edit(const Target& target, std::string name, Make&& make
         bool changed = true;
         std::string message = make(*track, changed);
         if (message.empty() && changed) {
-            hand_over();
+            hand_over_.now();
             session_.history().record(std::move(name));
         }
         return message;
@@ -484,11 +470,7 @@ std::string ChainModel::set_pitch_gate_setting(const Target& target, PitchGateSe
             project.set_pitch_gate_velocity_max(target.track, value);
             break;
         }
-        if (handed_over_ && clock_() - *handed_over_ < level_interval) {
-            held_back_ = true;
-        } else {
-            hand_over();
-        }
+        hand_over_.soon(level_interval);
         session_.history().record(name_of(setting), gesture);
     } catch (const std::exception&) {
         return could_not;
@@ -650,11 +632,7 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
     }
     try {
         session_.project().set_cv_level(target.track, device, volts);
-        if (handed_over_ && clock_() - *handed_over_ < level_interval) {
-            held_back_ = true;
-        } else {
-            hand_over();
-        }
+        hand_over_.soon(level_interval);
         session_.history().record("Change CV Level", gesture);
     } catch (const std::exception&) {
         return could_not;
@@ -789,11 +767,7 @@ std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId d
         } else {
             session_.project().set_clock_width_ms(target.track, device, value);
         }
-        if (handed_over_ && clock_() - *handed_over_ < level_interval) {
-            held_back_ = true;
-        } else {
-            hand_over();
-        }
+        hand_over_.soon(level_interval);
         session_.history().record("Change Clock Pulse Width", gesture);
     } catch (const std::exception&) {
         return could_not;

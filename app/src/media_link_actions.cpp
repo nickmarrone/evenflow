@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "media_link_actions.hpp"
+#include "juce_text.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -15,26 +16,9 @@ constexpr int refreshes_per_second = 5;
 // More than this many missing files go under one item.
 constexpr std::size_t most_files_listed = 8;
 
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
-}
-
-std::string utf8_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-
-std::filesystem::path path_of(const juce::File& file)
-{
-    const juce::String text = file.getFullPathName();
-    return std::filesystem::path(reinterpret_cast<const char8_t*>(text.toRawUTF8()));
-}
-
 std::string name_of(const std::filesystem::path& file)
 {
-    return utf8_of(file.filename());
+    return engine::utf8(file.filename());
 }
 
 } // namespace
@@ -80,7 +64,7 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
     };
     for (std::size_t n = 0; n < missing.size() && n < most_files_listed; ++n) {
         const std::filesystem::path file = missing[n].file;
-        menu.addItem(text_of("Link \"" + name_of(file) + "\"..."),
+        menu.addItem(juce::String("Link \"" + name_of(file) + "\"..."),
                      act([this, file] { choose_file(file); }));
     }
     if (model_.searching()) {
@@ -94,13 +78,13 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
         for (std::size_t c = 0; c < choice.candidates.size(); ++c) {
             // By path, not by place in the list: the list can change while the
             // menu is open.
-            candidates.addItem(text_of(utf8_of(choice.candidates[c])),
+            candidates.addItem(juce::String(engine::utf8(choice.candidates[c])),
                                act([this, missing_file = choice.missing, file = choice.candidates[c]] {
                                    say_(model_.link(missing_file, file));
                                    changed_();
                                }));
         }
-        menu.addSubMenu(text_of("Choose a file for \"" + name_of(choice.missing) + "\" ("
+        menu.addSubMenu(juce::String("Choose a file for \"" + name_of(choice.missing) + "\" ("
                                 + std::to_string(choice.candidates.size())
                                 + (choice.candidates.size() == 1 ? " match)" : " matches)")),
                         candidates);
@@ -110,7 +94,7 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
 void MediaLinkActions::choose_file(const std::filesystem::path& missing)
 {
     chooser_ = std::make_unique<juce::FileChooser>(
-        text_of("Choose the file for \"" + name_of(missing) + "\""), juce::File(),
+        juce::String("Choose the file for \"" + name_of(missing) + "\""), juce::File(),
         juce::String(audio_file_patterns()));
     chooser_->launchAsync(
         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -138,7 +122,7 @@ void MediaLinkActions::search_folder()
                 return;
             }
             if (model_.search({path_of(folder)})) {
-                say_("Searching " + utf8_of(path_of(folder)) + " for the missing files...");
+                say_("Searching " + engine::utf8(path_of(folder)) + " for the missing files...");
             }
         });
 }

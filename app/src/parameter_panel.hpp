@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "tool_window.hpp"
+
 #include <evenflow/app/parameter_panel_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -56,19 +58,6 @@ private:
     juce::ListBox list_{"Parameters", this};
 };
 
-// A window of its own for the panel, not a dialog: it does not block the main
-// window or playback. Closing it only hides it.
-class ParameterWindow final : public juce::DocumentWindow {
-public:
-    explicit ParameterWindow(ParameterPanelModel& model);
-
-    // Shows the plugin of `device`, under `title`.
-    void show_for(ParameterPanelModel& model, engine::DeviceId device, const std::string& title);
-
-    void closeButtonPressed() override { setVisible(false); }
-
-private:
-    ParameterPanel* panel_ = nullptr;
-};
+using ParameterWindow = ToolWindow<ParameterPanel>;
 
 } // namespace evenflow::app

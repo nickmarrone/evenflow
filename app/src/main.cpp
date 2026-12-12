@@ -10,6 +10,7 @@
 #include "clip_view.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
+#include "juce_text.hpp"
 #include "media_link_actions.hpp"
 #include "midi_port_settings_page.hpp"
 #include "mixer_view.hpp"
@@ -115,9 +116,11 @@ public:
     MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
-             std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
+             juce::KeyListener& keys, std::function<void()> show_plugin_settings,
+             std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
-          modulation_model_(session, engine), chain_(chain, plugins), modulation_(modulation_model_),
+          modulation_model_(session, engine), chain_(chain, plugins, keys),
+          modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -131,7 +134,7 @@ public:
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
-        status_.settings_button().onClick = [&audio] { audio.show_settings(); };
+        status_.settings_button().onClick = [&audio, &keys] { audio.show_settings(keys); };
         status_.plugin_settings_button().onClick = std::move(show_plugin_settings);
         status_.midi_ports_button().onClick = std::move(show_midi_ports);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
@@ -325,12 +328,13 @@ public:
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
+          keys_(*commands.getKeyMappings()),
           show_plugin_settings_(std::move(show_plugin_settings)),
           show_midi_ports_(std::move(show_midi_ports))
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
-        addKeyListener(commands.getKeyMappings());
+        addKeyListener(&keys_);
         show_project();
         setResizable(true, true);
         // Tall enough for some rows of the Grid above the detail area, if
@@ -362,9 +366,10 @@ public:
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, relink_, notes_, plugins_, audio_,
-                                     show_plugin_settings_, show_midi_ports_),
+                                     keys_, show_plugin_settings_, show_midi_ports_),
                         false);
         show_scan_problems_in_view();
+        show_preferences_error_in_view();
         show_title();
     }
 
@@ -395,6 +400,15 @@ public:
     {
         scan_problems_ = std::move(lines);
         show_scan_problems_in_view();
+    }
+
+    // Says in the status area why the preferences could not be read or saved,
+    // or that it is no longer a problem, if `error` is empty (UI-22). Kept, to
+    // show again in the view of the next Project.
+    void show_preferences_error(std::string error)
+    {
+        preferences_error_ = std::move(error);
+        show_preferences_error_in_view();
     }
 
     // The Grid in the window, or none while the Project is being replaced.
@@ -430,6 +444,19 @@ public:
     }
 
 private:
+    void show_preferences_error_in_view()
+    {
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        if (view == nullptr) {
+            return;
+        }
+        if (preferences_error_.empty()) {
+            view->problems().resolve(engine::ProblemKind::preferences);
+        } else {
+            view->problems().report({engine::ProblemKind::preferences, 0, 0}, preferences_error_);
+        }
+    }
+
     void show_scan_problems_in_view()
     {
         auto* view = dynamic_cast<MainView*>(getContentComponent());
@@ -453,22 +480,13 @@ private:
     NoteEditorModel& notes_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
+    juce::KeyListener& keys_; // the keys of the menu commands
     std::function<void()> show_plugin_settings_;
     std::function<void()> show_midi_ports_;
     std::optional<std::string> autosave_error_;
     std::vector<std::string> scan_problems_;
+    std::string preferences_error_;
 };
-
-std::filesystem::path path_of(const juce::File& file)
-{
-    return {reinterpret_cast<const char8_t*>(file.getFullPathName().toRawUTF8())};
-}
-
-juce::File file_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return juce::File(juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str())));
-}
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
 public:
@@ -488,8 +506,10 @@ public:
         (void)scratch_folder_.createDirectory();
         session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
         // The preferences the user left (AUD-31); a file that cannot be read
-        // means the defaults.
-        preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())))
+        // means the defaults, and the window says so.
+        std::string preferences_trouble;
+        preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())),
+                                            &preferences_trouble)
                            .value_or(AppPreferences{});
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
@@ -511,6 +531,10 @@ public:
                                                [this] { show_plugin_settings(); },
                                                [this] { show_midi_ports(); });
         window_->show_scan_problems(plugins_->catalog().problems());
+        if (!preferences_trouble.empty()) {
+            window_->show_preferences_error("Using the default preferences: "
+                                            + preferences_trouble);
+        }
         startTimer(1000); // autosave checks its interval (PRJ-20)
         scan_timer_.start(plugin_poll_milliseconds, [this] { poll_plugin_scan(); });
     }
@@ -700,11 +724,7 @@ private:
     {
         preferences_.default_stretch_mode = mode;
         session_->set_default_stretch_mode(mode);
-        std::string trouble;
-        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
-                                  &trouble)) {
-            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
-        }
+        save_preferences();
     }
 
     // The user's choice to keep imported files where they are (AUD-2): kept in
@@ -713,10 +733,17 @@ private:
     {
         preferences_.reference_media_in_place = reference;
         session_->set_reference_media_in_place(reference);
+        save_preferences();
+    }
+
+    void save_preferences()
+    {
         std::string trouble;
-        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
-                                  &trouble)) {
-            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
+        if (save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
+                                 &trouble)) {
+            window_->show_preferences_error({});
+        } else {
+            window_->show_preferences_error("Could not save the preferences: " + trouble);
         }
     }
 
@@ -789,10 +816,9 @@ private:
         try {
             if (plugin_window_ == nullptr) {
                 plugin_window_ = std::make_unique<PluginSettingsWindow>(
-                    *plugin_settings_, commands_.getKeyMappings());
+                    "Plugin settings", *commands_.getKeyMappings(), *plugin_settings_);
             }
-            plugin_window_->setVisible(true);
-            plugin_window_->toFront(true);
+            plugin_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
         }
@@ -819,11 +845,10 @@ private:
             midi_ports_->set_ports(std::move(inputs), audio_.settings().midi_outputs);
             if (midi_ports_window_ == nullptr) {
                 midi_ports_window_ = std::make_unique<MidiPortSettingsWindow>(
-                    *midi_ports_, commands_.getKeyMappings());
+                    "MIDI ports", *commands_.getKeyMappings(), *midi_ports_);
             }
             midi_ports_window_->page().refresh();
-            midi_ports_window_->setVisible(true);
-            midi_ports_window_->toFront(true);
+            midi_ports_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("MIDI ports: ") + problem.what());
         }
@@ -840,11 +865,10 @@ private:
             if (history_window_ == nullptr) {
                 history_model_ = std::make_unique<HistoryModel>(*session_);
                 history_window_ = std::make_unique<HistoryWindow>(
-                    *history_model_, commands_.getKeyMappings(),
+                    "History", *commands_.getKeyMappings(), *history_model_,
                     [this] { commands_.commandStatusChanged(); });
             }
-            history_window_->setVisible(true);
-            history_window_->toFront(true);
+            history_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("History: ") + problem.what());
         }

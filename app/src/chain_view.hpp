@@ -40,7 +40,7 @@ namespace evenflow::app {
 // Nothing here takes the keyboard focus, so Space still plays and stops after
 // a click.
 //
-// The model and the catalog must outlive the view.
+// The model, the catalog and the key listener must outlive the view.
 class ChainView final : public juce::Component,
                         private juce::Timer,
                         private juce::AsyncUpdater {
@@ -52,7 +52,8 @@ public:
     // A picker with more plugins than this groups them by vendor.
     static constexpr std::size_t flat_menu_limit = 12;
 
-    ChainView(ChainModel& model, const PluginCatalog& catalog);
+    // The parameter window passes the keys it does not use to `keys`.
+    ChainView(ChainModel& model, const PluginCatalog& catalog, juce::KeyListener& keys);
     ~ChainView() override;
 
     ChainView(const ChainView&) = delete;
@@ -97,6 +98,7 @@ private:
 
     ChainModel& model_;
     const PluginCatalog& catalog_;
+    juce::KeyListener& keys_;
     ChainModel::View view_;
     // What the parameter window shows; the window goes first.
     ParameterPanelModel parameters_;

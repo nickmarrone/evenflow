@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/midi_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
-#include "path_text.hpp"
 
 #include <array>
 #include <cstddef>

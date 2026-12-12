@@ -5,6 +5,7 @@
 // that what they make is heard, sent and saved. Sound is observed through the
 // offline renderer and the loopback device, never real hardware.
 
+#include "../plugins/process_support.hpp"
 #include "plugin_test_support.hpp"
 
 #include <evenflow/app/audio_settings.hpp>
@@ -34,22 +35,10 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <signal.h>
-#include <sys/wait.h>
-#endif
-
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::found_plugin;
+using evenflow::test::kill_process;
 using evenflow::test::TempFolder;
 using evenflow::test_plugins::Kind;
 using Catch::Approx;
@@ -722,23 +711,6 @@ struct EffectRig {
     ChainModel::Target target;
     const tp::ScopedLog log;
 };
-
-void kill_process(std::int64_t id)
-{
-#ifdef _WIN32
-    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
-    REQUIRE(process != nullptr);
-    TerminateProcess(process, 9);
-    WaitForSingleObject(process, 10'000);
-    CloseHandle(process);
-#else
-    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
-    // The signal only asks: until the end is reported it may still answer.
-    // WNOWAIT leaves the report for the engine's own checks on its process.
-    siginfo_t ended{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
-#endif
-}
 
 bool silent(const std::vector<float>& samples)
 {

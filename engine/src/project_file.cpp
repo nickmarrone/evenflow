@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/midi_note.hpp>
 
 #include "json.hpp"
-#include "path_text.hpp"
 
 #include <array>
 #include <cmath>
@@ -102,8 +102,7 @@ Value tempo_value(Tempo tempo)
 // A media path as written: UTF-8 with '/' between names on every platform.
 Value path_value(const fs::path& path)
 {
-    const std::u8string text = path.generic_u8string();
-    return Value::string(std::string(reinterpret_cast<const char*>(text.data()), text.size()));
+    return Value::string(utf8_generic(path));
 }
 
 Value id_value(auto id)
@@ -490,7 +489,7 @@ fs::path path(const Value& object, std::string_view key)
     if (name.empty()) {
         invalid(member(object, key), quoted(key) + " must name a file");
     }
-    return detail::path_from_utf8(name);
+    return path_from_utf8(name);
 }
 
 // Every id in the document, which must differ and be below next_id.

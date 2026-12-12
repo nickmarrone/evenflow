@@ -421,6 +421,36 @@ TEST_CASE("The gain slider reaches a playing clip smoothly and without an update
     CHECK(heard() == Approx(0.1).margin(0.001));
 }
 
+TEST_CASE("A gain drag waits its own interval after a transpose drag", "[app][AUD-42][AUD-43]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    OfflineRenderer renderer(rig.engine, stereo);
+    REQUIRE(rig.engine.launch_clip(rig.session.grid().track_id(0), rig.audio().id));
+    const float full = renderer.render(4800)[0].back();
+    REQUIRE(full > 0.1f);
+    const auto heard = [&] { return renderer.render(4800)[0].back() / full; };
+
+    // A transpose drag there and back, which the engine has once it is still.
+    const Gesture transpose = Gesture::start();
+    REQUIRE(rig.clips.set_transpose(target, 1, transpose).empty());
+    REQUIRE(rig.clips.set_transpose(target, 0, transpose).empty());
+    rig.now += ClipModel::pitch_interval;
+    rig.clips.poll();
+
+    const Gesture gain = Gesture::start();
+    rig.now += ClipModel::gain_interval;
+    REQUIRE(rig.clips.set_gain_db(target, -6.0, gain).empty());
+    CHECK(heard() == Approx(0.501).margin(0.001));
+    rig.now += ClipModel::gain_interval / 2;
+    REQUIRE(rig.clips.set_gain_db(target, -20.0, gain).empty());
+    rig.clips.poll(); // too soon
+    CHECK(heard() == Approx(0.501).margin(0.001));
+    rig.now += ClipModel::gain_interval / 2;
+    rig.clips.poll();
+    CHECK(heard() == Approx(0.1).margin(0.001));
+}
+
 TEST_CASE("The gain slider runs from silence to +24 dB", "[app][AUD-42][UI-21]")
 {
     const ControlModel control(ClipModel::gain_control());

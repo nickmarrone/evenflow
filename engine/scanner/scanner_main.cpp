@@ -10,6 +10,7 @@
 // crash or hang costs the parent only this process. Exit codes are in
 // <evenflow/engine/plugin_scan.hpp>.
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
 #include <clap/clap.h>
@@ -47,12 +48,6 @@ namespace {
 std::string text_of(const char* text)
 {
     return text != nullptr ? std::string(text) : std::string{};
-}
-
-std::string utf8(const fs::path& path)
-{
-    const std::u8string text = path.u8string();
-    return std::string(text.begin(), text.end());
 }
 
 void write_result(const fs::path& result_file, const ScannerOutput& output)

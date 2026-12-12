@@ -23,6 +23,7 @@
 #include "vst3_plugin.hpp"
 
 #include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
@@ -78,11 +79,6 @@ constexpr auto control_poll = 100ms;
 constexpr auto audio_poll = 20ms;
 // How long the main thread waits for the audio thread to let go of a plugin.
 constexpr auto pause_timeout = 2s;
-
-fs::path path_from_utf8(const std::string& text)
-{
-    return fs::path(std::u8string(text.begin(), text.end()));
-}
 
 // ---- One slot -------------------------------------------------------------------
 

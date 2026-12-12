@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "plugin_settings_page.hpp"
+#include "juce_text.hpp"
+#include "keyboard_focus.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -16,32 +18,13 @@ constexpr int disabled_row_height = 50;
 constexpr int gap = 6;
 constexpr int button_width = 110;
 
-juce::String text_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str()));
-}
-
-std::filesystem::path path_of(const juce::File& file)
-{
-    return {reinterpret_cast<const char8_t*>(file.getFullPathName().toRawUTF8())};
-}
-
-// Space plays and stops from wherever the user last clicked, so a click on a
-// button does not make the button take the space bar.
-void never_take_focus(juce::Component& component)
-{
-    component.setWantsKeyboardFocus(false);
-    component.setMouseClickGrabsKeyboardFocus(false);
-}
-
 } // namespace
 
 // The folder rows and the disabled plugin rows, rebuilt whenever the model
 // changes.
 class PluginSettingsPage::Content final : public juce::Component {
 public:
-    explicit Content(PluginSettingsPage& page) : page_(page) { never_take_focus(*this); }
+    explicit Content(PluginSettingsPage& page) : page_(page) { keep_focus_away(*this); }
 
     void rebuild(int width)
     {
@@ -80,7 +63,7 @@ private:
         addAndMakeVisible(item);
         item->setBounds(0, y, width_, height);
         if (auto* button = dynamic_cast<juce::Button*>(item)) {
-            never_take_focus(*button);
+            keep_focus_away(*button);
         }
         return *item;
     }
@@ -140,7 +123,7 @@ private:
         mode.addItem("A process for each vendor", 2);
         mode.addItem("A process for each plugin", 3);
         mode.setSelectedId(mode_id(model.sandbox_mode()), juce::dontSendNotification);
-        never_take_focus(mode);
+        keep_focus_away(mode);
         mode.onChange = [this, &mode] {
             const auto chosen = mode_of(mode.getSelectedId());
             page_.act([this, chosen] { return page_.model_.set_sandbox_mode(chosen); });
@@ -217,10 +200,10 @@ private:
 PluginSettingsPage::PluginSettingsPage(PluginSettingsModel& model)
     : model_(model), content_(std::make_unique<Content>(*this))
 {
-    never_take_focus(*this);
+    keep_focus_away(*this);
     for (auto* button : {&add_, &rescan_, &clean_}) {
         addAndMakeVisible(*button);
-        never_take_focus(*button);
+        keep_focus_away(*button);
     }
     help_.setText("Rescan looks again, and skips files that have not changed. Clean rescan "
                   "forgets what earlier scans found and scans every file again, including the "
@@ -234,7 +217,7 @@ PluginSettingsPage::PluginSettingsPage(PluginSettingsModel& model)
         addAndMakeVisible(*label);
     }
     addChildComponent(bar_);
-    never_take_focus(view_);
+    keep_focus_away(view_);
     view_.setViewedComponent(content_.get(), false);
     view_.setScrollBarsShown(true, false);
     addAndMakeVisible(view_);
@@ -354,23 +337,6 @@ void PluginSettingsPage::choose_folder()
                 return page->model_.add_folder(folder);
             });
         });
-}
-
-PluginSettingsWindow::PluginSettingsWindow(PluginSettingsModel& model, juce::KeyListener* keys)
-    : DocumentWindow("Plugin settings",
-                     juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
-                         juce::ResizableWindow::backgroundColourId),
-                     DocumentWindow::closeButton)
-{
-    page_ = new PluginSettingsPage(model);
-    setContentOwned(page_, true);
-    setUsingNativeTitleBar(true);
-    setResizable(true, false);
-    if (keys != nullptr) {
-        addKeyListener(keys);
-    }
-    centreWithSize(getWidth(), getHeight());
-    setVisible(true);
 }
 
 } // namespace evenflow::app

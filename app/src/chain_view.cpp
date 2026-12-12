@@ -2,6 +2,7 @@
 
 #include "chain_view.hpp"
 
+#include "keyboard_focus.hpp"
 #include "value_slider.hpp"
 
 #include <algorithm>
@@ -31,19 +32,6 @@ constexpr int clock_width = 420;
 constexpr int pitch_gate_outputs_width = 420;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
-
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
-}
-
-// Space plays and stops from wherever the user last clicked, so a click on a
-// button does not make the button take the space bar.
-void keep_focus_away(juce::Component& component)
-{
-    component.setWantsKeyboardFocus(false);
-    component.setMouseClickGrabsKeyboardFocus(false);
-}
 
 bool needs_attention(const InstrumentStatus& status)
 {
@@ -197,7 +185,7 @@ public:
             return;
         }
         if (view.instrument) {
-            set_caption("Instrument: " + text_of(view.instrument->text)
+            set_caption("Instrument: " + juce::String(view.instrument->text)
                             + (enabled_ ? "" : " (off)"),
                         needs_attention(*view.instrument));
         } else {
@@ -255,7 +243,7 @@ public:
             show_names(channel_, channels, std::to_string(current_channel_), {},
                        [chain = &model(), target = target_](const std::optional<std::string>& channel) {
                            return channel ? chain->set_midi_channel(
-                                                target, text_of(*channel).getIntValue())
+                                                target, juce::String(*channel).getIntValue())
                                           : std::string{};
                        });
         };
@@ -274,8 +262,8 @@ public:
         set_caption(output.in_use ? "MIDI out" : "MIDI out: the Instrument plays",
                     missing);
         port_.setButtonText(!output.target ? juce::String("No port")
-                            : missing      ? text_of(output.target->port) + " (missing)"
-                                           : text_of(output.target->port));
+                            : missing      ? juce::String(output.target->port) + " (missing)"
+                                           : juce::String(output.target->port));
         channel_.setButtonText("Ch " + juce::String(current_channel_));
         port_.setEnabled(output.in_use);
         channel_.setEnabled(output.in_use && output.target.has_value());
@@ -362,8 +350,8 @@ private:
         current = output.name;
         button.setButtonText(what + ": "
                              + (!output.name     ? juce::String("none")
-                                : !output.found ? text_of(*output.name) + " (missing)"
-                                                : text_of(*output.name)));
+                                : !output.found ? juce::String(*output.name) + " (missing)"
+                                                : juce::String(*output.name)));
         button.setColour(juce::TextButton::textColourOffId,
                          output.found ? getLookAndFeel().findColour(
                                             juce::TextButton::textColourOffId)
@@ -494,7 +482,7 @@ public:
             enabled_ = found->enabled;
             position_ = static_cast<std::size_t>(found - view.effects.begin());
             power_.setButtonText(enabled_ ? "On" : "Off");
-            set_caption("Effect: " + text_of(found->status.text) + (enabled_ ? "" : " (off)"),
+            set_caption("Effect: " + juce::String(found->status.text) + (enabled_ ? "" : " (off)"),
                         needs_attention(found->status));
             plugin_ = found->status.text;
             parameters_.setEnabled(!needs_attention(found->status)
@@ -579,8 +567,8 @@ public:
         current_output_ = found->output;
         set_caption("CV level", found->clipping);
         output_.setButtonText(!found->output       ? juce::String("No output")
-                              : !found->output_found ? text_of(*found->output) + " (missing)"
-                                                     : text_of(*found->output));
+                              : !found->output_found ? juce::String(*found->output) + " (missing)"
+                                                     : juce::String(*found->output));
         output_.setColour(juce::TextButton::textColourOffId,
                           found->output_found ? getLookAndFeel().findColour(
                                                     juce::TextButton::textColourOffId)
@@ -698,8 +686,8 @@ public:
         current_output_ = found->output;
         set_caption("Clock", found->clipping);
         output_.setButtonText(!found->output       ? juce::String("No output")
-                              : !found->output_found ? text_of(*found->output) + " (missing)"
-                                                     : text_of(*found->output));
+                              : !found->output_found ? juce::String(*found->output) + " (missing)"
+                                                     : juce::String(*found->output));
         output_.setColour(juce::TextButton::textColourOffId,
                           found->output_found ? getLookAndFeel().findColour(
                                                     juce::TextButton::textColourOffId)
@@ -855,17 +843,17 @@ private:
 
 // ---- The view ----------------------------------------------------------------
 
-ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog)
+ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog, juce::KeyListener& keys)
     : model_(model),
       catalog_(catalog),
+      keys_(keys),
       parameters_(model.parameter_source()),
       strip_(std::make_unique<Strip>())
 {
     viewport_.setViewedComponent(strip_.get(), false);
     viewport_.setScrollBarsShown(false, true);
     viewport_.setScrollBarThickness(8);
-    viewport_.setWantsKeyboardFocus(false);
-    viewport_.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(viewport_);
     addAndMakeVisible(viewport_);
 
     add_effect_.setTooltip("Adds an audio effect at the end of this track's chain");
@@ -969,12 +957,12 @@ void ChainView::paint(juce::Graphics& g)
         return;
     }
     g.setFont(juce::FontOptions(14.0f, juce::Font::bold));
-    g.drawText(text_of(view_.track_name), area.removeFromTop(row_height),
+    g.drawText(juce::String(view_.track_name), area.removeFromTop(row_height),
                juce::Justification::centredLeft, true);
     g.setFont(juce::FontOptions(12.0f));
     if (!message_.empty()) {
         g.setColour(juce::Colours::orange);
-        g.drawFittedText(text_of(message_), area, juce::Justification::topLeft, 3, 1.0f);
+        g.drawFittedText(juce::String(message_), area, juce::Justification::topLeft, 3, 1.0f);
     } else {
         g.setColour(juce::Colours::grey);
         g.drawText(view_.takes_instrument ? "MIDI Track" : "Audio Track", area,
@@ -992,7 +980,7 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
     juce::Component::SafePointer<ChainView> self(this);
     const auto item = [&](juce::PopupMenu& menu, const PluginChoice& choice) {
         const bool current = !current_id.empty() && choice.id == current_id;
-        menu.addItem(text_of(choice.name), true, current, [self, target, choice, chosen] {
+        menu.addItem(juce::String(choice.name), true, current, [self, target, choice, chosen] {
             if (self != nullptr) {
                 self->done(chosen(target, choice));
             }
@@ -1017,7 +1005,7 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
             for (const PluginChoice& choice : group.plugins) {
                 item(vendor, choice);
             }
-            menu.addSubMenu(text_of(group.vendor), vendor);
+            menu.addSubMenu(juce::String(group.vendor), vendor);
         }
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
@@ -1052,10 +1040,14 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
 {
     try {
         if (parameter_window_ == nullptr) {
-            parameter_window_ = std::make_unique<ParameterWindow>(parameters_);
+            parameter_window_ =
+                std::make_unique<ParameterWindow>("Parameters", keys_, parameters_);
         }
         const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
-        parameter_window_->show_for(parameters_, device, track + title);
+        parameters_.open(device, track + title);
+        parameter_window_->setName(juce::String(track + title));
+        parameter_window_->page().update();
+        parameter_window_->bring_forward();
     } catch (const std::exception& problem) {
         juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
     }
@@ -1092,7 +1084,7 @@ void ChainView::show_names(juce::Component& under, const std::vector<std::string
         menu.addItem("Nothing to choose from", false, false, [] {});
     }
     for (const std::string& name : names) {
-        menu.addItem(text_of(name), true, current == name, pick(name));
+        menu.addItem(juce::String(name), true, current == name, pick(name));
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
 }

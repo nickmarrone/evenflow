@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+namespace evenflow::app {
+
+// A window of its own for one Page: a settings page, the history, a plugin's
+// parameters. Not a dialog: it does not block the main window or playback.
+// Closing it only hides it, and bring_forward() shows it, the first time too.
+// Keys the window does not use go to `keys`, so Space still plays and stops,
+// and Undo and Redo still work, from here.
+template <class Page>
+class ToolWindow final : public juce::DocumentWindow {
+public:
+    // The Page sets its own size when it is made from `arguments`.
+    template <class... Arguments>
+    ToolWindow(const juce::String& title, juce::KeyListener& keys, Arguments&&... arguments)
+        : DocumentWindow(title,
+                         juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
+                             juce::ResizableWindow::backgroundColourId),
+                         DocumentWindow::closeButton)
+    {
+        auto page = std::make_unique<Page>(std::forward<Arguments>(arguments)...);
+        page_ = page.get();
+        setContentOwned(page.release(), true);
+        setUsingNativeTitleBar(true);
+        setResizable(true, false);
+        addKeyListener(&keys);
+        centreWithSize(getWidth(), getHeight());
+    }
+
+    [[nodiscard]] Page& page() noexcept { return *page_; }
+
+    void bring_forward()
+    {
+        setVisible(true);
+        toFront(true);
+    }
+
+    // Called when the user closes the window, before it is hidden.
+    std::function<void()> on_closed;
+
+    void closeButtonPressed() override
+    {
+        if (on_closed) {
+            on_closed();
+        }
+        setVisible(false);
+    }
+
+private:
+    Page* page_ = nullptr; // the window's content, which it owns
+};
+
+} // namespace evenflow::app

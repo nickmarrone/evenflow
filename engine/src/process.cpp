@@ -2,7 +2,7 @@
 
 #include "process.hpp"
 
-#include "path_text.hpp"
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <cerrno>
@@ -97,7 +97,7 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
     }
     if (!started) {
         outcome.state = ProcessOutcome::State::not_started;
-        outcome.detail = "cannot start " + utf8_from_path(executable) + ": error " +
+        outcome.detail = "cannot start " + utf8(executable) + ": error " +
                          std::to_string(start_error);
         return outcome;
     }

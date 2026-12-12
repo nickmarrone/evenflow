@@ -2,15 +2,15 @@
 
 #include <evenflow/app/audio_settings.hpp>
 
+#include "settings_text.hpp"
+
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <fstream>
 #include <locale>
 #include <sstream>
-#include <system_error>
 
 namespace evenflow::app {
 
@@ -26,56 +26,7 @@ std::string trimmed(std::string_view text)
     return std::string(text.substr(first, last - first + 1));
 }
 
-constexpr std::string_view file_header = "evenflow-audio-settings";
-constexpr int file_version = 1;
-
-std::string escape(std::string_view text)
-{
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-        case '\\': out += "\\\\"; break;
-        case '\t': out += "\\t"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
-}
-
-std::string unescape(std::string_view text)
-{
-    std::string out;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == '\\' && i + 1 < text.size()) {
-            ++i;
-            switch (text[i]) {
-            case 't': out += '\t'; break;
-            case 'n': out += '\n'; break;
-            case 'r': out += '\r'; break;
-            default: out += text[i]; break;
-            }
-        } else {
-            out += text[i];
-        }
-    }
-    return out;
-}
-
-std::vector<std::string_view> split(std::string_view text, char separator)
-{
-    std::vector<std::string_view> parts;
-    while (true) {
-        const auto at = text.find(separator);
-        if (at == std::string_view::npos) {
-            parts.push_back(text);
-            return parts;
-        }
-        parts.push_back(text.substr(0, at));
-        text.remove_prefix(at + 1);
-    }
-}
+constexpr SettingsFormat file_format{"evenflow-audio-settings", 1, "audio settings"};
 
 bool parse_uint(std::string_view text, std::uint64_t& value)
 {
@@ -467,7 +418,7 @@ std::optional<std::string> AudioSettings::problem() const
 std::string to_text(const AudioSettings& settings)
 {
     std::ostringstream out;
-    out << file_header << '\t' << file_version << '\n';
+    out << settings_header(file_format);
     out << "device\t" << escape(settings.device) << '\n';
     out << "rate\t" << static_cast<std::uint64_t>(settings.sample_rate) << '\n';
     out << "buffer\t" << settings.buffer_frames << '\n';
@@ -489,40 +440,21 @@ std::string to_text(const AudioSettings& settings)
 std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std::string* error)
 {
     const auto fail = [error](std::string message) -> std::optional<AudioSettings> {
-        if (error != nullptr) {
-            *error = std::move(message);
-        }
-        return std::nullopt;
+        return settings_error(error, std::move(message));
     };
 
+    const auto lines = read_settings_lines(text, file_format, error);
+    if (!lines) {
+        return std::nullopt;
+    }
     AudioSettings settings;
     LayoutParts inputs;
     LayoutParts outputs;
     bool midi_given = false;
     std::vector<std::string> midi_names;
-    bool header_seen = false;
 
-    for (auto line : split(text, '\n')) {
-        if (!line.empty() && line.back() == '\r') {
-            line.remove_suffix(1);
-        }
-        if (line.empty()) {
-            continue;
-        }
-        const auto fields = split(line, '\t');
+    for (const SettingsLine& fields : *lines) {
         const std::string_view key = fields[0];
-        if (!header_seen) {
-            std::uint64_t version = 0;
-            if (key != file_header || fields.size() != 2 || !parse_uint(fields[1], version)) {
-                return fail("not an Evenflow audio settings file");
-            }
-            if (version != file_version) {
-                return fail("settings file version " + std::to_string(version)
-                            + " is not supported");
-            }
-            header_seen = true;
-            continue;
-        }
 
         const auto layout_for = [&](std::string_view name) -> LayoutParts* {
             if (name.starts_with("input")) {
@@ -596,9 +528,6 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
         }
         // Anything else is from a newer version: ignored.
     }
-    if (!header_seen) {
-        return fail("not an Evenflow audio settings file");
-    }
     if (inputs.given) {
         settings.inputs = ChannelLayout(std::move(inputs.names), std::move(inputs.pairs));
     }
@@ -621,61 +550,14 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
 bool save_audio_settings(const std::filesystem::path& file, const AudioSettings& settings,
                          std::string* error)
 {
-    const auto fail = [error](const std::string& message) {
-        if (error != nullptr) {
-            *error = message;
-        }
-        return false;
-    };
-    namespace fs = std::filesystem;
-    std::error_code code;
-    if (file.has_parent_path()) {
-        fs::create_directories(file.parent_path(), code);
-        if (code) {
-            return fail("cannot create " + file.parent_path().string() + ": " + code.message());
-        }
-    }
-    auto temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out << to_text(settings);
-        out.flush();
-        if (!out) {
-            return fail("cannot write " + temporary.string());
-        }
-    }
-    fs::rename(temporary, file, code);
-    if (code) {
-        fs::remove(temporary, code);
-        return fail("cannot replace " + file.string());
-    }
-    if (error != nullptr) {
-        error->clear();
-    }
-    return true;
+    return save_settings_text(file, to_text(settings), error);
 }
 
 std::optional<AudioSettings> load_audio_settings(const std::filesystem::path& file,
                                                  std::string* error)
 {
-    if (error != nullptr) {
-        error->clear();
-    }
-    std::error_code code;
-    if (!std::filesystem::exists(file, code)) {
-        return std::nullopt;
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        if (error != nullptr) {
-            *error = "cannot read " + file.string();
-        }
-        return std::nullopt;
-    }
-    std::ostringstream text;
-    text << in.rdbuf();
-    return audio_settings_from_text(text.str(), error);
+    const auto text = load_settings_text(file, error);
+    return text ? audio_settings_from_text(*text, error) : std::nullopt;
 }
 
 } // namespace evenflow::app

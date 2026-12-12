@@ -2,6 +2,7 @@
 #pragma once
 
 #include "status_area.hpp"
+#include "tool_window.hpp"
 
 #include <evenflow/app/audio_session.hpp>
 #include <evenflow/app/audio_settings.hpp>
@@ -15,6 +16,8 @@
 #include <string>
 
 namespace evenflow::app {
+
+class AudioSettingsPage;
 
 // Runs the app's audio: loads the user's audio settings, opens JACK or, with
 // no JACK server, ALSA (IO-1), shows the settings page (UI-10) and applies
@@ -40,8 +43,9 @@ public:
     // call with nullptr before destroying it.
     void set_status_area(StatusArea* area);
 
-    // The window with the audio settings page, brought forward (made on first use).
-    void show_settings();
+    // The window with the audio settings page, brought forward (made on first
+    // use). It passes the keys it does not use to `keys`.
+    void show_settings(juce::KeyListener& keys);
 
     // The settings the audio runs on: its CV outputs and MIDI ports are what a
     // track's chain can send to.
@@ -53,8 +57,6 @@ public:
     std::function<void()> on_status_changed;
 
 private:
-    class SettingsWindow;
-
     void apply(const AudioSettings& settings);
     void save_settings();
     // The calibration of a CV output of the running device (CV-3).
@@ -76,7 +78,7 @@ private:
     // Trouble found while no status area was there to show it.
     std::optional<std::string> pending_trouble_;
     juce::String status_line_ = "Audio not started";
-    std::unique_ptr<SettingsWindow> window_;
+    std::unique_ptr<ToolWindow<AudioSettingsPage>> window_;
 };
 
 } // namespace evenflow::app

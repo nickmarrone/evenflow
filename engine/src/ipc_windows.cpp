@@ -7,6 +7,7 @@
 // the session's Local\ namespace and go when the last handle to them closes.
 
 #include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include "process.hpp"
 
@@ -289,7 +290,7 @@ ChildProcess ChildProcess::start(const std::filesystem::path& executable,
         CloseHandle(null_device);
     }
     if (!started) {
-        throw IpcError("cannot start " + executable.string() + ": " + error_text(error));
+        throw IpcError("cannot start " + utf8(executable) + ": " + error_text(error));
     }
     CloseHandle(process.hThread);
     ChildProcess child;

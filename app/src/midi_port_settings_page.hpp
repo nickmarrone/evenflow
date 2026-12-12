@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "tool_window.hpp"
+
 #include <evenflow/app/midi_port_settings_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -48,17 +50,6 @@ private:
     juce::Label note_;
 };
 
-// A window of its own for the page, not a dialog. Closing it only hides it.
-// Keys the window does not use go to `keys`, so Space still plays and stops.
-class MidiPortSettingsWindow final : public juce::DocumentWindow {
-public:
-    MidiPortSettingsWindow(MidiPortSettingsModel& model, juce::KeyListener* keys);
-
-    void closeButtonPressed() override { setVisible(false); }
-    MidiPortSettingsPage& page() { return *page_; }
-
-private:
-    MidiPortSettingsPage* page_ = nullptr;
-};
+using MidiPortSettingsWindow = ToolWindow<MidiPortSettingsPage>;
 
 } // namespace evenflow::app

@@ -5,12 +5,13 @@
 // installed, run a block at a time on the calling thread, and the Project's
 // state files.
 
+#include "playback_support.hpp"
+
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include "common/plugin_spec.hpp"
-#include "host/plugin_paths.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -28,17 +29,7 @@ namespace evenflow::test::plugin_state {
 
 inline engine::PluginInfo recorder_effect(test_plugins::Format format = test_plugins::Format::clap)
 {
-    const test_plugins::PluginSpec spec = test_plugins::spec_for(test_plugins::Kind::recorder_effect);
-    const bool clap = format == test_plugins::Format::clap;
-    engine::PluginInfo info;
-    info.format = clap ? engine::PluginFormat::clap : engine::PluginFormat::vst3;
-    info.file = test_plugins::plugin_bundle(format, spec.slug);
-    info.id = test_plugins::plugin_id(format, test_plugins::Kind::recorder_effect);
-    info.name = std::string{spec.name};
-    // The scan's words: CLAP's features, or VST3's subcategories.
-    info.features = clap ? std::vector<std::string>{"audio-effect", "utility", "stereo"}
-                         : std::vector<std::string>{"Fx", "Tools"};
-    return info;
+    return found_plugin(test_plugins::Kind::recorder_effect, format);
 }
 
 // An engine with the recorder effect installed, for `project`.
