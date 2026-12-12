@@ -99,6 +99,10 @@ struct OpenedProject {
                                                             std::filesystem::path folder,
                                                             MediaServices services = {});
 
+// The ids of the plugin devices of `project`, in track order: an Instrument,
+// then the effects, of each track.
+[[nodiscard]] std::vector<DeviceId> plugin_devices(const Project& project);
+
 // Where Save gets a plugin's state (PRJ-13): the plugin's own opaque bytes,
 // written to `state/<device id>.bin` in the Project folder.
 struct PluginStateSource {

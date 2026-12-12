@@ -499,21 +499,6 @@ void write_if_changed(const fs::path& file, const std::string& text,
     write_file_durably(file, text, observer);
 }
 
-// The ids of the Project's plugin devices, in track order.
-std::vector<DeviceId> plugin_device_ids(const Project& project)
-{
-    std::vector<DeviceId> ids;
-    for (const Track& track : project.tracks()) {
-        if (track.instrument) {
-            ids.push_back(track.instrument->id);
-        }
-        for (const PluginDevice& device : track.plugin_effects) {
-            ids.push_back(device.id);
-        }
-    }
-    return ids;
-}
-
 // Puts each plugin's state file into `folder`'s `state` folder (PRJ-13): what
 // `states` gives, or else what a file already found in its folders holds.
 void write_plugin_states(const Project& project, const fs::path& folder,
@@ -524,7 +509,7 @@ void write_plugin_states(const Project& project, const fs::path& folder,
     if (search.empty()) {
         search.push_back(project.folder() / "state");
     }
-    for (const DeviceId device : plugin_device_ids(project)) {
+    for (const DeviceId device : plugin_devices(project)) {
         const fs::path file =
             state_folder / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
         if (states.current) {
@@ -1044,6 +1029,20 @@ Project read_project_document(std::string_view document, std::filesystem::path f
 {
     return read_project_document_migrating(document, std::move(folder), std::move(services))
         .project;
+}
+
+std::vector<DeviceId> plugin_devices(const Project& project)
+{
+    std::vector<DeviceId> ids;
+    for (const Track& track : project.tracks()) {
+        if (track.instrument) {
+            ids.push_back(track.instrument->id);
+        }
+        for (const PluginDevice& device : track.plugin_effects) {
+            ids.push_back(device.id);
+        }
+    }
+    return ids;
 }
 
 void save_project(const Project& project, const DurableObserver& observer,
