@@ -5,12 +5,14 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/app/waveform_trace.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,7 +33,7 @@ namespace evenflow::app {
 class ClipView final : public juce::Component, private juce::Timer {
 public:
     // The least height that shows every property.
-    static constexpr int preferred_height = 132;
+    static constexpr int preferred_height = 194;
 
     // The height of the detail area while a MIDI clip is selected: tall enough
     // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
@@ -59,15 +61,43 @@ public:
 
 private:
     // An audio clip's waveform, filling in as it is computed (AUD-4).
+    //
+    // Its Anchors (AUD-22) are drawn as lines. Drag one to slide the audio
+    // under it, Shift-drag to move it to another musical position (to the
+    // beat; Ctrl-Shift-drag is free); double-click between them to add one;
+    // right-click for a menu to add or delete one, set the downbeat or fit
+    // to bars.
     class Waveform final : public juce::Component {
     public:
-        Waveform() { setInterceptsMouseClicks(false, false); }
+        explicit Waveform(ClipView& owner) : owner_(owner) {}
         // Shows the clip's, repainting only what differs from before.
         void show(const ClipModel::View& view);
         void paint(juce::Graphics& g) override;
+        void mouseDown(const juce::MouseEvent& event) override;
+        void mouseDrag(const juce::MouseEvent& event) override;
+        void mouseUp(const juce::MouseEvent& event) override;
+        void mouseDoubleClick(const juce::MouseEvent& event) override;
 
     private:
         [[nodiscard]] int x_of(double position) const;
+        [[nodiscard]] double position_of(int x) const;
+        // The Anchor whose line is within a few pixels of `x`, if any.
+        [[nodiscard]] std::optional<std::size_t> anchor_at(int x) const;
+
+        ClipView& owner_;
+        std::vector<ClipModel::View::Anchor> anchors_;
+
+        // The Anchor being dragged and what it was when the press began.
+        struct Drag {
+            std::size_t index = 0;
+            bool move = false;
+            Gesture gesture;
+            ClipModel::Target target;
+            engine::Tick tick = 0;
+            std::size_t frames = 0;
+            double ticks_per_width = 0.0;
+        };
+        std::optional<Drag> drag_;
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
         WaveformTrace trace_;
@@ -96,6 +126,10 @@ private:
     void show_signatures();
     void show_quantizations();
     void show_modes();
+    void show_fits();
+    // The menu of the waveform at `position` (0 to 1) of the file, with the
+    // Anchor `at` under the pointer, if any.
+    void show_anchor_menu(double position, std::optional<std::size_t> at);
     void show_menu(juce::PopupMenu& menu, juce::Component& under);
 
     ClipModel& model_;
@@ -107,6 +141,10 @@ private:
     TextField end_;
     TextField loop_start_;
     TextField loop_length_;
+    TextField tempo_;
+    juce::TextButton halve_{"/2"};
+    juce::TextButton double_{"x2"};
+    juce::TextButton fit_{"Fit to bars"};
     juce::TextButton colour_{"Colour"};
     juce::TextButton signature_;
     juce::TextButton quantization_;
@@ -118,6 +156,14 @@ private:
     juce::Label gain_caption_;
     ValueSlider gain_;
     ClipModel::Target gain_target_;
+    // Pitch (AUD-43): only a stretched clip in High quality has them.
+    juce::Label transpose_caption_;
+    ValueSlider transpose_;
+    ClipModel::Target transpose_target_;
+    juce::Label detune_caption_;
+    ValueSlider detune_;
+    ClipModel::Target detune_target_;
+    juce::ToggleButton formants_{"Keep formants"};
     Waveform waveform_;
     NoteEditorView editor_;
 };

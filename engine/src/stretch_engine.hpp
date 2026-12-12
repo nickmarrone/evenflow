@@ -53,8 +53,22 @@ public:
         EVENFLOW_REALTIME = 0;
 };
 
-// Rubber Band in real-time mode (AUD-30's High quality). UI thread; allocates.
-[[nodiscard]] std::unique_ptr<StretchEngine> make_rubber_band_engine(std::uint32_t sample_rate);
+// What a stretcher does to pitch (AUD-43): the factor the output's frequencies
+// are multiplied by, whatever the time ratio, and whether the timbre's formants
+// stay where they were. It is fixed for the life of a stretcher: Rubber Band
+// makes its resampler for a pitch on the thread that sets it, so a change
+// takes a stretcher made for the new pitch.
+struct PitchSetting {
+    double scale = 1.0;
+    bool preserve_formants = false;
+    friend constexpr bool operator==(const PitchSetting&, const PitchSetting&) noexcept = default;
+};
+
+// Rubber Band in real-time mode (AUD-30's High quality), moving the pitch as
+// `pitch` says. UI thread; allocates, and for a pitch other than 1 readies
+// everything its audio-thread calls will need.
+[[nodiscard]] std::unique_ptr<StretchEngine> make_rubber_band_engine(std::uint32_t sample_rate,
+                                                                     PitchSetting pitch = {});
 
 class StretcherPool;
 
@@ -69,8 +83,8 @@ struct Stretcher {
     bool taken = false;
 };
 
-// The stretchers of one track: one for each voice its player can sound at
-// once (the clip playing and three fading out). Made on the UI thread for the
+// The stretchers of one track for one pitch setting: one for each voice its
+// player can sound at once (the clip playing and three fading out). Made on the UI thread for the
 // device's sample rate, and shared by every render graph that plays the track,
 // so a voice carried into a newer graph keeps its stretcher. Only the audio
 // thread takes and gives back.
@@ -78,18 +92,20 @@ class StretcherPool {
 public:
     static constexpr std::size_t size = 4;
 
-    explicit StretcherPool(std::uint32_t sample_rate);
+    explicit StretcherPool(std::uint32_t sample_rate, PitchSetting pitch = {});
     // Each stretcher points back to its pool, which therefore stays put.
     StretcherPool(const StretcherPool&) = delete;
     StretcherPool& operator=(const StretcherPool&) = delete;
 
     [[nodiscard]] std::uint32_t sample_rate() const noexcept { return sample_rate_; }
+    [[nodiscard]] PitchSetting pitch() const noexcept { return pitch_; }
     // A free stretcher, or nullptr if all are taken.
     [[nodiscard]] Stretcher* take() noexcept EVENFLOW_REALTIME;
     static void give_back(Stretcher* stretcher) noexcept EVENFLOW_REALTIME;
 
 private:
     std::uint32_t sample_rate_;
+    PitchSetting pitch_;
     std::array<Stretcher, size> stretchers_;
 };
 

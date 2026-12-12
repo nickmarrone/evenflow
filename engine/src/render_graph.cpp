@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace evenflow::engine {
 namespace {
@@ -23,43 +24,15 @@ std::size_t frames_at_rate(std::size_t frames, std::uint32_t from, std::uint32_t
     return std::min(static_cast<std::size_t>(scaled), limit);
 }
 
-// One sample of `data` (`size` long) at fractional frame `position`, by cubic
-// interpolation through the four frames around it (Catmull-Rom): exact on a
-// straight line, and on a whole frame it returns that frame. Frames beyond
-// the data's ends count as the end frame, so the interpolation never rings
-// past them; positions outside the data are silent.
-double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
-    EVENFLOW_REALTIME
-{
-    const double whole = std::floor(position);
-    const auto index = static_cast<std::ptrdiff_t>(whole);
-    if (index < 0 || index >= size) {
-        return 0.0;
-    }
-    const auto at = [&](std::ptrdiff_t n) {
-        return static_cast<double>(data[std::clamp<std::ptrdiff_t>(n, 0, size - 1)]);
-    };
-    const double t = position - whole;
-    const double p1 = at(index);
-    if (t == 0.0) {
-        return p1;
-    }
-    const double p0 = at(index - 1);
-    const double p2 = at(index + 1);
-    const double p3 = at(index + 2);
-    return p1 + 0.5 * t
-                    * (p2 - p0
-                       + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
-                              + t * (3.0 * (p1 - p2) + p3 - p0)));
-}
-
 // A stretched voice (Repitch, AUD-30): it moves through the clip by
 // `ticks_per_frame` a frame, and each frame plays the audio the Anchors put at
 // that tick, read at a fractional position. It loops by going back from the
 // loop's end to its start, keeping the fraction of a tick, so the loop never
-// drifts however long it runs.
+// drifts however long it runs. Where it runs at exactly its own speed it
+// plays the file's whole frames instead (AUD-32), crossfading between the two
+// over `fade_frames` (Voice::direct).
 void render_stretched(Voice& voice, double* left, double* right, std::size_t frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     const AudioData& audio = *voice.audio;
@@ -72,6 +45,12 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
     // The position is `tick` plus `elapsed` frames at `rate`, one product
     // rather than a sum of many, so it stays exact however long the clip
     // plays; a change of tempo, or a loop, starts a new base.
+    if (voice.rate == 0.0) {
+        // The first render: at its own speed, it plays the file from the start.
+        voice.start_direct(
+            at_own_speed(ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint)),
+            plan.map.frame_at(voice.tick, voice.anchor_hint), fade_frames);
+    }
     if (voice.rate != ticks_per_frame) {
         voice.tick += static_cast<double>(voice.elapsed) * voice.rate;
         voice.elapsed = 0;
@@ -94,12 +73,15 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
             break;
         }
         frame = plan.map.frame_at(tick, voice.anchor_hint);
-        // A position a hair from a whole frame is that frame, so a clip that
-        // runs at exactly its own speed plays the file as it is (AUD-32).
+        // A position a hair from a whole frame is that frame.
         const double nearest = std::round(frame);
         if (std::abs(frame - nearest) < 1.0e-9) {
             frame = nearest;
         }
+        double read = frame;
+        const double direct = voice.follow_speed(
+            at_own_speed(voice.rate, plan.map.frames_per_tick_at(tick, voice.anchor_hint)), frame,
+            fade_frames, read);
         if (voice.gain_left != 0) {
             voice.gain += voice.gain_step;
             if (--voice.gain_left == 0) {
@@ -111,8 +93,19 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
             --voice.fade_left;
             gain *= static_cast<double>(voice.fade_left) / length;
         }
-        left[n] += gain * interpolate(source_left, size, frame);
-        right[n] += gain * interpolate(source_right, size, frame);
+        if (direct == 0.0 || direct == 1.0) {
+            const double at = direct == 0.0 ? frame : read;
+            left[n] += gain * interpolate(source_left, size, at);
+            right[n] += gain * interpolate(source_right, size, at);
+        } else {
+            const double stretched = 1.0 - direct;
+            left[n] += gain
+                       * (stretched * interpolate(source_left, size, frame)
+                          + direct * interpolate(source_left, size, read));
+            right[n] += gain
+                        * (stretched * interpolate(source_right, size, frame)
+                           + direct * interpolate(source_right, size, read));
+        }
     }
     voice.position = frame > 0.0 ? static_cast<std::size_t>(frame) : 0;
 
@@ -127,16 +120,16 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
 // Adds the voice's next `frames` frames to `left` and `right`, and silences
 // it once its audio, its end or its fade has run out.
 void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
-                  double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                  std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     if (voice.audio == nullptr) {
         return;
     }
     if (voice.plan != nullptr) {
         if (voice.stretcher != nullptr) {
-            render_high_quality(voice, left, right, frames, ticks_per_frame);
+            render_high_quality(voice, left, right, frames, fade_frames, ticks_per_frame);
         } else {
-            render_stretched(voice, left, right, frames, ticks_per_frame);
+            render_stretched(voice, left, right, frames, fade_frames, ticks_per_frame);
         }
         return;
     }
@@ -195,6 +188,32 @@ const MidiClipNode* find_midi_clip(std::span<const MidiClipNode> clips, ClipId i
 }
 
 } // namespace
+
+double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
+    EVENFLOW_REALTIME
+{
+    const double whole = std::floor(position);
+    const auto index = static_cast<std::ptrdiff_t>(whole);
+    if (index < 0 || index >= size) {
+        return 0.0;
+    }
+    const auto at = [&](std::ptrdiff_t n) {
+        return static_cast<double>(data[std::clamp<std::ptrdiff_t>(n, 0, size - 1)]);
+    };
+    const double t = position - whole;
+    const double p1 = at(index);
+    if (t == 0.0) {
+        return p1;
+    }
+    const double p0 = at(index - 1);
+    const double p2 = at(index + 1);
+    const double p3 = at(index + 2);
+    return p1 + 0.5 * t
+                    * (p2 - p0
+                       + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
+                              + t * (3.0 * (p1 - p2) + p3 - p0)));
+}
+
 
 void MidiPlayer::launch(ClipId clip) noexcept EVENFLOW_REALTIME
 {
@@ -501,6 +520,42 @@ double Voice::edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME
     return edges;
 }
 
+void Voice::start_direct(bool own_speed, double frame, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    direct = own_speed ? std::max<std::size_t>(fade_frames, 1) : 0;
+    direct_phase = frame - std::round(frame);
+}
+
+double Voice::follow_speed(bool own_speed, double frame, std::size_t fade_frames,
+                           double& read) noexcept EVENFLOW_REALTIME
+{
+    if (direct == 0) {
+        // Direct play would begin here, from the frame this one is nearest.
+        direct_phase = frame - std::round(frame);
+    }
+    const std::size_t full = std::max<std::size_t>(fade_frames, 1);
+    if (own_speed) {
+        direct = std::min(direct + 1, full);
+    } else if (direct > 0) {
+        direct = std::min(direct - 1, full);
+    }
+    read = frame - direct_phase;
+    if (direct == full) {
+        read = std::round(read);
+        return 1.0;
+    }
+    if (direct == 0) {
+        return 0.0;
+    }
+    // Half a cosine, which starts and ends flat: the two sounds can differ
+    // (the stretcher's phase drifts from the file's), and a straight line's
+    // corners would put a kink of that difference into the sound.
+    return 0.5
+           - 0.5 * std::cos(std::numbers::pi * static_cast<double>(direct)
+                            / static_cast<double>(full));
+}
+
 void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (target == gain_target && gain_left == 0) {
@@ -733,13 +788,13 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames,
         if (due_in_ != not_due) {
             due_in_ -= frames;
         }
-        render_voices(left, right, frames, ticks_per_frame);
+        render_voices(left, right, frames, fade_frames, ticks_per_frame);
         return;
     }
     // Up to the boundary as before, then from its sample on as the action
     // leaves the track (GRID-2).
     const std::size_t before = due_in_;
-    render_voices(left, right, before, ticks_per_frame);
+    render_voices(left, right, before, fade_frames, ticks_per_frame);
     const PendingAction action = pending_;
     pending_ = PendingAction{};
     due_in_ = not_due;
@@ -748,15 +803,16 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames,
     } else {
         fade_out_playing(fade_frames);
     }
-    render_voices(left + before, right + before, frames - before, ticks_per_frame);
+    render_voices(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
 }
 
 void TrackPlayer::render_voices(double* left, double* right, std::size_t frames,
-                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                                std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
-    render_voice(playing_, left, right, frames, ticks_per_frame);
+    render_voice(playing_, left, right, frames, fade_frames, ticks_per_frame);
     for (Voice& voice : fading_) {
-        render_voice(voice, left, right, frames, ticks_per_frame);
+        render_voice(voice, left, right, frames, fade_frames, ticks_per_frame);
     }
 }
 
@@ -784,11 +840,49 @@ bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
     });
 }
 
+void RenderGraph::reserve_block(std::size_t frames)
+{
+    for (TrackNode& track : tracks_) {
+        if (track.out_left.size() < frames) {
+            track.out_left.assign(frames, 0.0);
+            track.out_right.assign(frames, 0.0);
+            track.ramp_left.assign(frames, 0.0);
+            track.ramp_right.assign(frames, 0.0);
+        }
+    }
+}
+
+namespace {
+
+// Runs `body(track)` for every track of `tracks`, in parallel on `pool` when
+// there is one.
+template <typename Body>
+void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body) noexcept
+    EVENFLOW_REALTIME
+{
+    auto task = [&tracks, &body](std::size_t index) noexcept EVENFLOW_REALTIME {
+        body(tracks[index]);
+    };
+    if (pool != nullptr) {
+        pool->run(tracks.size(), task);
+    } else {
+        for (std::size_t n = 0; n < tracks.size(); ++n) {
+            task(n);
+        }
+    }
+}
+
+} // namespace
+
 void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                              std::size_t fade_frames, std::size_t ramp_frames,
                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
-    for (TrackNode& track : tracks_) {
+    // Each track on a thread of its own: its clips, its strip, its meter, into
+    // its own buffers (RT-3).
+    auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        track.mixed = 0;
+        track.ramped = 0;
         // What the strip asks for, this block.
         const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
                                      track.mixer.solo.load(std::memory_order_relaxed), any_solo);
@@ -803,16 +897,18 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         }
 
         track.meter.configure(bus.meter_slot_frames);
+        double* const out_left = track.out_left.data();
+        double* const out_right = track.out_right.data();
         if (track.chain == PluginChain::sent) {
             // The chain's output (PLG-11), exact in 64 bits.
             const HostedPlugin& last = *track.plugins.back().plugin;
             const float* left = last.sandbox().output(last.slot(), 0);
             const float* right = last.sandbox().output(last.slot(), 1);
-            std::copy_n(left, frames, bus.track_left);
-            std::copy_n(right, frames, bus.track_right);
+            std::copy_n(left, frames, out_left);
+            std::copy_n(right, frames, out_right);
         } else if (track.chain == PluginChain::silent) {
-            std::fill_n(bus.track_left, frames, 0.0);
-            std::fill_n(bus.track_right, frames, 0.0);
+            std::fill_n(out_left, frames, 0.0);
+            std::fill_n(out_right, frames, 0.0);
         } else if (track.player.idle()) {
             // A track with nothing to play adds nothing (SIG-3); its gains
             // still move on with the clock, and its meter falls silent.
@@ -820,15 +916,15 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             track.right_gain.advance(frames);
             track.meter.add_silence(frames);
             track.level.publish(track.meter.take());
-            continue;
+            return;
         } else {
-            std::fill_n(bus.track_left, frames, 0.0);
-            std::fill_n(bus.track_right, frames, 0.0);
-            track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
-                                ticks_per_frame);
+            std::fill_n(out_left, frames, 0.0);
+            std::fill_n(out_right, frames, 0.0);
+            track.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
         }
 
-        // Track by track, sample by sample, in 64-bit accumulators (SIG-4).
+        // The strip's gains, sample by sample while they move, and the level
+        // the track adds, in 64 bits (SIG-4). The sum below applies them.
         std::size_t n = 0;
         while (n < frames) {
             if (track.left_gain.settled() && track.right_gain.settled()) {
@@ -839,21 +935,39 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                     track.meter.add_silence(frames - n);
                     break;
                 }
+                track.settled_left = left_gain;
+                track.settled_right = right_gain;
                 for (; n < frames; ++n) {
-                    bus.left[n] += left_gain * bus.track_left[n];
-                    bus.right[n] += right_gain * bus.track_right[n];
-                    track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
+                    track.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
                 }
                 break;
             }
             const double left_gain = track.left_gain.next();
             const double right_gain = track.right_gain.next();
-            bus.left[n] += left_gain * bus.track_left[n];
-            bus.right[n] += right_gain * bus.track_right[n];
-            track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
-            ++n;
+            track.ramp_left[n] = left_gain;
+            track.ramp_right[n] = right_gain;
+            track.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
+            track.ramped = ++n;
         }
+        track.mixed = n;
         track.level.publish(track.meter.take());
+    };
+    for_each_track(bus.pool, tracks_, render_track);
+
+    // Then the sum, track by track in order, in 64-bit accumulators (SIG-4):
+    // the same however many threads rendered the tracks.
+    for (const TrackNode& track : tracks_) {
+        const double* const left = track.out_left.data();
+        const double* const right = track.out_right.data();
+        std::size_t n = 0;
+        for (; n < track.ramped; ++n) {
+            bus.left[n] += track.ramp_left[n] * left[n];
+            bus.right[n] += track.ramp_right[n] * right[n];
+        }
+        for (; n < track.mixed; ++n) {
+            bus.left[n] += track.settled_left * left[n];
+            bus.right[n] += track.settled_right * right[n];
+        }
     }
 }
 
@@ -871,19 +985,35 @@ bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t 
                                std::size_t frames, std::size_t fade_frames,
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
-    bool sent = false;
+    // The clips of every track with plugins render first, in parallel (RT-3).
+    // They play on whatever becomes of their sound, so the track is where it
+    // should be when its chain plays again. A MIDI Track's play nothing here:
+    // its Instrument gets silence.
+    bool any = false;
     for (TrackNode& track : tracks_) {
         track.chain = PluginChain::none;
+        any = any || (track.plugins_live && !track.plugins.empty());
+    }
+    if (!any) {
+        return false;
+    }
+    auto render_clips = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        if (!track.plugins_live || track.plugins.empty()) {
+            return;
+        }
+        std::fill_n(track.out_left.data(), frames, 0.0);
+        std::fill_n(track.out_right.data(), frames, 0.0);
+        track.player.render(track.out_left.data(), track.out_right.data(), frames, fade_frames,
+                            ticks_per_frame);
+    };
+    for_each_track(bus.pool, tracks_, render_clips);
+
+    // Then, on this thread, the Sandbox gets them.
+    bool sent = false;
+    for (TrackNode& track : tracks_) {
         if (!track.plugins_live || track.plugins.empty()) {
             continue;
         }
-        // The clips play on whatever becomes of their sound, so the track is
-        // where it should be when its chain plays again. A MIDI Track's play
-        // nothing here: its Instrument gets silence.
-        std::fill_n(bus.track_left, frames, 0.0);
-        std::fill_n(bus.track_right, frames, 0.0);
-        track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
-                            ticks_per_frame);
         InstrumentNotes* const notes = track.instrument_notes.get();
         const auto first_frame = static_cast<std::uint32_t>(first);
         const auto frame_count = static_cast<std::uint32_t>(frames);
@@ -907,8 +1037,8 @@ bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t 
         float* left = sandbox->input(head, 0);
         float* right = sandbox->input(head, 1);
         for (std::size_t n = 0; n < frames; ++n) {
-            left[n] = static_cast<float>(bus.track_left[n]);
-            right[n] = static_cast<float>(bus.track_right[n]);
+            left[n] = static_cast<float>(track.out_left[n]);
+            right[n] = static_cast<float>(track.out_right[n]);
         }
         for (std::size_t n = 1; n < track.plugins.size(); ++n) {
             sandbox->add_to_block(track.plugins[n].plugin->slot(), true);
@@ -1059,7 +1189,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     const bool loops = clip.loop && loop_length > 0;
                     plan = std::make_shared<const StretchPlan>(StretchPlan{
                         .stretchers = clip.stretch_mode == StretchMode::high_quality && stretchers
-                                          ? stretchers(track.id)
+                                          ? stretchers(track.id,
+                                                       {.scale = clip.sounding_pitch_scale(),
+                                                        .preserve_formants =
+                                                            clip.sounding_pitch_scale() != 1.0
+                                                            && clip.preserve_formants})
                                           : nullptr,
                         .map = AnchorMap(clip.anchors,
                                          static_cast<double>(played.sample_rate())
@@ -1069,7 +1203,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                         .end_tick = static_cast<double>(end),
                         .loop = loops,
                         .loop_start_tick = static_cast<double>(loop_start),
-                        .loop_end_tick = static_cast<double>(loop_start + loop_length)});
+                        .loop_end_tick = static_cast<double>(loop_start + loop_length),
+                        .pitch_scale = clip.sounding_pitch_scale()});
                 }
                 node.clips.push_back(ClipNode{
                     .id = clip.id,

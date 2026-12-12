@@ -39,6 +39,7 @@ add_library(evenflow_engine
     src/transport.cpp
     src/version.cpp
     src/waveform_overview.cpp
+    src/worker_pool.cpp
 )
 add_library(evenflow::engine ALIAS evenflow_engine)
 # Shared memory, cross-process signals and child processes (ADR 0014).

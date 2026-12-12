@@ -23,6 +23,13 @@
 // with a chain of plugins hands it its audio, or its Instrument its notes
 // (PLG-24), first (send_plugins()); the engine waits for the Sandbox once, and
 // the mix then takes those tracks' sound from the Sandbox's output.
+//
+// The tracks render in parallel on the engine's WorkerPool (RT-3), one task
+// per track: each renders its clips, its strip's gains and its meter into
+// buffers of its own, touching nothing another track uses. The audio thread
+// then adds the tracks into Main in track order, so the mix is the same sample
+// for sample however many threads rendered it (SIG-4). Everything that touches
+// the Sandbox, the MIDI ports or the graph as a whole stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -36,6 +43,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
 #include "stretch_engine.hpp"
@@ -43,6 +51,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -68,6 +77,9 @@ struct StretchPlan {
     bool loop = false;
     double loop_start_tick = 0.0;
     double loop_end_tick = 0.0; // after loop_start_tick
+    // High quality: the factor the pitch is moved by (AUD-43), exactly 1
+    // where there is no transposition. The stretchers are made for it.
+    double pitch_scale = 1.0;
 
     // Whether a clip in the middle of playing plays the same audio at the same
     // ticks under either plan (but for an end marker it has yet to reach).
@@ -146,12 +158,65 @@ struct Voice {
     double ratio = 0.0;          // output frames per input frame; 0 until primed
     std::size_t trim = 0;        // output frames still to drop (the start delay)
     bool lead_with_audio = false;
+    // A stretched voice, in either mode, that runs at exactly its own speed
+    // plays its source directly, whole frame by whole frame, so it is
+    // bit-identical to the file (AUD-32). Moving in or out of that takes the
+    // fade length, a frame at a time: `direct` counts how far it has come,
+    // from 0 (the Stretch mode's sound alone) to the fade length (the
+    // source's alone), so a tempo that passes through the clip's own
+    // crossfades, along half a cosine, rather than steps (AUD-33). Direct
+    // play reads the source `direct_phase` frames before the voice's
+    // position: the fraction of a frame the position had when direct play
+    // began, so that at its own speed it lands on whole frames, and once the
+    // speed changes it moves on smoothly from there. Set on the voice's first render (start_direct()).
+    std::size_t direct = 0;
+    double direct_phase = 0.0;
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
     // Moves the gain to `target` over `frames` frames.
     void set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // On the voice's first render, at fractional frame `frame` of its source:
+    // direct play from the start if `own_speed`, else none.
+    void start_direct(bool own_speed, double frame, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+    // For each frame the voice plays, at fractional frame `frame` of its
+    // source: moves `direct` one frame towards direct play if `own_speed`,
+    // else away from it. Returns the source's share of the sound, exactly 0
+    // or 1 at either end, and sets `read` to where to read the source (a whole
+    // frame while the share is 1).
+    double follow_speed(bool own_speed, double frame, std::size_t fade_frames,
+                        double& read) noexcept EVENFLOW_REALTIME;
 };
+
+// One sample of `data` (`size` frames long) at fractional frame `position`,
+// by cubic interpolation through the four frames around it (Catmull-Rom):
+// exact on a straight line, and on a whole frame it returns that frame. Frames
+// beyond the data's ends count as the end frame, so the interpolation never
+// rings past them; positions outside the data are silent.
+[[nodiscard]] double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
+    EVENFLOW_REALTIME;
+
+// Whether a stretched clip whose Anchors last `frames_per_tick` frames a tick
+// where it is runs at exactly its own speed at the Transport's
+// `ticks_per_frame` (AUD-32): to within a billionth, far wider than the
+// rounding in the two numbers. A speed that close to 1 but not on it drifts by
+// a frame in a billion (over five hours at 48 kHz), so playing it directly
+// repeats or skips one frame in that time; a tempo 0.01 BPM off is ten
+// thousand times further.
+[[nodiscard]] inline bool at_own_speed(double ticks_per_frame, double frames_per_tick) noexcept
+    EVENFLOW_REALTIME
+{
+    return std::abs(ticks_per_frame * frames_per_tick - 1.0) <= 1.0e-9;
+}
+
+// Whether a stretched voice in High quality plays its source directly (AUD-32):
+// at its own speed, and not transposed or detuned (AUD-43).
+[[nodiscard]] inline bool plays_directly(const StretchPlan& plan, double ticks_per_frame,
+                                         double frames_per_tick) noexcept EVENFLOW_REALTIME
+{
+    return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
+}
 
 // A launch or stop waiting for its quantization boundary (TR-12).
 struct PendingAction {
@@ -231,7 +296,7 @@ private:
     // High quality other Anchors or another loop).
     void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
-    void render_voices(double* left, double* right, std::size_t frames,
+    void render_voices(double* left, double* right, std::size_t frames, std::size_t fade_frames,
                        double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
     Voice playing_;
@@ -421,14 +486,14 @@ struct MixerSettings {
     static_assert(std::atomic<bool>::is_always_lock_free);
 };
 
-// Where a mix is built: Main's 64-bit accumulators, and room for one track's
-// output at a time. Each holds at least `frames` samples. `meter_slot_frames`
-// is the RMS window's slot length for the device's rate (LevelMeter).
+// Where a mix is built: Main's 64-bit accumulators, each holding at least
+// `frames` samples, and the threads that render the tracks (RT-3).
+// `meter_slot_frames` is the RMS window's slot length for the device's rate
+// (LevelMeter).
 struct MixBus {
     double* left = nullptr;
     double* right = nullptr;
-    double* track_left = nullptr;
-    double* track_right = nullptr;
+    WorkerPool* pool = nullptr;
     std::size_t meter_slot_frames = 1;
 };
 
@@ -472,6 +537,20 @@ struct TrackNode {
     // the track out (RT-2).
     bool leaving = false;
     PluginChain chain = PluginChain::none;
+    // The block being rendered, each buffer at least as long as the longest
+    // block (RenderGraph::reserve_block()): the track's sound before its
+    // strip, and the strip's gains for its first `mixed` frames, the rest
+    // being silenced. The gains are `ramp_*` sample by sample for the first
+    // `ramped` frames, then `settled_*`. Only the thread rendering the track
+    // writes them; the audio thread adds them into Main afterwards.
+    std::vector<double> out_left;
+    std::vector<double> out_right;
+    std::vector<double> ramp_left;
+    std::vector<double> ramp_right;
+    double settled_left = 0.0;
+    double settled_right = 0.0;
+    std::size_t ramped = 0;
+    std::size_t mixed = 0;
     MixerSettings mixer;
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
@@ -496,9 +575,10 @@ using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
 
 // Gives the stretchers of a track that holds a clip in High quality (AUD-30),
-// the same for the track in every graph; or null, and the clip plays with
+// the same for the track and pitch setting (AUD-43) in every graph; or null, and the clip plays with
 // Repitch.
-using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>;
+using StretcherSelector =
+    std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
 // Gives the instance that plays a plugin in a chain, or null if it cannot play
 // (PluginHost::resolve()).
@@ -572,12 +652,19 @@ public:
     // Audio thread: whether any track is soloed (MIX-4).
     [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
 
-    // Audio thread: renders `frames` frames of every track and adds them to
-    // `bus.left` and `bus.right`, each through its strip's volume, pan, mute
-    // and solo (`any_solo` is the answer for the graph in play). The tracks are
-    // added in order, each product and sum in 64 bits (SIG-4); nothing is
-    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's
-    // level, as it adds to the sum, is measured and published (MIX-5).
+    // UI thread, while the graph is not played or before it is handed over:
+    // makes room in every track for blocks of up to `frames` frames.
+    // Allocates.
+    void reserve_block(std::size_t frames);
+
+    // Audio thread: renders `frames` frames of every track, in parallel on
+    // `bus.pool` (none: on this thread), and adds them to `bus.left` and
+    // `bus.right`, each through its strip's volume, pan, mute and solo
+    // (`any_solo` is the answer for the graph in play). The tracks are added
+    // in order, each product and sum in 64 bits (SIG-4); nothing is limited
+    // (SIG-2). Gains change over `ramp_frames` frames. Each track's level, as
+    // it adds to the sum, is measured and published (MIX-5). `frames` is at
+    // most what reserve_block() made room for.
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
@@ -588,7 +675,9 @@ public:
     // `frames` frames of each track with plugins, which begin at frame `first`
     // of the device block, into the Sandbox, adding its chain to the block
     // begun there; with no block begun (`sandbox` null), or a missing plugin,
-    // the track plays silence. Returns whether any chain was added.
+    // the track plays silence. Returns whether any chain was added. The
+    // tracks' clips render in parallel on `bus.pool`; the Sandbox is handed
+    // them on this thread.
     bool send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;

@@ -54,14 +54,44 @@ void Engine::prepare(const AudioFormat& format)
     const bool capacity_changed = capacity != left_.size();
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
-    track_left_.assign(capacity, 0.0);
-    track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    // No block runs now, so the graphs can make room for the new capacity.
+    if (current_ != nullptr) {
+        current_->reserve_block(capacity);
+    }
+    for (Retiring& retiring : retiring_) {
+        if (retiring.graph != nullptr) {
+            retiring.graph->reserve_block(capacity);
+        }
+    }
+    if (RenderGraph* pending = pending_.load(std::memory_order_acquire); pending != nullptr) {
+        pending->reserve_block(capacity);
+    }
+    // The render threads start, or more of them, if more are asked for.
+    const std::size_t threads = render_threads_ != 0 ? render_threads_ : default_render_threads();
+    if (pool_ == nullptr || pool_->threads() < threads) {
+        pool_.reset();
+        pool_ = std::make_unique<WorkerPool>(threads);
+    }
+    pool_->limit(threads);
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+void Engine::set_render_threads(std::size_t threads)
+{
+    render_threads_ = std::min(threads, WorkerPool::max_threads);
+    if (pool_ != nullptr) {
+        pool_->limit(render_threads_ != 0 ? render_threads_ : default_render_threads());
+    }
+}
+
+std::size_t Engine::render_threads() const noexcept
+{
+    return pool_ != nullptr ? pool_->active_threads() : 1;
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -364,20 +394,25 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     return converted_.back().audio;
 }
 
-std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track)
+std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track, const PitchSetting& pitch)
 {
     if (device_rate_ == 0) {
         return nullptr;
     }
-    for (auto& [id, pool] : stretchers_) {
-        if (id == track) {
-            if (pool->sample_rate() != device_rate_) {
-                pool = std::make_shared<StretcherPool>(device_rate_);
+    for (Stretchers& entry : stretchers_) {
+        if (entry.track == track && entry.pool->pitch() == pitch) {
+            if (entry.pool->sample_rate() != device_rate_) {
+                entry.pool = std::make_shared<StretcherPool>(device_rate_, pitch);
             }
-            return pool;
+            entry.used = true;
+            return entry.pool;
         }
     }
-    return stretchers_.emplace_back(track, std::make_shared<StretcherPool>(device_rate_)).second;
+    return stretchers_
+        .emplace_back(Stretchers{.track = track,
+                                 .pool = std::make_shared<StretcherPool>(device_rate_, pitch),
+                                 .used = true})
+        .pool;
 }
 
 void Engine::compile(const Project& project)
@@ -385,19 +420,20 @@ void Engine::compile(const Project& project)
     for (Converted& entry : converted_) {
         entry.used = false;
     }
-    // Stretchers of removed tracks go (the graphs still playing them keep
-    // them alive until the audio thread is done).
-    std::erase_if(stretchers_, [&](const auto& entry) {
-        return std::ranges::none_of(project.tracks(),
-                                    [&](const Track& track) { return track.id == entry.first; });
-    });
+    for (Stretchers& entry : stretchers_) {
+        entry.used = false;
+    }
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
-        [this](TrackId track) { return stretchers_for(track); });
+        [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
+    graph->reserve_block(left_.size());
+    // Stretchers no clip plays through now go (the graphs still playing them
+    // keep them alive until the audio thread is done).
+    std::erase_if(stretchers_, [](const Stretchers& entry) { return !entry.used; });
     // Instances of plugins no longer in the Project unload once the graphs
     // still playing them are freed.
     plugins_.end_compile();
@@ -663,8 +699,7 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
 
     const MixBus bus{.left = left_.data(),
                      .right = right_.data(),
-                     .track_left = track_left_.data(),
-                     .track_right = track_right_.data(),
+                     .pool = pool_.get(),
                      .meter_slot_frames = meter_slot_frames_};
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.

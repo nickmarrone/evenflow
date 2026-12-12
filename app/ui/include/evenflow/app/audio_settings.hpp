@@ -158,6 +158,10 @@ struct AudioSettings {
     // The calibrations of the CV outputs of every device the user calibrated
     // (CV-3), so choosing another device and back keeps them.
     std::vector<CvCalibrationEntry> cv_calibrations;
+    // How many threads render the tracks, the audio thread included (RT-3):
+    // 0 for the engine's default, one per core less one; the user can lower
+    // it. At most engine::WorkerPool::max_threads.
+    std::size_t render_threads = 0;
 
     AudioSettings();
 

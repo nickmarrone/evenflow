@@ -12,6 +12,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <array>
 #include <atomic>
@@ -27,6 +28,7 @@ namespace evenflow::engine {
 
 class RenderGraph;
 class StretcherPool;
+struct PitchSetting;
 struct MixBus;
 struct TrackNode;
 
@@ -147,6 +149,15 @@ public:
     void prepare(const AudioFormat& format) override;
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
+
+    // How many threads render the tracks, the audio thread included (RT-3):
+    // 0, the default, is default_render_threads(), one per core less one.
+    // Fewer than the threads started take effect from the next block, more
+    // at the next prepare(), which starts them. The mix is the same sample
+    // for sample with any number. UI thread.
+    void set_render_threads(std::size_t threads);
+    // The threads that render now (1 before prepare()). UI thread.
+    [[nodiscard]] std::size_t render_threads() const noexcept;
 
     // Dropouts and CPU load (RT-4); a device reports its own xruns here too.
     [[nodiscard]] PerformanceMonitor& performance() noexcept { return performance_; }
@@ -314,7 +325,7 @@ private:
     // UI thread. The audio a clip holding `audio` plays at the device rate.
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
     // The stretchers for `track`'s clips in High quality (AUD-30).
-    std::shared_ptr<StretcherPool> stretchers_for(TrackId track);
+    std::shared_ptr<StretcherPool> stretchers_for(TrackId track, const PitchSetting& pitch);
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
@@ -364,10 +375,16 @@ private:
     std::vector<std::string> midi_outputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
-    // Each track's stretchers, made when it first holds a clip in High
-    // quality and kept while it exists, so that every graph gives a playing
-    // voice the same ones; made again for a new device rate.
-    std::vector<std::pair<TrackId, std::shared_ptr<StretcherPool>>> stretchers_;
+    // Each track's stretchers for each pitch setting its clips in High quality
+    // have (AUD-43), made when first asked for and kept while a clip uses them,
+    // so that every graph gives a playing voice the same ones; made again for a
+    // new device rate.
+    struct Stretchers {
+        TrackId track{};
+        std::shared_ptr<StretcherPool> pool;
+        bool used = false; // asked for since the compile began
+    };
+    std::vector<Stretchers> stretchers_;
     PluginHost plugins_;
     // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
     // the block (PluginHosting::wait).
@@ -396,10 +413,12 @@ private:
     double ticks_per_frame_ = 0.0;
     std::vector<double> left_;
     std::vector<double> right_;
-    std::vector<double> track_left_;  // one track's output, before its strip
-    std::vector<double> track_right_;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
+    // The threads the tracks render on (RT-3), started by prepare(); the
+    // count asked for by set_render_threads() (0: the default).
+    std::unique_ptr<WorkerPool> pool_;
+    std::size_t render_threads_ = 0;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;
