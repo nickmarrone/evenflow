@@ -229,6 +229,30 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
     if (track.instrument) {
         fill_plugin(value.add("instrument", Value::object(true)), *track.instrument);
     }
+    // The pitch and gate device takes the Instrument's place (CV-10).
+    if (track.pitch_gate) {
+        const PitchGateDevice& device = *track.pitch_gate;
+        Value& entry = value.add("pitch_gate", Value::object(true));
+        entry.add("id", id_value(device.id));
+        entry.add("reference_note", Value::integer(device.reference_note));
+        entry.add("transpose", Value::number(device.transpose));
+        entry.add("fine_tune_cents", Value::number(device.fine_tune_cents));
+        entry.add("bend_range", Value::number(device.bend_range));
+        entry.add("gate_volts", Value::number(device.gate_volts));
+        entry.add("retrigger_ms", Value::number(device.retrigger_ms));
+        entry.add("velocity_max_volts", Value::number(device.velocity_max_volts));
+        // One entry for each voice, so that more voices change no key.
+        Value& voices = entry.add("voices", Value::array(true));
+        const auto name = [](const std::optional<std::string>& output) {
+            return output ? Value::string(*output) : Value{};
+        };
+        for (const PitchGateVoiceOutputs& voice : device.voices) {
+            Value& item = voices.push(Value::object(true));
+            item.add("pitch", name(voice.pitch));
+            item.add("gate", name(voice.gate));
+            item.add("velocity", name(voice.velocity));
+        }
+    }
     if (!track.plugin_effects.empty()) {
         Value& effects = value.add("plugin_effects", Value::array());
         for (const PluginDevice& effect : track.plugin_effects) {
@@ -717,6 +741,16 @@ private:
             }
             track.instrument = read_plugin(instrument, ids);
         }
+        if (value.find("pitch_gate") != nullptr) {
+            const Value& device = member(value, "pitch_gate");
+            if (track.kind != TrackKind::midi) {
+                invalid(device, "only a MIDI Track has a pitch and gate device");
+            }
+            if (track.instrument) {
+                invalid(device, "a track has an Instrument or a pitch and gate device, not both");
+            }
+            track.pitch_gate = read_pitch_gate_device(device, ids);
+        }
         if (value.find("plugin_effects") != nullptr) {
             for (const Value& effect : array(value, "plugin_effects")) {
                 track.plugin_effects.push_back(read_plugin(effect, ids));
@@ -836,6 +870,81 @@ private:
             plugin.enabled = boolean(value, "enabled");
         }
         return plugin;
+    }
+
+    // A setting that may be left out, as the document of an earlier version
+    // does: the default then. In range, or the document is refused.
+    static double setting(const Value& device, std::string_view key, double fallback, double least,
+                          double most)
+    {
+        if (device.find(key) == nullptr) {
+            return fallback;
+        }
+        const double value = number(device, key);
+        if (!(value >= least && value <= most)) {
+            invalid(member(device, key), quoted(key) + " must be from " + std::to_string(least) +
+                                             " to " + std::to_string(most));
+        }
+        return value;
+    }
+
+    static std::optional<std::string> output_name(const Value& voice, std::string_view key)
+    {
+        if (voice.find(key) == nullptr || voice.find(key)->is_null()) {
+            return std::nullopt;
+        }
+        const std::string& name = text(voice, key);
+        if (name.empty()) {
+            invalid(member(voice, key), quoted(key) + " must name a CV output, or be null");
+        }
+        return name;
+    }
+
+    static PitchGateDevice read_pitch_gate_device(const Value& value, Ids& ids)
+    {
+        PitchGateDevice device;
+        device.id = DeviceId{ids.take(value)};
+        if (value.find("reference_note") != nullptr) {
+            const std::uint64_t note = whole_number(value, "reference_note");
+            if (note > PitchGateDevice::max_reference_note) {
+                invalid(member(value, "reference_note"), "\"reference_note\" must be from 0 to 127");
+            }
+            device.reference_note = static_cast<std::uint8_t>(note);
+        }
+        const double transpose = setting(value, "transpose", 0.0, -PitchGateDevice::max_transpose,
+                                         PitchGateDevice::max_transpose);
+        if (transpose != std::floor(transpose)) {
+            invalid(member(value, "transpose"), "\"transpose\" must be a whole number of semitones");
+        }
+        device.transpose = static_cast<int>(transpose);
+        device.fine_tune_cents = setting(value, "fine_tune_cents", 0.0,
+                                         -PitchGateDevice::max_fine_tune_cents,
+                                         PitchGateDevice::max_fine_tune_cents);
+        device.bend_range = setting(value, "bend_range", PitchGateDevice::default_bend_range, 0.0,
+                                    PitchGateDevice::max_bend_range);
+        device.gate_volts = setting(value, "gate_volts", PitchGateDevice::default_gate_volts,
+                                    PitchGateDevice::min_gate_volts,
+                                    PitchGateDevice::max_gate_volts);
+        device.retrigger_ms = setting(value, "retrigger_ms", PitchGateDevice::default_retrigger_ms,
+                                      0.0, PitchGateDevice::max_retrigger_ms);
+        device.velocity_max_volts = setting(
+            value, "velocity_max_volts", PitchGateDevice::default_velocity_max_volts,
+            PitchGateDevice::min_velocity_max_volts, PitchGateDevice::max_velocity_max_volts);
+        if (value.find("voices") != nullptr) {
+            const std::vector<Value>& voices = array(value, "voices");
+            if (voices.empty() || voices.size() > PitchGateDevice::max_voices) {
+                invalid(member(value, "voices"),
+                        "\"voices\" must list " + std::to_string(PitchGateDevice::max_voices)
+                            + " voice(s)");
+            }
+            device.voices.clear();
+            for (const Value& voice : voices) {
+                device.voices.push_back({.pitch = output_name(voice, "pitch"),
+                                         .gate = output_name(voice, "gate"),
+                                         .velocity = output_name(voice, "velocity")});
+            }
+        }
+        return device;
     }
 
     static CvLevelDevice read_cv_level_device(const Value& value, Ids& ids)

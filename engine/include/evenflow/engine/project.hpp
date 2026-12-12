@@ -267,6 +267,68 @@ struct CvLevelDevice {
     friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;
 };
 
+// The CV outputs one voice of the pitch and gate device sends to (CV-10), by
+// name as Projects refer to CV outputs (CV-3). An unassigned output (none) is
+// simply not sent.
+struct PitchGateVoiceOutputs {
+    std::optional<std::string> pitch;
+    std::optional<std::string> gate;
+    // Velocity is optional by nature (CV-14): used only when assigned.
+    std::optional<std::string> velocity;
+
+    friend bool operator==(const PitchGateVoiceOutputs&, const PitchGateVoiceOutputs&) = default;
+};
+
+// Which output of a voice.
+enum class PitchGateOutput : std::uint8_t { pitch, gate, velocity };
+
+// The pitch and gate device (CV-10..CV-14, CV-16): an Instrument for MIDI
+// Tracks that turns its notes into voltages on CV outputs, so a MIDI Track can
+// play eurorack gear. A MIDI Track holds it or a plugin Instrument in its
+// Instrument position, never both (Track::instrument, PLG-4).
+//
+// It has one voice for now, monophonic with last-note priority; `voices` holds
+// each voice's outputs so that more can follow without changing the document.
+struct PitchGateDevice {
+    // How many voices the device has (CV-10: up to 16 later).
+    static constexpr std::size_t max_voices = 1;
+    // The note that produces 0 V (CV-11), a MIDI note.
+    static constexpr std::uint8_t default_reference_note = 60;
+    static constexpr std::uint8_t max_reference_note = 127;
+    // Transpose, in semitones either way, and fine tune, in cents either way
+    // (CV-11).
+    static constexpr int max_transpose = 48;
+    static constexpr double max_fine_tune_cents = 100.0;
+    // The pitch bend's range, in semitones either way (CV-12).
+    static constexpr double default_bend_range = 2.0;
+    static constexpr double max_bend_range = 48.0;
+    // The gate's high level, in volts (CV-13).
+    static constexpr double default_gate_volts = 5.0;
+    static constexpr double min_gate_volts = 1.0;
+    static constexpr double max_gate_volts = 10.0;
+    // How long the gate drops when a voice moves straight to a new note, in
+    // milliseconds; 0 turns it off (CV-13; proposed, as is the upper limit).
+    static constexpr double default_retrigger_ms = 2.0;
+    static constexpr double max_retrigger_ms = 100.0;
+    // The voltage velocity 127 gives, and velocity 1 gives 0 V (CV-14).
+    static constexpr double default_velocity_max_volts = 5.0;
+    static constexpr double min_velocity_max_volts = 0.1;
+    static constexpr double max_velocity_max_volts = 10.0;
+
+    DeviceId id{};
+    // One entry for each voice, in voice order; never empty.
+    std::vector<PitchGateVoiceOutputs> voices = std::vector<PitchGateVoiceOutputs>(1);
+    std::uint8_t reference_note = default_reference_note;
+    int transpose = 0;
+    double fine_tune_cents = 0.0;
+    double bend_range = default_bend_range;
+    double gate_volts = default_gate_volts;
+    double retrigger_ms = default_retrigger_ms;
+    double velocity_max_volts = default_velocity_max_volts;
+
+    friend bool operator==(const PitchGateDevice&, const PitchGateDevice&) = default;
+};
+
 // A Plugin in a track's chain (TRK-1): its Instrument or an audio effect. It
 // runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
 // and id; where its file is belongs to the user's settings, with the scan
@@ -311,6 +373,10 @@ struct Track {
     // the track's notes play it, and its sound is the track's. Always empty on
     // an Audio Track.
     std::optional<PluginDevice> instrument{};
+    // The pitch and gate device in a MIDI Track's Instrument position, if any
+    // (CV-10): instead of `instrument`, never with it. Always empty on an
+    // Audio Track.
+    std::optional<PitchGateDevice> pitch_gate{};
     // The plugin effects, in chain order (TRK-1, TRK-2): the track's audio
     // passes through each in turn on its way to the mixer strip. On a MIDI
     // Track that audio is its Instrument's; without one they do not run.
@@ -636,6 +702,35 @@ public:
     // Takes the track's Instrument away, if it has one. Throws
     // std::out_of_range if there is no such track.
     void remove_instrument(TrackId track);
+
+    // ---- Pitch and gate device (CV-10..CV-14, CV-16) ---------------------------
+    //
+    // The device takes a MIDI Track's Instrument position, and a track has one
+    // or the other: set_instrument() takes the device away, and
+    // set_pitch_gate_device() a plugin Instrument. These change the Project
+    // only; the engine plays them once handed the Project with
+    // Engine::update(). Each throws std::out_of_range if there is no such
+    // track or voice, or the track has no device (except
+    // set_pitch_gate_device()), and std::invalid_argument, changing nothing,
+    // for a value out of range (PitchGateDevice has the limits), an empty
+    // output name, or a track that is not a MIDI Track.
+
+    // Puts a new device, with the defaults and no outputs, in the MIDI Track's
+    // Instrument position, replacing the Instrument or device there.
+    DeviceId set_pitch_gate_device(TrackId track);
+    // Takes the track's device away, if it has one.
+    void remove_pitch_gate_device(TrackId track);
+    // The CV output voice `voice` sends `which` to, or none (it then sends
+    // nothing, CV-10).
+    void set_pitch_gate_output(TrackId track, std::size_t voice, PitchGateOutput which,
+                               std::optional<std::string> output);
+    void set_pitch_gate_reference_note(TrackId track, int note);
+    void set_pitch_gate_transpose(TrackId track, int semitones);
+    void set_pitch_gate_fine_tune(TrackId track, double cents);
+    void set_pitch_gate_bend_range(TrackId track, double semitones);
+    void set_pitch_gate_gate_volts(TrackId track, double volts);
+    void set_pitch_gate_retrigger(TrackId track, double milliseconds);
+    void set_pitch_gate_velocity_max(TrackId track, double volts);
 
     // Adds `plugin` at the end of the track's chain of effects. Throws
     // std::out_of_range if there is no such track, and std::invalid_argument,
