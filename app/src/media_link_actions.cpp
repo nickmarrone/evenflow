@@ -71,8 +71,8 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
     menu.addSeparator();
     // A menu can outlive this object (the Project is replaced under it): an
     // item then does nothing.
-    const auto act = [this, alive = std::weak_ptr<bool>(alive_)](std::function<void()> action) {
-        return [this, alive, action = std::move(action)] {
+    const auto act = [alive = std::weak_ptr<bool>(alive_)](std::function<void()> action) {
+        return [alive, action = std::move(action)] {
             if (const auto still = alive.lock(); still && *still) {
                 action();
             }
