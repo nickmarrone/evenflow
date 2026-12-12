@@ -85,7 +85,12 @@
     { "name": "release", "inherits": "base", "configurePreset": "release" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan" },
     { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan" },
-    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "configurePreset": "tsan",
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1" }
+    },
     { "name": "rtsan", "inherits": "base", "configurePreset": "rtsan" }
   ],
   "workflowPresets": [
