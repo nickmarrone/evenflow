@@ -24,15 +24,7 @@ Engine::Engine(PerformanceMonitor::Clock clock)
 {
 }
 
-Engine::~Engine()
-{
-    delete pending_.exchange(nullptr);
-    delete current_;
-    for (Retiring& retiring : retiring_) {
-        delete retiring.graph;
-    }
-    reclaim();
-}
+Engine::~Engine() = default;
 
 void Engine::prepare(const AudioFormat& format)
 {
@@ -64,17 +56,7 @@ void Engine::prepare(const AudioFormat& format)
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
     // No block runs now, so the graphs can make room for the new capacity.
-    if (current_ != nullptr) {
-        current_->reserve_block(capacity);
-    }
-    for (Retiring& retiring : retiring_) {
-        if (retiring.graph != nullptr) {
-            retiring.graph->reserve_block(capacity);
-        }
-    }
-    if (RenderGraph* pending = pending_.load(std::memory_order_acquire); pending != nullptr) {
-        pending->reserve_block(capacity);
-    }
+    graphs_.for_each_held([&](RenderGraph& graph) { graph.reserve_block(capacity); });
     // The render threads start, or more of them, if more are asked for.
     const std::size_t threads = render_threads_ != 0 ? render_threads_ : default_render_threads();
     if (pool_ == nullptr || pool_->threads() < threads) {
@@ -114,14 +96,9 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // once (MID-11).
         if (!midi_silenced_) {
             midi_silenced_ = true;
-            if (current_ != nullptr) {
-                current_->silence_midi(block.midi_outputs);
-            }
-            for (Retiring& retiring : retiring_) {
-                if (retiring.graph != nullptr) {
-                    retiring.graph->silence_midi(block.midi_outputs);
-                }
-            }
+            graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                graph.silence_midi(block.midi_outputs);
+            });
         }
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
@@ -145,13 +122,14 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         post_problem({ProblemKind::test, 0, 0});
     }
 
-    take_pending_graph();
+    graphs_.take_offered(fade_frames_);
+    RenderGraph* const current = graphs_.playing();
     apply_commands(transport);
     apply_previews();
     apply_bends();
     take_parameters();
-    if (current_ != nullptr) {
-        for (TrackNode& track : current_->tracks()) {
+    if (current != nullptr) {
+        for (TrackNode& track : current->tracks()) {
             if (!transport.playing()) {
                 // Stop halts playback (TR-2): every clip fades out, and
                 // nothing waits to launch.
@@ -159,16 +137,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
             track.playing.player.begin_block(transport);
         }
-        // The MIDI Tracks' notes of this block's ticks, on their frames
-        // (SYNC-6).
-        current_->render_midi(transport, block.midi_outputs);
     }
-    // A graph that was replaced ends the notes of tracks the edit removed.
-    for (Retiring& retiring : retiring_) {
-        if (retiring.graph != nullptr) {
-            retiring.graph->render_midi(transport, block.midi_outputs);
-        }
-    }
+    // The MIDI Tracks' notes of this block's ticks, on their frames (SYNC-6). A
+    // graph being replaced ends the notes of tracks the edit removed.
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.render_midi(transport, block.midi_outputs);
+    });
 
     const std::size_t capacity = left_.size();
     main_meter_.configure(meter_slot_frames_);
@@ -182,7 +156,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             render(done, count);
             // The metronome follows the signature of the graph in play (TR-5).
             metronome_.render(transport,
-                              current_ != nullptr ? current_->time_signature() : TimeSignature{},
+                              current != nullptr ? current->time_signature() : TimeSignature{},
                               done, count, click_.data());
             if (click_channel < 0) {
                 for (std::size_t n = 0; n < count; ++n) {
@@ -192,8 +166,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
             // Main's volume (MIX-7) scales what Main carries, the metronome
             // included when it goes there.
-            if (current_ != nullptr) {
-                current_->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
+            if (current != nullptr) {
+                current->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
             }
             // Main's level is of what its fader leaves (MIX-5).
             main_meter_.add(left_.data(), right_.data(), count);
@@ -221,27 +195,27 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // (CV-1, CV-5): the same value on every frame, unfiltered, unless a
         // pitch and gate device sends to it, when it is the device's voltage
         // on each frame.
-        if (current_ != nullptr) {
-            for (const CvLine& line : current_->cv_lines()) {
+        if (current != nullptr) {
+            for (const CvLine& line : current->cv_lines()) {
                 if (line.channel < block.outputs.size() && !line.dynamic) {
                     std::fill_n(block.outputs[line.channel] + done, count, line.sample);
                 }
             }
             if (capacity != 0) {
-                current_->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
+                current->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
             }
         }
         done += count;
     }
-    if (current_ != nullptr) {
-        for (CvLine& line : current_->cv_lines()) {
+    if (current != nullptr) {
+        for (CvLine& line : current->cv_lines()) {
             if (line.is_clipping() && !line.playing.reported) {
                 line.playing.reported = true;
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
         // A plugin that cannot play (PLG-50), once.
-        for (TrackNode& track : current_->tracks()) {
+        for (TrackNode& track : current->tracks()) {
             for (PluginNode& plugin : track.plugins) {
                 if (plugin.plugin == nullptr && !plugin.loading && !plugin.playing.reported) {
                     plugin.playing.reported = true;
@@ -255,8 +229,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (capacity != 0) {
         main_level_.publish(main_meter_.take());
     }
-    if (current_ != nullptr) {
-        for (TrackNode& track : current_->tracks()) {
+    if (current != nullptr) {
+        for (TrackNode& track : current->tracks()) {
             track.publish_clips();
         }
     }
@@ -336,8 +310,7 @@ void Engine::set_midi_outputs(std::vector<std::string> names)
 
 bool Engine::cv_clipping(std::uint32_t channel) const noexcept
 {
-    // As in playback(): the adopted graph stays valid for this call.
-    const RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    const RenderGraph* graph = graphs_.seen_playing();
     if (graph == nullptr) {
         return false;
     }
@@ -538,27 +511,16 @@ void Engine::compile(const Project& project)
     // still play them keep them alive until the audio thread is done).
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
-    // A graph handed over before and not taken yet was never seen by the
-    // audio thread: free it here.
-    delete pending_.exchange(graph.release(), std::memory_order_acq_rel);
+    graphs_.offer(std::move(graph));
 }
 
 void Engine::update_mixer(const Project& project) noexcept
 {
-    // The graph waiting to be taken first, then the one in play: a graph
-    // taken in between is then found in the second, and one taken before is
-    // found in the first, so no change is lost. Only this thread frees
-    // graphs, so both stay valid for this call.
     // The copy a new device rate recompiles from (prepare()) keeps up too.
     if (compiled_project_) {
         compiled_project_->take_mixer_from(project);
     }
-    if (RenderGraph* waiting = pending_.load(std::memory_order_acquire)) {
-        waiting->set_mixer(project);
-    }
-    if (RenderGraph* playing = adopted_.load(std::memory_order_acquire)) {
-        playing->set_mixer(project);
-    }
+    graphs_.for_each_latest([&](RenderGraph& graph) { graph.set_mixer(project); });
 }
 
 bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
@@ -589,16 +551,12 @@ bool Engine::stop_track(TrackId track) noexcept
 
 void Engine::reclaim() noexcept
 {
-    while (const auto graph = retired_.try_pop()) {
-        delete *graph;
-    }
+    graphs_.reclaim();
 }
 
 TrackPlayback Engine::playback(TrackId track) const noexcept
 {
-    // The adopted graph is never freed while it is adopted, and only this
-    // thread frees graphs, so it stays valid for this call.
-    const RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    const RenderGraph* graph = graphs_.seen_playing();
     const TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
     if (node == nullptr) {
         return {};
@@ -616,16 +574,14 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
 
 LevelReading Engine::track_level(TrackId track) noexcept
 {
-    // As in playback(): the adopted graph stays valid for this call.
-    RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    RenderGraph* graph = graphs_.seen_playing();
     TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
     return node != nullptr ? node->playing.level.read() : LevelReading{};
 }
 
 std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
 {
-    // As in playback(): the adopted graph stays valid for this call.
-    RenderGraph* graph = adopted_.load(std::memory_order_acquire);
+    RenderGraph* graph = graphs_.seen_playing();
     const TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
     if (node == nullptr) {
         return std::nullopt;
@@ -642,39 +598,6 @@ void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
     if (!problems_.try_push(problem)) {
         dropped_problems_.fetch_add(1, std::memory_order_relaxed);
     }
-}
-
-void Engine::take_pending_graph() noexcept EVENFLOW_REALTIME
-{
-    if (pending_.load(std::memory_order_relaxed) == nullptr) {
-        return;
-    }
-    // The graph being replaced keeps playing its fades for a while; if every
-    // place for one is taken, swap at a later block (a few ms at most).
-    Retiring* retiring = nullptr;
-    if (current_ != nullptr) {
-        for (Retiring& candidate : retiring_) {
-            if (candidate.graph == nullptr) {
-                retiring = &candidate;
-                break;
-            }
-        }
-        if (retiring == nullptr) {
-            return;
-        }
-    }
-    RenderGraph* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
-    if (next == nullptr) {
-        return;
-    }
-    if (current_ != nullptr) {
-        next->take_over_from(*current_, fade_frames_);
-        // Every fade that may use the old graph's audio started by now, and
-        // is over fade_frames_ from now.
-        *retiring = Retiring{.graph = current_, .frames_left = fade_frames_};
-    }
-    current_ = next;
-    adopted_.store(next, std::memory_order_release);
 }
 
 void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
@@ -703,18 +626,20 @@ void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_R
 void Engine::apply(const ClipCommand& command, const TransportBlock& transport) noexcept
     EVENFLOW_REALTIME
 {
-    if (command.kind == ClipCommand::Kind::launch_scene) {
-        if (current_ != nullptr) {
-            current_->launch_scene(command.scene, transport.first_tick(), fade_frames_);
-        }
+    RenderGraph* const graph = graphs_.playing();
+    if (graph == nullptr) {
         return;
     }
-    TrackNode* track = current_ != nullptr ? current_->find(command.track) : nullptr;
+    if (command.kind == ClipCommand::Kind::launch_scene) {
+        graph->launch_scene(command.scene, transport.first_tick(), fade_frames_);
+        return;
+    }
+    TrackNode* track = graph->find(command.track);
     if (track == nullptr) {
         return;
     }
     if (track->kind == TrackKind::midi) {
-        apply_midi(*track, command, transport);
+        apply_midi(*track, graph->stop_step(), command, transport);
         return;
     }
     // The request is at the block's first tick: it takes effect on the next
@@ -739,11 +664,11 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     case ClipCommand::Kind::launch_scene: break; // handled above
     case ClipCommand::Kind::stop:
         // A track's stop control waits for the global quantization (GRID-3).
-        if (current_->stop_step() == 0) {
+        if (graph->stop_step() == 0) {
             track->playing.player.stop(fade_frames_);
         } else {
             track->playing.player.stop_at(
-                next_launch_boundary(transport.first_tick(), current_->stop_step()));
+                next_launch_boundary(transport.first_tick(), graph->stop_step()));
         }
         break;
     }
@@ -762,10 +687,8 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
 {
     // Taken whether or not there is a graph, so that none waits for ever.
     while (const auto command = previews_.try_pop()) {
-        if (current_ == nullptr) {
-            continue;
-        }
-        TrackNode* track = current_->find(command->track);
+        RenderGraph* const graph = graphs_.playing();
+        TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
         if (track != nullptr && track->kind == TrackKind::midi) {
             track->playing.midi_player.preview(command->pitch, command->velocity, preview_frames_);
         }
@@ -783,10 +706,8 @@ bool Engine::set_pitch_bend(TrackId track, double bend) noexcept
 void Engine::apply_bends() noexcept EVENFLOW_REALTIME
 {
     while (const auto command = bends_.try_pop()) {
-        if (current_ == nullptr) {
-            continue;
-        }
-        TrackNode* track = current_->find(command->track);
+        RenderGraph* const graph = graphs_.playing();
+        TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
         if (track != nullptr && track->pitch_gate != nullptr) {
             track->pitch_gate->voices.set_bend(command->bend);
         }
@@ -819,15 +740,12 @@ void Engine::send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME
     std::size_t kept = 0;
     for (std::size_t n = 0; n < held_parameter_count_; ++n) {
         const ParameterCommand& command = held_parameters_[n];
-        bool sent = current_ != nullptr
-                    && current_->send_parameter(round, command.instance, command.parameter,
-                                                command.value);
-        for (const Retiring& retiring : retiring_) {
-            if (!sent && retiring.graph != nullptr) {
-                sent = retiring.graph->send_parameter(round, command.instance,
-                                                      command.parameter, command.value);
-            }
-        }
+        bool sent = false;
+        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            sent = sent
+                   || graph.send_parameter(round, command.instance, command.parameter,
+                                           command.value);
+        });
         if (!sent) {
             held_parameters_[kept++] = command;
         }
@@ -835,7 +753,7 @@ void Engine::send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME
     held_parameter_count_ = kept;
 }
 
-void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
+void Engine::apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
                         const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
     switch (command.kind) {
@@ -857,11 +775,11 @@ void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
         break;
     case ClipCommand::Kind::launch_scene: break; // handled by apply()
     case ClipCommand::Kind::stop:
-        if (current_->stop_step() == 0) {
+        if (stop_step == 0) {
             track.playing.midi_player.stop();
         } else {
             track.playing.midi_player.stop_at(
-                next_launch_boundary(transport.first_tick(), current_->stop_step()));
+                next_launch_boundary(transport.first_tick(), stop_step));
         }
         break;
     }
@@ -879,38 +797,24 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
                      .seconds_per_frame = seconds_per_frame_};
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
-    const bool any_solo = current_ != nullptr && current_->any_solo();
+    const RenderGraph* const current = graphs_.playing();
+    const bool any_solo = current != nullptr && current->any_solo();
     run_plugins(bus, first, frames);
-    if (current_ != nullptr) {
-        current_->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
-    }
-    // Replaced graphs play on only what is fading out in them (tracks an
-    // edit removed); after fade_frames_ they go back to the UI thread.
-    for (Retiring& retiring : retiring_) {
-        if (retiring.graph == nullptr) {
-            continue;
-        }
-        retiring.graph->mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_,
-                                   ticks_per_frame_);
-        retiring.frames_left -= std::min(retiring.frames_left, frames);
-        if (retiring.frames_left == 0 && retired_.try_push(retiring.graph)) {
-            retiring.graph = nullptr;
-        }
-    }
+    // A graph being replaced plays on only what is fading out in it.
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
+    });
+    graphs_.rendered(frames);
 }
 
 void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
     // The tracks' clips render, and each chain is told whether it can play.
-    bool any = current_ != nullptr
-               && current_->prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_);
-    for (const Retiring& retiring : retiring_) {
-        if (retiring.graph != nullptr) {
-            any = retiring.graph->prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_)
-                  || any;
-        }
-    }
+    bool any = false;
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        any = graph.prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_) || any;
+    });
     if (!any) {
         return;
     }
@@ -931,13 +835,10 @@ void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frame
     bool deadline_set = false;
     for (std::uint32_t round = 0;; ++round) {
         sandboxes.begin_round();
-        bool more = current_ != nullptr
-                    && current_->send_plugins(round, sandboxes, first, frames);
-        for (const Retiring& retiring : retiring_) {
-            if (retiring.graph != nullptr) {
-                more = retiring.graph->send_plugins(round, sandboxes, first, frames) || more;
-            }
-        }
+        bool more = false;
+        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            more = graph.send_plugins(round, sandboxes, first, frames) || more;
+        });
         // Values the user set go with the block, on its first frame (PLG-20).
         send_parameters(round);
         for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
@@ -960,14 +861,9 @@ void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frame
             }
             // Silence from the chains that ran in it, not a stalled block (PLG-12).
             turn.late = true;
-            if (current_ != nullptr) {
-                current_->plugins_late(round, *turn.sandbox);
-            }
-            for (const Retiring& retiring : retiring_) {
-                if (retiring.graph != nullptr) {
-                    retiring.graph->plugins_late(round, *turn.sandbox);
-                }
-            }
+            graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                graph.plugins_late(round, *turn.sandbox);
+            });
         }
         if (!more) {
             break;

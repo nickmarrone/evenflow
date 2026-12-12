@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
@@ -426,13 +427,6 @@ public:
     }
 
 private:
-    // A graph replaced by a newer one, still rendered until every fade it
-    // may hold is over.
-    struct Retiring {
-        RenderGraph* graph = nullptr;
-        std::size_t frames_left = 0;
-    };
-
     // UI thread. Compiles `project` for the device rate and hands it over.
     void compile(const Project& project);
     // UI thread. The audio a clip holding `audio` plays at the device rate.
@@ -443,7 +437,6 @@ private:
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
-    void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
@@ -454,7 +447,7 @@ private:
     void send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
-    void apply_midi(TrackNode& track, const ClipCommand& command,
+    void apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
                     const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     // `first`: where in the device block the frames begin.
     void render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
@@ -467,7 +460,6 @@ private:
     static constexpr std::size_t bend_capacity = 256;
     static constexpr std::size_t parameter_capacity = 1024;
     static constexpr std::size_t held_parameter_capacity = 256;
-    static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
     Metronome metronome_;
@@ -481,7 +473,6 @@ private:
     bool midi_silenced_ = false;
 
     // UI thread to audio thread.
-    std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
@@ -517,13 +508,11 @@ private:
     // the block (PluginHosting::wait).
     std::atomic<std::int64_t> plugin_wait_{-1};
 
-    // Audio thread to UI thread.
-    SpscQueue<RenderGraph*, 32> retired_;
-    std::atomic<RenderGraph*> adopted_{nullptr}; // the graph the audio thread plays
+    // What update() compiled, on its way to the audio thread, playing, and on its
+    // way back.
+    GraphsInPlay<RenderGraph> graphs_;
 
     // Audio thread only (and prepare(), while no block is processed).
-    RenderGraph* current_ = nullptr;
-    std::array<Retiring, retiring_capacity> retiring_{};
     // Launches that arrived in a block where the transport was stopped, kept
     // for one block: the transport's play sent with them may come one block
     // later (see launch_clip()).
