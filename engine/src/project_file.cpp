@@ -1161,7 +1161,7 @@ private:
             (clip.stretch && clip.loop && clip.loop_length.value_or(1) <= 0)) {
             throw ProjectFileError("the clip \"" + clip.name + "\" has a start after its end");
         }
-        const std::string file = "\"" + utf8(clip.file) + "\"";
+        const std::string file = "\"" + std::string(path_value(clip.file).text()) + "\"";
         try {
             project.load_media(clip);
         } catch (const std::exception& error) {
