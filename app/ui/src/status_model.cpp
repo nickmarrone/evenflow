@@ -33,6 +33,13 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "The Project could not be saved or opened";
     case engine::ProblemKind::plugin_scan:
         return "The scan for plugins found trouble";
+    case engine::ProblemKind::plugin_state:
+        if (problem.detail == 1) {
+            return "A plugin's state could not be saved; the earlier state was kept (plugin "
+                   + subject + ")";
+        }
+        return "A plugin's saved state could not be loaded; it starts with its defaults (plugin "
+               + subject + ")";
     }
     return "Unknown problem";
 }
@@ -82,6 +89,35 @@ bool StatusModel::drop_found_plugins(const engine::Engine& engine)
                              return static_cast<std::uint32_t>(device) == entry.problem.subject;
                          });
            }) > 0;
+}
+
+bool StatusModel::sync_plugin_state(engine::Engine& engine)
+{
+    bool changed = false;
+    const std::vector<engine::DeviceId> refused = engine.plugins_with_refused_state();
+    // Devices that are not refused any more, or are gone.
+    std::erase_if(state_refused_seen_, [&](engine::DeviceId device) {
+        return std::ranges::find(refused, device) == refused.end();
+    });
+    changed |= std::erase_if(entries_, [&](const Entry& entry) {
+                   return entry.problem.kind == engine::ProblemKind::plugin_state
+                          && entry.problem.detail == 0
+                          && std::ranges::none_of(refused, [&](engine::DeviceId device) {
+                                 return static_cast<std::uint32_t>(device) == entry.problem.subject;
+                             });
+               }) > 0;
+    for (const engine::DeviceId device : refused) {
+        if (std::ranges::find(state_refused_seen_, device) == state_refused_seen_.end()) {
+            state_refused_seen_.push_back(device);
+            report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 0});
+            changed = true;
+        }
+    }
+    for (const engine::DeviceId device : engine.take_plugin_state_failures()) {
+        report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 1});
+        changed = true;
+    }
+    return changed;
 }
 
 void StatusModel::dismiss(int id)

@@ -499,13 +499,51 @@ void write_if_changed(const fs::path& file, const std::string& text,
     write_file_durably(file, text, observer);
 }
 
-// Writes the document for `project` into `folder` (PRJ-1).
-void save_into(const Project& project, const fs::path& folder, const DurableObserver& observer)
+// Puts each plugin's state file into `folder`'s `state` folder (PRJ-13): what
+// `states` gives, or else what a file already found in its folders holds.
+void write_plugin_states(const Project& project, const fs::path& folder,
+                         const PluginStateSource& states, const DurableObserver& observer)
+{
+    const fs::path state_folder = folder / "state";
+    std::vector<fs::path> search = states.folders;
+    if (search.empty()) {
+        search.push_back(project.folder() / "state");
+    }
+    for (const DeviceId device : plugin_devices(project)) {
+        const fs::path file =
+            state_folder / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
+        if (states.current) {
+            if (const std::optional<std::string> state = states.current(device)) {
+                write_if_changed(file, *state, observer);
+                continue;
+            }
+        }
+        // No state of its own to give: its file is never written or deleted,
+        // only carried here if it is somewhere else.
+        std::error_code ec;
+        for (const fs::path& from_folder : search) {
+            const fs::path from = from_folder / file.filename();
+            if (!fs::is_regular_file(from, ec)) {
+                continue;
+            }
+            if (!fs::exists(file, ec) || !fs::equivalent(from, file, ec)) {
+                copy_file_durably(from, file, observer);
+            }
+            break;
+        }
+    }
+}
+
+// Writes the document for `project` into `folder` (PRJ-1), after the state of
+// its plugins.
+void save_into(const Project& project, const fs::path& folder, const DurableObserver& observer,
+               const PluginStateSource& states)
 {
     const std::string document = project_document(project);
     for (const char* sub : {"media", "state", "autosave"}) {
         make_folders_durably(folder / sub, observer);
     }
+    write_plugin_states(project, folder, states, observer);
     write_if_changed(folder / project_document_name, document, observer);
 }
 
@@ -993,13 +1031,28 @@ Project read_project_document(std::string_view document, std::filesystem::path f
         .project;
 }
 
-void save_project(const Project& project, const DurableObserver& observer)
+std::vector<DeviceId> plugin_devices(const Project& project)
 {
-    save_into(project, project.folder(), observer);
+    std::vector<DeviceId> ids;
+    for (const Track& track : project.tracks()) {
+        if (track.instrument) {
+            ids.push_back(track.instrument->id);
+        }
+        for (const PluginDevice& device : track.plugin_effects) {
+            ids.push_back(device.id);
+        }
+    }
+    return ids;
+}
+
+void save_project(const Project& project, const DurableObserver& observer,
+                  const PluginStateSource& states)
+{
+    save_into(project, project.folder(), observer, states);
 }
 
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer)
+                     const DurableObserver& observer, const PluginStateSource& states)
 {
     std::error_code ignored;
     const bool existed = fs::exists(folder);
@@ -1041,7 +1094,7 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);
         }
-        save_into(project, folder, observer);
+        save_into(project, folder, observer, states);
     } catch (...) {
         if (existed) {
             for (const auto& entry : fs::directory_iterator(folder, ignored)) {

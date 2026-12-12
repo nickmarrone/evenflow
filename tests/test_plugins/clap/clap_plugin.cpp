@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef EVENFLOW_TEST_PLUGIN_KIND
 #error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
@@ -385,6 +386,19 @@ private:
             bytes += written;
             remaining -= static_cast<std::size_t>(written);
         }
+        // Then the padding, in pieces, if a test asked for any.
+        const std::size_t padding = state_padding();
+        std::string piece;
+        for (std::size_t at = 0; at < padding;) {
+            piece.clear();
+            for (std::size_t n = 0; n < 4096 && at < padding; ++n, ++at) {
+                piece.push_back(state_padding_byte(at));
+            }
+            if (stream->write(stream, piece.data(), piece.size())
+                != static_cast<std::int64_t>(piece.size())) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -401,7 +415,24 @@ private:
             bytes += read;
             remaining -= static_cast<std::size_t>(read);
         }
+        // Like many plugins, it takes the values as it reads them, before it
+        // knows the rest is sound: a state it refuses may leave it changed.
         self(plugin)->core_.values() = values;
+        // The padding must be there whole, and as it was made.
+        const std::size_t padding = state_padding();
+        std::vector<char> piece(4096);
+        for (std::size_t at = 0; at < padding;) {
+            const std::size_t want = std::min(piece.size(), padding - at);
+            const std::int64_t read = stream->read(stream, piece.data(), want);
+            if (read <= 0) {
+                return false;
+            }
+            for (std::int64_t n = 0; n < read; ++n, ++at) {
+                if (piece[static_cast<std::size_t>(n)] != state_padding_byte(at)) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
@@ -421,7 +452,7 @@ private:
         if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0) {
             return &note_ports;
         }
-        if (std::strcmp(id, CLAP_EXT_STATE) == 0) {
+        if (std::strcmp(id, CLAP_EXT_STATE) == 0 && environment(no_state_env).empty()) {
             return &state;
         }
         return nullptr;

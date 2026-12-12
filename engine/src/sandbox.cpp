@@ -224,6 +224,87 @@ std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
     return result;
 }
 
+std::optional<std::string> Sandbox::save_state(SandboxSlot slot)
+{
+    std::optional<std::string> result;
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        result = save_state_locked(slot);
+    }
+    unload_deferred();
+    return result;
+}
+
+std::optional<std::string> Sandbox::save_state_locked(SandboxSlot slot)
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    if (index >= slot_capacity || !used_[index]) {
+        throw SandboxError("no plugin in that slot");
+    }
+    std::string state;
+    std::uint64_t total = 0;
+    std::uint64_t next = 0;
+    do {
+        shared_->command = Command::save_state;
+        shared_->slot = index;
+        shared_->state_offset = next;
+        request("saving a plugin's state");
+        if (next == 0) {
+            if (shared_->state_available == 0) {
+                return std::nullopt;
+            }
+            total = shared_->state_total;
+            if (total > max_state_bytes) {
+                throw SandboxError("the plugin's state is too large");
+            }
+            state.reserve(static_cast<std::size_t>(total));
+        } else if (shared_->state_total != total) {
+            throw SandboxError("the plugin's state changed while it was saved");
+        }
+        const std::uint32_t count = std::min<std::uint32_t>(shared_->state_count, state_chunk);
+        if (count == 0 && next < total) {
+            throw SandboxError("the Sandbox gave less of the plugin's state than it said");
+        }
+        state.append(shared_->state, count);
+        next += count;
+    } while (next < total);
+    return state;
+}
+
+void Sandbox::load_state(SandboxSlot slot, std::string_view state)
+{
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        load_state_locked(slot, state);
+    }
+    unload_deferred();
+}
+
+void Sandbox::load_state_locked(SandboxSlot slot, std::string_view state)
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    if (index >= slot_capacity || !used_[index]) {
+        throw SandboxError("no plugin in that slot");
+    }
+    if (state.size() > max_state_bytes) {
+        throw SandboxError("the plugin's state is too large");
+    }
+    std::size_t next = 0;
+    do {
+        const std::size_t count = std::min<std::size_t>(state.size() - next, state_chunk);
+        shared_->command = Command::load_state;
+        shared_->slot = index;
+        shared_->state_offset = next;
+        shared_->state_total = state.size();
+        shared_->state_count = static_cast<std::uint32_t>(count);
+        std::memcpy(shared_->state, state.data() + next, count);
+        request("giving a plugin its state");
+        next += count;
+    } while (next < state.size());
+}
+
 void Sandbox::unload(SandboxSlot slot) noexcept
 {
     const auto index = static_cast<std::uint32_t>(slot);

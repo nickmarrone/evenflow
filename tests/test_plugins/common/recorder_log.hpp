@@ -76,6 +76,9 @@ namespace evenflow::test_plugins {
 inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
+inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
+// Set to anything: a plugin offers no state extension, as some plugins do not.
+inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
 
 // The value of an environment variable; empty if it is not set.
 inline std::string environment(const char* name)
@@ -106,6 +109,27 @@ inline std::int64_t load_delay_ms()
     char* end = nullptr;
     const long long value = std::strtoll(text.c_str(), &end, 10);
     return end != text.c_str() && value > 0 ? static_cast<std::int64_t>(value) : 0;
+}
+
+// How many bytes of a fixed pattern a plugin's state carries after its parameter
+// values (EVENFLOW_TEST_PLUGIN_STATE_PADDING), so a test can make a state larger
+// than a host's chunks; 0 if it is not set or is not a number. A plugin refuses a
+// state whose pattern is not whole.
+inline std::size_t state_padding()
+{
+    const std::string text = environment(state_padding_env);
+    if (text.empty()) {
+        return 0;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text.c_str(), &end, 10);
+    return end != text.c_str() && value > 0 ? static_cast<std::size_t>(value) : 0;
+}
+
+// The byte at `index` of the state's padding.
+inline char state_padding_byte(std::size_t index)
+{
+    return static_cast<char>((index * 31 + 7) & 0xff);
 }
 
 class RecorderLog

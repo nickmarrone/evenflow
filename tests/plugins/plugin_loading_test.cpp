@@ -39,21 +39,7 @@ namespace {
 
 constexpr std::uint32_t block = 512;
 
-// Sets an environment variable for the plugins the Sandbox starts, and clears
-// it again.
-class ScopedEnvironment {
-public:
-    ScopedEnvironment(const char* name, const std::string& value) : name_(name)
-    {
-        tp::set_environment(name, value);
-    }
-    ~ScopedEnvironment() { tp::clear_environment(name_); }
-    ScopedEnvironment(const ScopedEnvironment&) = delete;
-    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
-
-private:
-    const char* name_;
-};
+using evenflow::test_plugins::ScopedEnvironment;
 
 PluginInfo test_plugin(tp::Kind kind)
 {
