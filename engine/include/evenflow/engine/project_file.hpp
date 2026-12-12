@@ -46,9 +46,10 @@ inline constexpr int project_schema_version = 1;
 // The document's name inside a Project folder (PRJ-1).
 inline constexpr std::string_view project_document_name = "project.json";
 
-// A document that cannot be opened: not JSON, not an Evenflow Project, a value
-// out of range, or media that cannot be read. The message says what and where
-// for the user.
+// A document that cannot be opened: not JSON, not an Evenflow Project, or a
+// value out of range. The message says what and where for the user. Media
+// that cannot be found or read never makes one: the clip is offline instead
+// (AUD-50).
 class ProjectFileError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
@@ -73,8 +74,13 @@ private:
 // from its file through `services`, as an import does (GRID-20, AUD-3), and
 // starting its overview on the background worker (AUD-4). Throws
 // NewerProjectError for a newer schema version, and ProjectFileError for
-// anything else that stops it from being read, including a media file that
-// cannot be read (finding missing media is #29).
+// anything else that stops it from being read.
+//
+// A clip whose file is missing, cannot be read or decoded, or does not hold
+// the part the clip plays, opens offline (AUD-50): no audio, a `fault` saying
+// which, and every setting and its reference as the document has them, so
+// saving the Project writes the same document. This is the same for a
+// recovery copy.
 [[nodiscard]] Project read_project_document(std::string_view document,
                                             std::filesystem::path folder,
                                             MediaServices services = {});

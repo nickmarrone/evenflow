@@ -51,6 +51,23 @@ struct Colour {
     friend constexpr bool operator==(const Colour&, const Colour&) noexcept = default;
 };
 
+// Why a clip's media is not loaded (AUD-50). It is a state found when the file
+// is looked for, never part of the document (PRJ-3): the clip keeps every
+// setting and its reference while the file is away.
+struct MediaFault {
+    enum class Kind : std::uint8_t {
+        missing,    // there is no file where the clip names one
+        unreadable, // the file is there but cannot be read or decoded
+        mismatched, // the file is there but the clip plays a part that is not in it
+    };
+
+    Kind kind = Kind::missing;
+    // In words for the user, naming the file.
+    std::string message;
+
+    friend bool operator==(const MediaFault&, const MediaFault&) = default;
+};
+
 // A clip of audio in a Slot.
 struct AudioClip {
     // The loudest gain a clip can have, in decibels (AUD-42).
@@ -67,7 +84,14 @@ struct AudioClip {
     std::filesystem::path file;
     // The file's audio, held in memory so a launch never waits for the disk
     // (GRID-20). Clips of the same media file share it.
+    //
+    // Null while the clip is offline (AUD-50): its file is missing or cannot
+    // be used, `fault` says why, and the clip plays silence. Everything else
+    // about the clip stays as it was, and is saved as it was.
     std::shared_ptr<const AudioData> audio;
+    // Set exactly when the clip is offline and its media was looked for
+    // (AUD-50).
+    std::optional<MediaFault> fault{};
     // The waveform overview of the audio, filled in by a background thread
     // after the import (AUD-4): the clip plays before it is complete. Shared
     // with the clips that share the audio.
@@ -137,6 +161,9 @@ struct AudioClip {
     {
         return stretch && stretch_mode == StretchMode::high_quality ? pitch_scale() : 1.0;
     }
+
+    // Whether the clip's media is not loaded (AUD-50).
+    [[nodiscard]] bool offline() const noexcept { return audio == nullptr; }
 
     // The end of the part that plays: `end`, or the file's end.
     [[nodiscard]] std::size_t region_end() const noexcept
@@ -212,6 +239,21 @@ struct MediaServices {
     // goes here.
     std::shared_ptr<BackgroundWorker> worker{};
 };
+
+// A media file that clips name and that is not loaded (AUD-50): the file as
+// the clips name it, why, and the clips, in track and Scene order.
+struct OfflineMedia {
+    std::filesystem::path file;
+    MediaFault fault;
+    std::vector<ClipId> clips;
+};
+
+// Why `clip`, as it is, cannot play `audio` (AUD-50): it plays a part that is
+// not in the file, has Anchors outside it, or starts after it ends. Empty if
+// it fits. Used when a file is opened or relinked, so a clip that is playing
+// always has a region and Anchors inside its audio.
+[[nodiscard]] std::optional<std::string>
+media_mismatch(const AudioClip& clip, const std::shared_ptr<const AudioData>& audio);
 
 // One cell of the Grid, holding at most one clip (GRID-1).
 //
@@ -888,7 +930,34 @@ public:
     // std::filesystem::filesystem_error if a file cannot be copied; the
     // clips are then unchanged (copies already made stay in `media`, unused).
     // Does I/O: never call it on the audio thread.
+    //
+    // A clip that is offline is left as it is (AUD-50): its file may not
+    // exist to copy, and the reference stays what the document says. Returns
+    // only the clips that changed.
     std::size_t collect_media();
+
+    // ---- Missing media (AUD-50) ---------------------------------------------
+
+    // The media files that clips name and that are not loaded, each once with
+    // every clip that names it, in the order they first appear.
+    [[nodiscard]] std::vector<OfflineMedia> offline_media() const;
+
+    // Points every offline clip that names `missing` at `file` (AUD-50), and
+    // loads it: one choice relinks them all. `file` is read first, so one that
+    // is not audio changes nothing. Where it is kept follows the import rules
+    // (AUD-2): a file inside the Project folder is referenced where it is; any
+    // other is copied into `media` or referenced in place, as `storage` says.
+    // Returns how many clips were relinked.
+    //
+    // Throws std::invalid_argument if no offline clip names `missing`, or if a
+    // clip plays a part, or has Anchors, that are not in `file` (the message
+    // names the clip); AudioFileError if the file cannot be read as audio; and
+    // std::filesystem::filesystem_error if it cannot be copied. The Project
+    // is then unchanged. Reads the whole file on the calling thread; the
+    // overview is computed on the background worker.
+    std::size_t relink_media(const std::filesystem::path& missing,
+                             const std::filesystem::path& file,
+                             MediaStorage storage = MediaStorage::copy);
 
     // Empties the Slot of `track` in Scene `scene`. Throws std::out_of_range
     // if there is no such track or Scene.
@@ -959,6 +1028,7 @@ private:
     // Gives a clip read from a document the audio of its file (relative to
     // the folder, or absolute), as an import does: shared with a clip that
     // already holds it, or read through the cache with its overview started.
+    // Throws as the cache does if it cannot be read.
     void load_media(AudioClip& clip);
     std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
                                                            const std::shared_ptr<const AudioData>& audio);

@@ -870,6 +870,29 @@ double AudioClip::pitch_scale() const
     return std::exp2((static_cast<double>(transpose) + detune_cents / 100.0) / 12.0);
 }
 
+std::optional<std::string> media_mismatch(const AudioClip& clip,
+                                          const std::shared_ptr<const AudioData>& audio)
+{
+    const std::string quoted = "\"" + utf8(clip.file) + "\"";
+    const std::size_t frames = audio->frames();
+    const std::size_t end = clip.end.value_or(frames);
+    if (end > frames || clip.start >= end) {
+        return "the clip \"" + clip.name + "\" plays a part of " + quoted +
+               " that is not in the file";
+    }
+    if (!clip.anchors.empty() && !valid_anchors(clip.anchors, frames)) {
+        return "the clip \"" + clip.name + "\" has Anchors outside " + quoted;
+    }
+    if (clip.stretch) {
+        AudioClip trial = clip;
+        trial.audio = audio;
+        if (trial.start_tick >= trial.region_end_tick()) {
+            return "the clip \"" + clip.name + "\" has a start after its end in " + quoted;
+        }
+    }
+    return std::nullopt;
+}
+
 Tempo AudioClip::implied_tempo() const
 {
     if (!audio || anchors.size() < 2) {
@@ -939,11 +962,13 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
 
 std::size_t Project::collect_media()
 {
-    // Every copy is made before any clip changes.
+    // Every copy is made before any clip changes. A clip that is offline is
+    // left as it is (AUD-50): its file may not be there to copy.
     std::map<std::filesystem::path, std::filesystem::path> collected;
     for (const auto& track : tracks_) {
         for (const auto& slot : track.slots) {
-            if (slot.clip && slot.clip->file.is_absolute() && !collected.contains(slot.clip->file)) {
+            if (slot.clip && !slot.clip->offline() && slot.clip->file.is_absolute()
+                && !collected.contains(slot.clip->file)) {
                 collected.emplace(slot.clip->file, copy_into_project(slot.clip->file, folder_));
             }
         }
@@ -951,13 +976,114 @@ std::size_t Project::collect_media()
     std::size_t changed = 0;
     for (auto& track : tracks_) {
         for (auto& slot : track.slots) {
-            if (slot.clip && slot.clip->file.is_absolute()) {
+            if (slot.clip && !slot.clip->offline() && slot.clip->file.is_absolute()) {
                 slot.clip->file = collected.at(slot.clip->file);
                 ++changed;
             }
         }
     }
     return changed;
+}
+
+namespace {
+
+// Whether two media references name the same file as written.
+bool same_reference(const std::filesystem::path& a, const std::filesystem::path& b)
+{
+    return a == b || a.lexically_normal() == b.lexically_normal();
+}
+
+// `file` relative to `folder` if it lies inside it, once links are resolved;
+// empty otherwise.
+std::filesystem::path inside(const std::filesystem::path& file, const std::filesystem::path& folder)
+{
+    std::error_code ignored;
+    const auto where = std::filesystem::weakly_canonical(file, ignored);
+    const auto root = std::filesystem::weakly_canonical(folder, ignored);
+    if (ignored || where.empty() || root.empty()) {
+        return {};
+    }
+    auto relative = where.lexically_relative(root);
+    if (relative.empty() || *relative.begin() == ".." || relative.is_absolute()) {
+        return {};
+    }
+    return relative;
+}
+
+} // namespace
+
+std::vector<OfflineMedia> Project::offline_media() const
+{
+    std::vector<OfflineMedia> found;
+    for (const auto& track : tracks_) {
+        for (const auto& slot : track.slots) {
+            if (!slot.clip || !slot.clip->offline()) {
+                continue;
+            }
+            const AudioClip& clip = *slot.clip;
+            auto same = std::ranges::find_if(found, [&](const OfflineMedia& media) {
+                return same_reference(media.file, clip.file);
+            });
+            if (same == found.end()) {
+                found.push_back(OfflineMedia{
+                    .file = clip.file,
+                    .fault = clip.fault.value_or(MediaFault{
+                        .kind = MediaFault::Kind::missing,
+                        .message = "\"" + utf8(clip.file) + "\" is missing"}),
+                    .clips = {}});
+                same = found.end() - 1;
+            }
+            same->clips.push_back(clip.id);
+        }
+    }
+    return found;
+}
+
+std::size_t Project::relink_media(const std::filesystem::path& missing,
+                                  const std::filesystem::path& file, MediaStorage storage)
+{
+    std::vector<AudioClip*> clips;
+    for (auto& track : tracks_) {
+        for (auto& slot : track.slots) {
+            if (slot.clip && slot.clip->offline() && same_reference(slot.clip->file, missing)) {
+                clips.push_back(&*slot.clip);
+            }
+        }
+    }
+    if (clips.empty()) {
+        throw std::invalid_argument("Project: no clip is offline for that file");
+    }
+    // Read first, so a file that is not audio is never copied in, and nothing
+    // changes if it will not do.
+    if (!services_.cache) {
+        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
+    }
+    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    for (const AudioClip* clip : clips) {
+        if (auto reason = media_mismatch(*clip, audio)) {
+            throw std::invalid_argument("That file will not do: " + *reason);
+        }
+    }
+    // A file already in the Project folder stays where it is.
+    std::filesystem::path stored = inside(file, folder_);
+    if (stored.empty()) {
+        stored = storage == MediaStorage::reference ? reference_in_place(file)
+                                                    : copy_into_project(file, folder_);
+    }
+    std::shared_ptr<const WaveformOverview> overview;
+    if (const AudioClip* shared = loaded(stored)) {
+        audio = shared->audio;
+        overview = shared->overview;
+    } else {
+        overview = start_overview(stored.is_absolute() ? stored : folder_ / stored, audio);
+    }
+    for (AudioClip* clip : clips) {
+        clip->file = stored;
+        clip->audio = audio;
+        clip->overview = overview;
+        clip->fault.reset();
+    }
+    return clips.size();
 }
 
 AudioClip& Project::clip_in(TrackId track, std::size_t scene)
@@ -979,7 +1105,10 @@ void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t star
                               std::optional<std::size_t> end)
 {
     AudioClip& clip = clip_in(track, scene);
-    const std::size_t frames = clip.audio ? clip.audio->frames() : 0;
+    if (clip.offline()) {
+        throw std::invalid_argument("Project: an offline clip has no file to play a part of");
+    }
+    const std::size_t frames = clip.audio->frames();
     if (end.value_or(frames) > frames || start >= end.value_or(frames)) {
         throw std::invalid_argument(
             "Project: a clip's start must be before its end, and its end within the file");
@@ -992,6 +1121,10 @@ void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
 {
     AudioClip& clip = clip_in(track, scene);
     if (stretch && clip.anchors.empty()) {
+        if (clip.offline()) {
+            // Fitting needs the file's length (AUD-50).
+            throw std::invalid_argument("Project: an offline clip has no file to fit to the tempo");
+        }
         fit(clip, {});
     }
     clip.stretch = stretch;
@@ -1040,7 +1173,11 @@ void Project::set_clip_preserve_formants(TrackId track, std::size_t scene, bool 
 void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors)
 {
     AudioClip& clip = clip_in(track, scene);
-    if (!valid_anchors(anchors, clip.audio ? clip.audio->frames() : 0)) {
+    if (clip.offline()) {
+        // Anchors are frames of the file (AUD-50): none can be checked.
+        throw std::invalid_argument("Project: an offline clip has no file to place Anchors in");
+    }
+    if (!valid_anchors(anchors, clip.audio->frames())) {
         throw std::invalid_argument(
             "Project: Anchors need at least one, with frames and ticks that increase, in the file");
     }
