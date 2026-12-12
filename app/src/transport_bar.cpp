@@ -4,7 +4,6 @@
 
 #include <evenflow/engine/musical_time.hpp>
 
-#include <cmath>
 #include <cstdint>
 #include <exception>
 
@@ -207,14 +206,9 @@ void TransportBar::show_state()
     // An undo or a redo can change the tempo and the time signature under the
     // bar: show the Project's, unless the user is changing them.
     const double bpm = project_.tempo().bpm();
-    if (!tempo_.isMouseButtonDown() && std::abs(tempo_.getValue() - bpm) > 0.001) {
-        tempo_.setValue(bpm, juce::dontSendNotification);
-    }
+    tempo_.follow(bpm);
     const engine::TimeSignature signature = project_.time_signature();
-    if (!numerator_.isMouseButtonDown()
-        && static_cast<std::int32_t>(numerator_.getValue()) != signature.numerator) {
-        numerator_.setValue(signature.numerator, juce::dontSendNotification);
-    }
+    numerator_.follow(signature.numerator);
     if (denominator_.getSelectedId() != signature.denominator && !denominator_.isPopupActive()) {
         denominator_.setSelectedId(signature.denominator, juce::dontSendNotification);
     }

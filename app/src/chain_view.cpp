@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <utility>
@@ -526,11 +525,7 @@ public:
         }
         for (auto& control : controls_) {
             const double value = view.pitch_gate->value(control->setting);
-            // Follows the Project unless the user is moving it.
-            if (!control->slider.isMouseButtonDown()
-                && std::abs(control->slider.getValue() - value) > 1e-9) {
-                control->slider.setValue(value, juce::dontSendNotification);
-            }
+            control->slider.follow(value);
         }
     }
 
@@ -667,10 +662,7 @@ public:
         }
         set_caption("CV level", found->clipping);
         output_.update(found->output, view.cv_outputs);
-        // Follows the Project unless the user is moving it.
-        if (!level_.isMouseButtonDown() && std::abs(level_.getValue() - found->level_volts) > 1e-9) {
-            level_.setValue(found->level_volts, juce::dontSendNotification);
-        }
+        level_.follow(found->level_volts);
     }
 
     void resized() override
@@ -779,10 +771,7 @@ public:
             width_.setTextValueSuffix(percent ? " %" : " ms");
         }
         const double value = percent ? found->width_percent : found->width_ms;
-        // Follows the Project unless the user is moving it.
-        if (!width_.isMouseButtonDown() && std::abs(width_.getValue() - value) > 1e-9) {
-            width_.setValue(value, juce::dontSendNotification);
-        }
+        width_.follow(value);
         updating_ = false;
     }
 
@@ -859,11 +848,7 @@ public:
         set_caption("Clock: reset and run", found->reset_or_run_clipping);
         reset_.update(found->reset, view.cv_outputs);
         run_.update(found->run, view.cv_outputs);
-        // Follows the Project unless the user is moving it.
-        if (!width_.isMouseButtonDown()
-            && std::abs(width_.getValue() - found->reset_width_ms) > 1e-9) {
-            width_.setValue(found->reset_width_ms, juce::dontSendNotification);
-        }
+        width_.follow(found->reset_width_ms);
     }
 
     void resized() override

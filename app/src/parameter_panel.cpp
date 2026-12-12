@@ -6,7 +6,6 @@
 #include "value_slider.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <functional>
 #include <utility>
 
@@ -55,13 +54,7 @@ public:
                && name_.getText() == juce::String(row.name);
     }
 
-    // The value the model has, unless the user is moving the slider.
-    void show(double value)
-    {
-        if (!slider_.isMouseButtonDown() && std::abs(slider_.getValue() - value) > 1e-12) {
-            slider_.setValue(value, juce::dontSendNotification);
-        }
-    }
+    void show(double value) { slider_.follow(value); }
 
     void resized() override
     {

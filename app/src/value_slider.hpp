@@ -30,6 +30,14 @@ public:
     void startedDragging() override { gesture_ = Gesture::start(); }
     void stoppedDragging() override { gesture_ = {}; }
 
+    // Shows `value`, which the model has now, unless the user is moving the slider.
+    void follow(double value)
+    {
+        if (!isMouseButtonDown()) {
+            setValue(value, juce::dontSendNotification);
+        }
+    }
+
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
 
