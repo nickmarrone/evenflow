@@ -162,6 +162,7 @@ private:
     };
     struct Entry {
         DeviceId id{};
+        PluginFormat format = PluginFormat::clap;
         std::string plugin_id;
         std::shared_ptr<HostedPlugin> plugin; // null: it did not load, or is loading
         std::shared_ptr<LoadJob> job;         // set while it loads

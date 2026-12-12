@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Sandbox process hosting CLAP plugins (ADR 0005, ADR 0014, PLG-11): audio
-// and events cross to it and back within the block, and a Sandbox that stops
-// answering never holds the caller past the wait it was given. The plugins
-// record what they receive in the Sandbox process (TEST-5).
+// The Sandbox process hosting CLAP and VST3 plugins (ADR 0005, ADR 0014, PLG-11,
+// PLG-24): audio and events cross to it and back within the block, and a Sandbox
+// that stops answering never holds the caller past the wait it was given. The
+// plugins record what they receive in the Sandbox process (TEST-5). What a
+// plugin does is checked for both formats, through the same test.
 
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -15,6 +16,7 @@
 #include "host/scoped_log.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -47,20 +49,47 @@ SandboxOptions sandbox_options()
     return SandboxOptions{.executable = EVENFLOW_SANDBOX};
 }
 
-std::filesystem::path plugin_file(std::string_view slug)
+PluginFormat engine_format(tp::Format format)
 {
-    return tp::plugin_bundle(tp::Format::clap, slug);
+    return format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
 }
 
-std::string clap_id(tp::Kind kind)
+const char* format_name(tp::Format format)
 {
-    return std::string{tp::spec_for(kind).clap_id};
+    return format == tp::Format::clap ? "CLAP" : "VST3";
 }
 
-SandboxSlot load_effect(Sandbox& sandbox, std::uint32_t max_frames = 512)
+SandboxSlot load_plugin(Sandbox& sandbox, tp::Format format, tp::Kind kind,
+                        std::uint32_t max_frames = 512)
 {
-    return sandbox.load_clap(plugin_file("recorder-effect"), clap_id(tp::Kind::recorder_effect),
-                             48000.0, max_frames);
+    return sandbox.load(engine_format(format), tp::plugin_bundle(format, tp::spec_for(kind).slug),
+                        tp::plugin_id(format, kind), 48000.0, max_frames);
+}
+
+SandboxSlot load_effect(Sandbox& sandbox, tp::Format format = tp::Format::clap,
+                        std::uint32_t max_frames = 512)
+{
+    return load_plugin(sandbox, format, tp::Kind::recorder_effect, max_frames);
+}
+
+// The value a host gives parameter `id` of a test plugin for the plain value
+// `plain`: a CLAP plugin's values are plain; a VST3 plugin's are normalised, or
+// the step for a stepped parameter.
+double engine_value(tp::Format format, std::uint32_t id, double plain)
+{
+    const tp::ParamSpec& spec = tp::param_spec(id);
+    if (format == tp::Format::clap) {
+        return plain;
+    }
+    const double normalized = tp::normalized_from_plain(spec, plain);
+    return spec.steps > 0 ? std::round(normalized * spec.steps) : normalized;
+}
+
+// What the plugin records receiving for that value: VST3 sends it normalised.
+double recorded_value(tp::Format format, std::uint32_t id, double plain)
+{
+    return format == tp::Format::clap ? plain
+                                      : tp::normalized_from_plain(tp::param_spec(id), plain);
 }
 
 // Every value a float can hold that a gain of exactly 1 must pass unchanged,
@@ -106,13 +135,15 @@ PluginEvent event(PluginEvent::Kind kind, std::uint32_t offset)
 } // namespace
 
 TEST_CASE("The recorder effect in a Sandbox passes audio through bit-exactly in the same block",
-          "[engine][PLG-11][RT-1][test_plugins][TEST-5]")
+          "[engine][PLG-11][PLG-24][RT-1][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     const tp::ScopedLog log;
     Sandbox sandbox(sandbox_options());
     CHECK(sandbox.running());
     CHECK(sandbox.process_id() != evenflow::engine::ipc::current_process_id());
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
 
     const std::uint32_t sizes[] = {512, 1, 100, 512, 37, 256};
     std::uint32_t seed = 1;
@@ -136,6 +167,7 @@ TEST_CASE("The recorder effect in a Sandbox passes audio through bit-exactly in 
     const auto opened = tp::events_of_kind(events, "open");
     REQUIRE(opened.size() == 1);
     CHECK(opened[0].integer("pid") == sandbox.process_id());
+    CHECK(opened[0].text("format") == (format == tp::Format::clap ? "clap" : "vst3"));
     const auto activated = tp::events_of_kind(events, "activate");
     REQUIRE(activated.size() == 1);
     CHECK(activated[0].real("sample_rate") == 48000.0);
@@ -143,11 +175,13 @@ TEST_CASE("The recorder effect in a Sandbox passes audio through bit-exactly in 
 }
 
 TEST_CASE("Events reach a plugin in a Sandbox at their sample offsets",
-          "[engine][PLG-11][RT-1][PLG-23][PLG-24][test_plugins][TEST-5]")
+          "[engine][PLG-11][RT-1][PLG-20][PLG-23][PLG-24][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     const tp::ScopedLog log;
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
 
     constexpr std::uint32_t frames = 512;
     REQUIRE(sandbox.begin_block(frames));
@@ -163,7 +197,10 @@ TEST_CASE("Events reach a plugin in a Sandbox at their sample offsets",
     note_on.value = 0.5;
     PluginEvent gain = event(PluginEvent::Kind::param_value, 100);
     gain.id = tp::param_gain;
-    gain.value = -6.0;
+    gain.value = engine_value(format, tp::param_gain, -6.0);
+    PluginEvent mode = event(PluginEvent::Kind::param_value, 150);
+    mode.id = tp::param_mode;
+    mode.value = engine_value(format, tp::param_mode, 2.0);
     PluginEvent mod = event(PluginEvent::Kind::param_mod, 200);
     mod.id = tp::param_tone;
     mod.value = 0.25;
@@ -174,56 +211,75 @@ TEST_CASE("Events reach a plugin in a Sandbox at their sample offsets",
     note_off.note_id = 7;
     note_off.key = 60;
     note_off.value = 0.25;
-    for (const PluginEvent& each : {note_on, gain, mod, midi, note_off}) {
+    for (const PluginEvent& each : {note_on, gain, mode, mod, midi, note_off}) {
         CHECK(sandbox.add_event(slot, each));
     }
     sandbox.submit();
     REQUIRE(sandbox.wait(patient));
 
-    // The gain changes on its own frame.
+    // The CLAP plugin changes the gain on its own frame; the VST3 one at the
+    // start of the block (its own choice: it still sees the offset).
     const float reduced = static_cast<float>(std::pow(10.0, -6.0 / 20.0));
+    const float before = format == tp::Format::clap ? 1.0f : reduced;
     for (std::size_t channel = 0; channel < 2; ++channel) {
         const float* out = sandbox.output(slot, channel);
-        CHECK(out[0] == 1.0f);
-        CHECK(out[99] == 1.0f);
+        CHECK(out[0] == before);
+        CHECK(out[99] == before);
         CHECK(out[100] == reduced);
         CHECK(out[511] == reduced);
     }
 
     const auto events = tp::read_recorder_log(log.path());
     const auto ons = tp::events_of_kind(events, "note_on");
-    REQUIRE(ons.size() == 1);
+    // VST3 has no MIDI events: the note on in the MIDI message arrives as a
+    // note, with no note id.
+    REQUIRE(ons.size() == (format == tp::Format::clap ? 1u : 2u));
     CHECK(ons[0].integer("offset") == 3);
     CHECK(ons[0].integer("note_id") == 7);
     CHECK(ons[0].integer("channel") == 2);
     CHECK(ons[0].integer("key") == 60);
     CHECK(ons[0].real("velocity") == 0.5);
     const auto values = tp::events_of_kind(events, "param_value");
-    REQUIRE(values.size() == 1);
+    REQUIRE(values.size() == 2);
     CHECK(values[0].integer("offset") == 100);
     CHECK(values[0].integer("param") == tp::param_gain);
-    CHECK(values[0].real("value") == -6.0);
-    const auto mods = tp::events_of_kind(events, "param_mod");
-    REQUIRE(mods.size() == 1);
-    CHECK(mods[0].integer("offset") == 200);
-    CHECK(mods[0].real("amount") == 0.25);
-    const auto midis = tp::events_of_kind(events, "midi");
-    REQUIRE(midis.size() == 1);
-    CHECK(midis[0].integer("offset") == 300);
-    CHECK(midis[0].integer("status") == 0x91);
-    CHECK(midis[0].integer("data1") == 64);
+    CHECK(values[0].real("value") == recorded_value(format, tp::param_gain, -6.0));
+    CHECK(values[1].integer("offset") == 150);
+    CHECK(values[1].integer("param") == tp::param_mode);
+    CHECK(values[1].real("value") == recorded_value(format, tp::param_mode, 2.0));
+    if (format == tp::Format::clap) {
+        const auto mods = tp::events_of_kind(events, "param_mod");
+        REQUIRE(mods.size() == 1);
+        CHECK(mods[0].integer("offset") == 200);
+        CHECK(mods[0].real("amount") == 0.25);
+        const auto midis = tp::events_of_kind(events, "midi");
+        REQUIRE(midis.size() == 1);
+        CHECK(midis[0].integer("offset") == 300);
+        CHECK(midis[0].integer("status") == 0x91);
+        CHECK(midis[0].integer("data1") == 64);
+    } else {
+        // VST3 has no modulation; that is left out (and never sent as a value).
+        CHECK(tp::events_of_kind(events, "param_mod").empty());
+        CHECK(ons[1].integer("offset") == 300);
+        CHECK(ons[1].integer("note_id") == -1);
+        CHECK(ons[1].integer("channel") == 1);
+        CHECK(ons[1].integer("key") == 64);
+        CHECK(ons[1].real("velocity") == static_cast<double>(100.0f / 127.0f));
+    }
     const auto offs = tp::events_of_kind(events, "note_off");
     REQUIRE(offs.size() == 1);
     CHECK(offs[0].integer("offset") == 511);
 }
 
 TEST_CASE("Chained plugins in a Sandbox run one after the other in one round trip",
-          "[engine][PLG-11][test_plugins][TEST-5]")
+          "[engine][PLG-11][PLG-24][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     const tp::ScopedLog log;
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot first = load_effect(sandbox);
-    const SandboxSlot second = load_effect(sandbox);
+    const SandboxSlot first = load_effect(sandbox, format);
+    const SandboxSlot second = load_effect(sandbox, format);
     CHECK(first != second);
 
     constexpr std::uint32_t frames = 64;
@@ -233,15 +289,15 @@ TEST_CASE("Chained plugins in a Sandbox run one after the other in one round tri
     std::fill_n(sandbox.input(first, 1), frames, -0.5f);
     PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
     gain.id = tp::param_gain;
-    gain.value = 6.0;
+    gain.value = engine_value(format, tp::param_gain, 3.0);
     CHECK(sandbox.add_event(first, gain));
     sandbox.add_to_block(second, true);
-    gain.value = -6.0;
+    gain.value = engine_value(format, tp::param_gain, -6.0);
     CHECK(sandbox.add_event(second, gain));
     sandbox.submit();
     REQUIRE(sandbox.wait(patient));
 
-    const float up = 0.5f * static_cast<float>(std::pow(10.0, 6.0 / 20.0));
+    const float up = 0.5f * static_cast<float>(std::pow(10.0, 3.0 / 20.0));
     const float down = up * static_cast<float>(std::pow(10.0, -6.0 / 20.0));
     CHECK(sandbox.output(first, 0)[10] == up);
     CHECK(sandbox.output(second, 0)[10] == down);
@@ -249,17 +305,26 @@ TEST_CASE("Chained plugins in a Sandbox run one after the other in one round tri
 }
 
 TEST_CASE("A Sandbox says why it cannot load a plugin, and carries on",
-          "[engine][PLG-11][test_plugins][TEST-5]")
+          "[engine][PLG-11][PLG-24][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     Sandbox sandbox(sandbox_options());
-    CHECK_THROWS_AS(sandbox.load_clap(plugin_file("no-such-plugin"), "org.example.none", 48000.0,
-                                      512),
+    CHECK_THROWS_AS(sandbox.load(engine_format(format), tp::plugin_bundle(format, "no-such-plugin"),
+                                 "org.example.none", 48000.0, 512),
                     SandboxError);
-    CHECK_THROWS_AS(sandbox.load_clap(plugin_file("recorder-effect"), "org.example.none", 48000.0,
-                                      512),
+    CHECK_THROWS_AS(sandbox.load(engine_format(format),
+                                 tp::plugin_bundle(format, "recorder-effect"),
+                                 "org.example.none", 48000.0, 512),
+                    SandboxError);
+    // The other format's file is not one of this format's.
+    const tp::Format other = format == tp::Format::clap ? tp::Format::vst3 : tp::Format::clap;
+    CHECK_THROWS_AS(sandbox.load(engine_format(format),
+                                 tp::plugin_bundle(other, "recorder-effect"),
+                                 tp::plugin_id(format, tp::Kind::recorder_effect), 48000.0, 512),
                     SandboxError);
     // A plugin that is there still loads, and runs.
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
     REQUIRE(sandbox.begin_block(8));
     sandbox.add_to_block(slot, false);
     std::fill_n(sandbox.input(slot, 0), 8, 0.25f);
@@ -270,10 +335,12 @@ TEST_CASE("A Sandbox says why it cannot load a plugin, and carries on",
 }
 
 TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and flags",
-          "[engine][PLG-20][test_plugins][TEST-5]")
+          "[engine][PLG-20][PLG-24][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
     const std::vector<PluginParameter> parameters = sandbox.parameters(slot);
 
     // Every parameter the plugin publishes, hidden and read-only ones too: it
@@ -286,10 +353,11 @@ TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and f
         CAPTURE(wanted.name);
         CHECK(got.id == wanted.id);
         CHECK(got.name == wanted.name);
-        CHECK(got.min == wanted.min);
-        CHECK(got.max == wanted.max);
-        CHECK(got.default_value == wanted.default_value);
-        CHECK(got.value == wanted.default_value);
+        // A VST3 plugin's values are normalised, or steps from 0.
+        CHECK(got.min == engine_value(format, wanted.id, wanted.min));
+        CHECK(got.max == engine_value(format, wanted.id, wanted.max));
+        CHECK(got.default_value == engine_value(format, wanted.id, wanted.default_value));
+        CHECK(got.value == engine_value(format, wanted.id, wanted.default_value));
         CHECK(got.stepped == (wanted.steps > 0));
         CHECK(got.hidden == wanted.hidden);
         CHECK(got.read_only == wanted.read_only);
@@ -304,17 +372,24 @@ TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and f
     sandbox.add_to_block(slot, false);
     PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
     gain.id = tp::param_gain;
-    gain.value = -12.0;
+    gain.value = engine_value(format, tp::param_gain, -24.0);
     REQUIRE(sandbox.add_event(slot, gain));
+    PluginEvent mode = event(PluginEvent::Kind::param_value, 4);
+    mode.id = tp::param_mode;
+    mode.value = 3.0;
+    REQUIRE(sandbox.add_event(slot, mode));
     sandbox.submit();
     REQUIRE(sandbox.wait(patient));
     const auto changed = sandbox.parameters(slot);
-    const auto found = std::find_if(changed.begin(), changed.end(), [](const PluginParameter& p) {
-        return p.id == tp::param_gain;
-    });
-    REQUIRE(found != changed.end());
-    CHECK(found->value == -12.0);
-    CHECK(found->default_value == 0.0);
+    const auto value_of = [&](std::uint32_t id) {
+        const auto found = std::find_if(changed.begin(), changed.end(),
+                                        [id](const PluginParameter& p) { return p.id == id; });
+        REQUIRE(found != changed.end());
+        return *found;
+    };
+    CHECK(value_of(tp::param_gain).value == engine_value(format, tp::param_gain, -24.0));
+    CHECK(value_of(tp::param_gain).default_value == engine_value(format, tp::param_gain, 0.0));
+    CHECK(value_of(tp::param_mode).value == 3.0);
 
     // A slot with no plugin says so.
     sandbox.unload(slot);
@@ -350,22 +425,37 @@ using evenflow::test_plugins::ScopedEnvironment;
 } // namespace
 
 TEST_CASE("A Sandbox saves a plugin's state and loads it into another instance",
-          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+          "[engine][PLG-50][PLG-24][PRJ-13][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
+    // Values that a VST3 plugin's normalised form holds exactly.
+    const double changed = engine_value(format, tp::param_gain, -24.0);
+    const double unchanged = engine_value(format, tp::param_gain, 0.0);
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot first = load_effect(sandbox);
-    set_gain(sandbox, first, -12.0);
+    const SandboxSlot first = load_effect(sandbox, format);
+    set_gain(sandbox, first, changed);
     const std::optional<std::string> state = sandbox.save_state(first);
     REQUIRE(state.has_value());
     CHECK_FALSE(state->empty());
 
-    const SandboxSlot second = load_effect(sandbox);
-    CHECK(gain_of(sandbox, second) == 0.0);
+    const SandboxSlot second = load_effect(sandbox, format);
+    CHECK(gain_of(sandbox, second) == unchanged);
     sandbox.load_state(second, *state);
-    CHECK(gain_of(sandbox, second) == -12.0);
+    // The VST3 plugin's controller has it too: the value is listed from there.
+    CHECK(gain_of(sandbox, second) == changed);
     // The first is as it was, and saving again gives the same bytes.
-    CHECK(gain_of(sandbox, first) == -12.0);
+    CHECK(gain_of(sandbox, first) == changed);
     CHECK(sandbox.save_state(second) == state);
+
+    // And the audio follows it.
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(second, false);
+    std::fill_n(sandbox.input(second, 0), 8, 1.0f);
+    std::fill_n(sandbox.input(second, 1), 8, 1.0f);
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+    CHECK(sandbox.output(second, 0)[7] == static_cast<float>(std::pow(10.0, -24.0 / 20.0)));
 }
 
 TEST_CASE("A state larger than the control area crosses in pieces, whole",
@@ -402,10 +492,12 @@ TEST_CASE("A state larger than the control area crosses in pieces, whole",
 }
 
 TEST_CASE("A Sandbox refuses state a plugin cannot read, and a slot with no plugin",
-          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+          "[engine][PLG-50][PLG-24][PRJ-13][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
     CHECK_THROWS_AS(sandbox.load_state(slot, "xyz"), SandboxError);
     CHECK_THROWS_AS(sandbox.load_state(slot, ""), SandboxError);
     sandbox.unload(slot);
@@ -414,11 +506,13 @@ TEST_CASE("A Sandbox refuses state a plugin cannot read, and a slot with no plug
 }
 
 TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh",
-          "[engine][PLG-11][IO-5][test_plugins][TEST-5]")
+          "[engine][PLG-11][PLG-24][IO-5][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     const tp::ScopedLog log;
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot slot = load_effect(sandbox);
+    const SandboxSlot slot = load_effect(sandbox, format);
     const auto run_block = [&](SandboxSlot which, std::uint32_t frames) {
         REQUIRE(sandbox.begin_block(frames));
         sandbox.add_to_block(which, false);
@@ -432,7 +526,7 @@ TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh
     sandbox.activate(slot, 96000.0, 1024);
     run_block(slot, 1024);
     sandbox.unload(slot);
-    const SandboxSlot again = load_effect(sandbox);
+    const SandboxSlot again = load_effect(sandbox, format);
     run_block(again, 64);
 
     const auto events = tp::read_recorder_log(log.path());
@@ -445,18 +539,19 @@ TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh
 }
 
 TEST_CASE("A Sandbox whose plugin crashes never holds the caller past its wait",
-          "[engine][PLG-11][PLG-12][test_plugins][TEST-5]")
+          "[engine][PLG-11][PLG-12][PLG-24][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
     const tp::ScopedLog log;
     Sandbox sandbox(sandbox_options());
-    const SandboxSlot crash =
-        sandbox.load_clap(plugin_file("crash"), clap_id(tp::Kind::crash), 48000.0, 512);
+    const SandboxSlot crash = load_plugin(sandbox, format, tp::Kind::crash);
 
     REQUIRE(sandbox.begin_block(64));
     sandbox.add_to_block(crash, false);
     PluginEvent command = event(PluginEvent::Kind::param_value, 10);
     command.id = tp::param_crash;
-    command.value = 1.0;
+    command.value = engine_value(format, tp::param_crash, 1.0);
     CHECK(sandbox.add_event(crash, command));
     sandbox.submit();
     const auto start = std::chrono::steady_clock::now();

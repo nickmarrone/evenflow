@@ -3,7 +3,8 @@
 
 // A Sandbox (ADR 0005, ADR 0014): a separate process, `evenflow-sandbox`, that
 // runs plugins, so a crashing plugin cannot take the app down. It hosts CLAP
-// plugins directly with the CLAP headers.
+// plugins directly with the CLAP headers, and VST3 plugins with the VST3 SDK's
+// interfaces and module loading (PLG-24).
 //
 // Other threads load plugins into it, each into a slot, and unload them; each
 // waits for the answer. Requests are served one at a time, in step with the
@@ -24,6 +25,7 @@
 // owner, from the UI thread (running(); #55).
 
 #include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
@@ -138,14 +140,17 @@ public:
     // These may be called from several threads at once, for instance a loader
     // thread and the UI thread; each request is served alone, in turn.
 
-    // Loads the CLAP plugin `plugin_id` from `file` (a `.clap` file or, on
-    // macOS, bundle) into a free slot, and activates it for blocks of up to
-    // `max_frames` frames at `sample_rate`. It has one stereo input and one
-    // stereo output (TRK-4). Throws SandboxError, saying why, if the Sandbox
-    // has no free slot, cannot load it, or does not answer.
-    [[nodiscard]] SandboxSlot load_clap(const std::filesystem::path& file,
-                                        const std::string& plugin_id, double sample_rate,
-                                        std::uint32_t max_frames);
+    // Loads plugin `plugin_id` of `format` from `file` (a `.clap` file or, on
+    // macOS, bundle; a `.vst3` bundle, or file on Windows) into a free slot,
+    // and activates it for blocks of up to `max_frames` frames at
+    // `sample_rate`. It has one stereo input and one stereo output (TRK-4).
+    // A VST3 plugin's id is its class id in 32 hexadecimal digits, and its
+    // parameter values are normalised (0 to 1), or for a stepped parameter
+    // its step (0 to the number of steps). Throws SandboxError, saying why,
+    // if the Sandbox has no free slot, cannot load it, or does not answer.
+    [[nodiscard]] SandboxSlot load(PluginFormat format, const std::filesystem::path& file,
+                                   const std::string& plugin_id, double sample_rate,
+                                   std::uint32_t max_frames);
     // Activates the plugin in `slot` again, for another rate or block size
     // (IO-5). Throws SandboxError. Blocks handed over meanwhile may play it as
     // silence.
@@ -220,9 +225,9 @@ private:
     void request(const char* what);
     // Unloads the slots unload() deferred. The caller holds control_mutex_.
     void unload_deferred_locked() noexcept;
-    [[nodiscard]] SandboxSlot load_clap_locked(const std::filesystem::path& file,
-                                               const std::string& plugin_id, double sample_rate,
-                                               std::uint32_t max_frames);
+    [[nodiscard]] SandboxSlot load_locked(PluginFormat format, const std::filesystem::path& file,
+                                          const std::string& plugin_id, double sample_rate,
+                                          std::uint32_t max_frames);
     void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
     [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
     [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
