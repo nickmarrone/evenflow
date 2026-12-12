@@ -15,6 +15,7 @@ How plugins are hosted is set by [ADR 0005](../../adr/0005-plugins-in-sandboxes-
 - **PLG-11** Each audio block, the engine hands a Sandbox its plugins' input and collects their output within the same block, so a Sandbox adds CPU time but no latency *(proposed)*.
 - **PLG-12** A Sandbox that crashes or misses its deadline repeatedly: its plugins output silence and are shown as crashed; the rest of the Project keeps playing. The user can reload them, which restores their state from the last save or autosave ([PRJ-13](08-project.md)).
 - **PLG-13** Plugins are loaded off the audio thread and swapped into the render graph once ready.
+  - *Detail (proposed).* A plugin also loads off the UI thread, on a loader thread, so an edit that adds one returns at once. Until it is ready, its place in the chain is a pass-through, as for a switched-off device ([TRK-3](05-tracks-and-mixer.md)), and a loading Instrument plays nothing; the other devices and tracks play on unchanged. When it is ready the Project is compiled again and the new render graph is swapped in. A plugin that then fails to load is missing ([PLG-50](#state)).
 
 ## Parameters
 

@@ -17,11 +17,24 @@
 // BackgroundWorker, so neither the UI nor the audio thread ever waits for the
 // disk (RT-1).
 //
-// Not covered yet: plugin state files (PRJ-13, #49), and a Project that has no
-// folder of its own yet.
+// Plugin state (PRJ-13, "when autosaved") goes into the recovery copy too, as
+// `autosave/state/<device id>.bin`, never over `state/`, which holds what the
+// user saved (PRJ-22). The bytes are asked of the plugins on the UI thread, in
+// poll() (one round trip to the Sandbox for each plugin, no disk), and written
+// by the worker with the document, the state first, so a recovery copy newer
+// than the saved document always has the state it names. A plugin with none to
+// give (a missing one) gets no file there: restoring the copy then finds the
+// saved one (the engine searches `autosave/state`, then `state`). Files for
+// devices no longer in the Project are removed from `autosave/state`. Saving
+// removes the whole recovery copy, state included.
+//
+// Not covered yet: a Project that has no folder of its own yet, and plugin
+// state that changes without the document changing (it is not noticed until
+// something else changes).
 
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -43,6 +56,10 @@ inline constexpr std::string_view autosave_document_name = "project.json";
 [[nodiscard]] std::filesystem::path autosave_document_path(
     const std::filesystem::path& project_folder);
 
+// Where the plugin state files of the recovery copy are kept (PRJ-13, PRJ-22).
+[[nodiscard]] std::filesystem::path autosave_state_folder(
+    const std::filesystem::path& project_folder);
+
 // True if `project_folder` holds a recovery copy newer than its saved document
 // (or a recovery copy and no saved document) (PRJ-21). The caller then offers
 // to restore it, open the saved version, or show both.
@@ -54,7 +71,8 @@ inline constexpr std::string_view autosave_document_name = "project.json";
 [[nodiscard]] Project read_recovery(const std::filesystem::path& project_folder,
                                     MediaServices services = {});
 
-// Removes the recovery copy, if there is one. Never throws.
+// Removes the recovery copy, with its plugin state, if there is one. Never
+// throws.
 void discard_recovery(const std::filesystem::path& project_folder) noexcept;
 
 // Writes recovery copies of one Project folder on a schedule. UI thread only,
@@ -85,7 +103,9 @@ public:
     // Call regularly from the UI thread. If an interval has passed since the
     // last autosave and the Project's document differs from the last saved or
     // autosaved one, snapshots it and queues the write; returns true then.
-    bool poll(const Project& project, Time now);
+    // `states` gives the plugins' state for the copy (see above): asked here,
+    // on the calling thread, only when a copy is written.
+    bool poll(const Project& project, Time now, const PluginStateSource& states = {});
 
     // Waits until every queued write has finished (for tests and shutdown).
     void wait_idle();

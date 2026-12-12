@@ -331,6 +331,38 @@ void Project::remove_plugin_effect(TrackId track, DeviceId device)
     effects.erase(found);
 }
 
+void Project::move_plugin_effect(TrackId track, DeviceId device, std::size_t index)
+{
+    auto& effects = find_track(tracks_, track).plugin_effects;
+    const auto found = std::find_if(effects.begin(), effects.end(),
+                                    [device](const PluginDevice& effect) { return effect.id == device; });
+    if (found == effects.end()) {
+        throw std::out_of_range("Project: no such device");
+    }
+    const auto from = static_cast<std::size_t>(found - effects.begin());
+    const std::size_t to = std::min(index, effects.size() - 1);
+    if (from < to) {
+        std::rotate(found, found + 1, effects.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+    } else if (to < from) {
+        std::rotate(effects.begin() + static_cast<std::ptrdiff_t>(to), found, found + 1);
+    }
+}
+
+void Project::set_plugin_enabled(TrackId track, DeviceId device, bool enabled)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.instrument && target.instrument->id == device) {
+        target.instrument->enabled = enabled;
+        return;
+    }
+    const auto found = std::find_if(target.plugin_effects.begin(), target.plugin_effects.end(),
+                                    [device](const PluginDevice& effect) { return effect.id == device; });
+    if (found == target.plugin_effects.end()) {
+        throw std::out_of_range("Project: no such device");
+    }
+    found->enabled = enabled;
+}
+
 void Project::rename_track(TrackId track, std::string name)
 {
     find_track(tracks_, track).name = std::move(name);

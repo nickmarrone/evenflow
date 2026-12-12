@@ -635,6 +635,40 @@ TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-
           project.add_plugin_effect(other, effect_plugin("a.b", "C")));
 }
 
+TEST_CASE("A switched-off plugin is saved with its flag, and one that is on has none (TRK-3)",
+          "[engine][TRK-3][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    const auto synth = project.set_instrument(midi, instrument_plugin("org.example.synth", "Synth"));
+    const auto delay = project.add_plugin_effect(midi, effect_plugin("org.example.delay", "Delay"));
+    (void)project.add_plugin_effect(midi, effect_plugin("org.example.verb", "Verb"));
+    const std::string all_on = project_document(project);
+    CHECK(all_on.find("enabled") == std::string::npos);
+
+    project.set_plugin_enabled(midi, synth, false);
+    project.set_plugin_enabled(midi, delay, false);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Synth", "enabled": false})"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Delay", "enabled": false})"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Verb"})"));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK_FALSE(opened.track(midi).instrument->enabled);
+    CHECK_FALSE(opened.track(midi).plugin_effects[0].enabled);
+    CHECK(opened.track(midi).plugin_effects[1].enabled);
+    CHECK(project_document(opened) == document);
+    // A file written before the flag existed reads as on, at the same schema version.
+    const Project older = read_project_document(all_on, folder.path());
+    CHECK(older.track(midi).instrument->enabled);
+    CHECK(older.track(midi).plugin_effects[0].enabled);
+    // A flag that is not a boolean is refused.
+    std::string broken = document;
+    broken.replace(broken.find("\"enabled\": false"), 17, "\"enabled\": 3");
+    CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+}
+
 TEST_CASE("A MIDI Track's Instrument is saved with it", "[engine][PLG-4][TRK-1][PRJ-3]")
 {
     TempFolder folder;

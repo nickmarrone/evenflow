@@ -5,13 +5,74 @@
 #include <evenflow/engine/ipc.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <exception>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace evenflow::engine {
 
+namespace {
+
+std::uint64_t next_serial() noexcept
+{
+    static std::atomic<std::uint64_t> last{0};
+    return last.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+// Reads the state file of device `id`: the first that exists in `folders`.
+// `found` says whether there is one; false (with no bytes) if it exists but
+// cannot be read, which is `unreadable`.
+struct StateFile {
+    bool found = false;
+    bool unreadable = false;
+    std::string bytes;
+};
+
+StateFile read_state_file(const std::vector<std::filesystem::path>& folders, DeviceId id)
+{
+    StateFile result;
+    const std::string name = std::to_string(static_cast<std::uint64_t>(id)) + ".bin";
+    for (const std::filesystem::path& folder : folders) {
+        const std::filesystem::path file = folder / name;
+        std::error_code ec;
+        if (!std::filesystem::exists(file, ec) && !ec) {
+            continue;
+        }
+        result.found = true;
+        if (ec || !std::filesystem::is_regular_file(file, ec)) {
+            result.unreadable = true;
+            return result;
+        }
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            result.unreadable = true;
+            return result;
+        }
+        result.bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (in.bad()) {
+            result.bytes.clear();
+            result.unreadable = true;
+        }
+        return result;
+    }
+    return result;
+}
+
+} // namespace
+
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames) noexcept
-    : sandbox_(std::move(sandbox)), slot_(slot), sample_rate_(sample_rate), max_frames_(max_frames)
+    : sandbox_(std::move(sandbox)),
+      slot_(slot),
+      serial_(next_serial()),
+      sample_rate_(sample_rate),
+      max_frames_(max_frames)
 {
 }
 
@@ -20,11 +81,51 @@ HostedPlugin::~HostedPlugin()
     sandbox_->unload(slot_);
 }
 
+PluginHost::PluginHost() = default;
+
+PluginHost::~PluginHost()
+{
+    // The load in progress ends first, so nothing uses the entries or the
+    // Sandbox after them.
+    loader_.reset();
+}
+
+void PluginHost::set_state_folders(std::vector<std::filesystem::path> folders)
+{
+    state_folders_ = std::move(folders);
+}
+
+void PluginHost::forget() noexcept
+{
+    entries_.clear();
+}
+
+std::vector<DeviceId> PluginHost::state_refused() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.state_refused && entry.plugin != nullptr) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
+}
+
+bool PluginHost::state_refused(DeviceId device) const
+{
+    return std::ranges::any_of(entries_, [&](const Entry& entry) {
+        return entry.id == device && entry.state_refused && entry.plugin != nullptr;
+    });
+}
+
 void PluginHost::set_hosting(PluginHosting hosting)
 {
     hosting_ = std::move(hosting);
-    std::erase_if(entries_, [](const Entry& entry) { return entry.plugin == nullptr; });
-    sandbox_failed_ = false;
+    std::erase_if(entries_, [](const Entry& entry) {
+        return entry.plugin == nullptr && entry.job == nullptr;
+    });
+    const std::lock_guard lock(sandbox_->mutex);
+    sandbox_->failed = false;
 }
 
 void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noexcept
@@ -36,16 +137,19 @@ void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noe
     }
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginDevice& device)
+ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
 {
     if (sample_rate_ <= 0.0 || max_frames_ == 0) {
-        return nullptr; // the graph is compiled again once the device is known
+        return {}; // the graph is compiled again once the device is known
     }
     for (Entry& entry : entries_) {
         if (entry.id != device.id || entry.plugin_id != device.plugin_id) {
             continue;
         }
         entry.used = true;
+        if (entry.job != nullptr) {
+            return {.plugin = nullptr, .loading = true};
+        }
         HostedPlugin* plugin = entry.plugin.get();
         if (plugin != nullptr
             && (plugin->sample_rate_ != sample_rate_ || plugin->max_frames_ != max_frames_)) {
@@ -57,11 +161,53 @@ std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginDevice& device)
                 entry.plugin = nullptr;
             }
         }
-        return entry.plugin;
+        return {.plugin = entry.plugin, .loading = false};
     }
-    entries_.push_back(Entry{
-        .id = device.id, .plugin_id = device.plugin_id, .plugin = load(device), .used = true});
-    return entries_.back().plugin;
+    Entry entry{.id = device.id, .plugin_id = device.plugin_id, .plugin = nullptr, .job = nullptr,
+                .used = true};
+    entry.job = start_load(device);
+    if (entry.job != nullptr && hosting_.loading == PluginLoading::blocking) {
+        // Waits for it here, on this thread.
+        while (!entry.job->done.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        entry.plugin = std::move(entry.job->result);
+        entry.state_refused = entry.job->state_refused;
+        entry.job = nullptr;
+    }
+    entries_.push_back(std::move(entry));
+    const Entry& added = entries_.back();
+    return {.plugin = added.plugin, .loading = added.job != nullptr};
+}
+
+bool PluginHost::collect_loads()
+{
+    bool any = false;
+    for (Entry& entry : entries_) {
+        if (entry.job != nullptr && entry.job->done.load(std::memory_order_acquire)) {
+            entry.plugin = std::move(entry.job->result);
+            entry.state_refused = entry.job->state_refused;
+            entry.job = nullptr;
+            any = true;
+        }
+    }
+    return any;
+}
+
+bool PluginHost::loading() const noexcept
+{
+    return std::ranges::any_of(entries_, [](const Entry& entry) { return entry.job != nullptr; });
+}
+
+std::vector<DeviceId> PluginHost::loading_devices() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.job != nullptr) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
 }
 
 void PluginHost::end_compile() noexcept
@@ -69,18 +215,28 @@ void PluginHost::end_compile() noexcept
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
 }
 
+std::shared_ptr<HostedPlugin> PluginHost::find(DeviceId device) const
+{
+    for (const Entry& entry : entries_) {
+        if (entry.id == device) {
+            return entry.plugin;
+        }
+    }
+    return nullptr;
+}
+
 std::vector<DeviceId> PluginHost::missing() const
 {
     std::vector<DeviceId> devices;
     for (const Entry& entry : entries_) {
-        if (entry.plugin == nullptr) {
+        if (entry.plugin == nullptr && entry.job == nullptr) {
             devices.push_back(entry.id);
         }
     }
     return devices;
 }
 
-std::shared_ptr<HostedPlugin> PluginHost::load(const PluginDevice& device)
+std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& device)
 {
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {
         return plugin.format == device.format && plugin.id == device.plugin_id;
@@ -89,27 +245,56 @@ std::shared_ptr<HostedPlugin> PluginHost::load(const PluginDevice& device)
         || hosting_.sandbox.empty()) {
         return nullptr;
     }
-    if (sandbox_ == nullptr) {
-        if (sandbox_failed_) {
-            return nullptr;
-        }
+    if (loader_ == nullptr) {
+        loader_ = std::make_unique<BackgroundWorker>();
+    }
+    auto job = std::make_shared<LoadJob>();
+    loader_->post([job, cell = sandbox_, executable = hosting_.sandbox, file = installed->file,
+                   id = installed->id, rate = sample_rate_, frames = max_frames_,
+                   folders = state_folders_, device_id = device.id] {
         try {
-            sandbox_ = std::make_shared<Sandbox>(SandboxOptions{.executable = hosting_.sandbox});
+            std::shared_ptr<Sandbox> sandbox;
+            {
+                const std::lock_guard lock(cell->mutex);
+                if (cell->sandbox == nullptr && !cell->failed) {
+                    try {
+                        cell->sandbox =
+                            std::make_shared<Sandbox>(SandboxOptions{.executable = executable});
+                    } catch (const SandboxError&) {
+                        cell->failed = true;
+                    } catch (const ipc::IpcError&) {
+                        cell->failed = true;
+                    }
+                }
+                sandbox = cell->sandbox;
+            }
+            if (sandbox != nullptr) {
+                const StateFile state = read_state_file(folders, device_id);
+                SandboxSlot slot = sandbox->load_clap(file, id, rate, frames);
+                // Its state goes in before it plays: the job is done only after.
+                if (state.unreadable) {
+                    job->state_refused = true;
+                } else if (state.found) {
+                    try {
+                        sandbox->load_state(slot, state.bytes);
+                    } catch (const SandboxError&) {
+                        // A plugin that refused it may be half changed: a new
+                        // instance is certain to hold its defaults.
+                        job->state_refused = true;
+                        sandbox->unload(slot);
+                        slot = sandbox->load_clap(file, id, rate, frames);
+                    }
+                }
+                job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames);
+            }
         } catch (const SandboxError&) {
-            sandbox_failed_ = true;
-            return nullptr;
-        } catch (const ipc::IpcError&) {
-            sandbox_failed_ = true;
-            return nullptr;
+            job->result = nullptr;
+        } catch (const std::exception&) {
+            job->result = nullptr;
         }
-    }
-    try {
-        const SandboxSlot slot =
-            sandbox_->load_clap(installed->file, installed->id, sample_rate_, max_frames_);
-        return std::make_shared<HostedPlugin>(sandbox_, slot, sample_rate_, max_frames_);
-    } catch (const SandboxError&) {
-        return nullptr;
-    }
+        job->done.store(true, std::memory_order_release);
+    });
+    return job;
 }
 
 } // namespace evenflow::engine
