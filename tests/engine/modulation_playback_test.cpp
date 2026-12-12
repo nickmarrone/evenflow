@@ -278,3 +278,49 @@ TEST_CASE("The engine publishes a modulated volume's current value", "[engine][M
     }
     CHECK(seen[0] != seen[1]);
 }
+
+TEST_CASE("Taking a volume's last Amount away puts the fader's level back without a step",
+          "[engine][MOD-10][MIX-1][RT-2]")
+{
+    Modulated mix;
+    // Away from 0 dB, so a gain that lost the fader's level would show.
+    const TrackId track = mix.add(-12.0);
+    const ModulatorId lfo = mix.lfo(track, 20.0);
+    // At no strength the modulated volume is the fader's, so nothing should
+    // move when the Amount goes.
+    const AmountId amount = mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    std::vector<float> all = renderer.render(640)[0];
+    mix.project.remove_amount(amount);
+    mix.engine.update(mix.project);
+    const auto after = renderer.render(4800)[0];
+    all.insert(all.end(), after.begin(), after.end());
+
+    const double fader = played_at(volume_travel(-12.0));
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(static_cast<double>(all[n]) == Approx(fader).margin(1e-6));
+    }
+}
+
+TEST_CASE("A modulated volume on a track playing nothing still follows its fader",
+          "[engine][MOD-6][MIX-1][SIG-3]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId lfo = mix.lfo(track, 2.0);
+    (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    // Nothing launched: the track adds nothing, but its volume moves on with
+    // the clock all the same, reaching the fader within the frames that pass.
+    (void)renderer.render(640);
+    mix.project.set_track_volume(track, -18.0);
+    mix.engine.update_mixer(mix.project);
+    (void)renderer.render(960);
+    const std::optional<double> value = mix.engine.modulated_volume_db(track);
+    REQUIRE(value.has_value());
+    CHECK(*value == Approx(-18.0).margin(1e-6));
+}
