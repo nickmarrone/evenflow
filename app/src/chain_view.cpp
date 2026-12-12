@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <utility>
 
 namespace evenflow::app {
@@ -17,10 +18,11 @@ constexpr int refreshes_per_second = 5;
 constexpr int left_width = 168;
 constexpr int add_width = 118;
 constexpr int row_height = 24;
+constexpr int parameters_width = 100;
 constexpr int gap = 6;
-constexpr int instrument_width = 232;
+constexpr int instrument_width = 340;
 constexpr int midi_out_width = 220;
-constexpr int effect_width = 184;
+constexpr int effect_width = 290;
 constexpr int cv_width = 300;
 
 juce::String text_of(const std::string& text)
@@ -119,6 +121,10 @@ protected:
     [[nodiscard]] ChainModel& model() const { return owner_.model_; }
     void done(std::string message) { owner_.done(std::move(message)); }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
+    void show_parameters(engine::DeviceId device, const std::string& title)
+    {
+        owner_.show_parameters(device, title);
+    }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     std::function<std::string(const std::optional<std::string>&)> chosen)
@@ -149,6 +155,8 @@ public:
         pick_.onClick = [this] { show_instruments(pick_); };
         add_button(remove_, "Takes the Instrument off this MIDI Track");
         remove_.onClick = [this] { done(model().remove_instrument(target_)); };
+        add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
+        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
     }
 
     int width() const override { return instrument_width; }
@@ -163,6 +171,9 @@ public:
         }
         pick_.setButtonText(view.instrument ? "Replace..." : "Choose...");
         remove_.setEnabled(view.instrument.has_value());
+        device_ = view.instrument_device;
+        plugin_ = view.instrument ? view.instrument->text : std::string{};
+        parameters_.setEnabled(view.instrument.has_value() && !needs_attention(*view.instrument));
     }
 
     void resized() override
@@ -171,11 +182,16 @@ public:
         pick_.setBounds(row.removeFromLeft(110));
         row.removeFromLeft(gap);
         remove_.setBounds(row.removeFromLeft(80));
+        row.removeFromLeft(gap);
+        parameters_.setBounds(row.removeFromLeft(parameters_width));
     }
 
 private:
     juce::TextButton pick_{"Choose..."};
     juce::TextButton remove_{"Remove"};
+    juce::TextButton parameters_{"Parameters..."};
+    engine::DeviceId device_{};
+    std::string plugin_;
 };
 
 // Where a MIDI Track with no Instrument sends its notes (TRK-12).
@@ -249,6 +265,8 @@ public:
     {
         add_button(remove_, "Takes this effect off the track");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
+        add_button(parameters_, "Lists the effect's parameters, to search and change them");
+        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
     }
 
     int width() const override { return effect_width; }
@@ -258,14 +276,24 @@ public:
         const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
         if (found != view.effects.end()) {
             set_caption("Effect: " + text_of(found->status.text), needs_attention(found->status));
+            plugin_ = found->status.text;
+            parameters_.setEnabled(!needs_attention(found->status));
         }
     }
 
-    void resized() override { remove_.setBounds(second_row().removeFromRight(80)); }
+    void resized() override
+    {
+        auto row = second_row();
+        remove_.setBounds(row.removeFromRight(80));
+        row.removeFromRight(gap);
+        parameters_.setBounds(row.removeFromRight(parameters_width));
+    }
 
 private:
     engine::DeviceId device_;
     juce::TextButton remove_{"Remove"};
+    juce::TextButton parameters_{"Parameters..."};
+    std::string plugin_;
 };
 
 // A CV level device (CV-20): the CV output and the level in volts (UI-21).
@@ -431,7 +459,10 @@ private:
 // ---- The view ----------------------------------------------------------------
 
 ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog)
-    : model_(model), catalog_(catalog), strip_(std::make_unique<Strip>())
+    : model_(model),
+      catalog_(catalog),
+      parameters_(model.parameter_source()),
+      strip_(std::make_unique<Strip>())
 {
     viewport_.setViewedComponent(strip_.get(), false);
     viewport_.setScrollBarsShown(false, true);
@@ -590,6 +621,19 @@ void ChainView::show_instruments(juce::Component& under)
                  [model = &model_](const ChainModel::Target& target, const PluginChoice& choice) {
                      return model->choose_instrument(target, choice);
                  });
+}
+
+void ChainView::show_parameters(engine::DeviceId device, const std::string& title)
+{
+    try {
+        if (parameter_window_ == nullptr) {
+            parameter_window_ = std::make_unique<ParameterWindow>(parameters_);
+        }
+        const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
+        parameter_window_->show_for(parameters_, device, track + title);
+    } catch (const std::exception& problem) {
+        juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
+    }
 }
 
 void ChainView::show_effects(juce::Component& under)

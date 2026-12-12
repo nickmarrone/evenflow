@@ -3,6 +3,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -145,6 +146,10 @@ public:
     // The chain of the selected track: of the clip's or Slot's track too,
     // while there is no editor for the clip itself.
     [[nodiscard]] View view() const;
+
+    // Where the parameter panel of a device on the chain (an Instrument or an
+    // effect) gets its parameters and sends its values (PLG-20).
+    [[nodiscard]] ParameterSource parameter_source() const { return parameters_of(engine_); }
 
     // ---- Instrument (TRK-1, PLG-4) ------------------------------------------
 
