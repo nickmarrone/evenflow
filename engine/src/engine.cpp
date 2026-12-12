@@ -155,9 +155,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             if (!transport.playing()) {
                 // Stop halts playback (TR-2): every clip fades out, and
                 // nothing waits to launch.
-                track.player.stop(fade_frames_);
+                track.playing.player.stop(fade_frames_);
             }
-            track.player.begin_block(transport);
+            track.playing.player.begin_block(transport);
         }
         // The MIDI Tracks' notes of this block's ticks, on their frames
         // (SYNC-6).
@@ -235,16 +235,16 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (current_ != nullptr) {
         for (CvLine& line : current_->cv_lines()) {
-            if (line.is_clipping() && !line.reported) {
-                line.reported = true;
+            if (line.is_clipping() && !line.playing.reported) {
+                line.playing.reported = true;
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
         // A plugin that cannot play (PLG-50), once.
         for (TrackNode& track : current_->tracks()) {
             for (PluginNode& plugin : track.plugins) {
-                if (plugin.plugin == nullptr && !plugin.loading && !plugin.reported) {
-                    plugin.reported = true;
+                if (plugin.plugin == nullptr && !plugin.loading && !plugin.playing.reported) {
+                    plugin.playing.reported = true;
                     post_problem({ProblemKind::missing_plugin,
                                   static_cast<std::uint32_t>(plugin.id), 0});
                 }
@@ -257,28 +257,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
-            if (track.kind == TrackKind::midi) {
-                const MidiPlayer& midi = track.midi_player;
-                track.published_clip.store(
-                    midi.is_playing() ? static_cast<std::uint64_t>(midi.playing_clip()) : 0,
-                    std::memory_order_relaxed);
-                track.published_position.store(static_cast<std::size_t>(midi.position()),
-                                               std::memory_order_relaxed);
-                track.published_pending.store(
-                    midi.has_pending_launch() ? static_cast<std::uint64_t>(midi.pending_clip()) : 0,
-                    std::memory_order_relaxed);
-                continue;
-            }
-            const Voice& playing = track.player.playing();
-            track.published_clip.store(
-                playing.audio != nullptr ? static_cast<std::uint64_t>(playing.clip) : 0,
-                std::memory_order_relaxed);
-            track.published_position.store(playing.position, std::memory_order_relaxed);
-            const PendingAction& pending = track.player.pending();
-            track.published_pending.store(pending.kind == PendingAction::Kind::launch
-                                              ? static_cast<std::uint64_t>(pending.clip)
-                                              : 0,
-                                          std::memory_order_relaxed);
+            track.publish_clips();
         }
     }
 }
@@ -625,11 +604,11 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
         return {};
     }
     TrackPlayback playback;
-    if (const std::uint64_t clip = node->published_clip.load(std::memory_order_relaxed)) {
+    if (const std::uint64_t clip = node->playing.clip.read()) {
         playback.clip = ClipId{clip};
-        playback.position = node->published_position.load(std::memory_order_relaxed);
+        playback.position = node->playing.position.read();
     }
-    if (const std::uint64_t pending = node->published_pending.load(std::memory_order_relaxed)) {
+    if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};
     }
     return playback;
@@ -640,7 +619,7 @@ LevelReading Engine::track_level(TrackId track) noexcept
     // As in playback(): the adopted graph stays valid for this call.
     RenderGraph* graph = adopted_.load(std::memory_order_acquire);
     TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
-    return node != nullptr ? node->level.read() : LevelReading{};
+    return node != nullptr ? node->playing.level.read() : LevelReading{};
 }
 
 std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
@@ -651,7 +630,7 @@ std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
     if (node == nullptr) {
         return std::nullopt;
     }
-    const double value = node->published_volume_db.load(std::memory_order_relaxed);
+    const double value = node->playing.volume_db.read();
     if (std::isnan(value)) {
         return std::nullopt;
     }
@@ -748,9 +727,9 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
                     break; // an inactive clip does not play (AUD-46)
                 }
                 if (clip.launch_step == 0) {
-                    track->player.launch(clip, fade_frames_);
+                    track->playing.player.launch(clip, fade_frames_);
                 } else {
-                    track->player.launch_at(
+                    track->playing.player.launch_at(
                         clip, next_launch_boundary(transport.first_tick(), clip.launch_step));
                 }
                 break;
@@ -761,9 +740,9 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     case ClipCommand::Kind::stop:
         // A track's stop control waits for the global quantization (GRID-3).
         if (current_->stop_step() == 0) {
-            track->player.stop(fade_frames_);
+            track->playing.player.stop(fade_frames_);
         } else {
-            track->player.stop_at(
+            track->playing.player.stop_at(
                 next_launch_boundary(transport.first_tick(), current_->stop_step()));
         }
         break;
@@ -788,7 +767,7 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
         }
         TrackNode* track = current_->find(command->track);
         if (track != nullptr && track->kind == TrackKind::midi) {
-            track->midi_player.preview(command->pitch, command->velocity, preview_frames_);
+            track->playing.midi_player.preview(command->pitch, command->velocity, preview_frames_);
         }
     }
 }
@@ -867,9 +846,9 @@ void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
                     break; // an inactive clip does not play (AUD-46)
                 }
                 if (clip.launch_step == 0) {
-                    track.midi_player.launch(clip.id);
+                    track.playing.midi_player.launch(clip.id);
                 } else {
-                    track.midi_player.launch_at(
+                    track.playing.midi_player.launch_at(
                         clip.id, next_launch_boundary(transport.first_tick(), clip.launch_step));
                 }
                 break;
@@ -879,9 +858,9 @@ void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
     case ClipCommand::Kind::launch_scene: break; // handled by apply()
     case ClipCommand::Kind::stop:
         if (current_->stop_step() == 0) {
-            track.midi_player.stop();
+            track.playing.midi_player.stop();
         } else {
-            track.midi_player.stop_at(
+            track.playing.midi_player.stop_at(
                 next_launch_boundary(transport.first_tick(), current_->stop_step()));
         }
         break;

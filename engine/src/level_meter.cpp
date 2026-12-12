@@ -62,12 +62,13 @@ LevelReading PublishedLevel::read() noexcept
             .rms_right = rms_right_.load(std::memory_order_relaxed)};
 }
 
-void PublishedLevel::take_over_from(PublishedLevel& previous) noexcept EVENFLOW_REALTIME
+PublishedLevel& PublishedLevel::operator=(PublishedLevel&& previous) noexcept EVENFLOW_REALTIME
 {
     publish({.peak_left = previous.peak_left_.exchange(0.0, std::memory_order_relaxed),
              .peak_right = previous.peak_right_.exchange(0.0, std::memory_order_relaxed),
              .rms_left = previous.rms_left_.load(std::memory_order_relaxed),
              .rms_right = previous.rms_right_.load(std::memory_order_relaxed)});
+    return *this;
 }
 
 } // namespace evenflow::engine

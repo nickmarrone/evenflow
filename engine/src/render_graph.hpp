@@ -4,8 +4,16 @@
 // The render graph: what the audio thread plays, compiled from the Project on
 // the UI thread and handed over whole (ADR 0007, RT-2). Its structure (the
 // tracks and their clips) never changes once compiled; the audio thread keeps
-// each track's playback state in it, and carries that state over by id when
-// a newer graph replaces it.
+// what each part of it is doing in it too.
+//
+// So a node (a track, a device, an LFO, a CV output) holds up to three things:
+//  - what was compiled, fixed from then on;
+//  - `playing`: what it is doing, which goes on across an edit (RT-2). When a
+//    newer graph replaces this one, the whole of it moves to the node with the
+//    same id there (take_over_from()). State that a click, a hanging note or a
+//    jump would give away belongs in it, and then needs no more code;
+//  - scratch for the block being rendered (a track's `block`), which means
+//    nothing once the block is done.
 //
 // Launch quantization is resolved when compiling: each clip carries the
 // distance between its launch boundaries in ticks, and the graph the one for
@@ -15,17 +23,14 @@
 // track node and the graph hold them as atomics, which the UI thread writes
 // (RenderGraph::set_mixer()) and the audio thread reads once per block, so a
 // fader move needs no new graph. The audio thread smooths what it reads with
-// GainRamps, and those, like the players, are carried over to the next graph,
-// as are the tracks' level meters (MIX-5).
+// GainRamps, which go on across an edit, as do the level meters (MIX-5).
 //
 // A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
 // the graph, not in a Sandbox: the MIDI player puts its notes into the device's
 // voices on their frames, and render_cv() writes the voltages of their outputs
-// to the CV outputs, through the same lines as the CV level devices. Each
-// voice's held notes, gate and retrigger countdown are carried over to the next
-// graph by track, as the players are. A clock output device (CV-30) adds its pulses
-// to the same lines, from the transport's ticks; the pulse in progress is
-// carried over by device.
+// to the CV outputs, through the same lines as the CV level devices. A clock
+// output device (CV-30) adds its pulses to the same lines, from the transport's
+// ticks.
 //
 // Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
@@ -80,6 +85,34 @@
 #include <vector>
 
 namespace evenflow::engine {
+
+// A value that the audio thread publishes for the UI thread, which reads it
+// whenever it likes. It can be part of a node's `playing`: taking it over copies
+// what was published last, so that the UI sees no gap between two graphs.
+template <class T>
+class Published {
+public:
+    Published() = default;
+    explicit Published(T value) noexcept : value_(value) {}
+    // Audio thread.
+    Published& operator=(const Published& previous) noexcept EVENFLOW_REALTIME
+    {
+        publish(previous.read());
+        return *this;
+    }
+    void publish(T value) noexcept EVENFLOW_REALTIME
+    {
+        value_.store(value, std::memory_order_relaxed);
+    }
+    [[nodiscard]] T read() const noexcept EVENFLOW_REALTIME
+    {
+        return value_.load(std::memory_order_relaxed);
+    }
+
+private:
+    std::atomic<T> value_{};
+    static_assert(std::atomic<T>::is_always_lock_free);
+};
 
 // How a stretched clip plays (AUD-10, AUD-30): where each moment of the clip
 // falls in the audio, and the part of the clip that plays, in ticks.
@@ -529,8 +562,11 @@ struct MixBus {
 struct LfoNode {
     ModulatorId id{};
     double rate_hz = Lfo::default_rate_hz;
-    // Where it is in its cycle, from 0 to 1.
-    double phase = 0.0;
+    struct Playing {
+        // Where it is in its cycle, from 0 to 1.
+        double phase = 0.0;
+    };
+    Playing playing{};
     // The block's output, -1 to +1, at least as long as the longest block
     // (RenderGraph::reserve_block()).
     std::vector<double> values;
@@ -539,6 +575,7 @@ struct LfoNode {
     void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME
     {
         const double step = rate_hz * seconds_per_frame;
+        double& phase = playing.phase;
         for (std::size_t n = 0; n < frames; ++n) {
             values[n] = std::sin(2.0 * std::numbers::pi * phase);
             phase += step;
@@ -555,7 +592,10 @@ struct VolumeOffset {
     AmountId id{};
     std::size_t lfo = 0;
     double strength = 0.0;
-    GainRamp strength_ramp;
+    struct Playing {
+        GainRamp strength;
+    };
+    Playing playing{};
 };
 
 // The Sandboxes that have work in the device block being rendered, and where
@@ -644,8 +684,11 @@ struct PluginNode {
     // Still being loaded off the audio thread (PLG-13): until it is ready the
     // device is left out of the chain and its input passes through (TRK-3).
     bool loading = false;
-    // Whether it was posted as missing; carried over to the next graph.
-    bool reported = false;
+    struct Playing {
+        // Whether it was posted as missing: once is enough.
+        bool reported = false;
+    };
+    Playing playing{};
     // Which run of its track's chain it is in (see the top of this file): the
     // runs are numbered from 0, in chain order. Only plugins that run have one.
     std::uint32_t run = 0;
@@ -660,8 +703,7 @@ struct PluginNode {
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
-// CV lines each voice's outputs go to, and its voices, which the audio thread
-// keeps and the next graph takes over by track.
+// CV lines each voice's outputs go to, and its voices.
 struct PitchGateNode {
     // The index in RenderGraph::cv_lines() of the CV output each output is
     // assigned to, or none: unassigned, or an output the settings do not mark
@@ -681,13 +723,15 @@ struct PitchGateNode {
     PitchGateDevice settings;
     // One for each voice, in voice order.
     std::vector<VoiceLines> lines;
+    // Each voice's held notes, gate and retrigger countdown: what this node is
+    // doing, which the track's device in the next graph takes over. Not a plain
+    // `playing`, because an edit can change how many voices there are.
     PitchGateVoices voices;
 };
 
-// A clock output device as compiled (CV-30): its settings, the CV line its
-// pulses go to, and the pulse in progress, which the audio thread keeps and the
-// next graph takes over by device id, so an edit neither cuts a pulse short nor
-// starts it again.
+// A clock output device as compiled (CV-30): its settings, the CV lines its
+// outputs go to, and the pulses in progress, which an edit neither cuts short
+// nor starts again.
 //
 // A pulse starts on the first frame at or after the tick of each subdivision of
 // the quarter note, from the transport's tick range, so it stays on the music
@@ -703,12 +747,12 @@ struct ClockNode {
     std::ptrdiff_t line = no_line;
     std::ptrdiff_t reset_line = no_line;
     std::ptrdiff_t run_line = no_line;
-    // Frames of the pulse in progress still to go, counted from the next frame.
-    std::uint32_t high_left = 0;
-    std::uint32_t reset_left = 0; // the same of the reset pulse
-
-    // Takes the pulses in progress over from the same device in the last graph.
-    void take_over_from(const ClockNode& before) noexcept EVENFLOW_REALTIME;
+    struct Playing {
+        // Frames of the pulse in progress still to go, counted from the next frame.
+        std::uint32_t high_left = 0;
+        std::uint32_t reset_left = 0; // the same of the reset pulse
+    };
+    Playing playing{};
 
     // Audio thread: adds the voltages of the `count` frames of the device block
     // from frame `first` on to the clock, reset and run outputs, one voltage a
@@ -738,20 +782,72 @@ enum class PluginChain : std::uint8_t {
     silent, // its chain cannot play: a missing plugin, or a late Sandbox
 };
 
+// What a track is doing: all that goes on across an edit (RT-2), apart from
+// what its devices and Offsets hold themselves.
+struct TrackPlaying {
+    // An Audio Track's clips playing; idle on a MIDI Track.
+    TrackPlayer player;
+    // A MIDI Track's clips playing, and its sounding notes.
+    MidiPlayer midi_player;
+    // The gains actually applied to the track's left and right output. On a
+    // track whose volume is modulated they hold only pan, mute and solo: the
+    // volume is then the travel below plus the Offsets, through the volume's
+    // curve (MIX-8), sample by sample (MOD-13).
+    GainRamp left_gain;
+    GainRamp right_gain;
+    // The fader's volume as a travel, the Base Value (MOD-1), ramped as the
+    // gains are. Used only while the volume is modulated.
+    GainRamp volume_travel;
+    // The level of what the track adds to Main, after its strip (MIX-5): the
+    // audio thread measures it and publishes it after each block.
+    LevelMeter meter;
+
+    // What the UI sees, as of the last block: the level; the modulated volume in
+    // dB at the block's last frame (MOD-6), NaN while not modulated; the id of
+    // the clip playing (0 for none; Project ids start at 1) and its position;
+    // and the id of the clip waiting to launch (0 for none).
+    PublishedLevel level;
+    Published<double> volume_db{std::numeric_limits<double>::quiet_NaN()};
+    Published<std::uint64_t> clip;
+    Published<std::size_t> position;
+    Published<std::uint64_t> pending;
+};
+
+// A track's part of the block being rendered, each buffer at least as long as
+// the longest block (RenderGraph::reserve_block()). Only the thread rendering
+// the track writes it; the audio thread adds it into Main afterwards.
+struct TrackBlock {
+    // Where the sound comes from, and the last plugin of the chain sent to its
+    // Sandbox so far (PluginChain::sent), whose output is the track's sound once
+    // the last run is done, and the input of the next run before that.
+    PluginChain chain = PluginChain::none;
+    const HostedPlugin* chain_tail = nullptr;
+    // The track's sound before its strip, and the strip's gains for its first
+    // `mixed` frames, the rest being silenced. The gains are `ramp_*` sample by
+    // sample for the first `ramped` frames, then `settled_*`.
+    std::vector<double> out_left;
+    std::vector<double> out_right;
+    std::vector<double> ramp_left;
+    std::vector<double> ramp_right;
+    double settled_left = 0.0;
+    double settled_right = 0.0;
+    std::size_t ramped = 0;
+    std::size_t mixed = 0;
+};
+
 struct TrackNode {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
-    // An Audio Track's clips and player; a MIDI Track has none of the first
-    // and its player is always idle.
+    // An Audio Track's clips; a MIDI Track has none.
     std::vector<ClipNode> clips;
-    TrackPlayer player;
-    // A MIDI Track's clips, player and where it sends its notes (TRK-12).
+    // A MIDI Track's clips, and where it sends its notes (TRK-12).
     std::vector<MidiClipNode> midi_clips;
-    MidiPlayer midi_player;
     MidiDestination midi_destination;
     // The track's plugins, in chain order (TRK-1, PLG-11): a MIDI Track's
     // Instrument, then the effects. A MIDI Track without one has none.
     std::vector<PluginNode> plugins;
+    // How many runs the chain has (PluginNode::run): 0 if nothing of it runs.
+    std::uint32_t plugin_runs = 0;
     // The notes on their way to the Instrument, plugins.front(): null without
     // one, or if it did not load. Kept while the Instrument is switched off
     // (its notes are then dropped, and the ends owed to it wait).
@@ -761,15 +857,21 @@ struct TrackNode {
     std::unique_ptr<PitchGateNode> pitch_gate;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
-    // Whether this graph runs them: a newer graph that takes the track over
-    // runs them from then on, so no instance runs twice in a block.
+    // The Offsets on the track's volume; none, and the volume is the fader's.
+    std::vector<VolumeOffset> volume_offsets;
+    // Set by the UI thread at any time (RenderGraph::set_mixer()).
+    MixerSettings mixer;
+
+    TrackPlaying playing;
+    TrackBlock block;
+
+    // Whether this graph runs the plugins: a newer graph that takes the track
+    // over runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
-    // How many runs the chain has (PluginNode::run): 0 if nothing of it runs.
-    std::uint32_t plugin_runs = 0;
-    // The last plugin of the chain sent to its Sandbox so far in the block being
-    // rendered (PluginChain::sent), whose output is the track's sound once the
-    // last run is done, and the input of the next run before that.
-    const HostedPlugin* chain_tail = nullptr;
+    // An edit took the Instrument away, so this graph, being replaced, fades
+    // the track out (RT-2).
+    bool leaving = false;
+
     // Whether this graph runs something in the Sandbox for the track: it holds
     // the plugins (plugins_live) and at least one of them is not skipped. A
     // track whose plugins are all switched off or still loading plays its
@@ -786,51 +888,18 @@ struct TrackNode {
         }
         return false;
     }
-    // An edit took the Instrument away, so this graph, being replaced, fades
-    // the track out (RT-2).
-    bool leaving = false;
-    PluginChain chain = PluginChain::none;
-    // The block being rendered, each buffer at least as long as the longest
-    // block (RenderGraph::reserve_block()): the track's sound before its
-    // strip, and the strip's gains for its first `mixed` frames, the rest
-    // being silenced. The gains are `ramp_*` sample by sample for the first
-    // `ramped` frames, then `settled_*`. Only the thread rendering the track
-    // writes them; the audio thread adds them into Main afterwards.
-    std::vector<double> out_left;
-    std::vector<double> out_right;
-    std::vector<double> ramp_left;
-    std::vector<double> ramp_right;
-    double settled_left = 0.0;
-    double settled_right = 0.0;
-    std::size_t ramped = 0;
-    std::size_t mixed = 0;
-    MixerSettings mixer;
-    // The gains actually applied to the track's left and right output. On a
-    // track whose volume is modulated they hold only pan, mute and solo: the
-    // volume is then the travel below plus the Offsets, through the volume's
-    // curve (MIX-8), sample by sample (MOD-13).
-    GainRamp left_gain;
-    GainRamp right_gain;
-    // The Offsets on the track's volume; none, and the volume is the fader's.
-    std::vector<VolumeOffset> volume_offsets;
-    // The fader's volume as a travel, the Base Value (MOD-1), ramped as the
-    // gains are. Used only while the volume is modulated.
-    GainRamp volume_travel;
-    // The modulated volume in dB at the last frame of the last block (MOD-6),
-    // published by the audio thread for the UI; NaN while not modulated.
-    std::atomic<double> published_volume_db{std::numeric_limits<double>::quiet_NaN()};
-    // The level of what the track adds to Main, after its strip (MIX-5): the
-    // audio thread measures it and publishes it after each block, for the UI.
-    LevelMeter meter;
-    PublishedLevel level;
-    // Published by the audio thread after each block, for the UI: the id of
-    // the clip playing (0 for none; Project ids start at 1), its position,
-    // and the id of the clip waiting to launch (0 for none).
-    std::atomic<std::uint64_t> published_clip{0};
-    std::atomic<std::size_t> published_position{0};
-    std::atomic<std::uint64_t> published_pending{0};
-    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
-    static_assert(std::atomic<std::size_t>::is_always_lock_free);
+
+    // Audio thread, after each block: publishes which clips play and wait.
+    void publish_clips() noexcept EVENFLOW_REALTIME;
+
+    // Audio thread: goes on from where the same track is in the graph being
+    // replaced, and fades out the clips no longer on it. `old` keeps only what
+    // it has to fade out itself: an Instrument that is gone.
+    void take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+
+private:
+    // The volume's part of that.
+    void take_volume_over(const TrackNode& old) noexcept EVENFLOW_REALTIME;
 };
 
 // Gives the audio a clip plays: the clip's own, or a copy converted to the
@@ -865,7 +934,7 @@ struct SceneNode {
 // What goes out of one CV output (CV-20): the voltage the CV level devices
 // aimed at it add up to, as the sample value that is written to every frame
 // of the channel, clamped to the output's span (CV-4). Fixed when the graph is
-// compiled; the audio thread only reads it, apart from `reported`.
+// compiled; the audio thread only reads it, apart from `playing`.
 //
 // A line that pitch and gate or clock output devices send to (`dynamic`) has a voltage that
 // changes from sample to sample: the devices' voltages add to `volts`, and each
@@ -877,20 +946,23 @@ struct CvLine {
     double span_volts = default_cv_span_volts;
     float sample = 0.0f;     // volts over the span, clamped to -1..+1
     bool clipping = false;   // volts is beyond what the output can produce
-    // Whether the clipping was already posted as a problem; carried over to the
-    // next graph so an edit that leaves it clipping does not post it again.
-    bool reported = false;
     CvCalibration calibration;
     // The raw voltage the output is held at for calibration, if any (CV-3).
     std::optional<double> test_volts;
     // A pitch and gate device or a clock output device sends to it.
     bool dynamic = false;
     std::vector<double> scratch;
-    // Audio thread: frames left in which a dynamic line still shows that it
-    // clipped, so that a single clipped sample is not gone before it is seen.
-    std::size_t clip_hold = 0;
-    // Published for the UI: a dynamic line clipped lately.
-    std::atomic<bool> dynamic_clipping{false};
+    struct Playing {
+        // Whether the clipping was already posted as a problem, so that an edit
+        // that leaves it clipping does not post it again.
+        bool reported = false;
+        // Frames left in which a dynamic line still shows that it clipped, so
+        // that a single clipped sample is not gone before it is seen.
+        std::size_t clip_hold = 0;
+        // For the UI: a dynamic line clipped lately.
+        Published<bool> dynamic_clipping;
+    };
+    Playing playing{};
 
     // The sample for a voltage requested of the output: corrected by its
     // calibration (CV-3) and clamped to the span, with `clipped` telling
@@ -907,7 +979,7 @@ struct CvLine {
     // Clipping now, as far as the UI can tell.
     [[nodiscard]] bool is_clipping() const noexcept
     {
-        return clipping || dynamic_clipping.load(std::memory_order_relaxed);
+        return clipping || playing.dynamic_clipping.read();
     }
 };
 
