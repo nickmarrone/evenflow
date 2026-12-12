@@ -165,6 +165,12 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     destination.shown.publish(values[frames - 1]);
 }
 
+bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
+{
+    const Destination& asked = destinations_[destination];
+    return asked.offsets.empty() && asked.leaving.settled() && asked.leaving.value() == 0.0;
+}
+
 DestinationBlock DestinationValues::at(Index destination) const noexcept EVENFLOW_REALTIME
 {
     return destinations_[destination].block;

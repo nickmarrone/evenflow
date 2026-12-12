@@ -431,6 +431,9 @@ public:
     // None for a track whose volume is not modulated, or not yet rendered.
     // Call from the UI thread.
     [[nodiscard]] std::optional<double> modulated_volume_db(TrackId track) noexcept;
+    // The same for the level of a CV level device, in volts; none too for a
+    // device that sends to no CV output there is.
+    [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.

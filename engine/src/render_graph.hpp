@@ -809,16 +809,20 @@ struct SceneNode {
 // CV-2..CV-5). It is held in `scratch` for a run of frames before it is written.
 struct CvLine {
     std::uint32_t channel = 0;
-    double volts = 0.0;      // the sum of the devices' levels
+    double volts = 0.0;      // the sum of the CV level devices' levels, unmodulated
     double span_volts = default_cv_span_volts;
     float sample = 0.0f;     // volts over the span, clamped to -1..+1
     bool clipping = false;   // volts is beyond what the output can produce
     CvCalibration calibration;
     // The raw voltage the output is held at for calibration, if any (CV-3).
     std::optional<double> test_volts;
-    // A pitch and gate device or a clock output device sends to it.
+    // Its voltage changes from frame to frame: a pitch and gate device or a
+    // clock output device sends to it, or modulation moves a CV level on it.
     bool dynamic = false;
     std::vector<double> scratch;
+    // In the frames being rendered, modulation asked a CV level for more than
+    // the span.
+    bool level_clipped = false;
     struct Playing {
         // Whether the clipping was already posted as a problem, so that an edit
         // that leaves it clipping does not post it again.
@@ -848,6 +852,13 @@ struct CvLine {
     {
         return clipping || playing.dynamic_clipping.read();
     }
+};
+
+// A CV level device that sends to a CV output (CV-20). Its level is a
+// Destination, in volts across the output's span.
+struct CvLevelNode {
+    std::size_t line = 0; // the index in RenderGraph::cv_lines()
+    DestinationValues::Index level = 0;
 };
 
 class RenderGraph {
@@ -962,10 +973,10 @@ public:
     void silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, for each run of `count` frames of a device block from
-    // frame `first` on, after render_midi(): writes the CV outputs that pitch
-    // and gate devices send to into `outputs` (indexed by channel), a voltage
-    // for each frame, through the calibration and span (CV-5). Every device
-    // advances, whether or not its outputs go anywhere. `seconds_per_frame`
+    // frame `first` on, after render_midi() and run_modulation(): writes the
+    // dynamic CV lines into `outputs` (indexed by channel), a voltage for each
+    // frame, through the calibration and span (CV-5). Every pitch and gate
+    // device advances, whether or not its outputs go anywhere. `seconds_per_frame`
     // turns the retrigger gap into frames. `count` is at most what
     // reserve_block() made room for.
     // The clock output devices' pulses (CV-30) are added on the same lines, from
@@ -992,10 +1003,14 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
+    void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
+
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
+    std::vector<CvLevelNode> cv_levels_;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};

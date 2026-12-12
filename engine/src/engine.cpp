@@ -204,9 +204,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
         }
         // CV outputs carry only their voltage, whatever else was written there
-        // (CV-1, CV-5): the same value on every frame, unfiltered, unless a
-        // pitch and gate device sends to it, when it is the device's voltage
-        // on each frame.
+        // (CV-1, CV-5): the same value on every frame, unfiltered, or on a
+        // dynamic line the voltage of each frame.
         if (current != nullptr) {
             for (const CvLine& line : current->cv_lines()) {
                 if (line.channel < block.outputs.size() && !line.dynamic) {
@@ -623,6 +622,12 @@ std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
     const std::optional<double> gain =
         graph != nullptr ? graph->modulated(TrackVolumeDestination{track}) : std::nullopt;
     return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
+}
+
+std::optional<double> Engine::modulated_cv_level(DeviceId device) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated(CvLevelDestination{device}) : std::nullopt;
 }
 
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
