@@ -2,6 +2,8 @@
 
 #include "history_window.hpp"
 
+#include "keyboard_focus.hpp"
+
 #include <exception>
 #include <utility>
 
@@ -19,8 +21,7 @@ HistoryList::HistoryList(HistoryModel& model, std::function<void()> jumped)
     : model_(model), jumped_(std::move(jumped))
 {
     // Space and the Undo keys go to the key mappings, whatever was clicked.
-    list_.setWantsKeyboardFocus(false);
-    list_.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(list_);
     list_.setRowHeight(row_height);
     addAndMakeVisible(list_);
     problem_.setJustificationType(juce::Justification::centredLeft);
@@ -107,22 +108,6 @@ void HistoryList::refresh()
             break;
         }
     }
-}
-
-HistoryWindow::HistoryWindow(HistoryModel& model, juce::KeyListener* keys, std::function<void()> jumped)
-    : DocumentWindow("History",
-                     juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
-                         juce::ResizableWindow::backgroundColourId),
-                     DocumentWindow::closeButton)
-{
-    setContentOwned(new HistoryList(model, std::move(jumped)), true);
-    setUsingNativeTitleBar(true);
-    setResizable(true, false);
-    if (keys != nullptr) {
-        addKeyListener(keys);
-    }
-    centreWithSize(getWidth(), getHeight());
-    setVisible(true);
 }
 
 } // namespace evenflow::app

@@ -2,6 +2,8 @@
 
 #include "clip_view.hpp"
 
+#include "keyboard_focus.hpp"
+
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/engine/path_text.hpp>
 
@@ -383,9 +385,7 @@ void ClipView::add_field(
 void ClipView::add_button(juce::Button& button, const juce::String& tooltip)
 {
     button.setTooltip(tooltip);
-    // Space plays and stops from wherever the user last clicked.
-    button.setWantsKeyboardFocus(false);
-    button.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(button);
     addChildComponent(button);
 }
 

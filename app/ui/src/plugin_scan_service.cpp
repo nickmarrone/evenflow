@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <system_error>
 #include <utility>
 
 namespace evenflow::app {
@@ -88,14 +89,24 @@ void PluginScanService::start(PluginScanSetup setup)
     state_->finished = false;
     state_->running = true;
     // The thread holds the state itself, so it needs nothing of the service's.
-    thread_ = std::thread([state = state_, setup = std::move(setup)] {
-        PluginScanResult result = run_scan(setup, state->cancel);
+    try {
+        thread_ = std::thread([state = state_, setup = std::move(setup)] {
+            PluginScanResult result = run_scan(setup, state->cancel);
+            {
+                const std::lock_guard lock(state->mutex);
+                state->result = std::move(result);
+            }
+            state->finished = true;
+        });
+    } catch (const std::system_error&) {
+        // No thread to be had: reported as any scan that failed is.
         {
-            const std::lock_guard lock(state->mutex);
-            state->result = std::move(result);
+            const std::lock_guard lock(state_->mutex);
+            state_->result = PluginScanResult{.report = {}, .cancelled = false,
+                                              .error = "The plugin scan could not start"};
         }
-        state->finished = true;
-    });
+        state_->finished = true;
+    }
 }
 
 void PluginScanService::cancel() noexcept

@@ -116,9 +116,11 @@ public:
     MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
-             std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
+             juce::KeyListener& keys, std::function<void()> show_plugin_settings,
+             std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
-          modulation_model_(session, engine), chain_(chain, plugins), modulation_(modulation_model_),
+          modulation_model_(session, engine), chain_(chain, plugins, keys),
+          modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -132,7 +134,7 @@ public:
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
-        status_.settings_button().onClick = [&audio] { audio.show_settings(); };
+        status_.settings_button().onClick = [&audio, &keys] { audio.show_settings(keys); };
         status_.plugin_settings_button().onClick = std::move(show_plugin_settings);
         status_.midi_ports_button().onClick = std::move(show_midi_ports);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
@@ -326,12 +328,13 @@ public:
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
+          keys_(*commands.getKeyMappings()),
           show_plugin_settings_(std::move(show_plugin_settings)),
           show_midi_ports_(std::move(show_midi_ports))
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
-        addKeyListener(commands.getKeyMappings());
+        addKeyListener(&keys_);
         show_project();
         setResizable(true, true);
         // Tall enough for some rows of the Grid above the detail area, if
@@ -363,7 +366,7 @@ public:
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, relink_, notes_, plugins_, audio_,
-                                     show_plugin_settings_, show_midi_ports_),
+                                     keys_, show_plugin_settings_, show_midi_ports_),
                         false);
         show_scan_problems_in_view();
         show_preferences_error_in_view();
@@ -477,6 +480,7 @@ private:
     NoteEditorModel& notes_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
+    juce::KeyListener& keys_; // the keys of the menu commands
     std::function<void()> show_plugin_settings_;
     std::function<void()> show_midi_ports_;
     std::optional<std::string> autosave_error_;
@@ -812,10 +816,9 @@ private:
         try {
             if (plugin_window_ == nullptr) {
                 plugin_window_ = std::make_unique<PluginSettingsWindow>(
-                    *plugin_settings_, commands_.getKeyMappings());
+                    "Plugin settings", *commands_.getKeyMappings(), *plugin_settings_);
             }
-            plugin_window_->setVisible(true);
-            plugin_window_->toFront(true);
+            plugin_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
         }
@@ -842,11 +845,10 @@ private:
             midi_ports_->set_ports(std::move(inputs), audio_.settings().midi_outputs);
             if (midi_ports_window_ == nullptr) {
                 midi_ports_window_ = std::make_unique<MidiPortSettingsWindow>(
-                    *midi_ports_, commands_.getKeyMappings());
+                    "MIDI ports", *commands_.getKeyMappings(), *midi_ports_);
             }
             midi_ports_window_->page().refresh();
-            midi_ports_window_->setVisible(true);
-            midi_ports_window_->toFront(true);
+            midi_ports_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("MIDI ports: ") + problem.what());
         }
@@ -863,11 +865,10 @@ private:
             if (history_window_ == nullptr) {
                 history_model_ = std::make_unique<HistoryModel>(*session_);
                 history_window_ = std::make_unique<HistoryWindow>(
-                    *history_model_, commands_.getKeyMappings(),
+                    "History", *commands_.getKeyMappings(), *history_model_,
                     [this] { commands_.commandStatusChanged(); });
             }
-            history_window_->setVisible(true);
-            history_window_->toFront(true);
+            history_window_->bring_forward();
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("History: ") + problem.what());
         }

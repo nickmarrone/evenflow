@@ -2,6 +2,7 @@
 
 #include "parameter_panel.hpp"
 
+#include "keyboard_focus.hpp"
 #include "value_slider.hpp"
 
 #include <algorithm>
@@ -39,8 +40,7 @@ public:
         }
         slider_.setSliderStyle(juce::Slider::LinearHorizontal);
         slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height - 4);
-        slider_.setWantsKeyboardFocus(false);
-        slider_.setMouseClickGrabsKeyboardFocus(false);
+        keep_focus_away(slider_);
         slider_.setTooltip("Double-click for the default");
         slider_.setValue(row.value, juce::dontSendNotification);
         slider_.onValueChange = [this] { edited_(id_, slider_.getValue()); };
@@ -90,8 +90,7 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
     addAndMakeVisible(search_);
 
     refresh_.setTooltip("Reads the plugin's values again");
-    refresh_.setWantsKeyboardFocus(false);
-    refresh_.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(refresh_);
     refresh_.onClick = [this] {
         model_.refresh();
         update();
@@ -103,8 +102,7 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
     addAndMakeVisible(said_);
 
     list_.setRowHeight(row_height);
-    list_.setWantsKeyboardFocus(false);
-    list_.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(list_);
     addAndMakeVisible(list_);
     setSize(preferred_width, preferred_height);
     update();
@@ -166,29 +164,6 @@ void ParameterPanel::edited(std::uint32_t id, double value)
     // The model's own view of the value, kept for the search to come back to;
     // the rows are not rebuilt while the slider is held.
     view_ = model_.view();
-}
-
-ParameterWindow::ParameterWindow(ParameterPanelModel& model)
-    : DocumentWindow("Parameters",
-                     juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
-                         juce::ResizableWindow::backgroundColourId),
-                     DocumentWindow::closeButton)
-{
-    panel_ = new ParameterPanel(model);
-    setContentOwned(panel_, true);
-    setUsingNativeTitleBar(true);
-    setResizable(true, false);
-    centreWithSize(getWidth(), getHeight());
-}
-
-void ParameterWindow::show_for(ParameterPanelModel& model, engine::DeviceId device,
-                               const std::string& title)
-{
-    model.open(device, title);
-    setName(juce::String(title));
-    panel_->update();
-    setVisible(true);
-    toFront(true);
 }
 
 } // namespace evenflow::app

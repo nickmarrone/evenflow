@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "tool_window.hpp"
+
 #include <evenflow/app/history_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -46,15 +48,6 @@ private:
     juce::Label problem_;
 };
 
-// A window of its own for the list, not a dialog: it does not block the main
-// window or playback. Closing it only hides it. Keys the window does not use
-// go to `keys`, so Space still plays and stops, and Undo and Redo still work,
-// from here.
-class HistoryWindow final : public juce::DocumentWindow {
-public:
-    HistoryWindow(HistoryModel& model, juce::KeyListener* keys, std::function<void()> jumped);
-
-    void closeButtonPressed() override { setVisible(false); }
-};
+using HistoryWindow = ToolWindow<HistoryList>;
 
 } // namespace evenflow::app

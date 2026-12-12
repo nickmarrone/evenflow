@@ -2,6 +2,7 @@
 
 #include "chain_view.hpp"
 
+#include "keyboard_focus.hpp"
 #include "value_slider.hpp"
 
 #include <algorithm>
@@ -31,14 +32,6 @@ constexpr int clock_width = 420;
 constexpr int pitch_gate_outputs_width = 420;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
-
-// Space plays and stops from wherever the user last clicked, so a click on a
-// button does not make the button take the space bar.
-void keep_focus_away(juce::Component& component)
-{
-    component.setWantsKeyboardFocus(false);
-    component.setMouseClickGrabsKeyboardFocus(false);
-}
 
 bool needs_attention(const InstrumentStatus& status)
 {
@@ -850,17 +843,17 @@ private:
 
 // ---- The view ----------------------------------------------------------------
 
-ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog)
+ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog, juce::KeyListener& keys)
     : model_(model),
       catalog_(catalog),
+      keys_(keys),
       parameters_(model.parameter_source()),
       strip_(std::make_unique<Strip>())
 {
     viewport_.setViewedComponent(strip_.get(), false);
     viewport_.setScrollBarsShown(false, true);
     viewport_.setScrollBarThickness(8);
-    viewport_.setWantsKeyboardFocus(false);
-    viewport_.setMouseClickGrabsKeyboardFocus(false);
+    keep_focus_away(viewport_);
     addAndMakeVisible(viewport_);
 
     add_effect_.setTooltip("Adds an audio effect at the end of this track's chain");
@@ -1047,10 +1040,14 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
 {
     try {
         if (parameter_window_ == nullptr) {
-            parameter_window_ = std::make_unique<ParameterWindow>(parameters_);
+            parameter_window_ =
+                std::make_unique<ParameterWindow>("Parameters", keys_, parameters_);
         }
         const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
-        parameter_window_->show_for(parameters_, device, track + title);
+        parameters_.open(device, track + title);
+        parameter_window_->setName(juce::String(track + title));
+        parameter_window_->page().update();
+        parameter_window_->bring_forward();
     } catch (const std::exception& problem) {
         juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
     }

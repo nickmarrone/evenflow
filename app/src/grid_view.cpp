@@ -2,6 +2,7 @@
 
 #include "grid_view.hpp"
 #include "juce_text.hpp"
+#include "keyboard_focus.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -654,8 +655,7 @@ void GridView::sync_structure()
         }
         auto button = std::make_unique<juce::TextButton>("Stop");
         button->setTooltip("Stops this track's clip");
-        button->setWantsKeyboardFocus(false);
-        button->setMouseClickGrabsKeyboardFocus(false);
+        keep_focus_away(*button);
         // By id, so it stops the track it was made for whatever has moved.
         button->onClick = [this, id] {
             if (const auto position = model_.track_position(id)) {
