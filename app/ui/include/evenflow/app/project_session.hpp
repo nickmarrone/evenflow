@@ -3,12 +3,14 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -26,6 +28,11 @@ namespace evenflow::app {
 // (references to the old ones are then dangling, so a view over them must be
 // rebuilt), stops the transport, and hands the new Project and its tempo to
 // the engine.
+//
+// It keeps the Project's undo history (PRJ-30, PRJ-31), which starts empty
+// with each Project. Every model records its edits there; undo(), redo() and
+// go_to() put an earlier or later document back and hand it to the engine as
+// any edit is (RT-2): with one update, the tempo given to the Transport too.
 //
 // UI thread only. The engine must outlive the session.
 class ProjectSession {
@@ -45,12 +52,40 @@ public:
     [[nodiscard]] engine::Project& project() noexcept { return *project_; }
     [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
     [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }
+    // The Project's undo history. Replaced, as the models are, with the Project.
+    [[nodiscard]] UndoHistory& history() noexcept { return *history_; }
+    [[nodiscard]] const UndoHistory& history() const noexcept { return *history_; }
 
     // Counts the Projects the session has shown: it changes whenever the
     // Project is replaced (a new one, an opened one). Track ids are only
     // unique within a Project, so a menu or a picker that outlives an Open
     // keeps this with the id and acts on neither if it has changed.
+    //
+    // An undo or a redo does not change it. The Project never makes an id
+    // twice while it is open, undone or not (Project::restore()), so a
+    // {generation, id} kept across an undo still names the same clip, track
+    // or device, or names nothing if the undo took it away.
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+
+    // ---- Undo (PRJ-30) ------------------------------------------------------
+    //
+    // Take back the last step, or do again the one taken back, and hand the
+    // Project to the engine. Return false, changing nothing, if there is none.
+    // Clips playing that are in both documents play on.
+    bool undo();
+    bool redo();
+    // Puts the document back as it was after `position` steps of the history
+    // (PRJ-32), as undo() and redo() do.
+    bool go_to(std::size_t position);
+
+    // ---- The Project's own settings -----------------------------------------
+    //
+    // The tempo (TR-4), which the Transport plays at once; the edits of one
+    // drag, passed with its Gesture, are one undo step.
+    void set_tempo(engine::Tempo tempo, Gesture gesture = {});
+    // The time signature (TR-5), handed to the engine. Throws
+    // std::invalid_argument, changing nothing, unless it is valid.
+    void set_time_signature(engine::TimeSignature signature);
 
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }
@@ -100,10 +135,13 @@ private:
     void show(std::unique_ptr<engine::Project> project);
     void install(std::unique_ptr<engine::Project> project);
     void watch_for_autosave();
+    // Hands the Project the history has just restored to the engine.
+    void restored();
 
     engine::Engine& engine_;
     engine::MediaServices services_;
     std::unique_ptr<engine::Project> project_;
+    std::unique_ptr<UndoHistory> history_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;

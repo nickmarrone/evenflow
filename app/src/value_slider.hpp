@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/undo_history.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -11,7 +12,8 @@ namespace evenflow::app {
 // one, it is a ValueSlider, so they all behave alike:
 //   - the user can type a value in the text box, with its unit or an SI prefix;
 //   - double-clicking resets it to its default;
-//   - while it is dragged, a popup shows its value and unit.
+//   - while it is dragged, a popup shows its value and unit;
+//   - the edits of one drag are one undo step (PRJ-30): pass gesture() with them.
 // The parsing, range and wording come from ControlModel, so they are tested
 // without a window.
 class ValueSlider final : public juce::Slider {
@@ -21,11 +23,19 @@ public:
     // The slider's value and text come from here.
     [[nodiscard]] const ControlModel& model() const noexcept { return model_; }
 
+    // The drag going on, made when it started; none when the value comes from
+    // a typed value, a reset or the keyboard, each of which is a step of its own.
+    [[nodiscard]] Gesture gesture() const noexcept { return gesture_; }
+
+    void startedDragging() override { gesture_ = Gesture::start(); }
+    void stoppedDragging() override { gesture_ = {}; }
+
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
 
 private:
     ControlModel model_;
+    Gesture gesture_;
 };
 
 } // namespace evenflow::app

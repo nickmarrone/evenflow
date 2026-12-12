@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/undo_history.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+
+using evenflow::app::Gesture;
+using evenflow::app::UndoHistory;
+using evenflow::engine::Project;
+using evenflow::engine::project_document;
+using evenflow::engine::TrackId;
+
+namespace {
+
+struct Fixture {
+    Project project{std::filesystem::temp_directory_path() / "evenflow-undo-history-test", 4};
+    TrackId track = project.add_audio_track("Audio 1");
+    UndoHistory history{project};
+};
+
+} // namespace
+
+TEST_CASE("Each recorded edit is a step that undo takes back and redo does again",
+          "[app][PRJ-30]")
+{
+    Fixture f;
+    const std::string start = project_document(f.project);
+    CHECK_FALSE(f.history.can_undo());
+    CHECK_FALSE(f.history.can_redo());
+    CHECK(f.history.undo_name().empty());
+    CHECK_FALSE(f.history.undo());
+
+    f.project.rename_track(f.track, "Drums");
+    f.history.record("Rename Track");
+    const std::string renamed = project_document(f.project);
+    f.project.set_track_volume(f.track, -12.0);
+    f.history.record("Change Volume");
+    const std::string louder = project_document(f.project);
+
+    CHECK(f.history.size() == 2);
+    CHECK(f.history.position() == 2);
+    CHECK(f.history.name(0) == "Rename Track");
+    CHECK(f.history.undo_name() == "Change Volume");
+    CHECK(f.history.redo_name().empty());
+
+    REQUIRE(f.history.undo());
+    CHECK(project_document(f.project) == renamed);
+    CHECK(f.history.undo_name() == "Rename Track");
+    CHECK(f.history.redo_name() == "Change Volume");
+    REQUIRE(f.history.undo());
+    CHECK(project_document(f.project) == start);
+    CHECK_FALSE(f.history.can_undo());
+    CHECK_FALSE(f.history.undo());
+
+    REQUIRE(f.history.redo());
+    REQUIRE(f.history.redo());
+    CHECK(project_document(f.project) == louder);
+    CHECK_FALSE(f.history.redo());
+}
+
+TEST_CASE("An edit that changes nothing is no step, and a new edit discards what was undone",
+          "[app][PRJ-30]")
+{
+    Fixture f;
+    f.project.rename_track(f.track, "Audio 1");
+    f.history.record("Rename Track");
+    CHECK(f.history.size() == 0);
+
+    f.project.rename_track(f.track, "A");
+    f.history.record("Rename Track");
+    f.project.rename_track(f.track, "B");
+    f.history.record("Rename Track");
+    REQUIRE(f.history.undo());
+    // Nothing changed since the undo: the step undone is still there to redo.
+    f.history.record("Rename Track");
+    CHECK(f.history.can_redo());
+
+    f.project.set_track_mute(f.track, true);
+    f.history.record("Mute Track");
+    CHECK(f.history.size() == 2);
+    CHECK(f.history.name(1) == "Mute Track");
+    CHECK_FALSE(f.history.can_redo());
+}
+
+TEST_CASE("A gesture's edits are one step, and any other edit or an undo ends it",
+          "[app][PRJ-30]")
+{
+    Fixture f;
+    const Gesture drag = Gesture::start();
+    CHECK(drag);
+    CHECK_FALSE(Gesture{});
+    CHECK_FALSE(drag == Gesture::start());
+
+    for (int n = 1; n <= 20; ++n) {
+        f.project.set_track_volume(f.track, -static_cast<double>(n));
+        f.history.record("Change Volume", drag);
+    }
+    CHECK(f.history.size() == 1);
+    REQUIRE(f.history.undo());
+    CHECK(f.project.track(f.track).mixer.volume_db == 0.0);
+    REQUIRE(f.history.redo());
+    CHECK(f.project.track(f.track).mixer.volume_db == -20.0);
+
+    // After a redo the gesture is over, even if its view never said so.
+    f.project.set_track_volume(f.track, -30.0);
+    f.history.record("Change Volume", drag);
+    CHECK(f.history.size() == 2);
+
+    // Another edit in between: the gesture's next edit is a step of its own.
+    f.project.rename_track(f.track, "X");
+    f.history.record("Rename Track");
+    f.project.set_track_volume(f.track, -31.0);
+    f.history.record("Change Volume", drag);
+    CHECK(f.history.size() == 4);
+
+    // Without a gesture, each edit is a step.
+    f.project.set_track_pan(f.track, 0.5);
+    f.history.record("Change Pan");
+    f.project.set_track_pan(f.track, 0.6);
+    f.history.record("Change Pan");
+    CHECK(f.history.size() == 6);
+}
+
+TEST_CASE("An edit nobody recorded is what an undo takes back", "[app][PRJ-30]")
+{
+    Fixture f;
+    f.project.rename_track(f.track, "Recorded");
+    f.history.record("Rename Track");
+    f.project.rename_track(f.track, "Not recorded");
+
+    REQUIRE(f.history.undo());
+    CHECK(f.project.track(f.track).name == "Recorded");
+    CHECK(f.history.redo_name() == "Edit");
+}
+
+TEST_CASE("The history jumps to any step, and knows the one that was saved", "[app][PRJ-30][PRJ-32]")
+{
+    Fixture f;
+    std::string documents[4];
+    documents[0] = project_document(f.project);
+    for (int n = 1; n <= 3; ++n) {
+        f.project.rename_track(f.track, "Name " + std::to_string(n));
+        f.history.record("Rename Track");
+        documents[n] = project_document(f.project);
+    }
+    f.history.mark_saved();
+    CHECK(f.history.saved_position() == 3u);
+
+    REQUIRE(f.history.go_to(1));
+    CHECK(project_document(f.project) == documents[1]);
+    CHECK(f.history.position() == 1);
+    CHECK_FALSE(f.history.go_to(1));
+    CHECK_FALSE(f.history.go_to(4));
+    REQUIRE(f.history.go_to(3));
+    CHECK(project_document(f.project) == documents[3]);
+    REQUIRE(f.history.go_to(0));
+    CHECK(project_document(f.project) == documents[0]);
+
+    // The saved step is discarded by a new edit: no step is the saved one.
+    f.project.set_track_mute(f.track, true);
+    f.history.record("Mute Track");
+    CHECK_FALSE(f.history.saved_position().has_value());
+}

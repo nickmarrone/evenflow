@@ -158,7 +158,7 @@ void ChainModel::poll()
 }
 
 template <class Make>
-std::string ChainModel::edit(const Target& target, Make&& make)
+std::string ChainModel::edit(const Target& target, std::string name, Make&& make)
 {
     const engine::Track* track = find(target);
     if (track == nullptr) {
@@ -169,6 +169,7 @@ std::string ChainModel::edit(const Target& target, Make&& make)
         std::string message = make(*track, changed);
         if (message.empty() && changed) {
             hand_over();
+            session_.history().record(std::move(name));
         }
         return message;
     } catch (const std::exception&) {
@@ -182,7 +183,7 @@ std::string ChainModel::edit(const Target& target, Make&& make)
 
 std::string ChainModel::choose_instrument(const Target& target, const InstrumentChoice& choice)
 {
-    return edit(target, [&](const engine::Track& track, bool& changed) -> std::string {
+    return edit(target, "Choose Instrument", [&](const engine::Track& track, bool& changed) -> std::string {
         const engine::PluginInfo* plugin = catalog_.find(choice.format, choice.id);
         if (plugin == nullptr) {
             return quoted(choice.name) + " is no longer installed.";
@@ -205,7 +206,7 @@ std::string ChainModel::choose_instrument(const Target& target, const Instrument
 
 std::string ChainModel::remove_instrument(const Target& target)
 {
-    return edit(target, [&](const engine::Track& track, bool& changed) -> std::string {
+    return edit(target, "Remove Instrument", [&](const engine::Track& track, bool& changed) -> std::string {
         if (!track.instrument) {
             changed = false;
             return {};
@@ -219,7 +220,7 @@ std::string ChainModel::remove_instrument(const Target& target)
 
 std::string ChainModel::add_effect(const Target& target, const EffectChoice& choice)
 {
-    return edit(target, [&](const engine::Track& track, bool&) -> std::string {
+    return edit(target, "Add Effect", [&](const engine::Track& track, bool&) -> std::string {
         const engine::PluginInfo* plugin = catalog_.find(choice.format, choice.id);
         if (plugin == nullptr) {
             return quoted(choice.name) + " is no longer installed.";
@@ -237,7 +238,7 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
 
 std::string ChainModel::remove_effect(const Target& target, engine::DeviceId device)
 {
-    return edit(target, [&](const engine::Track& track, bool&) -> std::string {
+    return edit(target, "Remove Effect", [&](const engine::Track& track, bool&) -> std::string {
         if (device_in(track.plugin_effects, device) == nullptr) {
             return "That effect is no longer on the track.";
         }
@@ -263,7 +264,7 @@ const char* const device_gone = "That device is no longer on the track.";
 
 std::string ChainModel::add_cv_level_device(const Target& target)
 {
-    return edit(target, [&](const engine::Track&, bool&) -> std::string {
+    return edit(target, "Add CV Level Device", [&](const engine::Track&, bool&) -> std::string {
         const DeviceOutputs available = outputs();
         std::optional<std::string> output;
         if (!available.cv.empty()) {
@@ -276,7 +277,7 @@ std::string ChainModel::add_cv_level_device(const Target& target)
 
 std::string ChainModel::remove_cv_level_device(const Target& target, engine::DeviceId device)
 {
-    return edit(target, [&](const engine::Track& track, bool&) -> std::string {
+    return edit(target, "Remove CV Level Device", [&](const engine::Track& track, bool&) -> std::string {
         if (device_in(track.cv_level_devices, device) == nullptr) {
             return device_gone;
         }
@@ -288,7 +289,7 @@ std::string ChainModel::remove_cv_level_device(const Target& target, engine::Dev
 std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId device,
                                       const std::optional<std::string>& output)
 {
-    return edit(target, [&](const engine::Track& track, bool& changed) -> std::string {
+    return edit(target, "Change CV Output", [&](const engine::Track& track, bool& changed) -> std::string {
         const auto* found = device_in(track.cv_level_devices, device);
         if (found == nullptr) {
             return device_gone;
@@ -309,7 +310,8 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
     });
 }
 
-std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts)
+std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts,
+                                     Gesture gesture)
 {
     const engine::Track* track = find(target);
     if (track == nullptr) {
@@ -329,6 +331,7 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
         } else {
             hand_over();
         }
+        session_.history().record("Change CV Level", gesture);
     } catch (const std::exception&) {
         return could_not;
     }
@@ -339,7 +342,7 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
 
 std::string ChainModel::set_midi_port(const Target& target, const std::optional<std::string>& port)
 {
-    return edit(target, [&](const engine::Track& track, bool& changed) -> std::string {
+    return edit(target, "Change MIDI Port", [&](const engine::Track& track, bool& changed) -> std::string {
         if (track.kind != engine::TrackKind::midi) {
             return "Only a MIDI Track has a MIDI output.";
         }
@@ -369,7 +372,7 @@ std::string ChainModel::set_midi_port(const Target& target, const std::optional<
 
 std::string ChainModel::set_midi_channel(const Target& target, int channel)
 {
-    return edit(target, [&](const engine::Track& track, bool& changed) -> std::string {
+    return edit(target, "Change MIDI Channel", [&](const engine::Track& track, bool& changed) -> std::string {
         if (track.kind != engine::TrackKind::midi) {
             return "Only a MIDI Track has a MIDI output.";
         }

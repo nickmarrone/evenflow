@@ -12,9 +12,12 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace evenflow::engine {
 namespace {
@@ -85,7 +88,7 @@ Project::Project(std::filesystem::path folder, std::size_t scene_count, MediaSer
     : folder_(std::move(folder)), services_(std::move(services))
 {
     for (std::size_t n = 0; n < scene_count; ++n) {
-        scenes_.push_back(Scene{.id = SceneId{next_id_++}, .name = {}, .colour = std::nullopt});
+        scenes_.push_back(Scene{.id = SceneId{new_id()}, .name = {}, .colour = std::nullopt});
     }
 }
 
@@ -170,7 +173,7 @@ TrackId Project::add_midi_track(std::string name)
 
 TrackId Project::add_track(TrackKind kind, std::string name)
 {
-    const TrackId id{next_id_++};
+    const TrackId id{new_id()};
     tracks_.push_back(Track{.id = id,
                             .kind = kind,
                             .name = std::move(name),
@@ -187,14 +190,14 @@ TrackId Project::add_track(TrackKind kind, std::string name)
 AudioClip Project::copy_of(const AudioClip& clip)
 {
     AudioClip copy = clip;
-    copy.id = ClipId{next_id_++};
+    copy.id = ClipId{new_id()};
     return copy;
 }
 
 MidiClip Project::copy_of(const MidiClip& clip)
 {
     MidiClip copy = clip;
-    copy.id = ClipId{next_id_++};
+    copy.id = ClipId{new_id()};
     return copy;
 }
 
@@ -208,7 +211,7 @@ TrackId Project::duplicate_track(TrackId track)
 {
     // Copied first: adding to tracks_ may move the original.
     Track copy = find_track(tracks_, track);
-    copy.id = TrackId{next_id_++};
+    copy.id = TrackId{new_id()};
     copy.name += " copy";
     // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
     copy.mixer.solo = false;
@@ -221,13 +224,13 @@ TrackId Project::duplicate_track(TrackId track)
         }
     }
     for (CvLevelDevice& device : copy.cv_level_devices) {
-        device.id = DeviceId{next_id_++};
+        device.id = DeviceId{new_id()};
     }
     if (copy.instrument) {
-        copy.instrument->id = DeviceId{next_id_++};
+        copy.instrument->id = DeviceId{new_id()};
     }
     for (PluginDevice& effect : copy.plugin_effects) {
-        effect.id = DeviceId{next_id_++};
+        effect.id = DeviceId{new_id()};
     }
     const TrackId id = copy.id;
     const auto position = &find_track(tracks_, track) - tracks_.data();
@@ -252,7 +255,7 @@ DeviceId Project::add_cv_level_device(TrackId track, std::optional<std::string> 
     if (!std::isfinite(level_volts) || (output && output->empty())) {
         throw std::invalid_argument("Project: a CV level is a finite number of volts");
     }
-    const DeviceId id{next_id_++};
+    const DeviceId id{new_id()};
     target.cv_level_devices.push_back(
         CvLevelDevice{.id = id, .output = std::move(output), .level_volts = level_volts});
     return id;
@@ -293,7 +296,7 @@ DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
     if (!is_instrument(plugin)) {
         throw std::invalid_argument("Project: only an instrument goes in the Instrument position");
     }
-    const DeviceId id{next_id_++};
+    const DeviceId id{new_id()};
     target.instrument =
         PluginDevice{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name};
     return id;
@@ -310,7 +313,7 @@ DeviceId Project::add_plugin_effect(TrackId track, const PluginInfo& plugin)
     if (!is_audio_effect(plugin)) {
         throw std::invalid_argument("Project: only an audio effect goes in a track's effects");
     }
-    const DeviceId id{next_id_++};
+    const DeviceId id{new_id()};
     target.plugin_effects.push_back(
         PluginDevice{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name});
     return id;
@@ -354,7 +357,7 @@ Scene& Project::scene_at(std::size_t scene)
 SceneId Project::add_scene(std::string name, std::size_t index)
 {
     index = std::min(index, scenes_.size());
-    const SceneId id{next_id_++};
+    const SceneId id{new_id()};
     scenes_.insert(scenes_.begin() + static_cast<std::ptrdiff_t>(index),
                    Scene{.id = id, .name = std::move(name), .colour = std::nullopt});
     for (Track& track : tracks_) {
@@ -375,7 +378,7 @@ void Project::remove_scene(std::size_t scene)
 SceneId Project::duplicate_scene(std::size_t scene)
 {
     Scene copy = scene_at(scene);
-    copy.id = SceneId{next_id_++};
+    copy.id = SceneId{new_id()};
     const SceneId id = copy.id;
     scenes_.insert(scenes_.begin() + static_cast<std::ptrdiff_t>(scene) + 1, std::move(copy));
     for (Track& track : tracks_) {
@@ -537,7 +540,7 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
         overview = start_overview(folder_ / stored, audio);
     }
     AudioClip clip;
-    clip.id = ClipId{next_id_++};
+    clip.id = ClipId{new_id()};
     clip.name = utf8(file.stem());
     clip.file = std::move(stored);
     clip.audio = std::move(audio);
@@ -719,7 +722,7 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
     Slot& target = slot(track, scene);
     require_midi_track(find_track(tracks_, track));
     MidiClip clip;
-    clip.id = ClipId{next_id_++};
+    clip.id = ClipId{new_id()};
     clip.name = "MIDI clip";
     clip.length = time_signature_.ticks_per_bar();
     target.clip.reset();
@@ -746,7 +749,7 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
     std::vector<ClipId> ids;
     for (std::size_t n = 0; n < parts.size(); ++n) {
         MidiClip clip;
-        clip.id = ClipId{next_id_++};
+        clip.id = ClipId{new_id()};
         clip.name = !parts[n].name.empty() ? std::move(parts[n].name)
                     : parts.size() > 1     ? utf8(file.stem()) + " " + std::to_string(n + 1)
                                            : utf8(file.stem());
@@ -938,6 +941,247 @@ Project::start_overview(const std::filesystem::path& stored, const std::shared_p
         }
     });
     return overview;
+}
+
+// ---- Undo (PRJ-30) ----------------------------------------------------------
+
+namespace {
+
+// A copy of the track without its Slots. The binding names every member of a
+// Track, so it stops compiling when Track gains one: none can be left out of a
+// snapshot by mistake.
+Track head_of(const Track& track)
+{
+    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, instrument,
+                 plugin_effects, midi_output] = track;
+    (void)slots;
+    return Track{.id = id,
+                 .kind = kind,
+                 .name = name,
+                 .colour = colour,
+                 .slots = {},
+                 .mixer = mixer,
+                 .cv_level_devices = cv_level_devices,
+                 .instrument = instrument,
+                 .plugin_effects = plugin_effects,
+                 .midi_output = midi_output};
+}
+
+// The id of the clip in the Slot, if it holds one.
+std::optional<ClipId> clip_in_slot(const Slot& slot) noexcept
+{
+    if (slot.clip) {
+        return slot.clip->id;
+    }
+    if (slot.midi_clip) {
+        return slot.midi_clip->id;
+    }
+    return std::nullopt;
+}
+
+// The element of `items` that `matches`, trying position `hint` first; null if
+// none does.
+template <typename Items, typename Matches>
+const typename Items::value_type* find_from(const Items& items, std::size_t hint, Matches matches)
+{
+    if (hint < items.size() && matches(items[hint])) {
+        return &items[hint];
+    }
+    for (const auto& item : items) {
+        if (matches(item)) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::uint64_t Project::new_id() noexcept
+{
+    const std::uint64_t id = std::max(next_id_, unmade_id_);
+    next_id_ = id + 1;
+    unmade_id_ = id + 1;
+    return id;
+}
+
+ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
+{
+    using Part = ProjectSnapshot::TrackPart;
+    using SharedSlot = std::shared_ptr<const Slot>;
+
+    ProjectSnapshot shot;
+    shot.scenes_ = scenes_;
+    shot.tempo_ = tempo_;
+    shot.time_signature_ = time_signature_;
+    shot.launch_quantization_ = launch_quantization_;
+    shot.main_volume_db_ = main_volume_db_;
+    shot.next_id_ = next_id_;
+
+    // Every empty Slot is the same one, the previous snapshot's if it has one.
+    SharedSlot empty;
+    if (previous != nullptr) {
+        for (const auto& part : previous->tracks_) {
+            const auto* found = find_from(part->slots, 0,
+                                          [](const SharedSlot& slot) { return slot->empty(); });
+            if (found != nullptr) {
+                empty = *found;
+                break;
+            }
+        }
+    }
+
+    shot.tracks_.reserve(tracks_.size());
+    for (std::size_t t = 0; t < tracks_.size(); ++t) {
+        const Track& track = tracks_[t];
+        const std::shared_ptr<const Part>* before = nullptr;
+        if (previous != nullptr) {
+            before = find_from(previous->tracks_, t, [&track](const std::shared_ptr<const Part>& part) {
+                return part->head.id == track.id;
+            });
+        }
+        Part part{.head = head_of(track), .slots = {}};
+        part.slots.reserve(track.slots.size());
+        bool same = before != nullptr && (*before)->head == part.head
+                    && (*before)->slots.size() == track.slots.size();
+        for (std::size_t s = 0; s < track.slots.size(); ++s) {
+            const Slot& slot = track.slots[s];
+            SharedSlot kept;
+            if (slot.empty()) {
+                if (!empty) {
+                    empty = std::make_shared<const Slot>();
+                }
+                kept = empty;
+            } else if (before != nullptr) {
+                const std::optional<ClipId> clip = clip_in_slot(slot);
+                const auto* found = find_from((*before)->slots, s, [&clip](const SharedSlot& old) {
+                    return clip_in_slot(*old) == clip;
+                });
+                if (found != nullptr && **found == slot) {
+                    kept = *found;
+                }
+            }
+            if (!kept) {
+                kept = std::make_shared<const Slot>(slot);
+            }
+            same = same && kept == (*before)->slots[s];
+            part.slots.push_back(std::move(kept));
+        }
+        shot.tracks_.push_back(same ? *before : std::make_shared<const Part>(std::move(part)));
+    }
+    return shot;
+}
+
+void Project::restore(const ProjectSnapshot& snapshot)
+{
+    std::vector<Track> tracks;
+    tracks.reserve(snapshot.tracks_.size());
+    for (const auto& part : snapshot.tracks_) {
+        Track track = part->head;
+        track.slots.reserve(part->slots.size());
+        for (const auto& slot : part->slots) {
+            track.slots.push_back(*slot);
+        }
+        tracks.push_back(std::move(track));
+    }
+    tracks_ = std::move(tracks);
+    scenes_ = snapshot.scenes_;
+    tempo_ = snapshot.tempo_;
+    time_signature_ = snapshot.time_signature_;
+    launch_quantization_ = snapshot.launch_quantization_;
+    main_volume_db_ = snapshot.main_volume_db_;
+    unmade_id_ = std::max(unmade_id_, next_id_);
+    next_id_ = snapshot.next_id_;
+}
+
+bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
+{
+    if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
+        || a.launch_quantization_ != b.launch_quantization_
+        || a.main_volume_db_ != b.main_volume_db_
+        || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
+        return false;
+    }
+    for (std::size_t t = 0; t < a.tracks_.size(); ++t) {
+        const auto& x = a.tracks_[t];
+        const auto& y = b.tracks_[t];
+        if (x == y) {
+            continue;
+        }
+        if (!(x->head == y->head) || x->slots.size() != y->slots.size()) {
+            return false;
+        }
+        for (std::size_t s = 0; s < x->slots.size(); ++s) {
+            if (x->slots[s] != y->slots[s] && !(*x->slots[s] == *y->slots[s])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+namespace {
+
+std::size_t bytes_of(const std::string& text) noexcept
+{
+    return text.capacity() + 1;
+}
+
+std::size_t bytes_of(const Track& head) noexcept
+{
+    std::size_t bytes = sizeof(Track) + bytes_of(head.name);
+    bytes += head.cv_level_devices.capacity() * sizeof(CvLevelDevice);
+    bytes += head.plugin_effects.capacity() * sizeof(PluginDevice);
+    return bytes;
+}
+
+std::size_t bytes_of(const Slot& slot) noexcept
+{
+    std::size_t bytes = sizeof(Slot);
+    if (slot.clip) {
+        bytes += bytes_of(slot.clip->name) + slot.clip->file.native().capacity()
+                 + slot.clip->anchors.capacity() * sizeof(Anchor);
+    }
+    if (slot.midi_clip) {
+        bytes += bytes_of(slot.midi_clip->name)
+                 + slot.midi_clip->notes.capacity() * sizeof(MidiNote);
+    }
+    return bytes;
+}
+
+} // namespace
+
+std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
+{
+    std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
+                        + tracks_.capacity() * sizeof(tracks_.front());
+    for (const Scene& scene : scenes_) {
+        bytes += bytes_of(scene.name);
+    }
+    const auto shares_part = [&other](const std::shared_ptr<const TrackPart>& part) {
+        return std::ranges::find(other.tracks_, part) != other.tracks_.end();
+    };
+    const auto shares_slot = [&other](const std::shared_ptr<const Slot>& slot) {
+        return std::ranges::any_of(other.tracks_, [&slot](const auto& part) {
+            return std::ranges::find(part->slots, slot) != part->slots.end();
+        });
+    };
+    std::vector<const Slot*> counted;
+    for (const auto& part : tracks_) {
+        if (shares_part(part)) {
+            continue;
+        }
+        bytes += sizeof(TrackPart) + bytes_of(part->head)
+                 + part->slots.capacity() * sizeof(part->slots.front());
+        for (const auto& slot : part->slots) {
+            if (std::ranges::find(counted, slot.get()) != counted.end() || shares_slot(slot)) {
+                continue;
+            }
+            counted.push_back(slot.get());
+            bytes += bytes_of(*slot);
+        }
+    }
+    return bytes;
 }
 
 } // namespace evenflow::engine

@@ -78,7 +78,8 @@ MixerView::MixerView(MixerModel& model, SharedScroll& scroll) : model_(model), s
     main_->name.setText("Main", juce::dontSendNotification);
     main_->volume.setTooltip("Main volume (double-click to reset to 0 dB)");
     main_->volume.onValueChange = [this] {
-        model_.set_main_volume_db(MixerModel::volume_from_control(main_->volume.getValue()));
+        model_.set_main_volume_db(MixerModel::volume_from_control(main_->volume.getValue()),
+                                  main_->volume.gesture());
     };
     main_->meter.on_clear_clip = [this] { model_.reset_main_clip(); };
     addAndMakeVisible(main_->name);
@@ -109,12 +110,13 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     const auto position = [this, track] { return model_.track_position(track); };
     s.volume.onValueChange = [this, position, &s] {
         if (const auto at = position()) {
-            model_.set_volume_db(*at, MixerModel::volume_from_control(s.volume.getValue()));
+            model_.set_volume_db(*at, MixerModel::volume_from_control(s.volume.getValue()),
+                                 s.volume.gesture());
         }
     };
     s.pan.onValueChange = [this, position, &s] {
         if (const auto at = position()) {
-            model_.set_pan(*at, MixerModel::pan_from_control(s.pan.getValue()));
+            model_.set_pan(*at, MixerModel::pan_from_control(s.pan.getValue()), s.pan.gesture());
         }
     };
     s.mute.onClick = [this, position] {

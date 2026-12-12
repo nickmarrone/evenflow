@@ -297,7 +297,7 @@ public:
         level_.setTooltip("The level in volts across the output's span; double-click for 0 V");
         level_.onValueChange = [this] {
             const std::string message =
-                model().set_cv_level(target_, device_, level_.getValue());
+                model().set_cv_level(target_, device_, level_.getValue(), level_.gesture());
             if (message != said_) {
                 said_ = message;
                 done(message);

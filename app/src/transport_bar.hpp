@@ -3,6 +3,8 @@
 
 #include "value_slider.hpp"
 
+#include <evenflow/app/project_session.hpp>
+
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
@@ -24,10 +26,14 @@ namespace evenflow::app {
 //
 // It also shows the dropout counter and CPU load (UI-2, RT-4).
 //
-// The engine, the Project and the Grid model must outlive the bar.
+// Tempo and time signature edits go through the session, so they are undo
+// steps (PRJ-30), and the bar shows them again after an undo.
+//
+// The engine, the session (with its Project) and the Grid model must outlive
+// the bar.
 class TransportBar final : public juce::Component, private juce::Timer {
 public:
-    TransportBar(engine::Engine& engine, engine::Project& project, GridModel& grid);
+    TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid);
     ~TransportBar() override;
 
     TransportBar(const TransportBar&) = delete;
@@ -45,6 +51,7 @@ private:
     void change_time_signature();
 
     engine::Engine& engine_;
+    ProjectSession& session_;
     engine::Project& project_;
     engine::Transport& transport_;
     const engine::PerformanceMonitor& performance_;
