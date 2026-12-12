@@ -32,7 +32,7 @@ namespace evenflow::app {
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
 // at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
-// with its Gesture, is one. Strength, range and rate changes reach the engine at most
+// with its Gesture, is one. Strength, range, curve and rate changes reach the engine at most
 // every drag_interval, as each compiles the Project. Each edit returns an empty
 // string, or a message for the user saying why it did nothing; none throws.
 //
@@ -69,7 +69,10 @@ public:
         engine::AmountId id{};
         // Where it goes, such as "Bass: Volume".
         std::string destination;
-        std::string curve;
+        // -1 to +1, 0 being straight (MOD-4).
+        double curve = 0.0;
+        // Whether an Offset takes its Source as going one way (MOD-16).
+        bool unipolar = false;
         engine::ModulationMode mode = engine::ModulationMode::offset;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
@@ -141,17 +144,25 @@ public:
     // reach.
     std::string set_minimum(engine::AmountId amount, double value, Gesture gesture = {});
     std::string set_maximum(engine::AmountId amount, double value, Gesture gesture = {});
+    // How the mapping bends its Source's output, clamped to -1 to +1 (MOD-4).
+    std::string set_curve(engine::AmountId amount, double curve, Gesture gesture = {});
+    // Whether an Offset moves its Destination one way only (MOD-16). Refused on a
+    // Range mapping, where it would do nothing.
+    std::string set_unipolar(engine::AmountId amount, bool unipolar);
     std::string remove_amount(engine::AmountId amount);
     static constexpr std::chrono::milliseconds drag_interval{50};
 
     // The controls (UI-21). A strength control's value is in percent, -100 to
-    // +100; a rate control's in Hz.
+    // +100, and so is a curve control's; a rate control's is in Hz.
     [[nodiscard]] static ControlSpec strength_control();
     [[nodiscard]] static double strength_from_control(double value) noexcept { return value / 100.0; }
     [[nodiscard]] static double control_from_strength(double strength) noexcept
     {
         return strength * 100.0;
     }
+    [[nodiscard]] static ControlSpec curve_control();
+    [[nodiscard]] static double curve_from_control(double value) noexcept { return value / 100.0; }
+    [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }
     [[nodiscard]] static ControlSpec rate_control();
 
 private:

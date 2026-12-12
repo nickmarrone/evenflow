@@ -213,8 +213,8 @@ ModulationModel::View ModulationModel::view() const
         }
         AmountView shown{.id = amount.id,
                          .destination = destination_name(project, amount.destination),
-                         // Curves come with MOD-4; until then, each is straight.
-                         .curve = "Straight",
+                         .curve = amount.curve,
+                         .unipolar = amount.unipolar,
                          .mode = amount.mode};
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
@@ -348,7 +348,8 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     }
     const Reach reach = reach_of(amount->destination);
     if (mode == engine::ModulationMode::offset) {
-        const double strength = 0.5
+        // A bipolar Source moves it that far either way, a unipolar one once.
+        const double strength = (amount->unipolar ? 1.0 : 0.5)
                                 * (reach.range.travel_of_setting(amount->maximum)
                                    - reach.range.travel_of_setting(amount->minimum));
         return edit("Change Mapping to Offset", [&]() -> std::string {
@@ -366,7 +367,8 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
         return reach.range.setting_at(std::clamp(middle + strength, 0.0, 1.0));
     };
     return edit("Change Mapping to Range", [&]() -> std::string {
-        session_.project().set_amount_range(id, end(-amount->strength), end(amount->strength));
+        session_.project().set_amount_range(id, end(amount->unipolar ? 0.0 : -amount->strength),
+                                            end(amount->strength));
         return {};
     });
 }
@@ -430,6 +432,43 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
         gesture, Delivery::every(drag_interval));
 }
 
+std::string ModulationModel::set_curve(engine::AmountId amount, double curve, Gesture gesture)
+{
+    if (find(amount) == nullptr) {
+        return amount_gone;
+    }
+    if (std::isnan(curve)) {
+        return "That is not a curve.";
+    }
+    const double clamped = std::clamp(curve, engine::ModulationAmount::min_curve,
+                                      engine::ModulationAmount::max_curve);
+    return edit(
+        "Change Modulation Curve",
+        [&]() -> std::string {
+            session_.project().set_amount_curve(amount, clamped);
+            return {};
+        },
+        gesture, Delivery::every(drag_interval));
+}
+
+std::string ModulationModel::set_unipolar(engine::AmountId amount, bool unipolar)
+{
+    const engine::ModulationAmount* const found = find(amount);
+    if (found == nullptr) {
+        return amount_gone;
+    }
+    if (found->mode != engine::ModulationMode::offset) {
+        return "That mapping is a Range mapping: it goes from its minimum to its maximum.";
+    }
+    if (found->unipolar == unipolar) {
+        return {};
+    }
+    return edit(unipolar ? "Make Mapping Unipolar" : "Make Mapping Bipolar", [&]() -> std::string {
+        session_.project().set_amount_unipolar(amount, unipolar);
+        return {};
+    });
+}
+
 std::string ModulationModel::remove_amount(engine::AmountId amount)
 {
     if (find(amount) == nullptr) {
@@ -448,6 +487,15 @@ ControlSpec ModulationModel::strength_control()
             .default_value = control_from_strength(engine::ModulationAmount::default_strength),
             .unit = "%",
             .decimals = 1};
+}
+
+ControlSpec ModulationModel::curve_control()
+{
+    return {.min = control_from_curve(engine::ModulationAmount::min_curve),
+            .max = control_from_curve(engine::ModulationAmount::max_curve),
+            .default_value = 0.0,
+            .unit = "%",
+            .decimals = 0};
 }
 
 ControlSpec ModulationModel::rate_control()

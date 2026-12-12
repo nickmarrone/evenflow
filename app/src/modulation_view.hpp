@@ -18,7 +18,7 @@ namespace evenflow::app {
 // LFOs and the selected track's at the left, each with its rate, a Map button
 // that picks it as the Source of a mapping, and a button that removes it; and
 // at the right the modulation panel, listing the selected LFO's Amounts with
-// their Destination, strength, curve and mode, and a button that removes each.
+// their Destination, strength, curve, unipolar switch and mode, and a button that removes each.
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
@@ -67,7 +67,9 @@ private:
         std::unique_ptr<ValueSlider> strength;
         std::unique_ptr<ValueSlider> minimum;
         std::unique_ptr<ValueSlider> maximum;
-        juce::Label curve;
+        ValueSlider curve;
+        // An Offset's.
+        juce::TextButton polarity;
         juce::TextButton mode;
         juce::TextButton remove{"x"};
     };

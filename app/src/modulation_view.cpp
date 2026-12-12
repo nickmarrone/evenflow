@@ -16,6 +16,7 @@ constexpr int row_gap = 2;
 constexpr int title_height = 22;
 constexpr int lfo_width = 400;
 constexpr int text_box_width = 64;
+constexpr int curve_box_width = 48;
 constexpr int scroll_bar_width = 8;
 
 void keep_focus_away(juce::Button& button)
@@ -41,7 +42,8 @@ ModulationView::LfoRow::LfoRow() : rate(ModulationModel::rate_control())
     }
 }
 
-ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount) : id(amount.id)
+ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
+    : id(amount.id), curve(ModulationModel::curve_control())
 {
     const auto slider = [](const ControlSpec& control, const char* tooltip) {
         auto made = std::make_unique<ValueSlider>(control);
@@ -65,7 +67,13 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount) 
         mode.setTooltip("Sets the value between the two, in place of the control. Click to make "
                         "it an Offset, which adds to what the control says");
     }
+    curve.setSliderStyle(juce::Slider::LinearHorizontal);
+    curve.setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
+    curve.setTooltip("Curve: above 0 the LFO gets to its ends sooner, below 0 later "
+                     "(double-click to make it straight)");
+    polarity.setTooltip("Bipolar moves it both ways from where the control is, unipolar one way");
     remove.setTooltip("Removes this mapping");
+    keep_focus_away(polarity);
     keep_focus_away(mode);
     keep_focus_away(remove);
 }
@@ -213,6 +221,13 @@ void ModulationView::rebuild()
             amount_list_.addAndMakeVisible(*row->minimum);
             amount_list_.addAndMakeVisible(*row->maximum);
         }
+        row->curve.onValueChange = [this, id, &slider = row->curve] {
+            done(model_.set_curve(id, ModulationModel::curve_from_control(slider.getValue()),
+                                  slider.gesture()));
+        };
+        row->polarity.onClick = [this, id, &button = row->polarity] {
+            done(model_.set_unipolar(id, !button.getToggleState()));
+        };
         row->mode.onClick = [this, id, offset = amount.mode == engine::ModulationMode::offset] {
             done(model_.set_mode(id, offset ? engine::ModulationMode::range
                                             : engine::ModulationMode::offset));
@@ -220,6 +235,9 @@ void ModulationView::rebuild()
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
         amount_list_.addAndMakeVisible(row->destination);
         amount_list_.addAndMakeVisible(row->curve);
+        if (amount.mode == engine::ModulationMode::offset) {
+            amount_list_.addAndMakeVisible(row->polarity);
+        }
         amount_list_.addAndMakeVisible(row->mode);
         amount_list_.addAndMakeVisible(row->remove);
         amounts_.push_back(std::move(row));
@@ -271,7 +289,9 @@ void ModulationView::show_values()
             row.minimum->follow(amount.minimum);
             row.maximum->follow(amount.maximum);
         }
-        row.curve.setText(juce::String(amount.curve), juce::dontSendNotification);
+        row.curve.follow(ModulationModel::control_from_curve(amount.curve));
+        row.polarity.setButtonText(amount.unipolar ? "Unipolar" : "Bipolar");
+        row.polarity.setToggleState(amount.unipolar, juce::dontSendNotification);
     }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
@@ -351,8 +371,12 @@ void ModulationView::resized()
         row->remove.setBounds(line.removeFromRight(24));
         line.removeFromRight(4);
         row->mode.setBounds(line.removeFromRight(56));
-        row->curve.setBounds(line.removeFromRight(72));
+        line.removeFromRight(4);
+        row->curve.setBounds(line.removeFromRight(120));
+        line.removeFromRight(4);
         if (row->strength) {
+            row->polarity.setBounds(line.removeFromRight(64));
+            line.removeFromRight(4);
             row->strength->setBounds(line);
         } else {
             row->minimum->setBounds(line.removeFromLeft(line.getWidth() / 2));
