@@ -394,6 +394,9 @@ TEST_CASE("The CLAP and VST3 builds of a plugin are two plugins, and the cache k
     // Read back after a restart, with no scanner to ask.
     ScanCache reloaded = ScanCache::from_text(cache.to_text());
     const ScanReport second = scan_plugins(folders, reloaded, unusable_scanner());
+    for (const ScanFailure& failure : second.failures) {
+        UNSCOPED_INFO("not answered from the cache: " << failure.file.string());
+    }
     CHECK(second.files_cached == 2);
     CHECK(second.plugins == first.plugins);
 }
