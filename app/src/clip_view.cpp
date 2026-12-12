@@ -148,7 +148,8 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
         const bool dragged = gain_.isMouseButtonDown();
         const std::string message =
             model_.set_gain_db(dragged ? gain_target_ : view_.target,
-                               ClipModel::gain_from_control(gain_.getValue()));
+                               ClipModel::gain_from_control(gain_.getValue()),
+                               dragged ? gain_.gesture() : Gesture{});
         if (message != message_) {
             done(message);
         }

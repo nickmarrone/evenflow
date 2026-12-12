@@ -4,7 +4,9 @@
 
 #include <evenflow/engine/musical_time.hpp>
 
+#include <cmath>
 #include <cstdint>
+#include <exception>
 
 namespace evenflow::app {
 
@@ -31,8 +33,8 @@ juce::String format_cpu_load(double load)
 
 } // namespace
 
-TransportBar::TransportBar(engine::Engine& engine, engine::Project& project, GridModel& grid)
-    : engine_(engine), project_(project), transport_(engine.transport()),
+TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid)
+    : engine_(engine), session_(session), project_(session.project()), transport_(engine.transport()),
       performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
@@ -84,8 +86,9 @@ TransportBar::TransportBar(engine::Engine& engine, engine::Project& project, Gri
     // The Project keeps the tempo, to save it; the Transport plays it.
     tempo_.setValue(project_.tempo().bpm(), juce::dontSendNotification);
     tempo_.onValueChange = [this] {
-        project_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()));
-        transport_.set_tempo(project_.tempo());
+        // The Project keeps it, the Transport plays it at once; one drag is
+        // one undo step.
+        session_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()), tempo_.gesture());
     };
     addAndMakeVisible(tempo_);
 
@@ -200,6 +203,21 @@ void TransportBar::show_state()
                       juce::dontSendNotification);
     dropouts_.setText(format_dropouts(performance_.dropouts()), juce::dontSendNotification);
     cpu_.setText(format_cpu_load(performance_.cpu_load()), juce::dontSendNotification);
+
+    // An undo or a redo can change the tempo and the time signature under the
+    // bar: show the Project's, unless the user is changing them.
+    const double bpm = project_.tempo().bpm();
+    if (!tempo_.isMouseButtonDown() && std::abs(tempo_.getValue() - bpm) > 0.001) {
+        tempo_.setValue(bpm, juce::dontSendNotification);
+    }
+    const engine::TimeSignature signature = project_.time_signature();
+    if (!numerator_.isMouseButtonDown()
+        && static_cast<std::int32_t>(numerator_.getValue()) != signature.numerator) {
+        numerator_.setValue(signature.numerator, juce::dontSendNotification);
+    }
+    if (denominator_.getSelectedId() != signature.denominator && !denominator_.isPopupActive()) {
+        denominator_.setSelectedId(signature.denominator, juce::dontSendNotification);
+    }
 }
 
 void TransportBar::change_time_signature()
@@ -209,8 +227,11 @@ void TransportBar::change_time_signature()
     if (!signature.valid() || signature == project_.time_signature()) {
         return;
     }
-    project_.set_time_signature(signature);
-    engine_.update(project_);
+    try {
+        session_.set_time_signature(signature);
+    } catch (const std::exception&) {
+        // Checked above; nothing may escape into JUCE.
+    }
 }
 
 } // namespace evenflow::app

@@ -99,11 +99,11 @@ public:
     // The Grid keeps at least this much when the detail area grows.
     static constexpr int min_grid_height = 180;
 
-    MainView(engine::Engine& engine, engine::Project& project, GridModel& grid,
+    MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
              std::function<void()> show_plugin_settings)
-        : audio_(audio), transport_bar_(engine, project, grid), grid_(grid, scroll_),
+        : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           chain_(chain, plugins), clip_(clips, notes), mixer_(mixer, scroll_), status_(audio.status_line()),
           problems_(engine)
     {
@@ -184,6 +184,8 @@ enum CommandId : juce::CommandID {
     duplicate_command,
     delete_command,
     plugin_settings_command,
+    undo_command,
+    redo_command,
 };
 
 // The menu bar: File, with Open, Save, Save As and Quit; and Edit, with the
@@ -204,6 +206,9 @@ public:
     {
         juce::PopupMenu menu;
         if (index == 1) {
+            menu.addCommandItem(&commands_, undo_command);
+            menu.addCommandItem(&commands_, redo_command);
+            menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
@@ -276,7 +281,7 @@ public:
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
         autosave_error_.reset(); // the new view has no problems yet
-        setContentOwned(new MainView(engine_, session_.project(), session_.grid(),
+        setContentOwned(new MainView(engine_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, notes_, plugins_, audio_,
                                      show_plugin_settings_),
                         false);
@@ -469,7 +474,7 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({open_command, save_command, save_as_command, play_stop_command,
                            launch_command, duplicate_command, delete_command,
-                           plugin_settings_command});
+                           plugin_settings_command, undo_command, redo_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -499,6 +504,26 @@ public:
             info.setInfo("Plugin Settings...", "Opens the plugin folders and scan settings",
                          "File", 0);
             break;
+        case undo_command: {
+            // Named by the step it takes back (PRJ-30).
+            const std::string step = session_ ? session_->history().undo_name() : std::string();
+            info.setInfo(step.empty() ? juce::String("Undo") : "Undo " + juce::String(step),
+                         "Takes back the last change to the Project", "Edit", 0);
+            info.addDefaultKeypress('z', command);
+            info.setActive(session_ && session_->history().can_undo());
+            break;
+        }
+        case redo_command: {
+            const std::string step = session_ ? session_->history().redo_name() : std::string();
+            info.setInfo(step.empty() ? juce::String("Redo") : "Redo " + juce::String(step),
+                         "Does again the change last taken back", "Edit", 0);
+            info.addDefaultKeypress('z', command | juce::ModifierKeys::shiftModifier);
+#ifndef JUCE_MAC
+            info.addDefaultKeypress('y', command);
+#endif
+            info.setActive(session_ && session_->history().can_redo());
+            break;
+        }
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
@@ -543,6 +568,9 @@ public:
         case plugin_settings_command:
             show_plugin_settings();
             return true;
+        case undo_command:
+        case redo_command:
+            return undo_or_redo(info.commandID == undo_command);
         case launch_command:
         case duplicate_command:
         case delete_command:
@@ -622,6 +650,38 @@ private:
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
         }
+    }
+
+    // Undo and Redo (PRJ-30). While a text field is being typed in they are
+    // the field's own, as its keys are; otherwise the Project's, handed to the
+    // engine by the session. The views follow the restored Project on their
+    // own timers.
+    bool undo_or_redo(bool undo)
+    {
+        if (auto* editor = dynamic_cast<juce::TextEditor*>(
+                juce::Component::getCurrentlyFocusedComponent())) {
+            if (undo) {
+                editor->undo();
+            } else {
+                editor->redo();
+            }
+            return true;
+        }
+        if (!session_) {
+            return false;
+        }
+        try {
+            if (undo) {
+                (void)session_->undo();
+            } else {
+                (void)session_->redo();
+            }
+        } catch (const std::exception& problem) {
+            // A command callback: nothing may escape into JUCE.
+            juce::Logger::writeToLog(juce::String("Undo: ") + problem.what());
+        }
+        commands_.commandStatusChanged();
+        return true;
     }
 
     // Delete, Duplicate and Launch act on the Grid's selection. From the keyboard
