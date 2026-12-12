@@ -6,7 +6,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <limits>
+#include <locale>
+#include <sstream>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -22,6 +26,13 @@ engine::AnchorMap anchor_map(const engine::AudioClip& clip)
 {
     return {clip.anchors, 1.0,
             engine::frames_per_tick(clip.audio->sample_rate(), clip.source_tempo)};
+}
+
+std::string format_tempo(engine::Tempo tempo)
+{
+    const std::int32_t hundredths = tempo.hundredths_of_bpm();
+    const std::int32_t cents = hundredths % 100;
+    return std::to_string(hundredths / 100) + (cents < 10 ? ".0" : ".") + std::to_string(cents);
 }
 
 // The tick where a stretched clip's file ends.
@@ -40,6 +51,118 @@ bool by_ticks(const engine::AudioClip& clip)
 {
     return clip.stretch && !clip.anchors.empty();
 }
+
+
+// Where a stretched clip's audio sits and what plays of it: what an Anchor
+// edit changes, applied to the Project together.
+struct Layout {
+    std::vector<engine::Anchor> anchors;
+    engine::Tempo source_tempo;
+    Tick start = 0;
+    std::optional<Tick> end;
+    bool loop = false;
+    std::optional<Tick> loop_start;
+    std::optional<Tick> loop_length;
+};
+
+Layout layout_of(const engine::AudioClip& clip)
+{
+    return {clip.anchors, clip.source_tempo, clip.start_tick, clip.end_tick,
+            clip.loop,    clip.loop_start,   clip.loop_length};
+}
+
+// The tempo, in BPM, that Anchors imply: the file's frames between the first
+// and last against the ticks between them. Not rounded to a Tempo.
+double implied_bpm(std::span<const engine::Anchor> anchors, std::uint32_t sample_rate)
+{
+    const auto frames = static_cast<double>(anchors.back().sample - anchors.front().sample);
+    const auto ticks = static_cast<double>(anchors.back().tick - anchors.front().tick);
+    return 60.0 * sample_rate * ticks
+           / (static_cast<double>(engine::ticks_per_quarter_note) * frames);
+}
+
+double implied_bpm_of(const engine::AudioClip& clip)
+{
+    return clip.anchors.size() < 2 ? clip.source_tempo.bpm()
+                                   : implied_bpm(clip.anchors, clip.audio->sample_rate());
+}
+
+// The tempo at which one tick lasts `frames_per_tick` frames.
+engine::Tempo tempo_of(double frames_per_tick, std::uint32_t sample_rate)
+{
+    return engine::Tempo::from_bpm(60.0 * sample_rate
+                                   / (frames_per_tick
+                                      * static_cast<double>(engine::ticks_per_quarter_note)));
+}
+
+// Whether `layout` can be given to the Project: the Anchors are valid for the
+// file and the region starts before it ends.
+bool fits(const engine::AudioClip& clip, Layout layout)
+{
+    if (!engine::valid_anchors(layout.anchors, clip.audio->frames()) || layout.start < 0) {
+        return false;
+    }
+    engine::AudioClip trial = clip;
+    trial.anchors = std::move(layout.anchors);
+    trial.end_tick = layout.end;
+    return layout.start < trial.region_end_tick();
+}
+
+// Gives the Project `layout`, which fits(). With two Anchors or more the
+// source tempo is the one they imply.
+void apply_layout(engine::Project& project, engine::TrackId track, std::size_t scene,
+                  Layout layout, std::uint32_t sample_rate)
+{
+    if (layout.anchors.size() >= 2) {
+        layout.source_tempo = engine::Tempo::from_bpm(implied_bpm(layout.anchors, sample_rate));
+    }
+    project.set_clip_anchors(track, scene, std::move(layout.anchors));
+    project.set_clip_source_tempo(track, scene, layout.source_tempo);
+    project.set_clip_tick_region(track, scene, layout.start, layout.end);
+    project.set_clip_loop(track, scene, layout.loop, layout.loop_start, layout.loop_length);
+}
+
+// "120", "90.5 BPM": a tempo Evenflow can have, in BPM.
+std::optional<double> parse_tempo(std::string text)
+{
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+        text.pop_back();
+    }
+    if (text.size() >= 3) {
+        std::string tail = text.substr(text.size() - 3);
+        std::ranges::transform(tail, tail.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (tail == "bpm") {
+            text.resize(text.size() - 3);
+        }
+    }
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double bpm = 0.0;
+    char extra = 0;
+    if (!(in >> bpm) || (in >> std::ws, in.get(extra)) || !std::isfinite(bpm)) {
+        return std::nullopt;
+    }
+    return bpm;
+}
+
+bool is_tempo(double bpm)
+{
+    const double hundredths = std::round(bpm * 100.0);
+    return hundredths >= engine::Tempo::min_hundredths_of_bpm
+           && hundredths <= engine::Tempo::max_hundredths_of_bpm;
+}
+
+// Scales a position in ticks.
+Tick scaled(Tick tick, double factor)
+{
+    return static_cast<Tick>(std::llround(static_cast<double>(tick) * factor));
+}
+
+const char* const need_stretch = "Turn Stretch on to edit Anchors.";
+const char* const no_such_anchor = "There is no such Anchor.";
+const char* const cannot_there = "That cannot be done there.";
 
 } // namespace
 
@@ -232,7 +355,12 @@ ClipModel::View ClipModel::view() const
     view.declick = clip.declick;
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
+    view.transpose = clip.transpose;
+    view.detune_cents = clip.detune_cents;
+    view.preserve_formants = clip.preserve_formants;
+    view.can_transpose = clip.stretch && clip.stretch_mode == engine::StretchMode::high_quality;
     view.overview = clip.overview;
+    view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
         const auto frames = static_cast<double>(clip.audio->frames());
         if (by_ticks(clip)) {
@@ -241,6 +369,15 @@ ClipModel::View ClipModel::view() const
             const auto at = [&](Tick tick) {
                 return map.frame_at(static_cast<double>(tick), hint) / frames;
             };
+            const engine::TimeSignature anchor_signature = signature_of(place);
+            for (const engine::Anchor& anchor : clip.anchors) {
+                view.anchors.push_back(
+                    {.tick = anchor.tick,
+                     .sample = anchor.sample,
+                     .position = static_cast<double>(anchor.sample) / frames,
+                     .text = clip_region::format_position(anchor.tick, anchor_signature)});
+            }
+            view.source_tempo = format_tempo(clip.implied_tempo());
             view.markers = {.start = at(region.start),
                             .end = at(region.end_or_limit()),
                             .loop_start = at(region.loop_begin()),
@@ -262,13 +399,15 @@ void ClipModel::hand_over()
 
 void ClipModel::poll()
 {
-    if (held_back_ && clock_() - *handed_over_ >= gain_interval) {
+    const auto since = settle_ ? last_edit_ : handed_over_.value_or(last_edit_);
+    if (held_back_ && clock_() - since >= hold_) {
         hand_over();
     }
 }
 
 template <class Make>
-std::string ClipModel::edit(const Target& target, std::string name, Make&& make)
+std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
+                            std::chrono::milliseconds interval, bool settle)
 {
     const std::optional<Place> place = find(target);
     if (!place) {
@@ -282,8 +421,15 @@ std::string ClipModel::edit(const Target& target, std::string name, Make&& make)
         // was missed, so that it is a message and not the end of the app.
         return "That cannot be done to this clip.";
     }
-    hand_over();
-    session_.history().record(std::move(name));
+    if (gesture && (settle || (handed_over_ && clock_() - *handed_over_ < interval))) {
+        held_back_ = true; // a drag: poll() hands over the last of it
+        hold_ = interval;
+        settle_ = settle;
+        last_edit_ = clock_();
+    } else {
+        hand_over();
+    }
+    session_.history().record(std::move(name), gesture);
     return message;
 }
 
@@ -458,6 +604,69 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
     });
 }
 
+namespace {
+const char* const need_high_quality =
+    "Only a stretched clip in High quality can be transposed or detuned.";
+}
+
+std::string ClipModel::set_transpose(const Target& target, int semitones, Gesture gesture)
+{
+    semitones = std::clamp(semitones, -engine::AudioClip::max_transpose,
+                           engine::AudioClip::max_transpose);
+    return edit(
+        target, "Change Transpose",
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return not_audio;
+            }
+            if (semitones != 0 && !(place.audio->stretch
+                                    && place.audio->stretch_mode
+                                           == engine::StretchMode::high_quality)) {
+                return need_high_quality;
+            }
+            session_.project().set_clip_transpose(place.track, place.scene, semitones);
+            return {};
+        },
+        gesture, pitch_interval, true);
+}
+
+std::string ClipModel::set_detune_cents(const Target& target, double cents, Gesture gesture)
+{
+    if (std::isnan(cents)) {
+        return "That is not an amount of cents.";
+    }
+    cents = std::clamp(cents, -engine::AudioClip::max_detune_cents,
+                       engine::AudioClip::max_detune_cents);
+    return edit(
+        target, "Change Detune",
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return not_audio;
+            }
+            if (cents != 0.0 && !(place.audio->stretch
+                                  && place.audio->stretch_mode
+                                         == engine::StretchMode::high_quality)) {
+                return need_high_quality;
+            }
+            session_.project().set_clip_detune_cents(place.track, place.scene, cents);
+            return {};
+        },
+        gesture, pitch_interval, true);
+}
+
+std::string ClipModel::set_preserve_formants(const Target& target, bool preserve)
+{
+    return edit(target, preserve ? "Preserve Formants" : "Do Not Preserve Formants",
+                [&](const Place& place) -> std::string {
+                    if (place.audio == nullptr) {
+                        return not_audio;
+                    }
+                    session_.project().set_clip_preserve_formants(place.track, place.scene,
+                                                                  preserve);
+                    return {};
+                });
+}
+
 std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture gesture)
 {
     const std::optional<Place> place = find(target);
@@ -480,6 +689,275 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
     return {};
 }
 
+template <class Make>
+std::string ClipModel::edit_anchors(const Target& target, std::string name, Make&& make,
+                                    Gesture gesture)
+{
+    return edit(
+        target, std::move(name),
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return "Only an audio clip has Anchors.";
+            }
+            if (!by_ticks(*place.audio) || !place.audio->audio
+                || place.audio->audio->frames() == 0) {
+                return need_stretch;
+            }
+            return make(place, *place.audio);
+        },
+        gesture);
+}
+
+std::optional<Tick> ClipModel::tick_at(const Target& target, double position) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || !by_ticks(*place->audio) || !place->audio->audio) {
+        return std::nullopt;
+    }
+    const auto frame = std::clamp(position, 0.0, 1.0)
+                       * static_cast<double>(place->audio->audio->frames());
+    return static_cast<Tick>(std::llround(anchor_map(*place->audio).tick_at(frame)));
+}
+
+std::string ClipModel::add_anchor(const Target& target, Tick tick)
+{
+    return edit_anchors(target, "Add Anchor", [&](const Place& place, const engine::AudioClip& clip) {
+        Layout layout = layout_of(clip);
+        const auto at = std::ranges::find_if(layout.anchors, [tick](const engine::Anchor& anchor) {
+            return anchor.tick >= tick;
+        });
+        if (tick < 0 || (at != layout.anchors.end() && at->tick == tick)) {
+            return std::string(tick < 0 ? cannot_there : "There is an Anchor there already.");
+        }
+        const engine::AnchorMap map = anchor_map(clip);
+        std::size_t hint = 0;
+        const double frame = std::round(map.frame_at(static_cast<double>(tick), hint));
+        if (!(frame >= 0.0) || frame > static_cast<double>(clip.audio->frames())) {
+            return std::string("There is no audio there to pin.");
+        }
+        layout.anchors.insert(at, {.sample = static_cast<std::size_t>(frame), .tick = tick});
+        if (!fits(clip, layout)) {
+            return std::string("That audio is pinned by an Anchor already.");
+        }
+        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+                     clip.audio->sample_rate());
+        return std::string();
+    });
+}
+
+std::string ClipModel::move_anchor(const Target& target, std::size_t index, Tick tick,
+                                   Gesture gesture)
+{
+    return edit_anchors(
+        target, "Move Anchor",
+        [&](const Place& place, const engine::AudioClip& clip) {
+            Layout layout = layout_of(clip);
+            if (index >= layout.anchors.size()) {
+                return std::string(no_such_anchor);
+            }
+            const Tick low = index > 0 ? layout.anchors[index - 1].tick + 1 : 0;
+            const Tick high = index + 1 < layout.anchors.size()
+                                  ? layout.anchors[index + 1].tick - 1
+                                  : std::numeric_limits<Tick>::max();
+            if (low > high) {
+                return std::string(cannot_there);
+            }
+            layout.anchors[index].tick = std::clamp(tick, low, high);
+            if (!fits(clip, layout)) {
+                return std::string(cannot_there);
+            }
+            apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+                         clip.audio->sample_rate());
+            return std::string();
+        },
+        gesture);
+}
+
+std::string ClipModel::slide_anchor(const Target& target, std::size_t index, std::size_t sample,
+                                    Gesture gesture)
+{
+    return edit_anchors(
+        target, "Slide Audio Under Anchor",
+        [&](const Place& place, const engine::AudioClip& clip) {
+            Layout layout = layout_of(clip);
+            if (index >= layout.anchors.size()) {
+                return std::string(no_such_anchor);
+            }
+            const std::size_t low = index > 0 ? layout.anchors[index - 1].sample + 1 : 0;
+            const std::size_t high = index + 1 < layout.anchors.size()
+                                         ? layout.anchors[index + 1].sample - 1
+                                         : clip.audio->frames();
+            if (low > high) {
+                return std::string(cannot_there);
+            }
+            layout.anchors[index].sample = std::clamp(sample, low, high);
+            if (!fits(clip, layout)) {
+                return std::string(cannot_there);
+            }
+            apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+                         clip.audio->sample_rate());
+            return std::string();
+        },
+        gesture);
+}
+
+std::string ClipModel::delete_anchor(const Target& target, std::size_t index)
+{
+    return edit_anchors(target, "Delete Anchor", [&](const Place& place, const engine::AudioClip& clip) {
+        Layout layout = layout_of(clip);
+        if (index >= layout.anchors.size()) {
+            return std::string(no_such_anchor);
+        }
+        if (layout.anchors.size() < 2) {
+            return std::string("A clip keeps at least one Anchor.");
+        }
+        // The last two leave the speed they had.
+        layout.source_tempo = engine::Tempo::from_bpm(
+            implied_bpm(clip.anchors, clip.audio->sample_rate()));
+        layout.anchors.erase(layout.anchors.begin() + static_cast<std::ptrdiff_t>(index));
+        if (!fits(clip, layout)) {
+            return std::string(cannot_there);
+        }
+        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+                     clip.audio->sample_rate());
+        return std::string();
+    });
+}
+
+std::string ClipModel::restretch(const Place& place, double bpm)
+{
+    const engine::AudioClip& clip = *place.audio;
+    const std::uint32_t rate = clip.audio->sample_rate();
+    Layout layout = layout_of(clip);
+    if (layout.anchors.size() < 2) {
+        layout.source_tempo = engine::Tempo::from_bpm(bpm);
+    } else {
+        // A higher tempo packs more beats into the same audio.
+        const double factor = bpm / implied_bpm(clip.anchors, rate);
+        Tick previous = -1;
+        for (engine::Anchor& anchor : layout.anchors) {
+            anchor.tick = std::max(scaled(anchor.tick, factor), previous + 1);
+            previous = anchor.tick;
+        }
+        layout.start = scaled(layout.start, factor);
+        if (layout.end) {
+            layout.end = std::max(scaled(*layout.end, factor), layout.start + 1);
+        }
+        if (layout.loop_start) {
+            layout.loop_start = scaled(*layout.loop_start, factor);
+        }
+        if (layout.loop_length) {
+            layout.loop_length = std::max<Tick>(scaled(*layout.loop_length, factor), 1);
+        }
+    }
+    if (!fits(clip, layout)) {
+        return cannot_there;
+    }
+    apply_layout(session_.project(), place.track, place.scene, std::move(layout), rate);
+    return {};
+}
+
+std::string ClipModel::set_source_tempo(const Target& target, const std::string& text)
+{
+    return edit_anchors(target, "Change Source Tempo", [&](const Place& place, const engine::AudioClip&) {
+        const std::optional<double> bpm = parse_tempo(text);
+        if (!bpm || !is_tempo(*bpm)) {
+            return std::string("Type a tempo from 20 to 999 BPM, such as \"120\".");
+        }
+        return restretch(place, *bpm);
+    });
+}
+
+std::string ClipModel::halve_source_tempo(const Target& target)
+{
+    return edit_anchors(target, "Halve Source Tempo", [&](const Place& place, const engine::AudioClip& clip) {
+        const double bpm = implied_bpm_of(clip) / 2.0;
+        return is_tempo(bpm) ? restretch(place, bpm) : std::string("That tempo is too slow.");
+    });
+}
+
+std::string ClipModel::double_source_tempo(const Target& target)
+{
+    return edit_anchors(target, "Double Source Tempo", [&](const Place& place, const engine::AudioClip& clip) {
+        const double bpm = implied_bpm_of(clip) * 2.0;
+        return is_tempo(bpm) ? restretch(place, bpm) : std::string("That tempo is too fast.");
+    });
+}
+
+std::string ClipModel::set_downbeat(const Target& target, Tick tick)
+{
+    return edit_anchors(target, "Set Downbeat", [&](const Place& place, const engine::AudioClip& clip) {
+        const engine::AnchorMap map = anchor_map(clip);
+        std::size_t hint = 0;
+        const double frame = std::round(map.frame_at(static_cast<double>(tick), hint));
+        if (tick < 0 || !(frame >= 0.0) || frame >= static_cast<double>(clip.audio->frames())) {
+            return std::string("There is no audio there.");
+        }
+        Layout layout = layout_of(clip);
+        if (layout.end && *layout.end <= tick) {
+            return std::string("That is past the end of the clip.");
+        }
+        // The audio at `tick` is pinned to the new start; what was before it
+        // goes, and the speed there stays.
+        const engine::Tempo speed =
+            tempo_of(map.frames_per_tick_at(static_cast<double>(tick), hint), clip.audio->sample_rate());
+        std::erase_if(layout.anchors, [tick](const engine::Anchor& anchor) { return anchor.tick <= tick; });
+        for (engine::Anchor& anchor : layout.anchors) {
+            anchor.tick -= tick;
+        }
+        layout.anchors.insert(layout.anchors.begin(),
+                              {.sample = static_cast<std::size_t>(frame), .tick = 0});
+        layout.source_tempo = speed;
+        layout.start = std::max<Tick>(layout.start - tick, 0);
+        if (layout.end) {
+            layout.end = *layout.end - tick;
+        }
+        if (layout.loop_start) {
+            const Tick moved = *layout.loop_start - tick;
+            layout.loop_start = std::max<Tick>(moved, 0);
+            if (layout.loop_length && moved < 0) {
+                layout.loop_length = *layout.loop_length + moved;
+            }
+        }
+        if (layout.loop_length && *layout.loop_length <= 0) {
+            layout.loop_start.reset();
+            layout.loop_length.reset();
+        }
+        if (!fits(clip, layout)) {
+            return std::string(cannot_there);
+        }
+        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+                     clip.audio->sample_rate());
+        return std::string();
+    });
+}
+
+std::string ClipModel::fit_to_bars(const Target& target, int bars)
+{
+    return edit_anchors(target, "Fit to Bars", [&](const Place& place, const engine::AudioClip& clip) {
+        const std::uint32_t rate = clip.audio->sample_rate();
+        const auto frames = clip.audio->frames();
+        const engine::AnchorMap map = anchor_map(clip);
+        std::size_t hint = 0;
+        const double first = std::round(map.frame_at(0.0, hint));
+        if (bars < 1 || !(first < static_cast<double>(frames))) {
+            return std::string(cannot_there);
+        }
+        Layout layout = layout_of(clip);
+        const auto start = static_cast<std::size_t>(std::max(first, 0.0));
+        const Tick length = static_cast<Tick>(bars) * signature_of(place).ticks_per_bar();
+        layout.anchors = {{.sample = start, .tick = 0}, {.sample = frames, .tick = length}};
+        if (!is_tempo(implied_bpm(layout.anchors, rate))) {
+            return std::string("That would make a tempo outside 20 to 999 BPM.");
+        }
+        if (!fits(clip, layout)) {
+            return std::string(cannot_there);
+        }
+        apply_layout(session_.project(), place.track, place.scene, std::move(layout), rate);
+        return std::string();
+    });
+}
+
 ControlSpec ClipModel::gain_control()
 {
     return {.min = gain_floor_db,
@@ -488,6 +966,24 @@ ControlSpec ClipModel::gain_control()
             .unit = "dB",
             .decimals = 1,
             .min_text = "-inf"};
+}
+
+ControlSpec ClipModel::transpose_control()
+{
+    return {.min = -engine::AudioClip::max_transpose,
+            .max = engine::AudioClip::max_transpose,
+            .default_value = 0.0,
+            .unit = "st",
+            .decimals = 0};
+}
+
+ControlSpec ClipModel::detune_control()
+{
+    return {.min = -engine::AudioClip::max_detune_cents,
+            .max = engine::AudioClip::max_detune_cents,
+            .default_value = 0.0,
+            .unit = "ct",
+            .decimals = 0};
 }
 
 double ClipModel::gain_from_control(double value) noexcept

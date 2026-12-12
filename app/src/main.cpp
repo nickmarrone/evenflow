@@ -17,6 +17,7 @@
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 
+#include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
@@ -197,8 +198,14 @@ enum CommandId : juce::CommandID {
 // each time it opens).
 class MenuBar final : public juce::MenuBarModel {
 public:
-    MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items)
-        : commands_(commands), grid_items_(std::move(grid_items))
+    // The Stretch mode new clips start in (AUD-31) is chosen in the File menu:
+    // `mode` says which it is now, `choose` is told the user's choice.
+    MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items,
+            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose)
+        : commands_(commands),
+          grid_items_(std::move(grid_items)),
+          mode_(std::move(mode)),
+          choose_(std::move(choose))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
@@ -228,16 +235,32 @@ public:
         menu.addCommandItem(&commands_, save_as_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, plugin_settings_command);
+        juce::PopupMenu modes;
+        modes.addItem(high_quality_item, "High quality", true,
+                      mode_() == engine::StretchMode::high_quality);
+        modes.addItem(repitch_item, "Repitch", true, mode_() == engine::StretchMode::repitch);
+        menu.addSubMenu("New Clips Start In", modes);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
     }
 
-    void menuItemSelected(int, int) override {}
+    void menuItemSelected(int item, int) override
+    {
+        if (item == high_quality_item) {
+            choose_(engine::StretchMode::high_quality);
+        } else if (item == repitch_item) {
+            choose_(engine::StretchMode::repitch);
+        }
+    }
 
 private:
     juce::ApplicationCommandManager& commands_;
     std::function<void(juce::PopupMenu&)> grid_items_;
+    std::function<engine::StretchMode()> mode_;
+    std::function<void(engine::StretchMode)> choose_;
+    static constexpr int high_quality_item = 0x2101;
+    static constexpr int repitch_item = 0x2102;
 };
 
 class MainWindow final : public juce::DocumentWindow {
@@ -410,6 +433,11 @@ public:
                               .getNonexistentChildFile("Evenflow Project", "", false);
         (void)scratch_folder_.createDirectory();
         session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
+        // The preferences the user left (AUD-31); a file that cannot be read
+        // means the defaults.
+        preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())))
+                           .value_or(AppPreferences{});
+        session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
@@ -417,7 +445,8 @@ public:
             if (window_ != nullptr && window_->grid() != nullptr) {
                 window_->grid()->populate_menu(menu);
             }
-        });
+        }, [this] { return preferences_.default_stretch_mode; },
+        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *notes_,
                                                plugins_->catalog(),
@@ -596,6 +625,19 @@ public:
     }
 
 private:
+    // The user's choice of the Stretch mode new clips start in (AUD-31): kept
+    // in the preferences at once, so it holds after a restart.
+    void choose_default_stretch_mode(engine::StretchMode mode)
+    {
+        preferences_.default_stretch_mode = mode;
+        session_->set_default_stretch_mode(mode);
+        std::string trouble;
+        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
+                                  &trouble)) {
+            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
+        }
+    }
+
     // Starts looking for plugins in the background (PLG-1): the standard
     // folders, with the scanner and the Sandbox next to this executable and
     // the cache with the other settings (PLG-3). What it finds reaches the
@@ -955,6 +997,7 @@ private:
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
     std::unique_ptr<ProjectSession> session_;
+    AppPreferences preferences_;
     std::unique_ptr<UnsavedChangesGuard> guard_;
     // The scan for plugins and the chain area's model, which refer to the
     // session and the engine.

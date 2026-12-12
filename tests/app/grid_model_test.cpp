@@ -87,6 +87,9 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
 {
     App app;
     GridModel grid(app.project, app.engine);
+    // Repitch: the first sample is the file's own (High quality, the default,
+    // starts from its stretcher's silence).
+    grid.set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 1, file).empty());
@@ -543,4 +546,29 @@ TEST_CASE("The last track and the last Scene can be deleted and added again", "[
     grid.launch_scene(0);
     (void)renderer.render(64);
     CHECK(grid.scene_label(0) == "1");
+}
+
+TEST_CASE("A clip imported into the Grid starts in the default Stretch mode",
+          "[app][AUD-30][AUD-31]")
+{
+    using evenflow::engine::StretchMode;
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(96000, 0.5f)}));
+
+    // High quality unless the setting says otherwise.
+    CHECK(grid.default_stretch_mode() == StretchMode::high_quality);
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    CHECK(app.project.tracks()[0].slots[0].clip->stretch_mode == StretchMode::high_quality);
+
+    grid.set_default_stretch_mode(StretchMode::repitch);
+    REQUIRE(grid.import_file(0, 1, file).empty());
+    CHECK(app.project.tracks()[0].slots[1].clip->stretch_mode == StretchMode::repitch);
+    // Clips already there keep theirs.
+    CHECK(app.project.tracks()[0].slots[0].clip->stretch_mode == StretchMode::high_quality);
+
+    grid.set_default_stretch_mode(StretchMode::high_quality);
+    REQUIRE(grid.import_file(0, 2, file).empty());
+    CHECK(app.project.tracks()[0].slots[2].clip->stretch_mode == StretchMode::high_quality);
 }
