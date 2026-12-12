@@ -134,7 +134,8 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
     CHECK(view.amounts[0].id == amount.id);
     CHECK(view.amounts[0].destination == "Drums: Volume");
     CHECK(view.amounts[0].strength == Approx(0.25));
-    CHECK(view.amounts[0].curve == "Straight");
+    CHECK(view.amounts[0].curve == 0.0);
+    CHECK_FALSE(view.amounts[0].unipolar);
     CHECK(view.amounts[0].mode == ModulationMode::offset);
     CHECK(rig.session.history().undo_name() == "Map Modulation");
 
@@ -513,6 +514,59 @@ TEST_CASE("A mapping switches to a Range mapping that covers what it covered, an
     CHECK(rig.modulation.view().amounts.at(0).minimum == MixerModel::volume_floor_db);
     CHECK(rig.modulation.view().amounts.at(0).maximum == Approx(6.0));
     CHECK_FALSE(rig.modulation.set_mode({}, ModulationMode::offset).empty());
+}
+
+TEST_CASE("The panel bends a mapping and makes it go one way", "[app][MOD-4][MOD-16][UI-5]")
+{
+    Rig rig;
+    const auto amount = rig.map_volume(rig.first);
+    const auto spec = ModulationModel::curve_control();
+    CHECK(spec.min == -100.0);
+    CHECK(spec.max == 100.0);
+    CHECK(spec.default_value == 0.0);
+
+    const Gesture drag = Gesture::start();
+    REQUIRE(rig.modulation.set_curve(amount, 0.2, drag).empty());
+    REQUIRE(rig.modulation.set_curve(amount, -0.5, drag).empty());
+    CHECK(rig.amounts()[0].curve == -0.5);
+    CHECK(rig.modulation.view().amounts.at(0).curve == -0.5);
+    CHECK(rig.session.history().undo_name() == "Change Modulation Curve");
+    REQUIRE(rig.session.undo()); // the drag is one step
+    CHECK(rig.amounts()[0].curve == 0.0);
+    REQUIRE(rig.modulation.set_curve(amount, 7.0).empty());
+    CHECK(rig.amounts()[0].curve == 1.0);
+    CHECK_FALSE(rig.modulation.set_curve(amount, std::nan("")).empty());
+    CHECK_FALSE(rig.modulation.set_curve({}, 0.5).empty());
+
+    REQUIRE(rig.modulation.set_unipolar(amount, true).empty());
+    CHECK(rig.modulation.view().amounts.at(0).unipolar);
+    CHECK(rig.session.history().undo_name() == "Make Mapping Unipolar");
+    CHECK_FALSE(rig.modulation.set_unipolar({}, true).empty());
+    REQUIRE(rig.session.undo());
+    CHECK_FALSE(rig.modulation.view().amounts.at(0).unipolar);
+}
+
+TEST_CASE("A unipolar mapping covers one side of the control as a Range mapping, and back",
+          "[app][MOD-10][MOD-16][UI-5]")
+{
+    Rig rig;
+    rig.session.mixer().set_volume_db(rig.first, -12.0);
+    const auto amount = rig.map_volume(rig.first);
+    REQUIRE(rig.modulation.set_strength(amount, 0.3).empty());
+    REQUIRE(rig.modulation.set_unipolar(amount, true).empty());
+    REQUIRE(rig.modulation.set_curve(amount, 0.5).empty());
+
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    CHECK(rig.amounts()[0].minimum == Approx(-12.0));
+    CHECK(evenflow::engine::volume_travel(rig.amounts()[0].maximum)
+          == Approx(evenflow::engine::volume_travel(-12.0) + 0.3));
+    CHECK(rig.modulation.view().amounts.at(0).curve == 0.5);
+    CHECK_FALSE(rig.modulation.set_unipolar(amount, false).empty()); // it goes one way as it is
+
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::offset).empty());
+    CHECK(rig.amounts()[0].strength == Approx(0.3));
+    CHECK(rig.amounts()[0].unipolar);
+    CHECK(rig.amounts()[0].curve == 0.5);
 }
 
 TEST_CASE("A second Range mapping on one parameter is refused", "[app][MOD-5][UI-5]")

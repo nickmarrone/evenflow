@@ -859,6 +859,10 @@ public:
     // taken as +6 dB. Throws std::invalid_argument also if another Amount is
     // the Destination's Range mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
+    // How the Amount bends its Source's output, from -1 to +1 (MOD-4), and
+    // whether it takes it as unipolar (MOD-16). Both stay when the mode changes.
+    void set_amount_curve(AmountId amount, double curve);
+    void set_amount_unipolar(AmountId amount, bool unipolar);
     // What reaches the Destination; nothing if it is not in the Project.
     [[nodiscard]] DestinationAmounts amounts_to(
         const ModulationDestination& destination) const noexcept;

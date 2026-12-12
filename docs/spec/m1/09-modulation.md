@@ -7,13 +7,13 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 - **MOD-1** A Destination's value is its Base Value plus the sum of its Offset Amounts, clamped to its range. The Base Value comes from its Range mapping if it has one, otherwise from its control. (Automation joins in milestone 3, between the Range mapping and the control.)
 - **MOD-2** An Offset Amount is a signed fraction of the Destination's full range, −100 % to +100 %, applied to the Source's output, which runs from −1 to +1 for bipolar Sources and 0 to 1 for unipolar ones.
 - **MOD-3** A Range mapping has a minimum and a maximum in the Destination's own units; the Source's lowest output gives the minimum and its highest the maximum. The minimum may be above the maximum to invert. In between, the value moves along the Destination's own travel: a volume's along its fader's *(proposed)*.
-- **MOD-4** Each Amount has a curve that bends the Source's output before scaling: −100 % to +100 %, default 0 (straight) *(proposed)*.
+- **MOD-4** Each Amount has a curve that bends the Source's output before scaling: −100 % to +100 %, default 0 (straight). Nothing, the highest and the lowest stay where they are. Above 0 the output is further on its way in between: half of it becomes 50 % plus 0.4 times the curve, so 90 % at +100 %. Below 0 it lags, and undoes exactly what the same curve above 0 does. Both sides of a bipolar output bend alike; a unipolar Amount and a Range mapping bend the whole way from the lowest output to the highest *(proposed)*.
 - **MOD-5** A Destination has at most one Range mapping. While it has one, its own control is shown as driven and cannot be moved; it keeps its value, which counts again once the Range mapping is gone *(proposed)*.
 - **MOD-6** A parameter shows distinct marks for *modulated* (Offsets present) and *driven* (Range mapping), and shows its current value moving.
 - **MOD-7** Every Amount is itself a Destination (its strength), so a Source can modulate another Source's Amount.
 - **MOD-8** A Destination with discrete values (a switch, a list) moves in steps: the modulated value is rounded to the nearest step.
 - **MOD-9** There is no limit to the number of Amounts on a Source or a Destination.
-- **MOD-16** Each Amount has a *unipolar* switch, off by default. When on, a bipolar Source's −1…+1 is mapped to 0…1 before scaling, so the Destination moves in one direction only.
+- **MOD-16** Each Amount has a *unipolar* switch, off by default. When on, a bipolar Source's −1…+1 is mapped to 0…1 before scaling, so the Destination moves in one direction only. A Range mapping already goes from its minimum to its maximum, so the switch does nothing there; the Amount keeps it for when it is an Offset again *(proposed)*.
 
 ## Making mappings
 
