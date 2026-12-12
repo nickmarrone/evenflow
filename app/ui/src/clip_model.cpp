@@ -356,6 +356,7 @@ ClipModel::View ClipModel::view() const
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
     view.overview = clip.overview;
+    view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
         const auto frames = static_cast<double>(clip.audio->frames());
         if (by_ticks(clip)) {
@@ -633,6 +634,17 @@ std::string ClipModel::edit_anchors(const Target& target, std::string name, Make
             return make(place, *place.audio);
         },
         gesture);
+}
+
+std::optional<Tick> ClipModel::tick_at(const Target& target, double position) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || !by_ticks(*place->audio) || !place->audio->audio) {
+        return std::nullopt;
+    }
+    const auto frame = std::clamp(position, 0.0, 1.0)
+                       * static_cast<double>(place->audio->audio->frames());
+    return static_cast<Tick>(std::llround(anchor_map(*place->audio).tick_at(frame)));
 }
 
 std::string ClipModel::add_anchor(const Target& target, Tick tick)

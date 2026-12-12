@@ -533,6 +533,18 @@ TEST_CASE("The clip view shows the Anchors and the source tempo they imply",
     CHECK(rig.clips.view().anchors.empty());
 }
 
+TEST_CASE("A point on the waveform is a position in the clip", "[app][AUD-22]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    CHECK(rig.clips.tick_at(target, 0.0) == 0);
+    CHECK(rig.clips.tick_at(target, 0.5) == 4 * q);
+    CHECK(rig.clips.tick_at(target, 1.0) == two_bars);
+    CHECK(rig.clips.tick_at(target, 7.0) == two_bars); // clamped to the file
+    (void)rig.clips.set_stretch(target, false);
+    CHECK_FALSE(rig.clips.tick_at(target, 0.5).has_value());
+}
+
 TEST_CASE("An Anchor can be added where the audio is, moved, slid and deleted",
           "[app][AUD-22]")
 {

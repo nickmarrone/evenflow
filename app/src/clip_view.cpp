@@ -20,6 +20,8 @@ constexpr int item_gap = 8;
 constexpr int message_height = 18;
 // The properties' columns; the waveform has the rest.
 constexpr int properties_width = 660;
+// How near a click must be to an Anchor line to take hold of it, in pixels.
+constexpr int anchor_grab = 5;
 
 const juce::Colour wave_colour = juce::Colours::lightsteelblue;
 
@@ -47,9 +49,10 @@ void ClipView::Waveform::show(const ClipModel::View& view)
                      overview_ ? overview_->peak_count() : 0, width);
         repaint();
     }
-    if (!(view.markers == markers_) || view.loop != loop_) {
+    if (!(view.markers == markers_) || view.loop != loop_ || view.anchors != anchors_) {
         markers_ = view.markers;
         loop_ = view.loop;
+        anchors_ = view.anchors;
         repaint();
     }
     if (overview_) {
@@ -97,12 +100,114 @@ void ClipView::Waveform::paint(juce::Graphics& g)
         g.setColour(juce::Colours::gold);
         g.fillRect(from, 0, std::max(1, to - from), 4);
     }
+    // Where the audio is pinned to the music (AUD-22).
+    for (const auto& anchor : anchors_) {
+        const int x = x_of(anchor.position);
+        g.setColour(juce::Colours::orange);
+        g.fillRect(std::min(x, getWidth() - 1), 0, 1, getHeight());
+        juce::Path handle;
+        handle.addTriangle(static_cast<float>(x) - 5.0f, 0.0f, static_cast<float>(x) + 5.0f, 0.0f,
+                           static_cast<float>(x), 8.0f);
+        g.fillPath(handle);
+    }
+}
+
+double ClipView::Waveform::position_of(int x) const
+{
+    return getWidth() > 0 ? std::clamp(static_cast<double>(x) / getWidth(), 0.0, 1.0) : 0.0;
+}
+
+std::optional<std::size_t> ClipView::Waveform::anchor_at(int x) const
+{
+    std::optional<std::size_t> found;
+    int nearest = anchor_grab + 1;
+    for (std::size_t n = 0; n < anchors_.size(); ++n) {
+        const int distance = std::abs(x_of(anchors_[n].position) - x);
+        if (distance < nearest) {
+            nearest = distance;
+            found = n;
+        }
+    }
+    return found;
+}
+
+void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
+{
+    drag_.reset();
+    const auto at = anchor_at(event.x);
+    if (event.mods.isPopupMenu()) {
+        owner_.show_anchor_menu(position_of(event.x), at);
+        return;
+    }
+    const ClipModel::Target target = owner_.view_.target;
+    if (!at || !event.mods.isLeftButtonDown()) {
+        return;
+    }
+    Drag drag{.index = *at,
+              .move = event.mods.isShiftDown(),
+              .gesture = Gesture::start(),
+              .target = target,
+              .tick = anchors_[*at].tick,
+              .frames = owner_.view_.frames};
+    // How many ticks the width of the waveform is, around the Anchor, for a
+    // drag that moves it.
+    const double here = anchors_[*at].position;
+    const double a = std::max(0.0, here - 0.05);
+    const double b = std::min(1.0, here + 0.05);
+    const auto tick_a = owner_.model_.tick_at(target, a);
+    const auto tick_b = owner_.model_.tick_at(target, b);
+    if (tick_a && tick_b && b > a) {
+        drag.ticks_per_width = static_cast<double>(*tick_b - *tick_a) / (b - a);
+    }
+    drag_ = drag;
+}
+
+void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
+{
+    if (!drag_ || getWidth() <= 0 || event.mods.isPopupMenu()) {
+        return;
+    }
+    std::string message;
+    if (drag_->move) {
+        const double shift = static_cast<double>(event.getDistanceFromDragStartX()) / getWidth();
+        auto tick = drag_->tick + static_cast<engine::Tick>(std::llround(shift * drag_->ticks_per_width));
+        if (!event.mods.isCtrlDown()) {
+            const engine::Tick beat = engine::ticks_per_quarter_note;
+            tick = (tick + beat / 2) / beat * beat;
+        }
+        message = owner_.model_.move_anchor(drag_->target, drag_->index, tick, drag_->gesture);
+    } else {
+        const double position = position_of(event.x);
+        message = owner_.model_.slide_anchor(
+            drag_->target, drag_->index,
+            static_cast<std::size_t>(std::llround(position * static_cast<double>(drag_->frames))),
+            drag_->gesture);
+    }
+    if (message != owner_.message_) {
+        owner_.done(std::move(message));
+    }
+}
+
+void ClipView::Waveform::mouseUp(const juce::MouseEvent&)
+{
+    drag_.reset();
+}
+
+void ClipView::Waveform::mouseDoubleClick(const juce::MouseEvent& event)
+{
+    if (anchor_at(event.x) || !event.mods.isLeftButtonDown()) {
+        return;
+    }
+    const ClipModel::Target target = owner_.view_.target;
+    if (const auto tick = owner_.model_.tick_at(target, position_of(event.x))) {
+        owner_.done(owner_.model_.add_anchor(target, *tick));
+    }
 }
 
 // ---- The view ----------------------------------------------------------------
 
 ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
-    : model_(model), gain_(ClipModel::gain_control()), editor_(notes)
+    : model_(model), gain_(ClipModel::gain_control()), waveform_(*this), editor_(notes)
 {
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {
@@ -117,6 +222,17 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     add_field(end_, "End", "Where the clip stops playing", position(ClipModel::Field::end));
     add_field(loop_start_, "from", "Where the loop starts", position(ClipModel::Field::loop_start));
     add_field(loop_length_, "for", "How long the loop is", position(ClipModel::Field::loop_length));
+
+    add_field(tempo_, "Tempo", "The tempo the clip's Anchors imply, in BPM; type one to re-stretch",
+              [this](const ClipModel::Target& target, const std::string& text) {
+                  return model_.set_source_tempo(target, text);
+              });
+    add_button(halve_, "Halve the source tempo, for one read an octave too fast");
+    halve_.onClick = [this] { done(model_.halve_source_tempo(view_.target)); };
+    add_button(double_, "Double the source tempo, for one read an octave too slow");
+    double_.onClick = [this] { done(model_.double_source_tempo(view_.target)); };
+    add_button(fit_, "Replace the Anchors with one at the start and one a number of bars later");
+    fit_.onClick = [this] { show_fits(); };
 
     add_button(colour_, "The clip's colour");
     colour_.onClick = [this] { show_colours(); };
@@ -241,7 +357,8 @@ void ClipView::refresh()
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &waveform_}) {
+             &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &waveform_, &tempo_.caption,
+             &tempo_.text, &halve_, &double_, &fit_}) {
         component->setVisible(audio);
     }
     editor_.setVisible(shown && view_.midi);
@@ -291,6 +408,11 @@ void ClipView::refresh()
             gain_.setValue(ClipModel::control_from_gain(view_.gain_db), juce::dontSendNotification);
         }
         waveform_.show(view_);
+        show_text(tempo_, view_.source_tempo);
+        for (juce::Component* component : std::initializer_list<juce::Component*>{
+                 &tempo_.text, &halve_, &double_, &fit_}) {
+            component->setEnabled(!view_.anchors.empty());
+        }
     }
 }
 
@@ -343,6 +465,12 @@ void ClipView::resized()
     place(row, declick_, 84);
     gain_caption_.setBounds(row.removeFromLeft(44));
     gain_.setBounds(row);
+
+    row = next_row();
+    place_field(row, tempo_, 52, 80);
+    place(row, halve_, 36);
+    place(row, double_, 36);
+    place(row, fit_, 100);
 }
 
 void ClipView::paint(juce::Graphics& g)
@@ -429,6 +557,61 @@ void ClipView::show_quantizations()
                      view_.launch_quantization == choice, choose(choice));
     }
     show_menu(menu, quantization_);
+}
+
+void ClipView::show_fits()
+{
+    juce::Component::SafePointer<ClipView> self(this);
+    juce::PopupMenu menu;
+    for (const int bars : {1, 2, 4, 8, 16}) {
+        menu.addItem(juce::String(bars) + (bars == 1 ? " bar" : " bars"), true, false,
+                     [self, bars, target = view_.target] {
+                         if (self != nullptr) {
+                             self->done(self->model_.fit_to_bars(target, bars));
+                         }
+                     });
+    }
+    show_menu(menu, fit_);
+}
+
+void ClipView::show_anchor_menu(double position, std::optional<std::size_t> at)
+{
+    juce::Component::SafePointer<ClipView> self(this);
+    const auto target = view_.target;
+    // Where the pointer is, in the clip (AUD-24).
+    const std::optional<engine::Tick> tick = model_.tick_at(target, position);
+    if (!tick) {
+        return;
+    }
+    juce::PopupMenu menu;
+    menu.addItem("Add Anchor here", !at.has_value(), false, [self, target, tick = *tick] {
+        if (self != nullptr) {
+            self->done(self->model_.add_anchor(target, tick));
+        }
+    });
+    menu.addItem("Delete Anchor", at.has_value() && view_.anchors.size() > 1, false,
+                 [self, target, index = at.value_or(0)] {
+                     if (self != nullptr) {
+                         self->done(self->model_.delete_anchor(target, index));
+                     }
+                 });
+    menu.addSeparator();
+    menu.addItem("Set downbeat here", true, false, [self, target, tick = *tick] {
+        if (self != nullptr) {
+            self->done(self->model_.set_downbeat(target, tick));
+        }
+    });
+    juce::PopupMenu fits;
+    for (const int bars : {1, 2, 4, 8, 16}) {
+        fits.addItem(juce::String(bars) + (bars == 1 ? " bar" : " bars"), true, false,
+                     [self, bars, target] {
+                         if (self != nullptr) {
+                             self->done(self->model_.fit_to_bars(target, bars));
+                         }
+                     });
+    }
+    menu.addSubMenu("Fit to", fits);
+    show_menu(menu, waveform_);
 }
 
 void ClipView::show_modes()

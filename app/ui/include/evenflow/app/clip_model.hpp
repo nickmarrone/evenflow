@@ -112,6 +112,8 @@ public:
         };
         std::vector<Anchor> anchors;
         std::string source_tempo;
+        // The file's length in frames; 0 without audio.
+        std::size_t frames = 0;
     };
 
     // The selected clip.
@@ -150,6 +152,11 @@ public:
     // made with a gesture, as a drag makes them, is one step for the whole
     // drag, and reaches the engine at most every gain_interval.
     //
+    // The tick at which the audio `position` of the way through the file (0
+    // to 1, as View::Anchor::position) plays, for a view that turns a point
+    // on the waveform into a position; nothing for a clip that is not
+    // stretched or is gone.
+    [[nodiscard]] std::optional<engine::Tick> tick_at(const Target& target, double position) const;
     // Adds an Anchor at `tick` that pins the audio playing there, so nothing
     // is heard to change.
     std::string add_anchor(const Target& target, engine::Tick tick);
