@@ -8,6 +8,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -17,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -157,7 +159,12 @@ public:
 
 private:
     void show(std::unique_ptr<engine::Project> project);
-    void install(std::unique_ptr<engine::Project> project);
+    void install(std::unique_ptr<engine::Project> project, bool recovered);
+    // Where the plugins of the Project find their state (PRJ-13): the saved
+    // state, and, for a restored recovery copy, its own first (PRJ-22).
+    [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;
+    // What a save, and an autosave, ask the engine's plugins for.
+    [[nodiscard]] engine::PluginStateSource plugin_states();
     void watch_for_autosave();
     // Hands the Project the history has just restored to the engine.
     void restored();
@@ -169,6 +176,9 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    // The Project was restored from its recovery copy and not saved since: its
+    // plugins' state is in `autosave/state`, where the saved one may be older.
+    bool recovered_ = false;
     std::optional<int> migrated_from_;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;

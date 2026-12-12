@@ -16,8 +16,10 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -219,11 +221,60 @@ public:
     // it is called, every plugin is missing.
     void set_plugin_hosting(PluginHosting hosting);
 
+    // Compiles the Project last handed over again if plugins finished loading
+    // since (PLG-13), so the graph it hands over runs them; until then they play
+    // as pass-throughs. Call it regularly from the UI thread, as reclaim() is
+    // (a timer): it costs nothing while no load has finished. Returns whether it
+    // handed over a graph. (update() takes in finished loads too.)
+    bool poll_plugin_loads();
+
+    // Waits, up to `timeout`, for every plugin still loading to finish, and
+    // hands over the graph that runs them (poll_plugin_loads()). Returns whether
+    // none is loading any more. For a program that must have the plugins
+    // before it renders, and for tests; the UI never calls it.
+    bool wait_for_plugin_loads(std::chrono::milliseconds timeout);
+
+    // The devices of the Project last handed over that are still loading
+    // (PLG-13): their place in the chain passes audio through until they are
+    // ready.
+    [[nodiscard]] std::vector<DeviceId> loading_plugins() const;
+
     // The plugins of the Project last handed over that cannot play: not
-    // installed, or would not load (PLG-50). Empty before prepare(): nothing
+    // installed, or would not load (PLG-50); not those still loading. Empty before prepare(): nothing
     // has been loaded yet. missing_plugin problems say the same when it
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
+
+    // Where the plugins of the Project find their state files (PRJ-13): for
+    // each, the first `<folder>/<device id>.bin` that exists, tried in order,
+    // when it loads. Empty (the default): the `state` folder of the Project's
+    // own folder. Applies to plugins that load from now on; a recovery copy's
+    // state is read first from `autosave/state` (PRJ-22).
+    void set_plugin_state_folders(std::vector<std::filesystem::path> folders);
+
+    // The next update() is for a different Project: the plugins of the last are
+    // let go, and each plugin of the new one loads afresh, with its own state.
+    // (Without it, an instance of the same plugin under the same device id
+    // would carry on into the new Project.)
+    void forget_plugins();
+
+    // The state of the plugin of `device`, as it is now, for a Save (PRJ-13):
+    // the plugin's own opaque bytes. Empty if there is none to give: the device
+    // is missing or still loading, its state was refused when it loaded (what
+    // is on disk is then left alone), the plugin has no state, or the Sandbox
+    // does not answer (then plugin_state_failures() names it). A round trip to
+    // the Sandbox: UI thread only, never the audio thread. A parameter value
+    // just set shows once the plugin has run the block it went with.
+    [[nodiscard]] std::optional<std::string> plugin_state(DeviceId device);
+
+    // The devices whose state plugin_state() could not get from the Sandbox
+    // since the last call, once each.
+    [[nodiscard]] std::vector<DeviceId> take_plugin_state_failures();
+
+    // Plugins that loaded but whose state file could not be read, or that
+    // refused it (PRJ-13): each is at its defaults, and the UI says so, as it
+    // does for a missing plugin.
+    [[nodiscard]] std::vector<DeviceId> plugins_with_refused_state() const;
 
     // The parameters the plugin of `device` publishes, hidden and read-only
     // ones included, with their current values (PLG-20); empty if the device is
@@ -418,6 +469,9 @@ private:
     };
     std::vector<Stretchers> stretchers_;
     PluginHost plugins_;
+    // Set by set_plugin_state_folders(); empty: the Project's own.
+    std::vector<std::filesystem::path> plugin_state_folders_;
+    std::vector<DeviceId> plugin_state_failures_;
     // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
     // the block (PluginHosting::wait).
     std::atomic<std::int64_t> plugin_wait_{-1};

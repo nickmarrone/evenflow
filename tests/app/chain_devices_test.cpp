@@ -44,6 +44,7 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#include <sys/wait.h>
 #endif
 
 using namespace evenflow::app;
@@ -711,7 +712,8 @@ struct EffectRig {
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
         rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                     .plugins = {found_plugin(Kind::recorder_effect)},
-                                                    .wait = 10s});
+                                                    .wait = 10s,
+                                                    .loading = PluginLoading::blocking});
         target = rig.select_audio();
     }
 
@@ -731,6 +733,10 @@ void kill_process(std::int64_t id)
     CloseHandle(process);
 #else
     REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
+    // The signal only asks: until the end is reported it may still answer.
+    // WNOWAIT leaves the report for the engine's own checks on its process.
+    siginfo_t ended{};
+    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
 #endif
 }
 
@@ -843,7 +849,8 @@ TEST_CASE("A value changed in the parameter panel reaches an Instrument as a par
     rig.engine.set_plugin_hosting(
         PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                       .plugins = {found_plugin(Kind::recorder_instrument)},
-                      .wait = 10s});
+                      .wait = 10s,
+                      .loading = PluginLoading::blocking});
     const auto target = rig.select_midi();
     OfflineRenderer renderer(rig.engine, format);
     REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
@@ -876,7 +883,8 @@ TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sand
     // A short wait from now on; then the Sandbox dies.
     rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                 .plugins = {found_plugin(Kind::recorder_effect)},
-                                                .wait = 30ms});
+                                                .wait = 30ms,
+                                                .loading = PluginLoading::blocking});
     const auto opened = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "open");
     REQUIRE_FALSE(opened.empty());
     kill_process(opened.back().integer("pid"));
@@ -922,4 +930,54 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     CHECK_FALSE(rig.session.has_unsaved_changes());
     // And it plays: the opened Project's voltage is at the output.
     CHECK(voltage_of(rig.engine, 3) == Approx(-0.25));
+}
+
+TEST_CASE("The chain shows a device as loading until the engine has it, and switching it off stops its blocks",
+          "[app][PLG-13][TRK-3][test_plugins][TEST-5]")
+{
+    struct Environment {
+        Environment()
+        {
+            tp::set_environment(tp::load_delay_env, "150");
+            tp::set_environment(tp::recorder_log_process_env, "1");
+        }
+        ~Environment()
+        {
+            tp::clear_environment(tp::load_delay_env);
+            tp::clear_environment(tp::recorder_log_process_env);
+        }
+    };
+    Rig rig;
+    const tp::ScopedLog log;
+    const Environment environment;
+    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                .plugins = {found_plugin(Kind::recorder_effect)},
+                                                .wait = 10s});
+    const auto target = rig.select_audio();
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    const auto processed = [&] {
+        return tp::events_of_kind(tp::read_recorder_log(log.path()), "process").size();
+    };
+
+    // Still loading, in the background: the view says so, and audio runs.
+    CHECK(rig.chain.view().effects.at(0).status.state == InstrumentStatus::State::loading);
+    CHECK(rig.chain.view().effects.at(0).enabled);
+    (void)renderer.render(2 * block);
+    REQUIRE(rig.engine.wait_for_plugin_loads(10s));
+    CHECK(rig.chain.view().effects.at(0).status.state == InstrumentStatus::State::ready);
+    (void)renderer.render(4 * block);
+    const std::size_t on = processed();
+    CHECK(on > 0);
+
+    REQUIRE(rig.chain.set_device_enabled(target, device, false).empty());
+    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
+    (void)renderer.render(4 * block);
+    CHECK(processed() == on); // not run while it is off
+
+    REQUIRE(rig.chain.set_device_enabled(target, device, true).empty());
+    (void)renderer.render(4 * block);
+    CHECK(processed() > on);
+    CHECK(rig.engine.missing_plugins().empty());
 }

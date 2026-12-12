@@ -79,7 +79,8 @@ void StatusArea::timerCallback()
 {
     const bool posted = model_.drain(engine_) > 0;
     const bool dropped = model_.drop_found_plugins(engine_);
-    if (posted || dropped) {
+    const bool state = model_.sync_plugin_state(engine_);
+    if (posted || dropped || state) {
         repaint();
     }
 }

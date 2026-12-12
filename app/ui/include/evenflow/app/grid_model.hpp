@@ -208,8 +208,17 @@ public:
                                       std::optional<engine::LaunchQuantization> quantization);
 
     // Call regularly (as on each repaint): frees what the audio thread has
-    // finished with.
-    void refresh() noexcept { engine_.reclaim(); }
+    // finished with, and hands the engine the Project again once plugins have
+    // finished loading in the background (PLG-13).
+    void refresh() noexcept
+    {
+        engine_.reclaim();
+        try {
+            (void)engine_.poll_plugin_loads();
+        } catch (...) {
+            // Compiling allocates; if that failed, the next refresh tries again.
+        }
+    }
 
 private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;

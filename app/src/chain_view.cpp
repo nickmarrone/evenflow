@@ -20,9 +20,11 @@ constexpr int add_width = 118;
 constexpr int row_height = 24;
 constexpr int parameters_width = 100;
 constexpr int gap = 6;
-constexpr int instrument_width = 340;
+constexpr int power_width = 48;
+constexpr int move_width = 28;
+constexpr int instrument_width = 410;
 constexpr int midi_out_width = 220;
-constexpr int effect_width = 290;
+constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 
 juce::String text_of(const std::string& text)
@@ -157,14 +159,20 @@ public:
         remove_.onClick = [this] { done(model().remove_instrument(target_)); };
         add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
         parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
+        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
     }
 
     int width() const override { return instrument_width; }
 
     void update(const ChainModel::View& view) override
     {
+        enabled_ = view.instrument_enabled;
+        power_.setButtonText(enabled_ ? "On" : "Off");
+        power_.setEnabled(view.instrument.has_value());
         if (view.instrument) {
-            set_caption("Instrument: " + text_of(view.instrument->text),
+            set_caption("Instrument: " + text_of(view.instrument->text)
+                            + (enabled_ ? "" : " (off)"),
                         needs_attention(*view.instrument));
         } else {
             set_caption("Instrument: none", false);
@@ -173,12 +181,15 @@ public:
         remove_.setEnabled(view.instrument.has_value());
         device_ = view.instrument_device;
         plugin_ = view.instrument ? view.instrument->text : std::string{};
-        parameters_.setEnabled(view.instrument.has_value() && !needs_attention(*view.instrument));
+        parameters_.setEnabled(view.instrument.has_value() && !needs_attention(*view.instrument)
+                               && view.instrument->state != InstrumentStatus::State::loading);
     }
 
     void resized() override
     {
         auto row = second_row();
+        power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
         pick_.setBounds(row.removeFromLeft(110));
         row.removeFromLeft(gap);
         remove_.setBounds(row.removeFromLeft(80));
@@ -190,7 +201,9 @@ private:
     juce::TextButton pick_{"Choose..."};
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton power_{"On"};
     engine::DeviceId device_{};
+    bool enabled_ = true;
     std::string plugin_;
 };
 
@@ -267,6 +280,12 @@ public:
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
         add_button(parameters_, "Lists the effect's parameters, to search and change them");
         parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        add_button(power_, "Switches the effect off: it then passes the audio through and is not run");
+        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_button(earlier_, "Moves the effect earlier in the chain");
+        earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
+        add_button(later_, "Moves the effect later in the chain");
+        later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
     }
 
     int width() const override { return effect_width; }
@@ -275,15 +294,26 @@ public:
     {
         const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
         if (found != view.effects.end()) {
-            set_caption("Effect: " + text_of(found->status.text), needs_attention(found->status));
+            enabled_ = found->enabled;
+            position_ = static_cast<std::size_t>(found - view.effects.begin());
+            power_.setButtonText(enabled_ ? "On" : "Off");
+            set_caption("Effect: " + text_of(found->status.text) + (enabled_ ? "" : " (off)"),
+                        needs_attention(found->status));
             plugin_ = found->status.text;
-            parameters_.setEnabled(!needs_attention(found->status));
+            parameters_.setEnabled(!needs_attention(found->status)
+                                   && found->status.state != InstrumentStatus::State::loading);
+            earlier_.setEnabled(position_ > 0);
+            later_.setEnabled(position_ + 1 < view.effects.size());
         }
     }
 
     void resized() override
     {
         auto row = second_row();
+        power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
+        earlier_.setBounds(row.removeFromLeft(move_width));
+        later_.setBounds(row.removeFromLeft(move_width));
         remove_.setBounds(row.removeFromRight(80));
         row.removeFromRight(gap);
         parameters_.setBounds(row.removeFromRight(parameters_width));
@@ -293,6 +323,11 @@ private:
     engine::DeviceId device_;
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton power_{"On"};
+    juce::TextButton earlier_{"<"};
+    juce::TextButton later_{">"};
+    bool enabled_ = true;
+    std::size_t position_ = 0;
     std::string plugin_;
 };
 

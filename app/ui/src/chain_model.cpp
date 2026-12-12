@@ -64,9 +64,17 @@ DeviceOutputs ChainModel::outputs() const
 }
 
 InstrumentStatus ChainModel::status_of(const engine::PluginDevice& device,
-                                       const std::vector<engine::DeviceId>& missing) const
+                                       const std::vector<engine::DeviceId>& missing,
+                                       const std::vector<engine::DeviceId>& loading) const
 {
     InstrumentStatus status = catalog_.status_of(device);
+    // Installed, and still loading in the background (PLG-13).
+    if (status.state == InstrumentStatus::State::ready
+        && std::ranges::count(loading, device.id) > 0) {
+        status.state = InstrumentStatus::State::loading;
+        status.text += " (loading...)";
+        return status;
+    }
     // Installed, but the engine could not load it (PLG-50).
     if (status.state == InstrumentStatus::State::ready
         && std::ranges::count(missing, device.id) > 0) {
@@ -92,6 +100,7 @@ ChainModel::View ChainModel::view() const
     const engine::Track& track = tracks[selection.track];
     const DeviceOutputs available = outputs();
     const std::vector<engine::DeviceId> missing = engine_.missing_plugins();
+    const std::vector<engine::DeviceId> loading = engine_.loading_plugins();
     const bool midi = track.kind == engine::TrackKind::midi;
 
     view.shown = true;
@@ -99,7 +108,8 @@ ChainModel::View ChainModel::view() const
     view.track_name = track.name;
     view.takes_instrument = midi;
     if (track.instrument) {
-        view.instrument = status_of(*track.instrument, missing);
+        view.instrument = status_of(*track.instrument, missing, loading);
+        view.instrument_enabled = track.instrument->enabled;
         view.instrument_id = track.instrument->plugin_id;
         view.instrument_device = track.instrument->id;
     }
@@ -115,7 +125,7 @@ ChainModel::View ChainModel::view() const
 
     view.takes_effects = !midi || track.instrument.has_value();
     for (const engine::PluginDevice& effect : track.plugin_effects) {
-        view.effects.push_back({effect.id, status_of(effect, missing)});
+        view.effects.push_back({effect.id, status_of(effect, missing, loading), effect.enabled});
     }
 
     view.cv_outputs = available.cv;
@@ -244,6 +254,47 @@ std::string ChainModel::remove_effect(const Target& target, engine::DeviceId dev
             return "That effect is no longer on the track.";
         }
         session_.project().remove_plugin_effect(target.track, device);
+        return {};
+    });
+}
+
+std::string ChainModel::move_effect(const Target& target, engine::DeviceId device,
+                                    std::size_t index)
+{
+    return edit(target, "Move Effect", [&](const engine::Track& track, bool& changed) -> std::string {
+        const auto found = std::ranges::find(track.plugin_effects, device, &engine::PluginDevice::id);
+        if (found == track.plugin_effects.end()) {
+            return "That effect is no longer on the track.";
+        }
+        const auto from = static_cast<std::size_t>(found - track.plugin_effects.begin());
+        if (std::min(index, track.plugin_effects.size() - 1) == from) {
+            changed = false; // where it is
+            return {};
+        }
+        session_.project().move_plugin_effect(target.track, device, index);
+        return {};
+    });
+}
+
+std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceId device,
+                                           bool enabled)
+{
+    return edit(target, enabled ? "Switch Device On" : "Switch Device Off",
+                [&](const engine::Track& track, bool& changed) -> std::string {
+        const engine::PluginDevice* found = nullptr;
+        if (track.instrument && track.instrument->id == device) {
+            found = &*track.instrument;
+        } else {
+            found = device_in(track.plugin_effects, device);
+        }
+        if (found == nullptr) {
+            return "That device is no longer on the track.";
+        }
+        if (found->enabled == enabled) {
+            changed = false;
+            return {};
+        }
+        session_.project().set_plugin_enabled(target.track, device, enabled);
         return {};
     });
 }

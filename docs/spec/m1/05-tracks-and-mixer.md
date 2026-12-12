@@ -7,6 +7,7 @@ Milestone 1 has Audio Tracks and MIDI Tracks feeding Main. Groups, Returns and S
 - **TRK-1** A MIDI Track's chain is: MIDI effects (none built in yet), then at most one Instrument, then audio effects. An Audio Track's chain holds audio effects only. CV devices ([07](07-cv-and-sync.md)) can sit in either.
 - **TRK-2** Signal flows through the chain in order. Inserting, removing, reordering or switching off a device never interrupts audio ([RT-2](01-engine-and-audio-io.md)).
 - **TRK-3** A switched-off device passes its input through unchanged and uses no CPU, but keeps reporting its latency so timing does not jump when it is switched back on.
+  - *Detail (proposed).* A switched-off plugin is given no audio to process, and its instance stays loaded, so switching it on again does not load it again. An Instrument that is switched off plays nothing, since it has no audio input to pass through; the effects after it still run, so their tails finish. Notes that come while it is off are dropped; the ends of notes it was still playing are sent when it is switched on. The switch is saved with the device only when it is off; a Project saved before it existed has every device on. Latency reporting and compensation ([LAT-1](01-engine-and-audio-io.md)) are not built yet: when they are, a device that is skipped keeps its reported latency in the chain's total.
 - **TRK-4** Chains are stereo. A mono source plays equally on both sides.
 
 ## Inputs and outputs

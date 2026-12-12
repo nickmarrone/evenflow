@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 namespace evenflow::engine {
 
@@ -229,7 +230,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // A plugin that cannot play (PLG-50), once.
         for (TrackNode& track : current_->tracks()) {
             for (PluginNode& plugin : track.plugins) {
-                if (plugin.plugin == nullptr && !plugin.reported) {
+                if (plugin.plugin == nullptr && !plugin.loading && !plugin.reported) {
                     plugin.reported = true;
                     post_problem({ProblemKind::missing_plugin,
                                   static_cast<std::uint32_t>(plugin.id), 0});
@@ -379,9 +380,79 @@ bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, doub
         ParameterCommand{.instance = plugin->serial(), .parameter = parameter, .value = value});
 }
 
+void Engine::set_plugin_state_folders(std::vector<std::filesystem::path> folders)
+{
+    plugin_state_folders_ = std::move(folders);
+    if (!plugin_state_folders_.empty()) {
+        plugins_.set_state_folders(plugin_state_folders_);
+    } else if (compiled_project_) {
+        plugins_.set_state_folders({compiled_project_->folder() / "state"});
+    }
+}
+
+void Engine::forget_plugins()
+{
+    plugins_.forget();
+}
+
+std::optional<std::string> Engine::plugin_state(DeviceId device)
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    if (plugin == nullptr || plugins_.state_refused(device)) {
+        return std::nullopt;
+    }
+    try {
+        return plugin->sandbox().save_state(plugin->slot());
+    } catch (const SandboxError&) {
+        if (std::ranges::find(plugin_state_failures_, device) == plugin_state_failures_.end()) {
+            plugin_state_failures_.push_back(device);
+        }
+        return std::nullopt;
+    }
+}
+
+std::vector<DeviceId> Engine::take_plugin_state_failures()
+{
+    return std::exchange(plugin_state_failures_, {});
+}
+
+std::vector<DeviceId> Engine::plugins_with_refused_state() const
+{
+    return plugins_.state_refused();
+}
+
 std::vector<DeviceId> Engine::missing_plugins() const
 {
     return plugins_.missing();
+}
+
+std::vector<DeviceId> Engine::loading_plugins() const
+{
+    return plugins_.loading_devices();
+}
+
+bool Engine::poll_plugin_loads()
+{
+    if (!plugins_.collect_loads() || !compiled_project_) {
+        return false;
+    }
+    compile(*compiled_project_);
+    return true;
+}
+
+bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        (void)poll_plugin_loads();
+        if (!plugins_.loading()) {
+            return true;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 void Engine::set_plugin_hosting(PluginHosting hosting)
@@ -446,6 +517,11 @@ void Engine::compile(const Project& project)
     }
     for (Stretchers& entry : stretchers_) {
         entry.used = false;
+    }
+    // Loads that finished since are in this graph.
+    (void)plugins_.collect_loads();
+    if (plugin_state_folders_.empty()) {
+        plugins_.set_state_folders({project.folder() / "state"});
     }
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
