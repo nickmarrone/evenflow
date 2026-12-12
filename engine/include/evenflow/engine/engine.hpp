@@ -53,6 +53,13 @@ struct PreviewCommand {
     std::uint8_t velocity = 0;
 };
 
+// A pitch bend for a MIDI Track's pitch and gate device on its way from the UI
+// thread to the audio thread (used inside Engine).
+struct BendCommand {
+    TrackId track{};
+    double bend = 0.0;
+};
+
 // A parameter value for a plugin instance (HostedPlugin::serial()) on its way
 // from the UI thread to the audio thread (used inside Engine).
 struct ParameterCommand {
@@ -364,6 +371,17 @@ public:
     // or if too many previews are already waiting.
     bool preview_note(TrackId track, std::uint8_t pitch, std::uint8_t velocity) noexcept;
 
+    // Bends the pitch of the MIDI Track `track`'s pitch and gate device by
+    // `bend` of its bend range, from -1 to +1 (CV-12; 0 is no bend), from the
+    // first frame of the next block until the next call. A value beyond the
+    // range is held to it. The bend stays through edits that keep the device
+    // (RT-2) and is not saved in the Project. Ignored, on the audio thread, if
+    // the track as last handed over by update() has no such device. UI thread,
+    // one thread at a time, like launch_clip(); never allocates. Returns
+    // false, sending nothing, for a bend that is not a number or if too many
+    // are already waiting.
+    bool set_pitch_bend(TrackId track, double bend) noexcept;
+
     // Frees the graphs the audio thread has finished with, and with them the
     // audio of clips no longer in the Project. update() calls it too; call it
     // regularly, as from a UI timer, so memory is not held after edits.
@@ -428,6 +446,7 @@ private:
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
+    void apply_bends() noexcept EVENFLOW_REALTIME;
     // Takes the parameter values the UI set into `held_parameters_`.
     void take_parameters() noexcept EVENFLOW_REALTIME;
     // Sends the held parameter values whose plugins run in `round` of the
@@ -445,6 +464,7 @@ private:
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
     static constexpr std::size_t preview_capacity = 64;
+    static constexpr std::size_t bend_capacity = 256;
     static constexpr std::size_t parameter_capacity = 1024;
     static constexpr std::size_t held_parameter_capacity = 256;
     static constexpr std::size_t retiring_capacity = 8;
@@ -464,6 +484,7 @@ private:
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
+    SpscQueue<BendCommand, bend_capacity> bends_;
     SpscQueue<ParameterCommand, parameter_capacity> parameter_commands_;
 
     // UI thread only: what update() last compiled, to compile it again if the

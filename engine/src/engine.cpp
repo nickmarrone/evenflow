@@ -148,6 +148,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     take_pending_graph();
     apply_commands(transport);
     apply_previews();
+    apply_bends();
     take_parameters();
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
@@ -217,19 +218,24 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
         }
         // CV outputs carry only their voltage, whatever else was written there
-        // (CV-1, CV-5): the same value on every frame, unfiltered.
+        // (CV-1, CV-5): the same value on every frame, unfiltered, unless a
+        // pitch and gate device sends to it, when it is the device's voltage
+        // on each frame.
         if (current_ != nullptr) {
             for (const CvLine& line : current_->cv_lines()) {
-                if (line.channel < block.outputs.size()) {
+                if (line.channel < block.outputs.size() && !line.dynamic) {
                     std::fill_n(block.outputs[line.channel] + done, count, line.sample);
                 }
+            }
+            if (capacity != 0) {
+                current_->render_cv(block.outputs, done, count, seconds_per_frame_);
             }
         }
         done += count;
     }
     if (current_ != nullptr) {
         for (CvLine& line : current_->cv_lines()) {
-            if (line.clipping && !line.reported) {
+            if (line.is_clipping() && !line.reported) {
                 line.reported = true;
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
@@ -358,7 +364,7 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
     }
     for (const CvLine& line : graph->cv_lines()) {
         if (line.channel == channel) {
-            return line.clipping;
+            return line.is_clipping();
         }
     }
     return false;
@@ -783,6 +789,27 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
         TrackNode* track = current_->find(command->track);
         if (track != nullptr && track->kind == TrackKind::midi) {
             track->midi_player.preview(command->pitch, command->velocity, preview_frames_);
+        }
+    }
+}
+
+bool Engine::set_pitch_bend(TrackId track, double bend) noexcept
+{
+    if (!std::isfinite(bend)) {
+        return false;
+    }
+    return bends_.try_push(BendCommand{.track = track, .bend = std::clamp(bend, -1.0, 1.0)});
+}
+
+void Engine::apply_bends() noexcept EVENFLOW_REALTIME
+{
+    while (const auto command = bends_.try_pop()) {
+        if (current_ == nullptr) {
+            continue;
+        }
+        TrackNode* track = current_->find(command->track);
+        if (track != nullptr && track->pitch_gate != nullptr) {
+            track->pitch_gate->voice.set_bend(command->bend);
         }
     }
 }
