@@ -10,6 +10,7 @@
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -773,6 +774,92 @@ TEST_CASE("A CLAP effect added in the chain is heard, and gone when removed",
     CHECK(rig.chain.view().effects.empty());
     events = tp::read_recorder_log(fixture.log.path());
     CHECK(tp::events_of_kind(events, "close").size() == 1);
+}
+
+TEST_CASE("A value changed in the parameter panel reaches the effect as a parameter event",
+          "[app][PLG-20][test_plugins][TEST-5]")
+{
+    EffectRig fixture;
+    Rig& rig = fixture.rig;
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    (void)renderer.render(2 * block);
+
+    ParameterPanelModel panel(parameters_of(rig.engine));
+    panel.open(device, "Effect");
+
+    // The recorder effect publishes five parameters; one is hidden and one
+    // read-only, and neither is listed.
+    auto view = panel.view();
+    REQUIRE(view.rows.size() == 3);
+    CHECK(view.rows[0].name == "Gain");
+    CHECK(view.rows[1].name == "Tone");
+    CHECK(view.rows[2].name == "Mode");
+    CHECK(view.rows[2].stepped);
+    CHECK(view.rows[0].value == 0.0);
+    CHECK(view.rows[1].value == 0.5);
+    panel.set_search("ton");
+    REQUIRE(panel.view().rows.size() == 1);
+    CHECK(panel.view().rows[0].id == tp::param_tone);
+    panel.set_search("hidden");
+    CHECK(panel.view().rows.empty());
+    panel.set_search("");
+
+    // Changing a value sends it; the plugin has it as an event, and says so.
+    CHECK(panel.set_value(tp::param_gain, -9.0).empty());
+    CHECK(panel.set_value(tp::param_mode, 2.0).empty());
+    CHECK_FALSE(panel.set_value(tp::param_hidden, 1.0).empty());
+    CHECK_FALSE(panel.set_value(tp::param_meter, 1.0).empty());
+    (void)renderer.render(2 * block);
+    const auto values = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "param_value");
+    REQUIRE(values.size() == 2);
+    CHECK(values[0].integer("param") == tp::param_gain);
+    CHECK(values[0].real("value") == -9.0);
+    CHECK(values[0].integer("offset") == 0);
+    CHECK(values[1].integer("param") == tp::param_mode);
+    CHECK(values[1].real("value") == 2.0);
+
+    // Read again, the panel has what the plugin has now.
+    panel.refresh();
+    view = panel.view();
+    CHECK(view.rows[0].value == -9.0);
+    CHECK(view.rows[2].value == 2.0);
+    CHECK(view.rows[1].value == 0.5);
+
+    // An effect taken away leaves the panel with nothing to send to.
+    REQUIRE(rig.chain.remove_effect(fixture.target, device).empty());
+    CHECK_FALSE(panel.set_value(tp::param_gain, -3.0).empty());
+    panel.refresh();
+    CHECK(panel.view().rows.empty());
+    CHECK_FALSE(rig.engine.pop_problem().has_value());
+}
+
+TEST_CASE("A value changed in the parameter panel reaches an Instrument as a parameter event",
+          "[app][PLG-20][test_plugins][TEST-5]")
+{
+    Rig rig;
+    const tp::ScopedLog log;
+    rig.engine.set_plugin_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                      .plugins = {found_plugin(Kind::recorder_instrument)},
+                      .wait = 10s});
+    const auto target = rig.select_midi();
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    REQUIRE(rig.engine.missing_plugins().empty());
+    (void)renderer.render(2 * block);
+
+    ParameterPanelModel panel(parameters_of(rig.engine));
+    panel.open(rig.chain.view().instrument_device, "Instrument");
+    REQUIRE(panel.view().rows.size() == 3);
+    CHECK(panel.set_value(tp::param_tone, 0.125).empty());
+    (void)renderer.render(2 * block);
+
+    const auto values = tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value");
+    REQUIRE(values.size() == 1);
+    CHECK(values[0].integer("param") == tp::param_tone);
+    CHECK(values[0].real("value") == 0.125);
 }
 
 TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sandbox is silence",

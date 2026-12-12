@@ -126,6 +126,9 @@ public:
         // picker ticks it).
         std::optional<InstrumentStatus> instrument;
         std::string instrument_id;
+        // The Instrument's device id, which names it to the engine (the
+        // parameter panel, PLG-20); meaningful only when there is one.
+        engine::DeviceId instrument_device{};
 
         MidiOutputView midi_output;
         // Audio effects follow the Instrument on a MIDI Track, so one with no

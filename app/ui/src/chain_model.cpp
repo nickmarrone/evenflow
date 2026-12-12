@@ -101,6 +101,7 @@ ChainModel::View ChainModel::view() const
     if (track.instrument) {
         view.instrument = status_of(*track.instrument, missing);
         view.instrument_id = track.instrument->plugin_id;
+        view.instrument_device = track.instrument->id;
     }
 
     view.midi_output.shown = midi;
