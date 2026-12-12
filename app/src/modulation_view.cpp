@@ -32,7 +32,7 @@ ModulationView::LfoRow::LfoRow() : rate(ModulationModel::rate_control())
     rate.setTooltip("Rate (double-click to reset to 1 Hz)");
     name.setClickingTogglesState(false);
     name.setTooltip("Shows this LFO's mappings");
-    map.setTooltip("Then click a volume in the mixer to modulate it");
+    map.setTooltip("Then click a volume in the mixer, or a CV level, to modulate it");
     remove.setTooltip("Removes this LFO and its mappings");
     for (auto* button : {&name, &map, &remove}) {
         keep_focus_away(*button);
@@ -193,7 +193,8 @@ void ModulationView::show_values()
             panel = juce::String(lfo->name) + " mappings";
         }
         if (view_.amounts.empty()) {
-            panel += view_.mapping ? ": click a volume in the mixer" : ": none (press Map)";
+            panel += view_.mapping ? ": click a volume in the mixer or a CV level"
+                                   : ": none (press Map)";
         }
     } else if (!view_.lfos.empty()) {
         panel += ": pick an LFO";

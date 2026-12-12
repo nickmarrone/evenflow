@@ -193,7 +193,16 @@ ChainModel::View ChainModel::view() const
         shown.id = device.id;
         shown.level_volts = device.level_volts;
         shown.output = output_of(device.output);
-        shown.clipping = std::abs(shown.level_volts) > shown.output.span_volts;
+        shown.clipping = std::abs(shown.level_volts) > shown.output.span_volts
+                         || engine_.cv_level_clipping(device.id);
+        shown.modulated = std::ranges::any_of(session_.project().amounts(),
+                                              [&](const auto& amount) {
+            return amount.destination
+                   == engine::ModulationDestination{engine::CvLevelDestination{device.id}};
+        });
+        if (shown.modulated) {
+            shown.modulated_level_volts = engine_.modulated_cv_level(device.id);
+        }
         shown.control = cv_level_control(shown.output.span_volts);
         view.cv_devices.push_back(std::move(shown));
     }

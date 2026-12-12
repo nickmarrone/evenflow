@@ -23,8 +23,8 @@ namespace evenflow::app {
 //
 // To map (MOD-10), the user picks a Source with start_mapping() and then clicks
 // a parameter; the view of that parameter calls the click function for it
-// (click_track_volume()) while mapping() is true, instead of moving it. The
-// click makes an Offset of ModulationAmount::default_strength and ends the
+// (click_track_volume(), click_cv_level()) while mapping() is true, instead of
+// moving it. The click makes an Offset of ModulationAmount::default_strength and ends the
 // workflow, whether or not it mapped.
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
@@ -103,6 +103,8 @@ public:
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
+    // The same for the level of a CV level device (MOD-13).
+    std::string click_cv_level(engine::DeviceId device);
 
     // ---- The panel (UI-5) ---------------------------------------------------
 
@@ -130,6 +132,9 @@ private:
     [[nodiscard]] const engine::Track* find(const Target& target) const;
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
+    // What every click does: ends the workflow, and adds an Offset from the
+    // Source to `destination`, or says `gone` if that is not in the Project.
+    std::string map_to(const engine::ModulationDestination& destination, const char* gone);
     // ProjectEditor::edit(), but what throws becomes a message.
     template <class Make>
     std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});

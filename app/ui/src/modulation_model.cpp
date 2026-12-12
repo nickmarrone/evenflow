@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -13,6 +14,7 @@ namespace evenflow::app {
 namespace {
 
 const char* const track_gone = "That track is no longer in the Project.";
+const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That LFO is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const could_not = "That could not be done.";
@@ -30,6 +32,17 @@ std::string destination_name(const engine::Project& project,
     if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
         const engine::Track* track = track_of(project, volume->track);
         return (track != nullptr ? track->name : std::string("?")) + ": Volume";
+    }
+    if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
+        for (const engine::Track& track : project.tracks()) {
+            for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
+                if (device->id == level->device) {
+                    // The output tells a track's CV level devices apart.
+                    return track.name + ": CV level"
+                           + (device->output ? " (" + *device->output + ")" : std::string());
+                }
+            }
+        }
     }
     return "?";
 }
@@ -186,6 +199,17 @@ bool ModulationModel::mapping() const
 
 std::string ModulationModel::click_track_volume(engine::TrackId track)
 {
+    return map_to(engine::TrackVolumeDestination{track}, track_gone);
+}
+
+std::string ModulationModel::click_cv_level(engine::DeviceId device)
+{
+    return map_to(engine::CvLevelDestination{device}, device_gone);
+}
+
+std::string ModulationModel::map_to(const engine::ModulationDestination& destination,
+                                    const char* gone)
+{
     if (!mapping_) {
         return "Pick a modulator to map first.";
     }
@@ -194,14 +218,17 @@ std::string ModulationModel::click_track_volume(engine::TrackId track)
     if (lfo(source) == nullptr) {
         return lfo_gone;
     }
-    if (track_of(session_.project(), track) == nullptr) {
-        return track_gone;
+    engine::TrackId track{};
+    try {
+        track = session_.project().destination_track(destination);
+    } catch (const std::out_of_range&) {
+        return gone;
     }
     if (session_.project().lfo_track(source.lfo) != track) {
         return "A track's LFO can modulate only that track for now.";
     }
     return edit("Map Modulation", [&]() -> std::string {
-        (void)session_.project().add_offset(source.lfo, engine::TrackVolumeDestination{track},
+        (void)session_.project().add_offset(source.lfo, destination,
                                             engine::ModulationAmount::default_strength);
         return {};
     });
