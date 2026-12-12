@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The MIDI port choices the user's settings keep (SYNC-3, SYNC-4): defaults,
+// the offset range, and saving to a file of the tests' own.
+
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/app/midi_port_settings.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+using namespace evenflow::app;
+using evenflow::test::TempFolder;
+
+TEST_CASE("A new input port has Track on and everything else is off", "[app][midi][SYNC-4]")
+{
+    const MidiPortSettings settings;
+
+    const auto input = settings.choice(PortDirection::input, "Keys");
+    CHECK(input.track);
+    CHECK_FALSE(input.sync);
+    CHECK(input.offset_tenths_ms == 0);
+
+    const auto output = settings.choice(PortDirection::output, "Synth");
+    CHECK_FALSE(output.track);
+    CHECK_FALSE(output.sync);
+    CHECK(output.offset_tenths_ms == 0);
+    CHECK(settings.entries().empty());
+}
+
+TEST_CASE("An input and an output port of one name have their own choices",
+          "[app][midi][SYNC-3][SYNC-4]")
+{
+    MidiPortSettings settings;
+    REQUIRE(settings.set_choice(PortDirection::input, "Box", {false, true, 25}));
+    REQUIRE(settings.set_choice(PortDirection::output, "Box", {true, false, -40}));
+
+    CHECK(settings.choice(PortDirection::input, "Box") == MidiPortChoice{false, true, 25});
+    CHECK(settings.choice(PortDirection::output, "Box") == MidiPortChoice{true, false, -40});
+    CHECK(settings.choice(PortDirection::input, "Other").track);
+}
+
+TEST_CASE("The offset runs from -100 ms to +100 ms in 0.1 ms steps", "[app][midi][SYNC-3]")
+{
+    MidiPortSettings settings;
+    CHECK(settings.set_choice(PortDirection::output, "A", {false, false, -1000}));
+    CHECK(settings.set_choice(PortDirection::output, "A", {false, false, 1000}));
+    CHECK_FALSE(settings.set_choice(PortDirection::output, "A", {false, false, 1001}));
+    CHECK_FALSE(settings.set_choice(PortDirection::output, "A", {false, false, -1001}));
+    CHECK(settings.choice(PortDirection::output, "A").offset_tenths_ms == 1000);
+}
+
+TEST_CASE("A choice equal to the default is not kept", "[app][midi][SYNC-4]")
+{
+    MidiPortSettings settings;
+    settings.set_choice(PortDirection::input, "Keys", {false, false, 0});
+    CHECK(settings.entries().size() == 1);
+    CHECK_FALSE(settings.choice(PortDirection::input, "Keys").track);
+
+    settings.set_choice(PortDirection::input, "Keys", default_midi_port_choice(PortDirection::input));
+    CHECK(settings == MidiPortSettings{});
+}
+
+TEST_CASE("A port needs a name without line breaks", "[app][midi][SYNC-4]")
+{
+    MidiPortSettings settings;
+    CHECK_FALSE(settings.set_choice(PortDirection::input, "", {true, true, 0}));
+    CHECK_FALSE(settings.set_choice(PortDirection::input, "a\nb", {true, true, 0}));
+    CHECK(settings.entries().empty());
+}
+
+TEST_CASE("Switches and offsets persist in the settings file", "[app][midi][SYNC-3][SYNC-4]")
+{
+    MidiPortSettings settings;
+    settings.set_choice(PortDirection::input, "Keys\twith tab", {false, true, -1000});
+    settings.set_choice(PortDirection::output, "Synth \\ one", {true, true, 123});
+    settings.set_choice(PortDirection::output, "Sint\xc3\xa9", {false, true, 0});
+
+    TempFolder folder;
+    const auto file = midi_port_settings_file(folder.path() / "nested");
+    std::string error;
+    REQUIRE(save_midi_port_settings(file, settings, &error));
+
+    const auto loaded = load_midi_port_settings(file, &error);
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+    CHECK(loaded->choice(PortDirection::output, "Synth \\ one") == MidiPortChoice{true, true, 123});
+}
+
+TEST_CASE("A missing settings file is no error and an invalid one says why",
+          "[app][midi][SYNC-4]")
+{
+    TempFolder folder;
+    const auto file = midi_port_settings_file(folder.path());
+    std::string error = "x";
+    CHECK_FALSE(load_midi_port_settings(file, &error));
+    CHECK(error.empty());
+
+    CHECK_FALSE(midi_port_settings_from_text("garbage\n", &error));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(midi_port_settings_from_text("evenflow-midi-port-settings\t9\n", &error));
+    CHECK_FALSE(midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\nport\tin\ton\toff\t5000\tKeys\n", &error));
+    CHECK_FALSE(midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\nport\tin\tmaybe\toff\t0\tKeys\n", &error));
+}
+
+TEST_CASE("Unknown lines are ignored and a repeated port keeps the first", "[app][midi][SYNC-4]")
+{
+    const auto settings = midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\n"
+        "future\tthing\n"
+        "port\tout\ton\ton\t10\tA\n"
+        "port\tout\toff\toff\t20\tA\n");
+    REQUIRE(settings);
+    CHECK(settings->choice(PortDirection::output, "A") == MidiPortChoice{true, true, 10});
+}

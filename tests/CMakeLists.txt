@@ -18,6 +18,8 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/history_model_test.cpp
     app/meter_model_test.cpp
+    app/midi_port_settings_model_test.cpp
+    app/midi_port_settings_test.cpp
     app/mixer_model_test.cpp
     app/note_editor_model_test.cpp
     app/plugin_catalog_test.cpp

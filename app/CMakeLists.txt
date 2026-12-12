@@ -16,6 +16,8 @@ add_library(evenflow_app_ui
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/meter_model.cpp
+    ui/src/midi_port_settings.cpp
+    ui/src/midi_port_settings_model.cpp
     ui/src/mixer_model.cpp
     ui/src/note_editor_model.cpp
     ui/src/plugin_catalog.cpp
