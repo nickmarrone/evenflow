@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 using namespace evenflow::app;
 using evenflow::test::TempFolder;
@@ -73,7 +74,7 @@ TEST_CASE("An offset outside +-100 ms is refused and changes nothing", "[app][mi
     model.set_ports({}, {"Synth"});
     CHECK_FALSE(model.set_offset_ms(0, 100.1).empty());
     CHECK_FALSE(model.set_offset_ms(0, -100.06).empty());
-    CHECK_FALSE(model.set_offset_ms(0, 1.0 / 0.0).empty());
+    CHECK_FALSE(model.set_offset_ms(0, std::numeric_limits<double>::infinity()).empty());
     // Far out of range: refused with the range, before any conversion.
     CHECK_THAT(model.set_offset_ms(0, 1e12), ContainsSubstring("-100 ms and +100 ms"));
     CHECK(model.rows()[0].choice.offset_tenths_ms == 0);

@@ -40,6 +40,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -245,7 +246,13 @@ PluginEvent as_midi(const PluginEvent& event) noexcept
 // Copies `text` into a fixed field, cutting it to fit with its ending 0.
 void copy_text(char* field, std::size_t capacity, const char* text)
 {
-    std::snprintf(field, capacity, "%s", text);
+    if (capacity == 0) {
+        return;
+    }
+    const std::string_view whole(text);
+    const std::size_t length = std::min(whole.size(), capacity - 1);
+    std::memcpy(field, whole.data(), length);
+    field[length] = '\0';
 }
 
 class Instance {
@@ -686,7 +693,7 @@ private:
             handle();
             shared_.ok = 1;
         } catch (const std::exception& error) {
-            std::snprintf(shared_.message, sizeof shared_.message, "%s", error.what());
+            copy_text(shared_.message, sizeof shared_.message, error.what());
         }
         shared_.reply_id.store(id, std::memory_order_release);
         control_reply_.post();
