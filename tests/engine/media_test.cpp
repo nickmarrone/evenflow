@@ -112,6 +112,26 @@ TEST_CASE("The same bytes under another name are stored once", "[engine][AUD-2]"
     CHECK(names_in(project.path() / "media") == std::vector<std::string>{"kick.wav"});
 }
 
+TEST_CASE("A copy still being written is not taken for the same file", "[engine][AUD-2]")
+{
+    TempFolder sources;
+    TempFolder project;
+    const Bytes bytes{8, 9, 10};
+    // A half-written copy has a name starting with a dot until it is renamed.
+    fs::create_directories(project.path() / "media");
+    const auto partial = project.path() / "media" / ".snare.wav.part";
+    {
+        TempFolder scratch;
+        fs::copy_file(scratch.write("snare.wav", bytes), partial);
+    }
+    const auto original = sources.write("snare.wav", bytes);
+
+    const fs::path stored = copy_into_project(original, project.path());
+
+    CHECK(stored == fs::path("media") / "snare.wav");
+    CHECK(read_file(project.path() / stored) == bytes);
+}
+
 TEST_CASE("A file referenced in place is named by its absolute path and never copied",
           "[engine][AUD-2][PRJ-4]")
 {
@@ -125,4 +145,8 @@ TEST_CASE("A file referenced in place is named by its absolute path and never co
     CHECK(fs::equivalent(reference, original));
     CHECK_FALSE(fs::exists(project.path() / "media"));
     CHECK_THROWS(reference_in_place(sources.path() / "missing.wav"));
+    // A path through another folder is stored as the plain path to the file.
+    fs::create_directories(sources.path() / "sub");
+    CHECK(reference_in_place(sources.path() / "sub" / ".." / "loop.wav") == reference);
+    CHECK(reference == fs::absolute(original).lexically_normal());
 }
