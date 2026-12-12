@@ -26,6 +26,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <vector>
