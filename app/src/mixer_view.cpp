@@ -66,9 +66,16 @@ MixerView::Strip::Strip()
     mute.setMouseClickGrabsKeyboardFocus(false);
     solo.setMouseClickGrabsKeyboardFocus(false);
     name.setJustificationType(juce::Justification::centred);
+    modulated.setJustificationType(juce::Justification::centredRight);
+    modulated.setColour(juce::Label::textColourId, juce::Colours::cyan);
+    modulated.setTooltip("The volume now, as its modulation moves it");
+    map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    map.setTooltip("Modulates this volume with the LFO picked");
+    map.setMouseClickGrabsKeyboardFocus(false);
 }
 
-MixerView::MixerView(MixerModel& model, SharedScroll& scroll) : model_(model), shared_(scroll)
+MixerView::MixerView(MixerModel& model, ModulationModel& modulation, SharedScroll& scroll)
+    : model_(model), modulation_(modulation), shared_(scroll)
 {
     content_ = std::make_unique<Frames>(*this);
     clip_.addAndMakeVisible(*content_);
@@ -135,12 +142,21 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
             model_.reset_clip(*at);
         }
     };
+    s.map.onClick = [this, track] {
+        const std::string message = modulation_.click_track_volume(track);
+        if (!message.empty()) {
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Modulation",
+                                                   juce::String::fromUTF8(message.c_str()));
+        }
+    };
     content_->addAndMakeVisible(s.name);
     content_->addAndMakeVisible(s.meter);
     content_->addAndMakeVisible(s.volume);
     content_->addAndMakeVisible(s.pan);
     content_->addAndMakeVisible(s.mute);
     content_->addAndMakeVisible(s.solo);
+    content_->addChildComponent(s.modulated);
+    content_->addChildComponent(s.map);
 }
 
 void MixerView::sync_strips()
@@ -184,10 +200,13 @@ void MixerView::layout(Strip& strip, int column)
     auto area = juce::Rectangle<int>(layout::column_x(static_cast<std::size_t>(column)), 2,
                                      layout::column_width, getHeight() - 4)
                     .reduced(4, 2);
-    strip.name.setBounds(area.removeFromTop(name_height));
+    auto name = area.removeFromTop(name_height);
+    strip.modulated.setBounds(name.removeFromRight(text_box_width));
+    strip.name.setBounds(name);
     strip.meter.setBounds(area.removeFromTop(meter_height));
     area.removeFromTop(row_gap);
     strip.volume.setBounds(area.removeFromTop(row_height));
+    strip.map.setBounds(strip.volume.getBounds());
     area.removeFromTop(row_gap);
     strip.pan.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(row_gap);
@@ -267,6 +286,20 @@ void MixerView::show_state()
         strip.pan.setValue(MixerModel::control_from_pan(view.pan), juce::dontSendNotification);
         strip.mute.setToggleState(view.mute, juce::dontSendNotification);
         strip.solo.setToggleState(view.solo, juce::dontSendNotification);
+        // MOD-6: the mark, and the value moving.
+        strip.modulated.setVisible(view.modulated);
+        if (view.modulated) {
+            strip.modulated.setText(
+                view.modulated_volume_db
+                    ? strip.volume.getTextFromValue(
+                          MixerModel::control_from_volume(*view.modulated_volume_db))
+                    : juce::String("~"),
+                juce::dontSendNotification);
+        }
+        strip.volume.setColour(juce::Slider::trackColourId,
+                               view.modulated ? juce::Colours::darkcyan
+                                              : getLookAndFeel().findColour(juce::Slider::trackColourId));
+        strip.map.setVisible(modulation_.mapping());
     }
     main_->volume.setValue(MixerModel::control_from_volume(model_.main_volume_db()),
                            juce::dontSendNotification);

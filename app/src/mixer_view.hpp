@@ -6,6 +6,7 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -33,7 +34,12 @@ namespace evenflow::app {
 // soloes its track alone; with Shift held it adds to the tracks already
 // soloed.
 //
-// The model and the scroll must outlive the view.
+// A volume that Offsets move shows it (MOD-6): its slider is tinted and the
+// strip shows the value it has now beside the name. While a modulation Source
+// is picked (MOD-10), each strip's volume is covered by a Map button, which
+// maps the Source to it.
+//
+// The models and the scroll must outlive the view.
 class MixerView final : public juce::Component,
                         private juce::Timer,
                         private SharedScroll::Listener {
@@ -41,7 +47,7 @@ public:
     // Matches the height the strips need.
     static constexpr int preferred_height = 142;
 
-    MixerView(MixerModel& model, SharedScroll& scroll);
+    MixerView(MixerModel& model, ModulationModel& modulation, SharedScroll& scroll);
     ~MixerView() override;
 
     MixerView(const MixerView&) = delete;
@@ -63,6 +69,10 @@ private:
         juce::TextButton solo{"Solo"};
         juce::Label name;
         MeterBar meter;
+        // The volume as Offsets move it, when they do.
+        juce::Label modulated;
+        // Covers the volume while a modulation Source is picked.
+        juce::TextButton map{"Map here"};
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
@@ -77,6 +87,7 @@ private:
     [[nodiscard]] int view_width() const;
 
     MixerModel& model_;
+    ModulationModel& modulation_;
     SharedScroll& shared_;
     double last_poll_ms_ = 0.0;
     juce::Component clip_;
