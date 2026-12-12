@@ -311,8 +311,8 @@ struct MidiInputSource {
     static constexpr std::uint8_t min_channel = 1;
     static constexpr std::uint8_t max_channel = 16;
 
-    std::optional<std::string> port;     // empty: all ports
-    std::optional<std::uint8_t> channel; // empty: all channels
+    std::optional<std::string> port = {};     // empty: all ports
+    std::optional<std::uint8_t> channel = {}; // empty: all channels
     MidiMonitor monitor = MidiMonitor::automatic;
 
     friend bool operator==(const MidiInputSource&, const MidiInputSource&) = default;

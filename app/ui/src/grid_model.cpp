@@ -71,6 +71,8 @@ std::string launch_quantization_name(LaunchQuantization quantization)
 GridModel::GridModel(ProjectEditor& editor, engine::Engine& engine)
     : editor_(editor), project_(editor.project()), engine_(engine)
 {
+    // The engine may still know a track of the Project open before.
+    select(Target::none);
 }
 
 std::string GridModel::track_name(std::size_t track) const
@@ -494,25 +496,33 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
 void GridModel::select_track(std::size_t track)
 {
     selected_track_ = track_id(track);
-    target_ = Target::track;
+    select(Target::track);
 }
 
 void GridModel::select_scene(std::size_t scene)
 {
     selected_scene_ = scene_id(scene);
-    target_ = Target::scene;
+    select(Target::scene);
 }
 
 void GridModel::select_slot(std::size_t track, std::size_t scene)
 {
     selected_track_ = track_id(track);
     selected_scene_ = scene_id(scene);
-    target_ = Target::slot;
+    select(Target::slot);
 }
 
 void GridModel::clear_selection() noexcept
 {
-    target_ = Target::none;
+    select(Target::none);
+}
+
+void GridModel::select(Target target) noexcept
+{
+    target_ = target;
+    engine_.set_selected_track(target == Target::track || target == Target::slot
+                                   ? std::optional(selected_track_)
+                                   : std::nullopt);
 }
 
 GridModel::Selection GridModel::selection() const
@@ -560,7 +570,7 @@ bool GridModel::delete_selection()
     case Selection::Kind::none:
         return false;
     }
-    target_ = Target::none;
+    select(Target::none);
     return true;
 }
 

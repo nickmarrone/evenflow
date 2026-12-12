@@ -27,16 +27,18 @@ struct CvOutputChoice {
     friend bool operator==(const CvOutputChoice&, const CvOutputChoice&) = default;
 };
 
-// What the device offers a chain to send to: its CV outputs and its MIDI
-// output ports, by name. Both are device settings, not the Project's (PRJ-5).
-struct DeviceOutputs {
-    std::vector<CvOutputChoice> cv;
-    std::vector<std::string> midi_ports;
+// What the device offers a track: its CV outputs and its MIDI output ports to
+// send to and its MIDI input ports to play from, by name. They are device
+// settings, not the Project's (PRJ-5).
+struct DevicePorts {
+    std::vector<CvOutputChoice> cv = {};
+    std::vector<std::string> midi_outputs = {};
+    std::vector<std::string> midi_inputs = {};
 };
 
-// What the user's device settings offer (CV-1, CV-2, TRK-12): the outputs marked
-// as CV, with their spans, and the names of the MIDI output ports.
-[[nodiscard]] DeviceOutputs device_outputs_of(const AudioSettings& settings);
+// What the user's device settings offer (CV-1, CV-2, TRK-10, TRK-12): the outputs
+// marked as CV, with their spans, and the names of the MIDI ports.
+[[nodiscard]] DevicePorts device_ports_of(const AudioSettings& settings);
 
 // A setting of the pitch and gate device (CV-11..CV-14), each with its own
 // control (ChainModel::pitch_gate_control()).
@@ -78,12 +80,12 @@ enum class PitchGateSetting : std::uint8_t {
 // UI thread only. The session, the engine and the catalog must outlive it.
 class ChainModel {
 public:
-    using OutputsSource = std::function<DeviceOutputs()>;
+    using PortsSource = std::function<DevicePorts()>;
 
-    // `outputs` says what the device has now; without it there are no CV
-    // outputs and no MIDI ports to choose.
+    // `ports` says what the device has now; without it there are no CV outputs
+    // and no MIDI ports to choose.
     ChainModel(ProjectSession& session, engine::Engine& engine, const PluginCatalog& catalog,
-               OutputsSource outputs = {});
+               PortsSource ports = {});
 
     // A track, by identity, in the Project that was open when it was made.
     struct Target {
@@ -167,6 +169,15 @@ public:
         bool enabled = true;
     };
 
+    // What a MIDI Track plays live, and when (TRK-10, TRK-11).
+    struct MidiInputView {
+        // A MIDI Track has it; an Audio Track does not.
+        bool shown = false;
+        engine::MidiInputSource source;
+        // False if the track names a port the device does not have now.
+        bool port_found = true;
+    };
+
     // Where a MIDI Track sends its notes (TRK-12).
     struct MidiOutputView {
         // A MIDI Track has it; an Audio Track does not.
@@ -199,6 +210,7 @@ public:
         // it is there, `instrument` is empty (CV-10).
         std::optional<PitchGateView> pitch_gate;
 
+        MidiInputView midi_input;
         MidiOutputView midi_output;
         // Audio effects follow the Instrument on a MIDI Track, so one with no
         // Instrument takes none (TRK-1); an Audio Track always does.
@@ -209,7 +221,8 @@ public:
 
         // What the device offers, for the menus.
         std::vector<CvOutputChoice> cv_outputs;
-        std::vector<std::string> midi_ports;
+        std::vector<std::string> midi_output_ports;
+        std::vector<std::string> midi_input_ports;
     };
 
     // The chain of the selected track: of the clip's or Slot's track too,
@@ -321,6 +334,16 @@ public:
                                       Gesture gesture = {});
     [[nodiscard]] static ControlSpec clock_reset_width_control();
 
+    // ---- MIDI input (TRK-10, TRK-11) ----------------------------------------
+
+    // Makes a MIDI Track play what comes in on the device's MIDI input port
+    // `port`, or, with none, on all of them.
+    std::string set_midi_input_port(const Target& target, const std::optional<std::string>& port);
+    // The channel it listens to, 1 to 16, or, with none, all of them.
+    std::string set_midi_input_channel(const Target& target, std::optional<int> channel);
+    // When it is heard: while the track is selected, always or never.
+    std::string set_midi_monitor(const Target& target, engine::MidiMonitor monitor);
+
     // ---- MIDI output (TRK-12) -----------------------------------------------
 
     // Sends a MIDI Track's notes to the device's MIDI output port `port` (on
@@ -334,7 +357,7 @@ private:
     // the track is gone.
     [[nodiscard]] const engine::Track* find(const Target& target) const;
     // What a menu offers now.
-    [[nodiscard]] DeviceOutputs outputs() const;
+    [[nodiscard]] DevicePorts ports() const;
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device,
                                              const std::vector<engine::DeviceId>& missing,
                                              const std::vector<engine::DeviceId>& loading) const;
@@ -354,6 +377,10 @@ private:
     template <class Kind>
     std::string remove_device(const Target& target, engine::DeviceId device, std::string name,
                               const char* gone = device_gone);
+    // Edits what a MIDI Track plays live: `change` is given a copy to change and
+    // returns a message if it will not.
+    template <class Change>
+    std::string change_midi_input(const Target& target, std::string name, Change&& change);
     // Sets a device's output to `chosen`, if it is one of the audio device's or
     // none; a message if it is not.
     std::string send_to(std::optional<std::string>& output,
@@ -366,7 +393,7 @@ private:
     ProjectSession& session_;
     engine::Engine& engine_;
     const PluginCatalog& catalog_;
-    OutputsSource outputs_;
+    PortsSource ports_;
 };
 
 } // namespace evenflow::app

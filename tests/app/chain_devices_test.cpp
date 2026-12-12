@@ -69,15 +69,15 @@ struct Rig {
     std::chrono::steady_clock::time_point now{};
     ProjectSession session{engine, scratch.path() / "Untitled", {}, [this] { return now; }};
     PluginCatalog catalog;
-    DeviceOutputs outputs{{{"Pitch", 10.0}, {"Mod", 1.0}}, {"Synth", "Drums"}};
+    DevicePorts ports{{{"Pitch", 10.0}, {"Mod", 1.0}}, {"Synth", "Drums"}, {"Keys", "Pads"}};
     // Makes the device's answer fail, as anything under an edit might.
-    bool outputs_fail = false;
+    bool ports_fail = false;
     ChainModel chain{session, engine, catalog,
                      [this] {
-                         if (outputs_fail) {
+                         if (ports_fail) {
                              throw std::runtime_error("the device went away");
                          }
-                         return outputs;
+                         return ports;
                      }};
     std::size_t audio = 0; // positions in the Grid
     std::size_t midi = 0;
@@ -130,20 +130,22 @@ float voltage_of(Engine& engine, std::size_t channel)
 } // namespace
 
 TEST_CASE("The device settings give the chain its CV outputs and MIDI ports",
-          "[app][CV-1][CV-2][TRK-12]")
+          "[app][CV-1][CV-2][TRK-10][TRK-12]")
 {
     AudioSettings settings;
     settings.outputs = ChannelLayout("Out", 6);
     REQUIRE(settings.outputs.mark_cv(4, 5.0));
     REQUIRE(settings.outputs.mark_cv(5));
     settings.midi_outputs = {"Synth", "Drums"};
+    settings.midi_inputs = {"Keys"};
 
-    const DeviceOutputs outputs = device_outputs_of(settings);
+    const DevicePorts ports = device_ports_of(settings);
 
-    REQUIRE(outputs.cv.size() == 2);
-    CHECK(outputs.cv[0] == CvOutputChoice{"Out 5", 5.0});
-    CHECK(outputs.cv[1] == CvOutputChoice{"Out 6", default_cv_span_volts});
-    CHECK(outputs.midi_ports == std::vector<std::string>{"Synth", "Drums"});
+    REQUIRE(ports.cv.size() == 2);
+    CHECK(ports.cv[0] == CvOutputChoice{"Out 5", 5.0});
+    CHECK(ports.cv[1] == CvOutputChoice{"Out 6", default_cv_span_volts});
+    CHECK(ports.midi_outputs == std::vector<std::string>{"Synth", "Drums"});
+    CHECK(ports.midi_inputs == std::vector<std::string>{"Keys"});
 }
 
 // ---- CV level devices (CV-20) ---------------------------------------------------
@@ -211,7 +213,7 @@ TEST_CASE("With no CV output marked a new device sends nowhere, and says which o
           "[app][CV-20][CV-1]")
 {
     Rig rig;
-    rig.outputs.cv.clear();
+    rig.ports.cv.clear();
     const auto target = rig.select_audio();
 
     CHECK(rig.chain.add_cv_level_device(target).empty());
@@ -230,7 +232,7 @@ TEST_CASE("A device whose CV output is gone keeps the name and says it is not fo
     Rig rig;
     const auto target = rig.select_audio();
     REQUIRE(rig.chain.add_cv_level_device(target).empty());
-    rig.outputs.cv = {{"Mod", 1.0}}; // "Pitch" was unmarked
+    rig.ports.cv = {{"Mod", 1.0}}; // "Pitch" was unmarked
 
     const auto view = rig.chain.view();
 
@@ -357,12 +359,12 @@ TEST_CASE("An edit that fails inside never throws, it says so and changes nothin
     const DeviceId cv = rig.audio_track().devices_of<CvLevelDevice>().at(0)->id;
     rig.save_baseline();
 
-    rig.outputs_fail = true;
+    rig.ports_fail = true;
     // Each of these asks the device what it has, which throws.
     CHECK_FALSE(rig.chain.add_cv_level_device(audio).empty());
     CHECK_FALSE(rig.chain.set_cv_output(audio, cv, "Mod").empty());
     CHECK_FALSE(rig.chain.set_midi_port(midi, "Synth").empty());
-    rig.outputs_fail = false;
+    rig.ports_fail = false;
 
     CHECK(rig.audio_track().devices_of<CvLevelDevice>().size() == 1);
     CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
@@ -543,6 +545,74 @@ TEST_CASE("An effect that is not installed stays in the Project and is shown as 
     CHECK(chain.remove_effect(view.target, view.effects[0].id).empty());
 }
 
+// ---- A MIDI Track's input (TRK-10, TRK-11) --------------------------------------
+
+TEST_CASE("A MIDI Track chooses the port, channel and monitor of its input",
+          "[app][TRK-10][TRK-11][MID-40]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    rig.save_baseline();
+
+    // Every port and channel, heard while the track is selected.
+    auto view = rig.chain.view();
+    CHECK(view.midi_input.shown);
+    CHECK(view.midi_input.source == MidiInputSource{});
+    CHECK(view.midi_input.port_found);
+    CHECK(view.midi_input_ports == std::vector<std::string>{"Keys", "Pads"});
+
+    CHECK(rig.chain.set_midi_input_port(target, "Pads").empty());
+    CHECK(rig.chain.set_midi_input_channel(target, 16).empty());
+    CHECK(rig.chain.set_midi_monitor(target, MidiMonitor::on).empty());
+    const MidiInputSource chosen{.port = "Pads", .channel = 16, .monitor = MidiMonitor::on};
+    CHECK(rig.midi_track().midi_input == chosen);
+    CHECK(rig.chain.view().midi_input.source == chosen);
+    CHECK(rig.changed());
+
+    // Each is a step of its own.
+    CHECK(rig.session.editor().history().undo_name() == "Change MIDI Monitor");
+    REQUIRE(rig.session.undo());
+    CHECK(rig.session.editor().history().undo_name() == "Change MIDI Input Channel");
+    REQUIRE(rig.session.undo());
+    CHECK(rig.session.editor().history().undo_name() == "Change MIDI Input Port");
+    CHECK(rig.midi_track().midi_input == MidiInputSource{.port = "Pads"});
+
+    // Back to all of them.
+    CHECK(rig.chain.set_midi_input_channel(target, 2).empty());
+    CHECK(rig.chain.set_midi_input_port(target, std::nullopt).empty());
+    CHECK(rig.chain.set_midi_input_channel(target, std::nullopt).empty());
+    CHECK(rig.midi_track().midi_input == MidiInputSource{});
+}
+
+TEST_CASE("A MIDI input that is not valid is refused", "[app][TRK-10]")
+{
+    Rig rig;
+    const auto midi = rig.select_midi();
+    CHECK_FALSE(rig.chain.set_midi_input_port(midi, "Synth").empty());
+    CHECK_FALSE(rig.chain.set_midi_input_channel(midi, 0).empty());
+    CHECK_FALSE(rig.chain.set_midi_input_channel(midi, 17).empty());
+    CHECK(rig.midi_track().midi_input == MidiInputSource{});
+
+    const auto audio = rig.select_audio();
+    CHECK_FALSE(rig.chain.view().midi_input.shown);
+    CHECK_FALSE(rig.chain.set_midi_input_port(audio, "Keys").empty());
+    CHECK_FALSE(rig.chain.set_midi_monitor(audio, MidiMonitor::on).empty());
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("A MIDI input port the device no longer has is kept and shown as missing",
+          "[app][TRK-10][PRJ-5]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.set_midi_input_port(target, "Pads").empty());
+    rig.ports.midi_inputs = {"Keys"};
+    CHECK_FALSE(rig.chain.view().midi_input.port_found);
+    // Its other settings can still be changed.
+    CHECK(rig.chain.set_midi_input_channel(target, 3).empty());
+    CHECK(rig.midi_track().midi_input.port == "Pads");
+}
+
 // ---- A MIDI Track's output (TRK-12) ---------------------------------------------
 
 TEST_CASE("A MIDI Track with no Instrument chooses its MIDI port and channel",
@@ -556,7 +626,7 @@ TEST_CASE("A MIDI Track with no Instrument chooses its MIDI port and channel",
     CHECK(view.midi_output.shown);
     CHECK(view.midi_output.in_use);
     CHECK_FALSE(view.midi_output.target.has_value());
-    CHECK(view.midi_ports == std::vector<std::string>{"Synth", "Drums"});
+    CHECK(view.midi_output_ports == std::vector<std::string>{"Synth", "Drums"});
 
     // A port, on the first channel until one is chosen.
     CHECK(rig.chain.set_midi_port(target, "Drums").empty());
@@ -631,7 +701,7 @@ TEST_CASE("A MIDI port the device no longer has is shown as not found and kept",
     Rig rig;
     const auto target = rig.select_midi();
     REQUIRE(rig.chain.set_midi_port(target, "Drums").empty());
-    rig.outputs.midi_ports = {"Synth"};
+    rig.ports.midi_outputs = {"Synth"};
 
     const auto view = rig.chain.view();
 
@@ -991,7 +1061,7 @@ TEST_CASE("With no CV output marked a new pitch and gate device sends nowhere",
           "[app][CV-10][CV-1]")
 {
     Rig rig;
-    rig.outputs.cv.clear();
+    rig.ports.cv.clear();
     const auto target = rig.select_midi();
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
     const auto view = rig.chain.view();
@@ -1032,7 +1102,7 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
     CHECK(rig.session.history().size() == steps);
 
     // One that was unmarked since is kept, and shown as not found.
-    rig.outputs.cv = {{"Pitch", 10.0}};
+    rig.ports.cv = {{"Pitch", 10.0}};
     const auto view = rig.chain.view();
     CHECK(view.pitch_gate->voices.at(0).gate.found);
     CHECK_FALSE(view.pitch_gate->voices.at(0).velocity.found);

@@ -698,7 +698,7 @@ private:
         // The chain offers the CV outputs and MIDI ports the audio runs on now.
         chain_ = std::make_unique<ChainModel>(
             *session_, engine_, plugins_->catalog(),
-            [this] { return device_outputs_of(audio_.settings()); });
+            [this] { return device_ports_of(audio_.settings()); });
         clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
