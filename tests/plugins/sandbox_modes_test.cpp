@@ -650,3 +650,31 @@ TEST_CASE("Several late Sandboxes cost one deadline in a block, not one each",
     // Both are reported.
     CHECK(problems_of(played.session.engine).size() == 2);
 }
+
+TEST_CASE("A Sandbox late in one round leaves no fresh deadline for the next",
+          "[engine][PLG-10][PLG-11][PLG-12][RT-1][test_plugins][TEST-5]")
+{
+    // Each instance alone: the first chain's B, and the second chain's A then
+    // its B, in three Sandboxes. Both B Sandboxes are killed: the first is
+    // waited for in round 0 and the second in round 1, against the one deadline.
+    const Plugins installed("Acme", "Bolt", "Acme");
+    const std::vector<std::vector<PluginInfo>> chains{
+        {installed.effect_b}, {installed.effect_a, installed.effect_b}};
+    Chains played(chains, hosting(installed, SandboxMode::each_alone));
+    (void)played.render(block);
+    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 3);
+    played.session.engine.set_plugin_hosting(
+        hosting(installed, SandboxMode::each_alone, {}, 300ms));
+    const auto killed = played.session.processes_of(tp::Kind::recorder_effect, tp::Format::vst3);
+    REQUIRE(killed.size() == 2);
+    for (const std::int64_t process : killed) {
+        kill_process(process);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const RenderedChannels late = played.render(block);
+    const auto took = std::chrono::steady_clock::now() - start;
+    CHECK(took < 550ms);
+    CHECK(silent(late[0]));
+    CHECK(silent(late[1]));
+    CHECK(problems_of(played.session.engine).size() == 2);
+}
