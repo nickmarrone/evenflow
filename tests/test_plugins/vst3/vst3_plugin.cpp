@@ -138,7 +138,7 @@ public:
         if (!read_values(state, values)) {
             return Steinberg::kResultFalse;
         }
-        core_.values() = values;
+        core_.set_values(values);
         return Steinberg::kResultOk;
     }
 

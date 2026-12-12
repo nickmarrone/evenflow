@@ -9,6 +9,7 @@
 #include "common/recorder_log.hpp"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -23,7 +24,7 @@ public:
         : kind_(kind), spec_(spec_for(kind)), log_(spec_.clap_id, format)
     {
         for (const ParamSpec& param : all_params) {
-            values_[param.id] = param.default_value;
+            set_value(param.id, param.default_value);
         }
     }
 
@@ -31,9 +32,27 @@ public:
     const PluginSpec& spec() const { return spec_; }
     RecorderLog& log() { return log_; }
 
-    double value(std::uint32_t id) const { return values_[id]; }
-    void set_value(std::uint32_t id, double plain) { values_[id] = plain; }
-    std::array<double, param_slots>& values() { return values_; }
+    // The values are used by two threads at once: a host may save or load the
+    // state on the main thread while the audio thread takes parameter changes.
+    double value(std::uint32_t id) const { return values_[id].load(std::memory_order_relaxed); }
+    void set_value(std::uint32_t id, double plain)
+    {
+        values_[id].store(plain, std::memory_order_relaxed);
+    }
+    std::array<double, param_slots> values() const
+    {
+        std::array<double, param_slots> copy{};
+        for (std::uint32_t id = 0; id < param_slots; ++id) {
+            copy[id] = value(id);
+        }
+        return copy;
+    }
+    void set_values(const std::array<double, param_slots>& plain)
+    {
+        for (std::uint32_t id = 0; id < param_slots; ++id) {
+            set_value(id, plain[id]);
+        }
+    }
 
     void activate(double sample_rate, std::uint32_t max_frames)
     {
@@ -105,7 +124,7 @@ public:
     }
     void crash_if_commanded_by_param(std::uint32_t id)
     {
-        if (kind_ == Kind::crash && id == param_crash && values_[param_crash] >= 0.5) {
+        if (kind_ == Kind::crash && id == param_crash && value(param_crash) >= 0.5) {
             crash("param");
         }
     }
@@ -118,12 +137,12 @@ private:
         double velocity = 0.0;
     };
 
-    double gain_linear() const { return std::pow(10.0, values_[param_gain] / 20.0); }
+    double gain_linear() const { return std::pow(10.0, value(param_gain) / 20.0); }
 
     // Writes the reason to the log first, so a test can tell what killed the process.
     [[noreturn]] void crash(std::string_view trigger)
     {
-        const bool abort_mode = values_[param_crash_mode] < 0.5;
+        const bool abort_mode = value(param_crash_mode) < 0.5;
         log_.event("crash",
                    {{"trigger", trigger}, {"mode", std::string_view{abort_mode ? "abort" : "null_write"}}});
         log_.flush();
@@ -137,7 +156,7 @@ private:
     Kind kind_;
     PluginSpec spec_;
     RecorderLog log_;
-    std::array<double, param_slots> values_{};
+    std::array<std::atomic<double>, param_slots> values_{};
     std::array<Voice, 128> voices_{};
     double sample_rate_ = 44100.0;
 };
