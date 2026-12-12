@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace evenflow::app {
@@ -123,10 +124,17 @@ public:
     // (save_project_as()). Throws as save_project_as() does; the Project is
     // then unchanged.
     void save_as(const std::filesystem::path& folder);
-    // Opens the Project in `folder` in place of this one (open_project()).
-    // Throws engine::ProjectFileError if it cannot; the open Project is then
-    // unchanged.
+    // Opens the Project in `folder` in place of this one
+    // (open_project_migrating()). Throws engine::ProjectFileError if it
+    // cannot, and engine::NewerProjectError, naming both versions, for a
+    // document saved by a newer Evenflow; the open Project is then unchanged.
     void open(const std::filesystem::path& folder);
+    // The schema version of the older document the Project was migrated from
+    // when it was opened (PRJ-2), while that document is still what is on
+    // disk: the first Save over it asks the user (see UnsavedChangesGuard).
+    // Empty for a Project that was not migrated, and again once it is saved
+    // (Save, or Save As to a new folder, which leaves the older one alone).
+    [[nodiscard]] std::optional<int> migrated_from() const noexcept { return migrated_from_; }
 
     // True if the Project in `folder` has a recovery copy newer than its saved
     // document (PRJ-21): the app then offers to restore it, open the saved
@@ -160,6 +168,7 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    std::optional<int> migrated_from_;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
     std::uint64_t generation_ = 0;

@@ -50,6 +50,7 @@ void ProjectSession::save()
         throw std::logic_error("an untitled Project is saved with Save As");
     }
     engine::save_project(*project_);
+    migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history_->mark_saved();
     autosaver_.saved(saved_document_, clock_());
@@ -58,6 +59,7 @@ void ProjectSession::save()
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     engine::save_project_as(*project_, folder);
+    migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history_->mark_saved();
     untitled_ = false;
@@ -72,7 +74,9 @@ bool ProjectSession::has_recovery(const std::filesystem::path& folder)
 void ProjectSession::open(const std::filesystem::path& folder)
 {
     // Read first, so a Project that cannot be opened changes nothing.
-    install(std::make_unique<engine::Project>(engine::open_project(folder, services_)));
+    auto opened = engine::open_project_migrating(folder, services_);
+    install(std::make_unique<engine::Project>(std::move(opened.project)));
+    migrated_from_ = opened.migrated_from;
     saved_document_ = engine::project_document(*project_);
     history_->mark_saved();
 }
@@ -93,6 +97,7 @@ void ProjectSession::install(std::unique_ptr<engine::Project> project)
     (void)engine_.transport().stop();
     (void)engine_.transport().stop();
     show(std::move(project));
+    migrated_from_.reset();
     untitled_ = false;
     watch_for_autosave();
 }

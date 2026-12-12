@@ -49,32 +49,68 @@ void UnsavedChangesGuard::answered(Answer answer, std::function<void()> proceed)
     case Answer::save:
         break;
     }
+    save_now([this, proceed = std::move(proceed)](bool saved) { finish(saved, proceed); });
+}
+
+bool UnsavedChangesGuard::save(std::function<void(bool saved)> done)
+{
+    if (waiting_) {
+        return false;
+    }
+    waiting_ = true;
+    save_now([this, done = std::move(done)](bool saved) {
+        waiting_ = false;
+        if (done) {
+            done(saved);
+        }
+    });
+    return true;
+}
+
+void UnsavedChangesGuard::write(const std::function<void(bool)>& done)
+{
+    try {
+        session_.save();
+    } catch (const std::exception& error) {
+        prompts_.report_error(std::string("Could not save the Project: ") + error.what());
+        done(false);
+        return;
+    }
+    done(true);
+}
+
+void UnsavedChangesGuard::save_now(std::function<void(bool)> done)
+{
     if (!session_.untitled()) {
-        try {
-            session_.save();
-        } catch (const std::exception& error) {
-            prompts_.report_error(std::string("Could not save the Project: ") + error.what());
-            finish(false, proceed);
+        if (const auto from = session_.migrated_from()) {
+            prompts_.confirm_overwrite(session_.title(), *from,
+                                       [this, done = std::move(done)](bool confirmed) {
+                                           if (confirmed) {
+                                               write(done);
+                                           } else {
+                                               done(false);
+                                           }
+                                       });
             return;
         }
-        finish(true, proceed);
+        write(done);
         return;
     }
     // Save As: the folder comes from the user, who may cancel.
-    prompts_.choose_folder([this, proceed = std::move(proceed)](
+    prompts_.choose_folder([this, done = std::move(done)](
                                std::optional<std::filesystem::path> folder) {
         if (!folder) {
-            finish(false, proceed);
+            done(false);
             return;
         }
         try {
             session_.save_as(*folder);
         } catch (const std::exception& error) {
             prompts_.report_error(std::string("Could not save the Project: ") + error.what());
-            finish(false, proceed);
+            done(false);
             return;
         }
-        finish(true, proceed);
+        done(true);
     });
 }
 

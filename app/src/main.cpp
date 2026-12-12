@@ -866,6 +866,23 @@ private:
                     choose_folder(std::move(reply));
                 },
             .report_error = [this](const std::string& message) { report_project_error(message); },
+            .confirm_overwrite =
+                [](const std::string& title, int from_version,
+                   std::function<void(bool)> reply) {
+                    const auto options =
+                        juce::MessageBoxOptions()
+                            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                            .withTitle("Save over the older document?")
+                            .withMessage("The Project \"" + juce::String::fromUTF8(title.c_str())
+                                         + "\" was saved by an older version of Evenflow "
+                                           "(document version " + juce::String(from_version)
+                                         + "). Saving writes it in the current format, which "
+                                           "that older version cannot open. Use Save As to "
+                                           "keep the original.")
+                            .withButton("Save", 1)
+                            .withButton("Cancel", 0);
+                    juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
+                },
         };
     }
 
@@ -969,12 +986,13 @@ private:
             choose_folder_to_save_as();
             return;
         }
-        try {
-            session_->save();
-            report_project_error({});
-        } catch (const std::exception& error) {
-            report_project_error(std::string("Could not save the Project: ") + error.what());
-        }
+        // Asks first if the Project was migrated from an older document
+        // (PRJ-2); a failure is reported through the guard's prompts.
+        (void)guard_->save([this](bool saved) {
+            if (saved) {
+                report_project_error({});
+            }
+        });
     }
 
     // Asks for the new Project folder; replies with it, or nothing if the user
