@@ -92,17 +92,22 @@ public:
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
 
+    // The CV output a device sends to.
+    struct CvOutputView {
+        // As the Project names it; none sends nothing.
+        std::optional<std::string> name;
+        // False if the audio device has no such CV output now (it was unmarked, or
+        // the Project came from another computer): the Project keeps the name.
+        bool found = true;
+        // Its span, or the default one if there is none.
+        double span_volts = engine::default_cv_span_volts;
+    };
+
     // A CV level device on the track.
     struct CvDeviceView {
         engine::DeviceId id{};
-        // The CV output it sends to, as the Project names it; none sends nothing.
-        std::optional<std::string> output;
-        // False if the device has no such CV output now (it was unmarked, or the
-        // Project came from another computer): the device keeps the name.
-        bool output_found = true;
+        CvOutputView output;
         double level_volts = 0.0;
-        // The span of the output it sends to, or the default one if it has none.
-        double span_volts = engine::default_cv_span_volts;
         // The level is beyond what the output can produce (CV-4).
         bool clipping = false;
         // The control of its level.
@@ -112,35 +117,22 @@ public:
     // A clock output device on the track (CV-30).
     struct ClockView {
         engine::DeviceId id{};
-        // The CV output it sends to, as the Project names it; none sends nothing.
-        std::optional<std::string> output;
-        // False if the device has no such CV output now: the device keeps the name.
-        bool output_found = true;
+        CvOutputView output;
         int pulses_per_quarter = engine::ClockDevice::default_rate;
         engine::ClockWidthMode width_mode = engine::ClockWidthMode::percent;
         double width_percent = engine::ClockDevice::default_width_percent;
         double width_ms = engine::ClockDevice::default_width_ms;
-        // The span of the output it sends to, or the default one if it has none.
-        double span_volts = engine::default_cv_span_volts;
         // The pulse is beyond what the output can produce (CV-4).
         bool clipping = false;
         // The control of the width in the mode it is in.
         ControlSpec width_control;
     };
 
-    // One output of the pitch and gate device: the CV output it is sent to, as
-    // the Project names it (none sends nothing, CV-10).
-    struct PitchGateOutputView {
-        std::optional<std::string> name;
-        // False if the device has no such CV output now; the device keeps the name.
-        bool found = true;
-    };
-
     // One voice of the pitch and gate device: where its outputs go.
     struct PitchGateVoiceView {
-        PitchGateOutputView pitch;
-        PitchGateOutputView gate;
-        PitchGateOutputView velocity;
+        CvOutputView pitch;
+        CvOutputView gate;
+        CvOutputView velocity;
     };
 
     // The pitch and gate device on a MIDI Track (CV-10).

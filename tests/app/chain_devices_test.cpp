@@ -165,9 +165,9 @@ TEST_CASE("A CV level device is added, sent to an output, set in volts and remov
     auto view = rig.chain.view();
     REQUIRE(view.cv_devices.size() == 1);
     const auto device = view.cv_devices[0].id;
-    CHECK(view.cv_devices[0].output == "Pitch");
-    CHECK(view.cv_devices[0].output_found);
-    CHECK(view.cv_devices[0].span_volts == 10.0);
+    CHECK(view.cv_devices[0].output.name == "Pitch");
+    CHECK(view.cv_devices[0].output.found);
+    CHECK(view.cv_devices[0].output.span_volts == 10.0);
 
     // Its voltage reaches the output: 2.5 V of a 10 V span is a quarter.
     CHECK(rig.level(target, device, 2.5).empty());
@@ -178,7 +178,7 @@ TEST_CASE("A CV level device is added, sent to an output, set in volts and remov
     // Sent to another output it leaves the first: 0.5 V of a 1 V span.
     CHECK(rig.level(target, device, 0.5).empty());
     CHECK(rig.chain.set_cv_output(target, device, "Mod").empty());
-    CHECK(rig.chain.view().cv_devices[0].span_volts == 1.0);
+    CHECK(rig.chain.view().cv_devices[0].output.span_volts == 1.0);
     CHECK(voltage_of(rig.engine, 2) == 0.0f);
     CHECK(voltage_of(rig.engine, 3) == 0.5f);
 
@@ -220,8 +220,8 @@ TEST_CASE("With no CV output marked a new device sends nowhere, and says which o
     CHECK_FALSE(rig.audio_track().devices_of<CvLevelDevice>()[0]->output.has_value());
     const auto view = rig.chain.view();
     CHECK(view.cv_outputs.empty());
-    CHECK(view.cv_devices.at(0).output_found); // sending nowhere is not a missing output
-    CHECK(view.cv_devices.at(0).span_volts == default_cv_span_volts);
+    CHECK(view.cv_devices.at(0).output.found); // sending nowhere is not a missing output
+    CHECK(view.cv_devices.at(0).output.span_volts == default_cv_span_volts);
 }
 
 TEST_CASE("A device whose CV output is gone keeps the name and says it is not found",
@@ -235,8 +235,8 @@ TEST_CASE("A device whose CV output is gone keeps the name and says it is not fo
     const auto view = rig.chain.view();
 
     REQUIRE(view.cv_devices.size() == 1);
-    CHECK(view.cv_devices[0].output == "Pitch");
-    CHECK_FALSE(view.cv_devices[0].output_found);
+    CHECK(view.cv_devices[0].output.name == "Pitch");
+    CHECK_FALSE(view.cv_devices[0].output.found);
     CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
 }
 
@@ -888,7 +888,7 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     rig.select_audio();
     auto view = rig.chain.view();
     REQUIRE(view.cv_devices.size() == 1);
-    CHECK(view.cv_devices[0].output == "Mod");
+    CHECK(view.cv_devices[0].output.name == "Mod");
     CHECK(view.cv_devices[0].level_volts == -0.25);
     REQUIRE(view.effects.size() == 1);
     CHECK(view.effects[0].status.state == InstrumentStatus::State::ready);
@@ -897,7 +897,7 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     view = rig.chain.view();
     CHECK(view.midi_output.target == MidiOutputTarget{"Drums", 12});
     REQUIRE(view.cv_devices.size() == 1);
-    CHECK(view.cv_devices[0].output == "Pitch");
+    CHECK(view.cv_devices[0].output.name == "Pitch");
     CHECK_FALSE(rig.session.has_unsaved_changes());
     // And it plays: the opened Project's voltage is at the output.
     CHECK(voltage_of(rig.engine, 3) == Approx(-0.25));
@@ -1314,8 +1314,8 @@ TEST_CASE("A clock device is added, sent to an output, set and removed on any tr
     auto view = rig.chain.view();
     REQUIRE(view.clock_devices.size() == 1);
     const DeviceId id = view.clock_devices[0].id;
-    CHECK(view.clock_devices[0].output_found);
-    CHECK(view.clock_devices[0].span_volts == 10.0);
+    CHECK(view.clock_devices[0].output.found);
+    CHECK(view.clock_devices[0].output.span_volts == 10.0);
     CHECK_FALSE(view.clock_devices[0].clipping);
     CHECK(view.clock_devices[0].width_control.unit == "%");
 
