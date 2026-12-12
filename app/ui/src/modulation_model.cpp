@@ -47,16 +47,55 @@ std::string destination_name(const engine::Project& project,
     return "?";
 }
 
+std::string lfo_name(std::size_t place, bool projects)
+{
+    return (projects ? "Project LFO " : "LFO ") + std::to_string(place + 1);
+}
+
+// The LFO's name with its track's, as it is told apart from any other.
+std::string full_name(const engine::Project& project, engine::ModulatorId id)
+{
+    const auto place = [id](const std::vector<engine::Lfo>& lfos) -> std::optional<std::size_t> {
+        const auto found = std::ranges::find(lfos, id, &engine::Lfo::id);
+        if (found == lfos.end()) {
+            return std::nullopt;
+        }
+        return static_cast<std::size_t>(found - lfos.begin());
+    };
+    if (const auto n = place(project.modulators())) {
+        return lfo_name(*n, true);
+    }
+    for (const engine::Track& track : project.tracks()) {
+        if (const auto n = place(track.modulators)) {
+            return track.name + ": " + lfo_name(*n, false);
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 ModulationModel::ModulationModel(ProjectSession& session) : session_(session) {}
 
-const engine::Track* ModulationModel::find(const Target& target) const
+const std::vector<engine::Lfo>* ModulationModel::find(const Target& target) const
 {
     if (target.project != session_.generation()) {
         return nullptr;
     }
-    return track_of(session_.project(), target.track);
+    if (!target.track) {
+        return &session_.project().modulators();
+    }
+    const engine::Track* const track = track_of(session_.project(), *target.track);
+    return track != nullptr ? &track->modulators : nullptr;
+}
+
+std::string ModulationModel::missing(const Target& target, engine::ModulatorId id) const
+{
+    const std::vector<engine::Lfo>* const lfos = find(target);
+    if (lfos == nullptr) {
+        return track_gone;
+    }
+    return std::ranges::count(*lfos, id, &engine::Lfo::id) == 0 ? lfo_gone : std::string();
 }
 
 const engine::Lfo* ModulationModel::lfo(const Picked& picked) const
@@ -64,42 +103,47 @@ const engine::Lfo* ModulationModel::lfo(const Picked& picked) const
     if (picked.project != session_.generation()) {
         return nullptr;
     }
-    for (const engine::Track& track : session_.project().tracks()) {
-        const auto found = std::ranges::find(track.modulators, picked.lfo, &engine::Lfo::id);
-        if (found != track.modulators.end()) {
-            return &*found;
-        }
+    try {
+        return &session_.project().lfo(picked.lfo);
+    } catch (const std::out_of_range&) {
+        return nullptr;
     }
-    return nullptr;
 }
 
 ModulationModel::View ModulationModel::view() const
 {
     View view;
+    const engine::Project& project = session_.project();
+    const auto add = [&](const Target& target, const std::vector<engine::Lfo>& lfos) {
+        for (std::size_t n = 0; n < lfos.size(); ++n) {
+            const engine::Lfo& lfo = lfos[n];
+            view.lfos.push_back({.id = lfo.id,
+                                 .target = target,
+                                 .name = lfo_name(n, !target.track),
+                                 .waveform = "Sine",
+                                 .rate_hz = lfo.rate_hz});
+            if (selected_ && selected_->project == session_.generation()
+                && selected_->lfo == lfo.id) {
+                view.selected = lfo.id;
+            }
+        }
+    };
+    view.project = {session_.generation(), std::nullopt};
+    add(view.project, project.modulators());
+
     const GridModel::Selection selection = session_.grid().selection();
     using Kind = GridModel::Selection::Kind;
-    if (selection.kind != Kind::track && selection.kind != Kind::clip
-        && selection.kind != Kind::empty_slot) {
-        return view;
+    if ((selection.kind == Kind::track || selection.kind == Kind::clip
+         || selection.kind == Kind::empty_slot)
+        && selection.track < project.tracks().size()) {
+        const engine::Track& track = project.tracks()[selection.track];
+        view.track = Target{session_.generation(), track.id};
+        view.track_name = track.name;
+        add(*view.track, track.modulators);
     }
-    const engine::Project& project = session_.project();
-    if (selection.track >= project.tracks().size()) {
-        return view;
-    }
-    const engine::Track& track = project.tracks()[selection.track];
-    view.shown = true;
-    view.target = {session_.generation(), track.id};
-    view.track_name = track.name;
-    view.mapping = mapping();
-    for (std::size_t n = 0; n < track.modulators.size(); ++n) {
-        const engine::Lfo& lfo = track.modulators[n];
-        view.lfos.push_back({.id = lfo.id,
-                             .name = "LFO " + std::to_string(n + 1),
-                             .waveform = "Sine",
-                             .rate_hz = lfo.rate_hz});
-        if (selected_ && selected_->project == session_.generation() && selected_->lfo == lfo.id) {
-            view.selected = lfo.id;
-        }
+    if (mapping()) {
+        view.mapping = mapping_->lfo;
+        view.mapping_source = full_name(project, mapping_->lfo);
     }
     if (!view.selected) {
         return view;
@@ -138,19 +182,16 @@ std::string ModulationModel::add_lfo(const Target& target)
         return track_gone;
     }
     return edit("Add LFO", [&]() -> std::string {
-        select(session_.project().add_lfo(target.track));
+        engine::Project& project = session_.project();
+        select(target.track ? project.add_lfo(*target.track) : project.add_lfo());
         return {};
     });
 }
 
 std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorId id)
 {
-    const engine::Track* track = find(target);
-    if (track == nullptr) {
-        return track_gone;
-    }
-    if (std::ranges::find(track->modulators, id, &engine::Lfo::id) == track->modulators.end()) {
-        return lfo_gone;
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
     }
     return edit("Remove LFO", [&]() -> std::string {
         session_.project().remove_lfo(id);
@@ -164,12 +205,8 @@ std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorI
 std::string ModulationModel::set_lfo_rate(const Target& target, engine::ModulatorId id,
                                           double rate_hz, Gesture gesture)
 {
-    const engine::Track* track = find(target);
-    if (track == nullptr) {
-        return track_gone;
-    }
-    if (std::ranges::find(track->modulators, id, &engine::Lfo::id) == track->modulators.end()) {
-        return lfo_gone;
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
     }
     if (std::isnan(rate_hz)) {
         return "That is not a rate.";

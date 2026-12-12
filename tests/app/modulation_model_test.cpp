@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A track's LFOs, the mapping workflow and the modulation panel (MOD-6,
+// The LFOs of a track and of the Project, the mapping workflow and the modulation panel (MOD-6,
 // MOD-10, UI-5, LFO-1), and the mixer's modulated mark, without widgets.
 
 #include "../engine/wav_writer.hpp"
@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <variant>
 
 using namespace evenflow::app;
@@ -54,6 +55,7 @@ struct Rig {
     {
         return {session.generation(), id(track)};
     }
+    ModulationModel::Target the_project() { return {session.generation(), std::nullopt}; }
     const std::vector<ModulationAmount>& amounts() { return session.project().amounts(); }
 };
 
@@ -63,11 +65,11 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
 {
     Rig rig;
     rig.session.grid().clear_selection();
-    CHECK_FALSE(rig.modulation.view().shown);
+    CHECK_FALSE(rig.modulation.view().track);
 
     rig.session.grid().select_track(rig.first);
     auto view = rig.modulation.view();
-    REQUIRE(view.shown);
+    REQUIRE(view.track == rig.target(rig.first));
     CHECK(view.track_name == "Drums");
     CHECK(view.lfos.empty());
     CHECK_FALSE(view.selected);
@@ -131,7 +133,87 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
     CHECK(rig.modulation.view().amounts.size() == 2);
 }
 
-TEST_CASE("Mapping can be cancelled, and refuses another track's volume", "[app][MOD-10]")
+TEST_CASE("The Project's LFOs are shown with any track selected and with none",
+          "[app][UI-5][LFO-1][MOD-11]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    rig.session.grid().clear_selection();
+    CHECK(rig.modulation.view().lfos.empty());
+    CHECK(rig.modulation.view().project == rig.the_project());
+
+    REQUIRE(rig.modulation.add_lfo(rig.modulation.view().project).empty());
+    auto view = rig.modulation.view();
+    REQUIRE(view.lfos.size() == 1);
+    CHECK(view.lfos[0].name == "Project LFO 1");
+    CHECK(view.lfos[0].target == rig.the_project());
+    CHECK(view.selected == view.lfos[0].id);
+    const auto lfo = view.lfos[0].id;
+    CHECK(rig.session.history().undo_name() == "Add LFO");
+
+    // Before the track's own.
+    rig.session.grid().select_track(rig.first);
+    view = rig.modulation.view();
+    REQUIRE(view.lfos.size() == 2);
+    CHECK(view.lfos[0].id == lfo);
+    CHECK(view.lfos[1].name == "LFO 1");
+    CHECK(view.lfos[1].target == rig.target(rig.first));
+
+    // An LFO is changed and removed where it is, and nowhere else.
+    CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
+    REQUIRE(rig.modulation.set_lfo_rate(rig.the_project(), lfo, 2.0).empty());
+    CHECK(rig.modulation.view().lfos[0].rate_hz == 2.0);
+    for (const auto track : {rig.first, rig.second}) {
+        rig.modulation.start_mapping(lfo);
+        REQUIRE(rig.modulation.click_track_volume(rig.id(track)).empty());
+    }
+    CHECK(rig.amounts().size() == 2);
+    CHECK_FALSE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
+    REQUIRE(rig.modulation.remove_lfo(rig.the_project(), lfo).empty());
+    CHECK(rig.amounts().empty());
+    CHECK(rig.modulation.view().lfos.size() == 1);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().size() == 2);
+}
+
+TEST_CASE("An LFO of one track is mapped to another while that one is shown",
+          "[app][MOD-10][MOD-11][MOD-12]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    CHECK(rig.modulation.view().mapping_source.empty());
+    rig.modulation.start_mapping(lfo);
+
+    // Selecting the other track keeps the Source picked, and says which it is.
+    rig.session.grid().select_track(rig.second);
+    auto view = rig.modulation.view();
+    CHECK(view.mapping == lfo);
+    CHECK(view.mapping_source == "Drums: LFO 1");
+    CHECK(view.lfos.empty());
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
+    REQUIRE(rig.amounts().size() == 1);
+    CHECK(rig.amounts()[0].source == lfo);
+
+    rig.session.grid().select_track(rig.first);
+    view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].destination == "Bass: Volume");
+
+    // Undo restores the Amount that went with the Destination's track.
+    rig.session.grid().remove_track(rig.second);
+    CHECK(rig.amounts().empty());
+    REQUIRE(rig.session.undo());
+    REQUIRE(rig.amounts().size() == 1);
+    CHECK(rig.amounts()[0].source == lfo);
+
+    // A Project LFO names itself.
+    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    CHECK(rig.modulation.view().mapping_source == "Project LFO 1");
+}
+
+TEST_CASE("Mapping can be cancelled", "[app][MOD-10]")
 {
     Rig rig;
     REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
@@ -141,13 +223,6 @@ TEST_CASE("Mapping can be cancelled, and refuses another track's volume", "[app]
     rig.modulation.cancel_mapping();
     CHECK_FALSE(rig.modulation.mapping());
     CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
-
-    // A track's LFO reaches only its own track for now; the message says so
-    // and the workflow ends.
-    rig.modulation.start_mapping(lfo);
-    CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
-    CHECK_FALSE(rig.modulation.mapping());
-    CHECK(rig.amounts().empty());
 
     // An LFO removed while mapping maps nothing.
     rig.modulation.start_mapping(lfo);
@@ -186,14 +261,15 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
     CHECK(view.amounts[0].destination == "Drums: CV level");
     CHECK(view.amounts[1].destination == "Drums: CV level (Mod)");
 
-    // Another track's is refused, as its volume is, and so is one that is gone.
+    // Another track's is mapped too; one that is gone is refused.
     rig.modulation.start_mapping(lfo);
-    CHECK_FALSE(rig.modulation.click_cv_level(others).empty());
-    CHECK_FALSE(rig.modulation.mapping());
+    REQUIRE(rig.modulation.click_cv_level(others).empty());
+    CHECK(rig.modulation.view().amounts.at(2).destination == "Bass: CV level");
     rig.session.project().remove_device(rig.id(rig.first), sends);
     rig.modulation.start_mapping(lfo);
     CHECK_FALSE(rig.modulation.click_cv_level(sends).empty());
-    CHECK(rig.amounts().size() == 1);
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK(rig.amounts().size() == 2);
 }
 
 TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-5][MOD-2]")
