@@ -38,6 +38,11 @@ public:
         double pan = 0.0;       // -1 (left) to +1 (right)
         bool mute = false;
         bool solo = false;
+        // Offsets move the volume (MOD-6): volume_db is then its Base Value,
+        // and modulated_volume_db what it is now, as the engine last
+        // rendered it (none until it has).
+        bool modulated = false;
+        std::optional<double> modulated_volume_db;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -51,7 +56,8 @@ public:
     // and where each is now (empty once it is gone).
     [[nodiscard]] std::vector<engine::TrackId> track_ids() const;
     [[nodiscard]] std::optional<std::size_t> track_position(engine::TrackId track) const;
-    // Throws std::out_of_range if there is no such track.
+    // Throws std::out_of_range if there is no such track. Call it at the
+    // view's refresh rate to see a modulated volume move.
     [[nodiscard]] StripView strip(std::size_t track) const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 

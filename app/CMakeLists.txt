@@ -19,6 +19,7 @@ add_library(evenflow_app_ui
     ui/src/midi_port_settings.cpp
     ui/src/midi_port_settings_model.cpp
     ui/src/mixer_model.cpp
+    ui/src/modulation_model.cpp
     ui/src/note_editor_model.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/plugin_catalog.cpp
