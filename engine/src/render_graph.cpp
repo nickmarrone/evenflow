@@ -1363,6 +1363,20 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
     }
 }
 
+namespace {
+
+// What clips with no media play (AUD-50): about a second of silence. Every
+// graph shares the one buffer, because a playing clip goes on through an edit
+// only if the new graph holds the same audio for it (keep_only()).
+const std::shared_ptr<const AudioData>& offline_silence()
+{
+    static const auto silence = std::make_shared<const AudioData>(
+        48'000, std::vector<std::vector<float>>(1, std::vector<float>(48'000)));
+    return silence;
+}
+
+} // namespace
+
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const std::string> midi_ports,
@@ -1377,10 +1391,6 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     }
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
-    // What clips with no media play (AUD-50): one second of silence.
-    constexpr std::uint32_t offline_silence_rate = 48'000;
-    constexpr std::size_t offline_silence_frames = offline_silence_rate;
-    std::shared_ptr<const AudioData> offline_silence;
     std::size_t next = 0;
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
@@ -1480,16 +1490,12 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     // clip like any other, so it launches, stops and is
                     // replaced as one, over a shared buffer of silence made
                     // here, not on the audio thread (RT-1).
-                    if (!offline_silence) {
-                        offline_silence = std::make_shared<const AudioData>(
-                            offline_silence_rate,
-                            std::vector<std::vector<float>>(1, std::vector<float>(offline_silence_frames)));
-                    }
+                    const std::shared_ptr<const AudioData>& silence = offline_silence();
                     node.clips.push_back(ClipNode{
                         .id = clip.id,
-                        .audio = offline_silence,
+                        .audio = silence,
                         .settings = {.start = 0,
-                                     .end = offline_silence_frames,
+                                     .end = silence->frames(),
                                      .gain = 1.0,
                                      .declick = false,
                                      .stretch = nullptr},
