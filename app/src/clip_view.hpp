@@ -10,6 +10,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -58,6 +59,11 @@ public:
         return view_.shown && view_.midi ? midi_height : preferred_height;
     }
     std::function<void()> on_wanted_height_changed;
+    // A clip whose file is missing (AUD-50) shows why over its waveform, with
+    // two buttons: choose the file for the clip's missing file, or search a
+    // folder for every missing file. The window sets these.
+    std::function<void(const std::filesystem::path&)> on_link_file;
+    std::function<void()> on_search_folder;
 
 private:
     // An audio clip's waveform, filling in as it is computed (AUD-4).
@@ -100,6 +106,9 @@ private:
         std::optional<Drag> drag_;
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
+        // Why the clip's file is offline, or empty (AUD-50): there is no
+        // waveform to draw then.
+        std::string offline_;
         WaveformTrace trace_;
         ClipModel::Markers markers_;
         bool loop_ = false;
@@ -165,6 +174,9 @@ private:
     ClipModel::Target detune_target_;
     juce::ToggleButton formants_{"Keep formants"};
     Waveform waveform_;
+    // For a clip that is offline (AUD-50); over the waveform.
+    juce::TextButton link_file_{"Link file..."};
+    juce::TextButton search_folder_{"Search a folder..."};
     NoteEditorView editor_;
 };
 

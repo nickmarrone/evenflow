@@ -53,6 +53,8 @@ public:
         // words, naming the file.
         bool offline = false;
         std::string offline_reason{};
+        // The file as the clip names it, to link or search for.
+        std::filesystem::path offline_file{};
     };
 
     // What is selected, as positions at this moment (an edit can move it, see

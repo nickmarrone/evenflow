@@ -132,6 +132,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     view.pending = playback.pending == clip->id;
     if (clip->offline()) {
         view.offline = true;
+        view.offline_file = clip->file;
         view.offline_reason = clip->fault ? clip->fault->message
                                           : "\"" + path_text(clip->file) + "\" is offline";
         // It plays silence: playing, at the start, until the engine stops it.

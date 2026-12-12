@@ -88,6 +88,13 @@ public:
     // Says something under the Grid (empty clears it).
     void show_message(const std::string& message);
 
+    // The actions for media that is missing (AUD-50): more items for the Add
+    // and right-click menus, and asking for the file for a clip's missing file.
+    // The window sets them; without them the Grid shows an offline clip but
+    // offers no way to link it.
+    std::function<void(juce::PopupMenu&)> add_media_items;
+    std::function<void(const std::filesystem::path&)> link_file;
+
 private:
     class Header;
     class Body;

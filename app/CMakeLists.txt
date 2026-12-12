@@ -106,6 +106,7 @@ if(EVENFLOW_WITH_JACK)
         src/grid_view.cpp
         src/history_window.cpp
         src/main.cpp
+        src/media_link_actions.cpp
         src/meter_bar.cpp
         src/mixer_view.cpp
         src/modulation_view.cpp
