@@ -5,8 +5,11 @@
 // runs plugins, so a crashing plugin cannot take the app down. It hosts CLAP
 // plugins directly with the CLAP headers.
 //
-// The UI thread loads plugins into it, each into a slot, and unloads them; it
-// waits for each answer. The audio thread hands it one block at a time (PLG-11):
+// Other threads load plugins into it, each into a slot, and unload them; each
+// waits for the answer. Requests are served one at a time, in step with the
+// Sandbox's own main thread, so a loader thread can hold a slow load (PLG-13)
+// while the UI thread goes on: unload() never waits behind one (it is deferred),
+// but a call that needs an answer, such as parameters(), waits its turn. The audio thread hands it one block at a time (PLG-11):
 // it names the slots to run and their order, writes their input and events into
 // memory both processes share, wakes the Sandbox, and waits a bounded time for
 // the output, within the same block. A slot can take the output of the slot
@@ -28,8 +31,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -62,6 +69,27 @@ struct PluginEvent {
     std::array<std::uint8_t, 3> midi{};
 };
 
+// One parameter a plugin publishes (PLG-20): what a generic panel lists and
+// what a value change names. Format neutral; the values are the plugin's plain
+// ones, in its own range.
+struct PluginParameter {
+    // The format's id for it: what a param_value event names.
+    std::uint32_t id = 0;
+    std::string name;
+    // The group it belongs to, as the plugin names it; may be empty.
+    std::string module;
+    double min = 0.0;
+    double max = 1.0;
+    double default_value = 0.0;
+    // Its value when it was asked for.
+    double value = 0.0;
+    // Only whole numbers from min to max make sense.
+    bool stepped = false;
+    // The plugin marks it hidden or read-only: a generic panel does not list it.
+    bool hidden = false;
+    bool read_only = false;
+};
+
 // The Sandbox could not be started, did not answer in time, or refused a
 // request; the message says which and why.
 class SandboxError : public std::runtime_error {
@@ -88,6 +116,11 @@ public:
     static constexpr std::uint32_t slot_capacity = 64;
     // How many events one plugin instance takes in one block.
     static constexpr std::uint32_t event_capacity = 512;
+    // How many bytes of a plugin's state cross to or from the Sandbox in one
+    // request; a larger state goes in pieces of this size.
+    static constexpr std::uint32_t state_chunk = 64 * 1024;
+    // The largest state it takes.
+    static constexpr std::uint64_t max_state_bytes = 256ull * 1024 * 1024;
 
     // Starts the Sandbox process and waits until it answers. Throws
     // SandboxError (or ipc::IpcError) if it cannot.
@@ -100,7 +133,10 @@ public:
     Sandbox(Sandbox&&) = delete;
     Sandbox& operator=(Sandbox&&) = delete;
 
-    // ---- UI thread (one thread at a time) ------------------------------------
+    // ---- Control: any thread but the audio thread --------------------------------
+    //
+    // These may be called from several threads at once, for instance a loader
+    // thread and the UI thread; each request is served alone, in turn.
 
     // Loads the CLAP plugin `plugin_id` from `file` (a `.clap` file or, on
     // macOS, bundle) into a free slot, and activates it for blocks of up to
@@ -116,7 +152,29 @@ public:
     void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
+    // If another thread has a request in flight (a slow load), it does not wait
+    // for it: the unload is done as soon as that request is. Until then the
+    // slot stays taken.
     void unload(SandboxSlot slot) noexcept;
+    // The parameters the plugin in `slot` publishes, in its order, hidden and
+    // read-only ones included, with their current values (PLG-20). A round trip
+    // to the Sandbox's main thread, so not for the audio thread; a value set
+    // from a block is seen once the plugin has processed that block. Throws
+    // SandboxError if the slot holds no plugin or the Sandbox does not answer.
+    [[nodiscard]] std::vector<PluginParameter> parameters(SandboxSlot slot);
+    // The plugin's own state in `slot` (PRJ-13): the opaque bytes the plugin
+    // writes for itself, which only it can read. Empty if the plugin has no
+    // state to save. A state larger than state_chunk crosses in pieces, all in
+    // one go, so no other request comes between them. A round trip (or
+    // several) to the Sandbox's main thread, so not for the audio thread.
+    // Throws SandboxError if the slot holds no plugin, the plugin cannot save,
+    // the state is larger than max_state_bytes, or the Sandbox does not answer.
+    [[nodiscard]] std::optional<std::string> save_state(SandboxSlot slot);
+    // Gives the plugin in `slot` a state it saved, as above. Throws
+    // SandboxError if the slot holds no plugin, the plugin refuses the bytes
+    // (what it then holds is up to it: load a plugin afresh to be sure of its
+    // defaults), or the Sandbox does not answer.
+    void load_state(SandboxSlot slot, std::string_view state);
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }
@@ -158,7 +216,20 @@ public:
 private:
     // Sends the request already written into the shared memory and waits for
     // its answer; throws SandboxError if there is none in time or it failed.
+    // The caller holds control_mutex_.
     void request(const char* what);
+    // Unloads the slots unload() deferred. The caller holds control_mutex_.
+    void unload_deferred_locked() noexcept;
+    [[nodiscard]] SandboxSlot load_clap_locked(const std::filesystem::path& file,
+                                               const std::string& plugin_id, double sample_rate,
+                                               std::uint32_t max_frames);
+    void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
+    [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
+    [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
+    void load_state_locked(SandboxSlot slot, std::string_view state);
+    // After a request: unloads what was deferred if no request is in flight.
+    void unload_deferred() noexcept;
+    [[nodiscard]] bool process_running() noexcept;
 
     SandboxOptions options_;
     ipc::SharedMemory memory_;
@@ -168,8 +239,16 @@ private:
     ipc::CrossProcessSignal block_request_;
     ipc::CrossProcessSignal block_done_;
     ipc::ChildProcess process_;
+    // Requests go through the one control area of the shared memory, so one at
+    // a time; it guards that area, used_ and last_request_.
+    std::mutex control_mutex_;
+    // Guards process_ (waitpid is not for several threads).
+    std::mutex process_mutex_;
+    // Slots unload() could not take control_mutex_ for.
+    std::mutex deferred_mutex_;
+    std::vector<std::uint32_t> deferred_unloads_;
     std::array<bool, slot_capacity> used_{};
-    std::uint64_t last_request_ = 0; // UI thread
+    std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
 };
 

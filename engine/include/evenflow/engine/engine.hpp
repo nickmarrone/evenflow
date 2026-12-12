@@ -16,8 +16,10 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +50,14 @@ struct PreviewCommand {
     TrackId track{};
     std::uint8_t pitch = 0;
     std::uint8_t velocity = 0;
+};
+
+// A parameter value for a plugin instance (HostedPlugin::serial()) on its way
+// from the UI thread to the audio thread (used inside Engine).
+struct ParameterCommand {
+    std::uint64_t instance = 0;
+    std::uint32_t parameter = 0;
+    double value = 0.0;
 };
 
 // What a track is playing, as the audio thread last reported it.
@@ -211,11 +221,77 @@ public:
     // it is called, every plugin is missing.
     void set_plugin_hosting(PluginHosting hosting);
 
+    // Compiles the Project last handed over again if plugins finished loading
+    // since (PLG-13), so the graph it hands over runs them; until then they play
+    // as pass-throughs. Call it regularly from the UI thread, as reclaim() is
+    // (a timer): it costs nothing while no load has finished. Returns whether it
+    // handed over a graph. (update() takes in finished loads too.)
+    bool poll_plugin_loads();
+
+    // Waits, up to `timeout`, for every plugin still loading to finish, and
+    // hands over the graph that runs them (poll_plugin_loads()). Returns whether
+    // none is loading any more. For a program that must have the plugins
+    // before it renders, and for tests; the UI never calls it.
+    bool wait_for_plugin_loads(std::chrono::milliseconds timeout);
+
+    // The devices of the Project last handed over that are still loading
+    // (PLG-13): their place in the chain passes audio through until they are
+    // ready.
+    [[nodiscard]] std::vector<DeviceId> loading_plugins() const;
+
     // The plugins of the Project last handed over that cannot play: not
-    // installed, or would not load (PLG-50). Empty before prepare(): nothing
+    // installed, or would not load (PLG-50); not those still loading. Empty before prepare(): nothing
     // has been loaded yet. missing_plugin problems say the same when it
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
+
+    // Where the plugins of the Project find their state files (PRJ-13): for
+    // each, the first `<folder>/<device id>.bin` that exists, tried in order,
+    // when it loads. Empty (the default): the `state` folder of the Project's
+    // own folder. Applies to plugins that load from now on; a recovery copy's
+    // state is read first from `autosave/state` (PRJ-22).
+    void set_plugin_state_folders(std::vector<std::filesystem::path> folders);
+
+    // The next update() is for a different Project: the plugins of the last are
+    // let go, and each plugin of the new one loads afresh, with its own state.
+    // (Without it, an instance of the same plugin under the same device id
+    // would carry on into the new Project.)
+    void forget_plugins();
+
+    // The state of the plugin of `device`, as it is now, for a Save (PRJ-13):
+    // the plugin's own opaque bytes. Empty if there is none to give: the device
+    // is missing or still loading, its state was refused when it loaded (what
+    // is on disk is then left alone), the plugin has no state, or the Sandbox
+    // does not answer (then plugin_state_failures() names it). A round trip to
+    // the Sandbox: UI thread only, never the audio thread. A parameter value
+    // just set shows once the plugin has run the block it went with.
+    [[nodiscard]] std::optional<std::string> plugin_state(DeviceId device);
+
+    // The devices whose state plugin_state() could not get from the Sandbox
+    // since the last call, once each.
+    [[nodiscard]] std::vector<DeviceId> take_plugin_state_failures();
+
+    // Plugins that loaded but whose state file could not be read, or that
+    // refused it (PRJ-13): each is at its defaults, and the UI says so, as it
+    // does for a missing plugin.
+    [[nodiscard]] std::vector<DeviceId> plugins_with_refused_state() const;
+
+    // The parameters the plugin of `device` publishes, hidden and read-only
+    // ones included, with their current values (PLG-20); empty if the device is
+    // not a plugin of the Project last handed over by update(), or is missing,
+    // or the Sandbox does not answer. A round trip to the Sandbox, so a UI-thread
+    // call that never comes from the audio thread. A value just set shows once
+    // the plugin has run the block it went with.
+    [[nodiscard]] std::vector<PluginParameter> plugin_parameters(DeviceId device);
+
+    // Sets the plain value of a parameter of the plugin of `device` (PLG-20),
+    // in the plugin's own range. It reaches the plugin as a parameter event on
+    // the first frame of the next block it runs (PLG-23). Never blocks or
+    // allocates (RT-1): the value goes to the audio thread through a lock-free
+    // queue. Several values for one parameter before a block are sent as the
+    // last. False, doing nothing, if the device has no plugin loaded or the
+    // queue is full (the caller may try again).
+    bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
@@ -333,6 +409,10 @@ private:
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
+    // Takes the parameter values the UI set into `held_parameters_`.
+    void take_parameters() noexcept EVENFLOW_REALTIME;
+    // Sends the held parameter values to their plugins' chains in the block begun.
+    void send_parameters(Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, const ClipCommand& command,
@@ -345,6 +425,8 @@ private:
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
     static constexpr std::size_t preview_capacity = 64;
+    static constexpr std::size_t parameter_capacity = 1024;
+    static constexpr std::size_t held_parameter_capacity = 256;
     static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
@@ -362,6 +444,7 @@ private:
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
+    SpscQueue<ParameterCommand, parameter_capacity> parameter_commands_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
@@ -386,6 +469,9 @@ private:
     };
     std::vector<Stretchers> stretchers_;
     PluginHost plugins_;
+    // Set by set_plugin_state_folders(); empty: the Project's own.
+    std::vector<std::filesystem::path> plugin_state_folders_;
+    std::vector<DeviceId> plugin_state_failures_;
     // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
     // the block (PluginHosting::wait).
     std::atomic<std::int64_t> plugin_wait_{-1};
@@ -403,6 +489,11 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
+    // Audio thread: parameter values taken from the queue and not yet sent to
+    // their plugin (it is late, or its chain does not run): at most one for
+    // each instance and parameter, the oldest dropped if there are too many.
+    std::array<ParameterCommand, held_parameter_capacity> held_parameters_{};
+    std::size_t held_parameter_count_ = 0;
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;

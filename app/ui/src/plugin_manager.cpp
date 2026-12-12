@@ -29,7 +29,8 @@ engine::PluginHosting PluginManager::hosting() const
     // With no Sandbox program every plugin is missing (PluginHosting).
     return {.sandbox = sandbox_there_ ? setup_.programs.sandbox : std::filesystem::path{},
             .plugins = catalog_.plugins(),
-            .wait = setup_.sandbox_wait};
+            .wait = setup_.sandbox_wait,
+            .loading = setup_.loading};
 }
 
 bool PluginManager::scanner_there() const

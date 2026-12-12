@@ -18,6 +18,11 @@ struct AppPreferences {
     // the user chose Repitch.
     engine::StretchMode default_stretch_mode = engine::StretchMode::high_quality;
 
+    // Whether an imported file is referenced where it is rather than copied
+    // into the Project folder (AUD-2, PRJ-4); copied unless the user chose
+    // otherwise.
+    bool reference_media_in_place = false;
+
     friend bool operator==(const AppPreferences&, const AppPreferences&) = default;
 };
 

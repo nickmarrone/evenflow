@@ -102,7 +102,8 @@ PluginHosting hosting(std::chrono::nanoseconds wait = 10s)
 {
     return PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                          .plugins = {recorder(), other_instrument(), recorder_effect()},
-                         .wait = wait};
+                         .wait = wait,
+                         .loading = PluginLoading::blocking};
 }
 
 // A note event a plugin received, placed in device frames.
@@ -695,7 +696,8 @@ TEST_CASE("An Instrument that is not installed plays silence and is reported",
     Rig rig;
     rig.project.set_track_midi_output(rig.track, MidiOutputTarget{.port = "Synth", .channel = 1});
     const ClipId clip = rig.clip(0, {note(60, 0, bar)});
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s});
+    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s,
+                                                  .loading = PluginLoading::blocking});
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(64);

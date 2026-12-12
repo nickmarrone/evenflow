@@ -5,6 +5,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -269,7 +270,9 @@ struct CvLevelDevice {
 // runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
 // and id; where its file is belongs to the user's settings, with the scan
 // (PRJ-5).
-// Its state is not kept yet (PLG-50, #49).
+// Its state is the plugin's own opaque bytes, kept in `state/<id>.bin` in the
+// Project folder, not in the document (PRJ-13, PLG-50): the device id names the
+// file.
 struct PluginDevice {
     DeviceId id{};
     PluginFormat format = PluginFormat::clap;
@@ -277,6 +280,12 @@ struct PluginDevice {
     std::string plugin_id;
     // The plugin's name, kept to show if the plugin goes missing (PLG-50).
     std::string name;
+    // Whether it takes part in the chain (TRK-3). A switched-off device passes
+    // its input through unchanged and is given no audio to process, but the
+    // engine keeps its instance loaded, so switching it on again does not load
+    // it again. An Instrument that is off plays nothing: it has no audio input
+    // to pass through. Saved only when off (PRJ-3); a file without it reads as on.
+    bool enabled = true;
 
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
 };
@@ -630,6 +639,13 @@ public:
     DeviceId add_plugin_effect(TrackId track, const PluginInfo& plugin);
     // Throws std::out_of_range if there is no such track or effect.
     void remove_plugin_effect(TrackId track, DeviceId device);
+    // Moves the effect to position `index` in the track's chain of effects
+    // (TRK-2), the others keeping their order; an index past the end is the
+    // end. Throws std::out_of_range if there is no such track or effect.
+    void move_plugin_effect(TrackId track, DeviceId device, std::size_t index);
+    // Switches the track's Instrument or effect `device` on or off (TRK-3).
+    // Throws std::out_of_range if there is no such track or device on it.
+    void set_plugin_enabled(TrackId track, DeviceId device, bool enabled);
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
@@ -685,9 +701,21 @@ public:
     // Project's tempo as AUD-20 says: Anchors at its start and at the end of
     // the bar count it is guessed to last, and looping over the whole clip
     // (AUD-41). Without it, the clip plays at its own speed.
+    //
+    // With `MediaStorage::reference` the file is not copied: the clip names it
+    // by its absolute path (AUD-2, PRJ-4).
     const AudioClip& import_audio_clip(TrackId track, std::size_t scene,
                                        const std::filesystem::path& file,
-                                       bool fit_to_tempo = false);
+                                       bool fit_to_tempo = false,
+                                       MediaStorage storage = MediaStorage::copy);
+
+    // Collect (PRJ-12): copies every file the clips reference in place into the
+    // Project folder's media folder, without duplicates, and makes the clips
+    // refer to the copies. Returns how many clips changed. Throws
+    // std::filesystem::filesystem_error if a file cannot be copied; the
+    // clips are then unchanged (copies already made stay in `media`, unused).
+    // Does I/O: never call it on the audio thread.
+    std::size_t collect_media();
 
     // Empties the Slot of `track` in Scene `scene`. Throws std::out_of_range
     // if there is no such track or Scene.

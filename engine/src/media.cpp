@@ -62,7 +62,39 @@ fs::path numbered(const fs::path& name, int n)
     return numbered_name;
 }
 
+// A file in `media` with the same bytes as `file`, under any name, or an empty
+// path. Files whose names start with a dot (copies being written) are
+// skipped.
+fs::path find_same_bytes(const fs::path& file, const fs::path& media)
+{
+    const auto size = fs::file_size(file);
+    std::vector<fs::path> names;
+    for (const auto& entry : fs::directory_iterator(media)) {
+        const fs::path name = entry.path().filename();
+        if (!name.empty() && name.native().front() != '.' && entry.is_regular_file()
+            && entry.file_size() == size) {
+            names.push_back(name);
+        }
+    }
+    std::ranges::sort(names);
+    for (const fs::path& name : names) {
+        if (same_bytes(file, media / name)) {
+            return name;
+        }
+    }
+    return {};
+}
+
 } // namespace
+
+fs::path reference_in_place(const fs::path& file)
+{
+    if (!fs::is_regular_file(file)) {
+        throw fs::filesystem_error("not a file that can be imported", file,
+                                   std::make_error_code(std::errc::no_such_file_or_directory));
+    }
+    return fs::absolute(file).lexically_normal();
+}
 
 fs::path copy_into_project(const fs::path& file, const fs::path& project_folder)
 {
@@ -72,6 +104,11 @@ fs::path copy_into_project(const fs::path& file, const fs::path& project_folder)
     }
     const fs::path media = project_folder / "media";
     make_folders_durably(media);
+
+    // The same bytes under another name are the same file (AUD-2).
+    if (const fs::path same = find_same_bytes(file, media); !same.empty()) {
+        return fs::path("media") / same;
+    }
 
     constexpr int most_names_tried = 10'000;
     for (int n = 1; n <= most_names_tried; ++n) {

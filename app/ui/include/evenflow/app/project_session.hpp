@@ -8,6 +8,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -15,7 +16,9 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -94,6 +97,13 @@ public:
         return default_stretch_mode_;
     }
     void set_default_stretch_mode(engine::StretchMode mode);
+    // Whether imported files are referenced in place rather than copied
+    // (AUD-2); kept across opening and replacing Projects.
+    [[nodiscard]] bool reference_media_in_place() const noexcept
+    {
+        return reference_media_in_place_;
+    }
+    void set_reference_media_in_place(bool reference);
 
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }
@@ -116,10 +126,18 @@ public:
     // (save_project_as()). Throws as save_project_as() does; the Project is
     // then unchanged.
     void save_as(const std::filesystem::path& folder);
-    // Opens the Project in `folder` in place of this one (open_project()).
-    // Throws engine::ProjectFileError if it cannot; the open Project is then
-    // unchanged.
+    // Opens the Project in `folder` in place of this one
+    // (open_project_migrating()). Throws engine::ProjectFileError if it
+    // cannot, and engine::NewerProjectError, naming both versions, for a
+    // document saved by a newer Evenflow; the open Project is then unchanged.
     void open(const std::filesystem::path& folder);
+    // The schema version of the older document the Project was migrated from
+    // when it was opened (PRJ-2), while that document is still what is on
+    // disk: the first Save over it asks the user (see UnsavedChangesGuard).
+    // Also set after restoring a recovery copy whose saved document is older.
+    // Empty for a Project that was not migrated, and again once it is saved
+    // (Save, or Save As to a new folder, which leaves the older one alone).
+    [[nodiscard]] std::optional<int> migrated_from() const noexcept { return migrated_from_; }
 
     // True if the Project in `folder` has a recovery copy newer than its saved
     // document (PRJ-21): the app then offers to restore it, open the saved
@@ -141,7 +159,12 @@ public:
 
 private:
     void show(std::unique_ptr<engine::Project> project);
-    void install(std::unique_ptr<engine::Project> project);
+    void install(std::unique_ptr<engine::Project> project, bool recovered);
+    // Where the plugins of the Project find their state (PRJ-13): the saved
+    // state, and, for a restored recovery copy, its own first (PRJ-22).
+    [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;
+    // What a save, and an autosave, ask the engine's plugins for.
+    [[nodiscard]] engine::PluginStateSource plugin_states();
     void watch_for_autosave();
     // Hands the Project the history has just restored to the engine.
     void restored();
@@ -153,7 +176,12 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    // The Project was restored from its recovery copy and not saved since: its
+    // plugins' state is in `autosave/state`, where the saved one may be older.
+    bool recovered_ = false;
+    std::optional<int> migrated_from_;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
+    bool reference_media_in_place_ = false;
     std::uint64_t generation_ = 0;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.

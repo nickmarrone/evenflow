@@ -161,7 +161,10 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         if (column.kind == engine::TrackKind::midi) {
             (void)project_.import_midi_file(column.id, scene, file);
         } else {
-            (void)project_.import_audio_clip(column.id, scene, file, true);
+            (void)project_.import_audio_clip(
+                column.id, scene, file, true,
+                reference_media_in_place_ ? engine::MediaStorage::reference
+                                          : engine::MediaStorage::copy);
             project_.set_clip_stretch_mode(column.id, scene, default_stretch_mode_);
         }
     } catch (const engine::MidiFileError& error) {
@@ -176,6 +179,29 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         return error.what();
     }
     commit("Import File");
+    return {};
+}
+
+std::string GridModel::collect_media(std::size_t* collected)
+{
+    if (collected != nullptr) {
+        *collected = 0;
+    }
+    std::size_t count = 0;
+    try {
+        count = project_.collect_media();
+    } catch (const std::filesystem::filesystem_error& error) {
+        return std::string("The files could not be collected into the Project: ")
+               + error.code().message();
+    } catch (const std::exception& error) {
+        return error.what();
+    }
+    if (collected != nullptr) {
+        *collected = count;
+    }
+    if (count > 0) {
+        commit("Collect Media");
+    }
     return {};
 }
 

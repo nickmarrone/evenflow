@@ -193,6 +193,11 @@ void fill_plugin(Value& entry, const PluginDevice& plugin)
     entry.add("format", Value::string("clap"));
     entry.add("plugin", Value::string(plugin.plugin_id));
     entry.add("name", Value::string(plugin.name));
+    // Only when off, so a Project that never switches one off reads and writes
+    // as it did before the flag existed (TRK-3).
+    if (!plugin.enabled) {
+        entry.add("enabled", Value::boolean(false));
+    }
 }
 
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
@@ -494,14 +499,84 @@ void write_if_changed(const fs::path& file, const std::string& text,
     write_file_durably(file, text, observer);
 }
 
-// Writes the document for `project` into `folder` (PRJ-1).
-void save_into(const Project& project, const fs::path& folder, const DurableObserver& observer)
+// Puts each plugin's state file into `folder`'s `state` folder (PRJ-13): what
+// `states` gives, or else what a file already found in its folders holds.
+void write_plugin_states(const Project& project, const fs::path& folder,
+                         const PluginStateSource& states, const DurableObserver& observer)
+{
+    const fs::path state_folder = folder / "state";
+    std::vector<fs::path> search = states.folders;
+    if (search.empty()) {
+        search.push_back(project.folder() / "state");
+    }
+    for (const DeviceId device : plugin_devices(project)) {
+        const fs::path file =
+            state_folder / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
+        if (states.current) {
+            if (const std::optional<std::string> state = states.current(device)) {
+                write_if_changed(file, *state, observer);
+                continue;
+            }
+        }
+        // No state of its own to give: its file is never written or deleted,
+        // only carried here if it is somewhere else.
+        std::error_code ec;
+        for (const fs::path& from_folder : search) {
+            const fs::path from = from_folder / file.filename();
+            if (!fs::is_regular_file(from, ec)) {
+                continue;
+            }
+            if (!fs::exists(file, ec) || !fs::equivalent(from, file, ec)) {
+                copy_file_durably(from, file, observer);
+            }
+            break;
+        }
+    }
+}
+
+// Writes the document for `project` into `folder` (PRJ-1), after the state of
+// its plugins.
+void save_into(const Project& project, const fs::path& folder, const DurableObserver& observer,
+               const PluginStateSource& states)
 {
     const std::string document = project_document(project);
     for (const char* sub : {"media", "state", "autosave"}) {
         make_folders_durably(folder / sub, observer);
     }
+    write_plugin_states(project, folder, states, observer);
     write_if_changed(folder / project_document_name, document, observer);
+}
+
+// ---- Migration (PRJ-2) --------------------------------------------------------
+//
+// One function for each step from a version to the next, run in order on the
+// parsed document before it is read, so the reader only knows the newest
+// layout. A step that meets a shape it does not expect leaves it, for the
+// reader to refuse with its line.
+
+// Step n takes a document of version n + 1 to n + 2: the entry at index 0 is
+// from version 1. There are none yet: version 1 is the only layout so far. A
+// rise in project_schema_version needs its step here, or this does not build.
+constexpr std::array<detail::Migration, project_schema_version - 1> migrations{};
+
+// The stand-in for an older layout, while a test has one (SchemaForTests).
+const detail::SchemaForTests* schema_for_tests = nullptr;
+
+int current_schema_version() noexcept
+{
+    return schema_for_tests != nullptr ? schema_for_tests->current() : project_schema_version;
+}
+
+void migrate(Value& root, int from)
+{
+    for (int version = from; version < current_schema_version(); ++version) {
+        const auto step = static_cast<std::size_t>(version - 1);
+        if (schema_for_tests != nullptr) {
+            schema_for_tests->steps().at(step)(root);
+        } else {
+            migrations.at(step)(root);
+        }
+    }
 }
 
 } // namespace
@@ -514,7 +589,8 @@ struct ProjectFileAccess {
 
     static void move_to(Project& project, fs::path folder) { project.folder_ = std::move(folder); }
 
-    static Project read(const Value& root, fs::path folder, MediaServices services)
+    static Project read(Value& root, fs::path folder, MediaServices services,
+                        std::optional<int>& migrated_from)
     {
         if (root.kind() != Value::Kind::object) {
             invalid(root, "the document must be an object in { }");
@@ -525,7 +601,7 @@ struct ProjectFileAccess {
             invalid(root, "this is not an Evenflow Project document");
         }
         const std::uint64_t version = whole_number(root, "schema_version");
-        if (version > static_cast<std::uint64_t>(project_schema_version)) {
+        if (version > static_cast<std::uint64_t>(current_schema_version())) {
             throw NewerProjectError(static_cast<int>(
                 std::min<std::uint64_t>(version, std::numeric_limits<int>::max())));
         }
@@ -533,6 +609,10 @@ struct ProjectFileAccess {
         // version at a time (PRJ-2); version 1 is the first.
         if (version < 1) {
             invalid(member(root, "schema_version"), "unknown schema version " + std::to_string(version));
+        }
+        if (version < static_cast<std::uint64_t>(current_schema_version())) {
+            migrated_from = static_cast<int>(version);
+            migrate(root, static_cast<int>(version));
         }
         if (whole_number(root, "ticks_per_quarter_note") !=
             static_cast<std::uint64_t>(ticks_per_quarter_note)) {
@@ -678,6 +758,9 @@ private:
             invalid(member(value, "plugin"), "\"plugin\" must name a plugin");
         }
         plugin.name = text(value, "name");
+        if (value.find("enabled") != nullptr) {
+            plugin.enabled = boolean(value, "enabled");
+        }
         return plugin;
     }
 
@@ -856,7 +939,7 @@ private:
 NewerProjectError::NewerProjectError(int version)
     : ProjectFileError("This Project was saved by a newer version of Evenflow (document version " +
                        std::to_string(version) + "); this version opens documents up to version " +
-                       std::to_string(project_schema_version) + "."),
+                       std::to_string(current_schema_version()) + "."),
       version_(version)
 {
 }
@@ -865,7 +948,7 @@ std::string project_document(const Project& project)
 {
     Value root = Value::object();
     root.add("format", Value::string(std::string(format_name)));
-    root.add("schema_version", Value::integer(static_cast<std::uint64_t>(project_schema_version)));
+    root.add("schema_version", Value::integer(static_cast<std::uint64_t>(current_schema_version())));
     root.add("ticks_per_quarter_note",
              Value::integer(static_cast<std::uint64_t>(ticks_per_quarter_note)));
     root.add("next_id", Value::integer(detail::ProjectFileAccess::next_id(project)));
@@ -888,8 +971,9 @@ std::string project_document(const Project& project)
     return json::write(root);
 }
 
-Project read_project_document(std::string_view document, std::filesystem::path folder,
-                              MediaServices services)
+OpenedProject read_project_document_migrating(std::string_view document,
+                                              std::filesystem::path folder,
+                                              MediaServices services)
 {
     Value root;
     try {
@@ -897,16 +981,78 @@ Project read_project_document(std::string_view document, std::filesystem::path f
     } catch (const json::ParseError& error) {
         throw ProjectFileError(std::string("the document is not valid JSON: ") + error.what());
     }
-    return detail::ProjectFileAccess::read(root, std::move(folder), std::move(services));
+    std::optional<int> migrated_from;
+    Project project =
+        detail::ProjectFileAccess::read(root, std::move(folder), std::move(services), migrated_from);
+    return OpenedProject{.project = std::move(project), .migrated_from = migrated_from};
 }
 
-void save_project(const Project& project, const DurableObserver& observer)
+std::optional<int> older_schema_version(std::string_view document)
 {
-    save_into(project, project.folder(), observer);
+    Value root;
+    try {
+        root = json::parse(document);
+    } catch (const json::ParseError&) {
+        return std::nullopt;
+    }
+    const Value* version = root.kind() == Value::Kind::object ? root.find("schema_version") : nullptr;
+    std::uint64_t number = 0;
+    if (version == nullptr || version->kind() != Value::Kind::number ||
+        !json::to_unsigned(version->text(), number) ||
+        number >= static_cast<std::uint64_t>(current_schema_version())) {
+        return std::nullopt;
+    }
+    return static_cast<int>(number);
+}
+
+namespace detail {
+
+SchemaForTests::SchemaForTests(int current, std::vector<Migration> steps)
+    : current_(current), steps_(std::move(steps))
+{
+    if (schema_for_tests != nullptr || current < 1 ||
+        steps_.size() != static_cast<std::size_t>(current - 1)) {
+        throw std::logic_error("SchemaForTests: one at a time, with a step per version after 1");
+    }
+    schema_for_tests = this;
+}
+
+SchemaForTests::~SchemaForTests()
+{
+    schema_for_tests = nullptr;
+}
+
+} // namespace detail
+
+Project read_project_document(std::string_view document, std::filesystem::path folder,
+                              MediaServices services)
+{
+    return read_project_document_migrating(document, std::move(folder), std::move(services))
+        .project;
+}
+
+std::vector<DeviceId> plugin_devices(const Project& project)
+{
+    std::vector<DeviceId> ids;
+    for (const Track& track : project.tracks()) {
+        if (track.instrument) {
+            ids.push_back(track.instrument->id);
+        }
+        for (const PluginDevice& device : track.plugin_effects) {
+            ids.push_back(device.id);
+        }
+    }
+    return ids;
+}
+
+void save_project(const Project& project, const DurableObserver& observer,
+                  const PluginStateSource& states)
+{
+    save_into(project, project.folder(), observer, states);
 }
 
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer)
+                     const DurableObserver& observer, const PluginStateSource& states)
 {
     std::error_code ignored;
     const bool existed = fs::exists(folder);
@@ -948,7 +1094,7 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);
         }
-        save_into(project, folder, observer);
+        save_into(project, folder, observer, states);
     } catch (...) {
         if (existed) {
             for (const auto& entry : fs::directory_iterator(folder, ignored)) {
@@ -962,7 +1108,7 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
     detail::ProjectFileAccess::move_to(project, folder);
 }
 
-Project open_project(const std::filesystem::path& folder, MediaServices services)
+OpenedProject open_project_migrating(const std::filesystem::path& folder, MediaServices services)
 {
     const fs::path file = folder / project_document_name;
     std::string document;
@@ -973,7 +1119,12 @@ Project open_project(const std::filesystem::path& folder, MediaServices services
                                std::string(project_document_name) + ") in \"" + utf8(folder) +
                                "\"");
     }
-    return read_project_document(document, folder, std::move(services));
+    return read_project_document_migrating(document, folder, std::move(services));
+}
+
+Project open_project(const std::filesystem::path& folder, MediaServices services)
+{
+    return open_project_migrating(folder, std::move(services)).project;
 }
 
 } // namespace evenflow::engine

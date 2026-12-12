@@ -11,6 +11,7 @@
 #include "grid_view.hpp"
 #include "history_window.hpp"
 #include "mixer_view.hpp"
+#include "midi_port_settings_page.hpp"
 #include "plugin_settings_page.hpp"
 #include "settings_folder.hpp"
 #include "shared_scroll.hpp"
@@ -25,6 +26,7 @@
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
+#include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
@@ -33,6 +35,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
 
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
@@ -58,6 +61,7 @@ public:
     {
         addAndMakeVisible(settings_);
         addAndMakeVisible(plugin_settings_);
+        addAndMakeVisible(midi_ports_);
     }
 
     void set_status(juce::String status)
@@ -68,12 +72,14 @@ public:
 
     juce::TextButton& settings_button() { return settings_; }
     juce::TextButton& plugin_settings_button() { return plugin_settings_; }
+    juce::TextButton& midi_ports_button() { return midi_ports_; }
 
     void resized() override
     {
         auto area = getLocalBounds();
         settings_.setBounds(area.removeFromRight(160).reduced(2));
         plugin_settings_.setBounds(area.removeFromRight(160).reduced(2));
+        midi_ports_.setBounds(area.removeFromRight(160).reduced(2));
     }
 
     void paint(juce::Graphics& g) override
@@ -89,6 +95,7 @@ private:
     juce::String status_;
     juce::TextButton settings_{"Audio settings..."};
     juce::TextButton plugin_settings_{"Plugin settings..."};
+    juce::TextButton midi_ports_{"MIDI ports..."};
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
@@ -105,7 +112,7 @@ public:
     MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
-             std::function<void()> show_plugin_settings)
+             std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           chain_(chain, plugins), clip_(clips, notes), mixer_(mixer, scroll_), status_(audio.status_line()),
           problems_(engine)
@@ -119,6 +126,7 @@ public:
         addAndMakeVisible(problems_);
         status_.settings_button().onClick = [&audio] { audio.show_settings(); };
         status_.plugin_settings_button().onClick = std::move(show_plugin_settings);
+        status_.midi_ports_button().onClick = std::move(show_midi_ports);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
         audio.set_status_area(&problems_);
         // The detail area is taller for a MIDI clip's note editor.
@@ -182,6 +190,7 @@ enum CommandId : juce::CommandID {
     open_command = 0x2001,
     save_command,
     save_as_command,
+    collect_command,
     play_stop_command,
     launch_command,
     duplicate_command,
@@ -201,11 +210,14 @@ public:
     // The Stretch mode new clips start in (AUD-31) is chosen in the File menu:
     // `mode` says which it is now, `choose` is told the user's choice.
     MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items,
-            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose)
+            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose,
+            std::function<bool()> reference_in_place, std::function<void(bool)> choose_reference)
         : commands_(commands),
           grid_items_(std::move(grid_items)),
           mode_(std::move(mode)),
-          choose_(std::move(choose))
+          choose_(std::move(choose)),
+          reference_in_place_(std::move(reference_in_place)),
+          choose_reference_(std::move(choose_reference))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
@@ -233,6 +245,7 @@ public:
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
+        menu.addCommandItem(&commands_, collect_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, plugin_settings_command);
         juce::PopupMenu modes;
@@ -240,6 +253,11 @@ public:
                       mode_() == engine::StretchMode::high_quality);
         modes.addItem(repitch_item, "Repitch", true, mode_() == engine::StretchMode::repitch);
         menu.addSubMenu("New Clips Start In", modes);
+        // Where imported files are kept (AUD-2).
+        juce::PopupMenu storage;
+        storage.addItem(copy_item, "Copy Into the Project", true, !reference_in_place_());
+        storage.addItem(reference_item, "Reference In Place", true, reference_in_place_());
+        menu.addSubMenu("Imported Files", storage);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
@@ -251,6 +269,10 @@ public:
             choose_(engine::StretchMode::high_quality);
         } else if (item == repitch_item) {
             choose_(engine::StretchMode::repitch);
+        } else if (item == copy_item) {
+            choose_reference_(false);
+        } else if (item == reference_item) {
+            choose_reference_(true);
         }
     }
 
@@ -259,6 +281,10 @@ private:
     std::function<void(juce::PopupMenu&)> grid_items_;
     std::function<engine::StretchMode()> mode_;
     std::function<void(engine::StretchMode)> choose_;
+    std::function<bool()> reference_in_place_;
+    std::function<void(bool)> choose_reference_;
+    static constexpr int copy_item = 0x2103;
+    static constexpr int reference_item = 0x2104;
     static constexpr int high_quality_item = 0x2101;
     static constexpr int repitch_item = 0x2102;
 };
@@ -268,13 +294,14 @@ public:
     MainWindow(engine::Engine& engine, ProjectSession& session, ChainModel& chain,
                ClipModel& clips, NoteEditorModel& notes, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
-               std::function<void()> show_plugin_settings)
+               std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), session_(session), chain_(chain), clips_(clips), notes_(notes), plugins_(plugins), audio_(audio),
-          show_plugin_settings_(std::move(show_plugin_settings))
+          show_plugin_settings_(std::move(show_plugin_settings)),
+          show_midi_ports_(std::move(show_midi_ports))
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
@@ -310,7 +337,7 @@ public:
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, notes_, plugins_, audio_,
-                                     show_plugin_settings_),
+                                     show_plugin_settings_, show_midi_ports_),
                         false);
         show_scan_problems_in_view();
         show_title();
@@ -401,6 +428,7 @@ private:
     const PluginCatalog& plugins_;
     AudioController& audio_;
     std::function<void()> show_plugin_settings_;
+    std::function<void()> show_midi_ports_;
     std::optional<std::string> autosave_error_;
     std::vector<std::string> scan_problems_;
 };
@@ -438,6 +466,7 @@ public:
         preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())))
                            .value_or(AppPreferences{});
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
+        session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
@@ -446,12 +475,15 @@ public:
                 window_->grid()->populate_menu(menu);
             }
         }, [this] { return preferences_.default_stretch_mode; },
-        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); });
+        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); },
+        [this] { return preferences_.reference_media_in_place; },
+        [this](bool reference) { choose_reference_media_in_place(reference); });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *notes_,
                                                plugins_->catalog(),
                                                audio_, commands_, *menu_,
-                                               [this] { show_plugin_settings(); });
+                                               [this] { show_plugin_settings(); },
+                                               [this] { show_midi_ports(); });
         window_->show_scan_problems(plugins_->catalog().problems());
         startTimer(1000); // autosave checks its interval (PRJ-20)
         scan_timer_.start(plugin_poll_milliseconds, [this] { poll_plugin_scan(); });
@@ -474,6 +506,8 @@ public:
         history_model_.reset();
         plugin_window_.reset();
         plugin_settings_.reset();
+        midi_ports_window_.reset();
+        midi_ports_.reset();
         window_.reset();
         menu_.reset();
         chain_.reset();
@@ -507,7 +541,8 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({open_command, save_command, save_as_command, play_stop_command,
+        commands.addArray({open_command, save_command, save_as_command, collect_command,
+                           play_stop_command,
                            launch_command, duplicate_command, delete_command,
                            plugin_settings_command, undo_command, redo_command,
                            history_command});
@@ -531,6 +566,10 @@ public:
         case save_as_command:
             info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
             info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        case collect_command:
+            info.setInfo("Collect Files Into Project", "Copies the files referenced in place into "
+                         "the Project folder", "File", 0);
             break;
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
@@ -599,6 +638,9 @@ public:
         case save_as_command:
             choose_folder_to_save_as();
             return true;
+        case collect_command:
+            collect_media();
+            return true;
         case play_stop_command:
             if (engine_.transport().state().playing) {
                 (void)engine_.transport().stop();
@@ -636,6 +678,25 @@ private:
                                   &trouble)) {
             juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
         }
+    }
+
+    // The user's choice to keep imported files where they are (AUD-2): kept in
+    // the preferences at once.
+    void choose_reference_media_in_place(bool reference)
+    {
+        preferences_.reference_media_in_place = reference;
+        session_->set_reference_media_in_place(reference);
+        std::string trouble;
+        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
+                                  &trouble)) {
+            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
+        }
+    }
+
+    // Collect (PRJ-12): the Project takes in the files it references in place.
+    void collect_media()
+    {
+        report_project_error(session_->grid().collect_media());
     }
 
     // Starts looking for plugins in the background (PLG-1): the standard
@@ -706,6 +767,37 @@ private:
             plugin_window_->toFront(true);
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
+        }
+    }
+
+    // The MIDI ports page of the settings (SYNC-3, SYNC-4), in a window of its
+    // own, made on first use. The ports are looked up each time it is shown.
+    // The settings are only kept for now; they do not yet reach the engine.
+    void show_midi_ports()
+    {
+        try {
+            if (midi_ports_ == nullptr) {
+                const auto file = midi_port_settings_file(path_of(settings_folder()));
+                std::string trouble;
+                MidiPortSettings saved =
+                    load_midi_port_settings(file, &trouble).value_or(MidiPortSettings{});
+                midi_ports_ = std::make_unique<MidiPortSettingsModel>(
+                    MidiPortSettingsModel::Setup{std::move(saved), file, std::move(trouble)});
+            }
+            std::vector<std::string> inputs;
+            for (const auto& device : juce::MidiInput::getAvailableDevices()) {
+                inputs.emplace_back(device.name.toStdString());
+            }
+            midi_ports_->set_ports(std::move(inputs), audio_.settings().midi_outputs);
+            if (midi_ports_window_ == nullptr) {
+                midi_ports_window_ = std::make_unique<MidiPortSettingsWindow>(
+                    *midi_ports_, commands_.getKeyMappings());
+            }
+            midi_ports_window_->page().refresh();
+            midi_ports_window_->setVisible(true);
+            midi_ports_window_->toFront(true);
+        } catch (const std::exception& problem) {
+            juce::Logger::writeToLog(juce::String("MIDI ports: ") + problem.what());
         }
     }
 
@@ -818,6 +910,23 @@ private:
                     choose_folder(std::move(reply));
                 },
             .report_error = [this](const std::string& message) { report_project_error(message); },
+            .confirm_overwrite =
+                [](const std::string& title, int from_version,
+                   std::function<void(bool)> reply) {
+                    const auto options =
+                        juce::MessageBoxOptions()
+                            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                            .withTitle("Save over the older document?")
+                            .withMessage("The Project \"" + juce::String::fromUTF8(title.c_str())
+                                         + "\" was saved by an older version of Evenflow "
+                                           "(document version " + juce::String(from_version)
+                                         + "). Saving writes it in the current format, which "
+                                           "that older version cannot open. Use Save As to "
+                                           "keep the original.")
+                            .withButton("Save", 1)
+                            .withButton("Cancel", 0);
+                    juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
+                },
         };
     }
 
@@ -921,12 +1030,13 @@ private:
             choose_folder_to_save_as();
             return;
         }
-        try {
-            session_->save();
-            report_project_error({});
-        } catch (const std::exception& error) {
-            report_project_error(std::string("Could not save the Project: ") + error.what());
-        }
+        // Asks first if the Project was migrated from an older document
+        // (PRJ-2); a failure is reported through the guard's prompts.
+        (void)guard_->save([this](bool saved) {
+            if (saved) {
+                report_project_error({});
+            }
+        });
     }
 
     // Asks for the new Project folder; replies with it, or nothing if the user
@@ -1003,6 +1113,7 @@ private:
     // session and the engine.
     std::unique_ptr<PluginManager> plugins_;
     std::unique_ptr<PluginSettingsModel> plugin_settings_;
+    std::unique_ptr<MidiPortSettingsModel> midi_ports_;
     std::unique_ptr<ChainModel> chain_;
     std::unique_ptr<ClipModel> clips_;
     std::unique_ptr<NoteEditorModel> notes_;
@@ -1012,6 +1123,7 @@ private:
     std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
     std::unique_ptr<PluginSettingsWindow> plugin_window_;
+    std::unique_ptr<MidiPortSettingsWindow> midi_ports_window_;
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<juce::FileChooser> chooser_;

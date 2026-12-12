@@ -22,6 +22,9 @@ struct PluginManagerSetup {
     // The longest a block waits for the Sandbox (PluginHosting::wait); tests
     // that run faster or slower than real time set it. Empty: the engine's own.
     std::optional<std::chrono::nanoseconds> sandbox_wait = std::nullopt;
+    // Whether plugins load in the background (PluginHosting::loading, PLG-13).
+    // Tests that need them loaded when update() returns set `blocking`.
+    engine::PluginLoading loading = engine::PluginLoading::background;
 };
 
 // Finds the plugins in the background and tells the engine where they are

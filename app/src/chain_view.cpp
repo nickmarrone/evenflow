@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <utility>
 
 namespace evenflow::app {
@@ -17,10 +18,13 @@ constexpr int refreshes_per_second = 5;
 constexpr int left_width = 168;
 constexpr int add_width = 118;
 constexpr int row_height = 24;
+constexpr int parameters_width = 100;
 constexpr int gap = 6;
-constexpr int instrument_width = 232;
+constexpr int power_width = 48;
+constexpr int move_width = 28;
+constexpr int instrument_width = 410;
 constexpr int midi_out_width = 220;
-constexpr int effect_width = 184;
+constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 
 juce::String text_of(const std::string& text)
@@ -119,6 +123,10 @@ protected:
     [[nodiscard]] ChainModel& model() const { return owner_.model_; }
     void done(std::string message) { owner_.done(std::move(message)); }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
+    void show_parameters(engine::DeviceId device, const std::string& title)
+    {
+        owner_.show_parameters(device, title);
+    }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     std::function<std::string(const std::optional<std::string>&)> chosen)
@@ -149,33 +157,54 @@ public:
         pick_.onClick = [this] { show_instruments(pick_); };
         add_button(remove_, "Takes the Instrument off this MIDI Track");
         remove_.onClick = [this] { done(model().remove_instrument(target_)); };
+        add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
+        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
+        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
     }
 
     int width() const override { return instrument_width; }
 
     void update(const ChainModel::View& view) override
     {
+        enabled_ = view.instrument_enabled;
+        power_.setButtonText(enabled_ ? "On" : "Off");
+        power_.setEnabled(view.instrument.has_value());
         if (view.instrument) {
-            set_caption("Instrument: " + text_of(view.instrument->text),
+            set_caption("Instrument: " + text_of(view.instrument->text)
+                            + (enabled_ ? "" : " (off)"),
                         needs_attention(*view.instrument));
         } else {
             set_caption("Instrument: none", false);
         }
         pick_.setButtonText(view.instrument ? "Replace..." : "Choose...");
         remove_.setEnabled(view.instrument.has_value());
+        device_ = view.instrument_device;
+        plugin_ = view.instrument ? view.instrument->text : std::string{};
+        parameters_.setEnabled(view.instrument.has_value() && !needs_attention(*view.instrument)
+                               && view.instrument->state != InstrumentStatus::State::loading);
     }
 
     void resized() override
     {
         auto row = second_row();
+        power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
         pick_.setBounds(row.removeFromLeft(110));
         row.removeFromLeft(gap);
         remove_.setBounds(row.removeFromLeft(80));
+        row.removeFromLeft(gap);
+        parameters_.setBounds(row.removeFromLeft(parameters_width));
     }
 
 private:
     juce::TextButton pick_{"Choose..."};
     juce::TextButton remove_{"Remove"};
+    juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton power_{"On"};
+    engine::DeviceId device_{};
+    bool enabled_ = true;
+    std::string plugin_;
 };
 
 // Where a MIDI Track with no Instrument sends its notes (TRK-12).
@@ -249,6 +278,14 @@ public:
     {
         add_button(remove_, "Takes this effect off the track");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
+        add_button(parameters_, "Lists the effect's parameters, to search and change them");
+        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        add_button(power_, "Switches the effect off: it then passes the audio through and is not run");
+        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_button(earlier_, "Moves the effect earlier in the chain");
+        earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
+        add_button(later_, "Moves the effect later in the chain");
+        later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
     }
 
     int width() const override { return effect_width; }
@@ -257,15 +294,41 @@ public:
     {
         const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
         if (found != view.effects.end()) {
-            set_caption("Effect: " + text_of(found->status.text), needs_attention(found->status));
+            enabled_ = found->enabled;
+            position_ = static_cast<std::size_t>(found - view.effects.begin());
+            power_.setButtonText(enabled_ ? "On" : "Off");
+            set_caption("Effect: " + text_of(found->status.text) + (enabled_ ? "" : " (off)"),
+                        needs_attention(found->status));
+            plugin_ = found->status.text;
+            parameters_.setEnabled(!needs_attention(found->status)
+                                   && found->status.state != InstrumentStatus::State::loading);
+            earlier_.setEnabled(position_ > 0);
+            later_.setEnabled(position_ + 1 < view.effects.size());
         }
     }
 
-    void resized() override { remove_.setBounds(second_row().removeFromRight(80)); }
+    void resized() override
+    {
+        auto row = second_row();
+        power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
+        earlier_.setBounds(row.removeFromLeft(move_width));
+        later_.setBounds(row.removeFromLeft(move_width));
+        remove_.setBounds(row.removeFromRight(80));
+        row.removeFromRight(gap);
+        parameters_.setBounds(row.removeFromRight(parameters_width));
+    }
 
 private:
     engine::DeviceId device_;
     juce::TextButton remove_{"Remove"};
+    juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton power_{"On"};
+    juce::TextButton earlier_{"<"};
+    juce::TextButton later_{">"};
+    bool enabled_ = true;
+    std::size_t position_ = 0;
+    std::string plugin_;
 };
 
 // A CV level device (CV-20): the CV output and the level in volts (UI-21).
@@ -431,7 +494,10 @@ private:
 // ---- The view ----------------------------------------------------------------
 
 ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog)
-    : model_(model), catalog_(catalog), strip_(std::make_unique<Strip>())
+    : model_(model),
+      catalog_(catalog),
+      parameters_(model.parameter_source()),
+      strip_(std::make_unique<Strip>())
 {
     viewport_.setViewedComponent(strip_.get(), false);
     viewport_.setScrollBarsShown(false, true);
@@ -590,6 +656,19 @@ void ChainView::show_instruments(juce::Component& under)
                  [model = &model_](const ChainModel::Target& target, const PluginChoice& choice) {
                      return model->choose_instrument(target, choice);
                  });
+}
+
+void ChainView::show_parameters(engine::DeviceId device, const std::string& title)
+{
+    try {
+        if (parameter_window_ == nullptr) {
+            parameter_window_ = std::make_unique<ParameterWindow>(parameters_);
+        }
+        const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
+        parameter_window_->show_for(parameters_, device, track + title);
+    } catch (const std::exception& problem) {
+        juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
+    }
 }
 
 void ChainView::show_effects(juce::Component& under)

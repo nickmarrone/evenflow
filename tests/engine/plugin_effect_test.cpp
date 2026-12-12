@@ -146,3 +146,63 @@ TEST_CASE("A duplicated track gets its own copy of the Instrument", "[engine][TR
     CHECK(project.track(copy).instrument->plugin_id == "org.example.synth");
     CHECK(project.track(track).instrument->id == device);
 }
+
+TEST_CASE("A plugin device is on until it is switched off, and can be switched on again",
+          "[engine][TRK-3]")
+{
+    Project project(std::filesystem::temp_directory_path(), 1);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId midi = project.add_midi_track("Notes");
+    const DeviceId delay = project.add_plugin_effect(audio, effect("org.example.delay", "Delay"));
+    const DeviceId verb = project.add_plugin_effect(audio, effect("org.example.verb", "Verb"));
+    const DeviceId synth = project.set_instrument(midi, instrument("org.example.synth", "Synth"));
+    CHECK(project.track(audio).plugin_effects[0].enabled);
+    CHECK(project.track(midi).instrument->enabled);
+
+    project.set_plugin_enabled(audio, delay, false);
+    CHECK_FALSE(project.track(audio).plugin_effects[0].enabled);
+    CHECK(project.track(audio).plugin_effects[1].enabled);
+    project.set_plugin_enabled(midi, synth, false);
+    CHECK_FALSE(project.track(midi).instrument->enabled);
+    project.set_plugin_enabled(audio, delay, true);
+    CHECK(project.track(audio).plugin_effects[0].enabled);
+
+    CHECK_THROWS_AS(project.set_plugin_enabled(audio, DeviceId{999}, false), std::out_of_range);
+    CHECK_THROWS_AS(project.set_plugin_enabled(TrackId{999}, verb, false), std::out_of_range);
+    // A device of another track is not found on this one.
+    CHECK_THROWS_AS(project.set_plugin_enabled(midi, verb, false), std::out_of_range);
+
+    // A copy of a track keeps its devices as they are switched.
+    project.set_plugin_enabled(audio, verb, false);
+    const TrackId copy = project.duplicate_track(audio);
+    CHECK(project.track(copy).plugin_effects[0].enabled);
+    CHECK_FALSE(project.track(copy).plugin_effects[1].enabled);
+}
+
+TEST_CASE("Effects can be reordered within a track's chain", "[engine][TRK-2]")
+{
+    Project project(std::filesystem::temp_directory_path(), 1);
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId a = project.add_plugin_effect(track, effect("org.example.a", "A"));
+    const DeviceId b = project.add_plugin_effect(track, effect("org.example.b", "B"));
+    const DeviceId c = project.add_plugin_effect(track, effect("org.example.c", "C"));
+    const auto order = [&] {
+        std::vector<DeviceId> ids;
+        for (const PluginDevice& device : project.track(track).plugin_effects) {
+            ids.push_back(device.id);
+        }
+        return ids;
+    };
+    CHECK(order() == std::vector<DeviceId>{a, b, c});
+    project.move_plugin_effect(track, a, 2);
+    CHECK(order() == std::vector<DeviceId>{b, c, a});
+    project.move_plugin_effect(track, a, 0);
+    CHECK(order() == std::vector<DeviceId>{a, b, c});
+    project.move_plugin_effect(track, b, 1); // where it is
+    CHECK(order() == std::vector<DeviceId>{a, b, c});
+    // Past the end is the end.
+    project.move_plugin_effect(track, a, 99);
+    CHECK(order() == std::vector<DeviceId>{b, c, a});
+    CHECK_THROWS_AS(project.move_plugin_effect(track, DeviceId{999}, 0), std::out_of_range);
+    CHECK_THROWS_AS(project.move_plugin_effect(TrackId{999}, a, 0), std::out_of_range);
+}

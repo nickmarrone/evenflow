@@ -98,6 +98,17 @@ public:
         return default_stretch_mode_;
     }
     void set_default_stretch_mode(engine::StretchMode mode) noexcept { default_stretch_mode_ = mode; }
+    // Whether an imported audio file is referenced where it is instead of being
+    // copied into the Project folder (AUD-2, PRJ-4): the app's setting; copied
+    // until it says otherwise.
+    [[nodiscard]] bool reference_media_in_place() const noexcept { return reference_media_in_place_; }
+    void set_reference_media_in_place(bool reference) noexcept { reference_media_in_place_ = reference; }
+    // Collect (PRJ-12): copies the files clips reference in place into the
+    // Project folder and updates the clips, as one undoable step; none if
+    // there is nothing to collect. Sets *collected, if given, to the number of
+    // clips changed. Returns an empty string, or a message saying why not (the
+    // Project is then unchanged).
+    std::string collect_media(std::size_t* collected = nullptr);
     // Creates an empty MIDI clip in a Slot of a MIDI Track, replacing its clip
     // (MID-1). Returns an empty string, or a message saying why not.
     std::string create_midi_clip(std::size_t track, std::size_t scene);
@@ -197,11 +208,21 @@ public:
                                       std::optional<engine::LaunchQuantization> quantization);
 
     // Call regularly (as on each repaint): frees what the audio thread has
-    // finished with.
-    void refresh() noexcept { engine_.reclaim(); }
+    // finished with, and hands the engine the Project again once plugins have
+    // finished loading in the background (PLG-13).
+    void refresh() noexcept
+    {
+        engine_.reclaim();
+        try {
+            (void)engine_.poll_plugin_loads();
+        } catch (...) {
+            // Compiling allocates; if that failed, the next refresh tries again.
+        }
+    }
 
 private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
+    bool reference_media_in_place_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
     // Hands the edit to the engine and records it as an undo step.
     void commit(std::string name);
