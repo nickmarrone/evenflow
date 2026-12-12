@@ -305,6 +305,27 @@ TEST_CASE("The gate level is 1 to 10 V, through the span", "[engine][CV-13][CV-2
     CHECK(rig.engine.cv_clipping(3) == (volts > 5.0));
 }
 
+TEST_CASE("A clipped output goes on showing it for a while, through an edit", "[engine][CV-4][RT-2]")
+{
+    Rig rig;
+    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
+    rig.project.set_pitch_gate_gate_volts(rig.track, 10.0);
+    rig.clip({note(60, 0, 500)});
+    rig.launch();
+    rig.run(1000);
+    REQUIRE(rig.engine.cv_clipping(3));
+
+    // An edit replaces the render graph a moment after the last clipped
+    // sample: the output still shows that it clipped.
+    rig.project.set_pitch_gate_retrigger(rig.track, 3.0);
+    rig.update();
+    rig.run(1000);
+    CHECK(rig.engine.cv_clipping(3));
+    // And stops showing it after a quarter of a second without clipping.
+    rig.run(12000);
+    CHECK_FALSE(rig.engine.cv_clipping(3));
+}
+
 TEST_CASE("A note pressed while another is held retriggers: the gate drops for the gap",
           "[engine][CV-13][CV-16]")
 {
@@ -551,6 +572,26 @@ TEST_CASE("After the engine stops, every CV output of the device reads 0 V", "[e
     for (const std::size_t channel : {pitch_channel, gate_channel, velocity_channel}) {
         CHECK(rig.all(channel, 1088, 1088 + 256, 0.0f));
     }
+}
+
+TEST_CASE("An engine started again after it stopped keeps the gate down until a note",
+          "[engine][CV-7][CV-13]")
+{
+    Rig rig;
+    rig.clip({note(72, 0, 48000)});
+    rig.launch();
+    rig.run(1024);
+    REQUIRE(rig.all(gate_channel, 0, 1024, sample(5.0)));
+
+    // The engine stops while the device runs on, which ends the note held;
+    // then the device stops and starts again (as when the audio settings
+    // change). Nothing is held now, so the gate stays down.
+    rig.engine.release();
+    rig.device.step(512);
+    rig.device.stop();
+    rig.device.start();
+    rig.run(512);
+    CHECK(rig.all(gate_channel, 0, 512, 0.0f));
 }
 
 TEST_CASE("A note played live sounds for its preview time, through the device",
