@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Finding CLAP plugins and caching what was found (PLG-1, PLG-2, PLG-3). The
+// Finding CLAP and VST3 plugins and caching what was found (PLG-1, PLG-2, PLG-3). The
 // plugins scanned are the test plugins (tests/test_plugins); the scanner is the
 // real evenflow-plugin-scanner executable, so every scan is a real child process.
 
 #include <evenflow/engine/plugin_scan.hpp>
 
+#include "common/plugin_spec.hpp"
 #include "host/plugin_paths.hpp"
 #include "host/scoped_log.hpp"
 
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -85,7 +87,12 @@ public:
     fs::path add_plugin(std::string_view slug, const fs::path& subfolder = {},
                         std::string_view as = {})
     {
-        const fs::path source = plugin_bundle(Format::clap, slug);
+        return add_plugin(Format::clap, slug, subfolder, as);
+    }
+    fs::path add_plugin(Format format, std::string_view slug, const fs::path& subfolder = {},
+                        std::string_view as = {})
+    {
+        const fs::path source = plugin_bundle(format, slug);
         const fs::path folder = subfolder.empty() ? path_ : path_ / subfolder;
         fs::create_directories(folder);
         const fs::path target = folder / (as.empty() ? source.filename() : fs::path{as});
@@ -134,6 +141,19 @@ struct ScanBehaviour
 const std::set<std::string> test_plugin_ids{"org.evenflow.test.recorder-instrument",
                                             "org.evenflow.test.recorder-effect",
                                             "org.evenflow.test.crash"};
+
+// A VST3 class id as the scan gives it: the four words of the id in hex.
+std::string vst3_id(evenflow::test_plugins::Kind kind)
+{
+    std::string id;
+    for (const std::uint32_t word : evenflow::test_plugins::spec_for(kind).vst3_processor_id) {
+        constexpr std::string_view digits = "0123456789ABCDEF";
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            id += digits[(word >> shift) & 0xF];
+        }
+    }
+    return id;
+}
 
 }  // namespace
 
@@ -185,6 +205,60 @@ TEST_CASE("Without a home folder or CLAP_PATH only the system folders remain",
 #endif
 }
 
+TEST_CASE("The standard VST3 folders are the platform's", "[engine][plugins][PLG-1]")
+{
+    ScanEnvironment environment;
+    environment.home = fs::path{"/home/someone"};
+    environment.local_app_data = fs::path{"/appdata"};
+    environment.common_program_files = fs::path{"/common"};
+    environment.clap_path = "/opt/clap-only";
+
+    const std::vector<ScanFolder> folders = standard_vst3_folders(environment);
+    std::vector<fs::path> paths;
+    for (const ScanFolder& folder : folders) {
+        CHECK(folder.enabled);
+        paths.push_back(folder.path);
+    }
+#if defined(_WIN32)
+    CHECK(paths == std::vector<fs::path>{fs::path{"/common"} / "VST3",
+                                         fs::path{"/appdata"} / "Programs" / "Common" / "VST3"});
+#elif defined(__APPLE__)
+    CHECK(paths == std::vector<fs::path>{"/Library/Audio/Plug-Ins/VST3",
+                                         "/home/someone/Library/Audio/Plug-Ins/VST3"});
+#else
+    CHECK(paths == std::vector<fs::path>{"/home/someone/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3"});
+    // Without a home folder only the system folders remain.
+    const std::vector<ScanFolder> system = standard_vst3_folders(ScanEnvironment{});
+    REQUIRE(system.size() == 2);
+    CHECK(system[0].path == fs::path{"/usr/lib/vst3"});
+#endif
+}
+
+TEST_CASE("The standard plugin folders are the CLAP folders, then the VST3 ones, once each",
+          "[engine][plugins][PLG-1]")
+{
+    ScanEnvironment environment;
+    environment.home = fs::path{"/home/someone"};
+    environment.local_app_data = fs::path{"/appdata"};
+    environment.common_program_files = fs::path{"/common"};
+    environment.clap_path = "/opt/clap";
+
+    std::vector<ScanFolder> expected = standard_clap_folders(environment);
+    for (const ScanFolder& folder : standard_vst3_folders(environment)) {
+        expected.push_back(folder);
+    }
+    CHECK(standard_plugin_folders(environment) == expected);
+
+#ifndef _WIN32
+    // A folder in CLAP_PATH that is also a VST3 folder is listed once.
+    environment.clap_path = standard_vst3_folders(environment).front().path.string();
+    const std::vector<ScanFolder> folders = standard_plugin_folders(environment);
+    CHECK(std::count_if(folders.begin(), folders.end(), [&](const ScanFolder& folder) {
+              return folder.path == standard_vst3_folders(environment).front().path;
+          }) == 1);
+#endif
+}
+
 TEST_CASE("Plugin files are found recursively, once each, in enabled folders only",
           "[engine][plugins][PLG-1]")
 {
@@ -199,14 +273,14 @@ TEST_CASE("Plugin files are found recursively, once each, in enabled folders onl
     SECTION("everything under an enabled folder")
     {
         const std::vector<ScanFolder> folders{{root.path() / "vendor", true}, {top.parent_path() / "other", true}};
-        const auto files = find_clap_files(folders);
+        const auto files = find_plugin_files(folders);
         CHECK(std::set<fs::path>(files.begin(), files.end()) == std::set<fs::path>{nested, in_other});
     }
     SECTION("a folder listed twice, or inside another, gives each file once")
     {
         const std::vector<ScanFolder> folders{{root.path(), true}, {root.path(), true},
                                               {root.path() / "vendor", true}};
-        const auto files = find_clap_files(folders);
+        const auto files = find_plugin_files(folders);
         CHECK(files.size() == 3);
         CHECK(std::set<fs::path>(files.begin(), files.end()) ==
               std::set<fs::path>{top, nested, in_other});
@@ -217,7 +291,7 @@ TEST_CASE("Plugin files are found recursively, once each, in enabled folders onl
         const std::vector<ScanFolder> folders{{root.path() / "vendor", false},
                                               {root.path() / "other", true},
                                               {root.path() / "does-not-exist", true}};
-        CHECK(find_clap_files(folders) == std::vector<fs::path>{in_other});
+        CHECK(find_plugin_files(folders) == std::vector<fs::path>{in_other});
     }
 }
 
@@ -229,7 +303,7 @@ TEST_CASE("The CLAP test plugins are found and listed", "[engine][plugins][PLG-1
     ScanCache cache;
 
     const std::vector<ScanFolder> folders{{folder, true}};
-    const ScanReport report = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport report = scan_plugins(folders, cache, real_scanner());
 
     CHECK(report.failures.empty());
     CHECK(report.files_found == 3);
@@ -257,6 +331,110 @@ TEST_CASE("The CLAP test plugins are found and listed", "[engine][plugins][PLG-1
     CHECK(cache.size() == 3);
 }
 
+TEST_CASE("VST3 bundles are found beside CLAP files, and nothing inside a bundle is",
+          "[engine][plugins][PLG-1]")
+{
+    TempFolder root;
+    const fs::path clap = root.add_plugin(Format::clap, "recorder-effect");
+    const fs::path vst3 = root.add_plugin(Format::vst3, "recorder-effect", "vendor");
+    // A .clap inside a VST3 bundle is part of the bundle, not a plugin.
+    std::ofstream{vst3 / "Contents" / "stray.clap"} << "hello";
+
+    const std::vector<ScanFolder> folders{{root.path(), true}};
+    const auto files = find_plugin_files(folders);
+    CHECK(std::set<fs::path>(files.begin(), files.end()) == std::set<fs::path>{clap, vst3});
+}
+
+TEST_CASE("The VST3 test plugins are found and listed, as instruments and effects",
+          "[engine][plugins][PLG-1][PLG-4]")
+{
+    using evenflow::test_plugins::Kind;
+    const fs::path folder = plugin_bundle(Format::vst3, "crash").parent_path();
+    ScanCache cache;
+
+    const std::vector<ScanFolder> folders{{folder, true}};
+    const ScanReport report = scan_plugins(folders, cache, real_scanner());
+
+    CHECK(report.failures.empty());
+    CHECK(report.files_found == 3);
+    CHECK(ids_of(report) == std::set<std::string>{vst3_id(Kind::recorder_instrument),
+                                                  vst3_id(Kind::recorder_effect),
+                                                  vst3_id(Kind::crash)});
+
+    const PluginInfo* instrument = plugin_with_id(report, vst3_id(Kind::recorder_instrument));
+    REQUIRE(instrument != nullptr);
+    CHECK(instrument->format == PluginFormat::vst3);
+    CHECK(instrument->file == plugin_bundle(Format::vst3, "recorder-instrument"));
+    CHECK(instrument->name == "Evenflow Test Recorder Instrument");
+    CHECK(instrument->vendor == "Evenflow");
+    CHECK(instrument->version == "1.0.0");
+    CHECK(is_instrument(*instrument));
+    CHECK_FALSE(is_audio_effect(*instrument));
+
+    const PluginInfo* effect = plugin_with_id(report, vst3_id(Kind::recorder_effect));
+    REQUIRE(effect != nullptr);
+    CHECK(effect->format == PluginFormat::vst3);
+    CHECK(std::count(effect->features.begin(), effect->features.end(), "Fx") == 1);
+    CHECK(is_audio_effect(*effect));
+    CHECK_FALSE(is_instrument(*effect));
+}
+
+TEST_CASE("The CLAP and VST3 builds of a plugin are two plugins, and the cache keeps them apart",
+          "[engine][plugins][PLG-1][PLG-3]")
+{
+    TempFolder folder;
+    folder.add_plugin(Format::clap, "recorder-effect");
+    folder.add_plugin(Format::vst3, "recorder-effect");
+    const std::vector<ScanFolder> folders{{folder.path(), true}};
+    ScanCache cache;
+
+    const ScanReport first = scan_plugins(folders, cache, real_scanner());
+    CHECK(first.failures.empty());
+    REQUIRE(first.plugins.size() == 2);
+    std::set<PluginFormat> formats;
+    for (const PluginInfo& plugin : first.plugins) {
+        formats.insert(plugin.format);
+        CHECK(is_audio_effect(plugin));
+    }
+    CHECK(formats == std::set<PluginFormat>{PluginFormat::clap, PluginFormat::vst3});
+
+    // Read back after a restart, with no scanner to ask.
+    ScanCache reloaded = ScanCache::from_text(cache.to_text());
+    const ScanReport second = scan_plugins(folders, reloaded, unusable_scanner());
+    CHECK(second.files_cached == 2);
+    CHECK(second.plugins == first.plugins);
+}
+
+TEST_CASE("A format is named by a word, and only known words name one", "[engine][plugins][PLG-1]")
+{
+    for (const PluginFormat format : {PluginFormat::clap, PluginFormat::vst3}) {
+        CHECK(plugin_format_from_word(plugin_format_word(format)) == format);
+    }
+    CHECK(plugin_format_word(PluginFormat::clap) == "clap");
+    CHECK(plugin_format_word(PluginFormat::vst3) == "vst3");
+    CHECK_FALSE(plugin_format_from_word("au").has_value());
+    CHECK_FALSE(plugin_format_from_word("").has_value());
+}
+
+TEST_CASE("A cache written before formats were recorded still holds its CLAP plugins",
+          "[engine][plugins][PLG-3]")
+{
+    const std::string old_cache = "evenflow-scan-cache 2\n"
+                                  "file\t/p/a.clap\t7\t9\n"
+                                  "plugin\tcom.a\tA\tVendor\t1\tAn A\tinstrument\n"
+                                  "crashed\t/p/b.clap\t1\t2\t1\tcrashed\tboom\n"
+                                  "end\n";
+    const ScanCache cache = ScanCache::from_text(old_cache);
+    const ScanCache::Entry* entry = cache.find("/p/a.clap");
+    REQUIRE(entry != nullptr);
+    REQUIRE(entry->plugins.size() == 1);
+    CHECK(entry->plugins[0].format == PluginFormat::clap);
+    CHECK(entry->plugins[0].id == "com.a");
+    CHECK(entry->plugins[0].features == std::vector<std::string>{"instrument"});
+    CHECK_FALSE(cache.is_disabled("/p/b.clap"));
+    CHECK(cache.to_text().starts_with("evenflow-scan-cache 3\n"));
+}
+
 TEST_CASE("Folders the user adds are scanned, unless they are switched off",
           "[engine][plugins][PLG-1]")
 {
@@ -265,11 +443,11 @@ TEST_CASE("Folders the user adds are scanned, unless they are switched off",
     ScanCache cache;
 
     std::vector<ScanFolder> folders{{user_folder.path(), true}};
-    CHECK(ids_of(scan_clap_plugins(folders, cache, real_scanner())) ==
+    CHECK(ids_of(scan_plugins(folders, cache, real_scanner())) ==
           std::set<std::string>{"org.evenflow.test.recorder-effect"});
 
     folders[0].enabled = false;
-    const ScanReport off = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport off = scan_plugins(folders, cache, real_scanner());
     CHECK(off.plugins.empty());
     CHECK(off.files_found == 0);
 }
@@ -284,12 +462,12 @@ TEST_CASE("Unchanged plugins are not rescanned", "[engine][plugins][PLG-3]")
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
 
-    const ScanReport first = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport first = scan_plugins(folders, cache, real_scanner());
     REQUIRE(first.plugins.size() == 2);
     CHECK(first.files_scanned == 2);
 
     // The scanner cannot run now, so only the cache can answer.
-    const ScanReport second = scan_clap_plugins(folders, cache, unusable_scanner());
+    const ScanReport second = scan_plugins(folders, cache, unusable_scanner());
     CHECK(second.failures.empty());
     CHECK(second.files_found == 2);
     CHECK(second.files_scanned == 0);
@@ -304,17 +482,17 @@ TEST_CASE("Only a file whose modification time changed is scanned again", "[engi
     folder.add_plugin("recorder-effect");
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
-    const ScanReport first = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport first = scan_plugins(folders, cache, real_scanner());
     REQUIRE(first.plugins.size() == 2);
 
     touch(instrument);
-    const ScanReport second = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport second = scan_plugins(folders, cache, real_scanner());
     CHECK(second.files_scanned == 1);
     CHECK(second.files_cached == 1);
     CHECK(second.plugins == first.plugins);
 
     // And once rescanned, it is cached again under its new time.
-    const ScanReport third = scan_clap_plugins(folders, cache, unusable_scanner());
+    const ScanReport third = scan_plugins(folders, cache, unusable_scanner());
     CHECK(third.files_scanned == 0);
     CHECK(third.files_cached == 2);
 }
@@ -325,17 +503,17 @@ TEST_CASE("Plugins added later are scanned and removed ones are forgotten", "[en
     const fs::path effect = folder.add_plugin("recorder-effect");
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
-    REQUIRE(scan_clap_plugins(folders, cache, real_scanner()).plugins.size() == 1);
+    REQUIRE(scan_plugins(folders, cache, real_scanner()).plugins.size() == 1);
 
     folder.add_plugin("recorder-instrument");
-    const ScanReport added = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport added = scan_plugins(folders, cache, real_scanner());
     CHECK(added.files_scanned == 1);
     CHECK(added.files_cached == 1);
     CHECK(added.plugins.size() == 2);
     CHECK(cache.size() == 2);
 
     fs::remove_all(effect);
-    const ScanReport removed = scan_clap_plugins(folders, cache, unusable_scanner());
+    const ScanReport removed = scan_plugins(folders, cache, unusable_scanner());
     CHECK(removed.files_found == 1);
     CHECK(ids_of(removed) == std::set<std::string>{"org.evenflow.test.recorder-instrument"});
     CHECK(cache.size() == 1);
@@ -348,11 +526,11 @@ TEST_CASE("A clean rescan, from an emptied cache, scans every file again", "[eng
     folder.add_plugin("recorder-effect");
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
-    REQUIRE(scan_clap_plugins(folders, cache, real_scanner()).files_scanned == 2);
+    REQUIRE(scan_plugins(folders, cache, real_scanner()).files_scanned == 2);
 
     cache.clear();
     CHECK(cache.empty());
-    const ScanReport rescan = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport rescan = scan_plugins(folders, cache, real_scanner());
     CHECK(rescan.files_scanned == 2);
     CHECK(rescan.files_cached == 0);
     CHECK(rescan.plugins.size() == 2);
@@ -366,12 +544,12 @@ TEST_CASE("The cache is stored as text and read back, so it survives a restart",
     folder.add_plugin("recorder-effect");
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
-    const ScanReport first = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport first = scan_plugins(folders, cache, real_scanner());
     REQUIRE(first.plugins.size() == 2);
 
     ScanCache reloaded = ScanCache::from_text(cache.to_text());
     CHECK(reloaded.size() == 2);
-    const ScanReport second = scan_clap_plugins(folders, reloaded, unusable_scanner());
+    const ScanReport second = scan_plugins(folders, reloaded, unusable_scanner());
     CHECK(second.files_scanned == 0);
     CHECK(second.plugins == first.plugins);
 }
@@ -380,7 +558,8 @@ TEST_CASE("Names with tabs, newlines and other awkward characters survive the te
           "[engine][plugins][PLG-3]")
 {
     PluginInfo awkward;
-    awkward.file = fs::path{"/plugins"} / "odd\tname.clap";
+    awkward.format = PluginFormat::vst3;
+    awkward.file = fs::path{"/plugins"} / "odd\tname.vst3";
     awkward.id = "id with spaces\\and\\backslashes";
     awkward.name = "Tabs\there\nand newlines\r\n";
     awkward.vendor = "Vendor \xC3\xA9";  // UTF-8
@@ -431,7 +610,7 @@ TEST_CASE("A plugin that crashes while scanned fails alone", "[engine][plugins][
     ScanReport report;
     {
         const ScanBehaviour crash_when_scanned("crash");
-        report = scan_clap_plugins(folders, cache, real_scanner());
+        report = scan_plugins(folders, cache, real_scanner());
     }
 
     REQUIRE(report.failures.size() == 1);
@@ -446,7 +625,7 @@ TEST_CASE("A plugin that crashes while scanned fails alone", "[engine][plugins][
 
     // A failed file is not cached, so it is tried again, and found once it behaves.
     CHECK(cache.find(crashing) == nullptr);
-    const ScanReport again = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport again = scan_plugins(folders, cache, real_scanner());
     CHECK(again.failures.empty());
     CHECK(again.files_scanned == 1);
     CHECK(again.files_cached == 2);
@@ -467,7 +646,7 @@ TEST_CASE("A plugin that hangs while scanned is killed after the timeout and fai
     const ScanBehaviour hang_when_scanned("hang");
     const auto started = std::chrono::steady_clock::now();
     const ScanReport report =
-        scan_clap_plugins(folders, cache, real_scanner(std::chrono::milliseconds(1500)));
+        scan_plugins(folders, cache, real_scanner(std::chrono::milliseconds(1500)));
     const auto elapsed = std::chrono::steady_clock::now() - started;
 
     REQUIRE(report.failures.size() == 1);
@@ -495,7 +674,7 @@ TEST_CASE("A cancelled scan kills the scanner that hangs, and blames no plugin",
     options.cancel = &cancel;
 
     ScanReport report;
-    std::thread scan([&] { report = scan_clap_plugins(folders, cache, options); });
+    std::thread scan([&] { report = scan_plugins(folders, cache, options); });
     // Wait for the plugin to be hanging inside the scanner process.
     const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     while (!fs::exists(started_marker) && std::chrono::steady_clock::now() < give_up) {
@@ -529,7 +708,7 @@ TEST_CASE("A scan cancelled before it begins runs no scanner", "[engine][plugins
     ScanOptions options = unusable_scanner();
     options.cancel = &cancel;
 
-    const ScanReport report = scan_clap_plugins(folders, cache, options);
+    const ScanReport report = scan_plugins(folders, cache, options);
 
     CHECK(report.cancelled);
     CHECK(report.files_found == 1);
@@ -551,7 +730,7 @@ TEST_CASE("A file that is not a plugin fails to load without upsetting the scan"
     const std::vector<ScanFolder> folders{{folder.path(), true}};
     ScanCache cache;
 
-    const ScanReport report = scan_clap_plugins(folders, cache, real_scanner());
+    const ScanReport report = scan_plugins(folders, cache, real_scanner());
 
     REQUIRE(report.failures.size() == 1);
     CHECK(report.failures[0].file == broken);
@@ -569,7 +748,7 @@ TEST_CASE("A scanner that cannot be started is a failure per file, not an error"
     ScanCache cache;
 
     const std::vector<ScanFolder> folders{{folder.path(), true}};
-    const ScanReport report = scan_clap_plugins(folders, cache, unusable_scanner());
+    const ScanReport report = scan_plugins(folders, cache, unusable_scanner());
 
     CHECK(report.plugins.empty());
     REQUIRE(report.failures.size() == 2);
@@ -595,7 +774,7 @@ TEST_CASE("A scanner whose answer cannot be read is a failure, not a plugin list
     TempFolder folder;
     const fs::path file = folder.add_plugin("recorder-effect");
 
-    const FileScan scan = scan_clap_file(file, {not_a_scanner, std::chrono::seconds(10)});
+    const FileScan scan = scan_plugin_file(file, {not_a_scanner, std::chrono::seconds(10)});
 
     REQUIRE(scan.failure.has_value());
     CHECK(scan.failure->kind == ScanFailureKind::bad_output);
@@ -627,10 +806,10 @@ struct CrashFixture
                     std::chrono::milliseconds timeout = std::chrono::seconds(30))
     {
         if (behaviour == nullptr) {
-            return scan_clap_plugins(folders, cache, real_scanner(timeout));
+            return scan_plugins(folders, cache, real_scanner(timeout));
         }
         const ScanBehaviour misbehave(behaviour);
-        return scan_clap_plugins(folders, cache, real_scanner(timeout));
+        return scan_plugins(folders, cache, real_scanner(timeout));
     }
 };
 
@@ -742,7 +921,7 @@ TEST_CASE("A file that fails to load is tried every time, never disabled",
     ScanCache cache;
 
     for (int i = 0; i < 3; ++i) {
-        const ScanReport report = scan_clap_plugins(folders, cache, real_scanner());
+        const ScanReport report = scan_plugins(folders, cache, real_scanner());
         CHECK(report.files_scanned == 1);
         CHECK(lists_file(report.failures, broken));
         CHECK(report.disabled.empty());

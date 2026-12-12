@@ -79,11 +79,12 @@ target_link_libraries(evenflow_sandbox PRIVATE
 # The scanner: one short-lived process per plugin file, so a plugin that crashes
 # or hangs while it is scanned takes down only that process (PLG-2). It is
 # found by the app next to its own executable.
-add_executable(evenflow_plugin_scanner scanner/clap_scanner_main.cpp)
+add_executable(evenflow_plugin_scanner scanner/scanner_main.cpp)
 evenflow_target_defaults(evenflow_plugin_scanner)
 set_target_properties(evenflow_plugin_scanner PROPERTIES OUTPUT_NAME "evenflow-plugin-scanner")
 target_link_libraries(evenflow_plugin_scanner PRIVATE
     evenflow::engine
     evenflow::third_party::clap
+    evenflow::third_party::vst3_hosting
     ${CMAKE_DL_LIBS}
 )

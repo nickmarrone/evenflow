@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The scanner process (PLG-1, PLG-2): asks one CLAP plugin file what plugins it
-// offers and writes the answer for its parent.
+// The scanner process (PLG-1, PLG-2): asks one plugin file, CLAP or VST3, what
+// plugins it offers and writes the answer for its parent.
 //
 //     evenflow-plugin-scanner <plugin file> <result file>
 //
-// It loads the file and reads the plugin factory's descriptors; it never
-// creates a plugin. Whatever the plugin does while loading, it does here, so a
+// It loads the file and reads the plugin factory's descriptions (for VST3,
+// its audio processor classes); it never creates a plugin. Whatever the plugin does while loading, it does here, so a
 // crash or hang costs the parent only this process. Exit codes are in
 // <evenflow/engine/plugin_scan.hpp>.
 
 #include <evenflow/engine/plugin_scan.hpp>
 
 #include <clap/clap.h>
+#include <pluginterfaces/vst/ivstaudioprocessor.h>
+#include <public.sdk/source/vst/hosting/module.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -59,8 +61,8 @@ void write_result(const fs::path& result_file, const ScannerOutput& output)
     out << encode_scanner_output(output);
 }
 
-// Loads the file and lists what it offers. On failure `output.error` says why.
-ScannerOutput scan(const fs::path& file)
+// Loads a CLAP file and lists what it offers. On failure `output.error` says why.
+ScannerOutput scan_clap(const fs::path& file)
 {
     ScannerOutput output;
     const auto fail = [&](std::string message) {
@@ -127,6 +129,42 @@ ScannerOutput scan(const fs::path& file)
         output.plugins.push_back(std::move(plugin));
     }
     return output;
+}
+
+// Loads a VST3 bundle and lists its audio processor classes. On failure
+// `output.error` says why.
+ScannerOutput scan_vst3(const fs::path& file)
+{
+    ScannerOutput output;
+    std::string error;
+    // Never released: this process exits as soon as it has answered.
+    static VST3::Hosting::Module::Ptr module;
+    module = VST3::Hosting::Module::create(utf8(file), error);
+    if (!module) {
+        output.error = "cannot load the module" + (error.empty() ? std::string{} : ": " + error);
+        return output;
+    }
+    const VST3::Hosting::PluginFactory& factory = module->getFactory();
+    const std::string factory_vendor = factory.info().vendor();
+    for (const VST3::Hosting::ClassInfo& info : factory.classInfos()) {
+        if (info.category() != kVstAudioEffectClass || info.name().empty()) {
+            continue;
+        }
+        PluginInfo plugin;
+        plugin.format = PluginFormat::vst3;
+        plugin.id = info.ID().toString();
+        plugin.name = info.name();
+        plugin.vendor = info.vendor().empty() ? factory_vendor : info.vendor();
+        plugin.version = info.version();
+        plugin.features = info.subCategories();
+        output.plugins.push_back(std::move(plugin));
+    }
+    return output;
+}
+
+ScannerOutput scan(const fs::path& file)
+{
+    return plugin_format_of(file) == PluginFormat::vst3 ? scan_vst3(file) : scan_clap(file);
 }
 
 int run(const fs::path& file, const fs::path& result_file)
