@@ -59,6 +59,7 @@ add_executable(evenflow_tests
     engine/transpose_test.cpp
     engine/live_tempo_test.cpp
     engine/decode_cache_test.cpp
+    engine/devices_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/grid_editing_test.cpp

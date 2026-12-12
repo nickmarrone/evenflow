@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The kinds of Device a track's chain holds, each in one place: its settings,
+// their defaults and limits, and how each is written in the Project document.
+//
+// A kind lists its settings once, in `describe(device, settings)`. Checking a
+// Device, saving it, reading it back and counting its memory all go by that
+// list, so a setting added there has all four. `settings` is what is done with
+// each, and has these calls, each taking the setting's key in the document and
+// the setting itself:
+//
+//   output(key, name)              the CV output it sends to, or none (CV-3)
+//   number(key, value)             any finite number
+//   number(key, value, min, max)   a number from min to max
+//   whole(key, value, min, max)    a whole number from min to max
+//   choice(key, value, allowed)    one of these whole numbers
+//   word(key, value, words)        one of these values, each written as a word
+//   name(key, text)                text that is not empty
+//   text(key, text)                any text
+//   flag(key, value, fallback)     written only when it is not `fallback`
+//   each(key, items, max)          1 to max items that describe themselves
+//
+// A document may leave any setting out, which gives it its default: so adding
+// one does not change the schema. A new kind is a struct like these and a place
+// in `Device`.
+
+#include <evenflow/engine/plugin_scan.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace evenflow::engine {
+
+// A Device's stable identity, unique across the Project like every other id.
+enum class DeviceId : std::uint64_t {};
+
+// How one value of a setting is written in the document.
+template <typename Value>
+struct SettingWord {
+    Value value;
+    std::string_view word;
+};
+
+// The CV level device (CV-20): a device on any track that sends a voltage to
+// one CV output, and passes the track's audio and notes through unchanged
+// (CV-21). The output is named, as Projects refer to CV outputs by name
+// (CV-3); the CV outputs themselves are device settings that the Project
+// never holds (PRJ-5).
+struct CvLevelDevice {
+    DeviceId id{};
+    // The CV output it sends to; none means it sends nothing.
+    std::optional<std::string> output{};
+    // The level parameter's Base Value, in volts across the output's span: a
+    // voltage beyond what the output can produce is clamped there (CV-4).
+    double level_volts = 0.0;
+
+    static constexpr std::string_view kind = "cv_level";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.output("output", device.output);
+        settings.number("level_volts", device.level_volts);
+    }
+
+    friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;
+};
+
+// How a clock pulse's width is given (CV-31).
+enum class ClockWidthMode : std::uint8_t {
+    percent,      // a share of the pulse period
+    milliseconds, // a fixed time
+};
+inline constexpr std::array<SettingWord<ClockWidthMode>, 2> clock_width_mode_words{
+    {{ClockWidthMode::percent, "percent"}, {ClockWidthMode::milliseconds, "milliseconds"}}};
+
+// The clock output device (CV-30, CV-31, CV-33): a device on any track that
+// sends clock pulses to one CV output while the transport runs, and passes the
+// track's audio and notes through unchanged. The output is named, as for the CV
+// level device. The reset and run outputs (CV-32) join it later as further
+// optional output names.
+struct ClockDevice {
+    // The rates, in pulses per quarter note (CV-31). Every one divides the
+    // tick base (ticks_per_quarter_note) into whole ticks.
+    static constexpr std::array<std::uint8_t, 7> rates{1, 2, 4, 8, 12, 24, 48};
+    static constexpr std::uint8_t default_rate = 4;
+    // A pulse's high level, in volts across the output's span: +5 V, as the
+    // pitch and gate device's gate (proposed; the spec leaves it open).
+    static constexpr double high_volts = 5.0;
+    // The width as a share of the pulse period, in per cent (CV-31). The output
+    // always falls at least one frame before the next pulse, whatever the share.
+    static constexpr double default_width_percent = 50.0;
+    static constexpr double min_width_percent = 1.0;
+    static constexpr double max_width_percent = 99.0;
+    // The width as a fixed time, in milliseconds (CV-31; the limits are proposed).
+    static constexpr double default_width_ms = 5.0;
+    static constexpr double min_width_ms = 0.1;
+    static constexpr double max_width_ms = 1000.0;
+
+    DeviceId id{};
+    // The CV output it sends to; none means it sends nothing.
+    std::optional<std::string> output{};
+    std::uint8_t pulses_per_quarter = default_rate;
+    ClockWidthMode width_mode = ClockWidthMode::percent;
+    // Both widths are kept, so switching the mode back finds the other as it was.
+    double width_percent = default_width_percent;
+    double width_ms = default_width_ms;
+
+    static constexpr std::string_view kind = "clock";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.output("output", device.output);
+        settings.choice("pulses_per_quarter", device.pulses_per_quarter, rates);
+        settings.word("width_mode", device.width_mode, clock_width_mode_words);
+        settings.number("width_percent", device.width_percent, min_width_percent,
+                        max_width_percent);
+        settings.number("width_ms", device.width_ms, min_width_ms, max_width_ms);
+    }
+
+    // Whether `rate` is one of the rates.
+    [[nodiscard]] static constexpr bool is_rate(int rate) noexcept
+    {
+        for (const std::uint8_t allowed : rates) {
+            if (allowed == rate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    friend bool operator==(const ClockDevice&, const ClockDevice&) = default;
+};
+
+// The CV outputs one voice of the pitch and gate device sends to (CV-10), by
+// name as Projects refer to CV outputs (CV-3). An unassigned output (none) is
+// simply not sent.
+struct PitchGateVoiceOutputs {
+    std::optional<std::string> pitch{};
+    std::optional<std::string> gate{};
+    // Velocity is optional by nature (CV-14): used only when assigned.
+    std::optional<std::string> velocity{};
+
+    template <typename Self, typename Settings>
+    static void describe(Self& voice, Settings& settings)
+    {
+        settings.output("pitch", voice.pitch);
+        settings.output("gate", voice.gate);
+        settings.output("velocity", voice.velocity);
+    }
+
+    friend bool operator==(const PitchGateVoiceOutputs&, const PitchGateVoiceOutputs&) = default;
+};
+
+// The pitch and gate device (CV-10..CV-14, CV-16): an Instrument for MIDI
+// Tracks that turns its notes into voltages on CV outputs, so a MIDI Track can
+// play eurorack gear. It takes a MIDI Track's Instrument position, in place of
+// a plugin Instrument (takes_instrument_position(), PLG-4).
+//
+// It has one voice for now, monophonic with last-note priority; `voices` holds
+// each voice's outputs so that more can follow without changing the document.
+struct PitchGateDevice {
+    // How many voices the device has (CV-10: up to 16 later).
+    static constexpr std::size_t max_voices = 1;
+    // The note that produces 0 V (CV-11), a MIDI note.
+    static constexpr std::uint8_t default_reference_note = 60;
+    static constexpr std::uint8_t max_reference_note = 127;
+    // Transpose, in semitones either way, and fine tune, in cents either way
+    // (CV-11).
+    static constexpr int max_transpose = 48;
+    static constexpr double max_fine_tune_cents = 100.0;
+    // The pitch bend's range, in semitones either way (CV-12).
+    static constexpr double default_bend_range = 2.0;
+    static constexpr double max_bend_range = 48.0;
+    // The gate's high level, in volts (CV-13).
+    static constexpr double default_gate_volts = 5.0;
+    static constexpr double min_gate_volts = 1.0;
+    static constexpr double max_gate_volts = 10.0;
+    // How long the gate drops when a voice moves straight to a new note, in
+    // milliseconds; 0 turns it off (CV-13; proposed, as is the upper limit).
+    static constexpr double default_retrigger_ms = 2.0;
+    static constexpr double max_retrigger_ms = 100.0;
+    // The voltage velocity 127 gives, and velocity 1 gives 0 V (CV-14).
+    static constexpr double default_velocity_max_volts = 5.0;
+    static constexpr double min_velocity_max_volts = 0.1;
+    static constexpr double max_velocity_max_volts = 10.0;
+
+    DeviceId id{};
+    // One entry for each voice, in voice order; never empty.
+    std::vector<PitchGateVoiceOutputs> voices = std::vector<PitchGateVoiceOutputs>(1);
+    std::uint8_t reference_note = default_reference_note;
+    int transpose = 0;
+    double fine_tune_cents = 0.0;
+    double bend_range = default_bend_range;
+    double gate_volts = default_gate_volts;
+    double retrigger_ms = default_retrigger_ms;
+    double velocity_max_volts = default_velocity_max_volts;
+
+    static constexpr std::string_view kind = "pitch_gate";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.whole("reference_note", device.reference_note, 0, max_reference_note);
+        settings.whole("transpose", device.transpose, -max_transpose, max_transpose);
+        settings.number("fine_tune_cents", device.fine_tune_cents, -max_fine_tune_cents,
+                        max_fine_tune_cents);
+        settings.number("bend_range", device.bend_range, 0.0, max_bend_range);
+        settings.number("gate_volts", device.gate_volts, min_gate_volts, max_gate_volts);
+        settings.number("retrigger_ms", device.retrigger_ms, 0.0, max_retrigger_ms);
+        settings.number("velocity_max_volts", device.velocity_max_volts, min_velocity_max_volts,
+                        max_velocity_max_volts);
+        // One entry for each voice, so that more voices change no key.
+        settings.each("voices", device.voices, max_voices);
+    }
+
+    friend bool operator==(const PitchGateDevice&, const PitchGateDevice&) = default;
+};
+
+// What a plugin does on its track.
+enum class PluginRole : std::uint8_t {
+    effect,     // the track's audio passes through it
+    instrument, // it plays a MIDI Track's notes, in the Instrument position
+};
+inline constexpr std::array<SettingWord<PluginRole>, 2> plugin_role_words{
+    {{PluginRole::effect, "effect"}, {PluginRole::instrument, "instrument"}}};
+
+// A Plugin in a track's chain (TRK-1): its Instrument or an audio effect. It
+// runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
+// and id; where its file is belongs to the user's settings, with the scan
+// (PRJ-5).
+// Its state is the plugin's own opaque bytes, kept in `state/<id>.bin` in the
+// Project folder, not in the document (PRJ-13, PLG-50): the device id names the
+// file.
+struct PluginDevice {
+    DeviceId id{};
+    PluginRole role = PluginRole::effect;
+    PluginFormat format = PluginFormat::clap;
+    // The format's id for the plugin (reverse-domain for CLAP, the class id
+    // as 32 hex digits for VST3).
+    std::string plugin_id{};
+    // The plugin's name, kept to show if the plugin goes missing (PLG-50).
+    std::string name{};
+    // Whether it takes part in the chain (TRK-3). A switched-off device passes
+    // its input through unchanged and is given no audio to process, but the
+    // engine keeps its instance loaded, so switching it on again does not load
+    // it again. An Instrument that is off plays nothing: it has no audio input
+    // to pass through. Saved only when off (PRJ-3); a file without it reads as on.
+    bool enabled = true;
+
+    static constexpr std::string_view kind = "plugin";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.word("role", device.role, plugin_role_words);
+        settings.word("format", device.format,
+                      std::array{SettingWord{PluginFormat::clap,
+                                             plugin_format_word(PluginFormat::clap)},
+                                 SettingWord{PluginFormat::vst3,
+                                             plugin_format_word(PluginFormat::vst3)}});
+        settings.name("plugin", device.plugin_id);
+        settings.text("name", device.name);
+        settings.flag("enabled", device.enabled, true);
+    }
+
+    friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
+};
+
+// A Device in a track's chain (TRK-1), of any kind.
+using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice>;
+
+[[nodiscard]] DeviceId id_of(const Device& device) noexcept;
+void set_id(Device& device, DeviceId id) noexcept;
+
+// Whether the Device plays a MIDI Track's notes, and so goes in its Instrument
+// position (PLG-4, CV-10): first in the chain, one to a track, and never on an
+// Audio Track.
+[[nodiscard]] bool takes_instrument_position(const Device& device) noexcept;
+
+// Throws std::invalid_argument, naming the setting, if one of the Device's
+// settings is outside its limits.
+void check_settings(const Device& device);
+
+// The memory the Device holds beyond its own size, in bytes (PRJ-30).
+[[nodiscard]] std::size_t extra_bytes_of(const Device& device) noexcept;
+
+} // namespace evenflow::engine

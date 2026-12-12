@@ -669,7 +669,7 @@ TEST_CASE("An Instrument that is not installed plays silence and is reported",
     REQUIRE(problems.size() == 1);
     CHECK(problems[0].kind == ProblemKind::missing_plugin);
     CHECK(problems[0].subject
-          == static_cast<std::uint32_t>(rig.project.track(rig.track).instrument->id));
+          == static_cast<std::uint32_t>(rig.project.track(rig.track).instrument()->id));
 
     // Once it is found, the notes that start from then on play.
     const std::uint64_t at = rig.frames_run;

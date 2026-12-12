@@ -2,6 +2,7 @@
 
 // Saving and opening the Project document (PRJ-1..5, PRJ-10, PRJ-11).
 
+#include "device_helpers.hpp"
 #include "midi_bytes.hpp"
 #include "../../engine/src/json.hpp" // a test migration edits the parsed document
 #include "finish_tasks.hpp"
@@ -33,6 +34,7 @@
 
 using evenflow::engine::AudioClip;
 using evenflow::engine::Colour;
+using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::DeviceId;
 using evenflow::engine::DurableStep;
@@ -42,9 +44,11 @@ using evenflow::engine::MidiClip;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
+using evenflow::engine::PitchGateDevice;
+using evenflow::engine::PitchGateVoiceOutputs;
+using evenflow::engine::PluginDevice;
 using evenflow::engine::open_project;
 using evenflow::engine::open_project_migrating;
-using evenflow::engine::PitchGateOutput;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::project_schema_version;
@@ -149,18 +153,20 @@ struct FullProject {
 
         // CV level devices on an Audio Track and a MIDI Track; the names are
         // the CV outputs the user's settings mark, not the Project's.
-        (void)project.add_cv_level_device(drums, "Pitch \"A\"", 2.5);
-        (void)project.add_cv_level_device(drums, "Mod ü", -10.0);
-        (void)project.add_cv_level_device(keys, std::nullopt, 1.0 / 3.0);
+        (void)project.add_device(drums, CvLevelDevice{.output = "Pitch \"A\"", .level_volts = 2.5});
+        (void)project.add_device(drums, CvLevelDevice{.output = "Mod ü", .level_volts = -10.0});
+        (void)project.add_device(keys,
+                                 CvLevelDevice{.output = std::nullopt, .level_volts = 1.0 / 3.0});
 
         // Clock output devices (CV-30), with each setting away from its default.
         {
-            const DeviceId clock = project.add_clock_device(drums, "Clock \"ü\"");
-            project.set_clock_rate(drums, clock, 24);
-            project.set_clock_width_mode(drums, clock, ClockWidthMode::milliseconds);
-            project.set_clock_width_percent(drums, clock, 1.0 / 3.0 * 100.0);
-            project.set_clock_width_ms(drums, clock, 7.25);
-            (void)project.add_clock_device(keys);
+            const DeviceId clock = project.add_device(drums, ClockDevice{.output = "Clock \"ü\""});
+            project.set_device(drums, clock, &ClockDevice::pulses_per_quarter, 24);
+            project.set_device(drums, clock, &ClockDevice::width_mode,
+                               ClockWidthMode::milliseconds);
+            project.set_device(drums, clock, &ClockDevice::width_percent, 1.0 / 3.0 * 100.0);
+            project.set_device(drums, clock, &ClockDevice::width_ms, 7.25);
+            (void)project.add_device(keys, ClockDevice{});
         }
 
         // Plugin effects in chain order (TRK-1), named by format and id; where
@@ -173,16 +179,16 @@ struct FullProject {
 
         // The pitch and gate device on a MIDI Track of its own (CV-10).
         const TrackId bass = project.add_midi_track("Bass");
-        (void)project.set_pitch_gate_device(bass);
-        project.set_pitch_gate_output(bass, 0, PitchGateOutput::pitch, "Pitch \"A\" ü");
-        project.set_pitch_gate_output(bass, 0, PitchGateOutput::gate, "Gate");
-        project.set_pitch_gate_reference_note(bass, 36);
-        project.set_pitch_gate_transpose(bass, -7);
-        project.set_pitch_gate_fine_tune(bass, 12.5);
-        project.set_pitch_gate_bend_range(bass, 12.0);
-        project.set_pitch_gate_gate_volts(bass, 8.0);
-        project.set_pitch_gate_retrigger(bass, 0.0);
-        project.set_pitch_gate_velocity_max(bass, 1.0 / 3.0);
+        (void)project.add_device(bass, PitchGateDevice{});
+        set_pitch_gate_output(project, bass, &PitchGateVoiceOutputs::pitch, "Pitch \"A\" ü");
+        set_pitch_gate_output(project, bass, &PitchGateVoiceOutputs::gate, "Gate");
+        set_pitch_gate(project, bass, &PitchGateDevice::reference_note, 36);
+        set_pitch_gate(project, bass, &PitchGateDevice::transpose, -7);
+        set_pitch_gate(project, bass, &PitchGateDevice::fine_tune_cents, 12.5);
+        set_pitch_gate(project, bass, &PitchGateDevice::bend_range, 12.0);
+        set_pitch_gate(project, bass, &PitchGateDevice::gate_volts, 8.0);
+        set_pitch_gate(project, bass, &PitchGateDevice::retrigger_ms, 0.0);
+        set_pitch_gate(project, bass, &PitchGateDevice::velocity_max_volts, 1.0 / 3.0);
 
         // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
         project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
@@ -325,28 +331,7 @@ void check_same(const Project& a, const Project& b)
         CHECK(x.name == y.name);
         CHECK(x.colour == y.colour);
         CHECK(x.mixer == y.mixer);
-        REQUIRE(x.cv_level_devices.size() == y.cv_level_devices.size());
-        for (std::size_t d = 0; d < x.cv_level_devices.size(); ++d) {
-            CHECK(x.cv_level_devices[d].id == y.cv_level_devices[d].id);
-            CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
-            CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
-        }
-        CHECK(x.clock_devices == y.clock_devices);
-        CHECK(x.pitch_gate == y.pitch_gate);
-        REQUIRE(x.instrument.has_value() == y.instrument.has_value());
-        if (x.instrument) {
-            CHECK(x.instrument->id == y.instrument->id);
-            CHECK(x.instrument->format == y.instrument->format);
-            CHECK(x.instrument->plugin_id == y.instrument->plugin_id);
-            CHECK(x.instrument->name == y.instrument->name);
-        }
-        REQUIRE(x.plugin_effects.size() == y.plugin_effects.size());
-        for (std::size_t d = 0; d < x.plugin_effects.size(); ++d) {
-            CHECK(x.plugin_effects[d].id == y.plugin_effects[d].id);
-            CHECK(x.plugin_effects[d].format == y.plugin_effects[d].format);
-            CHECK(x.plugin_effects[d].plugin_id == y.plugin_effects[d].plugin_id);
-            CHECK(x.plugin_effects[d].name == y.plugin_effects[d].name);
-        }
+        CHECK(x.devices == y.devices);
         CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
         CHECK(x.midi_output == y.midi_output);
         REQUIRE(x.slots.size() == y.slots.size());
@@ -622,28 +607,28 @@ TEST_CASE("CV level devices are saved with their track, one per line (CV-20, PRJ
     Project project(folder.path(), 0);
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
-    (void)project.add_cv_level_device(midi, "Pitch", 2.5);
-    (void)project.add_cv_level_device(midi);
+    (void)project.add_device(midi, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
+    (void)project.add_device(midi, CvLevelDevice{});
     const std::string document = project_document(project);
 
     // A track without devices has no key for them.
     CHECK_THAT(document, ContainsSubstring(R"("name": "Audio",)"));
-    CHECK_THAT(document, ContainsSubstring(R"(      "cv_levels": [
-        {"id": 3, "output": "Pitch", "level_volts": 2.5},
-        {"id": 4, "output": null, "level_volts": 0}
+    CHECK_THAT(document, ContainsSubstring(R"(      "chain": [
+        {"id": 3, "kind": "cv_level", "output": "Pitch", "level_volts": 2.5},
+        {"id": 4, "kind": "cv_level", "output": null, "level_volts": 0}
       ],
       "clips": []
     })"));
-    CHECK(document.find("cv_levels") == document.rfind("cv_levels"));
+    CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK(opened.track(audio).cv_level_devices.empty());
-    REQUIRE(opened.track(midi).cv_level_devices.size() == 2);
+    CHECK(opened.track(audio).devices_of<CvLevelDevice>().empty());
+    REQUIRE(opened.track(midi).devices_of<CvLevelDevice>().size() == 2);
     CHECK(project_document(opened) == document);
     // Ids carry on past the devices'.
     Project again = read_project_document(document, folder.path());
-    CHECK(again.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+    CHECK(again.add_device(midi, CvLevelDevice{}) == project.add_device(midi, CvLevelDevice{}));
 }
 
 TEST_CASE("Clock output devices are saved with their track, and a document without them opens",
@@ -653,33 +638,33 @@ TEST_CASE("Clock output devices are saved with their track, and a document witho
     Project project(folder.path(), 0);
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
-    CHECK(project_document(project).find("clocks") == std::string::npos);
-    const DeviceId device = project.add_clock_device(midi, "Clock");
-    project.set_clock_rate(midi, device, 12);
-    project.set_clock_width_mode(midi, device, ClockWidthMode::milliseconds);
+    CHECK(project_document(project).find("chain") == std::string::npos);
+    const DeviceId device = project.add_device(midi, ClockDevice{.output = "Clock"});
+    project.set_device(midi, device, &ClockDevice::pulses_per_quarter, 12);
+    project.set_device(midi, device, &ClockDevice::width_mode, ClockWidthMode::milliseconds);
     const std::string document = project_document(project);
-    CHECK_THAT(document, ContainsSubstring(R"("clocks": [
-        {"id": 3, "output": "Clock", "pulses_per_quarter": 12, "width_mode": "milliseconds", "width_percent": 50, "width_ms": 5}
+    CHECK_THAT(document, ContainsSubstring(R"("chain": [
+        {"id": 3, "kind": "clock", "output": "Clock", "pulses_per_quarter": 12, "width_mode": "milliseconds", "width_percent": 50, "width_ms": 5}
       ],)"));
-    CHECK(document.find("\"clocks\"") == document.rfind("\"clocks\""));
+    CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK(opened.track(audio).clock_devices.empty());
-    REQUIRE(opened.track(midi).clock_devices.size() == 1);
-    CHECK(opened.track(midi).clock_devices[0].id == device);
+    CHECK(opened.track(audio).devices_of<ClockDevice>().empty());
+    REQUIRE(opened.track(midi).devices_of<ClockDevice>().size() == 1);
+    CHECK(opened.track(midi).devices_of<ClockDevice>()[0]->id == device);
     CHECK(project_document(opened) == document);
 
     // Every setting but the id may be left out: the defaults.
     std::string sparse = document;
-    const auto from = sparse.find("{\"id\": 3, \"output\"");
+    const auto from = sparse.find("{\"id\": 3, \"kind\"");
     const auto to = sparse.find("}", from);
     REQUIRE(from != std::string::npos);
-    sparse.replace(from, to + 1 - from, "{\"id\": 3}");
+    sparse.replace(from, to + 1 - from, "{\"id\": 3, \"kind\": \"clock\"}");
     const Project defaults = read_project_document(sparse, folder.path());
     ClockDevice expected;
     expected.id = device;
-    CHECK(defaults.track(midi).clock_devices.at(0) == expected);
+    CHECK(*defaults.track(midi).devices_of<ClockDevice>().at(0) == expected);
 
     const auto refused = [&](std::string_view what, std::string_view to_what) {
         std::string text = document;
@@ -704,26 +689,28 @@ TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10
     Project project(folder.path(), 0);
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
-    const DeviceId device = project.set_pitch_gate_device(midi);
-    project.set_pitch_gate_output(midi, 0, PitchGateOutput::pitch, "Pitch");
-    project.set_pitch_gate_output(midi, 0, PitchGateOutput::velocity, "Vel");
-    project.set_pitch_gate_transpose(midi, -12);
+    const DeviceId device = project.add_device(midi, PitchGateDevice{});
+    set_pitch_gate_output(project, midi, &PitchGateVoiceOutputs::pitch, "Pitch");
+    set_pitch_gate_output(project, midi, &PitchGateVoiceOutputs::velocity, "Vel");
+    set_pitch_gate(project, midi, &PitchGateDevice::transpose, -12);
     const std::string document = project_document(project);
 
     CHECK_THAT(document,
-               ContainsSubstring(R"(      "pitch_gate": {"id": 3, "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]},
+               ContainsSubstring(R"(      "chain": [
+        {"id": 3, "kind": "pitch_gate", "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]}
+      ],
 )"));
-    CHECK(document.find("pitch_gate") == document.rfind("pitch_gate"));
+    CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
     Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK_FALSE(opened.track(audio).pitch_gate.has_value());
-    REQUIRE(opened.track(midi).pitch_gate.has_value());
-    CHECK(opened.track(midi).pitch_gate->id == device);
-    CHECK(opened.track(midi).pitch_gate->transpose == -12);
+    CHECK(opened.track(audio).pitch_gate() == nullptr);
+    REQUIRE(opened.track(midi).pitch_gate() != nullptr);
+    CHECK(opened.track(midi).pitch_gate()->id == device);
+    CHECK(opened.track(midi).pitch_gate()->transpose == -12);
     CHECK(project_document(opened) == document);
     // Ids carry on past the device's.
-    CHECK(opened.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+    CHECK(opened.add_device(midi, CvLevelDevice{}) == project.add_device(midi, CvLevelDevice{}));
 }
 
 TEST_CASE("A document without a pitch and gate device, or with its settings left out, opens",
@@ -733,21 +720,20 @@ TEST_CASE("A document without a pitch and gate device, or with its settings left
     Project project(folder.path(), 0);
     const TrackId midi = project.add_midi_track("Notes");
     CHECK(project_document(project).find("pitch_gate") == std::string::npos);
-    CHECK_FALSE(read_project_document(project_document(project), folder.path())
-                    .track(midi)
-                    .pitch_gate.has_value());
+    CHECK(read_project_document(project_document(project),
+                                folder.path()).track(midi).devices.empty());
 
     // Only the id: every setting is its default, with one voice and no outputs.
-    (void)project.set_pitch_gate_device(midi);
+    (void)project.add_device(midi, PitchGateDevice{});
     std::string document = project_document(project);
-    const auto from = document.find("\"pitch_gate\": {");
+    const auto from = document.find("{\"id\": 2, \"kind\"");
     REQUIRE(from != std::string::npos);
-    const auto to = document.find("}]},", from);
+    const auto to = document.find("}]}", from);
     REQUIRE(to != std::string::npos);
-    document.replace(from, to + 4 - from, "\"pitch_gate\": {\"id\": 2},");
+    document.replace(from, to + 3 - from, "{\"id\": 2, \"kind\": \"pitch_gate\"}");
     const Project opened = read_project_document(document, folder.path());
-    REQUIRE(opened.track(midi).pitch_gate.has_value());
-    CHECK(opened.track(midi).pitch_gate == project.track(midi).pitch_gate);
+    REQUIRE(opened.track(midi).pitch_gate() != nullptr);
+    CHECK(opened.track(midi).devices == project.track(midi).devices);
 }
 
 TEST_CASE("A broken pitch and gate device is refused, saying where", "[engine][CV-10][PRJ-2]")
@@ -755,8 +741,8 @@ TEST_CASE("A broken pitch and gate device is refused, saying where", "[engine][C
     TempFolder folder;
     Project project(folder.path(), 0);
     const TrackId midi = project.add_midi_track("Notes");
-    (void)project.set_pitch_gate_device(midi);
-    project.set_pitch_gate_output(midi, 0, PitchGateOutput::pitch, "Pitch");
+    (void)project.add_device(midi, PitchGateDevice{});
+    set_pitch_gate_output(project, midi, &PitchGateVoiceOutputs::pitch, "Pitch");
     const std::string good = project_document(project);
     CHECK_NOTHROW((void)read_project_document(good, folder.path()));
 
@@ -785,14 +771,10 @@ TEST_CASE("A broken pitch and gate device is refused, saying where", "[engine][C
                             "\"voices\": []"),
                     ProjectFileError);
     // An id of its own.
-    CHECK_THROWS_AS(refused("{\"id\": 2, \"reference_note\"", "{\"id\": 1, \"reference_note\""),
+    CHECK_THROWS_AS(refused("{\"id\": 2, \"kind\"", "{\"id\": 1, \"kind\""),
                     ProjectFileError);
-    // Not on an Audio Track, and not beside an Instrument.
+    // Not on an Audio Track.
     CHECK_THROWS_AS(refused("\"kind\": \"midi\"", "\"kind\": \"audio\""), ProjectFileError);
-    CHECK_THROWS_AS(refused("\"pitch_gate\": {",
-                            "\"instrument\": {\"id\": 1, \"format\": \"clap\", \"plugin\": \"a\", "
-                            "\"name\": \"A\"}, \"pitch_gate\": {"),
-                    ProjectFileError);
 }
 
 TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-3)",
@@ -806,18 +788,18 @@ TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-
     (void)project.add_plugin_effect(audio, effect_plugin("org.example.verb", "Big \"Verb\""));
     const std::string document = project_document(project);
 
-    CHECK_THAT(document, ContainsSubstring(R"(      "plugin_effects": [
-        {"id": 3, "format": "clap", "plugin": "org.example.delay", "name": "Delay"},
-        {"id": 4, "format": "clap", "plugin": "org.example.verb", "name": "Big \"Verb\""}
+    CHECK_THAT(document, ContainsSubstring(R"(      "chain": [
+        {"id": 3, "kind": "plugin", "role": "effect", "format": "clap", "plugin": "org.example.delay", "name": "Delay"},
+        {"id": 4, "kind": "plugin", "role": "effect", "format": "clap", "plugin": "org.example.verb", "name": "Big \"Verb\""}
       ],
       "clips": []
     })"));
     // A track without them has no key for them.
-    CHECK(document.find("plugin_effects") == document.rfind("plugin_effects"));
+    CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK(opened.track(other).plugin_effects.empty());
+    CHECK(opened.track(other).effects().empty());
     CHECK(project_document(opened) == document);
     // Ids carry on past the effects'.
     Project again = read_project_document(document, folder.path());
@@ -837,22 +819,22 @@ TEST_CASE("A switched-off plugin is saved with its flag, and one that is on has 
     const std::string all_on = project_document(project);
     CHECK(all_on.find("enabled") == std::string::npos);
 
-    project.set_plugin_enabled(midi, synth, false);
-    project.set_plugin_enabled(midi, delay, false);
+    project.set_device(midi, synth, &PluginDevice::enabled, false);
+    project.set_device(midi, delay, &PluginDevice::enabled, false);
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"("name": "Synth", "enabled": false})"));
     CHECK_THAT(document, ContainsSubstring(R"("name": "Delay", "enabled": false})"));
     CHECK_THAT(document, ContainsSubstring(R"("name": "Verb"})"));
 
     const Project opened = read_project_document(document, folder.path());
-    CHECK_FALSE(opened.track(midi).instrument->enabled);
-    CHECK_FALSE(opened.track(midi).plugin_effects[0].enabled);
-    CHECK(opened.track(midi).plugin_effects[1].enabled);
+    CHECK_FALSE(opened.track(midi).instrument()->enabled);
+    CHECK_FALSE(opened.track(midi).effects()[0]->enabled);
+    CHECK(opened.track(midi).effects()[1]->enabled);
     CHECK(project_document(opened) == document);
     // A file written before the flag existed reads as on, at the same schema version.
     const Project older = read_project_document(all_on, folder.path());
-    CHECK(older.track(midi).instrument->enabled);
-    CHECK(older.track(midi).plugin_effects[0].enabled);
+    CHECK(older.track(midi).instrument()->enabled);
+    CHECK(older.track(midi).effects()[0]->enabled);
     // A flag that is not a boolean is refused.
     std::string broken = document;
     broken.replace(broken.find("\"enabled\": false"), 17, "\"enabled\": 3");
@@ -869,14 +851,15 @@ TEST_CASE("A MIDI Track's Instrument is saved with it", "[engine][PLG-4][TRK-1][
     (void)project.add_plugin_effect(midi, effect_plugin("org.example.verb", "Verb"));
     const std::string document = project_document(project);
 
-    CHECK_THAT(document, ContainsSubstring(R"(      "instrument": {"id": 3, "format": "clap", "plugin": "org.example.synth", "name": "Big \"Synth\""},
-      "plugin_effects": [)"));
+    CHECK_THAT(document, ContainsSubstring(R"(      "chain": [
+        {"id": 3, "kind": "plugin", "role": "instrument", "format": "clap", "plugin": "org.example.synth", "name": "Big \"Synth\""},
+        {"id": 4, "kind": "plugin", "role": "effect", )"));
     // A track without one has no key for it.
-    CHECK(document.find("\"instrument\"") == document.rfind("\"instrument\""));
+    CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK_FALSE(opened.track(other).instrument.has_value());
+    CHECK(opened.track(other).instrument() == nullptr);
     CHECK(project_document(opened) == document);
 }
 
@@ -898,15 +881,15 @@ TEST_CASE("A VST3 plugin is saved with its format, apart from a CLAP plugin of t
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(
-                             R"("instrument": {"id": 2, "format": "vst3", "plugin": "ABCDEF0123456789ABCDEF0123456789", "name": "Synth"})"));
-    CHECK_THAT(document, ContainsSubstring(R"({"id": 3, "format": "vst3", "plugin": "org.example.delay")"));
-    CHECK_THAT(document, ContainsSubstring(R"({"id": 4, "format": "clap", "plugin": "org.example.delay")"));
+                             R"({"id": 2, "kind": "plugin", "role": "instrument", "format": "vst3", "plugin": "ABCDEF0123456789ABCDEF0123456789", "name": "Synth"})"));
+    CHECK_THAT(document, ContainsSubstring(R"({"id": 3, "kind": "plugin", "role": "effect", "format": "vst3", "plugin": "org.example.delay")"));
+    CHECK_THAT(document, ContainsSubstring(R"({"id": 4, "kind": "plugin", "role": "effect", "format": "clap", "plugin": "org.example.delay")"));
 
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
-    CHECK(opened.track(midi).instrument->format == evenflow::engine::PluginFormat::vst3);
-    CHECK(opened.track(midi).plugin_effects[0].format == evenflow::engine::PluginFormat::vst3);
-    CHECK(opened.track(midi).plugin_effects[1].format == evenflow::engine::PluginFormat::clap);
+    CHECK(opened.track(midi).instrument()->format == evenflow::engine::PluginFormat::vst3);
+    CHECK(opened.track(midi).effects()[0]->format == evenflow::engine::PluginFormat::vst3);
+    CHECK(opened.track(midi).effects()[1]->format == evenflow::engine::PluginFormat::clap);
     CHECK(project_document(opened) == document);
 }
 
@@ -936,7 +919,7 @@ TEST_CASE("A document with an Instrument where none can be, or a broken one, is 
                     ProjectFileError);
     // An id used twice.
     CHECK_THROWS_AS(read_project_document(
-                        changed(R"("instrument": {"id": 2)", R"("instrument": {"id": 1)"),
+                        changed(R"({"id": 2, "kind": "plugin")", R"({"id": 1, "kind": "plugin")"),
                         folder.path()),
                     ProjectFileError);
 }
@@ -975,9 +958,9 @@ TEST_CASE("A document without CV level devices opens as it always did",
     Project project(folder.path(), 1);
     (void)project.add_audio_track("Audio");
     const std::string document = project_document(project);
-    CHECK(document.find("cv_levels") == std::string::npos);
+    CHECK(document.find("chain") == std::string::npos);
     const Project opened = read_project_document(document, folder.path());
-    CHECK(opened.tracks()[0].cv_level_devices.empty());
+    CHECK(opened.tracks()[0].devices_of<CvLevelDevice>().empty());
 }
 
 TEST_CASE("A document with a broken CV level device is refused, saying where",
@@ -986,7 +969,7 @@ TEST_CASE("A document with a broken CV level device is refused, saying where",
     TempFolder folder;
     Project project(folder.path(), 0);
     const TrackId track = project.add_audio_track("Audio");
-    (void)project.add_cv_level_device(track, "Pitch", 2.5);
+    (void)project.add_device(track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     const std::string good = project_document(project);
     CHECK_NOTHROW((void)read_project_document(good, folder.path()));
 
@@ -1012,7 +995,7 @@ TEST_CASE("A document with a broken CV level device is refused, saying where",
     // An id of its own, below next_id and not used twice.
     CHECK_THROWS_AS(read_project_document(changed("{\"id\": 2,", "{\"id\": 1,"), folder.path()),
                     ProjectFileError);
-    CHECK_THROWS_AS(read_project_document(changed("\"cv_levels\": [", "\"cv_levels\": 4, \"x\": ["),
+    CHECK_THROWS_AS(read_project_document(changed("\"chain\": [", "\"chain\": 4, \"x\": ["),
                                           folder.path()),
                     ProjectFileError);
 }
@@ -1179,11 +1162,11 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "transpose", "detune_cents", "preserve_formants", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
-        "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
-        "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin",
-        "instrument", "pitch_gate", "reference_note", "fine_tune_cents", "bend_range",
-        "gate_volts", "retrigger_ms", "velocity_max_volts", "voices", "gate", "clocks",
-        "pulses_per_quarter", "width_mode", "width_percent", "width_ms"};
+        "loop_length", "chain", "output", "level_volts", "midi_output", "port",
+        "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
+        "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
+        "velocity_max_volts", "voices", "gate", "pulses_per_quarter", "width_mode",
+        "width_percent", "width_ms"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

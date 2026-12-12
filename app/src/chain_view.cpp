@@ -6,7 +6,6 @@
 #include "value_slider.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -291,11 +290,11 @@ class PitchGateOutputsCard final : public Card {
 public:
     PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
-        set_up(pitch_, engine::PitchGateOutput::pitch,
+        set_up(pitch_, &engine::PitchGateVoiceOutputs::pitch,
                "The CV output the pitch (1 V per octave) is sent to");
-        set_up(gate_, engine::PitchGateOutput::gate,
+        set_up(gate_, &engine::PitchGateVoiceOutputs::gate,
                "The CV output the gate is sent to: high while a note is held");
-        set_up(velocity_, engine::PitchGateOutput::velocity,
+        set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
                "The CV output the velocity is sent to; none sends no velocity");
     }
 
@@ -307,9 +306,9 @@ public:
             return;
         }
         outputs_ = view.cv_outputs;
-        show(pitch_, "Pitch", view.pitch_gate->pitch, current_[0]);
-        show(gate_, "Gate", view.pitch_gate->gate, current_[1]);
-        show(velocity_, "Velocity", view.pitch_gate->velocity, current_[2]);
+        show(pitch_, "Pitch", view.pitch_gate->pitch, current_.pitch);
+        show(gate_, "Gate", view.pitch_gate->gate, current_.gate);
+        show(velocity_, "Velocity", view.pitch_gate->velocity, current_.velocity);
         set_caption("Pitch and gate: CV outputs",
                     !view.pitch_gate->pitch.found || !view.pitch_gate->gate.found
                         || !view.pitch_gate->velocity.found);
@@ -327,7 +326,8 @@ public:
     }
 
 private:
-    void set_up(juce::TextButton& button, engine::PitchGateOutput which, const juce::String& tip)
+    void set_up(juce::TextButton& button, ChainModel::PitchGateOutput which,
+                const juce::String& tip)
     {
         add_button(button, tip + "; mark outputs as CV in the audio settings");
         button.onClick = [this, &button, which] {
@@ -335,8 +335,7 @@ private:
             for (const CvOutputChoice& output : outputs_) {
                 names.push_back(output.name);
             }
-            const auto index = static_cast<std::size_t>(which);
-            show_names(button, names, current_[index], "None: send nothing",
+            show_names(button, names, current_.*which, "None: send nothing",
                        [chain = &model(), target = target_,
                         which](const std::optional<std::string>& output) {
                            return chain->set_pitch_gate_output(target, which, output);
@@ -362,7 +361,7 @@ private:
     juce::TextButton gate_{"Gate: none"};
     juce::TextButton velocity_{"Velocity: none"};
     std::vector<CvOutputChoice> outputs_;
-    std::array<std::optional<std::string>, 3> current_;
+    engine::PitchGateVoiceOutputs current_;
 };
 
 // A card of labelled sliders for settings of the pitch and gate device, two

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The limits of a Device's settings (devices.hpp), for what a kind describes of
+// itself: whoever sets one and whoever reads one from a document refuse the
+// same values in the same words. Internal.
+
+#include <evenflow/engine/devices.hpp>
+
+#include "json.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace evenflow::engine::detail {
+
+// Calls `refuse(key, message)`, which must throw, for a setting outside its
+// limits.
+template <typename Refuse>
+class DeviceLimits {
+public:
+    explicit DeviceLimits(Refuse refuse) : refuse_(std::move(refuse)) {}
+
+    void output(std::string_view key, const std::optional<std::string>& name) const
+    {
+        if (name && name->empty()) {
+            refuse_(key, quoted(key) + " must name a CV output, or none");
+        }
+    }
+
+    void number(std::string_view key, double value) const
+    {
+        if (!std::isfinite(value)) {
+            refuse_(key, quoted(key) + " must be a finite number");
+        }
+    }
+
+    void number(std::string_view key, double value, double least, double most) const
+    {
+        if (!(value >= least && value <= most)) {
+            refuse_(key, quoted(key) + " must be from " + shown(least) + " to " + shown(most));
+        }
+    }
+
+    void whole(std::string_view key, double value, int least, int most) const
+    {
+        number(key, value, least, most);
+        if (value != std::floor(value)) {
+            refuse_(key, quoted(key) + " must be a whole number");
+        }
+    }
+
+    template <typename Whole, std::size_t Count>
+    void choice(std::string_view key, double value, const std::array<Whole, Count>& allowed) const
+    {
+        std::string list;
+        for (const Whole one : allowed) {
+            if (value == static_cast<double>(one)) {
+                return;
+            }
+            list += (list.empty() ? "" : ", ") + shown(one);
+        }
+        refuse_(key, quoted(key) + " must be one of " + list);
+    }
+
+    template <typename Value, std::size_t Count>
+    void word(std::string_view key, Value value,
+              const std::array<SettingWord<Value>, Count>& words) const
+    {
+        for (const SettingWord<Value>& one : words) {
+            if (value == one.value) {
+                return;
+            }
+        }
+        refuse_(key, quoted(key) + " must be " + choices(words));
+    }
+
+    void name(std::string_view key, const std::string& text) const
+    {
+        if (text.empty()) {
+            refuse_(key, quoted(key) + " must not be empty");
+        }
+    }
+
+    void text(std::string_view, const std::string&) const {}
+    void flag(std::string_view, bool, bool) const {}
+
+    template <typename Item>
+    void each(std::string_view key, const std::vector<Item>& items, std::size_t most) const
+    {
+        count(key, items.size(), most);
+        for (const Item& item : items) {
+            Item::describe(item, *this);
+        }
+    }
+
+    // That a list has 1 to `most` items.
+    void count(std::string_view key, std::size_t items, std::size_t most) const
+    {
+        if (items < 1 || items > most) {
+            refuse_(key, quoted(key) + " must list 1 to " + std::to_string(most));
+        }
+    }
+
+    // The words, as a message lists them.
+    template <typename Value, std::size_t Count>
+    [[nodiscard]] static std::string choices(const std::array<SettingWord<Value>, Count>& words)
+    {
+        std::string list;
+        for (const SettingWord<Value>& one : words) {
+            list += (list.empty() ? "" : " or ") + quoted(one.word);
+        }
+        return list;
+    }
+
+private:
+    [[nodiscard]] static std::string quoted(std::string_view text)
+    {
+        return "\"" + std::string(text) + "\"";
+    }
+
+    [[nodiscard]] static std::string shown(double value)
+    {
+        return json::Value::number(value).text();
+    }
+
+    Refuse refuse_;
+};
+
+} // namespace evenflow::engine::detail

@@ -105,9 +105,9 @@ TEST_CASE("Choosing an instrument puts it on the track, as an unsaved change", "
 
     CHECK(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
 
-    REQUIRE(rig.track().instrument);
-    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.recorder-instrument");
-    CHECK(rig.track().instrument->name == "Evenflow Test Recorder Instrument");
+    REQUIRE(rig.track().instrument() != nullptr);
+    CHECK(rig.track().instrument()->plugin_id == "org.evenflow.test.recorder-instrument");
+    CHECK(rig.track().instrument()->name == "Evenflow Test Recorder Instrument");
     CHECK(rig.session.has_unsaved_changes());
     const auto view = rig.chain.view();
     REQUIRE(view.instrument);
@@ -122,8 +122,8 @@ TEST_CASE("Choosing another instrument replaces the first", "[app][TRK-1]")
 
     CHECK(rig.chain.choose_instrument(target, choice_of(Kind::crash)).empty());
 
-    REQUIRE(rig.track().instrument);
-    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.crash");
+    REQUIRE(rig.track().instrument() != nullptr);
+    CHECK(rig.track().instrument()->plugin_id == "org.evenflow.test.crash");
 }
 
 TEST_CASE("The instrument can be taken away", "[app][TRK-1]")
@@ -133,7 +133,7 @@ TEST_CASE("The instrument can be taken away", "[app][TRK-1]")
     (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
 
     CHECK(rig.chain.remove_instrument(target).empty());
-    CHECK_FALSE(rig.track().instrument);
+    CHECK(rig.track().instrument() == nullptr);
     CHECK_FALSE(rig.chain.view().instrument);
     // Taking away what is not there is nothing.
     CHECK(rig.chain.remove_instrument(target).empty());
@@ -149,7 +149,7 @@ TEST_CASE("An effect cannot be put in the Instrument position", "[app][PLG-4]")
         rig.chain.choose_instrument(target, choice_of(Kind::recorder_effect));
 
     CHECK_FALSE(message.empty());
-    CHECK_FALSE(rig.track().instrument);
+    CHECK(rig.track().instrument() == nullptr);
     CHECK_FALSE(rig.session.has_unsaved_changes());
 }
 
@@ -160,7 +160,7 @@ TEST_CASE("An Audio Track takes no Instrument", "[app][PLG-4]")
     const auto target = rig.chain.view().target;
 
     CHECK_FALSE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
-    CHECK_FALSE(rig.session.project().tracks()[0].instrument);
+    CHECK(rig.session.project().tracks()[0].instrument() == nullptr);
 }
 
 TEST_CASE("A plugin that is no longer found is not chosen", "[app][PLG-50]")
@@ -170,7 +170,7 @@ TEST_CASE("A plugin that is no longer found is not chosen", "[app][PLG-50]")
     InstrumentChoice gone{PluginFormat::clap, "org.example.gone", "Gone", ""};
 
     CHECK_FALSE(rig.chain.choose_instrument(target, gone).empty());
-    CHECK_FALSE(rig.track().instrument);
+    CHECK(rig.track().instrument() == nullptr);
 }
 
 TEST_CASE("A choice made after the selection moved goes to the track it was opened for",
@@ -182,8 +182,8 @@ TEST_CASE("A choice made after the selection moved goes to the track it was open
 
     CHECK(rig.chain.choose_instrument(opened_for, choice_of(Kind::recorder_instrument)).empty());
 
-    CHECK(rig.track().instrument);
-    CHECK_FALSE(rig.session.project().tracks()[0].instrument);
+    CHECK(rig.track().instrument() != nullptr);
+    CHECK(rig.session.project().tracks()[0].instrument() == nullptr);
 }
 
 TEST_CASE("A choice for a track that was deleted changes nothing", "[app][UI-4]")
@@ -200,7 +200,7 @@ TEST_CASE("A choice for a track that was deleted changes nothing", "[app][UI-4]"
 
     CHECK_FALSE(message.empty());
     for (const auto& track : rig.session.project().tracks()) {
-        CHECK_FALSE(track.instrument);
+        CHECK(track.instrument() == nullptr);
     }
     CHECK_FALSE(rig.chain.remove_instrument(opened_for).empty());
 }
@@ -219,7 +219,7 @@ TEST_CASE("A choice made after another Project was opened changes nothing", "[ap
         rig.chain.choose_instrument(opened_for, choice_of(Kind::recorder_instrument));
 
     CHECK_FALSE(message.empty());
-    CHECK_FALSE(rig.session.project().tracks()[rig.midi].instrument);
+    CHECK(rig.session.project().tracks()[rig.midi].instrument() == nullptr);
     CHECK_FALSE(rig.session.has_unsaved_changes());
 }
 
@@ -240,10 +240,10 @@ TEST_CASE("An instrument that is not installed stays in the Project and is shown
     REQUIRE(view.instrument);
     CHECK(view.instrument->state == InstrumentStatus::State::not_found);
     CHECK(view.instrument->text.find("Evenflow Test Recorder Instrument") != std::string::npos);
-    REQUIRE(rig.track().instrument);
+    REQUIRE(rig.track().instrument() != nullptr);
     // It can be replaced, or taken away, like any other.
     CHECK(chain.choose_instrument(view.target, choice_of(Kind::crash)).empty());
-    CHECK(rig.track().instrument->plugin_id == "org.evenflow.test.crash");
+    CHECK(rig.track().instrument()->plugin_id == "org.evenflow.test.crash");
 }
 
 TEST_CASE("The instrument is still there after saving and opening the Project", "[app][TRK-1][PRJ-2]")
@@ -256,7 +256,7 @@ TEST_CASE("The instrument is still there after saving and opening the Project", 
     rig.session.open(rig.elsewhere.path() / "Song");
 
     REQUIRE(rig.session.project().tracks().size() > rig.midi);
-    const auto& instrument = rig.session.project().tracks()[rig.midi].instrument;
+    const auto* const instrument = rig.session.project().tracks()[rig.midi].instrument();
     REQUIRE(instrument);
     CHECK(instrument->plugin_id == "org.evenflow.test.recorder-instrument");
     rig.session.grid().select_track(rig.midi);
@@ -280,22 +280,22 @@ TEST_CASE("A device on the chain can be switched off and on, as an unsaved chang
     rig.save_baseline();
 
     CHECK(rig.chain.set_device_enabled(target, effect, false).empty());
-    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
+    CHECK_FALSE(rig.track().effects().at(0)->enabled);
     CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
     CHECK(rig.chain.view().instrument_enabled);
     CHECK(rig.session.has_unsaved_changes());
 
     CHECK(rig.chain.set_device_enabled(target, instrument, false).empty());
-    CHECK_FALSE(rig.track().instrument->enabled);
+    CHECK_FALSE(rig.track().instrument()->enabled);
     CHECK_FALSE(rig.chain.view().instrument_enabled);
 
     // One undo step each.
     REQUIRE(rig.session.history().can_undo());
     rig.session.history().undo();
-    CHECK(rig.track().instrument->enabled);
-    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
+    CHECK(rig.track().instrument()->enabled);
+    CHECK_FALSE(rig.track().effects().at(0)->enabled);
     rig.session.history().undo();
-    CHECK(rig.track().plugin_effects.at(0).enabled);
+    CHECK(rig.track().effects().at(0)->enabled);
 
     // Switching it to the state it is in is nothing: no step, no change.
     rig.session.history().redo();
@@ -304,10 +304,10 @@ TEST_CASE("A device on the chain can be switched off and on, as an unsaved chang
     CHECK_FALSE(rig.session.history().can_redo());
     // So one undo still takes back the Instrument's switch, the last one made.
     rig.session.history().undo();
-    CHECK(rig.track().instrument->enabled);
-    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
+    CHECK(rig.track().instrument()->enabled);
+    CHECK_FALSE(rig.track().effects().at(0)->enabled);
     CHECK(rig.chain.set_device_enabled(target, effect, true).empty());
-    CHECK(rig.track().plugin_effects.at(0).enabled);
+    CHECK(rig.track().effects().at(0)->enabled);
 }
 
 TEST_CASE("Switching off a device that is not on the track, or on a track that is gone, does nothing",
@@ -321,7 +321,7 @@ TEST_CASE("Switching off a device that is not on the track, or on a track that i
     auto gone = target;
     gone.track = evenflow::engine::TrackId{999};
     CHECK_FALSE(rig.chain.set_device_enabled(gone, rig.chain.view().effects.at(0).id, false).empty());
-    CHECK(rig.track().plugin_effects.at(0).enabled);
+    CHECK(rig.track().effects().at(0)->enabled);
 }
 
 TEST_CASE("An effect can be moved earlier or later in the chain", "[app][TRK-2]")
@@ -329,7 +329,9 @@ TEST_CASE("An effect can be moved earlier or later in the chain", "[app][TRK-2]"
     Rig rig;
     const auto target = rig.chain.view().target;
     (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+    // Devices of another kind between them make no difference.
     for (int n = 0; n < 3; ++n) {
+        (void)rig.session.project().add_device(target.track, evenflow::engine::CvLevelDevice{});
         (void)rig.chain.add_effect(target, choice_of(Kind::recorder_effect));
     }
     const auto ids = [&] {
