@@ -21,6 +21,7 @@ add_executable(evenflow_tests
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
     app/mixer_model_test.cpp
+    app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/parameter_panel_model_test.cpp
     app/plugin_catalog_test.cpp
@@ -65,6 +66,8 @@ add_executable(evenflow_tests
     engine/meter_test.cpp
     engine/mixer_playback_test.cpp
     engine/mixer_test.cpp
+    engine/modulation_document_test.cpp
+    engine/modulation_playback_test.cpp
     engine/metronome_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp

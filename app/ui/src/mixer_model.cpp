@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 
 namespace evenflow::app {
 
@@ -50,12 +51,22 @@ std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) con
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
-    return {.name = column.name,
-            .colour = column.colour,
-            .volume_db = column.mixer.volume_db,
-            .pan = column.mixer.pan,
-            .mute = column.mixer.mute,
-            .solo = column.mixer.solo};
+    StripView view{.name = column.name,
+                   .colour = column.colour,
+                   .volume_db = column.mixer.volume_db,
+                   .pan = column.mixer.pan,
+                   .mute = column.mixer.mute,
+                   .solo = column.mixer.solo,
+                   .modulated = std::ranges::any_of(project_.amounts(), [&column](const auto& amount) {
+                       const auto* volume =
+                           std::get_if<engine::TrackVolumeDestination>(&amount.destination);
+                       return volume != nullptr && volume->track == column.id;
+                   }),
+                   .modulated_volume_db = std::nullopt};
+    if (view.modulated) {
+        view.modulated_volume_db = engine_.modulated_volume_db(column.id);
+    }
+    return view;
 }
 
 void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)

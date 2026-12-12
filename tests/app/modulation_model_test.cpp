@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A track's LFOs, the mapping workflow and the modulation panel (MOD-6,
+// MOD-10, UI-5, LFO-1), and the mixer's modulated mark, without widgets.
+
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <variant>
+
+using namespace evenflow::app;
+using Catch::Approx;
+using evenflow::engine::AudioFormat;
+using evenflow::engine::Engine;
+using evenflow::engine::ModulationAmount;
+using evenflow::engine::OfflineRenderer;
+using evenflow::engine::TrackVolumeDestination;
+using evenflow::test::TempFolder;
+
+namespace {
+
+struct Rig {
+    TempFolder scratch;
+    Engine engine;
+    ProjectSession session{engine, scratch.path() / "Untitled"};
+    std::chrono::steady_clock::time_point now{};
+    ModulationModel modulation{session, engine, [this] { return now; }};
+    std::size_t first = 0;
+    std::size_t second = 0;
+
+    Rig()
+    {
+        first = session.grid().add_audio_track();
+        second = session.grid().add_audio_track();
+        session.grid().rename_track(first, "Drums");
+        session.grid().rename_track(second, "Bass");
+        session.grid().select_track(first);
+    }
+
+    evenflow::engine::TrackId id(std::size_t track) { return session.project().tracks().at(track).id; }
+    ModulationModel::Target target(std::size_t track)
+    {
+        return {session.generation(), id(track)};
+    }
+    const std::vector<ModulationAmount>& amounts() { return session.project().amounts(); }
+};
+
+} // namespace
+
+TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LFO-1]")
+{
+    Rig rig;
+    rig.session.grid().clear_selection();
+    CHECK_FALSE(rig.modulation.view().shown);
+
+    rig.session.grid().select_track(rig.first);
+    auto view = rig.modulation.view();
+    REQUIRE(view.shown);
+    CHECK(view.track_name == "Drums");
+    CHECK(view.lfos.empty());
+    CHECK_FALSE(view.selected);
+
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    view = rig.modulation.view();
+    REQUIRE(view.lfos.size() == 2);
+    CHECK(view.lfos[0].name == "LFO 1");
+    CHECK(view.lfos[1].name == "LFO 2");
+    CHECK(view.lfos[0].rate_hz == 1.0);
+    CHECK(view.lfos[0].waveform == "Sine");
+    // A new LFO is the selected one, whose Amounts the panel lists.
+    REQUIRE(view.selected);
+    CHECK(*view.selected == view.lfos[1].id);
+    CHECK(rig.session.has_unsaved_changes());
+
+    // The other track has its own.
+    rig.session.grid().select_track(rig.second);
+    CHECK(rig.modulation.view().lfos.empty());
+    CHECK_FALSE(rig.modulation.view().selected);
+}
+
+TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app][MOD-10][UI-5]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+
+    // Clicking a volume does nothing until a Source is picked.
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    CHECK(rig.amounts().empty());
+
+    rig.modulation.start_mapping(lfo);
+    CHECK(rig.modulation.mapping());
+    CHECK(rig.modulation.view().mapping);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    // One click maps once: the workflow ends with it.
+    CHECK_FALSE(rig.modulation.mapping());
+
+    REQUIRE(rig.amounts().size() == 1);
+    const ModulationAmount& amount = rig.amounts()[0];
+    CHECK(amount.source == lfo);
+    CHECK(std::get<TrackVolumeDestination>(amount.destination).track == rig.id(rig.first));
+    CHECK(amount.mode == evenflow::engine::ModulationMode::offset);
+    CHECK(amount.strength == ModulationAmount::default_strength);
+
+    const auto view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].id == amount.id);
+    CHECK(view.amounts[0].destination == "Drums: Volume");
+    CHECK(view.amounts[0].strength == Approx(0.25));
+    CHECK(view.amounts[0].curve == "Straight");
+    CHECK(view.amounts[0].mode == "Offset");
+    CHECK(rig.session.history().undo_name() == "Map Modulation");
+
+    // Mapping again adds another Amount: there is no limit (MOD-9).
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    CHECK(rig.modulation.view().amounts.size() == 2);
+}
+
+TEST_CASE("Mapping can be cancelled, and refuses another track's volume", "[app][MOD-10]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+
+    rig.modulation.start_mapping(lfo);
+    rig.modulation.cancel_mapping();
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+
+    // A track's LFO reaches only its own track for now; the message says so
+    // and the workflow ends.
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK(rig.amounts().empty());
+
+    // An LFO removed while mapping maps nothing.
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    CHECK(rig.amounts().empty());
+}
+
+TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-5][MOD-2]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    const auto amount = rig.amounts().at(0).id;
+
+    const auto spec = ModulationModel::strength_control();
+    CHECK(spec.min == -100.0);
+    CHECK(spec.max == 100.0);
+    CHECK(spec.unit == "%");
+    CHECK(ModulationModel::strength_from_control(-40.0) == Approx(-0.4));
+    CHECK(ModulationModel::control_from_strength(0.25) == Approx(25.0));
+
+    const Gesture drag = Gesture::start();
+    REQUIRE(rig.modulation.set_strength(amount, 0.4, drag).empty());
+    rig.now += std::chrono::milliseconds(10);
+    REQUIRE(rig.modulation.set_strength(amount, -0.6, drag).empty());
+    CHECK(rig.amounts().at(0).strength == Approx(-0.6));
+    CHECK(rig.modulation.view().amounts.at(0).strength == Approx(-0.6));
+    CHECK(rig.session.history().undo_name() == "Change Modulation Strength");
+
+    // Beyond the range is clamped; what is not a number is refused.
+    REQUIRE(rig.modulation.set_strength(amount, 3.0).empty());
+    CHECK(rig.amounts().at(0).strength == 1.0);
+    CHECK_FALSE(rig.modulation.set_strength(amount, std::nan("")).empty());
+
+    // The drag is one undo step, back to where it started.
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().at(0).strength == Approx(-0.6));
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().at(0).strength == Approx(0.25));
+    REQUIRE(rig.session.redo());
+    CHECK(rig.amounts().at(0).strength == Approx(-0.6));
+
+    // The held-back hand-over happens on a later poll (no throw either way).
+    rig.now += ModulationModel::strength_interval;
+    rig.modulation.poll();
+}
+
+TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][PRJ-30]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    const auto amount = rig.amounts().at(0).id;
+
+    REQUIRE(rig.modulation.remove_amount(amount).empty());
+    CHECK(rig.amounts().empty());
+    CHECK(rig.modulation.view().amounts.empty());
+    CHECK(rig.session.history().undo_name() == "Remove Modulation");
+    CHECK_FALSE(rig.modulation.remove_amount(amount).empty());
+
+    REQUIRE(rig.session.undo());
+    REQUIRE(rig.amounts().size() == 1);
+    CHECK(rig.amounts()[0].id == amount);
+    CHECK(rig.modulation.view().amounts.size() == 1);
+
+    // Removing the LFO removes its Amounts too, as one step.
+    REQUIRE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
+    CHECK(rig.amounts().empty());
+    CHECK(rig.modulation.view().lfos.empty());
+    CHECK(rig.session.history().undo_name() == "Remove LFO");
+    REQUIRE(rig.session.undo());
+    CHECK(rig.modulation.view().lfos.size() == 1);
+    CHECK(rig.amounts().size() == 1);
+    REQUIRE(rig.session.redo());
+    CHECK(rig.amounts().empty());
+}
+
+TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    const auto spec = ModulationModel::rate_control();
+    CHECK(spec.unit == "Hz");
+    CHECK(spec.default_value == 1.0);
+
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 4.5).empty());
+    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 4.5);
+    CHECK(rig.session.history().undo_name() == "Change LFO Rate");
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
+    CHECK(rig.modulation.view().lfos.at(0).rate_hz == evenflow::engine::Lfo::max_rate_hz);
+}
+
+TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")
+{
+    Rig rig;
+    const auto stale = rig.target(rig.second);
+    rig.session.grid().remove_track(rig.second);
+    CHECK_FALSE(rig.modulation.add_lfo(stale).empty());
+    for (const auto& track : rig.session.project().tracks()) {
+        CHECK(track.modulators.empty());
+    }
+    CHECK(rig.session.history().undo_name() != "Add LFO");
+}
+
+TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-6][MIX-1]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel mixer{rig.session.project(), rig.engine, &rig.session.history()};
+    OfflineRenderer renderer(rig.engine, stereo);
+    mixer.set_volume_db(rig.first, -6.0);
+
+    CHECK_FALSE(mixer.strip(rig.first).modulated);
+    CHECK_FALSE(mixer.strip(rig.first).modulated_volume_db);
+
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
+                                        rig.modulation.view().lfos.at(0).id, 2.0)
+                .empty());
+    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+
+    auto strip = mixer.strip(rig.first);
+    CHECK(strip.modulated);
+    CHECK(strip.volume_db == -6.0); // the Base Value, which the fader sets
+    CHECK_FALSE(mixer.strip(rig.second).modulated);
+
+    // The engine's value is polled: it moves from block to block.
+    (void)renderer.render(3200);
+    const auto before = mixer.strip(rig.first).modulated_volume_db;
+    (void)renderer.render(3200);
+    const auto after = mixer.strip(rig.first).modulated_volume_db;
+    REQUIRE(before);
+    REQUIRE(after);
+    CHECK(*before != *after);
+    CHECK(*after > -6.0 - 40.0);
+    CHECK(*after < 6.0);
+
+    // Removing the mapping takes the mark away.
+    REQUIRE(rig.modulation.remove_amount(rig.amounts().at(0).id).empty());
+    CHECK_FALSE(mixer.strip(rig.first).modulated);
+}
