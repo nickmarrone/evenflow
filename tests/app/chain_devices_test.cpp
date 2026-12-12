@@ -1266,3 +1266,107 @@ TEST_CASE("The chain shows a device as loading until the engine has it, and swit
     CHECK(processed() > on);
     CHECK(rig.engine.missing_plugins().empty());
 }
+
+// ---- Clock output devices (CV-30, CV-31) ----------------------------------------
+
+TEST_CASE("A clock device is added, sent to an output, set and removed on any track",
+          "[app][CV-30][CV-31]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+
+    CHECK(rig.chain.add_clock_device(target).empty());
+    REQUIRE(rig.audio_track().clock_devices.size() == 1);
+    // The first CV output, 4 pulses per quarter note at 50 %.
+    const ClockDevice& device = rig.audio_track().clock_devices[0];
+    CHECK(device.output == "Pitch");
+    CHECK(device.pulses_per_quarter == 4);
+    CHECK(device.width_mode == ClockWidthMode::percent);
+    CHECK(device.width_percent == 50.0);
+    CHECK(rig.changed());
+
+    auto view = rig.chain.view();
+    REQUIRE(view.clock_devices.size() == 1);
+    const DeviceId id = view.clock_devices[0].id;
+    CHECK(view.clock_devices[0].output_found);
+    CHECK(view.clock_devices[0].span_volts == 10.0);
+    CHECK_FALSE(view.clock_devices[0].clipping);
+    CHECK(view.clock_devices[0].width_control.unit == "%");
+
+    // A percentage is whole, as the control shows it.
+    CHECK(rig.chain.set_clock_width(target, id, 33.4).empty());
+    CHECK(rig.audio_track().clock_devices[0].width_percent == 33.0);
+    CHECK(rig.chain.set_clock_width(target, id, 50.0).empty());
+    CHECK(rig.chain.set_clock_rate(target, id, 24).empty());
+    CHECK(rig.chain.set_clock_width_mode(target, id, ClockWidthMode::milliseconds).empty());
+    CHECK(rig.chain.set_clock_width(target, id, 12.5).empty());
+    CHECK(rig.audio_track().clock_devices[0].pulses_per_quarter == 24);
+    CHECK(rig.audio_track().clock_devices[0].width_mode == ClockWidthMode::milliseconds);
+    CHECK(rig.audio_track().clock_devices[0].width_ms == 12.5);
+    CHECK(rig.audio_track().clock_devices[0].width_percent == 50.0); // kept
+    view = rig.chain.view();
+    CHECK(view.clock_devices[0].width_control.unit == "ms");
+
+    // A value beyond the control is held to its range.
+    CHECK(rig.chain.set_clock_width(target, id, 5000.0).empty());
+    CHECK(rig.audio_track().clock_devices[0].width_ms == ClockDevice::max_width_ms);
+
+    // Output "Mod" has a 1 V span: the 5 V pulse clips there (CV-4).
+    CHECK(rig.chain.set_clock_output(target, id, "Mod").empty());
+    CHECK(rig.chain.view().clock_devices[0].clipping);
+    CHECK(rig.chain.set_clock_output(target, id, std::nullopt).empty());
+    CHECK_FALSE(rig.audio_track().clock_devices[0].output.has_value());
+
+    CHECK(rig.chain.remove_clock_device(target, id).empty());
+    CHECK(rig.audio_track().clock_devices.empty());
+
+    // A MIDI Track takes one too.
+    const auto midi = rig.select_midi();
+    CHECK(rig.chain.add_clock_device(midi).empty());
+    CHECK(rig.midi_track().clock_devices.size() == 1);
+}
+
+TEST_CASE("The clock device's edits refuse what it cannot do, saying why",
+          "[app][CV-30][CV-31]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_clock_device(target).empty());
+    const DeviceId id = rig.chain.view().clock_devices.at(0).id;
+
+    CHECK_FALSE(rig.chain.set_clock_rate(target, id, 5).empty());
+    CHECK_FALSE(rig.chain.set_clock_output(target, id, "Nowhere").empty());
+    CHECK_FALSE(rig.chain.set_clock_width(target, id, std::nan("")).empty());
+    CHECK_FALSE(rig.chain.set_clock_rate(target, DeviceId{999}, 4).empty());
+    CHECK_FALSE(rig.chain.remove_clock_device(target, DeviceId{999}).empty());
+    CHECK(rig.audio_track().clock_devices[0].pulses_per_quarter == 4);
+    CHECK(rig.audio_track().clock_devices[0].output == "Pitch");
+    // Setting what is already set is no change.
+    rig.save_baseline();
+    CHECK(rig.chain.set_clock_rate(target, id, 4).empty());
+    CHECK_FALSE(rig.changed());
+}
+
+TEST_CASE("The clock width controls run over the limits of each mode", "[app][CV-31][UI-21]")
+{
+    const ControlSpec percent = ChainModel::clock_width_control(ClockWidthMode::percent);
+    CHECK(percent.min == ClockDevice::min_width_percent);
+    CHECK(percent.max == ClockDevice::max_width_percent);
+    CHECK(percent.default_value == 50.0);
+    const ControlSpec ms = ChainModel::clock_width_control(ClockWidthMode::milliseconds);
+    CHECK(ms.min == ClockDevice::min_width_ms);
+    CHECK(ms.max == ClockDevice::max_width_ms);
+    CHECK(ms.default_value == 5.0);
+}
+
+TEST_CASE("A clock device edit reaches the engine as pulses", "[app][CV-30]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_clock_device(target).empty());
+    REQUIRE(rig.engine.transport().play());
+    OfflineRenderer renderer(rig.engine, format);
+    const RenderedChannels out = renderer.render(2 * block);
+    // The pulse of the first frame is high on "Pitch" (channel 2).
+    CHECK(out[2].front() == Approx(0.5f));
+}

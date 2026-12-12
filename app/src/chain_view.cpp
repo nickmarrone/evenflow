@@ -17,7 +17,7 @@ namespace {
 
 constexpr int refreshes_per_second = 5;
 constexpr int left_width = 168;
-constexpr int add_width = 118;
+constexpr int add_width = 190;
 constexpr int row_height = 24;
 constexpr int parameters_width = 100;
 constexpr int gap = 6;
@@ -27,6 +27,7 @@ constexpr int instrument_width = 410;
 constexpr int midi_out_width = 220;
 constexpr int effect_width = 360;
 constexpr int cv_width = 300;
+constexpr int clock_width = 420;
 constexpr int pitch_gate_outputs_width = 420;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
@@ -69,6 +70,9 @@ std::string structure_of(const ChainModel::View& view)
     for (const auto& device : view.cv_devices) {
         key += " c" + std::to_string(static_cast<std::uint64_t>(device.id)) + "/"
                + std::to_string(device.span_volts);
+    }
+    for (const auto& device : view.clock_devices) {
+        key += " k" + std::to_string(static_cast<std::uint64_t>(device.id));
     }
     return key;
 }
@@ -613,6 +617,144 @@ private:
     std::string said_;
 };
 
+// A clock output device (CV-30, CV-31): the CV output, the rate, and the pulse
+// width as a share of the period or a fixed time.
+class ClockCard final : public Card {
+public:
+    ClockCard(ChainView& owner, const ChainModel::Target& target,
+              const ChainModel::ClockView& device)
+        : Card(owner, target), device_(device.id), width_(device.width_control)
+    {
+        add_button(output_, "The CV output this device sends its clock pulses to; mark outputs as "
+                            "CV in the audio settings");
+        output_.onClick = [this] {
+            std::vector<std::string> names;
+            for (const CvOutputChoice& output : outputs_) {
+                names.push_back(output.name);
+            }
+            show_names(output_, names, current_output_, "None: send nothing",
+                       [chain = &model(), target = target_,
+                        device = device_](const std::optional<std::string>& output) {
+                           return chain->set_clock_output(target, device, output);
+                       });
+        };
+        add_button(remove_, "Takes this device off the track");
+        remove_.onClick = [this] { done(model().remove_clock_device(target_, device_)); };
+
+        for (const std::uint8_t rate : engine::ClockDevice::rates) {
+            rate_.addItem(juce::String(rate) + " PPQ", rate);
+        }
+        rate_.setTooltip("Pulses per quarter note");
+        keep_focus_away(rate_);
+        rate_.onChange = [this] {
+            if (!updating_) {
+                done(model().set_clock_rate(target_, device_, rate_.getSelectedId()));
+            }
+        };
+        addAndMakeVisible(rate_);
+
+        mode_.addItem("%", 1);
+        mode_.addItem("ms", 2);
+        mode_.setTooltip("Pulse width as a share of the pulse period, or as a fixed time");
+        keep_focus_away(mode_);
+        mode_.onChange = [this] {
+            if (!updating_) {
+                done(model().set_clock_width_mode(target_, device_,
+                                                  mode_.getSelectedId() == 2
+                                                      ? engine::ClockWidthMode::milliseconds
+                                                      : engine::ClockWidthMode::percent));
+            }
+        };
+        addAndMakeVisible(mode_);
+
+        width_.setSliderStyle(juce::Slider::LinearHorizontal);
+        width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
+        keep_focus_away(width_);
+        width_.setTooltip("The pulse width; double-click for the default");
+        width_.onValueChange = [this] {
+            if (updating_) {
+                return;
+            }
+            const std::string message =
+                model().set_clock_width(target_, device_, width_.getValue(), width_.gesture());
+            if (message != said_) {
+                said_ = message;
+                done(message);
+            }
+        };
+        addAndMakeVisible(width_);
+    }
+
+    int width() const override { return clock_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found =
+            std::ranges::find(view.clock_devices, device_, &ChainModel::ClockView::id);
+        if (found == view.clock_devices.end()) {
+            return;
+        }
+        outputs_ = view.cv_outputs;
+        current_output_ = found->output;
+        set_caption("Clock", found->clipping);
+        output_.setButtonText(!found->output       ? juce::String("No output")
+                              : !found->output_found ? text_of(*found->output) + " (missing)"
+                                                     : text_of(*found->output));
+        output_.setColour(juce::TextButton::textColourOffId,
+                          found->output_found ? getLookAndFeel().findColour(
+                                                    juce::TextButton::textColourOffId)
+                                              : juce::Colours::orange);
+        updating_ = true;
+        rate_.setSelectedId(found->pulses_per_quarter, juce::dontSendNotification);
+        const bool percent = found->width_mode == engine::ClockWidthMode::percent;
+        mode_.setSelectedId(percent ? 1 : 2, juce::dontSendNotification);
+        const ControlSpec& spec = found->width_control;
+        if (width_.getMinimum() != spec.min || width_.getMaximum() != spec.max) {
+            width_.setRange(spec.min, spec.max, spec.decimals == 0 ? 1.0 : 0.1);
+            width_.setTextValueSuffix(percent ? " %" : " ms");
+        }
+        const double value = percent ? found->width_percent : found->width_ms;
+        // Follows the Project unless the user is moving it.
+        if (!width_.isMouseButtonDown() && std::abs(width_.getValue() - value) > 1e-9) {
+            width_.setValue(value, juce::dontSendNotification);
+        }
+        updating_ = false;
+    }
+
+    void resized() override
+    {
+        auto top = first_row();
+        remove_.setBounds(top.removeFromRight(row_height));
+        top.removeFromRight(gap);
+        top.removeFromLeft(62); // the caption
+        output_.setBounds(top);
+        auto bottom = second_row();
+        rate_.setBounds(bottom.removeFromLeft(90));
+        bottom.removeFromLeft(gap);
+        mode_.setBounds(bottom.removeFromLeft(56));
+        bottom.removeFromLeft(gap);
+        width_.setBounds(bottom);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withWidth(60);
+    }
+
+private:
+    engine::DeviceId device_;
+    juce::TextButton output_{"No output"};
+    juce::TextButton remove_{"x"};
+    juce::ComboBox rate_;
+    juce::ComboBox mode_;
+    ValueSlider width_;
+    std::vector<CvOutputChoice> outputs_;
+    std::optional<std::string> current_output_;
+    std::string said_;
+    bool updating_ = false;
+};
+
 } // namespace
 
 // The cards side by side, as wide as they need, in a viewport.
@@ -656,6 +798,9 @@ public:
             }
             for (const auto& device : view.cv_devices) {
                 cards_.push_back(std::make_unique<CvCard>(owner, view.target, device));
+            }
+            for (const auto& device : view.clock_devices) {
+                cards_.push_back(std::make_unique<ClockCard>(owner, view.target, device));
             }
         }
         for (auto& card : cards_) {
@@ -731,7 +876,13 @@ ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog)
             done(model_.add_cv_level_device(view_.target));
         }
     };
-    for (auto* button : {&add_effect_, &add_cv_}) {
+    add_clock_.setTooltip("Adds a device that sends clock pulses to a CV output");
+    add_clock_.onClick = [this] {
+        if (view_.shown) {
+            done(model_.add_clock_device(view_.target));
+        }
+    };
+    for (auto* button : {&add_effect_, &add_cv_, &add_clock_}) {
         keep_focus_away(*button);
         addAndMakeVisible(*button);
     }
@@ -777,7 +928,8 @@ void ChainView::refresh()
                                ? "Audio effects follow the Instrument: choose one first"
                                : "Adds an audio effect at the end of this track's chain");
     add_cv_.setEnabled(view_.shown);
-    strip_->set_hint(view_.shown ? "No devices yet. Add an audio effect or a CV level device."
+    add_clock_.setEnabled(view_.shown);
+    strip_->set_hint(view_.shown ? "No devices yet. Add an audio effect, a CV level device or a clock."
                                  : "");
     const std::string structure = structure_of(view_);
     if (structure != structure_) {
@@ -795,7 +947,12 @@ void ChainView::resized()
     area.removeFromLeft(left_width);
     auto add = area.removeFromRight(add_width);
     add_effect_.setBounds(add.getX() + gap, 4, add_width - 2 * gap, row_height);
-    add_cv_.setBounds(add.getX() + gap, 4 + row_height + gap + 1, add_width - 2 * gap, row_height);
+    // The two CV devices share the second row.
+    auto second = juce::Rectangle<int>(add.getX() + gap, 4 + row_height + gap + 1,
+                                       add_width - 2 * gap, row_height);
+    add_cv_.setBounds(second.removeFromLeft((second.getWidth() - gap) / 2));
+    second.removeFromLeft(gap);
+    add_clock_.setBounds(second);
     viewport_.setBounds(area);
     strip_->layout(viewport_.getMaximumVisibleWidth());
 }

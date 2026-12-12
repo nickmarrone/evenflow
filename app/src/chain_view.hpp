@@ -17,7 +17,7 @@ namespace evenflow::app {
 // The chain area (UI-4): the selected track's devices as a row of cards, in
 // signal order, with room beside them for the track's Modulators later.
 //
-//   track name | Instrument | MIDI out | effects... | CV level devices... | add
+//   track name | Instrument | MIDI out | effects... | CV level devices... | clock devices... | add
 //
 // A MIDI Track shows its Instrument (TRK-1, PLG-4), picked from the instruments
 // the scan found or the pitch and gate device (CV-10), and, beside it, the MIDI
@@ -25,7 +25,8 @@ namespace evenflow::app {
 // The pitch and gate device has three more cards: the CV outputs of its pitch,
 // gate and velocity, and sliders for its settings (CV-11..CV-14). Audio effects (PLG-4) are picked
 // from the effects the scan found. A CV level device (CV-20) has a CV output
-// to send to and a slider for its level in volts (UI-21). The two add buttons
+// to send to and a slider for its level in volts (UI-21). A clock output device
+// (CV-30) has a CV output, a rate and a pulse width (CV-31). The add buttons
 // stay in view at the right; the cards scroll sideways when they do not fit.
 // An Instrument and each effect have a Parameters button, which opens the
 // generic parameter panel for that plugin in a window of its own (PLG-20).
@@ -107,6 +108,7 @@ private:
     std::unique_ptr<Strip> strip_;
     juce::TextButton add_effect_{"+ Effect..."};
     juce::TextButton add_cv_{"+ CV level"};
+    juce::TextButton add_clock_{"+ Clock"};
 };
 
 } // namespace evenflow::app

@@ -23,7 +23,9 @@
 // voice on their frames, and render_cv() writes the voltages of its outputs to
 // the CV outputs, through the same lines as the CV level devices. The voice's
 // held notes, gate and retrigger countdown are carried over to the next graph
-// by track, as the players are.
+// by track, as the players are. A clock output device (CV-30) adds its pulses
+// to the same lines, from the transport's ticks; the pulse in progress is
+// carried over by device.
 //
 // Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
@@ -673,6 +675,38 @@ struct PitchGateNode {
     PitchGateVoice voice;
 };
 
+// A clock output device as compiled (CV-30): its settings, the CV line its
+// pulses go to, and the pulse in progress, which the audio thread keeps and the
+// next graph takes over by device id, so an edit neither cuts a pulse short nor
+// starts it again.
+//
+// A pulse starts on the first frame at or after the tick of each subdivision of
+// the quarter note, from the transport's tick range, so it stays on the music
+// through tempo changes (CV-30). Only the frames left of the pulse are state.
+struct ClockNode {
+    static constexpr std::ptrdiff_t no_line = PitchGateNode::no_line;
+
+    DeviceId id{};
+    ClockDevice settings;
+    // The index in RenderGraph::cv_lines() of the CV output it sends to, or none.
+    std::ptrdiff_t line = no_line;
+    // Frames of the pulse in progress still to go, counted from the next frame.
+    std::uint32_t high_left = 0;
+
+    // Audio thread: adds the pulses of the `count` frames of the device block
+    // from frame `first` on to `volts`, one voltage a frame (volts[0] is frame
+    // `first`); null adds nothing but still advances the pulse. Nothing is
+    // added while the transport is stopped (CV-33).
+    void render(const TransportBlock& transport, std::size_t first, std::size_t count,
+                double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME;
+    // How many frames a pulse stays high when the pulse period is `period_frames`
+    // long (CV-31): its width, at least one frame. render() cuts it short where
+    // the next pulse comes first, so that the output is low in between.
+    [[nodiscard]] std::uint32_t width_frames(double period_frames,
+                                             double seconds_per_frame) const noexcept
+        EVENFLOW_REALTIME;
+};
+
 // Where a track's sound comes from in the block being rendered.
 enum class PluginChain : std::uint8_t {
     none,   // it has no plugins running in this graph: its clips, as they are
@@ -701,6 +735,8 @@ struct TrackNode {
     // A MIDI Track's pitch and gate device, in place of an Instrument (CV-10):
     // null without one. It has no plugin, so the track has no chain.
     std::unique_ptr<PitchGateNode> pitch_gate;
+    // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
+    std::vector<ClockNode> clocks;
     // Whether this graph runs them: a newer graph that takes the track over
     // runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
@@ -807,7 +843,7 @@ struct SceneNode {
 // of the channel, clamped to the output's span (CV-4). Fixed when the graph is
 // compiled; the audio thread only reads it, apart from `reported`.
 //
-// A line that pitch and gate devices send to (`dynamic`) has a voltage that
+// A line that pitch and gate or clock output devices send to (`dynamic`) has a voltage that
 // changes from sample to sample: the devices' voltages add to `volts`, and each
 // sample goes through the same calibration, span and clamp (sample_for(),
 // CV-2..CV-5). It is held in `scratch` for a run of frames before it is written.
@@ -823,7 +859,7 @@ struct CvLine {
     CvCalibration calibration;
     // The raw voltage the output is held at for calibration, if any (CV-3).
     std::optional<double> test_volts;
-    // A pitch and gate device sends to it.
+    // A pitch and gate device or a clock output device sends to it.
     bool dynamic = false;
     std::vector<double> scratch;
     // Audio thread: frames left in which a dynamic line still shows that it
@@ -951,8 +987,11 @@ public:
     // advances, whether or not its outputs go anywhere. `seconds_per_frame`
     // turns the retrigger gap into frames. `count` is at most what
     // reserve_block() made room for.
-    void render_cv(std::span<float* const> outputs, std::size_t first, std::size_t count,
-                   double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+    // The clock output devices' pulses (CV-30) are added on the same lines, from
+    // the ticks of `transport`.
+    void render_cv(const TransportBlock& transport, std::span<float* const> outputs,
+                   std::size_t first, std::size_t count, double seconds_per_frame) noexcept
+        EVENFLOW_REALTIME;
 
     // Audio thread: scales the first `frames` frames of Main's sum by Main's
     // volume (MIX-7).
