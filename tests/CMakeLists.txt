@@ -15,6 +15,7 @@ add_executable(evenflow_tests
     app/cv_calibration_flow_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
+    app/history_model_test.cpp
     app/meter_model_test.cpp
     app/mixer_model_test.cpp
     app/note_editor_model_test.cpp

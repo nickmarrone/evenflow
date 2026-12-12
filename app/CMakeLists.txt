@@ -13,6 +13,7 @@ add_library(evenflow_app_ui
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
+    ui/src/history_model.cpp
     ui/src/meter_model.cpp
     ui/src/mixer_model.cpp
     ui/src/note_editor_model.cpp
@@ -94,6 +95,7 @@ if(EVENFLOW_WITH_JACK)
         src/plugin_settings_page.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
+        src/history_window.cpp
         src/main.cpp
         src/meter_bar.cpp
         src/mixer_view.cpp
