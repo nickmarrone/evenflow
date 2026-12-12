@@ -45,6 +45,12 @@ ModulationAmount offset(std::uint64_t id, std::uint64_t source, double strength,
             .strength = strength};
 }
 
+// The strength of the Amount with this id, as a Destination.
+ModulationDestination strength_of(std::uint64_t id)
+{
+    return AmountDestination{AmountId{id}};
+}
+
 ModulationAmount range(std::uint64_t id, std::uint64_t source, double minimum, double maximum)
 {
     return {.id = AmountId{id},
@@ -67,9 +73,7 @@ struct One {
             values.add_lfo(lfo);
         }
         index = values.add(volume, range);
-        for (const ModulationAmount& amount : amounts) {
-            values.connect(amount);
-        }
+        values.connect(amounts);
         values.reserve_block(longest);
         values.set_base(index, base);
     }
@@ -487,6 +491,176 @@ TEST_CASE("A Destination with steps is at the nearest one", "[engine][MOD-8]")
     values = without.run(ramp + 10);
     CHECK(std::ranges::all_of(values, [](double value) { return value == std::round(value); }));
     CHECK(values.back() == 2.0);
+}
+
+TEST_CASE("An LFO modulates the strength of another's Amount", "[engine][MOD-7][MOD-13]")
+{
+    // Whichever of the two was made first.
+    std::vector<ModulationAmount> amounts{offset(1, 1, 0.2), offset(2, 2, 0.1, strength_of(1))};
+    if (GENERATE(false, true)) {
+        std::swap(amounts[0], amounts[1]);
+    }
+    One one(ten, 1.0, {lfo(1, 50.0), lfo(2, 3.0)}, amounts);
+    const std::vector<double> values = one.run(8000);
+    // A tenth of the strength's range, which is 2 wide, either way.
+    const auto strength = [](std::size_t n) { return 0.2 + 0.2 * sine(3.0, n); };
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength(n) * sine(50.0, n)).margin(1e-9));
+    }
+    REQUIRE(one.values.modulated(strength_of(1)));
+    CHECK(*one.values.modulated(strength_of(1)) == Approx(strength(7999)).margin(1e-9));
+    CHECK(one.values.modulated(strength_of(2)) == std::nullopt); // nothing moves that one
+}
+
+TEST_CASE("A modulated strength stays from -1 to +1, and a Range mapping sets it",
+          "[engine][MOD-7][MOD-3][MOD-1]")
+{
+    One one(ten, 0.0, {lfo(1, 50.0), lfo(2, 3.0)},
+            {offset(1, 1, 0.25), offset(2, 2, 1.0, strength_of(1))});
+    One set(ten, 0.0, {lfo(1, 50.0), lfo(2, 3.0)},
+            {offset(1, 1, 0.25),
+             {.id = AmountId{2},
+              .source = ModulatorId{2},
+              .destination = strength_of(1),
+              .mode = ModulationMode::range,
+              .minimum = -0.1,
+              .maximum = 0.3}});
+    const std::vector<double> clamped = one.run(4000);
+    const std::vector<double> driven = set.run(4000);
+    for (std::size_t n = 0; n < clamped.size(); ++n) {
+        INFO("frame " << n);
+        const double strength = std::clamp(0.25 + 2.0 * sine(3.0, n), -1.0, 1.0);
+        const double moved = std::clamp(10.0 * strength * sine(50.0, n), -5.0, 5.0);
+        REQUIRE(clamped[n] == Approx(moved).margin(1e-9));
+        REQUIRE(driven[n] == Approx(10.0 * (0.1 + 0.2 * sine(3.0, n)) * sine(50.0,
+                                                                             n)).margin(1e-9));
+    }
+}
+
+TEST_CASE("What moves the strength of a Range mapping does nothing", "[engine][MOD-7][MOD-3]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    One plain(ten, 0.0, lfos, {range(1, 1, -2.0, 2.0)});
+    One moved(ten, 0.0, lfos, {range(1, 1, -2.0, 2.0), offset(2, 2, 0.5, strength_of(1))});
+    CHECK(moved.run(1000) == plain.run(1000));
+    CHECK(moved.values.modulated(strength_of(1)) == std::nullopt);
+}
+
+TEST_CASE("Amounts that modulate each other use the strength of a block before where the loop "
+          "closes",
+          "[engine][MOD-15][MOD-7]")
+{
+    One one(ten, 1.0, {lfo(1, 50.0), lfo(2, 7.0)},
+            {offset(1, 1, 0.3, strength_of(2)), offset(2, 2, 0.2, strength_of(1)),
+             offset(3, 1, 0.1)});
+    // The second's strength needs the first's, which is the one a block late: it
+    // goes to where that was in a straight line.
+    double first = 0.3;
+    double second = 0.2;
+    double late = first;
+    std::size_t frame = 0;
+    for (const std::size_t frames : {256U, 64U, 1U, 200U, 256U, 256U, 37U}) {
+        const double from = late;
+        const double to = first;
+        for (std::size_t n = 0; n < frames; ++n, ++frame) {
+            late = from + (to - from) * static_cast<double>(n + 1) / static_cast<double>(frames);
+            second = std::clamp(0.2 + 2.0 * late * sine(50.0, frame), -1.0, 1.0);
+            first = std::clamp(0.3 + 2.0 * second * sine(7.0, frame), -1.0, 1.0);
+        }
+        one.values.run(frames, frame_seconds, ramp);
+        INFO("at frame " << frame);
+        REQUIRE(one.values.modulated(strength_of(1)));
+        REQUIRE(one.values.modulated(strength_of(2)));
+        CHECK(*one.values.modulated(strength_of(1)) == Approx(first).margin(1e-9));
+        CHECK(*one.values.modulated(strength_of(2)) == Approx(second).margin(1e-9));
+        // What is outside the loop is as it would be without.
+        CHECK(one.values.at(one.index).at(frames - 1)
+              == Approx(1.0 + sine(50.0, frame - 1)).margin(1e-9));
+    }
+}
+
+TEST_CASE("An Amount that modulates itself goes by its strength of a block before",
+          "[engine][MOD-15][MOD-7]")
+{
+    One one(ten, 0.0, {lfo(1, 50.0)}, {offset(1, 1, 0.4, strength_of(1))});
+    double strength = 0.4;
+    double late = strength;
+    for (std::size_t block = 0; block < 50; ++block) {
+        late = strength; // at the end of this block
+        strength = std::clamp(0.4 + 2.0 * late * sine(50.0, (block + 1) * 100 - 1), -1.0, 1.0);
+        one.values.run(100, frame_seconds, ramp);
+        REQUIRE(one.values.modulated(strength_of(1)));
+        CHECK(*one.values.modulated(strength_of(1)) == Approx(strength).margin(1e-9));
+    }
+}
+
+TEST_CASE("A long chain of Amounts, and a loop as long, are worked out", "[engine][MOD-7][MOD-15]")
+{
+    const bool loop = GENERATE(false, true);
+    constexpr std::uint64_t count = 1000;
+    std::vector<ModulationAmount> amounts;
+    for (std::uint64_t id = 1; id <= count; ++id) {
+        const bool last = id == count;
+        amounts.push_back(offset(id, 1, 0.01, last ? (loop ? strength_of(1) : volume)
+                                                   : strength_of(id + 1)));
+    }
+    One one(ten, 0.0, {lfo(1, 50.0)}, amounts);
+    const std::vector<double> values = one.run(1000);
+    CHECK(std::ranges::all_of(values, [](double value) { return std::abs(value) <= 5.0; }));
+    CHECK(one.values.modulated(strength_of(count)).has_value());
+    CHECK(one.values.modulated(volume).has_value() == !loop);
+}
+
+TEST_CASE("Modulation of a strength comes in, goes and takes its Amount with it without a step",
+          "[engine][MOD-7][MOD-12][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 40.0)};
+    const ModulationAmount moved = offset(1, 1, 0.2);
+    const ModulationAmount moving = offset(2, 2, 0.1, strength_of(1));
+    One plain(ten, 0.0, lfos, {moved});
+    std::vector<double> values = plain.run(270); // both LFOs are near their peaks
+    const auto go_on = [&values](One& next, const One& previous) {
+        next.values.take_over_from(previous.values);
+        const std::vector<double> more = next.run(960);
+        values.insert(values.end(), more.begin(), more.end());
+    };
+    One with(ten, 0.0, lfos, {moved, moving});
+    go_on(with, plain);
+    CHECK(values.back()
+          == Approx(10.0 * (0.2 + 0.2 * sine(40.0, values.size() - 1))
+                    * sine(50.0, values.size() - 1)).margin(1e-9));
+    One without(ten, 0.0, lfos, {moved});
+    go_on(without, with);
+    CHECK(values.back() == Approx(2.0 * sine(50.0, values.size() - 1)).margin(1e-9));
+    One again(ten, 0.0, lfos, {moved, moving});
+    go_on(again, without);
+    One gone(ten, 0.0, lfos, {});
+    go_on(gone, again);
+    CHECK(values.back() == 0.0);
+    // The LFO's own pace, and 4 over 100 frames.
+    CHECK(largest_step(values) < 0.1);
+}
+
+TEST_CASE("A loop goes on across an edit as if there had been none", "[engine][MOD-15][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 7.0)};
+    const std::vector<ModulationAmount> amounts{offset(1, 1, 0.3, strength_of(2)),
+                                                offset(2, 2, 0.2, strength_of(1))};
+    One whole(ten, 1.0, lfos, amounts);
+    One before(ten, 1.0, lfos, amounts);
+    One after(ten, 1.0, lfos, amounts);
+    (void)whole.run(512);
+    (void)before.run(512);
+    after.values.take_over_from(before.values);
+    (void)whole.run(700);
+    (void)after.run(700);
+    for (const std::uint64_t id : {1U, 2U}) {
+        REQUIRE(whole.values.modulated(strength_of(id)));
+        REQUIRE(after.values.modulated(strength_of(id)));
+        CHECK(*after.values.modulated(strength_of(id))
+              == Approx(*whole.values.modulated(strength_of(id))).margin(1e-12));
+    }
 }
 
 TEST_CASE("A setting of the document is found on the travel and back", "[engine][MOD-3][MIX-8]")

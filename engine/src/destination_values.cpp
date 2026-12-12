@@ -71,10 +71,27 @@ DestinationValues::Index DestinationValues::add(const ModulationDestination& des
                                                 const DestinationRange& range)
 {
     destinations_.push_back({.id = destination, .range = range});
-    return destinations_.size() - 1;
+    order_.push_back(destinations_.size() - 1);
+    return order_.back();
 }
 
-void DestinationValues::connect(const ModulationAmount& amount)
+void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
+{
+    // Every strength first: an Amount may move that of one that comes later.
+    for (const ModulationAmount& amount : amounts) {
+        if (amount.mode == ModulationMode::offset) {
+            Destination& strength =
+                destinations_[add(AmountDestination{amount.id}, DestinationRange::strength())];
+            strength.base = strength.last = amount.strength;
+        }
+    }
+    for (const ModulationAmount& amount : amounts) {
+        connect_one(amount);
+    }
+    put_in_order();
+}
+
+void DestinationValues::connect_one(const ModulationAmount& amount)
 {
     const std::size_t source = find_from(lfos_, amount.source, 0);
     const std::size_t place = find_from(destinations_, amount.destination, 0);
@@ -87,7 +104,8 @@ void DestinationValues::connect(const ModulationAmount& amount)
             {.id = amount.id,
              .source = source,
              .shape = {.curve = amount.curve, .unipolar = amount.unipolar},
-             .strength = amount.strength});
+             .strength = find_from(destinations_,
+                                   ModulationDestination{AmountDestination{amount.id}}, 0)});
         return;
     }
     const DestinationRange& range = destination.range;
@@ -96,6 +114,45 @@ void DestinationValues::connect(const ModulationAmount& amount)
                                        .shape = {.curve = amount.curve, .unipolar = true},
                                        .low = range.travel_of_setting(amount.minimum),
                                        .high = range.travel_of_setting(amount.maximum)};
+}
+
+void DestinationValues::put_in_order()
+{
+    // Down from each Destination to the strengths it needs, and those these need,
+    // without recursion: a chain of Amounts can be of any length.
+    enum class Mark : std::uint8_t { untouched, open, placed };
+    struct Visit {
+        Index destination = 0;
+        std::size_t next = 0; // of its Offsets
+    };
+    std::vector<Mark> marks(destinations_.size(), Mark::untouched);
+    std::vector<Visit> path;
+    const auto enter = [&](Index destination) {
+        marks[destination] = Mark::open;
+        path.push_back({.destination = destination});
+    };
+    order_.clear();
+    for (Index first = 0; first < destinations_.size(); ++first) {
+        if (marks[first] == Mark::untouched) {
+            enter(first);
+        }
+        while (!path.empty()) {
+            Visit& visit = path.back();
+            std::vector<Offset>& offsets = destinations_[visit.destination].offsets;
+            if (visit.next == offsets.size()) {
+                marks[visit.destination] = Mark::placed;
+                order_.push_back(visit.destination);
+                path.pop_back();
+                continue;
+            }
+            Offset& offset = offsets[visit.next++];
+            // One that is open needs this one, in turn.
+            offset.closes_loop = marks[offset.strength] == Mark::open;
+            if (marks[offset.strength] == Mark::untouched) {
+                enter(offset.strength);
+            }
+        }
+    }
 }
 
 void DestinationValues::reserve_block(std::size_t frames)
@@ -169,8 +226,10 @@ void DestinationValues::run(std::size_t frames, double seconds_per_frame,
     for (LfoSource& lfo : lfos_) {
         lfo.run(frames, seconds_per_frame);
     }
-    for (Destination& destination : destinations_) {
+    for (const Index index : order_) {
+        Destination& destination = destinations_[index];
         run(destination, frames, ramp_frames);
+        destination.last = destination.block.at(frames - 1);
     }
 }
 
@@ -226,9 +285,14 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     for (Offset& offset : destination.offsets) {
         const double* const source = lfos_[offset.source].output.data();
         offset.shape.set_targets(ramp_frames);
-        offset.ramp.set_target(offset.strength, ramp_frames);
+        offset.share.set_target(1.0, ramp_frames);
+        const Destination& strength = destinations_[offset.strength];
+        if (offset.closes_loop) {
+            offset.follow.set_target(strength.last, frames);
+        }
         for (std::size_t n = 0; n < frames; ++n) {
-            offset.added = offset.ramp.next() * offset.shape.next(source[n]);
+            const double by = offset.closes_loop ? offset.follow.next() : strength.block.at(n);
+            offset.added = offset.share.next() * by * offset.shape.next(source[n]);
             values[n] += offset.added;
         }
     }
@@ -285,11 +349,12 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
     EVENFLOW_REALTIME
 {
     base_ramp = previous.base_ramp;
+    last = previous.last;
     shown = previous.shown;
     // Its Amounts that are here go on, the others' part is left to fade out, and
     // those that are only here start from nothing.
     for (Offset& offset : offsets) {
-        offset.ramp.set_target(0.0, 0);
+        offset.share.set_target(0.0, 0);
     }
     double left = previous.leaving.value();
     std::size_t next = 0;
@@ -297,7 +362,8 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
         const std::size_t place = find_from(offsets, old.id, next);
         if (place < offsets.size()) {
             offsets[place].shape.take_over_from(old.shape);
-            offsets[place].ramp = old.ramp;
+            offsets[place].follow = old.follow;
+            offsets[place].share = old.share;
             offsets[place].added = old.added;
             next = place + 1;
         } else {

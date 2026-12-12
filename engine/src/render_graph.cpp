@@ -1529,9 +1529,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             destinations_.add_lfo(lfo);
         }
     }
-    for (const ModulationAmount& amount : project.amounts()) {
-        destinations_.connect(amount);
-    }
+    destinations_.connect(project.amounts());
     follow_modulated_levels();
     set_mixer(project);
 

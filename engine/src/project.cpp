@@ -210,6 +210,18 @@ void Project::remove_track(TrackId track)
     drop_loose_amounts();
 }
 
+namespace {
+
+// What `original` was copied to, if it was.
+template <typename Id>
+std::optional<Id> copy_among(const std::vector<std::pair<Id, Id>>& copies, Id original)
+{
+    const auto found = std::ranges::find(copies, original, &std::pair<Id, Id>::first);
+    return found == copies.end() ? std::nullopt : std::optional<Id>(found->second);
+}
+
+} // namespace
+
 TrackId Project::duplicate_track(TrackId track)
 {
     // Copied first: adding to tracks_ may move the original.
@@ -242,38 +254,45 @@ TrackId Project::duplicate_track(TrackId track)
     // original's are the Source, and otherwise by the same Source. What the
     // original's LFOs do to other tracks is not copied, so those stay as they
     // are (MOD-11).
-    const auto redirect = [&](ModulationDestination& destination) {
-        if (auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
-            if (volume->track != track) {
-                return false;
-            }
-            volume->track = copy.id;
-            return true;
+    std::vector<std::pair<AmountId, AmountId>> copied; // likewise
+    const auto redirected =
+        [&](const ModulationDestination& destination) -> std::optional<ModulationDestination> {
+        if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
+            return volume->track == track
+                       ? std::optional<ModulationDestination>(TrackVolumeDestination{copy.id})
+                       : std::nullopt;
         }
-        if (auto* const level = std::get_if<CvLevelDestination>(&destination)) {
-            for (const auto& [original, copied] : devices) {
-                if (level->device == original) {
-                    level->device = copied;
-                    return true;
-                }
-            }
+        if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
+            const auto device = copy_among(devices, level->device);
+            return device ? std::optional<ModulationDestination>(CvLevelDestination{*device})
+                          : std::nullopt;
         }
-        return false;
+        const auto amount = copy_among(copied, std::get<AmountDestination>(destination).amount);
+        return amount ? std::optional<ModulationDestination>(AmountDestination{*amount})
+                      : std::nullopt;
     };
-    std::vector<ModulationAmount> amounts;
-    for (const ModulationAmount& amount : amounts_) {
-        ModulationAmount copied = amount;
-        if (!redirect(copied.destination)) {
-            continue;
-        }
-        copied.id = AmountId{new_id()};
-        for (const auto& [original, own] : lfos) {
-            if (amount.source == original) {
-                copied.source = own;
-                break;
+    // An Amount is copied with the one whose strength it moves, which may come
+    // after it: so until no more are found.
+    for (std::size_t before = 0;;) {
+        for (const ModulationAmount& amount : amounts_) {
+            if (!copy_among(copied, amount.id) && redirected(amount.destination)) {
+                copied.emplace_back(amount.id, AmountId{new_id()});
             }
         }
-        amounts.push_back(copied);
+        if (copied.size() == before) {
+            break;
+        }
+        before = copied.size();
+    }
+    std::vector<ModulationAmount> amounts;
+    for (const ModulationAmount& original : amounts_) {
+        if (const std::optional<AmountId> own = copy_among(copied, original.id)) {
+            ModulationAmount amount = original;
+            amount.id = *own;
+            amount.source = copy_among(lfos, original.source).value_or(original.source);
+            amount.destination = *redirected(original.destination);
+            amounts.push_back(amount);
+        }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
     const TrackId id = copy.id;
@@ -361,45 +380,38 @@ void Project::remove_lfo(ModulatorId lfo)
     drop_loose_amounts();
 }
 
-std::optional<TrackId> Project::find_destination(
-    const ModulationDestination& destination) const noexcept
+bool Project::has(const ModulationDestination& destination) const noexcept
 {
-    const auto* const volume = std::get_if<TrackVolumeDestination>(&destination);
-    const auto* const level = std::get_if<CvLevelDestination>(&destination);
-    for (const Track& track : tracks_) {
-        if (volume != nullptr && track.id == volume->track) {
-            return track.id;
-        }
-        if (level != nullptr) {
+    if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
+        return std::ranges::count(tracks_, volume->track, &Track::id) > 0;
+    }
+    if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
+        return std::ranges::any_of(tracks_, [level](const Track& track) {
             const Device* const device = track.device(level->device);
-            if (device != nullptr && std::holds_alternative<CvLevelDevice>(*device)) {
-                return track.id;
-            }
-        }
+            return device != nullptr && std::holds_alternative<CvLevelDevice>(*device);
+        });
     }
-    return std::nullopt;
-}
-
-TrackId Project::destination_track(const ModulationDestination& destination) const
-{
-    const std::optional<TrackId> track = find_destination(destination);
-    if (!track) {
-        throw std::out_of_range("Project: no such Destination");
-    }
-    return *track;
+    const auto* const amount = std::get_if<AmountDestination>(&destination);
+    return amount != nullptr
+           && std::ranges::count(amounts_, amount->amount, &ModulationAmount::id) > 0;
 }
 
 void Project::drop_loose_amounts()
 {
-    std::erase_if(amounts_, [this](const ModulationAmount& amount) {
+    const auto loose = [this](const ModulationAmount& amount) {
         const auto holds_source = [&amount](const std::vector<Lfo>& modulators) {
             return std::ranges::count(modulators, amount.source, &Lfo::id) > 0;
         };
         const bool has_source =
             holds_source(modulators_) || std::ranges::any_of(tracks_, holds_source,
                                                              &Track::modulators);
-        return !has_source || !find_destination(amount.destination);
-    });
+        return !has_source || !has(amount.destination);
+    };
+    // One at a time: each may have been the Destination of others.
+    for (auto found = std::ranges::find_if(amounts_, loose); found != amounts_.end();
+         found = std::ranges::find_if(amounts_, loose)) {
+        amounts_.erase(found);
+    }
 }
 
 void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
@@ -423,8 +435,10 @@ ModulationAmount& Project::amount(AmountId amount)
 
 AmountId Project::add_offset(ModulatorId source, ModulationDestination destination, double strength)
 {
-    (void)lfo(source);                    // both throw if it is not there
-    (void)destination_track(destination);
+    (void)lfo(source); // throws if it is not there
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
     (void)checked_strength(strength);
     const AmountId id{new_id()};
     amounts_.push_back(ModulationAmount{.id = id,
@@ -449,6 +463,9 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
     const auto checked = [&target](double value) {
         if (std::holds_alternative<TrackVolumeDestination>(target.destination)) {
             return checked_volume(value);
+        }
+        if (std::holds_alternative<AmountDestination>(target.destination)) {
+            return checked_strength(value);
         }
         if (!std::isfinite(value)) {
             throw std::invalid_argument("Project: a CV level is a number of volts");
@@ -495,6 +512,7 @@ void Project::remove_amount(AmountId amount)
 {
     const ModulationAmount& target = this->amount(amount);
     amounts_.erase(amounts_.begin() + (&target - amounts_.data()));
+    drop_loose_amounts();
 }
 
 namespace {

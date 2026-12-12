@@ -6,6 +6,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -25,8 +26,8 @@ namespace evenflow::app {
 //
 // To map (MOD-10), the user picks a Source with start_mapping() and then clicks
 // a parameter; the view of that parameter calls the click function for it
-// (click_track_volume(), click_cv_level()) while mapping() is true, instead of
-// moving it. The click makes an Offset of ModulationAmount::default_strength
+// (click_track_volume(), click_cv_level(), click_amount()) while mapping() is
+// true, instead of moving it. The click makes an Offset of ModulationAmount::default_strength
 // and ends the workflow, whether or not it mapped. Until then the user may
 // select other tracks, to get at their parameters (MOD-11).
 //
@@ -36,14 +37,14 @@ namespace evenflow::app {
 // every drag_interval, as each compiles the Project. Each edit returns an empty
 // string, or a message for the user saying why it did nothing; none throws.
 //
-// UI thread only. The session must outlive it.
+// UI thread only. The session and the engine it plays through must outlive it.
 class ModulationModel {
 public:
     // How far the CV output of that name reaches (ChainModel::cv_span_volts()).
     using CvSpanSource = std::function<double(const std::optional<std::string>&)>;
 
     // Without `cv_span`, every CV output has the default span.
-    explicit ModulationModel(ProjectSession& session, CvSpanSource cv_span = {});
+    ModulationModel(ProjectSession& session, engine::Engine& engine, CvSpanSource cv_span = {});
 
     // What holds Modulators: a track, by identity, or, without one, the
     // Project itself; in the Project that was open when it was made.
@@ -76,6 +77,12 @@ public:
         engine::ModulationMode mode = engine::ModulationMode::offset;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
+        // What other mappings do to that (MOD-7, MOD-6): Offsets move it, a Range
+        // mapping sets it in place of the control.
+        bool modulated = false;
+        bool driven = false;
+        // Where it is now, if either; nullopt until the engine has played it.
+        std::optional<double> modulated_strength = std::nullopt;
         // A Range mapping's (MOD-3): where the Source's lowest and highest
         // output put the Destination, as values of their controls, which are the
         // Destination's own but for what they reset to.
@@ -130,6 +137,9 @@ public:
     std::string click_track_volume(engine::TrackId track);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
+    // The same for the strength of another mapping, or of one of the Source's own
+    // (MOD-7). Refused on a Range mapping, which has none.
+    std::string click_amount(engine::AmountId amount);
 
     // ---- The panel (UI-5) ---------------------------------------------------
 
@@ -138,7 +148,8 @@ public:
     // value; one that becomes an Offset moves the Destination as far as before.
     // Refused if the Destination has another Range mapping (MOD-5).
     std::string set_mode(engine::AmountId amount, engine::ModulationMode mode);
-    // An Offset's strength, clamped to -1 to +1.
+    // An Offset's strength, clamped to -1 to +1. Refused while a Range mapping
+    // drives it (MOD-5).
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
     // A Range mapping's ends, as values of their controls, held to what those
     // reach.
@@ -198,6 +209,7 @@ private:
     std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
 
     ProjectSession& session_;
+    engine::Engine& engine_;
     CvSpanSource cv_span_;
     std::optional<Picked> selected_;
     std::optional<Picked> mapping_;

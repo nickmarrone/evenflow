@@ -19,6 +19,10 @@
 //    the travel between the mapping's two ends as its Source does (MOD-3).
 //  - On its way to either, a Source's output is made unipolar and bent, as the
 //    Amount says (MOD-4, MOD-16).
+//  - An Offset's strength is a Destination too (MOD-7), worked out before what it
+//    moves. Amounts that modulate each other in a loop are worked out in turn all
+//    the same: the one that closes the loop goes by where the strength it needs
+//    was a block before (MOD-15).
 //  - A Destination that moves in steps is always at one of them (MOD-8).
 //  - A Base Value moves to a new one in a straight line over the ramp, or at
 //    once where the Destination asks for that (DestinationRange::smoothed).
@@ -68,6 +72,12 @@ struct DestinationRange {
         return {.min = -span_volts, .max = span_volts, .smoothed = false};
     }
 
+    // An Amount's strength (MOD-7).
+    [[nodiscard]] static constexpr DestinationRange strength() noexcept
+    {
+        return {.min = ModulationAmount::min_strength, .max = ModulationAmount::max_strength};
+    }
+
     // A switch or a list of `count` values, 2 or more (MOD-8).
     [[nodiscard]] static constexpr DestinationRange stepped(double min, double max,
                                                             std::size_t count) noexcept
@@ -108,10 +118,11 @@ public:
     using Index = std::size_t;
 
     // UI thread, when compiling; these allocate. The Sources and the
-    // Destinations first: an Amount is left out if either end of it is not here.
+    // Destinations first, then all the Amounts at once: one is left out if either
+    // end of it is not here. The Offsets' strengths join the Destinations.
     void add_lfo(const Lfo& lfo);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
-    void connect(const ModulationAmount& amount);
+    void connect(const std::vector<ModulationAmount>& amounts);
     // Makes room for blocks of up to `frames` frames.
     void reserve_block(std::size_t frames);
 
@@ -173,9 +184,15 @@ private:
         AmountId id{};
         std::size_t source = 0;
         Shape shape{};
-        double strength = 0.0;
-        // The strength as it is now.
-        GainRamp ramp{};
+        // The Destination that its strength is.
+        Index strength = 0;
+        // It closes a loop (MOD-15): its strength is worked out after it, so it
+        // goes by where that was at the end of the block before, and `follow`
+        // moves there in a straight line over this one.
+        bool closes_loop = false;
+        GainRamp follow{};
+        // How much of it there is: 1 once it has come in.
+        GainRamp share{};
         // What it added at the last frame run.
         double added = 0.0;
     };
@@ -213,17 +230,25 @@ private:
         GainRamp leaving{};
         DestinationBlock block{};
         std::vector<double> values{};
+        // The value at the last frame run.
+        double last = 0.0;
         // For modulated(): NaN while nothing modulates it.
         Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
 
         void take_over_from(const Destination& previous) noexcept EVENFLOW_REALTIME;
     };
 
+    void connect_one(const ModulationAmount& amount);
+    // Puts each Destination after the strengths that it needs, but where a loop
+    // closes.
+    void put_in_order();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
 
     std::vector<LfoSource> lfos_;
     std::vector<Destination> destinations_;
+    // The order to work them out in.
+    std::vector<Index> order_;
 };
 
 } // namespace evenflow::engine

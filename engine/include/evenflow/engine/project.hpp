@@ -844,13 +844,13 @@ public:
     [[nodiscard]] std::optional<TrackId> lfo_track(ModulatorId lfo) const;
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
 
-    // The track a Destination is on; std::out_of_range if it is on none.
-    [[nodiscard]] TrackId destination_track(const ModulationDestination& destination) const;
+    // Whether the Destination is in the Project, so that an Amount can reach it.
+    [[nodiscard]] bool has(const ModulationDestination& destination) const noexcept;
 
     // Every Amount, in the order they were made (MOD-9: no limit).
     [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
-    // Maps the LFO to `destination`, on any track (MOD-11), with an Offset of
-    // `strength` (MOD-2, MOD-10).
+    // Maps the LFO to `destination`, on any track (MOD-11) or another Amount
+    // (MOD-7), with an Offset of `strength` (MOD-2, MOD-10).
     AmountId add_offset(ModulatorId source, ModulationDestination destination, double strength);
     // Makes the Amount an Offset of this strength, from -1 to +1 (MOD-2).
     void set_amount_strength(AmountId amount, double strength);
@@ -866,6 +866,7 @@ public:
     // What reaches the Destination; nothing if it is not in the Project.
     [[nodiscard]] DestinationAmounts amounts_to(
         const ModulationDestination& destination) const noexcept;
+    // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
 
     // ---- Undo (PRJ-30) ------------------------------------------------------
@@ -893,10 +894,8 @@ private:
     [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
     void replace_device(TrackId track, DeviceId device, Device changed);
     Lfo& lfo_in(ModulatorId lfo);
-    // Nothing if the Destination is not in the Project.
-    [[nodiscard]] std::optional<TrackId> find_destination(
-        const ModulationDestination& destination) const noexcept;
-    // Takes away the Amounts whose Source or Destination has gone (MOD-12).
+    // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
+    // then those that moved these.
     void drop_loose_amounts();
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);

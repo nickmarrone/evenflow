@@ -437,6 +437,8 @@ public:
     // The same for the level of a CV level device, in volts; none too for a
     // device that sends to no CV output there is.
     [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;
+    // The same for an Offset's strength (MOD-7), from -1 to +1.
+    [[nodiscard]] std::optional<double> modulated_strength(AmountId amount) noexcept;
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.

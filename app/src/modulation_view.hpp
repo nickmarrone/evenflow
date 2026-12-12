@@ -22,7 +22,8 @@ namespace evenflow::app {
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
-// the chain its CV levels; the Map button reads "Cancel" until one is clicked.
+// the chain its CV levels, and each Offset listed here its strength, so another
+// LFO may be selected to get at its mappings; the Map button reads "Cancel" until one is clicked.
 // When another track is selected meanwhile, the panel names the Source and has
 // the Cancel button.
 //
@@ -67,6 +68,10 @@ private:
         std::unique_ptr<ValueSlider> strength;
         std::unique_ptr<ValueSlider> minimum;
         std::unique_ptr<ValueSlider> maximum;
+        // An Offset's: maps the Source picked to its strength (MOD-7), and shows
+        // that moving.
+        std::unique_ptr<juce::TextButton> map;
+        juce::Label modulated;
         ValueSlider curve;
         // An Offset's.
         juce::TextButton polarity;

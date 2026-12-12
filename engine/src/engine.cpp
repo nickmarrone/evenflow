@@ -641,6 +641,12 @@ std::optional<double> Engine::modulated_cv_level(DeviceId device) noexcept
     return graph != nullptr ? graph->modulated(CvLevelDestination{device}) : std::nullopt;
 }
 
+std::optional<double> Engine::modulated_strength(AmountId amount) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated(AmountDestination{amount}) : std::nullopt;
+}
+
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {

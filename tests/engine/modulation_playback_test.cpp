@@ -10,6 +10,7 @@
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -120,6 +121,75 @@ TEST_CASE("The rendered volume follows the LFO sample by sample",
     const auto [low, high] = std::minmax_element(played[0].begin(), played[0].end());
     CHECK(static_cast<double>(*low) < played_at(base) * 0.3);
     CHECK(static_cast<double>(*high) > played_at(base) * 2.0);
+}
+
+TEST_CASE("An LFO that modulates another's Amount is heard, sample by sample",
+          "[engine][MOD-7][MOD-13][MOD-11]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId wobble = mix.lfo(track, 5.0);
+    const ModulatorId slow = mix.project.add_lfo();
+    mix.project.set_lfo_rate(slow, 0.5);
+    const AmountId amount = mix.project.add_offset(wobble, TrackVolumeDestination{track}, 0.1);
+    (void)mix.project.add_offset(slow, AmountDestination{amount}, 0.05);
+    mix.engine.update(mix.project);
+    CHECK(mix.engine.modulated_strength(amount) == std::nullopt); // nothing has played yet
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const auto played = renderer.render(24000);
+
+    const double base = volume_travel(-6.0);
+    const auto strength = [](std::size_t n) { return 0.1 + 0.1 * sine(0.5, n); };
+    check_frames(played, 0, [&](std::size_t n) {
+        return played_at(base + strength(n) * sine(5.0, n));
+    });
+    const std::optional<double> shown = mix.engine.modulated_strength(amount);
+    REQUIRE(shown);
+    CHECK(*shown == Approx(strength(23999)).margin(1e-9));
+}
+
+TEST_CASE("A document whose Amounts modulate each other in a loop plays", "[engine][MOD-15][MOD-7]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId lfo = mix.lfo(track, 300.0);
+    const AmountId heard = mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.1);
+    const AmountId first = mix.project.add_offset(lfo, AmountDestination{heard}, 0.5);
+    const AmountId second = mix.project.add_offset(lfo, AmountDestination{first}, 0.5);
+    // The app maps onto what is there, so it makes no loop of these, but a
+    // document can hold one: the first moves the second in place of the one heard.
+    const auto moves = [](AmountId amount) {
+        return R"("destination": {"kind": "amount", "amount": )"
+               + std::to_string(static_cast<std::uint64_t>(amount)) + "}";
+    };
+    std::string document = project_document(mix.project);
+    const std::size_t at = document.find(moves(heard));
+    REQUIRE(at != std::string::npos);
+    document.replace(at, moves(heard).size(), moves(second));
+    const Project looped = read_project_document(document, mix.folder.path());
+    REQUIRE(looped.amounts()[1].destination == ModulationDestination{AmountDestination{second}});
+
+    mix.engine.update(looped);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const double base = volume_travel(-6.0);
+    check_frames(renderer.render(9600), 0,
+                 [&](std::size_t n) { return played_at(base + 0.1 * sine(300.0, n)); });
+    for (const AmountId amount : {first, second}) {
+        const std::optional<double> strength = mix.engine.modulated_strength(amount);
+        REQUIRE(strength);
+        CHECK(std::abs(*strength) <= 1.0);
+    }
+
+    // It can be taken apart too, all at once with its LFO.
+    Project without = read_project_document(document, mix.folder.path());
+    without.remove_amount(first);
+    REQUIRE(without.amounts().size() == 1);
+    CHECK(without.amounts()[0].id == heard);
+    without = read_project_document(document, mix.folder.path());
+    without.remove_lfo(lfo);
+    CHECK(without.amounts().empty());
 }
 
 TEST_CASE("A track without Amounts plays exactly as before", "[engine][MOD-1][MIX-1]")
