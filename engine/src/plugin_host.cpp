@@ -5,13 +5,28 @@
 #include <evenflow/engine/ipc.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <utility>
 
 namespace evenflow::engine {
 
+namespace {
+
+std::uint64_t next_serial() noexcept
+{
+    static std::atomic<std::uint64_t> last{0};
+    return last.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+} // namespace
+
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames) noexcept
-    : sandbox_(std::move(sandbox)), slot_(slot), sample_rate_(sample_rate), max_frames_(max_frames)
+    : sandbox_(std::move(sandbox)),
+      slot_(slot),
+      serial_(next_serial()),
+      sample_rate_(sample_rate),
+      max_frames_(max_frames)
 {
 }
 
@@ -67,6 +82,16 @@ std::shared_ptr<HostedPlugin> PluginHost::resolve(const PluginDevice& device)
 void PluginHost::end_compile() noexcept
 {
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
+}
+
+std::shared_ptr<HostedPlugin> PluginHost::find(DeviceId device) const
+{
+    for (const Entry& entry : entries_) {
+        if (entry.id == device) {
+            return entry.plugin;
+        }
+    }
+    return nullptr;
 }
 
 std::vector<DeviceId> PluginHost::missing() const

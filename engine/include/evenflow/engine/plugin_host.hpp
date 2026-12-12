@@ -49,12 +49,16 @@ public:
 
     [[nodiscard]] Sandbox& sandbox() const noexcept { return *sandbox_; }
     [[nodiscard]] SandboxSlot slot() const noexcept { return slot_; }
+    // Tells this instance from every other the process has made, including one
+    // that took the slot of an unloaded plugin.
+    [[nodiscard]] std::uint64_t serial() const noexcept { return serial_; }
 
 private:
     friend class PluginHost;
 
     std::shared_ptr<Sandbox> sandbox_;
     SandboxSlot slot_;
+    std::uint64_t serial_;
     // What it is activated for.
     double sample_rate_;
     std::uint32_t max_frames_;
@@ -78,6 +82,9 @@ public:
     // Lets go of the instances of plugins the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
+    // The instance that plays `device` as of the last compile; null if it has
+    // none (it is not in the Project, not installed or would not load).
+    [[nodiscard]] std::shared_ptr<HostedPlugin> find(DeviceId device) const;
     // The devices of the last compile that cannot play: not installed, or
     // would not load (PLG-50).
     [[nodiscard]] std::vector<DeviceId> missing() const;

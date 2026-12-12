@@ -1049,6 +1049,28 @@ bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t 
     return sent;
 }
 
+bool RenderGraph::send_parameter(Sandbox& sandbox, std::uint64_t serial, std::uint32_t parameter,
+                                 double value) noexcept EVENFLOW_REALTIME
+{
+    for (const TrackNode& track : tracks_) {
+        if (track.chain != PluginChain::sent) {
+            continue;
+        }
+        for (const PluginNode& node : track.plugins) {
+            if (node.plugin == nullptr || node.plugin->serial() != serial) {
+                continue;
+            }
+            PluginEvent event;
+            event.kind = PluginEvent::Kind::param_value;
+            event.offset = 0;
+            event.id = parameter;
+            event.value = value;
+            return sandbox.add_event(node.plugin->slot(), event);
+        }
+    }
+    return false;
+}
+
 void RenderGraph::plugins_late() noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {

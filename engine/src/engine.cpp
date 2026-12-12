@@ -140,6 +140,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     take_pending_graph();
     apply_commands(transport);
     apply_previews();
+    take_parameters();
     if (current_ != nullptr) {
         for (TrackNode& track : current_->tracks()) {
             if (!transport.playing()) {
@@ -353,6 +354,29 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
         }
     }
     return false;
+}
+
+std::vector<PluginParameter> Engine::plugin_parameters(DeviceId device)
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    if (plugin == nullptr) {
+        return {};
+    }
+    try {
+        return plugin->sandbox().parameters(plugin->slot());
+    } catch (const SandboxError&) {
+        return {};
+    }
+}
+
+bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    if (plugin == nullptr || !std::isfinite(value)) {
+        return false;
+    }
+    return parameter_commands_.try_push(
+        ParameterCommand{.instance = plugin->serial(), .parameter = parameter, .value = value});
 }
 
 std::vector<DeviceId> Engine::missing_plugins() const
@@ -660,6 +684,48 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
     }
 }
 
+void Engine::take_parameters() noexcept EVENFLOW_REALTIME
+{
+    while (const auto command = parameter_commands_.try_pop()) {
+        const auto held = held_parameters_.begin();
+        const auto end = held + static_cast<std::ptrdiff_t>(held_parameter_count_);
+        const auto same = std::find_if(held, end, [&](const ParameterCommand& other) {
+            return other.instance == command->instance && other.parameter == command->parameter;
+        });
+        if (same != end) {
+            same->value = command->value;
+            continue;
+        }
+        if (held_parameter_count_ == held_parameter_capacity) {
+            // Too many for one plugin to catch up on: the oldest goes.
+            std::move(held + 1, end, held);
+            --held_parameter_count_;
+        }
+        held_parameters_[held_parameter_count_++] = *command;
+    }
+}
+
+void Engine::send_parameters(Sandbox& sandbox) noexcept EVENFLOW_REALTIME
+{
+    std::size_t kept = 0;
+    for (std::size_t n = 0; n < held_parameter_count_; ++n) {
+        const ParameterCommand& command = held_parameters_[n];
+        bool sent = current_ != nullptr
+                    && current_->send_parameter(sandbox, command.instance, command.parameter,
+                                                command.value);
+        for (const Retiring& retiring : retiring_) {
+            if (!sent && retiring.graph != nullptr) {
+                sent = retiring.graph->send_parameter(sandbox, command.instance,
+                                                      command.parameter, command.value);
+            }
+        }
+        if (!sent) {
+            held_parameters_[kept++] = command;
+        }
+    }
+    held_parameter_count_ = kept;
+}
+
 void Engine::apply_midi(TrackNode& track, const ClipCommand& command,
                         const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
@@ -753,6 +819,8 @@ void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frame
     }
     bool on_time = begun;
     if (begun && sent) {
+        // Values the user set go with the block, on its first frame (PLG-20).
+        send_parameters(*sandbox);
         sandbox->submit();
         const std::int64_t limit = plugin_wait_.load(std::memory_order_relaxed);
         const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;

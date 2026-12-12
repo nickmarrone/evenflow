@@ -681,6 +681,12 @@ public:
     bool send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread, after send_plugins() and before the block is submitted:
+    // adds a parameter event on the block's first frame for the plugin instance
+    // with `serial` if this graph sent its chain in this block. False, adding
+    // nothing, if it did not, or the plugin's events are full.
+    bool send_parameter(Sandbox& sandbox, std::uint64_t serial, std::uint32_t parameter,
+                        double value) noexcept EVENFLOW_REALTIME;
     // Audio thread: the Sandbox missed the block, so the chains sent to it
     // play silence (PLG-12).
     void plugins_late() noexcept EVENFLOW_REALTIME;

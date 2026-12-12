@@ -50,6 +50,14 @@ struct PreviewCommand {
     std::uint8_t velocity = 0;
 };
 
+// A parameter value for a plugin instance (HostedPlugin::serial()) on its way
+// from the UI thread to the audio thread (used inside Engine).
+struct ParameterCommand {
+    std::uint64_t instance = 0;
+    std::uint32_t parameter = 0;
+    double value = 0.0;
+};
+
 // What a track is playing, as the audio thread last reported it.
 struct TrackPlayback {
     // The clip playing, if any (a clip fading out after a stop is not).
@@ -217,6 +225,23 @@ public:
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
 
+    // The parameters the plugin of `device` publishes, hidden and read-only
+    // ones included, with their current values (PLG-20); empty if the device is
+    // not a plugin of the Project last handed over by update(), or is missing,
+    // or the Sandbox does not answer. A round trip to the Sandbox, so a UI-thread
+    // call that never comes from the audio thread. A value just set shows once
+    // the plugin has run the block it went with.
+    [[nodiscard]] std::vector<PluginParameter> plugin_parameters(DeviceId device);
+
+    // Sets the plain value of a parameter of the plugin of `device` (PLG-20),
+    // in the plugin's own range. It reaches the plugin as a parameter event on
+    // the first frame of the next block it runs (PLG-23). Never blocks or
+    // allocates (RT-1): the value goes to the audio thread through a lock-free
+    // queue. Several values for one parameter before a block are sent as the
+    // last. False, doing nothing, if the device has no plugin loaded or the
+    // queue is full (the caller may try again).
+    bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
+
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
     // problem of kind cv_clipping, its subject the channel, is posted when an
@@ -333,6 +358,10 @@ private:
     void take_pending_graph() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
+    // Takes the parameter values the UI set into `held_parameters_`.
+    void take_parameters() noexcept EVENFLOW_REALTIME;
+    // Sends the held parameter values to their plugins' chains in the block begun.
+    void send_parameters(Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, const ClipCommand& command,
@@ -345,6 +374,8 @@ private:
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
     static constexpr std::size_t preview_capacity = 64;
+    static constexpr std::size_t parameter_capacity = 1024;
+    static constexpr std::size_t held_parameter_capacity = 256;
     static constexpr std::size_t retiring_capacity = 8;
 
     Transport transport_;
@@ -362,6 +393,7 @@ private:
     std::atomic<RenderGraph*> pending_{nullptr};
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
+    SpscQueue<ParameterCommand, parameter_capacity> parameter_commands_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
@@ -403,6 +435,11 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
+    // Audio thread: parameter values taken from the queue and not yet sent to
+    // their plugin (it is late, or its chain does not run): at most one for
+    // each instance and parameter, the oldest dropped if there are too many.
+    std::array<ParameterCommand, held_parameter_capacity> held_parameters_{};
+    std::size_t held_parameter_count_ = 0;
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;
