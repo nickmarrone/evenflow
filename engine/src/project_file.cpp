@@ -193,6 +193,11 @@ void fill_plugin(Value& entry, const PluginDevice& plugin)
     entry.add("format", Value::string("clap"));
     entry.add("plugin", Value::string(plugin.plugin_id));
     entry.add("name", Value::string(plugin.name));
+    // Only when off, so a Project that never switches one off reads and writes
+    // as it did before the flag existed (TRK-3).
+    if (!plugin.enabled) {
+        entry.add("enabled", Value::boolean(false));
+    }
 }
 
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
@@ -715,6 +720,9 @@ private:
             invalid(member(value, "plugin"), "\"plugin\" must name a plugin");
         }
         plugin.name = text(value, "name");
+        if (value.find("enabled") != nullptr) {
+            plugin.enabled = boolean(value, "enabled");
+        }
         return plugin;
     }
 

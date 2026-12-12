@@ -278,6 +278,12 @@ struct PluginDevice {
     std::string plugin_id;
     // The plugin's name, kept to show if the plugin goes missing (PLG-50).
     std::string name;
+    // Whether it takes part in the chain (TRK-3). A switched-off device passes
+    // its input through unchanged and is given no audio to process, but the
+    // engine keeps its instance loaded, so switching it on again does not load
+    // it again. An Instrument that is off plays nothing: it has no audio input
+    // to pass through. Saved only when off (PRJ-3); a file without it reads as on.
+    bool enabled = true;
 
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
 };
@@ -631,6 +637,13 @@ public:
     DeviceId add_plugin_effect(TrackId track, const PluginInfo& plugin);
     // Throws std::out_of_range if there is no such track or effect.
     void remove_plugin_effect(TrackId track, DeviceId device);
+    // Moves the effect to position `index` in the track's chain of effects
+    // (TRK-2), the others keeping their order; an index past the end is the
+    // end. Throws std::out_of_range if there is no such track or effect.
+    void move_plugin_effect(TrackId track, DeviceId device, std::size_t index);
+    // Switches the track's Instrument or effect `device` on or off (TRK-3).
+    // Throws std::out_of_range if there is no such track or device on it.
+    void set_plugin_enabled(TrackId track, DeviceId device, bool enabled);
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
