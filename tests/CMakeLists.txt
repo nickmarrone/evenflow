@@ -27,6 +27,7 @@ add_executable(evenflow_tests
     app/project_session_test.cpp
     app/status_model_test.cpp
     app/undo_history_test.cpp
+    app/undo_test.cpp
     app/unsaved_changes_guard_test.cpp
     app/waveform_trace_test.cpp
     engine/audio_file_test.cpp

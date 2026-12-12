@@ -9,9 +9,17 @@
 
 namespace evenflow::app {
 
-MixerModel::MixerModel(engine::Project& project, engine::Engine& engine)
-    : project_(project), engine_(engine)
+MixerModel::MixerModel(engine::Project& project, engine::Engine& engine, UndoHistory* history)
+    : project_(project), engine_(engine), history_(history)
 {
+}
+
+void MixerModel::commit(std::string name, Gesture gesture)
+{
+    engine_.update_mixer(project_);
+    if (history_ != nullptr) {
+        history_->record(std::move(name), gesture);
+    }
 }
 
 engine::TrackId MixerModel::id(std::size_t track) const
@@ -50,35 +58,36 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
             .solo = column.mixer.solo};
 }
 
-void MixerModel::set_volume_db(std::size_t track, double volume_db)
+void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
 {
     project_.set_track_volume(id(track), volume_db);
-    engine_.update_mixer(project_);
+    commit("Change Volume", gesture);
 }
 
-void MixerModel::set_pan(std::size_t track, double pan)
+void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 {
     project_.set_track_pan(id(track), pan);
-    engine_.update_mixer(project_);
+    commit("Change Pan", gesture);
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)
 {
     project_.set_track_mute(id(track), mute);
-    engine_.update_mixer(project_);
+    commit(mute ? "Mute Track" : "Unmute Track");
 }
 
 void MixerModel::toggle_solo(std::size_t track, bool add)
 {
     const engine::TrackId target = id(track);
-    project_.set_track_solo(target, !project_.track(target).mixer.solo, !add);
-    engine_.update_mixer(project_);
+    const bool solo = !project_.track(target).mixer.solo;
+    project_.set_track_solo(target, solo, !add);
+    commit(solo ? "Solo Track" : "Unsolo Track");
 }
 
-void MixerModel::set_main_volume_db(double volume_db)
+void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)
 {
     project_.set_main_volume(volume_db);
-    engine_.update_mixer(project_);
+    commit("Change Main Volume", gesture);
 }
 
 void MixerModel::poll_meters(double seconds)

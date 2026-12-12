@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
@@ -31,7 +32,8 @@ struct NamedColour {
 // What the Grid view shows and does (UI-3, GRID-3), without any widgets:
 // tracks are columns and Scenes rows, addressed by position. Every edit goes
 // to the Project and is handed to the engine at once, so it is heard from
-// the next audio block.
+// the next audio block, and is a step of the undo history, if there is one
+// (PRJ-30), named as the Edit menu shows it ("Move Clip").
 //
 // UI thread only. The Project and the engine must outlive the model.
 class GridModel {
@@ -60,7 +62,7 @@ public:
         friend bool operator==(const Selection&, const Selection&) noexcept = default;
     };
 
-    GridModel(engine::Project& project, engine::Engine& engine);
+    GridModel(engine::Project& project, engine::Engine& engine, UndoHistory* history = nullptr);
 
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
     [[nodiscard]] std::size_t scene_count() const noexcept { return project_.scene_count(); }
@@ -192,6 +194,8 @@ public:
 
 private:
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
+    // Hands the edit to the engine and records it as an undo step.
+    void commit(std::string name);
 
     enum class Target { none, track, scene, slot };
     Target target_ = Target::none;
@@ -200,6 +204,7 @@ private:
 
     engine::Project& project_;
     engine::Engine& engine_;
+    UndoHistory* history_;
 };
 
 } // namespace evenflow::app

@@ -9,6 +9,7 @@
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -66,9 +67,17 @@ std::string launch_quantization_name(LaunchQuantization quantization)
     return quantization.triplet ? name + " triplet" : name;
 }
 
-GridModel::GridModel(engine::Project& project, engine::Engine& engine)
-    : project_(project), engine_(engine)
+GridModel::GridModel(engine::Project& project, engine::Engine& engine, UndoHistory* history)
+    : project_(project), engine_(engine), history_(history)
 {
+}
+
+void GridModel::commit(std::string name)
+{
+    engine_.update(project_);
+    if (history_ != nullptr) {
+        history_->record(std::move(name));
+    }
 }
 
 std::string GridModel::track_name(std::size_t track) const
@@ -165,7 +174,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     } catch (const std::exception& error) {
         return error.what();
     }
-    engine_.update(project_);
+    commit("Import File");
     return {};
 }
 
@@ -176,7 +185,7 @@ std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
     } catch (const engine::IncompatibleSlot&) {
         return "A MIDI clip can only go on a MIDI Track.";
     }
-    engine_.update(project_);
+    commit("Create MIDI Clip");
     return {};
 }
 
@@ -190,14 +199,14 @@ std::string GridModel::set_midi_output(std::size_t track,
     } catch (const std::invalid_argument& error) {
         return error.what();
     }
-    engine_.update(project_);
+    commit("Change MIDI Output");
     return {};
 }
 
 void GridModel::remove_clip(std::size_t track, std::size_t scene)
 {
     project_.remove_clip(project_.tracks().at(track).id, scene);
-    engine_.update(project_);
+    commit("Delete Clip");
 }
 
 engine::TrackId GridModel::track_id(std::size_t track) const
@@ -274,78 +283,78 @@ std::string GridModel::unused_track_name(const std::string& prefix) const
 std::size_t GridModel::add_audio_track(const std::string& name)
 {
     (void)project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
-    engine_.update(project_);
+    commit("Add Audio Track");
     return project_.tracks().size() - 1;
 }
 
 std::size_t GridModel::add_midi_track(const std::string& name)
 {
     (void)project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
-    engine_.update(project_);
+    commit("Add MIDI Track");
     return project_.tracks().size() - 1;
 }
 
 void GridModel::remove_track(std::size_t track)
 {
     project_.remove_track(track_id(track));
-    engine_.update(project_);
+    commit("Delete Track");
 }
 
 std::size_t GridModel::duplicate_track(std::size_t track)
 {
     const engine::TrackId copy = project_.duplicate_track(track_id(track));
-    engine_.update(project_);
+    commit("Duplicate Track");
     return track_position(copy).value_or(track);
 }
 
 void GridModel::rename_track(std::size_t track, const std::string& name)
 {
     project_.rename_track(track_id(track), name);
-    engine_.update(project_);
+    commit("Rename Track");
 }
 
 void GridModel::set_track_colour(std::size_t track, std::optional<engine::Colour> colour)
 {
     project_.set_track_colour(track_id(track), colour);
-    engine_.update(project_);
+    commit("Change Track Colour");
 }
 
 void GridModel::move_track(std::size_t track, std::size_t to)
 {
     project_.move_track(track_id(track), to);
-    engine_.update(project_);
+    commit("Move Track");
 }
 
 std::size_t GridModel::add_scene(const std::string& name)
 {
     (void)project_.add_scene(name);
-    engine_.update(project_);
+    commit("Add Scene");
     return project_.scene_count() - 1;
 }
 
 void GridModel::remove_scene(std::size_t scene)
 {
     project_.remove_scene(scene);
-    engine_.update(project_);
+    commit("Delete Scene");
 }
 
 std::size_t GridModel::duplicate_scene(std::size_t scene)
 {
     const engine::SceneId copy = project_.duplicate_scene(scene);
-    engine_.update(project_);
+    commit("Duplicate Scene");
     return scene_position(copy).value_or(scene);
 }
 
 void GridModel::rename_scene(std::size_t scene, const std::string& name)
 {
     project_.rename_scene(scene, name);
-    engine_.update(project_);
+    commit("Rename Scene");
 }
 
 void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour)
 {
     project_.set_scene_colour(scene, colour);
-    engine_.update(project_);
+    commit("Change Scene Colour");
 }
 
 std::string GridModel::scene_name(std::size_t scene) const
@@ -356,7 +365,7 @@ std::string GridModel::scene_name(std::size_t scene) const
 void GridModel::move_scene(std::size_t scene, std::size_t to)
 {
     project_.move_scene(scene, to);
-    engine_.update(project_);
+    commit("Move Scene");
 }
 
 void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
@@ -366,7 +375,7 @@ void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::str
     } else {
         project_.set_clip_name(track_id(track), scene, name);
     }
-    engine_.update(project_);
+    commit("Rename Clip");
 }
 
 void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
@@ -377,14 +386,14 @@ void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
     } else {
         project_.set_clip_colour(track_id(track), scene, colour);
     }
-    engine_.update(project_);
+    commit("Change Clip Colour");
 }
 
 std::optional<std::size_t> GridModel::duplicate_clip(std::size_t track, std::size_t scene)
 {
     const auto copy = project_.duplicate_clip(track_id(track), scene);
     if (copy) {
-        engine_.update(project_);
+        commit("Duplicate Clip");
     }
     return copy;
 }
@@ -399,7 +408,7 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                    ? "A MIDI clip cannot go on an Audio Track."
                    : "An audio clip cannot go on a MIDI Track.";
     }
-    engine_.update(project_);
+    commit("Move Clip");
     return {};
 }
 
@@ -419,7 +428,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
         return midi ? "A MIDI clip cannot go on an Audio Track."
                     : "An audio clip cannot go on a MIDI Track.";
     }
-    engine_.update(project_);
+    commit("Copy Clip");
     return {};
 }
 
@@ -565,7 +574,7 @@ void GridModel::stop(std::size_t track)
 void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
     project_.set_launch_quantization(quantization);
-    engine_.update(project_);
+    commit("Change Launch Quantization");
 }
 
 std::optional<engine::LaunchQuantization>
@@ -589,7 +598,7 @@ void GridModel::set_clip_launch_quantization(
     } else {
         project_.set_clip_launch_quantization(track_id(track), scene, quantization);
     }
-    engine_.update(project_);
+    commit("Change Clip Launch Quantization");
 }
 
 } // namespace evenflow::app

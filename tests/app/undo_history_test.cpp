@@ -149,7 +149,7 @@ TEST_CASE("The history jumps to any step, and knows the one that was saved", "[a
         documents[n] = project_document(f.project);
     }
     f.history.mark_saved();
-    CHECK(f.history.saved_position() == 3);
+    CHECK(f.history.saved_position() == 3u);
 
     REQUIRE(f.history.go_to(1));
     CHECK(project_document(f.project) == documents[1]);

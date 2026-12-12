@@ -25,6 +25,7 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
     (void)project->add_audio_track("Audio 1");
     show(std::move(project));
     saved_document_ = engine::project_document(*project_);
+    history_->mark_saved();
 }
 
 ProjectSession::~ProjectSession() = default;
@@ -50,6 +51,7 @@ void ProjectSession::save()
     }
     engine::save_project(*project_);
     saved_document_ = engine::project_document(*project_);
+    history_->mark_saved();
     autosaver_.saved(saved_document_, clock_());
 }
 
@@ -57,6 +59,7 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     engine::save_project_as(*project_, folder);
     saved_document_ = engine::project_document(*project_);
+    history_->mark_saved();
     untitled_ = false;
     watch_for_autosave();
 }
@@ -71,6 +74,7 @@ void ProjectSession::open(const std::filesystem::path& folder)
     // Read first, so a Project that cannot be opened changes nothing.
     install(std::make_unique<engine::Project>(engine::open_project(folder, services_)));
     saved_document_ = engine::project_document(*project_);
+    history_->mark_saved();
 }
 
 void ProjectSession::open_recovered(const std::filesystem::path& folder)
@@ -107,15 +111,67 @@ void ProjectSession::poll_autosave()
 
 void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
-    // The models refer to the Project: gone before it is replaced.
+    // The models and the history refer to the Project: gone before it is
+    // replaced. The history starts empty (PRJ-31).
     mixer_.reset();
     grid_.reset();
+    history_.reset();
     project_ = std::move(project);
     ++generation_;
     engine_.update(*project_);
     engine_.transport().set_tempo(project_->tempo());
-    grid_ = std::make_unique<GridModel>(*project_, engine_);
-    mixer_ = std::make_unique<MixerModel>(*project_, engine_);
+    history_ = std::make_unique<UndoHistory>(*project_);
+    grid_ = std::make_unique<GridModel>(*project_, engine_, history_.get());
+    mixer_ = std::make_unique<MixerModel>(*project_, engine_, history_.get());
+}
+
+bool ProjectSession::undo()
+{
+    if (!history_->undo()) {
+        return false;
+    }
+    restored();
+    return true;
+}
+
+bool ProjectSession::redo()
+{
+    if (!history_->redo()) {
+        return false;
+    }
+    restored();
+    return true;
+}
+
+bool ProjectSession::go_to(std::size_t position)
+{
+    if (!history_->go_to(position)) {
+        return false;
+    }
+    restored();
+    return true;
+}
+
+void ProjectSession::restored()
+{
+    // One new render graph, as for any edit: what both documents hold keeps
+    // its ids, so it plays on; plugins load and unload as the graph says.
+    engine_.update(*project_);
+    engine_.transport().set_tempo(project_->tempo());
+}
+
+void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
+{
+    project_->set_tempo(tempo);
+    engine_.transport().set_tempo(tempo);
+    history_->record("Change Tempo", gesture);
+}
+
+void ProjectSession::set_time_signature(engine::TimeSignature signature)
+{
+    project_->set_time_signature(signature);
+    engine_.update(*project_);
+    history_->record("Change Time Signature");
 }
 
 } // namespace evenflow::app

@@ -41,7 +41,8 @@ namespace evenflow::app {
 // when it is made, so a double-click that was meant for a clip that has since
 // gone, or for another Project, does nothing and says so. Each edit is one
 // Project edit, handed to the engine at once (RT-2) so it sounds from the
-// clip's next pass, and leaves the Project with unsaved changes. None throws;
+// clip's next pass, and leaves the Project with unsaved changes; and each is
+// one undo step (PRJ-30): a drag of many notes is one, made on release. None throws;
 // each returns an empty message, or one for the user saying why nothing came
 // of it.
 //
@@ -407,6 +408,8 @@ private:
     [[nodiscard]] NoteBox box_of(const engine::MidiNote& note) const;
     [[nodiscard]] Result add_note(const Place& place, int x, int y, bool free);
     [[nodiscard]] Result remove_note(const Place& place, std::size_t index);
+    // Hands the edit to the engine and records it as an undo step (PRJ-30).
+    void commit(const char* name);
 
     ProjectSession& session_;
     engine::Engine& engine_;

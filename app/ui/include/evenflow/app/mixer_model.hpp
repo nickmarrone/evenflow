@@ -3,6 +3,7 @@
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/meter_model.hpp>
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -18,7 +19,9 @@ namespace evenflow::app {
 // Every change goes to the Project and is handed to the engine at once with
 // Engine::update_mixer(), which needs no new render graph, so a fader can be
 // dragged smoothly. The engine ramps the change, so it is heard within a few
-// milliseconds without a click.
+// milliseconds without a click. Each change is a step of the undo history, if
+// there is one (PRJ-30); the changes of one drag, passed with its Gesture, are
+// one step.
 //
 // The strips' meters (MIX-5) are polled from the engine by poll_meters(),
 // which the view calls at its own rate; each is a MeterModel with its own bar,
@@ -41,7 +44,7 @@ public:
     // its value there stands for -infinity (MIX-1).
     static constexpr double volume_floor_db = -80.0;
 
-    MixerModel(engine::Project& project, engine::Engine& engine);
+    MixerModel(engine::Project& project, engine::Engine& engine, UndoHistory* history = nullptr);
 
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
     // The tracks by identity, which a strip keeps through edits that move it,
@@ -53,15 +56,15 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence.
-    void set_volume_db(std::size_t track, double volume_db);
+    void set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
     // Pan from -1 to +1 (MIX-2).
-    void set_pan(std::size_t track, double pan);
+    void set_pan(std::size_t track, double pan, Gesture gesture = {});
     void set_mute(std::size_t track, bool mute);
     // What a Solo button does when pressed: soloes the track if it is not,
     // un-soloes it if it is (MIX-4). Soloing un-soloes the other tracks,
     // unless `add` is set (the modifier), when several tracks can be soloed.
     void toggle_solo(std::size_t track, bool add);
-    void set_main_volume_db(double volume_db);
+    void set_main_volume_db(double volume_db, Gesture gesture = {});
 
     // Reads every meter from the engine and moves its display on by `seconds`
     // since the previous call (MIX-5). Call it at the view's refresh rate.
@@ -87,9 +90,12 @@ public:
 
 private:
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
+    // Hands the change to the engine and records it as an undo step.
+    void commit(std::string name, Gesture gesture = {});
 
     engine::Project& project_;
     engine::Engine& engine_;
+    UndoHistory* history_;
     // The meters of the tracks as of the last poll, with the track each is for.
     std::vector<engine::TrackId> metered_;
     std::vector<MeterModel> track_meters_;

@@ -47,6 +47,8 @@ struct DeviceOutputs {
 //
 // Every edit goes to the Project, which counts as an unsaved change (UI-20),
 // and is handed to the engine at once, so it plays from then on (PLG-13). Each
+// is a step of the undo history (PRJ-30); the level changes of one drag are
+// one. Each
 // returns an empty string, or a message for the user saying why it did nothing;
 // none throws. A level's slider moves are handed over at most every
 // level_interval (see set_cv_level()).
@@ -166,7 +168,8 @@ public:
     // The level, in volts, as its slider moves. The Project has it at once; the
     // engine is given it at most every level_interval, because each change
     // compiles the Project. poll() hands over the last of a drag.
-    std::string set_cv_level(const Target& target, engine::DeviceId device, double volts);
+    std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
+                             Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};
 
     // Call regularly. Hands the engine what set_cv_level() held back.
@@ -197,8 +200,9 @@ private:
     // it says it changed something. `make` returns a message, which means it
     // changed nothing and why, or an empty string; it may throw. Nothing
     // escapes: what throws becomes a message.
+    // The edit is recorded as an undo step called `name`.
     template <class Make>
-    std::string edit(const Target& target, Make&& make);
+    std::string edit(const Target& target, std::string name, Make&& make);
     void hand_over();
 
     ProjectSession& session_;

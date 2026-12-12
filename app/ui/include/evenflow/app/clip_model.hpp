@@ -31,8 +31,9 @@ namespace evenflow::app {
 // What the detail area shows of the selected clip and the edits it makes
 // (UI-4, AUD-40 to AUD-48, MID-10), without widgets.
 //
-// Every edit goes to the Project, which then has unsaved changes,
-// and to the engine, so it is heard from the next block (AUD-48). Each returns
+// Every edit goes to the Project, which then has unsaved changes, and to the
+// engine, so it is heard from the next block (AUD-48). Each is a step of the
+// undo history (PRJ-30); the gain changes of one drag are one. Each returns
 // an empty string, or a message for the user saying why it was refused or
 // what it came to instead; none throws.
 //
@@ -128,7 +129,7 @@ public:
     // Gain, as its slider moves. The Project has it at once; the engine is
     // given it at most every gain_interval, because each change compiles the
     // Project. poll() hands over the last of a drag.
-    std::string set_gain_db(const Target& target, double gain_db);
+    std::string set_gain_db(const Target& target, double gain_db, Gesture gesture = {});
     static constexpr std::chrono::milliseconds gain_interval{50};
 
     // Call regularly. Hands the engine what set_gain_db() held back.
@@ -158,8 +159,9 @@ private:
 
     // Finds the clip, makes the edit and hands it to the engine. `make` returns
     // the message, if any, and may throw what a Project's setters throw.
+    // The edit is recorded as an undo step called `name`.
     template <class Make>
-    std::string edit(const Target& target, Make&& make);
+    std::string edit(const Target& target, std::string name, Make&& make);
     void hand_over();
 
     ProjectSession& session_;
