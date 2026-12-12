@@ -1334,6 +1334,16 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
         // written, so the folder is a Project only once it is whole (PRJ-10).
         std::set<fs::path> copied;
         std::set<fs::path> media_folders;
+        // The files that a clip has loaded. They must be copied, even if a
+        // clip that is offline names them too (AUD-50).
+        std::set<fs::path> needed;
+        for (const Track& track : project.tracks()) {
+            for (const Slot& slot : track.slots) {
+                if (slot.clip && !slot.clip->offline()) {
+                    needed.insert(slot.clip->file);
+                }
+            }
+        }
         for (const Track& track : project.tracks()) {
             for (const Slot& slot : track.slots) {
                 if (!slot.clip || slot.clip->file.is_absolute() ||
@@ -1346,7 +1356,8 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 // there is anything to copy (AUD-50): a file that is not
                 // there, or that cannot be copied, is left, and the clip is
                 // still offline in the new folder.
-                if (slot.clip->offline()) {
+                const bool optional = !needed.contains(slot.clip->file);
+                if (optional) {
                     std::error_code absent;
                     if (!fs::is_regular_file(from, absent)) {
                         continue;
@@ -1368,7 +1379,7 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                     flush_file(to);
                     notify(observer, DurableStep::file_flushed, to);
                 } catch (const fs::filesystem_error&) {
-                    if (!slot.clip->offline()) {
+                    if (!optional) {
                         throw;
                     }
                     // A file that is offline and cannot be copied stays

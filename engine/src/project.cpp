@@ -1083,7 +1083,12 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
                                                     : copy_into_project(file, folder_);
     }
     std::shared_ptr<const WaveformOverview> overview;
-    if (const AudioClip* shared = loaded(stored)) {
+    // Shared with a clip that has the file loaded, unless the file has changed
+    // since and what that clip holds does not fit these.
+    const AudioClip* shared = loaded(stored);
+    if (shared != nullptr && std::ranges::none_of(clips, [&](const AudioClip* clip) {
+            return media_mismatch(*clip, shared->audio).has_value();
+        })) {
         audio = shared->audio;
         overview = shared->overview;
     } else {

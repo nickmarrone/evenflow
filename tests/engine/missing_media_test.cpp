@@ -301,6 +301,75 @@ TEST_CASE("An offline clip plays silence while another clip sounds", "[engine][A
     CHECK(engine.playback(saved.drums).clip == offline);
 }
 
+TEST_CASE("An offline clip plays on, and its launch stays queued, through an edit",
+          "[engine][AUD-50][RT-2]")
+{
+    Saved saved;
+    fs::remove(saved.media("loop.wav"));
+    Project opened = saved.reopen();
+    opened.set_clip_active(saved.drums, 1, true);
+    const ClipId offline = clip_at(opened, 0, 1).id;
+    Engine engine;
+    engine.update(opened);
+    OfflineRenderer renderer(engine, stereo);
+
+    SECTION("playing")
+    {
+        REQUIRE(engine.launch_clip(saved.drums, offline));
+        (void)renderer.render(2000);
+        REQUIRE(engine.playback(saved.drums).clip == offline);
+        opened.set_clip_gain_db(saved.pads, 0, -3.0);
+        engine.update(opened);
+        (void)renderer.render(2000);
+        CHECK(engine.playback(saved.drums).clip == offline);
+    }
+    SECTION("queued")
+    {
+        opened.set_launch_quantization(LaunchQuantization{});
+        engine.update(opened);
+        REQUIRE(engine.transport().play());
+        (void)renderer.render(2000);
+        REQUIRE(engine.launch_clip(saved.drums, offline));
+        (void)renderer.render(200);
+        REQUIRE(engine.playback(saved.drums).pending == offline);
+        opened.set_clip_gain_db(saved.pads, 0, -3.0);
+        engine.update(opened);
+        (void)renderer.render(200);
+        CHECK(engine.playback(saved.drums).pending == offline);
+    }
+}
+
+// Two clips name the file; it was replaced by one that only the second fits.
+TEST_CASE("A file that one clip has loaded and another finds unfitting", "[engine][AUD-50]")
+{
+    Saved saved;
+    // Scene 1: no Anchors, so only its region has to be inside the file.
+    (void)saved.project.import_audio_clip(saved.drums, 1, saved.sources.path() / "loop.wav", false);
+    saved.project.set_clip_region(saved.drums, 1, 1000, 20'000);
+    save_project(saved.project);
+    const Bytes whole = evenflow::test::read_file(saved.media("loop.wav"));
+    evenflow::test::write_file(saved.media("loop.wav"),
+                               float_wav_file(48000, {constant(30'000, 0.25f)}));
+    Project opened = saved.reopen();
+    REQUIRE(clip_at(opened, 0, 0).offline());
+    REQUIRE_FALSE(clip_at(opened, 0, 1).offline());
+
+    SECTION("Save As still copies it, and fails if it cannot")
+    {
+        TempFolder parent;
+        fs::remove(saved.media("loop.wav"));
+        CHECK_THROWS_AS(save_project_as(opened, parent.path() / "Copy"), fs::filesystem_error);
+        CHECK(opened.folder() == saved.folder.path());
+    }
+    SECTION("the right file put back and linked is read again, not shared")
+    {
+        evenflow::test::write_file(saved.media("loop.wav"), whole);
+        CHECK(opened.relink_media(fs::path("media") / "loop.wav", saved.media("loop.wav")) == 1);
+        REQUIRE_FALSE(clip_at(opened, 0, 0).offline());
+        CHECK(clip_at(opened, 0, 0).audio->frames() == 96'000);
+    }
+}
+
 TEST_CASE("Save As keeps an offline clip and its reference", "[engine][AUD-50][PRJ-11]")
 {
     Saved saved;
