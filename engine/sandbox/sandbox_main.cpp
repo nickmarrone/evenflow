@@ -384,6 +384,94 @@ public:
         return total;
     }
 
+    // The plugin's state, in pieces (PRJ-13). The piece at `offset` goes to
+    // `piece` (up to `capacity` bytes, `count` of them). The first piece,
+    // offset 0, makes the plugin save and keeps what it wrote for the rest.
+    // False if the plugin has no state to save. Throws std::runtime_error.
+    bool save_state_piece(std::uint64_t offset, std::uint64_t& total, std::uint32_t& count,
+                          char* piece, std::size_t capacity)
+    {
+        count = 0;
+        if (offset == 0) {
+            state_.clear();
+            const auto* ext = static_cast<const clap_plugin_state_t*>(
+                plugin_->get_extension(plugin_, CLAP_EXT_STATE));
+            if (ext == nullptr || ext->save == nullptr) {
+                return false;
+            }
+            const clap_ostream_t stream{
+                &state_, [](const clap_ostream_t* out, const void* buffer, std::uint64_t size) {
+                    auto& bytes = *static_cast<std::vector<char>*>(out->ctx);
+                    if (bytes.size() + size > Sandbox::max_state_bytes) {
+                        return std::int64_t{-1};
+                    }
+                    const char* from = static_cast<const char*>(buffer);
+                    bytes.insert(bytes.end(), from, from + size);
+                    return static_cast<std::int64_t>(size);
+                }};
+            if (!ext->save(plugin_, &stream)) {
+                state_.clear();
+                throw std::runtime_error("the plugin could not save its state");
+            }
+            state_total_ = state_.size();
+        } else if (offset > state_total_ || state_.size() != state_total_) {
+            throw std::runtime_error("no saved state to continue from");
+        }
+        total = state_total_;
+        count = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(capacity, state_total_ - offset));
+        std::memcpy(piece, state_.data() + offset, count);
+        if (offset + count >= state_total_) {
+            std::vector<char>().swap(state_); // the last piece: let go of it
+            state_total_ = 0;
+        }
+        return true;
+    }
+
+    // Takes the piece at `offset` of a state of `total` bytes; once all of it
+    // is here, gives it to the plugin. Throws std::runtime_error, also if the
+    // plugin refuses it.
+    void load_state_piece(std::uint64_t offset, std::uint64_t total, const char* piece,
+                          std::uint32_t count)
+    {
+        if (total > Sandbox::max_state_bytes) {
+            throw std::runtime_error("the plugin's state is too large");
+        }
+        if (offset == 0) {
+            std::vector<char>().swap(state_);
+            state_.reserve(static_cast<std::size_t>(total));
+        } else if (offset != state_.size()) {
+            throw std::runtime_error("the pieces of the plugin's state came out of order");
+        }
+        state_.insert(state_.end(), piece, piece + count);
+        if (state_.size() < total) {
+            return;
+        }
+        std::vector<char> whole;
+        whole.swap(state_);
+        const auto* ext = static_cast<const clap_plugin_state_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_STATE));
+        if (ext == nullptr || ext->load == nullptr) {
+            throw std::runtime_error("the plugin takes no state");
+        }
+        struct Reader {
+            const std::vector<char>& bytes;
+            std::size_t at = 0;
+        } reader{whole};
+        const clap_istream_t stream{
+            &reader, [](const clap_istream_t* in, void* buffer, std::uint64_t size) {
+                auto& source = *static_cast<Reader*>(in->ctx);
+                const std::size_t take = static_cast<std::size_t>(
+                    std::min<std::uint64_t>(size, source.bytes.size() - source.at));
+                std::memcpy(buffer, source.bytes.data() + source.at, take);
+                source.at += take;
+                return static_cast<std::int64_t>(take);
+            }};
+        if (!ext->load(plugin_, &stream)) {
+            throw std::runtime_error("the plugin refused its state");
+        }
+    }
+
     // Runs the plugin's main-thread callback if it asked for one.
     void run_callback()
     {
@@ -617,6 +705,9 @@ private:
     std::vector<Port> outputs_;
     std::vector<clap_audio_buffer_t> input_buffers_;
     std::vector<clap_audio_buffer_t> output_buffers_;
+    // The state being saved or loaded in pieces (main thread).
+    std::vector<char> state_;
+    std::uint64_t state_total_ = 0;
     int main_input_ = -1;
     int main_output_ = -1;
     bool midi_notes_ = false;
@@ -727,6 +818,20 @@ private:
             shared_.parameter_total =
                 instance_for(true).list_parameters(shared_.first_parameter, shared_.parameter_count,
                                                    shared_.parameters, protocol::parameter_batch);
+            return;
+        case protocol::Command::save_state:
+            shared_.state_available =
+                instance_for(true).save_state_piece(shared_.state_offset, shared_.state_total,
+                                                    shared_.state_count, shared_.state,
+                                                    sizeof shared_.state)
+                    ? 1u
+                    : 0u;
+            return;
+        case protocol::Command::load_state:
+            instance_for(true).load_state_piece(shared_.state_offset, shared_.state_total,
+                                                shared_.state,
+                                                std::min<std::uint32_t>(shared_.state_count,
+                                                                        sizeof shared_.state));
             return;
         case protocol::Command::unload:
             if (!instance_for(true).unload()) {

@@ -32,8 +32,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace evenflow::engine {
@@ -114,6 +116,11 @@ public:
     static constexpr std::uint32_t slot_capacity = 64;
     // How many events one plugin instance takes in one block.
     static constexpr std::uint32_t event_capacity = 512;
+    // How many bytes of a plugin's state cross to or from the Sandbox in one
+    // request; a larger state goes in pieces of this size.
+    static constexpr std::uint32_t state_chunk = 64 * 1024;
+    // The largest state it takes.
+    static constexpr std::uint64_t max_state_bytes = 256ull * 1024 * 1024;
 
     // Starts the Sandbox process and waits until it answers. Throws
     // SandboxError (or ipc::IpcError) if it cannot.
@@ -155,6 +162,19 @@ public:
     // from a block is seen once the plugin has processed that block. Throws
     // SandboxError if the slot holds no plugin or the Sandbox does not answer.
     [[nodiscard]] std::vector<PluginParameter> parameters(SandboxSlot slot);
+    // The plugin's own state in `slot` (PRJ-13): the opaque bytes the plugin
+    // writes for itself, which only it can read. Empty if the plugin has no
+    // state to save. A state larger than state_chunk crosses in pieces, all in
+    // one go, so no other request comes between them. A round trip (or
+    // several) to the Sandbox's main thread, so not for the audio thread.
+    // Throws SandboxError if the slot holds no plugin, the plugin cannot save,
+    // the state is larger than max_state_bytes, or the Sandbox does not answer.
+    [[nodiscard]] std::optional<std::string> save_state(SandboxSlot slot);
+    // Gives the plugin in `slot` a state it saved, as above. Throws
+    // SandboxError if the slot holds no plugin, the plugin refuses the bytes
+    // (what it then holds is up to it: load a plugin afresh to be sure of its
+    // defaults), or the Sandbox does not answer.
+    void load_state(SandboxSlot slot, std::string_view state);
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }
@@ -205,6 +225,8 @@ private:
                                                std::uint32_t max_frames);
     void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
     [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
+    [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
+    void load_state_locked(SandboxSlot slot, std::string_view state);
     // After a request: unloads what was deferred if no request is in flight.
     void unload_deferred() noexcept;
     [[nodiscard]] bool process_running() noexcept;

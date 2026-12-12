@@ -9,6 +9,7 @@
 #include <evenflow/engine/sandbox.hpp>
 
 #include "common/plugin_spec.hpp"
+#include "common/recorder_log.hpp"
 #include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
@@ -20,6 +21,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <string>
 #include <random>
 #include <thread>
 #include <vector>
@@ -315,6 +318,111 @@ TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and f
     // A slot with no plugin says so.
     sandbox.unload(slot);
     CHECK_THROWS_AS(sandbox.parameters(slot), SandboxError);
+}
+
+namespace {
+
+// Sets the gain of the plugin in `slot` by running one block with the value.
+void set_gain(Sandbox& sandbox, SandboxSlot slot, double value)
+{
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(slot, false);
+    PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
+    gain.id = tp::param_gain;
+    gain.value = value;
+    REQUIRE(sandbox.add_event(slot, gain));
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+}
+
+double gain_of(Sandbox& sandbox, SandboxSlot slot)
+{
+    const auto parameters = sandbox.parameters(slot);
+    const auto found = std::find_if(parameters.begin(), parameters.end(),
+                                    [](const PluginParameter& p) { return p.id == tp::param_gain; });
+    REQUIRE(found != parameters.end());
+    return found->value;
+}
+
+// Sets an environment variable for the plugins the Sandbox starts, and clears it.
+class ScopedEnvironment {
+public:
+    ScopedEnvironment(const char* name, const std::string& value) : name_(name)
+    {
+        tp::set_environment(name, value);
+    }
+    ~ScopedEnvironment() { tp::clear_environment(name_); }
+    ScopedEnvironment(const ScopedEnvironment&) = delete;
+    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
+
+private:
+    const char* name_;
+};
+
+} // namespace
+
+TEST_CASE("A Sandbox saves a plugin's state and loads it into another instance",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot first = load_effect(sandbox);
+    set_gain(sandbox, first, -12.0);
+    const std::optional<std::string> state = sandbox.save_state(first);
+    REQUIRE(state.has_value());
+    CHECK_FALSE(state->empty());
+
+    const SandboxSlot second = load_effect(sandbox);
+    CHECK(gain_of(sandbox, second) == 0.0);
+    sandbox.load_state(second, *state);
+    CHECK(gain_of(sandbox, second) == -12.0);
+    // The first is as it was, and saving again gives the same bytes.
+    CHECK(gain_of(sandbox, first) == -12.0);
+    CHECK(sandbox.save_state(second) == state);
+}
+
+TEST_CASE("A state larger than the control area crosses in pieces, whole",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    const std::size_t padding = 3 * Sandbox::state_chunk + 123;
+    const ScopedEnvironment environment(tp::state_padding_env, std::to_string(padding));
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot first = load_effect(sandbox);
+    set_gain(sandbox, first, 6.5);
+    const std::optional<std::string> state = sandbox.save_state(first);
+    REQUIRE(state.has_value());
+    REQUIRE(state->size() > padding);
+    // The padding is the plugin's own pattern, so every piece came across in
+    // its place.
+    const std::size_t values = state->size() - padding;
+    for (std::size_t n = 0; n < padding; ++n) {
+        REQUIRE((*state)[values + n] == tp::state_padding_byte(n));
+    }
+
+    const SandboxSlot second = load_effect(sandbox);
+    sandbox.load_state(second, *state);
+    CHECK(gain_of(sandbox, second) == 6.5);
+
+    // One byte wrong, in the last piece: the plugin refuses it, and the error
+    // says so.
+    std::string damaged = *state;
+    damaged.back() = static_cast<char>(damaged.back() ^ 0x55);
+    const SandboxSlot third = load_effect(sandbox);
+    CHECK_THROWS_AS(sandbox.load_state(third, damaged), SandboxError);
+    // The Sandbox serves the next request as ever.
+    sandbox.load_state(third, *state);
+    CHECK(gain_of(sandbox, third) == 6.5);
+}
+
+TEST_CASE("A Sandbox refuses state a plugin cannot read, and a slot with no plugin",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_effect(sandbox);
+    CHECK_THROWS_AS(sandbox.load_state(slot, "xyz"), SandboxError);
+    CHECK_THROWS_AS(sandbox.load_state(slot, ""), SandboxError);
+    sandbox.unload(slot);
+    CHECK_THROWS_AS(sandbox.save_state(slot), SandboxError);
+    CHECK_THROWS_AS(sandbox.load_state(slot, "xyz"), SandboxError);
 }
 
 TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh",
