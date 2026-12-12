@@ -1048,14 +1048,27 @@ private:
                                                  std::to_string(whole_number(value, "source")));
         }
         const Value& destination = member(value, "destination");
-        if (text(destination, "kind") != "track_volume") {
-            invalid(member(destination, "kind"), "a Destination's kind is \"track_volume\"");
+        const std::string kind = text(destination, "kind");
+        // The key that says which one of its kind it is.
+        const char* which = "track";
+        if (kind == "track_volume") {
+            amount.destination = TrackVolumeDestination{TrackId{whole_number(destination, which)}};
+        } else if (kind == "cv_level") {
+            which = "device";
+            amount.destination = CvLevelDestination{DeviceId{whole_number(destination, which)}};
+        } else {
+            invalid(member(destination, "kind"),
+                    "a Destination's kind is \"track_volume\" or \"cv_level\"");
         }
-        const TrackId track{whole_number(destination, "track")};
+        std::optional<TrackId> track;
+        try {
+            track = project.destination_track(amount.destination);
+        } catch (const std::out_of_range&) {
+            invalid(member(destination, which), "there is no such Destination");
+        }
         if (track != home) {
-            invalid(member(destination, "track"), "an LFO drives Destinations on its own track");
+            invalid(member(destination, which), "an LFO drives Destinations on its own track");
         }
-        amount.destination = TrackVolumeDestination{track};
         if (text(value, "mode") != "offset") {
             invalid(member(value, "mode"), "an Amount's mode is \"offset\"");
         }
@@ -1275,9 +1288,13 @@ std::string project_document(const Project& project)
             entry.add("id", id_value(amount.id));
             entry.add("source", id_value(amount.source));
             Value& destination = entry.add("destination", Value::object(true));
-            const auto& volume = std::get<TrackVolumeDestination>(amount.destination);
-            destination.add("kind", Value::string("track_volume"));
-            destination.add("track", id_value(volume.track));
+            if (const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("track_volume"));
+                destination.add("track", id_value(volume->track));
+            } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("cv_level"));
+                destination.add("device", id_value(level->device));
+            }
             entry.add("mode", Value::string("offset"));
             entry.add("strength", Value::number(amount.strength));
         }

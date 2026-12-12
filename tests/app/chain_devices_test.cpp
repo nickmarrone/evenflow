@@ -285,6 +285,44 @@ TEST_CASE("A level beyond the output's span is shown as clipping", "[app][CV-4][
     CHECK(voltage_of(rig.engine, 2) == 1.0f);
 }
 
+TEST_CASE("A modulated level is marked, shows its value moving, and shows when it clips",
+          "[app][MOD-6][CV-4][CV-20][MOD-13]")
+{
+    Rig rig;
+    auto& project = rig.session.project();
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    REQUIRE(rig.level(target, device, 4.0).empty());
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulated);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulated_level_volts);
+
+    const auto lfo = project.add_lfo(rig.audio_track().id);
+    const auto amount = project.add_offset(lfo, CvLevelDestination{device}, 0.1); // 2 V
+    rig.engine.update(project);
+    OfflineRenderer renderer(rig.engine, format);
+    (void)renderer.render(3200);
+    const auto before = rig.chain.view().cv_devices.at(0);
+    (void)renderer.render(3200);
+    const auto after = rig.chain.view().cv_devices.at(0);
+    CHECK(after.modulated);
+    CHECK(after.level_volts == 4.0); // the Base Value, which the slider sets
+    REQUIRE(before.modulated_level_volts);
+    REQUIRE(after.modulated_level_volts);
+    CHECK(*before.modulated_level_volts > 4.0);
+    CHECK(*after.modulated_level_volts > *before.modulated_level_volts);
+    CHECK(*after.modulated_level_volts <= 6.0);
+    CHECK_FALSE(after.clipping);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(1).modulated);
+
+    // 10 V more at the top of the swing than 4 V, of an output that gives 10 V.
+    project.set_amount_strength(amount, 0.5);
+    rig.engine.update(project);
+    (void)renderer.render(9600);
+    CHECK(rig.chain.view().cv_devices.at(0).clipping);
+}
+
 TEST_CASE("The level slider reaches the output at once, then at most every interval",
           "[app][CV-20][UI-21]")
 {

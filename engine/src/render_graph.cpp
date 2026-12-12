@@ -736,8 +736,9 @@ void RenderGraph::reserve_block(std::size_t frames)
         }
     }
     destinations_.reserve_block(frames);
+    // Every line's: an edit can leave modulation fading out on one (RT-1).
     for (CvLine& line : cv_lines_) {
-        if (line.dynamic && line.scratch.size() < frames) {
+        if (line.scratch.size() < frames) {
             line.scratch.assign(frames, 0.0);
         }
     }
@@ -1185,10 +1186,21 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                             std::size_t first, std::size_t count,
                             double seconds_per_frame) noexcept EVENFLOW_REALTIME
 {
-    // The static part of every line a device sends to, which the devices' voltages add to.
+    // The CV levels, as modulation moves them, which the devices' voltages add to.
     for (CvLine& line : cv_lines_) {
         if (line.dynamic) {
-            std::fill_n(line.scratch.data(), count, line.volts);
+            std::fill_n(line.scratch.data(), count, 0.0);
+            line.level_clipped = false;
+        }
+    }
+    for (const CvLevelNode& node : cv_levels_) {
+        CvLine& line = cv_lines_[node.line];
+        if (line.dynamic) {
+            const DestinationBlock level = destinations_.at(node.level);
+            for (std::size_t n = 0; n < count; ++n) {
+                line.scratch[n] += level.at(n);
+            }
+            line.level_clipped = line.level_clipped || level.clamped;
         }
     }
     const auto scratch = [this](std::ptrdiff_t line) -> double* {
@@ -1220,7 +1232,9 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
         if (!line.dynamic) {
             continue;
         }
-        bool clipped_any = false;
+        // Modulation that asks for more than the span is clamped before it
+        // gets here (MOD-1), and the output shows that too (CV-4).
+        bool clipped_any = line.level_clipped && !line.test_volts;
         float* const output = line.channel < outputs.size() ? outputs[line.channel] + first : nullptr;
         for (std::size_t n = 0; n < count; ++n) {
             bool clipped = false;
@@ -1349,10 +1363,20 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // Those aimed at one output add their voltages, on any track (CV-20):
         // clamped once, after the sum.
         const auto add_cv_level = [&](const CvLevelDevice& device) {
-            const std::ptrdiff_t line = line_of(device.output);
-            if (line != PitchGateNode::no_line) {
-                cv_lines_[static_cast<std::size_t>(line)].volts += device.level_volts;
+            const std::ptrdiff_t found = line_of(device.output);
+            if (found == PitchGateNode::no_line) {
+                return;
             }
+            const auto index = static_cast<std::size_t>(found);
+            CvLine& line = cv_lines_[index];
+            line.volts += device.level_volts;
+            // CV is not smoothed (CV-5), so a new level is there at once.
+            const DestinationValues::Index level =
+                destinations_.add(CvLevelDestination{device.id}, {.min = -line.span_volts,
+                                                                  .max = line.span_volts,
+                                                                  .smoothed = false});
+            destinations_.set_base(level, device.level_volts);
+            cv_levels_.push_back({.id = device.id, .line = index, .level = level});
         };
         const auto add_clock = [&](const ClockDevice& device) {
             node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
@@ -1499,7 +1523,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
-    // Every track's volume is a Destination by now; the Amounts come last.
+    // Every Destination is known by now; the Amounts come last.
     for (const Track& track : project.tracks()) {
         for (const Lfo& lfo : track.modulators) {
             destinations_.add_lfo(lfo);
@@ -1508,6 +1532,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const ModulationAmount& amount : project.amounts()) {
         destinations_.connect(amount);
     }
+    follow_modulated_levels();
     set_mixer(project);
 
     // Once every CV level is added. A held test level is raw; otherwise the
@@ -1515,6 +1540,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // requested one (CV-3).
     for (CvLine& line : cv_lines_) {
         line.sample = line.sample_for(line.volts, line.clipping);
+    }
+}
+
+void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME
+{
+    for (const CvLevelNode& node : cv_levels_) {
+        if (!destinations_.unmodulated(node.level)) {
+            cv_lines_[node.line].dynamic = true;
+        }
     }
 }
 
@@ -1664,6 +1698,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     }
     main_ramp_ = previous.main_ramp_;
     destinations_.take_over_from(previous.destinations_);
+    follow_modulated_levels(); // what an edit took away fades out
     for (CvLine& line : cv_lines_) {
         for (CvLine& old : previous.cv_lines_) {
             // A line that no longer clips is reported again when it next does.

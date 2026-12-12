@@ -166,6 +166,7 @@ protected:
 
     // What the card can do through the view that holds it.
     [[nodiscard]] ChainModel& model() const { return owner_.model_; }
+    [[nodiscard]] ModulationModel& modulation() const { return owner_.modulation_; }
     void done(std::string message) { owner_.done(std::move(message)); }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
     void show_parameters(engine::DeviceId device, const std::string& title)
@@ -728,6 +729,10 @@ public:
            const ChainModel::CvDeviceView& device)
         : Card(owner, target), device_(device.id), level_(device.control)
     {
+        modulated_.setJustificationType(juce::Justification::centredRight);
+        modulated_.setColour(juce::Label::textColourId, juce::Colours::cyan);
+        modulated_.setTooltip("The level now, as its modulation moves it");
+        addChildComponent(modulated_);
         add_output_button(output_, "this device sends its level to",
                           [chain = &model(), target,
                            id = device.id](const std::optional<std::string>& output) {
@@ -749,6 +754,12 @@ public:
             }
         };
         addAndMakeVisible(level_);
+
+        // Over the slider while an LFO is picked to map (MOD-10).
+        add_button(map_, "Modulates this level with the LFO picked");
+        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map_.onClick = [this] { done(modulation().click_cv_level(device_)); };
+        map_.setVisible(false);
     }
 
     int width() const override { return cv_width; }
@@ -763,6 +774,22 @@ public:
         set_caption("CV level", found->clipping);
         output_.update(found->output, view.cv_outputs);
         level_.follow(found->level_volts);
+        // MOD-6: the mark, and the value moving.
+        if (modulated_.isVisible() != found->modulated) {
+            modulated_.setVisible(found->modulated);
+            resized(); // the label takes its room from the output's button
+        }
+        if (found->modulated) {
+            modulated_.setText(found->modulated_level_volts
+                                   ? level_.getTextFromValue(*found->modulated_level_volts)
+                                   : juce::String("~"),
+                               juce::dontSendNotification);
+        }
+        level_.setColour(juce::Slider::trackColourId,
+                         found->modulated
+                             ? juce::Colours::darkcyan
+                             : getLookAndFeel().findColour(juce::Slider::trackColourId));
+        map_.setVisible(modulation().mapping());
     }
 
     void resized() override
@@ -771,8 +798,12 @@ public:
         remove_.setBounds(top.removeFromRight(row_height));
         top.removeFromRight(gap);
         top.removeFromLeft(62); // the caption
+        if (modulated_.isVisible()) {
+            modulated_.setBounds(top.removeFromRight(70));
+        }
         output_.setBounds(top);
         level_.setBounds(second_row());
+        map_.setBounds(second_row());
     }
 
 protected:
@@ -786,6 +817,8 @@ private:
     CvOutputButton output_;
     juce::TextButton remove_{"x"};
     ValueSlider level_;
+    juce::Label modulated_;
+    juce::TextButton map_{"Map here"};
     std::string said_;
 };
 
@@ -1092,8 +1125,10 @@ private:
 
 // ---- The view ----------------------------------------------------------------
 
-ChainView::ChainView(ChainModel& model, const PluginCatalog& catalog, juce::KeyListener& keys)
+ChainView::ChainView(ChainModel& model, ModulationModel& modulation, const PluginCatalog& catalog,
+                     juce::KeyListener& keys)
     : model_(model),
+      modulation_(modulation),
       catalog_(catalog),
       keys_(keys),
       parameters_(model.parameter_source()),

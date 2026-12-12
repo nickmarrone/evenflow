@@ -110,8 +110,14 @@ public:
         engine::DeviceId id{};
         CvOutputView output;
         double level_volts = 0.0;
-        // The level is beyond what the output can produce (CV-4).
+        // The level is beyond what the output can produce, or the output is
+        // asked for more than that with what moves the level and what else
+        // goes there (CV-4).
         bool clipping = false;
+        // Something is mapped to the level (MOD-6), and the level it gives now,
+        // once the engine has it and the device sends to a CV output there is.
+        bool modulated = false;
+        std::optional<double> modulated_level_volts;
         // The control of its level.
         ControlSpec control;
     };

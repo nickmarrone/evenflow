@@ -4,6 +4,7 @@
 #include "parameter_panel.hpp"
 
 #include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -25,7 +26,8 @@ namespace evenflow::app {
 // The pitch and gate device has three more cards: the CV outputs of its pitch,
 // gate and velocity, and sliders for its settings (CV-11..CV-14). Audio effects (PLG-4) are picked
 // from the effects the scan found. A CV level device (CV-20) has a CV output
-// to send to and a slider for its level in volts (UI-21). A clock output device
+// to send to and a slider for its level in volts (UI-21), which an LFO can be
+// mapped to (MOD-10, MOD-13). A clock output device
 // (CV-30) has a CV output, a rate and a pulse width (CV-31). The add buttons
 // stay in view at the right; the cards scroll sideways when they do not fit.
 // An Instrument and each effect have a Parameters button, which opens the
@@ -40,7 +42,7 @@ namespace evenflow::app {
 // Nothing here takes the keyboard focus, so Space still plays and stops after
 // a click.
 //
-// The model, the catalog and the key listener must outlive the view.
+// The models, the catalog and the key listener must outlive the view.
 class ChainView final : public juce::Component,
                         private juce::Timer,
                         private juce::AsyncUpdater {
@@ -53,7 +55,9 @@ public:
     static constexpr std::size_t flat_menu_limit = 12;
 
     // The parameter window passes the keys it does not use to `keys`.
-    ChainView(ChainModel& model, const PluginCatalog& catalog, juce::KeyListener& keys);
+    // A CV level's card maps to it through `modulation` (MOD-10).
+    ChainView(ChainModel& model, ModulationModel& modulation, const PluginCatalog& catalog,
+              juce::KeyListener& keys);
     ~ChainView() override;
 
     ChainView(const ChainView&) = delete;
@@ -97,6 +101,7 @@ private:
                     std::function<std::string(const std::optional<std::string>&)> chosen);
 
     ChainModel& model_;
+    ModulationModel& modulation_;
     const PluginCatalog& catalog_;
     juce::KeyListener& keys_;
     ChainModel::View view_;

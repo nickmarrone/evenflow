@@ -10,6 +10,7 @@
 namespace evenflow::engine {
 
 enum class TrackId : std::uint64_t;
+enum class DeviceId : std::uint64_t;
 
 // Stable identities, unique across the Project like every other id, so a
 // Source can name a Modulator wherever it lives (on a Track now, on the
@@ -36,14 +37,22 @@ struct Lfo {
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };
 
-// A Destination: a track's volume (MIX-6). Main's volume, plugin
-// parameters, CV levels and Amounts join this list later.
+// A Destination: what Modulation Amounts move. Main's volume, plugin parameters
+// and Amounts join these later.
+
+// A track's volume (MIX-6).
 struct TrackVolumeDestination {
     TrackId track{};
 
     friend bool operator==(const TrackVolumeDestination&, const TrackVolumeDestination&) = default;
 };
-using ModulationDestination = std::variant<TrackVolumeDestination>;
+// The level of a CV level device (CV-20).
+struct CvLevelDestination {
+    DeviceId device{};
+
+    friend bool operator==(const CvLevelDestination&, const CvLevelDestination&) = default;
+};
+using ModulationDestination = std::variant<TrackVolumeDestination, CvLevelDestination>;
 
 // How an Amount moves its Destination (ADR 0010). Range comes later.
 enum class ModulationMode : std::uint8_t { offset };

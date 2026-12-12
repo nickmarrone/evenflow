@@ -342,6 +342,9 @@ public:
     // problem of kind cv_clipping, its subject the channel, is posted when an
     // output starts to clip.
     [[nodiscard]] bool cv_clipping(std::uint32_t channel) const noexcept;
+    // The same for the CV output a CV level device sends to, with everything
+    // else that goes there. False for a device that sends to none there is.
+    [[nodiscard]] bool cv_level_clipping(DeviceId device) const noexcept;
 
     // Hands the mixer's settings in `project` (each track's volume, pan, mute
     // and solo, and Main's volume) to the audio thread without compiling a
@@ -431,6 +434,9 @@ public:
     // None for a track whose volume is not modulated, or not yet rendered.
     // Call from the UI thread.
     [[nodiscard]] std::optional<double> modulated_volume_db(TrackId track) noexcept;
+    // The same for the level of a CV level device, in volts; none too for a
+    // device that sends to no CV output there is.
+    [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.

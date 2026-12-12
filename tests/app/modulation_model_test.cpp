@@ -24,6 +24,7 @@ using Catch::Approx;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::ModulationAmount;
+using evenflow::engine::ModulationDestination;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::TrackVolumeDestination;
 using evenflow::test::TempFolder;
@@ -154,6 +155,45 @@ TEST_CASE("Mapping can be cancelled, and refuses another track's volume", "[app]
     CHECK_FALSE(rig.modulation.mapping());
     CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
     CHECK(rig.amounts().empty());
+}
+
+TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
+          "[app][MOD-10][MOD-13][UI-5]")
+{
+    Rig rig;
+    using evenflow::engine::CvLevelDestination;
+    using evenflow::engine::CvLevelDevice;
+    const auto device = rig.session.project().add_device(rig.id(rig.first), CvLevelDevice{});
+    const auto sends = rig.session.project().add_device(
+        rig.id(rig.first), CvLevelDevice{.output = "Mod", .level_volts = 0.0});
+    const auto others = rig.session.project().add_device(rig.id(rig.second), CvLevelDevice{});
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+
+    CHECK_FALSE(rig.modulation.click_cv_level(device).empty()); // no Source yet
+
+    for (const auto target : {device, sends}) {
+        rig.modulation.start_mapping(lfo);
+        REQUIRE(rig.modulation.click_cv_level(target).empty());
+        CHECK_FALSE(rig.modulation.mapping());
+    }
+    REQUIRE(rig.amounts().size() == 2);
+    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].destination == ModulationDestination{CvLevelDestination{device}});
+    CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
+    const auto view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 2);
+    CHECK(view.amounts[0].destination == "Drums: CV level");
+    CHECK(view.amounts[1].destination == "Drums: CV level (Mod)");
+
+    // Another track's is refused, as its volume is, and so is one that is gone.
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_cv_level(others).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    rig.session.project().remove_device(rig.id(rig.first), sends);
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_cv_level(sends).empty());
+    CHECK(rig.amounts().size() == 1);
 }
 
 TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-5][MOD-2]")
