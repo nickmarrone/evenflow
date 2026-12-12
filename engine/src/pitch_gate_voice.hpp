@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The voice of the pitch and gate device (CV-10..CV-14, CV-16): one note at a
+// time, turned into the voltages of a pitch, a gate and a velocity output,
+// sample by sample. Audio thread only, once made. It holds no memory of its
+// own beyond fixed arrays, so taking over another's state allocates nothing.
+//
+// Notes reach it as the MIDI player sends them to an Instrument: on a frame of
+// the device block, in order. They change the voice's held notes at once and
+// are kept as segments: the state the voice is in from a frame on. render()
+// then walks the frames of the block, takes each segment on its frame, and
+// writes the voltages.
+//
+// Last-note priority (CV-16): the notes held are kept in the order they were
+// pressed, and the voice plays the last of them. Releasing it returns to the
+// one before, with the gate held high (no gap); a note pressed while another
+// is held is a retrigger. A note that begins on the frame another note ended
+// on, with none else held, is a retrigger too: the notes were moving straight
+// from one to the other. A retrigger drops the gate for the retrigger gap
+// from its frame (CV-13), or not at all with a gap of 0.
+
+#include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace evenflow::engine {
+
+class PitchGateVoice {
+public:
+    // The pitch, in volts, of `note` with the device's settings and `bend`
+    // (-1 to +1 of the bend range): 1 V per octave from the reference note
+    // (CV-11, CV-12).
+    [[nodiscard]] static double pitch_volts(int note, const PitchGateDevice& settings,
+                                            double bend) noexcept EVENFLOW_REALTIME;
+    // The velocity's voltage: 1 gives 0 V and 127 the device's maximum (CV-14).
+    [[nodiscard]] static double velocity_volts(std::uint8_t velocity,
+                                               const PitchGateDevice& settings) noexcept
+        EVENFLOW_REALTIME;
+
+    // A device block begins: what was not rendered of the last one is dropped.
+    void begin_block() noexcept EVENFLOW_REALTIME;
+    // A note starts or ends on `frame` of the device block; frames come in
+    // order.
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
+        EVENFLOW_REALTIME;
+    void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // The pitch bend, -1 to +1 of the range, from the next frame rendered on.
+    void set_bend(double bend) noexcept EVENFLOW_REALTIME;
+    // The gate falls at once and nothing is held: the engine stopped (CV-7).
+    // The pitch stays where it was.
+    void silence() noexcept EVENFLOW_REALTIME;
+
+    // Adds, to each of `pitch`, `gate` and `velocity` that is not null, the
+    // voltages of frames [first, first + count) of the device block (which
+    // begin_block() began), with the retrigger gap in frames.
+    void render(std::uint32_t first, std::size_t count, const PitchGateDevice& settings,
+                std::uint32_t retrigger_frames, double* pitch, double* gate,
+                double* velocity) noexcept EVENFLOW_REALTIME;
+
+    // Where the voice is, for tests and the UI: the notes held, in the order
+    // they were pressed, the note it plays, and whether the gate is high.
+    [[nodiscard]] std::size_t held_count() const noexcept { return held_count_; }
+    [[nodiscard]] bool gate_high() const noexcept { return out_gate_ && gap_left_ == 0; }
+
+private:
+    static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
+    // A device block holds at most this many changes of state; past that the
+    // last one takes the newest (its final state is right).
+    static constexpr std::size_t segment_capacity = 512;
+    static constexpr std::int32_t no_frame = -1;
+
+    struct Held {
+        std::uint8_t pitch = 0;
+        std::uint8_t velocity = 0;
+    };
+    struct Segment {
+        std::uint32_t frame = 0;
+        std::uint8_t note = 0;
+        std::uint8_t velocity = 0;
+        bool gate = false;
+        bool retrigger = false;
+    };
+
+    void add_segment(std::uint32_t frame, bool retrigger) noexcept EVENFLOW_REALTIME;
+
+    // The held notes, the first pressed first; at most one of each pitch.
+    std::array<Held, pitches> held_{};
+    std::size_t held_count_ = 0;
+    // The note the voice plays and its velocity: the last held, or, when none
+    // is, the last that was (the pitch and velocity hold).
+    std::uint8_t note_ = 0;
+    std::uint8_t velocity_ = 1;
+    // The frame of this device block on which the held notes last became none,
+    // or no_frame.
+    std::int32_t emptied_at_ = no_frame;
+
+    std::array<Segment, segment_capacity> segments_{};
+    std::size_t segment_count_ = 0;
+    std::size_t next_segment_ = 0;
+
+    // What is being sent: the state of the segments taken so far, and the
+    // frames left of the retrigger gap, in which the gate is low.
+    std::uint8_t out_note_ = 0;
+    std::uint8_t out_velocity_ = 1;
+    bool out_has_note_ = false;
+    bool out_gate_ = false;
+    std::uint32_t gap_left_ = 0;
+    double bend_ = 0.0;
+};
+
+} // namespace evenflow::engine
