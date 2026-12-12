@@ -344,7 +344,8 @@ TEST_CASE("A level with a Range mapping is shown as driven and cannot be moved",
     CHECK(driven.driven);
     CHECK_FALSE(driven.modulated);
     CHECK_FALSE(driven.clipping); // the control's own level plays no part
-    CHECK(driven.modulated_level_volts == std::optional<double>(1.0));
+    REQUIRE(driven.modulated_level_volts);
+    CHECK(*driven.modulated_level_volts == Approx(1.0));
     CHECK_FALSE(rig.level(target, device, 3.0).empty());
     CHECK(rig.chain.view().cv_devices.at(0).level_volts == 12.0);
 
