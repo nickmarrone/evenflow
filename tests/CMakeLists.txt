@@ -73,6 +73,7 @@ add_executable(evenflow_tests
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
+    engine/worker_pool_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp

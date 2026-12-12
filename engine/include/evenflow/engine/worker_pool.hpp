@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The threads the render graph runs on (RT-3, ADR 0007): the audio thread and
+// a pool of workers share the tasks of each block, such as one track each.
+//
+// A run, on the audio thread, publishes the job in one atomic word (which run
+// it is, how many tasks, the next task to take), wakes as many sleeping
+// workers as there are tasks beyond the first, and then takes tasks itself
+// like any worker. Once no task is left to take, it waits only for the tasks
+// workers have already taken, spinning on a counter: never on a lock or a
+// system call (RT-1). A worker that wakes late finds nothing left and goes
+// back to sleep, so a run never depends on a worker being woken in time.
+//
+// Between runs the workers sleep on one counting wake-up, the kind the audio
+// thread already posts to the Sandbox (ADR 0014): posting it never blocks.
+// No task outlives its run, so a render graph can be swapped or freed, and
+// the engine stopped, between any two runs.
+
+#include <evenflow/engine/ipc.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <thread>
+#include <vector>
+
+namespace evenflow::engine {
+
+// The render threads to use unless the user lowers it: one per core less one,
+// left for the UI (RT-3, proposed); at least 1.
+[[nodiscard]] std::size_t default_render_threads() noexcept;
+
+class WorkerPool {
+public:
+    // A task of a run: `index` is from 0 to the run's count less one. It runs
+    // on the audio thread or a worker, so it must be real-time safe (RT-1).
+    using Task = void (*)(void* context, std::size_t index) noexcept;
+
+    // The most threads a pool has, the calling thread included.
+    static constexpr std::size_t max_threads = 256;
+
+    // `threads` render, the thread that calls run() included, so `threads`
+    // less one workers start (none for 1; 0 counts as 1, and more than
+    // max_threads as max_threads). UI thread; starts threads. Where the
+    // system cannot give the workers a wake-up (macOS before 14.4), the pool
+    // has no workers and every task runs on the calling thread.
+    explicit WorkerPool(std::size_t threads);
+    // Stops and joins the workers. No run() may be in progress.
+    ~WorkerPool();
+    WorkerPool(const WorkerPool&) = delete;
+    WorkerPool& operator=(const WorkerPool&) = delete;
+    WorkerPool(WorkerPool&&) = delete;
+    WorkerPool& operator=(WorkerPool&&) = delete;
+
+    // The threads it has, the calling thread included.
+    [[nodiscard]] std::size_t threads() const noexcept { return workers_.size() + 1; }
+    // Uses at most `threads` of them (at least 1) from the next run on, the
+    // others sleeping. Any thread, real-time safe.
+    void limit(std::size_t threads) noexcept;
+    // The threads runs use now.
+    [[nodiscard]] std::size_t active_threads() const noexcept
+    {
+        return active_.load(std::memory_order_relaxed);
+    }
+
+    // Audio thread: runs `task(context, index)` for each index below `count`,
+    // on this thread and the workers, and returns once every one is done.
+    // Tasks run in no particular order, possibly at the same time; each once.
+    void run(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME;
+
+    // The same, with `body(index)` for each index; `body` is any callable
+    // object, real-time safe and noexcept.
+    template <typename Body>
+    void run(std::size_t count, Body& body) noexcept EVENFLOW_REALTIME
+    {
+        run(
+            count,
+            [](void* context, std::size_t index) noexcept { (*static_cast<Body*>(context))(index); },
+            &body);
+    }
+
+private:
+    struct Job {
+        Task task = nullptr;
+        void* context = nullptr;
+        std::size_t offset = 0; // the first index of the part being run
+    };
+
+    // At most this many tasks are in one published job; a longer run is
+    // published in parts.
+    static constexpr std::size_t job_capacity = 0xffff;
+
+    void run_part(std::size_t offset, std::size_t count, Task task, void* context) noexcept
+        EVENFLOW_REALTIME;
+    // Takes the next task of the job published, if any is left, and runs it.
+    bool take_one() noexcept EVENFLOW_REALTIME;
+    // Whether the job published has a task nobody has taken.
+    [[nodiscard]] bool work_left() const noexcept;
+    // A worker's life: `index` is its place among the workers, from 0.
+    void work(std::size_t index) noexcept;
+
+    // (run << 32) | (count << 16) | next task. Only the audio thread
+    // publishes a job; anyone takes a task by moving `next` on.
+    alignas(64) std::atomic<std::uint64_t> claim_{0};
+    // Tasks of the job published that are done.
+    alignas(64) std::atomic<std::uint32_t> done_{0};
+    // Written by the audio thread before it publishes, read only by whoever
+    // took a task of that job; never rewritten while one is being run.
+    Job job_;
+    std::uint32_t runs_ = 0; // audio thread
+    alignas(64) std::atomic<std::size_t> active_{1};
+    std::atomic<std::size_t> sleeping_{0};
+    std::atomic<bool> stopping_{false};
+    ipc::SignalStorage wake_storage_{};
+    ipc::CrossProcessSignal wake_;
+    std::vector<std::thread> workers_; // last: everything above exists before they start
+};
+
+} // namespace evenflow::engine
