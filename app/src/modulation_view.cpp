@@ -35,7 +35,8 @@ ModulationView::LfoRow::LfoRow() : rate(ModulationModel::rate_control())
     rate.setTooltip("Rate (double-click to reset to 1 Hz)");
     name.setClickingTogglesState(false);
     name.setTooltip("Shows this LFO's mappings");
-    map.setTooltip("Then click a volume in the mixer, or a CV level, to modulate it");
+    map.setTooltip("Then click a volume in the mixer, a CV level, or the strength of a mapping "
+                   "(of any LFO) to modulate it");
     remove.setTooltip("Removes this LFO and its mappings");
     for (auto* button : {&name, &map, &remove}) {
         keep_focus_away(*button);
@@ -55,6 +56,11 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     if (amount.mode == engine::ModulationMode::offset) {
         strength = slider(ModulationModel::strength_control(),
                           "Strength: how far the LFO moves it (double-click to reset)");
+        map = std::make_unique<juce::TextButton>("Map");
+        map->setTooltip("Modulates this strength with the LFO picked");
+        map->setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        keep_focus_away(*map);
+        modulated.setJustificationType(juce::Justification::centredRight);
         mode.setButtonText("Offset");
         mode.setTooltip("Adds to what the control says. Click to make it a Range mapping, which "
                         "sets the value instead");
@@ -210,7 +216,10 @@ void ModulationView::rebuild()
                     id, ModulationModel::strength_from_control(slider.getValue()),
                     slider.gesture()));
             };
+            row->map->onClick = [this, id] { done(model_.click_amount(id)); };
             amount_list_.addAndMakeVisible(*row->strength);
+            amount_list_.addChildComponent(*row->map); // over the slider
+            amount_list_.addChildComponent(row->modulated);
         } else {
             row->minimum->onValueChange = [this, id, &slider = *row->minimum] {
                 done(model_.set_minimum(id, slider.getValue(), slider.gesture()));
@@ -279,12 +288,29 @@ void ModulationView::show_values()
         row.map.setButtonText(picked ? "Cancel" : "Map");
         row.map.setToggleState(picked, juce::dontSendNotification);
     }
+    bool relaid = false; // a row has made or lost room for a value moving
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
-        row.destination.setText(juce::String(amount.destination), juce::dontSendNotification);
+        // A track's name can be in any script.
+        const auto destination = juce::String::fromUTF8(amount.destination.c_str());
+        row.destination.setText(destination, juce::dontSendNotification);
+        row.destination.setTooltip(destination); // the row may be too narrow for it
         if (row.strength) {
             row.strength->follow(ModulationModel::control_from_strength(amount.strength));
+            // MOD-6: the mark, and the value moving.
+            const bool was_visible = row.modulated.isVisible();
+            show_modulation(*row.strength, row.modulated, amount.modulated, amount.driven);
+            relaid = relaid || row.modulated.isVisible() != was_visible;
+            if (row.modulated.isVisible()) {
+                row.modulated.setText(
+                    amount.modulated_strength
+                        ? row.strength->getTextFromValue(
+                              ModulationModel::control_from_strength(*amount.modulated_strength))
+                        : juce::String("~"),
+                    juce::dontSendNotification);
+            }
+            row.map->setVisible(view_.mapping.has_value());
         } else {
             row.minimum->follow(amount.minimum);
             row.maximum->follow(amount.maximum);
@@ -293,18 +319,22 @@ void ModulationView::show_values()
         row.polarity.setButtonText(amount.unipolar ? "Unipolar" : "Bipolar");
         row.polarity.setToggleState(amount.unipolar, juce::dontSendNotification);
     }
+    if (relaid) {
+        resized();
+    }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
-        panel = "Click a volume in the mixer or a CV level to map "
-                + juce::String(view_.mapping_source);
+        panel = "Click a volume in the mixer, a CV level or a strength to map "
+                + juce::String::fromUTF8(view_.mapping_source.c_str());
     } else if (view_.selected) {
         const auto lfo = std::ranges::find(view_.lfos, *view_.selected, &ModulationModel::LfoView::id);
         if (lfo != view_.lfos.end()) {
             panel = juce::String(lfo->name) + " mappings";
         }
-        if (view_.amounts.empty()) {
-            panel += view_.mapping == view_.selected ? ": click a volume in the mixer or a CV level"
-                                   : ": none (press Map)";
+        if (view_.mapping) {
+            panel += ": click a volume in the mixer, a CV level or a strength";
+        } else if (view_.amounts.empty()) {
+            panel += ": none (press Map)";
         }
     } else if (!view_.lfos.empty()) {
         panel += ": pick an LFO";
@@ -367,7 +397,7 @@ void ModulationView::resized()
     for (auto& row : amounts_) {
         area.removeFromTop(row_gap);
         auto line = area.removeFromTop(row_height);
-        row->destination.setBounds(line.removeFromLeft(140));
+        row->destination.setBounds(line.removeFromLeft(std::max(140, line.getWidth() / 4)));
         row->remove.setBounds(line.removeFromRight(24));
         line.removeFromRight(4);
         row->mode.setBounds(line.removeFromRight(56));
@@ -377,7 +407,11 @@ void ModulationView::resized()
         if (row->strength) {
             row->polarity.setBounds(line.removeFromRight(64));
             line.removeFromRight(4);
+            if (row->modulated.isVisible()) {
+                row->modulated.setBounds(line.removeFromRight(text_box_width));
+            }
             row->strength->setBounds(line);
+            row->map->setBounds(line);
         } else {
             row->minimum->setBounds(line.removeFromLeft(line.getWidth() / 2));
             row->maximum->setBounds(line);

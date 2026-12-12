@@ -40,7 +40,7 @@ struct Rig {
     Engine engine;
     std::chrono::steady_clock::time_point now{};
     ProjectSession session{engine, scratch.path() / "Untitled", {}, [this] { return now; }};
-    ModulationModel modulation{session};
+    ModulationModel modulation{session, engine};
     std::size_t first = 0;
     std::size_t second = 0;
 
@@ -590,10 +590,11 @@ TEST_CASE("A Range mapping of a CV level is in volts, across the output's span",
 {
     Rig rig;
     std::string asked;
-    ModulationModel modulation{rig.session, [&](const std::optional<std::string>& output) {
-                                   asked = output.value_or("");
-                                   return 5.0;
-                               }};
+    const auto span = [&asked](const std::optional<std::string>& output) {
+        asked = output.value_or("");
+        return 5.0;
+    };
+    ModulationModel modulation{rig.session, rig.engine, span};
     auto& project = rig.session.project();
     const auto device = project.add_device(
         rig.id(rig.first), evenflow::engine::CvLevelDevice{.output = "Mod", .level_volts = 1.0});
@@ -649,4 +650,118 @@ TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved"
     REQUIRE(rig.modulation.remove_amount(amount).empty());
     mixer.set_volume_db(rig.first, 0.0);
     CHECK(mixer.strip(rig.first).volume_db == 0.0);
+}
+
+TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7][MOD-10][UI-5]")
+{
+    Rig rig;
+    const auto moved = rig.map_volume(rig.second);
+    const auto first = *rig.modulation.view().selected;
+    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    const auto other = *rig.modulation.view().selected;
+    // The user picks one LFO and selects the other, to get at its mapping.
+    rig.modulation.start_mapping(other);
+    rig.modulation.select(first);
+    CHECK(rig.modulation.mapping());
+    REQUIRE(rig.modulation.click_amount(moved).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK(rig.session.history().undo_name() == "Map Modulation");
+    REQUIRE(rig.amounts().size() == 2);
+    CHECK(rig.amounts()[1].source == other);
+    CHECK(rig.amounts()[1].destination
+          == ModulationDestination{evenflow::engine::AmountDestination{moved}});
+    CHECK(rig.modulation.view().amounts.at(0).modulated);
+    CHECK_FALSE(rig.modulation.view().amounts.at(0).driven);
+
+    // An LFO may move what moves itself, and the panel says what each one does.
+    const auto moving = rig.amounts()[1].id;
+    rig.modulation.start_mapping(first);
+    REQUIRE(rig.modulation.click_amount(moving).empty());
+    auto view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 2);
+    CHECK(view.amounts[0].destination == "Bass: Volume");
+    CHECK(view.amounts[1].destination == "Strength on a strength (Project LFO 1)");
+    rig.modulation.select(other);
+    view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].destination == "Strength on Bass: Volume (Drums: LFO 1)");
+    CHECK(view.amounts[0].modulated);
+
+    // Removing a mapping takes those on it along.
+    REQUIRE(rig.modulation.remove_amount(moved).empty());
+    CHECK(rig.amounts().empty());
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().size() == 3);
+}
+
+TEST_CASE("Only a mapping that has a strength can have it mapped", "[app][MOD-7][MOD-10]")
+{
+    Rig rig;
+    const auto amount = rig.map_volume(rig.first);
+    const auto lfo = *rig.modulation.view().selected;
+    CHECK_FALSE(rig.modulation.click_amount(amount).empty()); // nothing is picked
+
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    rig.modulation.start_mapping(lfo);
+    CHECK(rig.modulation.click_amount(amount)
+          == "That mapping is a Range mapping: it has a range, not a strength.");
+    CHECK_FALSE(rig.modulation.mapping());
+
+    REQUIRE(rig.modulation.remove_amount(amount).empty());
+    rig.modulation.start_mapping(lfo);
+    CHECK(rig.modulation.click_amount(amount) == "That mapping is no longer in the Project.");
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK(rig.amounts().empty());
+}
+
+TEST_CASE("A modulated strength shows itself moving, and one that is driven cannot be moved",
+          "[app][MOD-6][MOD-5][MOD-7][UI-5]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    OfflineRenderer renderer(rig.engine, stereo);
+    const auto moved = rig.map_volume(rig.first);
+    const auto first = *rig.modulation.view().selected;
+    const auto shown = [&] {
+        rig.modulation.select(first);
+        return rig.modulation.view().amounts.at(0);
+    };
+    CHECK_FALSE(shown().modulated);
+    CHECK_FALSE(shown().modulated_strength);
+
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto other = *rig.modulation.view().selected;
+    rig.modulation.start_mapping(other);
+    REQUIRE(rig.modulation.click_amount(moved).empty());
+    (void)renderer.render(3200);
+    const auto before = shown().modulated_strength;
+    (void)renderer.render(3200);
+    const auto after = shown().modulated_strength;
+    REQUIRE(before);
+    REQUIRE(after);
+    CHECK(*before != *after);
+    CHECK(shown().strength == ModulationAmount::default_strength);
+
+    // As a Range mapping, in percent.
+    const auto moving = rig.amounts()[1].id;
+    REQUIRE(rig.modulation.set_mode(moving, ModulationMode::range).empty());
+    CHECK(shown().driven);
+    CHECK_FALSE(shown().modulated);
+    rig.modulation.select(other);
+    auto range = rig.modulation.view().amounts.at(0);
+    CHECK(range.maximum_control.unit == "%");
+    CHECK(range.maximum_control.max == 100.0);
+    // A quarter of a range that is 200 wide, either way.
+    CHECK(range.minimum == Approx(-25.0));
+    CHECK(range.maximum == Approx(75.0));
+    REQUIRE(rig.modulation.set_minimum(moving, -40.0).empty());
+    REQUIRE(rig.modulation.set_maximum(moving, -140.0).empty());
+    CHECK(rig.amounts()[1].minimum == Approx(-0.4));
+    CHECK(rig.amounts()[1].maximum == -1.0);
+
+    CHECK(rig.modulation.set_strength(moved, 0.9) == "A Range mapping sets that strength.");
+    CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
+    // It has no strength while it is a Range mapping itself, so nothing moves it.
+    REQUIRE(rig.modulation.set_mode(moved, ModulationMode::range).empty());
+    CHECK_FALSE(shown().driven);
 }
