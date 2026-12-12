@@ -18,11 +18,17 @@
 // GainRamps, and those, like the players, are carried over to the next graph,
 // as are the tracks' level meters (MIX-5).
 //
-// Plugins run in the shared Sandbox (PLG-11): an Audio Track's effects, and a
+// Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
 // with a chain of plugins hands it its audio, or its Instrument its notes
-// (PLG-24), first (send_plugins()); the engine waits for the Sandbox once, and
-// the mix then takes those tracks' sound from the Sandbox's output.
+// (PLG-24), first (prepare_plugins()); the engine then runs the chains in
+// rounds (send_plugins()). A chain is cut into runs of consecutive plugins in
+// one Sandbox, fixed when the graph is compiled; round n hands the n-th run of
+// every chain to its Sandbox, every Sandbox with work in the round is submitted
+// before any is waited for, and the next round starts from what the last gave.
+// A chain in one Sandbox is one run, so one round trip, whatever the other
+// chains do; a chain across k runs costs k rounds, in the block, with no added
+// latency. The mix then takes those tracks' sound from the Sandboxes' output.
 //
 // The tracks render in parallel on the engine's WorkerPool (RT-3), one task
 // per track: each renders its clips, its strip's gains and its meter into
@@ -497,6 +503,78 @@ struct MixBus {
     std::size_t meter_slot_frames = 1;
 };
 
+// The Sandboxes that have work in the device block being rendered, and where
+// each is in the block's rounds (see the top of this file). Audio thread only.
+// A fixed array, so nothing allocates (RT-1): more Sandboxes than `capacity`
+// with work in one block is more than the engine takes, and the chains that
+// would need the surplus ones play silence.
+class BlockSandboxes {
+public:
+    static constexpr std::size_t capacity = 128;
+
+    struct Turn {
+        Sandbox* sandbox = nullptr;
+        // Its block is begun in this round: chains may be added, and then it is
+        // submitted and waited for.
+        bool open = false;
+        // It has not finished an earlier block, or missed one of this block:
+        // its plugins play silence for the rest of the block.
+        bool late = false;
+    };
+
+    // A block of `frames` frames begins: no Sandbox has work yet.
+    void begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+    {
+        frames_ = frames;
+        count_ = 0;
+    }
+    // A round begins: every Sandbox's block is closed.
+    void begin_round() noexcept EVENFLOW_REALTIME
+    {
+        for (std::size_t n = 0; n < count_; ++n) {
+            turns_[n].open = false;
+        }
+    }
+    // The Sandbox to add a chain's run to in this round, its block begun the
+    // first time it is asked for in the round. Null if it is late (a Sandbox
+    // that is not done with an earlier block is not waited for, ADR 0014), or
+    // there is no room for it.
+    [[nodiscard]] Sandbox* open(Sandbox& sandbox) noexcept EVENFLOW_REALTIME
+    {
+        Turn* turn = nullptr;
+        for (std::size_t n = 0; n < count_ && turn == nullptr; ++n) {
+            turn = turns_[n].sandbox == &sandbox ? &turns_[n] : nullptr;
+        }
+        if (turn == nullptr) {
+            if (count_ == capacity) {
+                return nullptr;
+            }
+            turn = &turns_[count_++];
+            *turn = Turn{.sandbox = &sandbox, .open = false, .late = false};
+        }
+        if (turn->late) {
+            return nullptr;
+        }
+        if (!turn->open) {
+            if (!sandbox.begin_block(frames_)) {
+                turn->late = true;
+                return nullptr;
+            }
+            turn->open = true;
+        }
+        return &sandbox;
+    }
+    [[nodiscard]] std::span<Turn> turns() noexcept EVENFLOW_REALTIME
+    {
+        return {turns_.data(), count_};
+    }
+
+private:
+    std::array<Turn, capacity> turns_{};
+    std::size_t count_ = 0;
+    std::uint32_t frames_ = 0;
+};
+
 // A plugin in a track's chain (TRK-1).
 struct PluginNode {
     DeviceId id{};
@@ -513,6 +591,9 @@ struct PluginNode {
     bool loading = false;
     // Whether it was posted as missing; carried over to the next graph.
     bool reported = false;
+    // Which run of its track's chain it is in (see the top of this file): the
+    // runs are numbered from 0, in chain order. Only plugins that run have one.
+    std::uint32_t run = 0;
 
     // Not run in this graph: switched off, or not loaded yet. Its input
     // passes through unchanged.
@@ -551,8 +632,11 @@ struct TrackNode {
     // Whether this graph runs them: a newer graph that takes the track over
     // runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
-    // The last plugin of the chain sent to the Sandbox in the block being
-    // rendered (PluginChain::sent), whose output is the track's sound.
+    // How many runs the chain has (PluginNode::run): 0 if nothing of it runs.
+    std::uint32_t plugin_runs = 0;
+    // The last plugin of the chain sent to its Sandbox so far in the block being
+    // rendered (PluginChain::sent), whose output is the track's sound once the
+    // last run is done, and the input of the next run before that.
     const HostedPlugin* chain_tail = nullptr;
     // Whether this graph runs something in the Sandbox for the track: it holds
     // the plugins (plugins_live) and at least one of them is not skipped. A
@@ -705,28 +789,33 @@ public:
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread: the Sandbox this graph's plugins run in, if any track has
-    // a chain to run in it; null otherwise.
-    [[nodiscard]] Sandbox* plugins_sandbox() noexcept EVENFLOW_REALTIME;
-    // Audio thread, before mix_tracks() in each block: renders the next
-    // `frames` frames of each track with plugins, which begin at frame `first`
-    // of the device block, into the Sandbox, adding its chain to the block
-    // begun there; with no block begun (`sandbox` null), or a missing plugin,
-    // the track plays silence. Returns whether any chain was added. The
-    // tracks' clips render in parallel on `bus.pool`; the Sandbox is handed
-    // them on this thread.
-    bool send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
-                      std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread, after send_plugins() and before the block is submitted:
-    // adds a parameter event on the block's first frame for the plugin instance
-    // with `serial` if this graph sent its chain in this block. False, adding
-    // nothing, if it did not, or the plugin's events are full.
-    bool send_parameter(Sandbox& sandbox, std::uint64_t serial, std::uint32_t parameter,
+    // Audio thread, once a block, before mix_tracks(): renders the next
+    // `frames` frames of each track with plugins into the track's own buffers,
+    // in parallel on `bus.pool` (RT-3), and decides whose chain can play: one
+    // with a missing plugin cannot, and plays silence (its notes are dropped).
+    // A MIDI Track's clips play nothing here: its Instrument gets silence.
+    // Returns whether any chain is to be sent.
+    bool prepare_plugins(const MixBus& bus, std::size_t frames, std::size_t fade_frames,
+                         double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread, after prepare_plugins(), for round 0, 1, 2... of the block:
+    // adds the `round`-th run of each chain that is still to play to its
+    // Sandbox's block, opened through `sandboxes` for the device block's frames
+    // from `first` on. Round 0 hands over the chain's audio, or the notes for
+    // its Instrument; a later round takes the output of the run before, which
+    // the last round's wait has made ready. A chain whose Sandbox is late plays
+    // silence (PLG-12). Returns whether any chain has more runs for a later
+    // round.
+    bool send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
+                      std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread, in a round after send_plugins() and before the blocks are
+    // submitted: adds a parameter event on the block's first frame for the
+    // plugin instance with `serial` if its run is in this `round` of a chain
+    // sent. False, adding nothing, if it is not, or the plugin's events are full.
+    bool send_parameter(std::uint32_t round, std::uint64_t serial, std::uint32_t parameter,
                         double value) noexcept EVENFLOW_REALTIME;
-    // Audio thread: the Sandbox missed the block, so the chains sent to it
-    // play silence (PLG-12).
-    void plugins_late() noexcept EVENFLOW_REALTIME;
+    // Audio thread: `sandbox` missed the block in `round`, so the chains that
+    // had a run in it then play silence (PLG-12). The others play on.
+    void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
     // ticks of `block` into `ports` (SYNC-6), or to their Instruments with the
