@@ -23,7 +23,9 @@ bool copy_text(char* field, std::size_t capacity, std::string_view text)
     if (text.size() >= capacity) {
         return false;
     }
-    std::memcpy(field, text.data(), text.size());
+    if (!text.empty()) { // an empty view may point nowhere, which memcpy must not get
+        std::memcpy(field, text.data(), text.size());
+    }
     field[text.size()] = '\0';
     return true;
 }
@@ -302,7 +304,9 @@ void Sandbox::load_state_locked(SandboxSlot slot, std::string_view state)
         shared_->state_offset = next;
         shared_->state_total = state.size();
         shared_->state_count = static_cast<std::uint32_t>(count);
-        std::memcpy(shared_->state, state.data() + next, count);
+        if (count != 0) { // an empty state has no data pointer to copy from
+            std::memcpy(shared_->state, state.data() + next, count);
+        }
         request("giving a plugin its state");
         next += count;
     } while (next < state.size());

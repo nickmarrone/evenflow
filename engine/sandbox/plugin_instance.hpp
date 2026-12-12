@@ -78,7 +78,9 @@ inline void copy_text(char* field, std::size_t capacity, std::string_view text)
         return;
     }
     const std::size_t length = std::min(text.size(), capacity - 1);
-    std::memcpy(field, text.data(), length);
+    if (length != 0) { // an empty view may point nowhere, which memcpy must not get
+        std::memcpy(field, text.data(), length);
+    }
     field[length] = '\0';
 }
 

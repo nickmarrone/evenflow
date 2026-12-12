@@ -185,7 +185,9 @@ public:
         total = state_total_;
         count = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(capacity, state_total_ - offset));
-        std::memcpy(piece, state_.data() + offset, count);
+        if (count != 0) { // an empty state has no data pointer to copy from
+            std::memcpy(piece, state_.data() + offset, count);
+        }
         if (offset + count >= state_total_) {
             std::vector<char>().swap(state_); // the last piece: let go of it
             state_total_ = 0;

@@ -18,7 +18,8 @@ function(evenflow_add_test_plugin format slug kind)
     set(target "evenflow_test_${lower_format}_${target_slug}")
     set(base_name "evenflow-test-${slug}")
 
-    add_library(${target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/${lower_format}/${lower_format}_plugin.cpp")
+    add_library(${target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/${lower_format}/${lower_format}_plugin.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/common/recorder_log_file.cpp")
     evenflow_target_defaults(${target})
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_features(${target} PRIVATE cxx_std_20)
@@ -95,6 +96,7 @@ get_property(EVENFLOW_TEST_PLUGIN_TARGETS GLOBAL PROPERTY EVENFLOW_TEST_PLUGIN_T
 
 # Everything the test side needs to drive the plugins and read what they recorded.
 add_library(evenflow_test_plugin_host STATIC
+    common/recorder_log_file.cpp
     host/clap_host.cpp
     host/plugin_paths.cpp
     host/recorder_log_reader.cpp

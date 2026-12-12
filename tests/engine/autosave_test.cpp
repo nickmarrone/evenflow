@@ -35,6 +35,13 @@ using namespace std::chrono_literals;
 
 namespace {
 
+// Compared to a bool, as Catch2 cannot print every clock's count (libc++ keeps
+// file times in a 128-bit integer).
+bool same_time(fs::file_time_type a, fs::file_time_type b)
+{
+    return a == b;
+}
+
 const Autosaver::Time start{};
 
 std::string text_of(const fs::path& file)
@@ -269,7 +276,7 @@ TEST_CASE("Autosave writes plugin state into autosave/state, never over state/",
     CHECK_FALSE(fs::exists(state_file(recovery, s.missing)));
     CHECK(text_of(state_file(s.folder.path() / "state", s.loaded)) == "saved");
     CHECK(text_of(saved_missing) == "saved");
-    CHECK(fs::last_write_time(saved_missing) == saved_time);
+    CHECK(same_time(fs::last_write_time(saved_missing), saved_time));
     CHECK(recovery_available(s.folder.path()));
 }
 

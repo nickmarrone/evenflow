@@ -30,6 +30,13 @@ using namespace std::chrono_literals;
 
 namespace {
 
+// Compared to a bool, as Catch2 cannot print every clock's count (libc++ keeps
+// file times in a 128-bit integer).
+bool same_time(fs::file_time_type a, fs::file_time_type b)
+{
+    return a == b;
+}
+
 PluginInfo plugin(std::string id, bool instrument = false)
 {
     PluginInfo info;
@@ -141,7 +148,7 @@ TEST_CASE("Save without a source writes no state, and an unchanged state is not 
     fs::last_write_time(file, long_ago());
     const auto before = fs::last_write_time(file);
     save_project(f.project, {}, source_of({{f.loaded, "same"}}));
-    CHECK(fs::last_write_time(file) == before);
+    CHECK(same_time(fs::last_write_time(file), before));
     save_project(f.project, {}, source_of({{f.loaded, "changed"}}));
     CHECK(read(file) == "changed");
 }
@@ -157,12 +164,12 @@ TEST_CASE("A plugin with no state to give keeps its state file, untouched, throu
 
     save_project(f.project, {}, source_of({{f.loaded, "loaded"}}));
     CHECK(read(file) == "state from a machine that had the plugin");
-    CHECK(fs::last_write_time(file) == before);
+    CHECK(same_time(fs::last_write_time(file), before));
 
     // Nor does a Project without any source touch it.
     save_project(f.project);
     CHECK(read(file) == "state from a machine that had the plugin");
-    CHECK(fs::last_write_time(file) == before);
+    CHECK(same_time(fs::last_write_time(file), before));
 }
 
 TEST_CASE("The state file of a device taken out of the Project is left in place",
@@ -197,7 +204,7 @@ TEST_CASE("Save As writes live state and carries the others across, leaving the 
     CHECK(read(state_of(target, f.missing)) == "kept for a missing plugin");
     // The old folder keeps what it had, to the byte and the time.
     CHECK(read(kept) == "kept for a missing plugin");
-    CHECK(fs::last_write_time(kept) == before);
+    CHECK(same_time(fs::last_write_time(kept), before));
     CHECK_FALSE(fs::exists(state_of(f.folder.path(), f.loaded)));
     // The Project now lives in the new folder, and a Save there keeps its files.
     CHECK(f.project.folder() == target);
