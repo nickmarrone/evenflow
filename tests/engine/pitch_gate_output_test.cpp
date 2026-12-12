@@ -10,6 +10,7 @@
 // every voltage is compared with the sample that is due on exactly that frame.
 
 #include "device_helpers.hpp"
+#include "output_tap.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
@@ -31,8 +32,6 @@
 #include <string>
 #include <vector>
 
-using evenflow::engine::AudioBlock;
-using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
 using evenflow::engine::CvLevelDevice;
@@ -48,6 +47,7 @@ using evenflow::engine::ProblemKind;
 using evenflow::engine::Project;
 using evenflow::engine::Tick;
 using evenflow::engine::TrackId;
+using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -70,38 +70,6 @@ constexpr Tick tick_at(std::int64_t frame)
 {
     return frame * 336 / 100;
 }
-
-// Records what the device feeds back: the samples the engine wrote one block
-// earlier.
-class Tap final : public AudioCallback {
-public:
-    explicit Tap(Engine& engine) : engine_(engine) {}
-
-    void prepare(const AudioFormat& stream) override
-    {
-        heard.assign(stream.input_channels, {});
-        engine_.prepare(stream);
-    }
-    void process(const AudioBlock& block) noexcept override
-    {
-        for (std::size_t c = 0; c < heard.size(); ++c) {
-            heard[c].insert(heard[c].end(), block.inputs[c], block.inputs[c] + block.frames);
-        }
-        engine_.process(block);
-    }
-    void release() noexcept override { engine_.release(); }
-
-    // What output channel `c` carried at device frame `frame`.
-    [[nodiscard]] float output(std::size_t c, std::size_t frame) const
-    {
-        return heard[c].at(frame + block_frames);
-    }
-
-    std::vector<std::vector<float>> heard;
-
-private:
-    Engine& engine_;
-};
 
 // A volts value as the sample a 10 V span gives for it.
 constexpr float sample(double volts)
