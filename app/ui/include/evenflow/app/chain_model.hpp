@@ -102,6 +102,8 @@ public:
     struct EffectView {
         engine::DeviceId id{};
         InstrumentStatus status;
+        // Switched on (TRK-3). Off, it passes the track's audio through.
+        bool enabled = true;
     };
 
     // Where a MIDI Track sends its notes (TRK-12).
@@ -130,6 +132,8 @@ public:
         // The Instrument's device id, which names it to the engine (the
         // parameter panel, PLG-20); meaningful only when there is one.
         engine::DeviceId instrument_device{};
+        // Switched on (TRK-3). Off, the Instrument plays nothing.
+        bool instrument_enabled = true;
 
         MidiOutputView midi_output;
         // Audio effects follow the Instrument on a MIDI Track, so one with no
@@ -163,6 +167,17 @@ public:
     // Adds an audio effect at the end of the track's chain.
     std::string add_effect(const Target& target, const EffectChoice& choice);
     std::string remove_effect(const Target& target, engine::DeviceId device);
+    // Moves the effect to position `index` of the track's effects (TRK-2);
+    // an index past the end is the end. Playing audio goes on while it moves.
+    std::string move_effect(const Target& target, engine::DeviceId device, std::size_t index);
+
+    // ---- Switching a device off (TRK-3) -------------------------------------
+
+    // Switches the track's Instrument or effect on or off. A device that is
+    // off passes the track's audio through unchanged and is given none to
+    // process, but stays loaded; an Instrument that is off plays nothing.
+    // Switching a device to the state it is in does nothing.
+    std::string set_device_enabled(const Target& target, engine::DeviceId device, bool enabled);
 
     // ---- CV level devices (CV-20, CV-21) ------------------------------------
 
@@ -202,7 +217,8 @@ private:
     // What a menu offers now.
     [[nodiscard]] DeviceOutputs outputs() const;
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device,
-                                             const std::vector<engine::DeviceId>& missing) const;
+                                             const std::vector<engine::DeviceId>& missing,
+                                             const std::vector<engine::DeviceId>& loading) const;
 
     // Finds the track, runs `make` on it and hands the Project to the engine if
     // it says it changed something. `make` returns a message, which means it

@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 using namespace evenflow::app;
 using evenflow::engine::Engine;
@@ -262,4 +263,93 @@ TEST_CASE("The instrument is still there after saving and opening the Project", 
     const auto view = rig.chain.view();
     REQUIRE(view.instrument);
     CHECK(view.instrument->state == InstrumentStatus::State::ready);
+}
+
+TEST_CASE("A device on the chain can be switched off and on, as an unsaved change and an undo step",
+          "[app][TRK-3][UI-20]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+    (void)rig.chain.add_effect(target, choice_of(Kind::recorder_effect));
+    const auto instrument = rig.chain.view().instrument_device;
+    const auto effect = rig.chain.view().effects.at(0).id;
+    // Everything starts on.
+    CHECK(rig.chain.view().instrument_enabled);
+    CHECK(rig.chain.view().effects.at(0).enabled);
+    rig.save_baseline();
+
+    CHECK(rig.chain.set_device_enabled(target, effect, false).empty());
+    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
+    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
+    CHECK(rig.chain.view().instrument_enabled);
+    CHECK(rig.session.has_unsaved_changes());
+
+    CHECK(rig.chain.set_device_enabled(target, instrument, false).empty());
+    CHECK_FALSE(rig.track().instrument->enabled);
+    CHECK_FALSE(rig.chain.view().instrument_enabled);
+
+    // One undo step each.
+    REQUIRE(rig.session.history().can_undo());
+    rig.session.history().undo();
+    CHECK(rig.track().instrument->enabled);
+    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
+    rig.session.history().undo();
+    CHECK(rig.track().plugin_effects.at(0).enabled);
+
+    // Switching it to the state it is in is nothing: no step, no change.
+    rig.session.history().redo();
+    rig.session.history().redo();
+    CHECK(rig.chain.set_device_enabled(target, effect, false).empty());
+    CHECK_FALSE(rig.session.history().can_redo());
+    CHECK(rig.chain.set_device_enabled(target, effect, true).empty());
+    CHECK(rig.track().plugin_effects.at(0).enabled);
+}
+
+TEST_CASE("Switching off a device that is not on the track, or on a track that is gone, does nothing",
+          "[app][TRK-3]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+    (void)rig.chain.add_effect(target, choice_of(Kind::recorder_effect));
+    CHECK_FALSE(rig.chain.set_device_enabled(target, evenflow::engine::DeviceId{999}, false).empty());
+    auto gone = target;
+    gone.track = evenflow::engine::TrackId{999};
+    CHECK_FALSE(rig.chain.set_device_enabled(gone, rig.chain.view().effects.at(0).id, false).empty());
+    CHECK(rig.track().plugin_effects.at(0).enabled);
+}
+
+TEST_CASE("An effect can be moved earlier or later in the chain", "[app][TRK-2]")
+{
+    Rig rig;
+    const auto target = rig.chain.view().target;
+    (void)rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument));
+    for (int n = 0; n < 3; ++n) {
+        (void)rig.chain.add_effect(target, choice_of(Kind::recorder_effect));
+    }
+    const auto ids = [&] {
+        std::vector<evenflow::engine::DeviceId> result;
+        for (const auto& effect : rig.chain.view().effects) {
+            result.push_back(effect.id);
+        }
+        return result;
+    };
+    const auto original = ids();
+    REQUIRE(original.size() == 3);
+    rig.save_baseline();
+
+    CHECK(rig.chain.move_effect(target, original[2], 0).empty());
+    CHECK(ids() == std::vector{original[2], original[0], original[1]});
+    CHECK(rig.session.has_unsaved_changes());
+    rig.session.history().undo();
+    CHECK(ids() == original);
+
+    // Where it already is: nothing, not even a step to undo. Past the end: the end.
+    CHECK(rig.chain.move_effect(target, original[1], 1).empty());
+    CHECK(rig.session.history().undo_name() != "Move Effect");
+    CHECK(rig.chain.move_effect(target, original[0], 99).empty());
+    CHECK(ids() == std::vector{original[1], original[2], original[0]});
+    CHECK(rig.session.history().undo_name() == "Move Effect");
+    CHECK_FALSE(rig.chain.move_effect(target, evenflow::engine::DeviceId{999}, 0).empty());
 }
