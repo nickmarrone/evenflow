@@ -37,7 +37,7 @@ std::string destination_name(const engine::Project& project,
 } // namespace
 
 ModulationModel::ModulationModel(ProjectSession& session, engine::Engine& engine, Clock clock)
-    : session_(session), engine_(engine), clock_(std::move(clock))
+    : session_(session), hand_over_(session, engine, std::move(clock))
 {
 }
 
@@ -108,32 +108,19 @@ ModulationModel::View ModulationModel::view() const
     return view;
 }
 
-void ModulationModel::hand_over()
-{
-    held_back_ = false;
-    handed_over_ = clock_();
-    engine_.update(session_.project());
-}
-
 void ModulationModel::poll()
 {
-    if (!held_back_ || !handed_over_ || clock_() - *handed_over_ < strength_interval) {
-        return;
-    }
-    try {
-        hand_over();
-    } catch (const std::exception&) {
-        held_back_ = false; // the next edit hands over the Project again
-    }
+    hand_over_.poll();
 }
 
 template <class Make>
-std::string ModulationModel::edit(std::string name, Make&& make, Gesture gesture)
+std::string ModulationModel::edit(std::string name, Make&& make, Gesture gesture,
+                                  std::chrono::milliseconds interval)
 {
     try {
         std::string message = make();
         if (message.empty()) {
-            hand_over();
+            hand_over_.soon(interval);
             session_.history().record(std::move(name), gesture);
         }
         return message;
@@ -195,7 +182,7 @@ std::string ModulationModel::set_lfo_rate(const Target& target, engine::Modulato
             session_.project().set_lfo_rate(id, rate);
             return {};
         },
-        gesture);
+        gesture, drag_interval);
 }
 
 // ---- Mapping ------------------------------------------------------------------
@@ -247,18 +234,13 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
     }
     const double clamped = std::clamp(strength, engine::ModulationAmount::min_strength,
                                       engine::ModulationAmount::max_strength);
-    try {
-        session_.project().set_amount_strength(amount, clamped);
-        if (handed_over_ && clock_() - *handed_over_ < strength_interval) {
-            held_back_ = true;
-        } else {
-            hand_over();
-        }
-        session_.history().record("Change Modulation Strength", gesture);
-    } catch (const std::exception&) {
-        return could_not;
-    }
-    return {};
+    return edit(
+        "Change Modulation Strength",
+        [&]() -> std::string {
+            session_.project().set_amount_strength(amount, clamped);
+            return {};
+        },
+        gesture, drag_interval);
 }
 
 std::string ModulationModel::remove_amount(engine::AmountId amount)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/engine_hand_over.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -10,7 +11,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,16 +28,16 @@ namespace evenflow::app {
 // workflow, whether or not it mapped.
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
-// at once, and is a step of the undo history (PRJ-30); a strength's drag, passed
-// with its Gesture, is one. Strength changes reach the engine at most every
-// strength_interval, as each compiles the Project; poll() hands over the last
+// at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
+// with its Gesture, is one. Strength and rate changes reach the engine at most
+// every drag_interval, as each compiles the Project; poll() hands over the last
 // of a drag. Each edit returns an empty string, or a message for the user
 // saying why it did nothing; none throws.
 //
 // UI thread only. The session and the engine must outlive it.
 class ModulationModel {
 public:
-    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    using Clock = EngineHandOver::Clock;
 
     ModulationModel(ProjectSession& session, engine::Engine& engine,
                     Clock clock = [] { return std::chrono::steady_clock::now(); });
@@ -113,9 +113,9 @@ public:
     // Clamped to -1 to +1.
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
     std::string remove_amount(engine::AmountId amount);
-    static constexpr std::chrono::milliseconds strength_interval{50};
+    static constexpr std::chrono::milliseconds drag_interval{50};
 
-    // Call regularly. Hands the engine what set_strength() held back.
+    // Call regularly. Hands the engine what a drag held back.
     void poll();
 
     // The controls (UI-21). A strength control's value is in percent, -100 to
@@ -138,19 +138,16 @@ private:
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
     // Runs `make`, which returns a message (nothing changed) or an empty
-    // string, and may throw; on success hands the Project to the engine and
-    // records the step `name`.
+    // string, and may throw; on success hands the Project to the engine, at most
+    // every `interval`, and records the step `name`.
     template <class Make>
-    std::string edit(std::string name, Make&& make, Gesture gesture = {});
-    void hand_over();
+    std::string edit(std::string name, Make&& make, Gesture gesture = {},
+                     std::chrono::milliseconds interval = std::chrono::milliseconds{0});
 
     ProjectSession& session_;
-    engine::Engine& engine_;
-    Clock clock_;
     std::optional<Picked> selected_;
     std::optional<Picked> mapping_;
-    std::optional<std::chrono::steady_clock::time_point> handed_over_;
-    bool held_back_ = false;
+    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app

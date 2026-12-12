@@ -193,7 +193,7 @@ TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-
     CHECK(rig.amounts().at(0).strength == Approx(-0.6));
 
     // The held-back hand-over happens on a later poll (no throw either way).
-    rig.now += ModulationModel::strength_interval;
+    rig.now += ModulationModel::drag_interval;
     rig.modulation.poll();
 }
 
@@ -243,6 +243,45 @@ TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
     CHECK(rig.modulation.view().lfos.at(0).rate_hz == evenflow::engine::Lfo::max_rate_hz);
+}
+
+TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app][LFO-1][UI-5]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel mixer{rig.session.project(), rig.engine, &rig.session.history()};
+    OfflineRenderer renderer(rig.engine, stereo);
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    // How far the volume the LFO moves goes in a moment, in dB.
+    const auto movement = [&] {
+        (void)renderer.render(64);
+        const double before = mixer.strip(rig.first).modulated_volume_db.value();
+        (void)renderer.render(2400);
+        return std::abs(mixer.strip(rig.first).modulated_volume_db.value() - before);
+    };
+
+    // The first move of the drag is heard at once: an LFO that hardly moves.
+    const Gesture drag = Gesture::start();
+    rig.now += ModulationModel::drag_interval;
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 0.01, drag).empty());
+    const double slow = movement();
+    CHECK(slow < 0.1);
+    // The moves just after are in the Project but held back from the engine...
+    rig.now += ModulationModel::drag_interval / 2;
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 5.0, drag).empty());
+    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 5.0);
+    rig.modulation.poll();
+    CHECK(movement() < 0.1);
+    // ...until the interval is over, and the last of them is never lost.
+    rig.now += ModulationModel::drag_interval;
+    rig.modulation.poll();
+    CHECK(movement() > 0.5);
+    // The drag is one undo step.
+    REQUIRE(rig.session.undo());
+    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 1.0);
 }
 
 TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")

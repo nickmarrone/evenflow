@@ -13,6 +13,7 @@ add_library(evenflow_app_ui
     ui/src/clip_region.cpp
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp
+    ui/src/engine_hand_over.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/media_relink_model.cpp

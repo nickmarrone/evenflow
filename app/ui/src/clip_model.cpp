@@ -8,12 +8,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <exception>
+#include <filesystem>
 #include <limits>
 #include <locale>
-#include <sstream>
 #include <span>
-#include <stdexcept>
-#include <filesystem>
+#include <sstream>
 #include <utility>
 
 namespace evenflow::app {
@@ -30,6 +30,7 @@ engine::AnchorMap anchor_map(const engine::AudioClip& clip)
             engine::frames_per_tick(clip.audio->sample_rate(), clip.source_tempo)};
 }
 
+const char* const could_not = "That cannot be done to this clip.";
 const char* const offline_message =
     "This clip's file is offline. Link the file to change that.";
 
@@ -198,7 +199,7 @@ std::string time_signature_name(const engine::TimeSignature& signature)
 }
 
 ClipModel::ClipModel(ProjectSession& session, engine::Engine& engine, Clock clock)
-    : session_(session), engine_(engine), clock_(std::move(clock))
+    : session_(session), hand_over_(session, engine, std::move(clock))
 {
 }
 
@@ -412,19 +413,9 @@ ClipModel::View ClipModel::view() const
     return view;
 }
 
-void ClipModel::hand_over()
-{
-    held_back_ = false;
-    handed_over_ = clock_();
-    engine_.update(session_.project());
-}
-
 void ClipModel::poll()
 {
-    const auto since = settle_ ? last_edit_ : handed_over_.value_or(last_edit_);
-    if (held_back_ && clock_() - since >= hold_) {
-        hand_over();
-    }
+    hand_over_.poll();
 }
 
 template <class Make>
@@ -435,24 +426,20 @@ std::string ClipModel::edit(const Target& target, std::string name, Make&& make,
     if (!place) {
         return "That clip is no longer in the Project.";
     }
-    std::string message;
     try {
-        message = make(*place);
-    } catch (const std::logic_error&) {
+        std::string message = make(*place);
+        if (gesture) {
+            hand_over_.soon(interval, settle); // a drag: poll() hands over the last of it
+        } else {
+            hand_over_.now();
+        }
+        session_.history().record(std::move(name), gesture);
+        return message;
+    } catch (const std::exception&) {
         // What the Project refuses is refused here first; this is for what
         // was missed, so that it is a message and not the end of the app.
-        return "That cannot be done to this clip.";
+        return could_not;
     }
-    if (gesture && (settle || (handed_over_ && clock_() - *handed_over_ < interval))) {
-        held_back_ = true; // a drag: poll() hands over the last of it
-        hold_ = interval;
-        settle_ = settle;
-        last_edit_ = clock_();
-    } else {
-        hand_over();
-    }
-    session_.history().record(std::move(name), gesture);
-    return message;
 }
 
 std::string ClipModel::set_position(const Target& target, Field field, const std::string& text)
@@ -710,13 +697,13 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
     if (!(gain_db <= engine::AudioClip::max_gain_db)) {
         gain_db = engine::AudioClip::max_gain_db; // NaN too
     }
-    session_.project().set_clip_gain_db(place->track, place->scene, gain_db);
-    if (handed_over_ && clock_() - *handed_over_ < gain_interval) {
-        held_back_ = true;
-    } else {
-        hand_over();
+    try {
+        session_.project().set_clip_gain_db(place->track, place->scene, gain_db);
+        hand_over_.soon(gain_interval); // a wheel turned without a gesture too
+        session_.history().record("Change Clip Gain", gesture);
+    } catch (const std::exception&) {
+        return could_not;
     }
-    session_.history().record("Change Clip Gain", gesture);
     return {};
 }
 

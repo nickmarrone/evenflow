@@ -14,6 +14,7 @@ add_executable(evenflow_tests
     app/clip_region_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
+    app/engine_hand_over_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/history_model_test.cpp

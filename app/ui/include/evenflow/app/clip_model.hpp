@@ -3,6 +3,7 @@
 
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/engine_hand_over.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
@@ -10,7 +11,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,7 +54,7 @@ namespace evenflow::app {
 // UI thread only. The session and the engine must outlive it.
 class ClipModel {
 public:
-    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    using Clock = EngineHandOver::Clock;
 
     ClipModel(ProjectSession& session, engine::Engine& engine,
               Clock clock = [] { return std::chrono::steady_clock::now(); });
@@ -247,9 +247,9 @@ private:
     // Finds the clip, makes the edit and hands it to the engine. `make` returns
     // the message, if any, and may throw what a Project's setters throw.
     // The edit is recorded as an undo step called `name`.
-    template <class Make>
     // A drag's edit (`gesture`) is handed over at most every `interval`, or,
     // with `settle`, only once no edit has come for `interval`.
+    template <class Make>
     std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
                      std::chrono::milliseconds interval = gain_interval, bool settle = false);
     // The edit of a stretched audio clip's Anchors.
@@ -258,16 +258,9 @@ private:
                              Gesture gesture = {});
     // Re-stretches to `bpm`, which the edit has checked is a tempo.
     std::string restretch(const Place& place, double bpm);
-    void hand_over();
 
     ProjectSession& session_;
-    engine::Engine& engine_;
-    Clock clock_;
-    std::optional<std::chrono::steady_clock::time_point> handed_over_;
-    bool held_back_ = false;
-    std::chrono::milliseconds hold_ = gain_interval; // how long the edit held back waits
-    bool settle_ = false;                            // ... for quiet rather than since the last
-    std::chrono::steady_clock::time_point last_edit_{};
+    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app

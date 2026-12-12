@@ -3,6 +3,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/engine_hand_over.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -78,7 +79,7 @@ enum class PitchGateSetting : std::uint8_t {
 // UI thread only. The session, the engine and the catalog must outlive it.
 class ChainModel {
 public:
-    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    using Clock = EngineHandOver::Clock;
     using OutputsSource = std::function<DeviceOutputs()>;
 
     // `outputs` says what the device has now; without it there are no CV
@@ -333,15 +334,12 @@ private:
     // The edit is recorded as an undo step called `name`.
     template <class Make>
     std::string edit(const Target& target, std::string name, Make&& make);
-    void hand_over();
 
     ProjectSession& session_;
     engine::Engine& engine_;
     const PluginCatalog& catalog_;
     OutputsSource outputs_;
-    Clock clock_;
-    std::optional<std::chrono::steady_clock::time_point> handed_over_;
-    bool held_back_ = false;
+    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app
