@@ -160,7 +160,7 @@ MediaSearchResult search_media(std::span<const fs::path> folders, std::span<cons
             bool again = false;
             for (const fs::path& kept : result.matches[n]) {
                 try {
-                    again = files_have_same_bytes(kept, candidate);
+                    again = files_have_same_bytes(kept, candidate, cancel);
                 } catch (const fs::filesystem_error&) {
                     // One that cannot be read is a different file: the user
                     // sees both, and the one that cannot be read is refused
@@ -176,6 +176,8 @@ MediaSearchResult search_media(std::span<const fs::path> folders, std::span<cons
             }
         }
     }
+    // Stopped while comparing: identical files may be listed apart.
+    result.cancelled = result.cancelled || stopped(cancel);
     return result;
 }
 
