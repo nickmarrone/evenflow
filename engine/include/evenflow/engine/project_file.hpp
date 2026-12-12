@@ -28,6 +28,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <vector>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -35,12 +36,11 @@
 namespace evenflow::engine {
 
 // The version of the document this Evenflow writes (PRJ-2). It goes up by one
-// with every change to the layout an older Evenflow could not read.
-//
-// Version 2 made a clip's pitch keys (`transpose`, `detune_cents`,
-// `preserve_formants`, AUD-43) always present; version 1 documents lack them,
-// and are migrated by giving each Audio clip the unchanged values.
-inline constexpr int project_schema_version = 2;
+// with a change to the layout an older Evenflow could not read, and each rise
+// comes with a migration step from the version before (project_file.cpp).
+// Until well after milestone 2 the layout only gains keys that are optional
+// on read, and it stays at 1.
+inline constexpr int project_schema_version = 1;
 
 // The document's name inside a Project folder (PRJ-1).
 inline constexpr std::string_view project_document_name = "project.json";
@@ -87,6 +87,12 @@ struct OpenedProject {
     std::optional<int> migrated_from;
 };
 
+// The schema version of a document older than the one this Evenflow writes
+// (PRJ-2), read without reading the rest of it; empty for a current or newer
+// document, or one without a whole `schema_version`. Used to learn whether
+// the saved document a recovery copy would be saved over is an older one.
+[[nodiscard]] std::optional<int> older_schema_version(std::string_view document);
+
 // As read_project_document(), also saying whether the document was migrated.
 [[nodiscard]] OpenedProject read_project_document_migrating(std::string_view document,
                                                             std::filesystem::path folder,
@@ -125,5 +131,35 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
 // As open_project(), also saying whether the document was migrated (PRJ-2).
 [[nodiscard]] OpenedProject open_project_migrating(const std::filesystem::path& folder,
                                                    MediaServices services = {});
+
+namespace json {
+class Value;
+}
+
+namespace detail {
+
+// A step that takes a parsed document from one schema version to the next.
+using Migration = void (*)(json::Value& root);
+
+// Tests only (PRJ-2). Until the first real change of version there is no
+// older document to migrate, so this stands in for one: while it lives, the
+// reader and writer act as if the current version were `current`, migrating
+// through `steps` (the first from version 1). One at a time, on one thread.
+class SchemaForTests {
+public:
+    SchemaForTests(int current, std::vector<Migration> steps);
+    ~SchemaForTests();
+    SchemaForTests(const SchemaForTests&) = delete;
+    SchemaForTests& operator=(const SchemaForTests&) = delete;
+
+    [[nodiscard]] int current() const noexcept { return current_; }
+    [[nodiscard]] const std::vector<Migration>& steps() const noexcept { return steps_; }
+
+private:
+    int current_;
+    std::vector<Migration> steps_;
+};
+
+} // namespace detail
 
 } // namespace evenflow::engine

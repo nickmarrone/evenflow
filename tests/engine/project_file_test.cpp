@@ -3,6 +3,7 @@
 // Saving and opening the Project document (PRJ-1..5, PRJ-10, PRJ-11).
 
 #include "midi_bytes.hpp"
+#include "../../engine/src/json.hpp" // a test migration edits the parsed document
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -387,7 +389,7 @@ TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
 
     CHECK(project_document(project) == R"({
   "format": "evenflow-project",
-  "schema_version": 2,
+  "schema_version": 1,
   "ticks_per_quarter_note": 80640,
   "next_id": 6,
   "tempo": 120,
@@ -519,7 +521,6 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
 
     // A document from before these keys: every key of the three removed.
     std::string older = document;
-    older.replace(older.find("\"schema_version\": 2"), 19, "\"schema_version\": 1");
     for (const std::string key : {"transpose", "detune_cents", "preserve_formants"}) {
         for (std::size_t at = older.find("\"" + key + "\":"); at != std::string::npos;
              at = older.find("\"" + key + "\":")) {
@@ -1468,8 +1469,15 @@ TEST_CASE("The reader takes any JSON escape and refuses text that is not UTF-8",
 }
 
 // ---- Migration (PRJ-2) --------------------------------------------------------
+//
+// Version 1 is the only layout so far, so these tests stand an older one in
+// with SchemaForTests: the committed version 1 document plays the older one.
 
 namespace {
+
+using evenflow::engine::older_schema_version;
+using evenflow::engine::detail::SchemaForTests;
+namespace json = evenflow::engine::json;
 
 // A folder holding the committed version 1 document and the media it names.
 struct OlderProject {
@@ -1488,65 +1496,114 @@ struct OlderProject {
     }
 };
 
+// Which test steps ran, in order.
+std::vector<int> steps_run;
+
+// From version 1 to 2: the tempo becomes 140.
+void step_1_to_2(json::Value& root)
+{
+    steps_run.push_back(1);
+    if (json::Value* tempo = root.find("tempo")) {
+        *tempo = json::Value::number(140);
+    }
+}
+
+// From version 2 to 3: changes nothing but says it ran.
+void step_2_to_3(json::Value&)
+{
+    steps_run.push_back(2);
+}
+
+std::string with_version(std::string document, int version)
+{
+    const std::string from = "\"schema_version\": 1,";
+    const auto at = document.find(from);
+    REQUIRE(at != std::string::npos);
+    return document.replace(at, from.size(), "\"schema_version\": " + std::to_string(version) + ",");
+}
+
 } // namespace
 
-TEST_CASE("A document from an earlier schema version opens, migrated in memory",
+TEST_CASE("An older document is migrated in memory, step by step, and says from what",
           "[engine][PRJ-2]")
 {
     OlderProject older;
-    REQUIRE_THAT(older.document, ContainsSubstring("\"schema_version\": 1,"));
+    const SchemaForTests schema(3, {step_1_to_2, step_2_to_3});
+    steps_run.clear();
 
+    SECTION("from version 1, every step runs in order, and the file is left alone")
+    {
+        const auto opened = open_project_migrating(older.folder.path(), services_in(older.cache));
+        CHECK(opened.migrated_from == 1);
+        CHECK(steps_run == std::vector<int>{1, 2});
+        // The reader saw what the steps made.
+        CHECK(opened.project.tempo() == Tempo::from_bpm(140));
+        REQUIRE(opened.project.tracks().size() == 2);
+        CHECK(opened.project.tracks()[0].slots[0].clip->name == "tone");
+        // It would now be written as the current version; nothing was written.
+        CHECK_THAT(project_document(opened.project), ContainsSubstring("\"schema_version\": 3,"));
+        CHECK(text_of(older.folder.path() / "project.json") == older.document);
+    }
+    SECTION("from version 2, only the steps after it run")
+    {
+        const auto opened = read_project_document_migrating(
+            with_version(older.document, 2), older.folder.path(), services_in(older.cache));
+        CHECK(opened.migrated_from == 2);
+        CHECK(steps_run == std::vector<int>{2});
+        CHECK(opened.project.tempo() == Tempo::from_bpm(96));
+    }
+    SECTION("a current document runs none and is not reported as migrated")
+    {
+        const auto opened = read_project_document_migrating(
+            with_version(older.document, 3), older.folder.path(), services_in(older.cache));
+        CHECK_FALSE(opened.migrated_from.has_value());
+        CHECK(steps_run.empty());
+    }
+    SECTION("a migrated document is still checked, saying where it is wrong")
+    {
+        std::string broken = older.document;
+        broken.replace(broken.find("\"next_id\": "), 11, "\"next_id\": -");
+        CHECK_THROWS_AS(read_project_document_migrating(broken, older.folder.path(),
+                                                        services_in(older.cache)),
+                        ProjectFileError);
+    }
+}
+
+TEST_CASE("Today's version 1 documents are current: none is reported as migrated",
+          "[engine][PRJ-2]")
+{
+    OlderProject older;
     const auto opened = open_project_migrating(older.folder.path(), services_in(older.cache));
-    REQUIRE(opened.migrated_from.has_value());
-    CHECK(*opened.migrated_from == 1);
-    CHECK(opened.project.tempo() == Tempo::from_bpm(96));
-    REQUIRE(opened.project.tracks().size() == 2);
-    const AudioClip& clip = *opened.project.tracks()[0].slots[0].clip;
-    CHECK(clip.name == "tone");
-    CHECK(clip.transpose == 0);
-    CHECK(clip.detune_cents == 0.0);
-    CHECK_FALSE(clip.preserve_formants);
-
-    // The document it would now write is the current version.
-    CHECK_THAT(project_document(opened.project),
-               ContainsSubstring("\"schema_version\": " +
-                                 std::to_string(project_schema_version) + ","));
-    // Nothing was written: the older document is as it was.
-    CHECK(text_of(older.folder.path() / "project.json") == older.document);
-}
-
-TEST_CASE("An earlier document's own pitch settings survive migration", "[engine][PRJ-2]")
-{
-    OlderProject older;
-    const auto at = older.document.find("\"source_tempo\"");
-    REQUIRE(at != std::string::npos);
-    older.document.insert(at, "\"transpose\": 5, \"detune_cents\": -7, "
-                              "\"preserve_formants\": true, ");
-    const auto opened =
-        read_project_document_migrating(older.document, older.folder.path(),
-                                        services_in(older.cache));
-    CHECK(opened.migrated_from == 1);
-    const AudioClip& clip = *opened.project.tracks()[0].slots[0].clip;
-    CHECK(clip.transpose == 5);
-    CHECK(clip.detune_cents == -7.0);
-    CHECK(clip.preserve_formants);
-}
-
-TEST_CASE("A current document is not reported as migrated", "[engine][PRJ-2]")
-{
-    TempFolder folder;
-    Project project(folder.path());
-    const auto opened = read_project_document_migrating(project_document(project), folder.path());
     CHECK_FALSE(opened.migrated_from.has_value());
+    CHECK(opened.project.tempo() == Tempo::from_bpm(96));
+    TempFolder folder;
+    CHECK_FALSE(read_project_document_migrating(project_document(Project(folder.path())),
+                                                folder.path())
+                    .migrated_from.has_value());
 }
 
-TEST_CASE("A migrated document is still checked, saying where it is wrong", "[engine][PRJ-2]")
+TEST_CASE("Only an older document's version is read without opening it", "[engine][PRJ-2]")
 {
     OlderProject older;
-    const auto at = older.document.find("\"tempo\": 96");
-    REQUIRE(at != std::string::npos);
-    older.document.replace(at, 11, "\"tempo\": 5");
-    CHECK_THROWS_AS(read_project_document_migrating(older.document, older.folder.path(),
-                                                    services_in(older.cache)),
-                    ProjectFileError);
+    CHECK_FALSE(older_schema_version(older.document).has_value());
+    {
+        const SchemaForTests schema(2, {step_2_to_3});
+        CHECK(older_schema_version(older.document) == 1);
+        CHECK_FALSE(older_schema_version(with_version(older.document, 2)).has_value());
+        CHECK_FALSE(older_schema_version(with_version(older.document, 3)).has_value());
+    }
+    // Anything without a whole version number has none.
+    for (const std::string_view broken :
+         {"not json", "[]", "{}", R"({"schema_version": 0.5})", R"({"schema_version": "1"})", ""}) {
+        const SchemaForTests schema(2, {step_2_to_3});
+        CHECK_FALSE(older_schema_version(broken).has_value());
+    }
+}
+
+TEST_CASE("A stand-in schema needs a step for each version after 1, one at a time",
+          "[engine][PRJ-2]")
+{
+    CHECK_THROWS_AS(SchemaForTests(3, {step_1_to_2}), std::logic_error);
+    const SchemaForTests schema(2, {step_1_to_2});
+    CHECK_THROWS_AS(SchemaForTests(2, {step_1_to_2}), std::logic_error);
 }

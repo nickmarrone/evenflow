@@ -511,48 +511,28 @@ void save_into(const Project& project, const fs::path& folder, const DurableObse
 // layout. A step that meets a shape it does not expect leaves it, for the
 // reader to refuse with its line.
 
-// Version 1 to 2: a clip's pitch keys (AUD-43) become always present. A
-// version 1 clip is not transposed, detuned or formant preserving.
-void migrate_1_to_2(Value& root)
-{
-    Value* tracks = root.find("tracks");
-    if (tracks == nullptr || tracks->kind() != Value::Kind::array) {
-        return;
-    }
-    for (Value& track : tracks->items()) {
-        const Value* kind = track.kind() == Value::Kind::object ? track.find("kind") : nullptr;
-        Value* clips = track.kind() == Value::Kind::object ? track.find("clips") : nullptr;
-        if (kind == nullptr || kind->kind() != Value::Kind::string || kind->text() != "audio" ||
-            clips == nullptr || clips->kind() != Value::Kind::array) {
-            continue;
-        }
-        for (Value& clip : clips->items()) {
-            if (clip.kind() != Value::Kind::object) {
-                continue;
-            }
-            if (clip.find("transpose") == nullptr) {
-                clip.add("transpose", Value::number(0));
-            }
-            if (clip.find("detune_cents") == nullptr) {
-                clip.add("detune_cents", Value::number(0));
-            }
-            if (clip.find("preserve_formants") == nullptr) {
-                clip.add("preserve_formants", Value::boolean(false));
-            }
-        }
-    }
-}
-
 // Step n takes a document of version n + 1 to n + 2: the entry at index 0 is
-// from version 1.
-constexpr void (*migrations[])(Value&) = {migrate_1_to_2};
-static_assert(std::size(migrations) == static_cast<std::size_t>(project_schema_version - 1),
-              "every schema version needs a migration from the one before");
+// from version 1. There are none yet: version 1 is the only layout so far. A
+// rise in project_schema_version needs its step here, or this does not build.
+constexpr std::array<detail::Migration, project_schema_version - 1> migrations{};
+
+// The stand-in for an older layout, while a test has one (SchemaForTests).
+const detail::SchemaForTests* schema_for_tests = nullptr;
+
+int current_schema_version() noexcept
+{
+    return schema_for_tests != nullptr ? schema_for_tests->current() : project_schema_version;
+}
 
 void migrate(Value& root, int from)
 {
-    for (int version = from; version < project_schema_version; ++version) {
-        migrations[static_cast<std::size_t>(version - 1)](root);
+    for (int version = from; version < current_schema_version(); ++version) {
+        const auto step = static_cast<std::size_t>(version - 1);
+        if (schema_for_tests != nullptr) {
+            schema_for_tests->steps().at(step)(root);
+        } else {
+            migrations.at(step)(root);
+        }
     }
 }
 
@@ -578,7 +558,7 @@ struct ProjectFileAccess {
             invalid(root, "this is not an Evenflow Project document");
         }
         const std::uint64_t version = whole_number(root, "schema_version");
-        if (version > static_cast<std::uint64_t>(project_schema_version)) {
+        if (version > static_cast<std::uint64_t>(current_schema_version())) {
             throw NewerProjectError(static_cast<int>(
                 std::min<std::uint64_t>(version, std::numeric_limits<int>::max())));
         }
@@ -587,7 +567,7 @@ struct ProjectFileAccess {
         if (version < 1) {
             invalid(member(root, "schema_version"), "unknown schema version " + std::to_string(version));
         }
-        if (version < static_cast<std::uint64_t>(project_schema_version)) {
+        if (version < static_cast<std::uint64_t>(current_schema_version())) {
             migrated_from = static_cast<int>(version);
             migrate(root, static_cast<int>(version));
         }
@@ -833,9 +813,9 @@ private:
             invalid(member(value, "stretch_mode"),
                     "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
         }
-        // Pitch (AUD-43): version 1 documents lack these keys, and migration
-        // adds them.
-        {
+        // Pitch (AUD-43) came after the first documents: without these keys, a
+        // clip is not transposed.
+        if (value.find("transpose") != nullptr) {
             const double semitones = number(value, "transpose");
             if (!(semitones >= -AudioClip::max_transpose && semitones <= AudioClip::max_transpose)
                 || semitones != std::floor(semitones)) {
@@ -844,7 +824,7 @@ private:
             }
             clip.transpose = static_cast<int>(semitones);
         }
-        {
+        if (value.find("detune_cents") != nullptr) {
             const double cents = number(value, "detune_cents");
             if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
                 invalid(member(value, "detune_cents"),
@@ -852,7 +832,9 @@ private:
             }
             clip.detune_cents = cents;
         }
-        clip.preserve_formants = boolean(value, "preserve_formants");
+        if (value.find("preserve_formants") != nullptr) {
+            clip.preserve_formants = boolean(value, "preserve_formants");
+        }
         const double bpm = number(value, "source_tempo");
         if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
               bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
@@ -911,7 +893,7 @@ private:
 NewerProjectError::NewerProjectError(int version)
     : ProjectFileError("This Project was saved by a newer version of Evenflow (document version " +
                        std::to_string(version) + "); this version opens documents up to version " +
-                       std::to_string(project_schema_version) + "."),
+                       std::to_string(current_schema_version()) + "."),
       version_(version)
 {
 }
@@ -920,7 +902,7 @@ std::string project_document(const Project& project)
 {
     Value root = Value::object();
     root.add("format", Value::string(std::string(format_name)));
-    root.add("schema_version", Value::integer(static_cast<std::uint64_t>(project_schema_version)));
+    root.add("schema_version", Value::integer(static_cast<std::uint64_t>(current_schema_version())));
     root.add("ticks_per_quarter_note",
              Value::integer(static_cast<std::uint64_t>(ticks_per_quarter_note)));
     root.add("next_id", Value::integer(detail::ProjectFileAccess::next_id(project)));
@@ -958,6 +940,43 @@ OpenedProject read_project_document_migrating(std::string_view document,
         detail::ProjectFileAccess::read(root, std::move(folder), std::move(services), migrated_from);
     return OpenedProject{.project = std::move(project), .migrated_from = migrated_from};
 }
+
+std::optional<int> older_schema_version(std::string_view document)
+{
+    Value root;
+    try {
+        root = json::parse(document);
+    } catch (const json::ParseError&) {
+        return std::nullopt;
+    }
+    const Value* version = root.kind() == Value::Kind::object ? root.find("schema_version") : nullptr;
+    std::uint64_t number = 0;
+    if (version == nullptr || version->kind() != Value::Kind::number ||
+        !json::to_unsigned(version->text(), number) ||
+        number >= static_cast<std::uint64_t>(current_schema_version())) {
+        return std::nullopt;
+    }
+    return static_cast<int>(number);
+}
+
+namespace detail {
+
+SchemaForTests::SchemaForTests(int current, std::vector<Migration> steps)
+    : current_(current), steps_(std::move(steps))
+{
+    if (schema_for_tests != nullptr || current < 1 ||
+        steps_.size() != static_cast<std::size_t>(current - 1)) {
+        throw std::logic_error("SchemaForTests: one at a time, with a step per version after 1");
+    }
+    schema_for_tests = this;
+}
+
+SchemaForTests::~SchemaForTests()
+{
+    schema_for_tests = nullptr;
+}
+
+} // namespace detail
 
 Project read_project_document(std::string_view document, std::filesystem::path folder,
                               MediaServices services)

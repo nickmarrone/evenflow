@@ -132,6 +132,7 @@ public:
     // The schema version of the older document the Project was migrated from
     // when it was opened (PRJ-2), while that document is still what is on
     // disk: the first Save over it asks the user (see UnsavedChangesGuard).
+    // Also set after restoring a recovery copy whose saved document is older.
     // Empty for a Project that was not migrated, and again once it is saved
     // (Save, or Save As to a new folder, which leaves the older one alone).
     [[nodiscard]] std::optional<int> migrated_from() const noexcept { return migrated_from_; }

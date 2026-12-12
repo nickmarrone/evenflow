@@ -88,6 +88,9 @@ void ProjectSession::open_recovered(const std::filesystem::path& folder)
     // nothing if there is none.
     std::ifstream saved(folder / engine::project_document_name, std::ios::binary);
     saved_document_.assign(std::istreambuf_iterator<char>(saved), std::istreambuf_iterator<char>());
+    // A save writes over the saved document, not the recovery copy: if that is
+    // an older one, the first save asks (PRJ-2).
+    migrated_from_ = engine::older_schema_version(saved_document_);
 }
 
 void ProjectSession::install(std::unique_ptr<engine::Project> project)
@@ -97,7 +100,6 @@ void ProjectSession::install(std::unique_ptr<engine::Project> project)
     (void)engine_.transport().stop();
     (void)engine_.transport().stop();
     show(std::move(project));
-    migrated_from_.reset();
     untitled_ = false;
     watch_for_autosave();
 }
