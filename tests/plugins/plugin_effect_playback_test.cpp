@@ -6,6 +6,8 @@
 // recorder effect records what it gets in the Sandbox process (TEST-5).
 
 #include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
+#include "process_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/ipc.hpp>
@@ -15,7 +17,6 @@
 #include <evenflow/engine/project.hpp>
 
 #include "common/plugin_spec.hpp"
-#include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
 
@@ -26,28 +27,19 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <signal.h>
-#include <sys/wait.h>
-#endif
-
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using evenflow::test::float_wav_file;
+using evenflow::test::found_plugin;
+using evenflow::test::kill_process;
+using evenflow::test::problems_of;
+using evenflow::test::same_bits;
 using evenflow::test::TempFolder;
+using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
 namespace {
@@ -55,20 +47,9 @@ namespace {
 constexpr std::size_t block = 512;
 const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
 
-// What the scan would have found for the recorder effect (PLG-1).
 PluginInfo recorder_effect(tp::Format format = tp::Format::clap)
 {
-    const tp::PluginSpec spec = tp::spec_for(tp::Kind::recorder_effect);
-    PluginInfo info;
-    info.format = format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
-    info.file = tp::plugin_bundle(format, spec.slug);
-    info.id = tp::plugin_id(format, tp::Kind::recorder_effect);
-    info.name = std::string{spec.name};
-    // The scan's words: CLAP's features, or VST3's subcategories.
-    info.features = format == tp::Format::clap
-                        ? std::vector<std::string>{"audio-effect", "utility", "stereo"}
-                        : std::vector<std::string>{"Fx", "Tools"};
-    return info;
+    return found_plugin(tp::Kind::recorder_effect, format);
 }
 
 // Hosting with the recorder effect installed, waiting `wait` at most per block.
@@ -78,20 +59,6 @@ PluginHosting hosting(std::optional<std::chrono::nanoseconds> wait = 10s)
                          .plugins = {recorder_effect(), recorder_effect(tp::Format::vst3)},
                          .wait = wait,
                          .loading = PluginLoading::blocking};
-}
-
-// Samples spread over the range, all exactly floats, different on each side.
-std::vector<std::vector<float>> test_clip(std::size_t frames)
-{
-    std::vector<std::vector<float>> channels(2, std::vector<float>(frames));
-    std::uint32_t seed = 4242;
-    for (std::size_t n = 0; n < frames; ++n) {
-        for (auto& channel : channels) {
-            seed = seed * 1664525u + 1013904223u;
-            channel[n] = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * 1.6f - 0.8f;
-        }
-    }
-    return channels;
 }
 
 // Audio Tracks each playing the same clip from their first Slot; launches
@@ -126,23 +93,9 @@ struct Session {
     }
 };
 
-bool same_bits(const std::vector<float>& a, const std::vector<float>& b)
-{
-    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
-}
-
 bool silent(const std::vector<float>& samples)
 {
     return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
-}
-
-std::vector<Problem> problems_of(Engine& engine)
-{
-    std::vector<Problem> problems;
-    while (const auto problem = engine.pop_problem()) {
-        problems.push_back(*problem);
-    }
-    return problems;
 }
 
 // The Sandbox's process, as the plugin in it recorded.
@@ -151,23 +104,6 @@ std::int64_t sandbox_process(const std::filesystem::path& log)
     const auto opened = tp::events_of_kind(tp::read_recorder_log(log), "open");
     REQUIRE_FALSE(opened.empty());
     return opened.back().integer("pid");
-}
-
-void kill_process(std::int64_t id)
-{
-#ifdef _WIN32
-    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
-    REQUIRE(process != nullptr);
-    TerminateProcess(process, 9);
-    WaitForSingleObject(process, 10'000);
-    CloseHandle(process);
-#else
-    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
-    // The signal only asks: until the end is reported it may still answer.
-    // WNOWAIT leaves the report for the engine's own checks on its process.
-    siginfo_t ended{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
-#endif
 }
 
 } // namespace

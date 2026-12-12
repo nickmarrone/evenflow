@@ -6,6 +6,7 @@
 // Sandbox programs the build made.
 
 #include "../engine/wav_writer.hpp"
+#include "../plugins/playback_support.hpp"
 
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -52,20 +53,6 @@ private:
 inline app::PluginPrograms real_programs()
 {
     return {.scanner = EVENFLOW_PLUGIN_SCANNER, .sandbox = EVENFLOW_SANDBOX};
-}
-
-// What a scan of the test plugins would have found, without running one.
-inline engine::PluginInfo found_plugin(test_plugins::Kind kind, std::string vendor = {})
-{
-    const test_plugins::PluginSpec spec = test_plugins::spec_for(kind);
-    engine::PluginInfo info;
-    info.format = engine::PluginFormat::clap;
-    info.file = test_plugins::plugin_bundle(test_plugins::Format::clap, spec.slug);
-    info.id = std::string{spec.clap_id};
-    info.name = std::string{spec.name};
-    info.vendor = std::move(vendor);
-    info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
-    return info;
 }
 
 // Waits for `done` to be true, as long as it takes up to a generous limit,

@@ -6,6 +6,8 @@
 // plugins record what they receive in the Sandbox process (TEST-5). What a
 // plugin does is checked for both formats, through the same test.
 
+#include "process_support.hpp"
+
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
@@ -29,11 +31,6 @@
 #include <random>
 #include <thread>
 #include <vector>
-
-#ifndef _WIN32
-#include <signal.h>
-#include <sys/wait.h>
-#endif
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
@@ -579,14 +576,9 @@ TEST_CASE("A Sandbox that was late takes blocks again once it has caught up",
 {
     Sandbox sandbox(sandbox_options());
     const SandboxSlot slot = load_effect(sandbox);
-    const auto pid = static_cast<pid_t>(sandbox.process_id());
 
-    // Stopped, it cannot answer. The signal only asks: until the stop is
-    // reported, the Sandbox may still be running and answer in time. WNOWAIT
-    // leaves the report for the Sandbox's own checks on its process.
-    REQUIRE(::kill(pid, SIGSTOP) == 0);
-    siginfo_t stopped{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(pid), &stopped, WSTOPPED | WNOWAIT) == 0);
+    // Stopped, it cannot answer.
+    evenflow::test::stop_process(sandbox.process_id());
     REQUIRE(sandbox.begin_block(32));
     sandbox.add_to_block(slot, false);
     std::fill_n(sandbox.input(slot, 0), 32, 0.75f);
@@ -596,7 +588,7 @@ TEST_CASE("A Sandbox that was late takes blocks again once it has caught up",
     CHECK_FALSE(sandbox.begin_block(32));
 
     // Going again, it finishes the late block, and the next one plays.
-    REQUIRE(::kill(pid, SIGCONT) == 0);
+    evenflow::test::resume_process(sandbox.process_id());
     const auto deadline = std::chrono::steady_clock::now() + patient;
     bool ready = false;
     while (!ready && std::chrono::steady_clock::now() < deadline) {

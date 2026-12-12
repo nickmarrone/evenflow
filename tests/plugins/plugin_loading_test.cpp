@@ -8,6 +8,7 @@
 // (tests/test_plugins/common/recorder_log.hpp).
 
 #include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -15,7 +16,6 @@
 #include <evenflow/engine/project.hpp>
 
 #include "common/plugin_spec.hpp"
-#include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
 
@@ -32,7 +32,9 @@
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using evenflow::test::float_wav_file;
+using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
+using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
 namespace {
@@ -41,32 +43,8 @@ constexpr std::uint32_t block = 512;
 
 using evenflow::test_plugins::ScopedEnvironment;
 
-PluginInfo test_plugin(tp::Kind kind)
-{
-    const tp::PluginSpec spec = tp::spec_for(kind);
-    PluginInfo info;
-    info.format = PluginFormat::clap;
-    info.file = tp::plugin_bundle(tp::Format::clap, spec.slug);
-    info.id = std::string{spec.clap_id};
-    info.name = std::string{spec.name};
-    info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
-    return info;
-}
-PluginInfo recorder_effect() { return test_plugin(tp::Kind::recorder_effect); }
-PluginInfo recorder_instrument() { return test_plugin(tp::Kind::recorder_instrument); }
-
-std::vector<std::vector<float>> test_clip(std::size_t frames)
-{
-    std::vector<std::vector<float>> channels(2, std::vector<float>(frames));
-    std::uint32_t seed = 777;
-    for (std::size_t n = 0; n < frames; ++n) {
-        for (auto& channel : channels) {
-            seed = seed * 1664525u + 1013904223u;
-            channel[n] = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * 1.6f - 0.8f;
-        }
-    }
-    return channels;
-}
+PluginInfo recorder_effect() { return found_plugin(tp::Kind::recorder_effect); }
+PluginInfo recorder_instrument() { return found_plugin(tp::Kind::recorder_instrument); }
 
 // A Project with Audio Tracks that each play the same clip, and an engine run
 // block by block on this thread, as a device would run it.

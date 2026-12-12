@@ -7,6 +7,8 @@
 // Sandbox process (TEST-5).
 
 #include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
+#include "process_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/ipc.hpp>
@@ -17,7 +19,6 @@
 #include <evenflow/engine/sandbox.hpp>
 
 #include "common/plugin_spec.hpp"
-#include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
 
@@ -39,21 +40,11 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <signal.h>
-#include <sys/wait.h>
-#endif
-
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::found_plugin;
+using evenflow::test::kill_process;
+using evenflow::test::problems_of;
 using evenflow::test::TempFolder;
 using namespace std::chrono_literals;
 
@@ -81,29 +72,12 @@ MidiNote note(int pitch, Tick start, Tick length, int velocity = 100)
                     .velocity = static_cast<std::uint8_t>(velocity)};
 }
 
-// What the scan would have found for a test plugin (PLG-1).
-PluginInfo test_plugin(tp::Kind kind, tp::Format format = tp::Format::clap)
-{
-    const tp::PluginSpec spec = tp::spec_for(kind);
-    PluginInfo info;
-    info.format = format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
-    info.file = tp::plugin_bundle(format, spec.slug);
-    info.id = tp::plugin_id(format, kind);
-    info.name = std::string{spec.name};
-    // The scan's words: CLAP's features, or VST3's subcategories.
-    if (format == tp::Format::clap) {
-        info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
-    } else {
-        info.features = {spec.takes_audio_input ? "Fx" : "Instrument"};
-    }
-    return info;
-}
 PluginInfo recorder(tp::Format format = tp::Format::clap)
 {
-    return test_plugin(tp::Kind::recorder_instrument, format);
+    return found_plugin(tp::Kind::recorder_instrument, format);
 }
-PluginInfo other_instrument() { return test_plugin(tp::Kind::crash); }
-PluginInfo recorder_effect() { return test_plugin(tp::Kind::recorder_effect); }
+PluginInfo other_instrument() { return found_plugin(tp::Kind::crash); }
+PluginInfo recorder_effect() { return found_plugin(tp::Kind::recorder_effect); }
 
 // Hosting with the test plugins installed, waiting `wait` at most per block.
 PluginHosting hosting(std::chrono::nanoseconds wait = 10s)
@@ -306,37 +280,11 @@ double sine(int key, int velocity, std::uint64_t n)
                       / static_cast<double>(sample_rate));
 }
 
-std::vector<Problem> problems_of(Engine& engine)
-{
-    std::vector<Problem> problems;
-    while (const auto problem = engine.pop_problem()) {
-        problems.push_back(*problem);
-    }
-    return problems;
-}
-
 std::int64_t sandbox_process(const Rig& rig)
 {
     const auto opened = tp::events_of_kind(rig.logged(), "open");
     REQUIRE_FALSE(opened.empty());
     return opened.back().integer("pid");
-}
-
-void kill_process(std::int64_t id)
-{
-#ifdef _WIN32
-    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
-    REQUIRE(process != nullptr);
-    TerminateProcess(process, 9);
-    WaitForSingleObject(process, 10'000);
-    CloseHandle(process);
-#else
-    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
-    // The signal only asks: until the end is reported it may still answer.
-    // WNOWAIT leaves the report for the engine's own checks on its process.
-    siginfo_t ended{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
-#endif
 }
 
 } // namespace
@@ -827,20 +775,16 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
     rig.run(1024);
     REQUIRE(check_note_ids(rig.heard()) == std::set<std::int64_t>{60});
 
-    // The signal only asks: wait until the stop is reported. WNOWAIT leaves
-    // the report for the Sandbox's own checks on its process.
     rig.engine.set_plugin_hosting(hosting(20ms));
-    const auto pid = static_cast<pid_t>(sandbox_process(rig));
-    REQUIRE(::kill(pid, SIGSTOP) == 0);
-    siginfo_t stopped{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(pid), &stopped, WSTOPPED | WNOWAIT) == 0);
+    const std::int64_t process = sandbox_process(rig);
+    evenflow::test::stop_process(process);
     rig.run_to(frame_of(bar) + 64);
     CHECK(rig.heard().size() == 1);
 
     // Going again: blocks are refused until it has caught up with the late
     // one, so run them until the plugin has heard the end of its note.
     rig.engine.set_plugin_hosting(hosting(10s));
-    REQUIRE(::kill(pid, SIGCONT) == 0);
+    evenflow::test::resume_process(process);
     const auto deadline = std::chrono::steady_clock::now() + 10s;
     while (rig.logged().size() < 4 && std::chrono::steady_clock::now() < deadline) {
         rig.run(64);

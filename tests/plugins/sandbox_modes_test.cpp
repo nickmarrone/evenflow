@@ -10,6 +10,8 @@
 // scan found, so no extra plugin binaries are needed (TEST-5).
 
 #include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
+#include "process_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -19,7 +21,6 @@
 #include <evenflow/engine/project.hpp>
 
 #include "common/plugin_spec.hpp"
-#include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
 
@@ -31,53 +32,26 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <signal.h>
-#include <sys/wait.h>
-#endif
-
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using evenflow::test::float_wav_file;
+using evenflow::test::found_plugin;
+using evenflow::test::kill_process;
+using evenflow::test::problems_of;
+using evenflow::test::same_bits;
 using evenflow::test::TempFolder;
+using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
 namespace {
 
 constexpr std::size_t block = 512;
 const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
-
-// What the scan would have found for a test plugin (PLG-1), made by a vendor.
-PluginInfo test_plugin(tp::Kind kind, tp::Format format, std::string vendor)
-{
-    const tp::PluginSpec spec = tp::spec_for(kind);
-    PluginInfo info;
-    info.format = format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
-    info.file = tp::plugin_bundle(format, spec.slug);
-    info.id = tp::plugin_id(format, kind);
-    info.name = std::string{spec.name};
-    info.vendor = std::move(vendor);
-    if (format == tp::Format::clap) {
-        info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
-    } else {
-        info.features = {spec.takes_audio_input ? "Fx" : "Instrument"};
-    }
-    return info;
-}
 
 // The three plugins of the tests: two effects, in the two formats, and an
 // instrument, whose vendors the test names.
@@ -88,11 +62,11 @@ struct Plugins {
     PluginInfo crash;        // the CLAP crash instrument, of the vendor of A
 
     Plugins(std::string a, std::string b, std::string c)
-        : effect_a(test_plugin(tp::Kind::recorder_effect, tp::Format::clap, std::move(a))),
-          effect_b(test_plugin(tp::Kind::recorder_effect, tp::Format::vst3, std::move(b))),
+        : effect_a(found_plugin(tp::Kind::recorder_effect, tp::Format::clap, std::move(a))),
+          effect_b(found_plugin(tp::Kind::recorder_effect, tp::Format::vst3, std::move(b))),
           instrument_c(
-              test_plugin(tp::Kind::recorder_instrument, tp::Format::clap, std::move(c))),
-          crash(test_plugin(tp::Kind::crash, tp::Format::clap, effect_a.vendor))
+              found_plugin(tp::Kind::recorder_instrument, tp::Format::clap, std::move(c))),
+          crash(found_plugin(tp::Kind::crash, tp::Format::clap, effect_a.vendor))
     {
     }
 
@@ -114,25 +88,6 @@ PluginHosting hosting(const Plugins& plugins, SandboxMode mode = SandboxMode::sh
                          .loading = PluginLoading::blocking,
                          .sandbox_mode = mode,
                          .run_alone = std::move(alone)};
-}
-
-// Samples spread over the range, all exactly floats, different on each side.
-std::vector<std::vector<float>> test_clip(std::size_t frames)
-{
-    std::vector<std::vector<float>> channels(2, std::vector<float>(frames));
-    std::uint32_t seed = 777;
-    for (std::size_t n = 0; n < frames; ++n) {
-        for (auto& channel : channels) {
-            seed = seed * 1664525u + 1013904223u;
-            channel[n] = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * 1.6f - 0.8f;
-        }
-    }
-    return channels;
-}
-
-bool same_bits(const std::vector<float>& a, const std::vector<float>& b)
-{
-    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
 }
 
 bool silent(const std::vector<float>& samples)
@@ -200,32 +155,6 @@ struct Session {
         return processes;
     }
 };
-
-std::vector<Problem> problems_of(Engine& engine)
-{
-    std::vector<Problem> problems;
-    while (const auto problem = engine.pop_problem()) {
-        problems.push_back(*problem);
-    }
-    return problems;
-}
-
-void kill_process(std::int64_t id)
-{
-#ifdef _WIN32
-    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(id));
-    REQUIRE(process != nullptr);
-    TerminateProcess(process, 9);
-    WaitForSingleObject(process, 10'000);
-    CloseHandle(process);
-#else
-    REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
-    // The signal only asks: until the end is reported it may still answer.
-    // WNOWAIT leaves the report for the engine's own checks on its process.
-    siginfo_t ended{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
-#endif
-}
 
 // Fills a Session with the plugins' instances: two of the CLAP effect (A) on
 // two Audio Tracks, one of the VST3 effect (B), and the instrument (C) on a
