@@ -2,6 +2,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,6 +12,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using evenflow::app::AudioSettings;
@@ -300,6 +302,34 @@ TEST_CASE("Settings survive a round trip through their text", "[app][IO-4]")
     REQUIRE(loaded);
     CHECK(error.empty());
     CHECK(*loaded == settings);
+}
+
+TEST_CASE("The render thread count is kept in the settings, the default unless lowered",
+          "[app][RT-3]")
+{
+    // The default: as many as the engine starts by itself.
+    AudioSettings settings;
+    CHECK(settings.render_threads == 0);
+    settings.render_threads = 3;
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(loaded->render_threads == 3);
+
+    // A file from before the setting existed loads with the default.
+    std::string text = to_text(settings);
+    const auto line = text.find("render_threads\t3\n");
+    REQUIRE(line != std::string::npos);
+    text.erase(line, std::string_view("render_threads\t3\n").size());
+    CHECK(evenflow::app::audio_settings_from_text(text)->render_threads == 0);
+
+    // Not a count: refused.
+    std::string error;
+    text += "render_threads\tmany\n";
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(text, &error));
+    CHECK(error.find("render thread") != std::string::npos);
+    // More than the engine can start is a problem.
+    settings.render_threads = evenflow::engine::WorkerPool::max_threads + 1;
+    CHECK(settings.problem());
 }
 
 TEST_CASE("Channel names and stereo pairs persist in the user's settings file",

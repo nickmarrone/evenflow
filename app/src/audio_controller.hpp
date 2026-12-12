@@ -63,9 +63,10 @@ private:
     void note(const SessionOutcome& outcome);
     void report_pending();
 
-    // Hands the CV outputs the settings mark to the engine (CV-1, CV-2), and
-    // the names of the MIDI output ports (TRK-12).
-    void apply_cv_outputs(const AudioSettings& settings);
+    // Hands the CV outputs the settings mark to the engine (CV-1, CV-2), the
+    // names of the MIDI output ports (TRK-12) and the render thread count
+    // (RT-3).
+    void apply_engine_settings(const AudioSettings& settings);
 
     engine::Engine& engine_;
     juce::File settings_file_;

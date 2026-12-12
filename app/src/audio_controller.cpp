@@ -77,17 +77,19 @@ void AudioController::start()
         // A broken file is not thrown away: it stays until the user applies new settings.
         pending_trouble_ = "Using default audio settings: " + error;
     }
-    apply_cv_outputs(settings_);
+    apply_engine_settings(settings_);
     note(session_.start(settings_));
 }
 
-void AudioController::apply_cv_outputs(const AudioSettings& settings)
+void AudioController::apply_engine_settings(const AudioSettings& settings)
 {
     // Settings that break a rule are not opened either, so the engine keeps
     // the outputs it has.
     if (!settings.problem()) {
         engine_.set_cv_outputs(settings.cv_outputs());
         engine_.set_midi_outputs(settings.midi_outputs);
+        // Before the device starts or restarts, so prepare() starts them.
+        engine_.set_render_threads(settings.render_threads);
     }
 }
 
@@ -136,7 +138,7 @@ void AudioController::apply(const AudioSettings& settings)
     note(outcome);
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
-        apply_cv_outputs(settings_);
+        apply_engine_settings(settings_);
         save_settings();
     }
     if (window_ != nullptr) {
@@ -168,7 +170,7 @@ void AudioController::calibrated(const std::string& output,
                                  const engine::CvCalibration& calibration)
 {
     if (settings_.set_cv_calibration(output, calibration)) {
-        apply_cv_outputs(settings_);
+        apply_engine_settings(settings_);
         save_settings();
     }
 }

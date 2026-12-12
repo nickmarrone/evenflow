@@ -2,6 +2,8 @@
 
 #include <evenflow/app/audio_settings.hpp>
 
+#include <evenflow/engine/worker_pool.hpp>
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -425,6 +427,10 @@ std::optional<std::string> AudioSettings::problem() const
         return "the buffer size " + std::to_string(buffer_frames)
                + " frames is outside 16 to 4096";
     }
+    if (render_threads > engine::WorkerPool::max_threads) {
+        return "more than " + std::to_string(engine::WorkerPool::max_threads)
+               + " render threads";
+    }
     if (auto found = inputs.problem()) {
         return "inputs: " + *found;
     }
@@ -465,6 +471,7 @@ std::string to_text(const AudioSettings& settings)
     out << "device\t" << escape(settings.device) << '\n';
     out << "rate\t" << static_cast<std::uint64_t>(settings.sample_rate) << '\n';
     out << "buffer\t" << settings.buffer_frames << '\n';
+    out << "render_threads\t" << settings.render_threads << '\n';
     write_layout(out, "input", settings.inputs);
     write_layout(out, "output", settings.outputs);
     for (const auto& entry : settings.cv_calibrations) {
@@ -536,6 +543,11 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 return fail("the buffer size is not a number");
             }
             settings.buffer_frames = static_cast<std::uint32_t>(number);
+        } else if (key == "render_threads" && fields.size() == 2) {
+            if (!parse_uint(fields[1], number) || number > engine::WorkerPool::max_threads * 16U) {
+                return fail("the render thread count is not a number");
+            }
+            settings.render_threads = static_cast<std::size_t>(number);
         } else if (key == "input" || key == "output") {
             if (fields.size() != 2) {
                 return fail("a channel line needs a name");
