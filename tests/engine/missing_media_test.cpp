@@ -5,6 +5,7 @@
 // PRJ-4, PRJ-11, PRJ-12, PRJ-30).
 
 #include "unity_level.hpp"
+#include "finish_tasks.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
@@ -40,10 +41,11 @@ namespace {
 constexpr double sample_rate = 48000.0;
 const AudioFormat stereo{.sample_rate = sample_rate, .max_block_frames = 64, .output_channels = 2};
 
-MediaServices services_in(const TempFolder& cache)
+MediaServices services_in(const TempFolder& cache,
+                          std::shared_ptr<BackgroundWorker> worker = nullptr)
 {
     return MediaServices{.cache = std::make_shared<DecodeCache>(cache.path() / "cache"),
-                         .worker = nullptr};
+                         .worker = std::move(worker)};
 }
 
 std::string text_of(const fs::path& file)
@@ -65,7 +67,8 @@ struct Saved {
     TempFolder sources;
     TempFolder folder;
     TempFolder cache;
-    Project project{folder.path(), 3, services_in(cache)};
+    std::shared_ptr<BackgroundWorker> worker = std::make_shared<BackgroundWorker>();
+    Project project{folder.path(), 3, services_in(cache, worker)};
     TrackId drums{};
     TrackId pads{};
 
@@ -96,14 +99,21 @@ struct Saved {
         project.set_clip_active(drums, 1, false);
         project.set_clip_region(pads, 0, 100, 9000);
         save_project(project);
+        finish_overviews();
     }
+
+    // Waits until no overview is being made, so that the files can be deleted.
+    void finish_overviews() const { evenflow::test::finish_tasks(*worker); }
 
     [[nodiscard]] fs::path media(const std::string& name) const
     {
         return folder.path() / "media" / name;
     }
     [[nodiscard]] fs::path document() const { return folder.path() / "project.json"; }
-    [[nodiscard]] Project reopen() const { return open_project(folder.path(), services_in(cache)); }
+    [[nodiscard]] Project reopen() const
+    {
+        return open_project(folder.path(), services_in(cache, worker));
+    }
 };
 
 const AudioClip& clip_at(const Project& project, std::size_t track, std::size_t scene)
@@ -347,6 +357,7 @@ TEST_CASE("A file that one clip has loaded and another finds unfitting", "[engin
     (void)saved.project.import_audio_clip(saved.drums, 1, saved.sources.path() / "loop.wav", false);
     saved.project.set_clip_region(saved.drums, 1, 1000, 20'000);
     save_project(saved.project);
+    saved.finish_overviews();
     const Bytes whole = evenflow::test::read_file(saved.media("loop.wav"));
     evenflow::test::write_file(saved.media("loop.wav"),
                                float_wav_file(48000, {constant(30'000, 0.25f)}));
@@ -357,6 +368,7 @@ TEST_CASE("A file that one clip has loaded and another finds unfitting", "[engin
     SECTION("Save As still copies it, and fails if it cannot")
     {
         TempFolder parent;
+        saved.finish_overviews();
         fs::remove(saved.media("loop.wav"));
         CHECK_THROWS_AS(save_project_as(opened, parent.path() / "Copy"), fs::filesystem_error);
         CHECK(opened.folder() == saved.folder.path());
@@ -422,6 +434,7 @@ TEST_CASE("Collect leaves an offline clip as it is and collects the rest", "[eng
     (void)saved.project.import_audio_clip(saved.pads, 1, kept, false, MediaStorage::reference);
     (void)saved.project.import_audio_clip(saved.pads, 2, gone, false, MediaStorage::reference);
     save_project(saved.project);
+    saved.finish_overviews();
     fs::remove(gone);
     Project opened = saved.reopen();
     REQUIRE(clip_at(opened, 1, 2).offline());
@@ -554,6 +567,7 @@ TEST_CASE("An offline clip refuses the edits that need its file", "[engine][AUD-
     CHECK_THROWS_AS(opened.set_clip_anchors(saved.drums, 0, {{.sample = 0, .tick = 0}}),
                     std::invalid_argument);
     // One with no Anchors would have to be fitted to a length it cannot see.
+    saved.finish_overviews();
     fs::remove(saved.media("pad.wav"));
     Project both = saved.reopen();
     CHECK_THROWS_AS(both.set_clip_stretch(saved.pads, 0, true), std::invalid_argument);

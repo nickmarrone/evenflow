@@ -2,6 +2,7 @@
 
 #include "../engine/midi_bytes.hpp"
 #include "../engine/unity_level.hpp"
+#include "../engine/finish_tasks.hpp"
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/grid_model.hpp>
@@ -41,7 +42,9 @@ const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output
 struct App {
     TempFolder sources;
     TempFolder folder;
-    Project project{folder.path(), 4};
+    std::shared_ptr<evenflow::engine::BackgroundWorker> worker =
+        std::make_shared<evenflow::engine::BackgroundWorker>();
+    Project project{folder.path(), 4, {.cache = nullptr, .worker = worker}};
     Engine engine;
     App()
     {
@@ -631,6 +634,7 @@ TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-1
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
     grid.set_reference_media_in_place(true);
     REQUIRE(grid.import_file(0, 0, file).empty());
+    evenflow::test::finish_tasks(*app.worker);
     std::filesystem::remove(file);
 
     CHECK_FALSE(grid.collect_media().empty());

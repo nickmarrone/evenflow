@@ -4,6 +4,7 @@
 
 #include "midi_bytes.hpp"
 #include "../../engine/src/json.hpp" // a test migration edits the parsed document
+#include "finish_tasks.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
@@ -1370,7 +1371,8 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
     }
     SECTION("a clip in a Scene that does not exist; media that is missing opens offline")
     {
-        Project with_audio(folder.path(), 1);
+        const auto worker = std::make_shared<evenflow::engine::BackgroundWorker>();
+        Project with_audio(folder.path(), 1, {.cache = nullptr, .worker = worker});
         const TrackId audio = with_audio.add_audio_track("A");
         TempFolder sources;
         (void)with_audio.import_audio_clip(
@@ -1385,6 +1387,7 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
 
         // Media that is not there no longer refuses the document: the clip
         // opens offline, naming the file (AUD-50).
+        evenflow::test::finish_tasks(*worker);
         fs::remove(folder.path() / "media" / "gone.wav");
         const Project opened = read_project_document(project_document(with_audio), folder.path());
         const auto& clip = opened.tracks()[0].slots[0].clip;

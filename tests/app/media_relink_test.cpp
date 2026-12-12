@@ -3,6 +3,7 @@
 // Missing media in the app: the clips look offline, the status area says so,
 // and the user links the file or searches folders (AUD-50, UI-22, PRJ-30).
 
+#include "../engine/finish_tasks.hpp"
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -58,10 +59,11 @@ struct Rig {
     TempFolder cache;
     TempFolder sources;
     TempFolder where;
+    std::shared_ptr<BackgroundWorker> worker = std::make_shared<BackgroundWorker>();
     Engine engine;
     ProjectSession session{engine, scratch.path() / "Untitled",
                            MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
-                                         .worker = nullptr}};
+                                         .worker = worker}};
     ClipModel clips{session, engine};
     MediaRelinkModel relink{session};
     fs::path folder = where.path() / "Song";
@@ -79,13 +81,17 @@ struct Rig {
         session.save_as(folder);
         session.project().set_launch_quantization(LaunchQuantization::none());
         if (delete_loop) {
+            finish_overviews();
             fs::remove(folder / "media" / "loop.wav");
         }
         session.open(folder);
         session.project().set_launch_quantization(LaunchQuantization::none());
         engine.update(session.project());
+        finish_overviews();
     }
 
+    // Waits until no overview is being made, so that the files can be deleted.
+    void finish_overviews() const { evenflow::test::finish_tasks(*worker); }
     GridModel& grid() { return session.grid(); }
     // Waits for a search to finish and takes it.
     bool settle()
@@ -403,6 +409,7 @@ TEST_CASE("Two missing files of one name are not both linked to a single match",
             MediaStorage::reference);
     }
     rig.session.save();
+    rig.finish_overviews();
     fs::remove_all(rig.scratch.path() / "kits");
     rig.session.open(rig.folder);
     REQUIRE(rig.relink.missing().size() == 2);
