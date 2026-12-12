@@ -20,6 +20,7 @@ add_executable(evenflow_tests
     app/history_model_test.cpp
     app/media_relink_test.cpp
     app/meter_model_test.cpp
+    app/midi_monitor_test.cpp
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
     app/mixer_model_test.cpp
@@ -58,7 +59,6 @@ add_executable(evenflow_tests
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp
     engine/transpose_test.cpp
-    engine/live_tempo_test.cpp
     engine/decode_cache_test.cpp
     engine/devices_test.cpp
     engine/durable_file_test.cpp
@@ -67,6 +67,8 @@ add_executable(evenflow_tests
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
     engine/launch_quantization_test.cpp
+    engine/live_midi_input_test.cpp
+    engine/live_tempo_test.cpp
     engine/loopback_device_test.cpp
     engine/collect_test.cpp
     engine/plugin_state_files_test.cpp

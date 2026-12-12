@@ -24,14 +24,15 @@ std::string quoted(const std::string& name)
 
 } // namespace
 
-DeviceOutputs device_outputs_of(const AudioSettings& settings)
+DevicePorts device_ports_of(const AudioSettings& settings)
 {
-    DeviceOutputs outputs;
+    DevicePorts ports;
     for (const engine::CvOutput& output : settings.cv_outputs()) {
-        outputs.cv.push_back({output.name, output.span_volts});
+        ports.cv.push_back({output.name, output.span_volts});
     }
-    outputs.midi_ports = settings.midi_outputs;
-    return outputs;
+    ports.midi_outputs = settings.midi_outputs;
+    ports.midi_inputs = settings.midi_inputs;
+    return ports;
 }
 
 double ChainModel::PitchGateView::value(PitchGateSetting setting) const noexcept
@@ -56,11 +57,11 @@ double ChainModel::PitchGateView::value(PitchGateSetting setting) const noexcept
 }
 
 ChainModel::ChainModel(ProjectSession& session, engine::Engine& engine,
-                       const PluginCatalog& catalog, OutputsSource outputs)
+                       const PluginCatalog& catalog, PortsSource ports)
     : session_(session),
       engine_(engine),
       catalog_(catalog),
-      outputs_(std::move(outputs))
+      ports_(std::move(ports))
 {
 }
 
@@ -74,9 +75,9 @@ const engine::Track* ChainModel::find(const Target& target) const
     return found == tracks.end() ? nullptr : &*found;
 }
 
-DeviceOutputs ChainModel::outputs() const
+DevicePorts ChainModel::ports() const
 {
-    return outputs_ ? outputs_() : DeviceOutputs{};
+    return ports_ ? ports_() : DevicePorts{};
 }
 
 InstrumentStatus ChainModel::status_of(const engine::PluginDevice& device,
@@ -114,7 +115,7 @@ ChainModel::View ChainModel::view() const
         return view;
     }
     const engine::Track& track = tracks[selection.track];
-    const DeviceOutputs available = outputs();
+    const DevicePorts available = ports();
     const std::vector<engine::DeviceId> missing = engine_.missing_plugins();
     const std::vector<engine::DeviceId> loading = engine_.loading_plugins();
     const bool midi = track.kind == engine::TrackKind::midi;
@@ -163,15 +164,23 @@ ChainModel::View ChainModel::view() const
         view.pitch_gate = std::move(shown);
     }
 
+    view.midi_input.shown = midi;
+    view.midi_input.source = track.midi_input;
+    view.midi_input.port_found =
+        !track.midi_input.port
+        || std::ranges::find(available.midi_inputs, *track.midi_input.port)
+               != available.midi_inputs.end();
+    view.midi_input_ports = available.midi_inputs;
+
     view.midi_output.shown = midi;
     view.midi_output.in_use = midi && track.instrument() == nullptr
                               && track.pitch_gate() == nullptr;
     view.midi_output.target = track.midi_output;
     view.midi_output.port_found =
         !track.midi_output
-        || std::ranges::find(available.midi_ports, track.midi_output->port)
-               != available.midi_ports.end();
-    view.midi_ports = available.midi_ports;
+        || std::ranges::find(available.midi_outputs, track.midi_output->port)
+               != available.midi_outputs.end();
+    view.midi_output_ports = available.midi_outputs;
 
     view.takes_effects = !midi || track.instrument() != nullptr;
     for (const engine::PluginDevice* const effect : track.effects()) {
@@ -270,7 +279,7 @@ std::string ChainModel::send_to(std::optional<std::string>& output,
                                 const std::optional<std::string>& chosen) const
 {
     if (chosen) {
-        const DeviceOutputs available = outputs();
+        const DevicePorts available = ports();
         if (std::ranges::find(available.cv, *chosen, &CvOutputChoice::name)
             == available.cv.end()) {
             return quoted(*chosen) + " is not a CV output of the audio device.";
@@ -282,7 +291,7 @@ std::string ChainModel::send_to(std::optional<std::string>& output,
 
 std::optional<std::string> ChainModel::cv_output(std::size_t index) const
 {
-    const DeviceOutputs available = outputs();
+    const DevicePorts available = ports();
     return index < available.cv.size() ? std::optional(available.cv[index].name) : std::nullopt;
 }
 
@@ -738,6 +747,69 @@ std::string ChainModel::set_clock_reset_width(const Target& target, engine::Devi
         device_gone, gesture, Delivery::every(level_interval));
 }
 
+// ---- MIDI input ---------------------------------------------------------------
+
+template <class Change>
+std::string ChainModel::change_midi_input(const Target& target, std::string name, Change&& change)
+{
+    return edit(target, std::move(name), [&](const engine::Track& track) -> std::string {
+        if (track.kind != engine::TrackKind::midi) {
+            return "Only a MIDI Track has a MIDI input.";
+        }
+        engine::MidiInputSource input = track.midi_input;
+        if (std::string refusal = change(input); !refusal.empty()) {
+            return refusal;
+        }
+        if (input != track.midi_input) {
+            session_.project().set_track_midi_input(target.track, std::move(input));
+        }
+        return {};
+    });
+}
+
+std::string ChainModel::set_midi_input_port(const Target& target,
+                                            const std::optional<std::string>& port)
+{
+    return change_midi_input(
+        target, "Change MIDI Input Port", [&](engine::MidiInputSource& input) -> std::string {
+            if (port) {
+                const DevicePorts available = ports();
+                if (std::ranges::find(available.midi_inputs, *port)
+                    == available.midi_inputs.end()) {
+                    return quoted(*port) + " is not a MIDI input port of the audio device.";
+                }
+            }
+            input.port = port;
+            return {};
+        });
+}
+
+std::string ChainModel::set_midi_input_channel(const Target& target, std::optional<int> channel)
+{
+    return change_midi_input(
+        target, "Change MIDI Input Channel", [&](engine::MidiInputSource& input) -> std::string {
+            if (!channel) {
+                input.channel.reset();
+                return {};
+            }
+            if (*channel < engine::MidiInputSource::min_channel
+                || *channel > engine::MidiInputSource::max_channel) {
+                return "A MIDI channel is from 1 to 16.";
+            }
+            input.channel = static_cast<std::uint8_t>(*channel);
+            return {};
+        });
+}
+
+std::string ChainModel::set_midi_monitor(const Target& target, engine::MidiMonitor monitor)
+{
+    return change_midi_input(target, "Change MIDI Monitor",
+                             [&](engine::MidiInputSource& input) -> std::string {
+                                 input.monitor = monitor;
+                                 return {};
+                             });
+}
+
 // ---- MIDI output --------------------------------------------------------------
 
 std::string ChainModel::set_midi_port(const Target& target, const std::optional<std::string>& port)
@@ -750,8 +822,8 @@ std::string ChainModel::set_midi_port(const Target& target, const std::optional<
             session_.project().set_track_midi_output(target.track, std::nullopt);
             return {};
         }
-        const DeviceOutputs available = outputs();
-        if (std::ranges::find(available.midi_ports, *port) == available.midi_ports.end()) {
+        const DevicePorts available = ports();
+        if (std::ranges::find(available.midi_outputs, *port) == available.midi_outputs.end()) {
             return quoted(*port) + " is not a MIDI output port of the audio device.";
         }
         if (track.midi_output && track.midi_output->port == *port) {

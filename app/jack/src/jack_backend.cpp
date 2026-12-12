@@ -40,6 +40,7 @@ private:
         options.input_names = settings.inputs.names();
         options.output_names = settings.outputs.names();
         options.midi_output_names = settings.midi_outputs;
+        options.midi_input_names = settings.midi_inputs;
         options.monitor = monitor;
         return options;
     }

@@ -4,12 +4,14 @@
 
 #include "settings_text.hpp"
 
+#include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <locale>
+#include <set>
 #include <sstream>
 
 namespace evenflow::app {
@@ -388,21 +390,24 @@ std::optional<std::string> AudioSettings::problem() const
     if (auto found = outputs.problem()) {
         return "outputs: " + *found;
     }
-    // MIDI output ports have names, and a JACK port's name is unique among
-    // all of the client's ports, audio ports included.
-    for (std::size_t n = 0; n < midi_outputs.size(); ++n) {
-        const std::string& name = midi_outputs[n];
-        if (name.empty() || name != trimmed(name)) {
-            return "a MIDI output port needs a name without spaces around it";
+    // MIDI ports have names, and a JACK port's name is unique among all of the
+    // client's ports, audio ports included.
+    std::set<std::string_view> taken(inputs.names().begin(), inputs.names().end());
+    taken.insert(outputs.names().begin(), outputs.names().end());
+    for (const auto* ports : {&midi_outputs, &midi_inputs}) {
+        const std::string kind = ports == &midi_outputs ? "MIDI output port" : "MIDI input port";
+        for (const std::string& name : *ports) {
+            if (name.empty() || name != trimmed(name)) {
+                return "a " + kind + " needs a name without spaces around it";
+            }
+            if (!taken.insert(name).second) {
+                return "the name \"" + name + "\" of a " + kind + " is used twice";
+            }
         }
-        const bool in_use =
-            std::ranges::find(midi_outputs.begin(), midi_outputs.begin() + static_cast<std::ptrdiff_t>(n), name)
-                != midi_outputs.begin() + static_cast<std::ptrdiff_t>(n)
-            || std::ranges::find(inputs.names(), name) != inputs.names().end()
-            || std::ranges::find(outputs.names(), name) != outputs.names().end();
-        if (in_use) {
-            return "the name \"" + name + "\" of a MIDI output port is used twice";
-        }
+    }
+    if (midi_inputs.size() > engine::Engine::max_midi_inputs) {
+        return "more than " + std::to_string(engine::Engine::max_midi_inputs)
+               + " MIDI input ports";
     }
     // Main goes to the first two outputs (TRK-13), so they carry audio.
     for (const auto& mark : outputs.cv_marks()) {
@@ -430,10 +435,14 @@ std::string to_text(const AudioSettings& settings)
             << exact_text(entry.calibration.offset_volts) << '\t'
             << exact_text(entry.calibration.gain) << '\n';
     }
-    out << "midi_output_count\t" << settings.midi_outputs.size() << '\n';
-    for (const auto& name : settings.midi_outputs) {
-        out << "midi_output\t" << escape(name) << '\n';
-    }
+    const auto write_ports = [&out](const std::string& key, const std::vector<std::string>& names) {
+        out << key << "_count\t" << names.size() << '\n';
+        for (const auto& name : names) {
+            out << key << '\t' << escape(name) << '\n';
+        }
+    };
+    write_ports("midi_output", settings.midi_outputs);
+    write_ports("midi_input", settings.midi_inputs);
     return out.str();
 }
 
@@ -450,8 +459,8 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
     AudioSettings settings;
     LayoutParts inputs;
     LayoutParts outputs;
-    bool midi_given = false;
-    std::vector<std::string> midi_names;
+    std::optional<std::vector<std::string>> midi_outputs;
+    std::optional<std::vector<std::string>> midi_inputs;
 
     for (const SettingsLine& fields : *lines) {
         const std::string_view key = fields[0];
@@ -487,14 +496,18 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             auto* parts = layout_for(key);
             parts->given = true;
             parts->names.push_back(unescape(fields[1]));
-        } else if (key == "midi_output_count") {
-            midi_given = true;
-        } else if (key == "midi_output") {
-            if (fields.size() != 2) {
-                return fail("a MIDI output line needs a name");
+        } else if (key == "midi_output_count" || key == "midi_output" || key == "midi_input_count"
+                   || key == "midi_input") {
+            auto& names = key.starts_with("midi_output") ? midi_outputs : midi_inputs;
+            if (!names) {
+                names.emplace();
             }
-            midi_given = true;
-            midi_names.push_back(unescape(fields[1]));
+            if (!key.ends_with("_count")) {
+                if (fields.size() != 2) {
+                    return fail("a MIDI port line needs a name");
+                }
+                names->push_back(unescape(fields[1]));
+            }
         } else if (key == "input_count" || key == "output_count") {
             layout_for(key)->given = true;
         } else if (key == "output_cv") {
@@ -536,10 +549,17 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
         settings.outputs = ChannelLayout(std::move(outputs.names), std::move(outputs.pairs),
                                       std::move(outputs.cv_marks));
     }
-    // Settings from before MIDI ports keep the default one; settings that say
+    // Settings from before MIDI ports keep the default ones; settings that say
     // so may have none.
-    if (midi_given) {
-        settings.midi_outputs = std::move(midi_names);
+    if (midi_outputs) {
+        settings.midi_outputs = std::move(*midi_outputs);
+    }
+    if (midi_inputs) {
+        settings.midi_inputs = std::move(*midi_inputs);
+    } else if (settings.problem()) {
+        // The user may have given a channel or an output the name of the
+        // default input before there was one: theirs stays.
+        settings.midi_inputs.clear();
     }
     if (const auto found = settings.problem()) {
         return fail(*found);

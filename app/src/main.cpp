@@ -41,7 +41,6 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/version.hpp>
 
-#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
@@ -423,6 +422,7 @@ public:
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
+        load_midi_ports();
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
         menu_ = std::make_unique<MenuBar>(commands_, [this](juce::PopupMenu& menu) {
@@ -698,7 +698,7 @@ private:
         // The chain offers the CV outputs and MIDI ports the audio runs on now.
         chain_ = std::make_unique<ChainModel>(
             *session_, engine_, plugins_->catalog(),
-            [this] { return device_outputs_of(audio_.settings()); });
+            [this] { return device_ports_of(audio_.settings()); });
         clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
@@ -738,25 +738,28 @@ private:
         }
     }
 
+    // Reads what the user chose for each MIDI port (SYNC-3, SYNC-4) and hands
+    // the audio the choices it uses, now and whenever the page changes them.
+    void load_midi_ports()
+    {
+        const auto file = midi_port_settings_file(path_of(settings_folder()));
+        std::string trouble;
+        MidiPortSettings saved =
+            load_midi_port_settings(file, &trouble).value_or(MidiPortSettings{});
+        midi_ports_ = std::make_unique<MidiPortSettingsModel>(MidiPortSettingsModel::Setup{
+            .settings = std::move(saved),
+            .settings_file = file,
+            .load_trouble = std::move(trouble),
+            .changed = [this] { audio_.set_midi_port_settings(midi_ports_->settings()); }});
+        audio_.set_midi_port_settings(midi_ports_->settings());
+    }
+
     // The MIDI ports page of the settings (SYNC-3, SYNC-4), in a window of its
-    // own, made on first use. The ports are looked up each time it is shown.
-    // The settings are only kept for now; they do not yet reach the engine.
+    // own, made on first use. It lists the ports the audio settings name.
     void show_midi_ports()
     {
         try {
-            if (midi_ports_ == nullptr) {
-                const auto file = midi_port_settings_file(path_of(settings_folder()));
-                std::string trouble;
-                MidiPortSettings saved =
-                    load_midi_port_settings(file, &trouble).value_or(MidiPortSettings{});
-                midi_ports_ = std::make_unique<MidiPortSettingsModel>(
-                    MidiPortSettingsModel::Setup{std::move(saved), file, std::move(trouble)});
-            }
-            std::vector<std::string> inputs;
-            for (const auto& device : juce::MidiInput::getAvailableDevices()) {
-                inputs.emplace_back(device.name.toStdString());
-            }
-            midi_ports_->set_ports(std::move(inputs), audio_.settings().midi_outputs);
+            midi_ports_->set_ports(audio_.settings().midi_inputs, audio_.settings().midi_outputs);
             if (midi_ports_window_ == nullptr) {
                 midi_ports_window_ = std::make_unique<MidiPortSettingsWindow>(
                     "MIDI ports", *commands_.getKeyMappings(), *midi_ports_);

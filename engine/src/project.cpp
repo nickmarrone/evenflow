@@ -184,6 +184,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .mixer = {},
                             .devices = {},
                             .midi_output = std::nullopt,
+                            .midi_input = {},
                             .modulators = {}});
     return id;
 }
@@ -1109,6 +1110,22 @@ void Project::set_track_midi_output(TrackId track, std::optional<MidiOutputTarge
     target.midi_output = std::move(output);
 }
 
+void Project::set_track_midi_input(TrackId track, MidiInputSource input)
+{
+    Track& target = find_track(tracks_, track);
+    if (!accepts_midi_clips(target.kind)) {
+        throw IncompatibleSlot("Project: only a MIDI Track has a MIDI input");
+    }
+    if ((input.port && input.port->empty())
+        || (input.channel && (*input.channel < MidiInputSource::min_channel
+                              || *input.channel > MidiInputSource::max_channel))) {
+        throw std::invalid_argument(
+            "Project: a MIDI input is all ports or a named one, and all channels or one from 1 "
+            "to 16");
+    }
+    target.midi_input = std::move(input);
+}
+
 MidiClip& Project::midi_clip_in(TrackId track, std::size_t scene)
 {
     Slot& target = slot(track, scene);
@@ -1354,7 +1371,8 @@ namespace {
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, name, colour, slots, mixer, devices, midi_output, modulators] = track;
+    const auto& [id, kind, name, colour, slots, mixer, devices, midi_output, midi_input,
+                 modulators] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -1364,6 +1382,7 @@ Track head_of(const Track& track)
                  .mixer = mixer,
                  .devices = devices,
                  .midi_output = midi_output,
+                 .midi_input = midi_input,
                  .modulators = modulators};
 }
 

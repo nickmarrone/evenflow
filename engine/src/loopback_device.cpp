@@ -35,6 +35,11 @@ LoopbackDevice::LoopbackDevice(AudioCallback& callback, const AudioFormat& forma
     for (auto& records : midi_records_) {
         records.reserve(max_recorded_midi);
     }
+    midi_input_buffers_.assign(format_.midi_input_ports, MidiBuffer());
+    for (const auto& buffer : midi_input_buffers_) {
+        midi_input_pointers_.push_back(&buffer);
+    }
+    midi_arriving_.resize(format_.midi_input_ports);
 }
 
 LoopbackDevice::~LoopbackDevice()
@@ -77,11 +82,24 @@ void LoopbackDevice::step(std::size_t frames) noexcept
         for (auto& channel : output_storage_) {
             std::fill_n(channel.begin(), block_frames, std::numeric_limits<float>::quiet_NaN());
         }
+        for (std::size_t port = 0; port < midi_arriving_.size(); ++port) {
+            std::vector<MidiRecord>& arriving = midi_arriving_[port];
+            const auto later = std::ranges::find_if(arriving, [&](const MidiRecord& record) {
+                return record.frame >= frames_run_ + block_frames;
+            });
+            midi_input_buffers_[port].clear();
+            std::for_each(arriving.begin(), later, [&](const MidiRecord& record) {
+                midi_input_buffers_[port].push(
+                    static_cast<std::uint32_t>(record.frame - frames_run_), record.message);
+            });
+            arriving.erase(arriving.begin(), later);
+        }
 
         callback_.process(AudioBlock{.inputs = inputs_,
                                      .outputs = outputs_,
                                      .frames = block_frames,
-                                     .midi_outputs = midi_pointers_});
+                                     .midi_outputs = midi_pointers_,
+                                     .midi_inputs = midi_input_pointers_});
         for (std::size_t port = 0; port < midi_buffers_.size(); ++port) {
             for (const MidiEvent& event : midi_buffers_[port].events()) {
                 if (midi_records_[port].size() < max_recorded_midi) {
@@ -100,6 +118,18 @@ void LoopbackDevice::step(std::size_t frames) noexcept
         frames_run_ += block_frames;
         frames -= block_frames;
     }
+}
+
+void LoopbackDevice::send_midi(std::uint32_t port, std::uint64_t frame, MidiMessage message)
+{
+    if (port >= midi_arriving_.size()) {
+        return;
+    }
+    std::vector<MidiRecord>& arriving = midi_arriving_[port];
+    const std::uint64_t due = std::max(frame,
+                                       started_ ? frames_run_ : 0) + format_.max_block_frames;
+    arriving.insert(std::ranges::upper_bound(arriving, due, {}, &MidiRecord::frame),
+                    MidiRecord{due, message});
 }
 
 const std::vector<LoopbackDevice::MidiRecord>&
@@ -124,6 +154,9 @@ void LoopbackDevice::stop() noexcept
     }
     callback_.release();
     started_ = false;
+    for (auto& arriving : midi_arriving_) {
+        arriving.clear();
+    }
 }
 
 } // namespace evenflow::engine

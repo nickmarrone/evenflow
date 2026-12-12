@@ -18,6 +18,7 @@ add_library(evenflow_engine
     src/pitch_gate_voice.cpp
     src/pitch_gate_voices.cpp
     src/json.cpp
+    src/live_midi.cpp
     src/loopback_device.cpp
     src/media.cpp
     src/media_search.cpp
@@ -40,6 +41,7 @@ add_library(evenflow_engine
     src/sha256.cpp
     src/project.cpp
     src/project_file.cpp
+    src/track_notes.cpp
     src/transport.cpp
     src/version.cpp
     src/waveform_overview.cpp

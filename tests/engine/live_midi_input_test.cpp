@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Notes that come in on a MIDI input port, played through the MIDI Tracks that
+// listen to it (MID-40, TRK-10, TRK-11). The loopback device brings them on an
+// exact device frame and records what the tracks send (TEST-2).
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <ostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using evenflow::engine::AudioFormat;
+using evenflow::engine::ClipId;
+using evenflow::engine::Engine;
+using evenflow::engine::IncompatibleSlot;
+using evenflow::engine::LaunchQuantization;
+using evenflow::engine::LoopbackDevice;
+using evenflow::engine::MidiInputPort;
+using evenflow::engine::MidiInputSource;
+using evenflow::engine::MidiMessage;
+using evenflow::engine::MidiMonitor;
+using evenflow::engine::MidiNote;
+using evenflow::engine::MidiOutputTarget;
+using evenflow::engine::Project;
+using evenflow::engine::ticks_per_quarter_note;
+using evenflow::engine::TrackId;
+using evenflow::test::TempFolder;
+
+namespace {
+
+constexpr std::uint32_t block_frames = 64;
+// A message arriving on frame n is played on n + delay (SYNC-6).
+constexpr std::uint64_t delay = block_frames;
+
+// A note that starts (velocity above 0) or ends.
+struct Ev {
+    std::uint64_t frame = 0;
+    std::uint8_t pitch = 0;
+    std::uint8_t velocity = 0;
+
+    friend bool operator==(const Ev&, const Ev&) = default;
+};
+std::ostream& operator<<(std::ostream& out, const Ev& ev)
+{
+    return out << "{frame " << ev.frame << " pitch " << int{ev.pitch} << " vel "
+               << int{ev.velocity} << "}";
+}
+
+// Two MIDI Tracks, "one" sending to port "Out 1" and "two" to "Out 2", and two
+// MIDI input ports, "Keys" and "Pads".
+struct Rig {
+    Rig()
+        : device(engine, AudioFormat{.sample_rate = 48'000.0,
+                                     .max_block_frames = block_frames,
+                                     .input_channels = 0,
+                                     .output_channels = 2,
+                                     .midi_output_ports = 2,
+                                     .midi_input_ports = 2})
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+        project.set_track_midi_output(one, MidiOutputTarget{.port = "Out 1", .channel = 1});
+        project.set_track_midi_output(two, MidiOutputTarget{.port = "Out 2", .channel = 1});
+        engine.set_midi_outputs({"Out 1", "Out 2"});
+        engine.set_midi_inputs({{.name = "Keys"}, {.name = "Pads"}});
+    }
+    ~Rig() { device.stop(); }
+
+    // What `track` listens to from now on.
+    void listen(TrackId track, MidiMonitor monitor, std::optional<std::string> port = {},
+                std::optional<std::uint8_t> channel = {})
+    {
+        project.set_track_midi_input(
+            track, MidiInputSource{.port = std::move(port), .channel = channel, .monitor = monitor});
+        engine.update(project);
+    }
+    // A note arriving on `port`, held from frame `from` to `to`.
+    void play(std::uint32_t port, std::uint64_t from, std::uint64_t to, std::uint8_t pitch,
+              std::uint8_t channel = 1)
+    {
+        const auto wire = static_cast<std::uint8_t>(channel - 1);
+        device.send_midi(port, from, MidiMessage::note_on(wire, pitch, 100));
+        device.send_midi(port, to, MidiMessage::note_off(wire, pitch));
+    }
+    void press(std::uint32_t port, std::uint64_t frame, std::uint8_t pitch)
+    {
+        device.send_midi(port, frame, MidiMessage::note_on(0, pitch, 100));
+    }
+
+    [[nodiscard]] std::vector<Ev> heard(std::uint32_t output) const
+    {
+        std::vector<Ev> events;
+        for (const auto& event : device.midi_events(output)) {
+            const MidiMessage& m = event.message;
+            REQUIRE((m.is_note_on() || m.is_note_off()));
+            events.push_back(
+                Ev{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
+        }
+        return events;
+    }
+
+    TempFolder folder;
+    Project project{folder.path()};
+    TrackId one = project.add_midi_track("One");
+    TrackId two = project.add_midi_track("Two");
+    Engine engine;
+    LoopbackDevice device;
+};
+
+} // namespace
+
+TEST_CASE("Notes that come in play one buffer after the sample they arrived on",
+          "[engine][MID-40][SYNC-6]")
+{
+    Rig rig;
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.device.start();
+    rig.play(0, 0, 63, 60);
+    rig.play(0, 64, 65, 62);
+    rig.play(0, 200, 1'000, 64);
+    // However the blocks fall, the delay is the same.
+    const std::size_t step = GENERATE(as<std::size_t>{}, 64, 48, 7, 1);
+    for (std::size_t run = 0; run < 1'200; run += step) {
+        rig.device.step(step);
+    }
+    CHECK(rig.heard(0)
+          == std::vector<Ev>{{0 + delay, 60, 100}, {63 + delay, 60, 0}, {64 + delay, 62, 100},
+                             {65 + delay, 62, 0}, {200 + delay, 64, 100}, {1'000 + delay, 64, 0}});
+}
+
+TEST_CASE("A note on without velocity ends a note that came in", "[engine][MID-40]")
+{
+    Rig rig;
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.press(0, 10, 60);
+    rig.device.send_midi(0, 20, MidiMessage::note_on(0, 60, 0));
+    // Not notes: they play nothing.
+    rig.device.send_midi(0, 30, MidiMessage{.status = 0xB0, .data1 = 1, .data2 = 64});
+    rig.device.send_midi(0, 31, MidiMessage{.status = 0xE0, .data1 = 0, .data2 = 64});
+    rig.device.step(256);
+    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
+}
+
+TEST_CASE("A track hears the port and channel it listens to", "[engine][TRK-10]")
+{
+    Rig rig;
+    rig.play(0, 10, 20, 60, 1);
+    rig.play(1, 12, 22, 61, 1);
+    rig.play(0, 14, 24, 62, 16);
+    rig.play(1, 16, 26, 63, 16);
+
+    std::optional<std::string> port;
+    std::optional<std::uint8_t> channel;
+    std::vector<std::uint8_t> pitches;
+    SECTION("every port and channel") { pitches = {60, 61, 62, 63}; }
+    SECTION("one port, every channel")
+    {
+        port = "Pads";
+        pitches = {61, 63};
+    }
+    SECTION("every port, one channel")
+    {
+        channel = 16;
+        pitches = {62, 63};
+    }
+    SECTION("one port, one channel")
+    {
+        port = "Keys";
+        channel = 1;
+        pitches = {60};
+    }
+    SECTION("a port the device does not have") { port = "Gone"; }
+    rig.listen(rig.one, MidiMonitor::on, port, channel);
+    rig.device.step(256);
+
+    std::vector<Ev> expected;
+    for (const std::uint8_t pitch : pitches) {
+        expected.push_back({10 + 2 * (pitch - std::uint64_t{60}) + delay, pitch, 100});
+    }
+    for (const std::uint8_t pitch : pitches) {
+        expected.push_back({20 + 2 * (pitch - std::uint64_t{60}) + delay, pitch, 0});
+    }
+    CHECK(rig.heard(0) == expected);
+}
+
+TEST_CASE("No track hears a port whose Track switch is off", "[engine][TRK-10][SYNC-4]")
+{
+    Rig rig;
+    rig.engine.set_midi_inputs({{.name = "Keys", .track = false}, {.name = "Pads"}});
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.listen(rig.two, MidiMonitor::on, "Keys");
+    rig.play(0, 10, 20, 60);
+    rig.play(1, 10, 20, 61);
+    rig.device.step(256);
+    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 61, 100}, {20 + delay, 61, 0}});
+    CHECK(rig.heard(1).empty());
+}
+
+TEST_CASE("Auto monitoring follows the selected track", "[engine][TRK-11]")
+{
+    Rig rig;
+    // Auto is what a new track starts with.
+    rig.engine.update(rig.project);
+    rig.play(0, 0, 10, 60);
+    rig.device.step(128);
+    CHECK(rig.heard(0).empty());
+    CHECK(rig.heard(1).empty());
+
+    rig.engine.set_selected_track(rig.one);
+    rig.play(0, 128, 140, 61);
+    rig.press(0, 150, 62);
+    rig.device.step(128);
+    CHECK(rig.heard(0)
+          == std::vector<Ev>{{128 + delay, 61, 100}, {140 + delay, 61, 0}, {150 + delay, 62, 100}});
+    CHECK(rig.heard(1).empty());
+
+    // The note still held ends on the track that is no longer selected, and the
+    // next ones play on the other.
+    rig.device.clear_midi_events();
+    rig.engine.set_selected_track(rig.two);
+    rig.play(0, 256, 270, 63);
+    rig.device.step(128);
+    CHECK(rig.heard(0) == std::vector<Ev>{{256, 62, 0}});
+    CHECK(rig.heard(1) == std::vector<Ev>{{256 + delay, 63, 100}, {270 + delay, 63, 0}});
+
+    rig.device.clear_midi_events();
+    rig.engine.set_selected_track(std::nullopt);
+    rig.play(0, 384, 390, 64);
+    rig.device.step(128);
+    CHECK(rig.heard(0).empty());
+    CHECK(rig.heard(1).empty());
+}
+
+TEST_CASE("On is heard whatever is selected, and Off never", "[engine][TRK-11]")
+{
+    Rig rig;
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.listen(rig.two, MidiMonitor::off);
+    rig.engine.set_selected_track(rig.two);
+    rig.play(0, 10, 20, 60);
+    rig.device.step(256);
+    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
+    CHECK(rig.heard(1).empty());
+}
+
+TEST_CASE("Notes that come in play along with the track's clip", "[engine][MID-40]")
+{
+    Rig rig;
+    const ClipId clip = rig.project.create_midi_clip(rig.one, 0).id;
+    // At 120 BPM a quarter note is 24 000 frames: the clip's note runs from
+    // frame 1 000 to 3 000.
+    rig.project.add_midi_note(rig.one, 0,
+                              MidiNote{.pitch = 60,
+                                       .start = ticks_per_quarter_note / 24,
+                                       .length = ticks_per_quarter_note / 12,
+                                       .velocity = 90});
+    rig.listen(rig.one, MidiMonitor::on);
+    REQUIRE(rig.engine.launch_clip(rig.one, clip));
+    rig.play(0, 990 - delay, 1'010 - delay, 64);
+    // The clip's own pitch, held beyond the end of the clip's note.
+    rig.play(0, 2'000 - delay, 4'000 - delay, 60);
+    rig.device.step(5'000);
+    CHECK(rig.heard(0)
+          == std::vector<Ev>{{990, 64, 100}, {1'000, 60, 90}, {1'010, 64, 0}, {2'000, 60, 0},
+                             {2'000, 60, 100}, {4'000, 60, 0}});
+}
+
+TEST_CASE("An edit leaves a held note alone unless it changes what the track hears",
+          "[engine][MID-40][RT-2]")
+{
+    Rig rig;
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.press(0, 0, 60);
+    rig.device.step(128);
+    rig.project.rename_track(rig.one, "Lead");
+    rig.engine.update(rig.project);
+    rig.device.step(128);
+    REQUIRE(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}});
+
+    SECTION("its monitor") { rig.listen(rig.one, MidiMonitor::off); }
+    SECTION("its port") { rig.listen(rig.one, MidiMonitor::on, "Keys"); }
+    SECTION("its channel") { rig.listen(rig.one, MidiMonitor::on, {}, std::uint8_t{1}); }
+    SECTION("the port's Track switch")
+    {
+        rig.engine.set_midi_inputs({{.name = "Keys", .track = false}, {.name = "Pads"}});
+    }
+    SECTION("where its notes go")
+    {
+        rig.project.set_track_midi_output(rig.one, std::nullopt);
+        rig.engine.update(rig.project);
+    }
+    SECTION("the track goes")
+    {
+        rig.project.remove_track(rig.one);
+        rig.engine.update(rig.project);
+    }
+    rig.device.step(128);
+    CHECK(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}, {256, 60, 0}});
+}
+
+TEST_CASE("A held note that came in ends when the engine is released", "[engine][MID-40][MID-11]")
+{
+    Rig rig;
+    rig.listen(rig.one, MidiMonitor::on);
+    rig.press(0, 0, 60);
+    rig.device.step(128);
+    rig.engine.release();
+    rig.device.step(64);
+    CHECK(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}, {128, 60, 0}});
+}
+
+TEST_CASE("MIDI inputs and what a track listens to are checked", "[engine][TRK-10]")
+{
+    Rig rig;
+    CHECK_THROWS_AS(rig.engine.set_midi_inputs({{.name = ""}}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_midi_inputs({{.name = "A"}, {.name = "A"}}),
+                    std::invalid_argument);
+    std::vector<MidiInputPort> many;
+    for (std::size_t n = 0; n <= Engine::max_midi_inputs; ++n) {
+        many.push_back({.name = std::to_string(n)});
+    }
+    CHECK_THROWS_AS(rig.engine.set_midi_inputs(many), std::invalid_argument);
+
+    Project& project = rig.project;
+    CHECK(project.track(rig.one).midi_input == MidiInputSource{});
+    CHECK_THROWS_AS(project.set_track_midi_input(rig.one, {.port = "", .channel = {}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_midi_input(rig.one, {.port = {}, .channel = std::uint8_t{0}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(
+        project.set_track_midi_input(rig.one, {.port = {}, .channel = std::uint8_t{17}}),
+        std::invalid_argument);
+    CHECK(project.track(rig.one).midi_input == MidiInputSource{});
+    const TrackId audio = project.add_audio_track("Audio");
+    CHECK_THROWS_AS(project.set_track_midi_input(audio, {}), IncompatibleSlot);
+
+    const MidiInputSource input{.port = "Pads", .channel = 4, .monitor = MidiMonitor::off};
+    project.set_track_midi_input(rig.one, input);
+    CHECK(project.track(project.duplicate_track(rig.one)).midi_input == input);
+}

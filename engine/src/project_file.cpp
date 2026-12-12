@@ -258,6 +258,19 @@ void fill_device(Value& entry, const Device& device)
         device);
 }
 
+constexpr MidiMonitor monitor_kinds[] = {MidiMonitor::automatic, MidiMonitor::on,
+                                         MidiMonitor::off};
+
+std::string monitor_name(MidiMonitor monitor)
+{
+    switch (monitor) {
+    case MidiMonitor::automatic: return "auto";
+    case MidiMonitor::on: return "on";
+    case MidiMonitor::off: break;
+    }
+    return "off";
+}
+
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
@@ -282,6 +295,19 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
         Value& output = value.add("midi_output", Value::object(true));
         output.add("port", Value::string(track.midi_output->port));
         output.add("channel", Value::integer(track.midi_output->channel));
+    }
+    // What a MIDI Track listens to, and when (TRK-10, TRK-11), only when that
+    // is not every port and channel while it is selected. No port or channel
+    // written is every one.
+    if (track.midi_input != MidiInputSource{}) {
+        Value& input = value.add("midi_input", Value::object(true));
+        if (track.midi_input.port) {
+            input.add("port", Value::string(*track.midi_input.port));
+        }
+        if (track.midi_input.channel) {
+            input.add("channel", Value::integer(*track.midi_input.channel));
+        }
+        input.add("monitor", Value::string(monitor_name(track.midi_input.monitor)));
     }
     // The track's Modulators (LFO-1), only when it has some.
     if (!track.modulators.empty()) {
@@ -887,6 +913,34 @@ private:
             }
             target.channel = static_cast<std::uint8_t>(channel);
             track.midi_output = std::move(target);
+        }
+
+        if (value.find("midi_input") != nullptr) {
+            const Value& input = member(value, "midi_input");
+            if (!accepts_midi_clips(track.kind)) {
+                invalid(input, "only a MIDI Track has a MIDI input");
+            }
+            if (input.find("port") != nullptr) {
+                track.midi_input.port = text(input, "port");
+                if (track.midi_input.port->empty()) {
+                    invalid(member(input, "port"), "\"port\" must name a MIDI input port");
+                }
+            }
+            if (input.find("channel") != nullptr) {
+                const std::uint64_t channel = whole_number(input, "channel");
+                if (channel < MidiInputSource::min_channel
+                    || channel > MidiInputSource::max_channel) {
+                    invalid(member(input, "channel"), "\"channel\" must be from 1 to 16");
+                }
+                track.midi_input.channel = static_cast<std::uint8_t>(channel);
+            }
+            const std::string& monitor = text(input, "monitor");
+            const auto found = std::ranges::find(monitor_kinds, monitor, monitor_name);
+            if (found == std::end(monitor_kinds)) {
+                invalid(member(input, "monitor"),
+                        "\"monitor\" must be \"auto\", \"on\" or \"off\"");
+            }
+            track.midi_input.monitor = *found;
         }
 
         if (value.find("modulators") != nullptr) {

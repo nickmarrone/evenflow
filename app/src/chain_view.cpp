@@ -25,6 +25,8 @@ constexpr int power_width = 48;
 constexpr int move_width = 28;
 constexpr int instrument_width = 410;
 constexpr int midi_out_width = 220;
+constexpr int midi_in_width = 270;
+constexpr int channel_width = 64;
 constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
@@ -191,6 +193,16 @@ namespace {
 
 using Card = ChainView::Card;
 
+// The MIDI channels as a menu lists them.
+std::vector<std::string> channel_names()
+{
+    std::vector<std::string> names;
+    for (int channel = 1; channel <= 16; ++channel) {
+        names.push_back(std::to_string(channel));
+    }
+    return names;
+}
+
 // A MIDI Track's Instrument (TRK-1, PLG-4).
 class InstrumentCard final : public Card {
 public:
@@ -266,6 +278,98 @@ private:
     std::string plugin_;
 };
 
+// What a MIDI Track plays live, and when it is heard (TRK-10, TRK-11).
+class MidiInCard final : public Card {
+public:
+    MidiInCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    {
+        add_button(port_, "The MIDI input port this track plays from; name ports in the audio "
+                          "settings");
+        port_.onClick = [this] {
+            show_names(port_, ports_, current_.port, "All ports",
+                       [chain = &model(), target = target_](const std::optional<std::string>& port) {
+                           return chain->set_midi_input_port(target, port);
+                       });
+        };
+        add_button(channel_, "The MIDI channel this track plays, 1 to 16, or all of them");
+        channel_.onClick = [this] {
+            show_names(channel_, channel_names(),
+                       current_.channel ? std::optional(std::to_string(*current_.channel))
+                                        : std::nullopt,
+                       "All channels",
+                       [chain = &model(), target = target_](const std::optional<std::string>& channel) {
+                           return chain->set_midi_input_channel(
+                               target, channel ? std::optional(juce::String(*channel).getIntValue())
+                                               : std::nullopt);
+                       });
+        };
+        add_button(monitor_, "When what comes in is heard. Auto: while the track is selected. "
+                             "On: always. Off: never");
+        monitor_.onClick = [this] {
+            std::vector<std::string> names;
+            for (const auto& [monitor, name] : monitors) {
+                names.emplace_back(name);
+            }
+            show_names(monitor_, names, name_of(current_.monitor), {},
+                       [chain = &model(), target = target_](const std::optional<std::string>& chosen) {
+                           for (const auto& [monitor, name] : monitors) {
+                               if (chosen == name) {
+                                   return chain->set_midi_monitor(target, monitor);
+                               }
+                           }
+                           return std::string{};
+                       });
+        };
+    }
+
+    int width() const override { return midi_in_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const bool missing = !view.midi_input.port_found;
+        current_ = view.midi_input.source;
+        ports_ = view.midi_input_ports;
+        set_caption("MIDI in", missing);
+        port_.setButtonText(!current_.port ? juce::String("All ports")
+                            : missing      ? juce::String(*current_.port) + " (missing)"
+                                           : juce::String(*current_.port));
+        channel_.setButtonText(current_.channel ? "Ch " + juce::String(int{*current_.channel})
+                                                : juce::String("All ch"));
+        monitor_.setButtonText(name_of(current_.monitor));
+    }
+
+    void resized() override
+    {
+        auto row = second_row();
+        monitor_.setBounds(row.removeFromRight(power_width));
+        row.removeFromRight(gap);
+        channel_.setBounds(row.removeFromRight(channel_width));
+        row.removeFromRight(gap);
+        port_.setBounds(row);
+    }
+
+private:
+    static constexpr std::array<std::pair<engine::MidiMonitor, const char*>, 3> monitors{
+        {{engine::MidiMonitor::automatic, "Auto"},
+         {engine::MidiMonitor::on, "On"},
+         {engine::MidiMonitor::off, "Off"}}};
+    static const char* name_of(engine::MidiMonitor wanted)
+    {
+        for (const auto& [monitor, name] : monitors) {
+            if (monitor == wanted) {
+                return name;
+            }
+        }
+        return "";
+    }
+
+    juce::TextButton port_{"All ports"};
+    juce::TextButton channel_{"All ch"};
+    juce::TextButton monitor_{"Auto"};
+    std::vector<std::string> ports_;
+    engine::MidiInputSource current_;
+};
+
 // Where a MIDI Track with no Instrument sends its notes (TRK-12).
 class MidiOutCard final : public Card {
 public:
@@ -280,11 +384,7 @@ public:
         };
         add_button(channel_, "The MIDI channel, 1 to 16");
         channel_.onClick = [this] {
-            std::vector<std::string> channels;
-            for (int channel = 1; channel <= 16; ++channel) {
-                channels.push_back(std::to_string(channel));
-            }
-            show_names(channel_, channels, std::to_string(current_channel_), {},
+            show_names(channel_, channel_names(), std::to_string(current_channel_), {},
                        [chain = &model(), target = target_](const std::optional<std::string>& channel) {
                            return channel ? chain->set_midi_channel(
                                                 target, juce::String(*channel).getIntValue())
@@ -298,7 +398,7 @@ public:
     void update(const ChainModel::View& view) override
     {
         const auto& output = view.midi_output;
-        ports_ = view.midi_ports;
+        ports_ = view.midi_output_ports;
         current_port_ = output.target ? std::optional<std::string>(output.target->port)
                                       : std::nullopt;
         current_channel_ = output.target ? output.target->channel : 1;
@@ -316,7 +416,7 @@ public:
     void resized() override
     {
         auto row = second_row();
-        channel_.setBounds(row.removeFromRight(64));
+        channel_.setBounds(row.removeFromRight(channel_width));
         row.removeFromRight(gap);
         port_.setBounds(row);
     }
@@ -896,6 +996,7 @@ public:
         removeAllChildren();
         if (view.shown) {
             if (view.takes_instrument) {
+                cards_.push_back(std::make_unique<MidiInCard>(owner, view.target));
                 cards_.push_back(std::make_unique<InstrumentCard>(owner, view.target));
                 cards_.push_back(std::make_unique<MidiOutCard>(owner, view.target));
             }

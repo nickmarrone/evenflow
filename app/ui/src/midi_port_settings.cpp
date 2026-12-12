@@ -55,6 +55,16 @@ bool MidiPortSettings::set_choice(PortDirection direction, std::string_view port
     return true;
 }
 
+std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::string>& names,
+                                                      const MidiPortSettings& settings)
+{
+    std::vector<engine::MidiInputPort> ports;
+    for (const std::string& name : names) {
+        ports.push_back({name, settings.choice(PortDirection::input, name).track});
+    }
+    return ports;
+}
+
 std::filesystem::path midi_port_settings_file(const std::filesystem::path& settings_folder)
 {
     return settings_folder / "midi-ports.conf";

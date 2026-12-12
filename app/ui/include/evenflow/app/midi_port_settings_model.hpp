@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,8 +21,9 @@ namespace evenflow::app {
 // them throws. Ports the user set that are not connected now are listed after
 // the connected ones, marked, and keep their choices.
 //
-// The settings change nothing in the engine yet: applying the offsets and
-// switches to MIDI timing and routing is a later ticket.
+// An input's Track switch decides whether the MIDI Tracks hear its notes: the
+// owner hands it to the engine when told of a change. The Sync switches and the
+// offsets are only kept for now; applying them to MIDI timing is a later ticket.
 //
 // UI thread only.
 class MidiPortSettingsModel {
@@ -32,6 +34,8 @@ public:
         // Why the file could not be read, if it could not (the defaults are in
         // use): shown on the page.
         std::string load_trouble = {};
+        // Called after every edit of settings(), if given.
+        std::function<void()> changed = {};
     };
 
     struct Row {
@@ -67,6 +71,7 @@ private:
     MidiPortSettings settings_;
     std::filesystem::path settings_file_;
     std::string load_trouble_;
+    std::function<void()> changed_;
     std::vector<std::string> inputs_;
     std::vector<std::string> outputs_;
 };

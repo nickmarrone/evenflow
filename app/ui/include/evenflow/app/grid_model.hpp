@@ -240,6 +240,9 @@ private:
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
 
     enum class Target { none, track, scene, slot };
+    // Every change of the selection goes through this: it tells the engine which
+    // track is selected, for a monitor on Auto (TRK-11).
+    void select(Target target) noexcept;
     Target target_ = Target::none;
     engine::TrackId selected_track_{};
     engine::SceneId selected_scene_{};

@@ -19,6 +19,9 @@ struct AudioFormat {
     // How many MIDI output ports the device has: AudioBlock::midi_outputs
     // holds one buffer for each.
     std::uint32_t midi_output_ports = 0;
+    // How many MIDI input ports the device has: AudioBlock::midi_inputs holds
+    // one buffer for each.
+    std::uint32_t midi_input_ports = 0;
 };
 
 // One block of audio as a device hands it to AudioCallback::process(). It owns
@@ -31,11 +34,18 @@ struct AudioFormat {
 // MIDI output ports (none, for a device without any). The callback clears each
 // and fills it with the events that leave in this block, each with its frame in
 // the block; the device sends them when the block is done (SYNC-6).
+//
+// `midi_inputs` holds one buffer for each of AudioFormat::midi_input_ports MIDI
+// input ports, filled by the device before the call. A message is in the block
+// that runs one buffer after it arrived, on the frame one buffer after the one
+// it arrived on, so that however the blocks fall it is played a fixed time
+// after it arrived (SYNC-6).
 struct AudioBlock {
     std::span<const float* const> inputs;
     std::span<float* const> outputs;
     std::uint32_t frames = 0;
     std::span<MidiBuffer* const> midi_outputs{};
+    std::span<const MidiBuffer* const> midi_inputs{};
 };
 
 // What an audio device drives: the seam between the engine and whatever moves

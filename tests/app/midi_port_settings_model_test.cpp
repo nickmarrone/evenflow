@@ -144,3 +144,17 @@ TEST_CASE("A save that fails is reported, not thrown", "[app][midi][SYNC-4]")
     model.set_ports({}, {"Synth"});
     CHECK_FALSE(model.set_sync(0, true).empty());
 }
+
+TEST_CASE("Whoever uses the choices is told of every edit", "[app][midi][SYNC-4]")
+{
+    const TempFolder folder;
+    int told = 0;
+    MidiPortSettingsModel model(MidiPortSettingsModel::Setup{
+        .settings_file = midi_port_settings_file(folder.path()), .changed = [&told] { ++told; }});
+    model.set_ports({"Keys"}, {});
+    CHECK(model.set_track(0, false).empty());
+    CHECK(told == 1);
+    // A refused edit changes nothing.
+    CHECK_FALSE(model.set_offset_ms(0, 200.0).empty());
+    CHECK(told == 1);
+}

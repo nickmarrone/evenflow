@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What comes in on the device's MIDI input ports, as the MIDI Tracks hear it
+// (MID-40, TRK-10).
+
+#include <evenflow/engine/midi_buffer.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace evenflow::engine {
+
+// A message that came in, and the port it came in on.
+struct LiveMidiEvent {
+    std::uint32_t frame = 0;
+    std::uint8_t port = 0;
+    MidiMessage message;
+};
+
+// What a MIDI Track hears of the input ports: a bit for each port it listens
+// to, the first port's the lowest, and the channel from 0, as on the wire, or
+// every channel. Without a port it hears nothing.
+struct HeardMidi {
+    static constexpr std::uint8_t every_channel = 0xFF;
+
+    std::uint64_t ports = 0;
+    std::uint8_t channel = every_channel;
+
+    [[nodiscard]] constexpr bool hears(const LiveMidiEvent& event) const noexcept
+    {
+        return ((ports >> event.port) & 1U) != 0
+               && (channel == every_channel || channel == event.message.channel());
+    }
+
+    friend constexpr bool operator==(const HeardMidi&, const HeardMidi&) noexcept = default;
+};
+
+// The messages of every input port of one block, in the order of their frames.
+class LiveMidi {
+public:
+    // Off the audio thread, while no block runs: makes room for `ports` ports'
+    // full buffers (MidiBuffer::default_capacity).
+    void prepare(std::size_t ports);
+
+    // Audio thread, at the start of a block of `frames` frames: takes what the
+    // ports bring. Messages with the same frame keep the order of their ports.
+    void begin_block(std::span<const MidiBuffer* const> ports, std::uint32_t frames) noexcept
+        EVENFLOW_REALTIME;
+
+    [[nodiscard]] std::span<const LiveMidiEvent> events() const noexcept EVENFLOW_REALTIME
+    {
+        return std::span<const LiveMidiEvent>(events_.data(), size_);
+    }
+
+private:
+    std::vector<LiveMidiEvent> events_;
+    std::size_t size_ = 0;
+    // How far into each port's events the merge has come.
+    std::vector<std::size_t> taken_;
+};
+
+} // namespace evenflow::engine

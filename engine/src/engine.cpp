@@ -10,17 +10,25 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace evenflow::engine {
 
-Engine::Engine() : block_sandboxes_(std::make_unique<BlockSandboxes>()) {}
+Engine::Engine()
+    : live_midi_(std::make_unique<LiveMidi>()),
+      block_sandboxes_(std::make_unique<BlockSandboxes>())
+{
+}
 
 Engine::Engine(PerformanceMonitor::Clock clock)
-    : performance_(clock), block_sandboxes_(std::make_unique<BlockSandboxes>())
+    : performance_(clock),
+      live_midi_(std::make_unique<LiveMidi>()),
+      block_sandboxes_(std::make_unique<BlockSandboxes>())
 {
 }
 
@@ -35,6 +43,7 @@ void Engine::prepare(const AudioFormat& format)
     }
     transport_.prepare(static_cast<std::uint32_t>(rate));
     midi_silenced_ = false;
+    live_midi_->prepare(format.midi_input_ports);
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -138,10 +147,13 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             track.playing.player.begin_block(transport);
         }
     }
-    // The MIDI Tracks' notes of this block's ticks, on their frames (SYNC-6). A
+    live_midi_->begin_block(block.midi_inputs, block.frames);
+    const TrackId selected{selected_track_.load(std::memory_order_relaxed)};
+    // The MIDI Tracks' notes of this block's ticks, on their frames, and those
+    // that came in, on the frames they are due (SYNC-6). A
     // graph being replaced ends the notes of tracks the edit removed.
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.render_midi(transport, block.midi_outputs);
+        graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs);
     });
 
     const std::size_t capacity = left_.size();
@@ -290,22 +302,48 @@ void Engine::hold_cv_test_level(const std::string& name, std::optional<double> v
     }
 }
 
-void Engine::set_midi_outputs(std::vector<std::string> names)
+namespace {
+// Refuses MIDI ports without a name, or with the same one.
+template <typename Ports, typename NameOf>
+void require_port_names(const Ports& ports, NameOf name_of, const std::string& caller)
 {
-    for (std::size_t n = 0; n < names.size(); ++n) {
-        if (names[n].empty()) {
-            throw std::invalid_argument("Engine::set_midi_outputs: a MIDI output has a name");
+    for (auto port = ports.begin(); port != ports.end(); ++port) {
+        const std::string& name = std::invoke(name_of, *port);
+        if (name.empty()) {
+            throw std::invalid_argument(caller + ": a MIDI port has a name");
         }
-        for (std::size_t other = 0; other < n; ++other) {
-            if (names[other] == names[n]) {
-                throw std::invalid_argument("Engine::set_midi_outputs: a name is used twice");
-            }
+        if (std::ranges::find(ports.begin(), port, name, name_of) != port) {
+            throw std::invalid_argument(caller + ": a name is used twice");
         }
     }
+}
+} // namespace
+
+void Engine::set_midi_outputs(std::vector<std::string> names)
+{
+    require_port_names(names, std::identity{}, "Engine::set_midi_outputs");
     midi_outputs_ = std::move(names);
     if (compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+void Engine::set_midi_inputs(std::vector<MidiInputPort> ports)
+{
+    require_port_names(ports, &MidiInputPort::name, "Engine::set_midi_inputs");
+    if (ports.size() > max_midi_inputs) {
+        throw std::invalid_argument("Engine::set_midi_inputs: too many MIDI input ports");
+    }
+    midi_inputs_ = std::move(ports);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+void Engine::set_selected_track(std::optional<TrackId> track) noexcept
+{
+    selected_track_.store(static_cast<std::uint64_t>(track.value_or(TrackId{})),
+                          std::memory_order_relaxed);
 }
 
 bool Engine::cv_clipping(std::uint32_t channel) const noexcept
@@ -497,7 +535,7 @@ void Engine::compile(const Project& project)
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
-        cv_outputs_, midi_outputs_,
+        cv_outputs_, midi_outputs_, midi_inputs_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
     graph->reserve_block(left_.size());
@@ -690,7 +728,7 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
         RenderGraph* const graph = graphs_.playing();
         TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
         if (track != nullptr && track->kind == TrackKind::midi) {
-            track->playing.midi_player.preview(command->pitch, command->velocity, preview_frames_);
+            track->playing.previews.play(command->pitch, command->velocity, preview_frames_);
         }
     }
 }

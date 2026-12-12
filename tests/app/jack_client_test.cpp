@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -131,6 +132,21 @@ public:
         return heard_notes_;
     }
 
+    // Connects a MIDI output of the probe to the port `destination` and sends,
+    // for about half a second, two notes and a clock message every period:
+    // pitch 60 at frame 5, the clock at frame 6 and pitch 61 at the last frame.
+    void send_midi_to(const std::string& destination)
+    {
+        midi_output_ =
+            jack_port_register(client_, "midi out", JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput, 0);
+        REQUIRE(midi_output_ != nullptr);
+        REQUIRE(jack_set_process_callback(client_, &Probe::send_midi, this) == 0);
+        REQUIRE(jack_activate(client_) == 0);
+        REQUIRE(jack_connect(client_, jack_port_name(midi_output_), destination.c_str()) == 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        jack_deactivate(client_);
+    }
+
     // Connects `source` to an input of the probe and returns the latest
     // sample heard there, waiting up to two seconds for a non-zero one.
     float listen_to(const std::string& source)
@@ -176,7 +192,24 @@ private:
         return 0;
     }
 
+    static int send_midi(jack_nframes_t frames, void* arg)
+    {
+        auto& self = *static_cast<Probe*>(arg);
+        void* buffer = jack_port_get_buffer(self.midi_output_, frames);
+        jack_midi_clear_buffer(buffer);
+        if (frames > 8) {
+            const std::array<jack_midi_data_t, 3> first{0x90, 60, 100};
+            const std::array<jack_midi_data_t, 1> clock{0xF8};
+            const std::array<jack_midi_data_t, 3> last{0x90, 61, 100};
+            jack_midi_event_write(buffer, 5, first.data(), first.size());
+            jack_midi_event_write(buffer, 6, clock.data(), clock.size());
+            jack_midi_event_write(buffer, frames - 1, last.data(), last.size());
+        }
+        return 0;
+    }
+
     jack_client_t* client_;
+    jack_port_t* midi_output_ = nullptr;
     jack_port_t* input_ = nullptr;
     jack_port_t* midi_input_ = nullptr;
     std::vector<std::pair<std::uint32_t, std::uint8_t>> heard_notes_{};
@@ -198,7 +231,8 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
         const JackClient client(callback, JackClientOptions{.client_name = name,
                                                             .input_names = {"In 1"},
                                                             .output_names = {"Main L", "Main R"},
-                                                            .midi_output_names = {"Notes"}});
+                                                            .midi_output_names = {"Notes"},
+                                                            .midi_input_names = {"Keys"}});
         CHECK(client.name() == name);
 
         // Prepared with the server's format and the channels asked for.
@@ -210,10 +244,11 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
         CHECK(callback.prepared_format.output_channels == 2);
         CHECK(client.format().output_channels == 2);
         CHECK(callback.prepared_format.midi_output_ports == 1);
+        CHECK(callback.prepared_format.midi_input_ports == 1);
 
         // Its ports carry the channel names, with the right directions.
         const std::set<std::string> expected{name + ":In 1", name + ":Main L", name + ":Main R",
-                                             name + ":Notes"};
+                                             name + ":Notes", name + ":Keys"};
         CHECK(probe.ports_of(name, expected) == expected);
         jack_port_t* main_left = jack_port_by_name(probe.client(), (name + ":Main L").c_str());
         jack_port_t* in_1 = jack_port_by_name(probe.client(), (name + ":In 1").c_str());
@@ -226,6 +261,10 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
         REQUIRE(notes != nullptr);
         CHECK((jack_port_flags(notes) & JackPortIsOutput) != 0);
         CHECK(std::string(jack_port_type(notes)) == JACK_DEFAULT_MIDI_TYPE);
+        jack_port_t* keys = jack_port_by_name(probe.client(), (name + ":Keys").c_str());
+        REQUIRE(keys != nullptr);
+        CHECK((jack_port_flags(keys) & JackPortIsInput) != 0);
+        CHECK(std::string(jack_port_type(keys)) == JACK_DEFAULT_MIDI_TYPE);
 
         // What the callback writes reaches another client through its port.
         CHECK(probe.listen_to(name + ":Main R") == 0.25f);
@@ -285,6 +324,56 @@ TEST_CASE("MIDI notes reach a JACK MIDI port at their frames", "[app][jack][SYNC
     CHECK(heard[0] == std::pair<std::uint32_t, std::uint8_t>{5, 60});
     CHECK(heard[1].second == 61);
     CHECK(heard[1].first == jack_get_buffer_size(probe.client()) - 1);
+}
+
+namespace {
+
+// Notes down what comes in on the first MIDI input port.
+class ListeningCallback final : public AudioCallback {
+public:
+    void prepare(const AudioFormat&) override {}
+    void process(const AudioBlock& block) noexcept override
+    {
+        for (float* output : block.outputs) {
+            std::fill_n(output, block.frames, 0.0f);
+        }
+        for (const evenflow::engine::MidiBuffer* port : block.midi_inputs) {
+            for (const evenflow::engine::MidiEvent& event : port->events()) {
+                if (count.load() < heard.size()) {
+                    heard[count.load()] = event;
+                    count.fetch_add(1);
+                }
+            }
+        }
+    }
+    void release() noexcept override {}
+
+    std::array<evenflow::engine::MidiEvent, 64> heard{};
+    std::atomic<std::size_t> count{0};
+};
+
+} // namespace
+
+TEST_CASE("MIDI from a JACK MIDI port reaches the engine at its frames",
+          "[app][jack][SYNC-6][TRK-10]")
+{
+    Probe probe;
+    if (!probe.server_reachable()) {
+        SKIP("No JACK server is reachable");
+    }
+    const std::string name = unique_name("evenflow-test");
+    ListeningCallback callback;
+    const JackClient client(callback, JackClientOptions{.client_name = name,
+                                                        .input_names = {},
+                                                        .output_names = {"Main L", "Main R"},
+                                                        .midi_input_names = {"Keys"}});
+    probe.send_midi_to(name + ":Keys");
+    REQUIRE(callback.count.load() >= 2);
+    // Each period brings the two notes, in order, and not the clock message.
+    CHECK(callback.heard[0].frame == 5);
+    CHECK(callback.heard[0].message == evenflow::engine::MidiMessage::note_on(0, 60, 100));
+    CHECK(callback.heard[1].frame == jack_get_buffer_size(probe.client()) - 1);
+    CHECK(callback.heard[1].message == evenflow::engine::MidiMessage::note_on(0, 61, 100));
 }
 
 TEST_CASE("Without a JACK server, opening the client fails with no_server", "[app][jack][IO-1]")
@@ -350,6 +439,6 @@ TEST_CASE("The JACK candidate names its ports after the user's channels", "[app]
     REQUIRE(backend);
     CHECK(callback.prepared);
     const std::set<std::string> expected = {name + ":Cue L", name + ":Cue R", name + ":In 1",
-                                            name + ":In 2", name + ":MIDI Out"};
+                                            name + ":In 2", name + ":MIDI Out", name + ":MIDI In"};
     CHECK(probe.ports_of(name, expected) == expected);
 }
