@@ -635,13 +635,17 @@ std::optional<FileStamp> folder_stamp(const fs::path& folder)
         if (fs::is_symlink(status)) {
             continue;  // what it points at is stamped where it is, if inside
         }
-        const auto modified = entry.last_write_time(entry_error);
+        // Asked of the file itself, not of the entry: on Windows the entry
+        // holds what the folder listing said, which can lag behind a file
+        // that was only just written, and the stamp would then change on
+        // the next scan with nothing changed.
+        const auto modified = fs::last_write_time(entry.path(), entry_error);
         if (entry_error) {
             return std::nullopt;
         }
         stamp.modified = std::max(stamp.modified, ticks_of(modified));
         if (fs::is_regular_file(status)) {
-            const std::uintmax_t size = entry.file_size(entry_error);
+            const std::uintmax_t size = fs::file_size(entry.path(), entry_error);
             if (entry_error) {
                 return std::nullopt;
             }
