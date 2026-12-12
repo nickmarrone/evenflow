@@ -15,6 +15,8 @@ add_library(evenflow_app_ui
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
+    ui/src/media_relink_model.cpp
+    ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
     ui/src/midi_port_settings.cpp
     ui/src/midi_port_settings_model.cpp
