@@ -18,6 +18,13 @@
 // GainRamps, and those, like the players, are carried over to the next graph,
 // as are the tracks' level meters (MIX-5).
 //
+// A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
+// the graph, not in a Sandbox: the MIDI player puts its notes into the device's
+// voice on their frames, and render_cv() writes the voltages of its outputs to
+// the CV outputs, through the same lines as the CV level devices. The voice's
+// held notes, gate and retrigger countdown are carried over to the next graph
+// by track, as the players are.
+//
 // Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
 // with a chain of plugins hands it its audio, or its Instrument its notes

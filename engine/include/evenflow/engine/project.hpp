@@ -379,11 +379,12 @@ struct Track {
     std::optional<PitchGateDevice> pitch_gate{};
     // The plugin effects, in chain order (TRK-1, TRK-2): the track's audio
     // passes through each in turn on its way to the mixer strip. On a MIDI
-    // Track that audio is its Instrument's; without one they do not run.
+    // Track that audio is its plugin Instrument's; without one (or with the
+    // pitch and gate device, which makes no audio) they do not run.
     std::vector<PluginDevice> plugin_effects;
     // A MIDI Track's output (TRK-12): empty sends its notes nowhere. A track
-    // with an Instrument plays that instead, and keeps the output it was
-    // given for when the Instrument goes. Always empty on an Audio Track.
+    // with an Instrument (a plugin or the pitch and gate device) plays that
+    // instead, and keeps the output it was given for when the Instrument goes. Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
     // The track's Modulators (LFO-1), in the order they were added. Their
     // Amounts are the Project's (Project::amounts()).
