@@ -22,6 +22,7 @@
 #include <vector>
 
 using evenflow::app::GridModel;
+using evenflow::app::ProjectEditor;
 using evenflow::app::launch_quantization_choices;
 using evenflow::app::launch_quantization_name;
 using evenflow::engine::AudioFormat;
@@ -59,7 +60,8 @@ struct App {
 TEST_CASE("The Grid shows each Slot empty until a file is imported into it", "[app][GRID-1][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     CHECK(grid.track_count() == 1);
     CHECK(grid.scene_count() == 4);
     CHECK(grid.track_name(0) == "Audio 1");
@@ -77,7 +79,8 @@ TEST_CASE("The Grid shows each Slot empty until a file is imported into it", "[a
 TEST_CASE("A file that cannot be imported gives a message, not a dialog", "[app][AUD-1][UI-22]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file = app.sources.write("notes.wav", Bytes{'h', 'i'});
 
     const std::string message = grid.import_file(0, 0, file);
@@ -90,7 +93,8 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
           "[app][GRID-3][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     // Repitch: the first sample is the file's own (High quality, the default,
     // starts from its stretcher's silence).
     grid.set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
@@ -116,7 +120,8 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
 TEST_CASE("A playing clip's progress runs through its region", "[app][AUD-40][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 1, file).empty());
@@ -135,7 +140,8 @@ TEST_CASE("A playing clip's progress runs through its region", "[app][AUD-40][UI
 TEST_CASE("Removing a playing clip empties its Slot and silences it", "[app][GRID-1][RT-2]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
     REQUIRE(grid.import_file(0, 0, file).empty());
@@ -155,7 +161,8 @@ TEST_CASE("A launched Slot shows as pending until its boundary, then as playing"
           "[app][GRID-5][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     grid.set_launch_quantization({.grid = QuantizationGrid::quarter_note});
     CHECK(grid.launch_quantization() == LaunchQuantization{.grid = QuantizationGrid::quarter_note});
     const auto file =
@@ -185,7 +192,8 @@ TEST_CASE("A launched Slot shows as pending until its boundary, then as playing"
 TEST_CASE("A clip's launch quantization is Global until set", "[app][TR-11]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
     REQUIRE(grid.import_file(0, 2, file).empty());
@@ -228,7 +236,8 @@ TEST_CASE("Grid edits reach the engine while a clip plays, and bad moves give a 
           "[app][GRID-6][GRID-1]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
     REQUIRE(grid.import_file(0, 0, file).empty());
@@ -267,7 +276,8 @@ TEST_CASE("A Scene's launch control launches its row and stops tracks with an em
 {
     App app;
     (void)evenflow::test::add_unity_track(app.project, "Audio 2");
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
     REQUIRE(grid.import_file(0, 0, file).empty());
@@ -289,7 +299,8 @@ TEST_CASE("A Scene's launch control launches its row and stops tracks with an em
 TEST_CASE("Scenes are shown numbered by position, with their name", "[app][GRID-12]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     CHECK(grid.scene_label(0) == "1");
     CHECK(grid.scene_label(2) == "3");
     grid.rename_scene(2, "Chorus");
@@ -303,7 +314,8 @@ TEST_CASE("Scenes are shown numbered by position, with their name", "[app][GRID-
 TEST_CASE("A stretched clip's progress runs through its region in ticks", "[app][AUD-11][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 1, file).empty());
@@ -323,7 +335,8 @@ TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their
           "[app][MID-1][MID-2][TRK-12][GRID-1][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     grid.add_midi_track("Notes");
     REQUIRE(grid.is_midi_track(1));
     CHECK_FALSE(grid.is_midi_track(0));
@@ -385,7 +398,8 @@ TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their
 TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[app][GRID-6][GRID-12]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     (void)grid.add_midi_track();
     (void)grid.add_audio_track();
     const auto bass = grid.track_id(1);
@@ -409,7 +423,8 @@ TEST_CASE("A new track is named with the first number not in use, and returns it
           "[app][GRID-6]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     CHECK(grid.add_audio_track() == 1);
     CHECK(grid.track_name(1) == "Audio 2");
     CHECK(grid.add_midi_track() == 2);
@@ -428,7 +443,8 @@ TEST_CASE("A new track is named with the first number not in use, and returns it
 TEST_CASE("A Slot shows its clip's colour, or its track's", "[app][GRID-6][UI-3]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file = app.sources.write("kick.wav", float_wav_file(48000, {std::vector<float>(10, 0.5f)}));
     REQUIRE(grid.import_file(0, 0, file).empty());
     CHECK_FALSE(grid.slot(0, 0).colour);
@@ -452,7 +468,8 @@ TEST_CASE("The selection follows its track, Scene or clip through edits and goes
 {
     using Kind = GridModel::Selection::Kind;
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     (void)grid.add_midi_track();
     CHECK(grid.selection().kind == Kind::none);
 
@@ -485,7 +502,8 @@ TEST_CASE("Delete, duplicate and launch act on the selection", "[app][GRID-6][UI
 {
     using Kind = GridModel::Selection::Kind;
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 0, file).empty());
@@ -534,7 +552,8 @@ TEST_CASE("Delete, duplicate and launch act on the selection", "[app][GRID-6][UI
 TEST_CASE("The last track and the last Scene can be deleted and added again", "[app][GRID-6]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     OfflineRenderer renderer(app.engine, stereo);
     grid.remove_track(0);
     for (std::size_t scene = grid.scene_count(); scene > 0; --scene) {
@@ -555,7 +574,8 @@ TEST_CASE("A clip imported into the Grid starts in the default Stretch mode",
 {
     using evenflow::engine::StretchMode;
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(96000, 0.5f)}));
 
@@ -579,7 +599,8 @@ TEST_CASE("Files are copied into the Project, or referenced in place when chosen
           "[app][AUD-2][PRJ-4]")
 {
     App app;
-    GridModel grid(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
 
@@ -597,8 +618,9 @@ TEST_CASE("Collect copies referenced files in as one undoable step, and says so 
           "[app][PRJ-12][PRJ-30]")
 {
     App app;
-    evenflow::app::UndoHistory history(app.project);
-    GridModel grid(app.project, app.engine, &history);
+    ProjectEditor editor(app.project, app.engine);
+    evenflow::app::UndoHistory& history = editor.history();
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
     grid.set_reference_media_in_place(true);
@@ -626,8 +648,8 @@ TEST_CASE("Collect copies referenced files in as one undoable step, and says so 
 TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-12]")
 {
     App app;
-    evenflow::app::UndoHistory history(app.project);
-    GridModel grid(app.project, app.engine, &history);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
     const auto file =
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
     grid.set_reference_media_in_place(true);

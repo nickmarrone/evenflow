@@ -408,8 +408,6 @@ private:
     [[nodiscard]] NoteBox box_of(const engine::MidiNote& note) const;
     [[nodiscard]] Result add_note(const Place& place, int x, int y, bool free);
     [[nodiscard]] Result remove_note(const Place& place, std::size_t index);
-    // Hands the edit to the engine and records it as an undo step (PRJ-30).
-    void commit(const char* name);
 
     ProjectSession& session_;
     engine::Engine& engine_;

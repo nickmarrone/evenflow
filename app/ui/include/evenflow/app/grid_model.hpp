@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include <evenflow/app/undo_history.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
@@ -69,7 +69,7 @@ public:
         friend bool operator==(const Selection&, const Selection&) noexcept = default;
     };
 
-    GridModel(engine::Project& project, engine::Engine& engine, UndoHistory* history = nullptr);
+    GridModel(ProjectEditor& editor, engine::Engine& engine);
 
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
     [[nodiscard]] std::size_t scene_count() const noexcept { return project_.scene_count(); }
@@ -238,17 +238,15 @@ private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
-    // Hands the edit to the engine and records it as an undo step.
-    void commit(std::string name);
 
     enum class Target { none, track, scene, slot };
     Target target_ = Target::none;
     engine::TrackId selected_track_{};
     engine::SceneId selected_scene_{};
 
+    ProjectEditor& editor_;
     engine::Project& project_;
     engine::Engine& engine_;
-    UndoHistory* history_;
 };
 
 } // namespace evenflow::app

@@ -886,7 +886,6 @@ ChainView::~ChainView()
 
 void ChainView::timerCallback()
 {
-    model_.poll();
     refresh();
 }
 

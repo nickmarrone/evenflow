@@ -166,3 +166,20 @@ TEST_CASE("The history jumps to any step, and knows the one that was saved", "[a
     f.history.record("Mute Track");
     CHECK_FALSE(f.history.saved_position().has_value());
 }
+
+TEST_CASE("The document can be put back as it was at the current step", "[app][PRJ-30]")
+{
+    Fixture f;
+    CHECK_FALSE(f.history.revert());
+    f.project.rename_track(f.track, "Drums");
+    f.history.record("Rename Track");
+    const std::string renamed = project_document(f.project);
+    CHECK_FALSE(f.history.unrecorded());
+
+    f.project.set_track_volume(f.track, -12.0);
+    CHECK(f.history.unrecorded());
+    REQUIRE(f.history.revert());
+    CHECK(project_document(f.project) == renamed);
+    CHECK(f.history.size() == 1);
+    CHECK_FALSE(f.history.revert());
+}

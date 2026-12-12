@@ -44,11 +44,12 @@ struct Rig {
     TempFolder sources;
     TempFolder elsewhere;
     Engine engine;
+    std::chrono::steady_clock::time_point now{};
     ProjectSession session{engine, scratch.path() / "Untitled",
                            MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
-                                         .worker = nullptr}};
-    std::chrono::steady_clock::time_point now{};
-    ClipModel clips{session, engine, [this] { return now; }};
+                                         .worker = nullptr},
+                           [this] { return now; }};
+    ClipModel clips{session};
     std::size_t midi_track = 0;
 
     // Audio Track 0 holds a two-bar file in Scene 0; a MIDI Track, a one-bar
@@ -405,7 +406,8 @@ TEST_CASE("The gain slider reaches a playing clip smoothly and without an update
     REQUIRE(full > 0.1f);
     const auto heard = [&] { return renderer.render(4800)[0].back() / full; };
 
-    // The first move is heard at once.
+    // The first move is heard at once, the import being a while ago.
+    rig.now += ClipModel::gain_interval;
     CHECK(rig.clips.set_gain_db(target, -6.0).empty());
     CHECK(heard() == Approx(0.501).margin(0.001));
     // Those just after are in the Project but held back from the engine...
@@ -413,11 +415,11 @@ TEST_CASE("The gain slider reaches a playing clip smoothly and without an update
     CHECK(rig.clips.set_gain_db(target, -12.0).empty());
     CHECK(rig.clips.set_gain_db(target, -20.0).empty());
     CHECK(rig.audio().gain_db == -20.0);
-    rig.clips.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.501).margin(0.001));
     // ...until the interval is over, and the last of them is never lost.
     rig.now += ClipModel::gain_interval;
-    rig.clips.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.1).margin(0.001));
 }
 
@@ -436,7 +438,7 @@ TEST_CASE("A gain drag waits its own interval after a transpose drag", "[app][AU
     REQUIRE(rig.clips.set_transpose(target, 1, transpose).empty());
     REQUIRE(rig.clips.set_transpose(target, 0, transpose).empty());
     rig.now += ClipModel::pitch_interval;
-    rig.clips.poll();
+    rig.session.editor().poll();
 
     const Gesture gain = Gesture::start();
     rig.now += ClipModel::gain_interval;
@@ -444,10 +446,10 @@ TEST_CASE("A gain drag waits its own interval after a transpose drag", "[app][AU
     CHECK(heard() == Approx(0.501).margin(0.001));
     rig.now += ClipModel::gain_interval / 2;
     REQUIRE(rig.clips.set_gain_db(target, -20.0, gain).empty());
-    rig.clips.poll(); // too soon
+    rig.session.editor().poll(); // too soon
     CHECK(heard() == Approx(0.501).margin(0.001));
     rig.now += ClipModel::gain_interval / 2;
-    rig.clips.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.1).margin(0.001));
 }
 
@@ -676,7 +678,7 @@ TEST_CASE("A drag of an Anchor is one undo step", "[app][AUD-22]")
     CHECK(rig.audio().anchors[1].tick == 4 * q);
     // The engine has the last of the drag once it is polled.
     rig.now += std::chrono::seconds(1);
-    rig.clips.poll();
+    rig.session.editor().poll();
 }
 
 TEST_CASE("Typing a source tempo re-stretches the clip", "[app][AUD-23]")
@@ -891,7 +893,7 @@ TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High q
         CHECK(clip().transpose == 0);
         // The engine has the last of the drag once it is polled.
         rig.now += std::chrono::seconds(1);
-        rig.clips.poll();
+        rig.session.editor().poll();
     }
 }
 

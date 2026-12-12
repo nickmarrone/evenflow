@@ -68,17 +68,9 @@ std::string launch_quantization_name(LaunchQuantization quantization)
     return quantization.triplet ? name + " triplet" : name;
 }
 
-GridModel::GridModel(engine::Project& project, engine::Engine& engine, UndoHistory* history)
-    : project_(project), engine_(engine), history_(history)
+GridModel::GridModel(ProjectEditor& editor, engine::Engine& engine)
+    : editor_(editor), project_(editor.project()), engine_(engine)
 {
-}
-
-void GridModel::commit(std::string name)
-{
-    engine_.update(project_);
-    if (history_ != nullptr) {
-        history_->record(std::move(name));
-    }
 }
 
 std::string GridModel::track_name(std::size_t track) const
@@ -167,16 +159,18 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
                                    const std::filesystem::path& file)
 {
     try {
-        const engine::Track& column = project_.tracks().at(track);
-        if (column.kind == engine::TrackKind::midi) {
-            (void)project_.import_midi_file(column.id, scene, file);
-        } else {
-            (void)project_.import_audio_clip(
-                column.id, scene, file, true,
-                reference_media_in_place_ ? engine::MediaStorage::reference
-                                          : engine::MediaStorage::copy);
-            project_.set_clip_stretch_mode(column.id, scene, default_stretch_mode_);
-        }
+        editor_.edit("Import File", [&] {
+            const engine::Track& column = project_.tracks().at(track);
+            if (column.kind == engine::TrackKind::midi) {
+                (void)project_.import_midi_file(column.id, scene, file);
+            } else {
+                (void)project_.import_audio_clip(
+                    column.id, scene, file, true,
+                    reference_media_in_place_ ? engine::MediaStorage::reference
+                                              : engine::MediaStorage::copy);
+                project_.set_clip_stretch_mode(column.id, scene, default_stretch_mode_);
+            }
+        });
     } catch (const engine::MidiFileError& error) {
         return error.what();
     } catch (const engine::AudioFileError& error) {
@@ -187,7 +181,6 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     } catch (const std::exception& error) {
         return error.what();
     }
-    commit("Import File");
     return {};
 }
 
@@ -198,7 +191,7 @@ std::string GridModel::collect_media(std::size_t* collected)
     }
     std::size_t count = 0;
     try {
-        count = project_.collect_media();
+        editor_.edit("Collect Media", [&] { count = project_.collect_media(); });
     } catch (const std::filesystem::filesystem_error& error) {
         return std::string("The files could not be collected into the Project: ")
                + error.code().message();
@@ -207,9 +200,6 @@ std::string GridModel::collect_media(std::size_t* collected)
     }
     if (collected != nullptr) {
         *collected = count;
-    }
-    if (count > 0) {
-        commit("Collect Media");
     }
     return {};
 }
@@ -227,25 +217,25 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
         }
         messages += "Could not link \"" + engine::utf8(file.filename()) + "\": " + why;
     };
-    for (const MediaLink& link : links) {
-        try {
-            count += project_.relink_media(link.missing, link.file,
-                                           reference_media_in_place_
-                                               ? engine::MediaStorage::reference
-                                               : engine::MediaStorage::copy);
-        } catch (const engine::AudioFileError& error) {
-            refuse(link.missing, error.what());
-        } catch (const std::filesystem::filesystem_error& error) {
-            refuse(link.missing, error.code().message());
-        } catch (const std::exception& error) {
-            refuse(link.missing, error.what());
+    // One step for the files that can be linked; the others are only reported.
+    editor_.edit("Relink Media", [&] {
+        for (const MediaLink& link : links) {
+            try {
+                count += project_.relink_media(link.missing, link.file,
+                                               reference_media_in_place_
+                                                   ? engine::MediaStorage::reference
+                                                   : engine::MediaStorage::copy);
+            } catch (const engine::AudioFileError& error) {
+                refuse(link.missing, error.what());
+            } catch (const std::filesystem::filesystem_error& error) {
+                refuse(link.missing, error.code().message());
+            } catch (const std::exception& error) {
+                refuse(link.missing, error.what());
+            }
         }
-    }
+    });
     if (relinked != nullptr) {
         *relinked = count;
-    }
-    if (count > 0) {
-        commit("Relink Media");
     }
     return messages;
 }
@@ -253,11 +243,11 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
 std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
 {
     try {
-        (void)project_.create_midi_clip(track_id(track), scene);
+        editor_.edit("Create MIDI Clip",
+                     [&] { (void)project_.create_midi_clip(track_id(track), scene); });
     } catch (const engine::IncompatibleSlot&) {
         return "A MIDI clip can only go on a MIDI Track.";
     }
-    commit("Create MIDI Clip");
     return {};
 }
 
@@ -265,20 +255,20 @@ std::string GridModel::set_midi_output(std::size_t track,
                                        std::optional<engine::MidiOutputTarget> output)
 {
     try {
-        project_.set_track_midi_output(track_id(track), std::move(output));
+        editor_.edit("Change MIDI Output", [&] {
+            project_.set_track_midi_output(track_id(track), std::move(output));
+        });
     } catch (const engine::IncompatibleSlot&) {
         return "Only a MIDI Track has a MIDI output.";
     } catch (const std::invalid_argument& error) {
         return error.what();
     }
-    commit("Change MIDI Output");
     return {};
 }
 
 void GridModel::remove_clip(std::size_t track, std::size_t scene)
 {
-    project_.remove_clip(project_.tracks().at(track).id, scene);
-    commit("Delete Clip");
+    editor_.edit("Delete Clip", [&] { project_.remove_clip(track_id(track), scene); });
 }
 
 engine::TrackId GridModel::track_id(std::size_t track) const
@@ -354,79 +344,74 @@ std::string GridModel::unused_track_name(const std::string& prefix) const
 
 std::size_t GridModel::add_audio_track(const std::string& name)
 {
-    (void)project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
-    commit("Add Audio Track");
+    editor_.edit("Add Audio Track", [&] {
+        (void)project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
+    });
     return project_.tracks().size() - 1;
 }
 
 std::size_t GridModel::add_midi_track(const std::string& name)
 {
-    (void)project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
-    commit("Add MIDI Track");
+    editor_.edit("Add MIDI Track", [&] {
+        (void)project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
+    });
     return project_.tracks().size() - 1;
 }
 
 void GridModel::remove_track(std::size_t track)
 {
-    project_.remove_track(track_id(track));
-    commit("Delete Track");
+    editor_.edit("Delete Track", [&] { project_.remove_track(track_id(track)); });
 }
 
 std::size_t GridModel::duplicate_track(std::size_t track)
 {
-    const engine::TrackId copy = project_.duplicate_track(track_id(track));
-    commit("Duplicate Track");
+    engine::TrackId copy{};
+    editor_.edit("Duplicate Track", [&] { copy = project_.duplicate_track(track_id(track)); });
     return track_position(copy).value_or(track);
 }
 
 void GridModel::rename_track(std::size_t track, const std::string& name)
 {
-    project_.rename_track(track_id(track), name);
-    commit("Rename Track");
+    editor_.edit("Rename Track", [&] { project_.rename_track(track_id(track), name); });
 }
 
 void GridModel::set_track_colour(std::size_t track, std::optional<engine::Colour> colour)
 {
-    project_.set_track_colour(track_id(track), colour);
-    commit("Change Track Colour");
+    editor_.edit("Change Track Colour",
+                 [&] { project_.set_track_colour(track_id(track), colour); });
 }
 
 void GridModel::move_track(std::size_t track, std::size_t to)
 {
-    project_.move_track(track_id(track), to);
-    commit("Move Track");
+    editor_.edit("Move Track", [&] { project_.move_track(track_id(track), to); });
 }
 
 std::size_t GridModel::add_scene(const std::string& name)
 {
-    (void)project_.add_scene(name);
-    commit("Add Scene");
+    editor_.edit("Add Scene", [&] { (void)project_.add_scene(name); });
     return project_.scene_count() - 1;
 }
 
 void GridModel::remove_scene(std::size_t scene)
 {
-    project_.remove_scene(scene);
-    commit("Delete Scene");
+    editor_.edit("Delete Scene", [&] { project_.remove_scene(scene); });
 }
 
 std::size_t GridModel::duplicate_scene(std::size_t scene)
 {
-    const engine::SceneId copy = project_.duplicate_scene(scene);
-    commit("Duplicate Scene");
+    engine::SceneId copy{};
+    editor_.edit("Duplicate Scene", [&] { copy = project_.duplicate_scene(scene); });
     return scene_position(copy).value_or(scene);
 }
 
 void GridModel::rename_scene(std::size_t scene, const std::string& name)
 {
-    project_.rename_scene(scene, name);
-    commit("Rename Scene");
+    editor_.edit("Rename Scene", [&] { project_.rename_scene(scene, name); });
 }
 
 void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour)
 {
-    project_.set_scene_colour(scene, colour);
-    commit("Change Scene Colour");
+    editor_.edit("Change Scene Colour", [&] { project_.set_scene_colour(scene, colour); });
 }
 
 std::string GridModel::scene_name(std::size_t scene) const
@@ -436,37 +421,37 @@ std::string GridModel::scene_name(std::size_t scene) const
 
 void GridModel::move_scene(std::size_t scene, std::size_t to)
 {
-    project_.move_scene(scene, to);
-    commit("Move Scene");
+    editor_.edit("Move Scene", [&] { project_.move_scene(scene, to); });
 }
 
 void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
 {
-    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-        project_.set_midi_clip_name(track_id(track), scene, name);
-    } else {
-        project_.set_clip_name(track_id(track), scene, name);
-    }
-    commit("Rename Clip");
+    editor_.edit("Rename Clip", [&] {
+        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+            project_.set_midi_clip_name(track_id(track), scene, name);
+        } else {
+            project_.set_clip_name(track_id(track), scene, name);
+        }
+    });
 }
 
 void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
                                 std::optional<engine::Colour> colour)
 {
-    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-        project_.set_midi_clip_colour(track_id(track), scene, colour);
-    } else {
-        project_.set_clip_colour(track_id(track), scene, colour);
-    }
-    commit("Change Clip Colour");
+    editor_.edit("Change Clip Colour", [&] {
+        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+            project_.set_midi_clip_colour(track_id(track), scene, colour);
+        } else {
+            project_.set_clip_colour(track_id(track), scene, colour);
+        }
+    });
 }
 
 std::optional<std::size_t> GridModel::duplicate_clip(std::size_t track, std::size_t scene)
 {
-    const auto copy = project_.duplicate_clip(track_id(track), scene);
-    if (copy) {
-        commit("Duplicate Clip");
-    }
+    std::optional<std::size_t> copy;
+    editor_.edit("Duplicate Clip",
+                 [&] { copy = project_.duplicate_clip(track_id(track), scene); });
     return copy;
 }
 
@@ -474,13 +459,14 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
     try {
-        project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+        editor_.edit("Move Clip", [&] {
+            project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+        });
     } catch (const engine::IncompatibleSlot&) {
         return project_.tracks().at(from_track).slots.at(from_scene).midi_clip
                    ? "A MIDI clip cannot go on an Audio Track."
                    : "An audio clip cannot go on a MIDI Track.";
     }
-    commit("Move Clip");
     return {};
 }
 
@@ -489,18 +475,19 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
 {
     const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
     try {
-        if (midi) {
-            (void)project_.copy_midi_clip(track_id(from_track), from_scene, track_id(to_track),
-                                          to_scene);
-        } else {
-            (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track),
-                                     to_scene);
-        }
+        editor_.edit("Copy Clip", [&] {
+            if (midi) {
+                (void)project_.copy_midi_clip(track_id(from_track), from_scene,
+                                              track_id(to_track), to_scene);
+            } else {
+                (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track),
+                                         to_scene);
+            }
+        });
     } catch (const engine::IncompatibleSlot&) {
         return midi ? "A MIDI clip cannot go on an Audio Track."
                     : "An audio clip cannot go on a MIDI Track.";
     }
-    commit("Copy Clip");
     return {};
 }
 
@@ -645,8 +632,8 @@ void GridModel::stop(std::size_t track)
 
 void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
-    project_.set_launch_quantization(quantization);
-    commit("Change Launch Quantization");
+    editor_.edit("Change Launch Quantization",
+                 [&] { project_.set_launch_quantization(quantization); });
 }
 
 std::optional<engine::LaunchQuantization>
@@ -665,12 +652,13 @@ GridModel::clip_launch_quantization(std::size_t track, std::size_t scene) const
 void GridModel::set_clip_launch_quantization(
     std::size_t track, std::size_t scene, std::optional<engine::LaunchQuantization> quantization)
 {
-    if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-        project_.set_midi_clip_launch_quantization(track_id(track), scene, quantization);
-    } else {
-        project_.set_clip_launch_quantization(track_id(track), scene, quantization);
-    }
-    commit("Change Clip Launch Quantization");
+    editor_.edit("Change Clip Launch Quantization", [&] {
+        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+            project_.set_midi_clip_launch_quantization(track_id(track), scene, quantization);
+        } else {
+            project_.set_clip_launch_quantization(track_id(track), scene, quantization);
+        }
+    });
 }
 
 } // namespace evenflow::app

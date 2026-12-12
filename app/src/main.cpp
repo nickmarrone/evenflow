@@ -121,7 +121,7 @@ public:
              juce::KeyListener& keys, std::function<void()> show_plugin_settings,
              std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
-          modulation_model_(session, engine), chain_(chain, plugins, keys),
+          modulation_model_(session), chain_(chain, plugins, keys),
           modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine, status),
@@ -450,6 +450,7 @@ public:
             poll_plugin_scan();
             upkeep_->tick();
         });
+        edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
     }
 
     void shutdown() override
@@ -457,6 +458,7 @@ public:
         // Stops the audio thread and releases the engine before anything else
         // goes away.
         stopTimer();
+        edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
         upkeep_.reset();
         // A scan still running ends at once, even if a plugin hangs in it, so
@@ -697,7 +699,7 @@ private:
         chain_ = std::make_unique<ChainModel>(
             *session_, engine_, plugins_->catalog(),
             [this] { return device_outputs_of(audio_.settings()); });
-        clips_ = std::make_unique<ClipModel>(*session_, engine_);
+        clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
         plugins_->start();
@@ -1068,6 +1070,7 @@ private:
         std::function<void()> tick_;
     };
     static constexpr int upkeep_milliseconds = 100;
+    static constexpr int edits_milliseconds = 30;
     static constexpr engine::Problem preferences_problem{engine::ProblemKind::preferences, 0, 0};
 
     juce::File scratch_folder_;
@@ -1091,6 +1094,8 @@ private:
     std::unique_ptr<NoteEditorModel> notes_;
     // Polls the plugin scan and does the engine's and the status's upkeep.
     PollTimer upkeep_timer_;
+    // Hands the engine the last of a drag (ProjectEditor::poll()).
+    PollTimer edits_timer_;
     std::unique_ptr<Upkeep> upkeep_;
     AudioController audio_{engine_, status_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;

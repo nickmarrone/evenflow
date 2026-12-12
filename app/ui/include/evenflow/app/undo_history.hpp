@@ -44,8 +44,8 @@ private:
 // that document back; the ids come back with it, so a clip that is in both
 // documents is the same clip to the engine and keeps playing.
 //
-// The models call record() after every edit. Selection, view, transport and
-// launches are not edits and never record.
+// ProjectEditor records every edit. Selection, view, transport and launches are
+// not edits and never record.
 //
 // UI thread only. The Project must outlive the history.
 class UndoHistory {
@@ -60,6 +60,15 @@ public:
     // if that step was recorded with the same gesture, is the current step,
     // and nothing else has been recorded or undone since.
     void record(std::string name, Gesture gesture = {});
+
+    // record() in its two halves, for an edit that must be handed on before it
+    // is a step (ProjectEditor): the document as it is now if it has changed
+    // since the current step, and the step it makes.
+    [[nodiscard]] std::optional<engine::ProjectSnapshot> unrecorded() const;
+    void add(std::string name, Gesture gesture, engine::ProjectSnapshot after);
+    // Puts the document back as it was at the current step. Returns false,
+    // touching nothing, if it has not changed since.
+    bool revert();
 
     // The steps, oldest first, and how many of them are done: undo takes back
     // step position() - 1, redo does step position().

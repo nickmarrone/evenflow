@@ -66,20 +66,19 @@ struct Rig {
     TempFolder elsewhere;
     TempFolder sources;
     Engine engine;
-    ProjectSession session{engine, scratch.path() / "Untitled"};
+    std::chrono::steady_clock::time_point now{};
+    ProjectSession session{engine, scratch.path() / "Untitled", {}, [this] { return now; }};
     PluginCatalog catalog;
     DeviceOutputs outputs{{{"Pitch", 10.0}, {"Mod", 1.0}}, {"Synth", "Drums"}};
     // Makes the device's answer fail, as anything under an edit might.
     bool outputs_fail = false;
-    std::chrono::steady_clock::time_point now{};
     ChainModel chain{session, engine, catalog,
                      [this] {
                          if (outputs_fail) {
                              throw std::runtime_error("the device went away");
                          }
                          return outputs;
-                     },
-                     [this] { return now; }};
+                     }};
     std::size_t audio = 0; // positions in the Grid
     std::size_t midi = 0;
 
@@ -303,14 +302,14 @@ TEST_CASE("The level slider reaches the output at once, then at most every inter
     CHECK(rig.chain.set_cv_level(target, device, 2.0).empty());
     CHECK(rig.chain.set_cv_level(target, device, 3.0).empty());
     CHECK(rig.audio_track().cv_level_devices[0].level_volts == 3.0);
-    rig.chain.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.1));
     // ...until the interval is over, and the last of them is never lost.
     rig.now += ChainModel::level_interval;
-    rig.chain.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.3));
     // Nothing is left to hand over.
-    rig.chain.poll();
+    rig.session.editor().poll();
     CHECK(heard() == Approx(0.3));
 }
 
@@ -1131,10 +1130,10 @@ TEST_CASE("The pitch and gate device's settings reach the engine, at most every 
     rig.now += ChainModel::level_interval / 2;
     CHECK(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 24.0).empty());
     CHECK(rig.midi_track().pitch_gate->transpose == 24);
-    rig.chain.poll();
+    rig.session.editor().poll();
     CHECK(pitch() == 0.1f);
     rig.now += ChainModel::level_interval;
-    rig.chain.poll();
+    rig.session.editor().poll();
     CHECK(pitch() == 0.2f);
     // Another edit hands over what was held back.
     rig.now += 1s;

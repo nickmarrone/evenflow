@@ -405,7 +405,6 @@ void ClipView::done(std::string message)
 
 void ClipView::timerCallback()
 {
-    model_.poll();
     refresh();
 }
 

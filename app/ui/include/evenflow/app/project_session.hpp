@@ -3,6 +3,7 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
@@ -33,14 +34,15 @@ namespace evenflow::app {
 // the engine.
 //
 // It keeps the Project's undo history (PRJ-30, PRJ-31), which starts empty
-// with each Project. Every model records its edits there; undo(), redo() and
+// with each Project. Every model edits through editor(); undo(), redo() and
 // go_to() put an earlier or later document back and hand it to the engine as
 // any edit is (RT-2): with one update, the tempo given to the Transport too.
 //
 // UI thread only. The engine must outlive the session.
 class ProjectSession {
 public:
-    // The time autosave measures its interval by; tests pass their own.
+    // The time autosave measures its interval by, and the hand-over of a drag
+    // to the engine; tests pass their own.
     using Clock = std::function<engine::Autosaver::Time()>;
 
     ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
@@ -56,8 +58,10 @@ public:
     [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
     [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }
     // The Project's undo history. Replaced, as the models are, with the Project.
-    [[nodiscard]] UndoHistory& history() noexcept { return *history_; }
-    [[nodiscard]] const UndoHistory& history() const noexcept { return *history_; }
+    [[nodiscard]] UndoHistory& history() noexcept { return editor_->history(); }
+    [[nodiscard]] const UndoHistory& history() const noexcept { return editor_->history(); }
+    // Every edit of the Project goes through it. Replaced with the Project too.
+    [[nodiscard]] ProjectEditor& editor() noexcept { return *editor_; }
 
     // Counts the Projects the session has shown: it changes whenever the
     // Project is replaced (a new one, an opened one). Track ids are only
@@ -75,11 +79,11 @@ public:
     // Take back the last step, or do again the one taken back, and hand the
     // Project to the engine. Return false, changing nothing, if there is none.
     // Clips playing that are in both documents play on.
-    bool undo();
-    bool redo();
+    bool undo() { return editor_->undo(); }
+    bool redo() { return editor_->redo(); }
     // Puts the document back as it was after `position` steps of the history
     // (PRJ-32), as undo() and redo() do.
-    bool go_to(std::size_t position);
+    bool go_to(std::size_t position) { return editor_->go_to(position); }
 
     // ---- The Project's own settings -----------------------------------------
     //
@@ -166,13 +170,11 @@ private:
     // What a save, and an autosave, ask the engine's plugins for.
     [[nodiscard]] engine::PluginStateSource plugin_states();
     void watch_for_autosave();
-    // Hands the Project the history has just restored to the engine.
-    void restored();
 
     engine::Engine& engine_;
     engine::MediaServices services_;
     std::unique_ptr<engine::Project> project_;
-    std::unique_ptr<UndoHistory> history_;
+    std::unique_ptr<ProjectEditor> editor_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;

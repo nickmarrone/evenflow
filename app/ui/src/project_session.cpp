@@ -26,7 +26,7 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
     (void)project->add_audio_track("Audio 1");
     show(std::move(project));
     saved_document_ = engine::project_document(*project_);
-    history_->mark_saved();
+    history().mark_saved();
 }
 
 ProjectSession::~ProjectSession() = default;
@@ -56,7 +56,7 @@ void ProjectSession::save()
     engine_.set_plugin_state_folders(state_folders());
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
-    history_->mark_saved();
+    history().mark_saved();
     autosaver_.saved(saved_document_, clock_());
 }
 
@@ -67,7 +67,7 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
     engine_.set_plugin_state_folders(state_folders());
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
-    history_->mark_saved();
+    history().mark_saved();
     untitled_ = false;
     watch_for_autosave();
 }
@@ -84,7 +84,7 @@ void ProjectSession::open(const std::filesystem::path& folder)
     install(std::make_unique<engine::Project>(std::move(opened.project)), false);
     migrated_from_ = opened.migrated_from;
     saved_document_ = engine::project_document(*project_);
-    history_->mark_saved();
+    history().mark_saved();
 }
 
 void ProjectSession::open_recovered(const std::filesystem::path& folder)
@@ -158,7 +158,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     // replaced. The history starts empty (PRJ-31).
     mixer_.reset();
     grid_.reset();
-    history_.reset();
+    editor_.reset();
     project_ = std::move(project);
     ++generation_;
     // A different Project: its plugins load afresh, each with its own state.
@@ -166,60 +166,22 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     engine_.set_plugin_state_folders(state_folders());
     engine_.update(*project_);
     engine_.transport().set_tempo(project_->tempo());
-    history_ = std::make_unique<UndoHistory>(*project_);
-    grid_ = std::make_unique<GridModel>(*project_, engine_, history_.get());
+    editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_);
+    grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
-    mixer_ = std::make_unique<MixerModel>(*project_, engine_, history_.get());
-}
-
-bool ProjectSession::undo()
-{
-    if (!history_->undo()) {
-        return false;
-    }
-    restored();
-    return true;
-}
-
-bool ProjectSession::redo()
-{
-    if (!history_->redo()) {
-        return false;
-    }
-    restored();
-    return true;
-}
-
-bool ProjectSession::go_to(std::size_t position)
-{
-    if (!history_->go_to(position)) {
-        return false;
-    }
-    restored();
-    return true;
-}
-
-void ProjectSession::restored()
-{
-    // One new render graph, as for any edit: what both documents hold keeps
-    // its ids, so it plays on; plugins load and unload as the graph says.
-    engine_.update(*project_);
-    engine_.transport().set_tempo(project_->tempo());
+    mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
 }
 
 void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
 {
-    project_->set_tempo(tempo);
-    engine_.transport().set_tempo(tempo);
-    history_->record("Change Tempo", gesture);
+    editor_->edit(
+        "Change Tempo", [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
 }
 
 void ProjectSession::set_time_signature(engine::TimeSignature signature)
 {
-    project_->set_time_signature(signature);
-    engine_.update(*project_);
-    history_->record("Change Time Signature");
+    editor_->edit("Change Time Signature", [&] { project_->set_time_signature(signature); });
 }
 
 } // namespace evenflow::app

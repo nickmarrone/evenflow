@@ -2,20 +2,12 @@
 
 #include <evenflow/app/engine_hand_over.hpp>
 
-#include <evenflow/app/project_session.hpp>
-#include <evenflow/engine/engine.hpp>
-
 #include <utility>
 
 namespace evenflow::app {
 
 EngineHandOver::EngineHandOver(std::function<void()> hand_over, Clock clock)
     : hand_over_(std::move(hand_over)), clock_(std::move(clock))
-{
-}
-
-EngineHandOver::EngineHandOver(ProjectSession& session, engine::Engine& engine, Clock clock)
-    : EngineHandOver([&session, &engine] { engine.update(session.project()); }, std::move(clock))
 {
 }
 
@@ -37,6 +29,12 @@ void EngineHandOver::soon(std::chrono::milliseconds interval, bool settle)
     interval_ = interval;
     settle_ = settle;
     edited_ = at;
+}
+
+void EngineHandOver::later() noexcept
+{
+    held_back_ = true;
+    interval_ = std::chrono::milliseconds{0};
 }
 
 void EngineHandOver::poll() noexcept

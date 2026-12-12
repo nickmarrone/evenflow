@@ -583,20 +583,15 @@ NoteEditorModel::Result NoteEditorModel::double_click(const Target& target, int 
     }
 }
 
-void NoteEditorModel::commit(const char* name)
-{
-    engine_.update(session_.project());
-    session_.history().record(name);
-}
-
 NoteEditorModel::Result NoteEditorModel::remove_note(const Place& place, std::size_t index)
 {
     const MidiNote note = place.clip->notes.at(index);
     selection_.erase(key_of(note));
     Rect dirty = box_of(note).rect;
     dirty.width = std::max(dirty.width, min_note_width);
-    session_.project().remove_midi_note(place.track, place.scene, index);
-    commit("Delete Note");
+    session_.editor().edit("Delete Note", [&] {
+        session_.project().remove_midi_note(place.track, place.scene, index);
+    });
     return changed(dirty);
 }
 
@@ -633,8 +628,8 @@ NoteEditorModel::Result NoteEditorModel::add_note(const Place& place, int x, int
                         .start = start,
                         .length = length,
                         .velocity = default_velocity};
-    session_.project().add_midi_note(place.track, place.scene, note);
-    commit("Add Note");
+    session_.editor().edit(
+        "Add Note", [&] { session_.project().add_midi_note(place.track, place.scene, note); });
     audition(place.track, note);
     Rect dirty = box_of(note).rect;
     dirty.width = std::max(dirty.width, min_note_width);
@@ -929,8 +924,11 @@ NoteEditorModel::Result NoteEditorModel::apply(const Place& place, const Change&
     if (placements.empty()) {
         return {};
     }
-    session_.project().place_midi_notes(place.track, place.scene, placements, copy);
-    commit(copy ? "Copy Notes" : change.kind == Gesture::Kind::move ? "Move Notes" : "Resize Notes");
+    session_.editor().edit(
+        copy ? "Copy Notes" : change.kind == Gesture::Kind::move ? "Move Notes" : "Resize Notes",
+        [&] {
+            session_.project().place_midi_notes(place.track, place.scene, placements, copy);
+        });
     audition(place.track, placements);
     selection_.clear();
     for (const auto& placement : placements) {
@@ -1117,8 +1115,9 @@ NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int
     if (placements.empty()) {
         return whole_area(); // nothing changed; the preview goes
     }
-    session_.project().place_midi_notes(place.track, place.scene, placements, false);
-    commit("Change Velocity");
+    session_.editor().edit("Change Velocity", [&] {
+        session_.project().place_midi_notes(place.track, place.scene, placements, false);
+    });
     audition(place.track, placements);
     return whole_area();
 }
@@ -1144,8 +1143,9 @@ NoteEditorModel::Result NoteEditorModel::set_velocity(const Target& target, int 
         if (placements.empty()) {
             return {};
         }
-        session_.project().place_midi_notes(place->track, place->scene, placements, false);
-        commit("Change Velocity");
+        session_.editor().edit("Change Velocity", [&] {
+            session_.project().place_midi_notes(place->track, place->scene, placements, false);
+        });
         audition(place->track, placements);
         return whole_area();
     } catch (const std::exception&) {
@@ -1203,8 +1203,9 @@ NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
         if (indices.empty()) {
             return {};
         }
-        session_.project().remove_midi_notes(place->track, place->scene, indices);
-        commit("Delete Notes");
+        session_.editor().edit("Delete Notes", [&] {
+            session_.project().remove_midi_notes(place->track, place->scene, indices);
+        });
         selection_.clear();
         return whole_area();
     } catch (const std::exception&) {

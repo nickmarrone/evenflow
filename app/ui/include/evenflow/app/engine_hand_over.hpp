@@ -7,19 +7,13 @@
 // What is held back is handed over by poll(), so the last of a drag is never
 // lost.
 //
-// UI thread only. Recording the undo step stays with whoever made the edit.
+// UI thread only. ProjectEditor has the one that all edits go through.
 
 #include <chrono>
 #include <functional>
 #include <optional>
 
-namespace evenflow::engine {
-class Engine;
-} // namespace evenflow::engine
-
 namespace evenflow::app {
-
-class ProjectSession;
 
 class EngineHandOver {
 public:
@@ -27,8 +21,6 @@ public:
 
     // `hand_over` gives the engine the Project as it is then; it may throw.
     EngineHandOver(std::function<void()> hand_over, Clock clock);
-    // Hands the session's open Project to the engine. Both must outlive this.
-    EngineHandOver(ProjectSession& session, engine::Engine& engine, Clock clock);
 
     // Hands over at once. Throws what the hand-over throws.
     void now();
@@ -36,6 +28,8 @@ public:
     // otherwise when poll() finds that it is. With `settle`, poll() does it once
     // no edit has come for `interval`. Throws as now() does.
     void soon(std::chrono::milliseconds interval, bool settle = false);
+    // Hands over at the next poll().
+    void later() noexcept;
     // Called regularly: hands over what was held back, when it is due. Never
     // throws: after a failed hand-over, the next edit tries again.
     void poll() noexcept;

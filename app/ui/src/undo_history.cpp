@@ -24,19 +24,34 @@ const engine::ProjectSnapshot& UndoHistory::at(std::size_t position) const
     return position == 0 ? start_ : steps_.at(position - 1).after;
 }
 
+std::optional<engine::ProjectSnapshot> UndoHistory::unrecorded() const
+{
+    const engine::ProjectSnapshot& current = at(position_);
+    engine::ProjectSnapshot now = project_.snapshot(&current);
+    if (now == current) {
+        return std::nullopt;
+    }
+    return now;
+}
+
 void UndoHistory::record(std::string name, Gesture gesture)
+{
+    if (auto after = unrecorded()) {
+        add(std::move(name), gesture, std::move(*after));
+    }
+}
+
+void UndoHistory::add(std::string name, Gesture gesture, engine::ProjectSnapshot after)
 {
     const bool joins = gesture && open_ && position_ == steps_.size() && !steps_.empty()
                        && steps_.back().gesture == gesture;
     if (joins) {
-        // The step is taken again from the document before it, so the
-        // gesture's intermediate values are not kept.
-        const engine::ProjectSnapshot& before = at(position_ - 1);
-        engine::ProjectSnapshot after = project_.snapshot(&before);
+        // The step is made again from the document before it, so the gesture's
+        // intermediate values are not kept.
         if (saved_ == position_) {
             saved_.reset(); // that step is no longer what was saved
         }
-        if (after == before) {
+        if (after == at(position_ - 1)) {
             // Dragged back to where it started: no step at all.
             steps_.pop_back();
             --position_;
@@ -47,11 +62,6 @@ void UndoHistory::record(std::string name, Gesture gesture)
         return;
     }
 
-    const engine::ProjectSnapshot& current = at(position_);
-    engine::ProjectSnapshot after = project_.snapshot(&current);
-    if (after == current) {
-        return;
-    }
     steps_.resize(position_);
     if (saved_ && *saved_ > position_) {
         saved_.reset();
@@ -59,6 +69,15 @@ void UndoHistory::record(std::string name, Gesture gesture)
     steps_.push_back(Step{.name = std::move(name), .gesture = gesture, .after = std::move(after)});
     position_ = steps_.size();
     open_ = static_cast<bool>(gesture);
+}
+
+bool UndoHistory::revert()
+{
+    if (!unrecorded()) {
+        return false;
+    }
+    project_.restore(at(position_));
+    return true;
 }
 
 const std::string& UndoHistory::name(std::size_t step) const

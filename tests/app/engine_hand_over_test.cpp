@@ -108,3 +108,16 @@ TEST_CASE("A hand-over that fails while polling is tried again by the next edit"
     rig.fails = true;
     CHECK_THROWS_AS(rig.hand_over.now(), std::runtime_error);
 }
+
+TEST_CASE("What is put off is handed over by the next poll", "[app][RT-2]")
+{
+    Rig rig;
+    rig.hand_over.later();
+    CHECK(rig.handed_over == 0);
+    rig.hand_over.poll();
+    CHECK(rig.handed_over == 1);
+    rig.hand_over.soon(50ms);
+    rig.hand_over.later(); // overtakes a drag's interval
+    rig.hand_over.poll();
+    CHECK(rig.handed_over == 2);
+}

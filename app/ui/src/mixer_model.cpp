@@ -10,17 +10,9 @@
 
 namespace evenflow::app {
 
-MixerModel::MixerModel(engine::Project& project, engine::Engine& engine, UndoHistory* history)
-    : project_(project), engine_(engine), history_(history)
+MixerModel::MixerModel(ProjectEditor& editor, engine::Engine& engine)
+    : editor_(editor), project_(editor.project()), engine_(engine)
 {
-}
-
-void MixerModel::commit(std::string name, Gesture gesture)
-{
-    engine_.update_mixer(project_);
-    if (history_ != nullptr) {
-        history_->record(std::move(name), gesture);
-    }
 }
 
 engine::TrackId MixerModel::id(std::size_t track) const
@@ -71,34 +63,38 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
 
 void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
 {
-    project_.set_track_volume(id(track), volume_db);
-    commit("Change Volume", gesture);
+    editor_.edit(
+        "Change Volume", [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
+        Delivery::mixer());
 }
 
 void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 {
-    project_.set_track_pan(id(track), pan);
-    commit("Change Pan", gesture);
+    editor_.edit(
+        "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)
 {
-    project_.set_track_mute(id(track), mute);
-    commit(mute ? "Mute Track" : "Unmute Track");
+    editor_.edit(
+        mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
+        {}, Delivery::mixer());
 }
 
 void MixerModel::toggle_solo(std::size_t track, bool add)
 {
     const engine::TrackId target = id(track);
     const bool solo = !project_.track(target).mixer.solo;
-    project_.set_track_solo(target, solo, !add);
-    commit(solo ? "Solo Track" : "Unsolo Track");
+    editor_.edit(
+        solo ? "Solo Track" : "Unsolo Track",
+        [&] { project_.set_track_solo(target, solo, !add); }, {}, Delivery::mixer());
 }
 
 void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)
 {
-    project_.set_main_volume(volume_db);
-    commit("Change Main Volume", gesture);
+    editor_.edit(
+        "Change Main Volume", [&] { project_.set_main_volume(volume_db); }, gesture,
+        Delivery::mixer());
 }
 
 void MixerModel::poll_meters(double seconds)

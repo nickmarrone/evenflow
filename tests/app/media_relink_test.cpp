@@ -64,7 +64,7 @@ struct Rig {
     ProjectSession session{engine, scratch.path() / "Untitled",
                            MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
                                          .worker = worker}};
-    ClipModel clips{session, engine};
+    ClipModel clips{session};
     MediaRelinkModel relink{session};
     fs::path folder = where.path() / "Song";
     fs::path loop;
