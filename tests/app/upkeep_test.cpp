@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The app's regular work, with no window: plugins that load in the background
+// come into play, and the status follows the engine and the open Project.
+
+#include "plugin_test_support.hpp"
+
+#include <evenflow/app/project_session.hpp>
+#include <evenflow/app/status_model.hpp>
+#include <evenflow/app/upkeep.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+
+using namespace evenflow::app;
+using namespace evenflow::engine;
+using evenflow::test::found_plugin;
+using evenflow::test::TempFolder;
+using evenflow::test::wait_until;
+using evenflow::test_plugins::Kind;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+
+struct Rig {
+    TempFolder files;
+    Engine engine;
+    ProjectSession session{engine, files.path() / "Untitled"};
+    StatusModel status;
+    Upkeep upkeep{engine, session, status};
+
+    // Saves a Project whose MIDI Track plays the recorder instrument.
+    fs::path save_song()
+    {
+        Project project{files.path() / "scratch", 4};
+        const TrackId track = project.add_midi_track("Keys");
+        (void)project.set_instrument(track, found_plugin(Kind::recorder_instrument));
+        const fs::path folder = files.path() / "Song";
+        save_project_as(project, folder);
+        return folder;
+    }
+    void run_blocks() { (void)render_offline(engine, stereo, 640); }
+    [[nodiscard]] std::ptrdiff_t listed(ProblemKind kind) const
+    {
+        return std::ranges::count(status.entries(), kind,
+                                  [](const StatusModel::Entry& e) { return e.problem.kind; });
+    }
+};
+
+} // namespace
+
+TEST_CASE("The status says what the engine reports, with nothing on screen", "[app][UI-22]")
+{
+    Rig rig;
+    rig.engine.request_test_problem();
+    rig.run_blocks();
+    CHECK(rig.status.entries().empty());
+    rig.upkeep.tick();
+    CHECK(rig.listed(ProblemKind::test) == 1);
+    rig.upkeep.tick();
+    REQUIRE(rig.listed(ProblemKind::test) == 1);
+    CHECK(rig.status.entries()[0].count == 1);
+}
+
+TEST_CASE("Audio device trouble outlives the Project, whose own problems leave with it",
+          "[app][IO-1][UI-22]")
+{
+    Rig rig;
+    const fs::path song = rig.save_song();
+    rig.status.report({ProblemKind::audio_device, 0, 0}, "No audio: device busy");
+    rig.session.open(song);
+    rig.run_blocks();
+    rig.upkeep.tick();
+    CHECK(rig.listed(ProblemKind::audio_device) == 1);
+    // Reported while the new Project was opened, so it is the new one's.
+    CHECK(rig.listed(ProblemKind::missing_plugin) == 1);
+
+    Project other{rig.files.path() / "other scratch", 4};
+    (void)other.add_audio_track("Audio");
+    save_project_as(other, rig.files.path() / "Other");
+    rig.session.open(rig.files.path() / "Other");
+    rig.run_blocks();
+    rig.upkeep.tick();
+    CHECK(rig.listed(ProblemKind::missing_plugin) == 0);
+    REQUIRE(rig.status.entries().size() == 1);
+    CHECK(rig.status.entries()[0].message == "No audio: device busy");
+}
+
+TEST_CASE("A plugin loaded in the background comes into play without the Grid",
+          "[app][plugins][PLG-13]")
+{
+    Rig rig;
+    rig.engine.set_plugin_hosting({.sandbox = evenflow::test::real_programs().sandbox,
+                                   .plugins = {found_plugin(Kind::recorder_instrument)},
+                                   .wait = std::chrono::seconds(10),
+                                   .loading = PluginLoading::background});
+    rig.engine.prepare(stereo);
+    rig.session.open(rig.save_song());
+    REQUIRE(rig.engine.loading_plugins().size() == 1);
+    CHECK(wait_until([&] {
+        rig.upkeep.tick();
+        return rig.engine.loading_plugins().empty();
+    }));
+    CHECK(rig.engine.missing_plugins().empty());
+    rig.engine.release();
+}

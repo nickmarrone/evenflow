@@ -36,6 +36,7 @@ add_library(evenflow_app_ui
     ui/src/status_model.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
+    ui/src/upkeep.cpp
     ui/src/waveform_trace.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/upkeep.hpp>
+
+#include <optional>
+#include <string>
+
+namespace evenflow::app {
+
+Upkeep::Upkeep(engine::Engine& engine, ProjectSession& session, StatusModel& status)
+    : engine_(engine), session_(session), status_(status), generation_(session.generation())
+{
+}
+
+void Upkeep::tick() noexcept
+{
+    engine_.reclaim();
+    // Each on its own: a Project that will not compile just now must not keep
+    // the status from saying so.
+    try {
+        (void)engine_.poll_plugin_loads();
+    } catch (...) {
+        // Compiling allocates; if that failed, the next tick tries again.
+    }
+    try {
+        follow_status();
+    } catch (...) {
+        // Listing a problem allocates too.
+    }
+}
+
+void Upkeep::follow_status()
+{
+    if (session_.generation() != generation_) {
+        // Before draining: what the engine posted while opening is about the
+        // new Project.
+        status_.project_replaced();
+        generation_ = session_.generation();
+    }
+    (void)status_.drain(engine_);
+    (void)status_.drop_found_plugins(engine_);
+    (void)status_.sync_plugin_state(engine_);
+    (void)status_.sync_media(session_.project());
+    const std::optional<std::string> autosave = session_.autosaver().last_error();
+    status_.follow(engine::ProblemKind::autosave,
+                   autosave ? std::optional("Could not autosave the Project: " + *autosave)
+                            : std::nullopt);
+}
+
+} // namespace evenflow::app

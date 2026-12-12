@@ -7,6 +7,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <optional>
+#include <utility>
+
 using evenflow::app::StatusModel;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
@@ -77,9 +80,6 @@ TEST_CASE("The status area keeps a problem until the user dismisses it", "[app][
     // A dismissed problem that happens again comes back.
     status.report({ProblemKind::lost_sync, 0, 0});
     CHECK(status.entries().size() == 2);
-
-    status.clear();
-    CHECK(status.entries().empty());
 }
 
 TEST_CASE("The status area has a one-line summary", "[app][UI-22]")
@@ -117,4 +117,80 @@ TEST_CASE("A problem that is dealt with leaves the status area", "[app][UI-22]")
     CHECK(status.entries()[0].problem.kind == ProblemKind::missing_media);
     status.resolve(ProblemKind::audio_device); // not listed: nothing happens
     CHECK(status.entries().size() == 1);
+}
+
+TEST_CASE("Opening another Project drops the problems of the one before, not the app's",
+          "[app][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::audio_device, 0, 0}, "No audio");
+    status.report({ProblemKind::missing_plugin, 3, 0});
+    status.report({ProblemKind::preferences, 0, 0}, "Could not save the preferences");
+    status.report({ProblemKind::project_file, 0, 0}, "Could not save the Project");
+    status.replace(ProblemKind::plugin_scan, {"a folder is missing"});
+    status.follow(ProblemKind::autosave, "disk full");
+    REQUIRE(status.entries().size() == 6);
+
+    status.project_replaced();
+    REQUIRE(status.entries().size() == 3);
+    CHECK(status.entries()[0].message == "No audio");
+    CHECK(status.entries()[1].message == "Could not save the preferences");
+    CHECK(status.entries()[2].message == "a folder is missing");
+
+    // The new Project's autosave fails for the same reason: that is news.
+    status.follow(ProblemKind::autosave, "disk full");
+    CHECK(status.entries().size() == 4);
+}
+
+TEST_CASE("A lasting problem is listed once, and stays dismissed until its reason changes",
+          "[app][UI-22]")
+{
+    StatusModel status;
+    status.follow(ProblemKind::autosave, std::nullopt);
+    CHECK(status.entries().empty());
+    status.follow(ProblemKind::autosave, "disk full");
+    status.follow(ProblemKind::autosave, "disk full");
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].count == 1);
+
+    status.dismiss(status.entries()[0].id);
+    status.follow(ProblemKind::autosave, "disk full");
+    CHECK(status.entries().empty());
+
+    status.follow(ProblemKind::autosave, "read-only folder");
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries()[0].message == "read-only folder");
+
+    status.follow(ProblemKind::autosave, std::nullopt);
+    CHECK(status.entries().empty());
+}
+
+TEST_CASE("The problems a scan finds replace the ones of the scan before", "[app][PLG-1][UI-22]")
+{
+    StatusModel status;
+    status.report({ProblemKind::preferences, 0, 0}, "other");
+    status.replace(ProblemKind::plugin_scan, {"one", "two"});
+    CHECK(status.entries().size() == 3);
+    status.replace(ProblemKind::plugin_scan, {"two"});
+    REQUIRE(status.entries().size() == 2);
+    CHECK(status.entries()[1].message == "two");
+    CHECK(status.entries()[1].count == 1);
+    status.replace(ProblemKind::plugin_scan, {});
+    CHECK(status.entries().size() == 1);
+}
+
+TEST_CASE("The status says when a view must draw it again", "[app][UI-22]")
+{
+    StatusModel status;
+    auto seen = status.revision();
+    const auto changed = [&] { return std::exchange(seen, status.revision()) != seen; };
+    status.report({ProblemKind::lost_sync, 0, 0});
+    CHECK(changed());
+    status.report({ProblemKind::lost_sync, 0, 0}); // counted
+    CHECK(changed());
+    status.resolve(ProblemKind::audio_device); // not listed
+    status.follow(ProblemKind::autosave, std::nullopt);
+    CHECK_FALSE(changed());
+    status.dismiss(status.entries()[0].id);
+    CHECK(changed());
 }

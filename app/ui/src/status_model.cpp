@@ -8,6 +8,34 @@
 
 namespace evenflow::app {
 
+namespace {
+
+// Whether a problem belongs to the open Project, and not to the app, whose
+// problems last whichever Project is open.
+bool about_the_project(engine::ProblemKind kind)
+{
+    switch (kind) {
+    case engine::ProblemKind::test:
+    case engine::ProblemKind::lost_sync:
+    case engine::ProblemKind::audio_device:
+    case engine::ProblemKind::plugin_scan:
+    case engine::ProblemKind::preferences:
+        return false;
+    case engine::ProblemKind::missing_media:
+    case engine::ProblemKind::missing_plugin:
+    case engine::ProblemKind::sandbox_crash:
+    case engine::ProblemKind::sandbox_late:
+    case engine::ProblemKind::cv_clipping:
+    case engine::ProblemKind::autosave:
+    case engine::ProblemKind::project_file:
+    case engine::ProblemKind::plugin_state:
+        return true;
+    }
+    return true;
+}
+
+} // namespace
+
 std::string StatusModel::describe(const engine::Problem& problem)
 {
     const std::string subject = std::to_string(problem.subject);
@@ -58,11 +86,13 @@ void StatusModel::report(const engine::Problem& problem, std::string message)
         return entry.problem.kind == problem.kind && entry.problem.subject == problem.subject;
     });
     if (same != entries_.end()) {
+        ++revision_;
         ++same->count;
         same->problem = problem;
         same->message = std::move(message);
         return;
     }
+    ++revision_;
     entries_.push_back({next_id_++, problem, std::move(message), 1});
 }
 
@@ -85,13 +115,13 @@ bool StatusModel::drop_found_plugins(const engine::Engine& engine)
         return false;
     }
     const std::vector<engine::DeviceId> missing = engine.missing_plugins();
-    return std::erase_if(entries_, [&](const Entry& entry) {
-               return missing_kind(entry)
-                      && std::ranges::none_of(missing, [&](engine::DeviceId device) {
-                             // As the engine names it in a Problem.
-                             return static_cast<std::uint32_t>(device) == entry.problem.subject;
-                         });
-           }) > 0;
+    return drop([&](const Entry& entry) {
+        return missing_kind(entry)
+               && std::ranges::none_of(missing, [&](engine::DeviceId device) {
+                      // As the engine names it in a Problem.
+                      return static_cast<std::uint32_t>(device) == entry.problem.subject;
+                  });
+    });
 }
 
 bool StatusModel::sync_plugin_state(engine::Engine& engine)
@@ -102,13 +132,12 @@ bool StatusModel::sync_plugin_state(engine::Engine& engine)
     std::erase_if(state_refused_seen_, [&](engine::DeviceId device) {
         return std::ranges::find(refused, device) == refused.end();
     });
-    changed |= std::erase_if(entries_, [&](const Entry& entry) {
-                   return entry.problem.kind == engine::ProblemKind::plugin_state
-                          && entry.problem.detail == 0
-                          && std::ranges::none_of(refused, [&](engine::DeviceId device) {
-                                 return static_cast<std::uint32_t>(device) == entry.problem.subject;
-                             });
-               }) > 0;
+    changed |= drop([&](const Entry& entry) {
+        return entry.problem.kind == engine::ProblemKind::plugin_state && entry.problem.detail == 0
+               && std::ranges::none_of(refused, [&](engine::DeviceId device) {
+                      return static_cast<std::uint32_t>(device) == entry.problem.subject;
+                  });
+    });
     for (const engine::DeviceId device : refused) {
         if (std::ranges::find(state_refused_seen_, device) == state_refused_seen_.end()) {
             state_refused_seen_.push_back(device);
@@ -145,12 +174,11 @@ bool StatusModel::sync_media(const engine::Project& project)
     std::erase_if(media_seen_, [&](std::uint32_t subject) {
         return std::ranges::none_of(wanted, [&](const Wanted& one) { return one.subject == subject; });
     });
-    changed |= std::erase_if(entries_, [&](const Entry& entry) {
-                   return missing_kind(entry)
-                          && std::ranges::none_of(wanted, [&](const Wanted& one) {
-                                 return one.subject == entry.problem.subject;
-                             });
-               }) > 0;
+    changed |= drop([&](const Entry& entry) {
+        return missing_kind(entry) && std::ranges::none_of(wanted, [&](const Wanted& one) {
+                   return one.subject == entry.problem.subject;
+               });
+    });
     for (const Wanted& one : wanted) {
         const engine::Problem problem{engine::ProblemKind::missing_media, one.subject, one.detail};
         if (std::ranges::find(media_seen_, one.subject) == media_seen_.end()) {
@@ -166,20 +194,59 @@ bool StatusModel::sync_media(const engine::Project& project)
         if (listed != entries_.end() && listed->message != one.message) {
             listed->message = one.message;
             listed->problem = problem;
+            ++revision_;
             changed = true;
         }
     }
     return changed;
 }
 
+void StatusModel::follow(engine::ProblemKind kind, const std::optional<std::string>& message)
+{
+    const auto held = followed_.find(kind);
+    if (!message) {
+        if (held != followed_.end()) {
+            followed_.erase(held);
+            resolve(kind);
+        }
+        return;
+    }
+    if (held != followed_.end() && held->second == *message) {
+        return; // listed already, or dismissed
+    }
+    // One entry for what is one lasting problem, whose reason has changed.
+    resolve(kind);
+    report({kind, 0, 0}, *message);
+    followed_.insert_or_assign(kind, *message);
+}
+
+void StatusModel::replace(engine::ProblemKind kind, const std::vector<std::string>& messages)
+{
+    (void)drop([kind](const Entry& entry) { return entry.problem.kind == kind; });
+    std::uint32_t subject = 0;
+    for (const std::string& message : messages) {
+        report({kind, ++subject, 0}, message);
+    }
+}
+
+void StatusModel::project_replaced()
+{
+    (void)drop([](const Entry& entry) { return about_the_project(entry.problem.kind); });
+    std::erase_if(followed_, [](const auto& one) { return about_the_project(one.first); });
+    // Their devices and clips were the old Project's: the same numbers name
+    // others in this one.
+    state_refused_seen_.clear();
+    media_seen_.clear();
+}
+
 void StatusModel::dismiss(int id)
 {
-    std::erase_if(entries_, [id](const Entry& entry) { return entry.id == id; });
+    (void)drop([id](const Entry& entry) { return entry.id == id; });
 }
 
 void StatusModel::resolve(engine::ProblemKind kind, std::uint32_t subject)
 {
-    std::erase_if(entries_, [&](const Entry& entry) {
+    (void)drop([&](const Entry& entry) {
         return entry.problem.kind == kind && entry.problem.subject == subject;
     });
 }

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <utility>
 
 namespace evenflow::app {
 
@@ -12,7 +11,7 @@ namespace {
 constexpr int refreshes_per_second = 10;
 }
 
-StatusArea::StatusArea(engine::Engine& engine) : engine_(engine)
+StatusArea::StatusArea(engine::Engine& engine, StatusModel& model) : engine_(engine), model_(model)
 {
     test_problem_.setTooltip("Has the engine post a test problem, to check this area");
     test_problem_.onClick = [this] { engine_.request_test_problem(); };
@@ -23,18 +22,6 @@ StatusArea::StatusArea(engine::Engine& engine) : engine_(engine)
 StatusArea::~StatusArea()
 {
     stopTimer();
-}
-
-void StatusArea::report(const engine::Problem& problem, std::string message)
-{
-    model_.report(problem, std::move(message));
-    repaint();
-}
-
-void StatusArea::resolve(engine::ProblemKind kind, std::uint32_t subject)
-{
-    model_.resolve(kind, subject);
-    repaint();
 }
 
 void StatusArea::paint(juce::Graphics& g)
@@ -84,16 +71,8 @@ void StatusArea::mouseDown(const juce::MouseEvent& event)
 
 void StatusArea::timerCallback()
 {
-    const bool posted = model_.drain(engine_) > 0;
-    const bool dropped = model_.drop_found_plugins(engine_);
-    const bool state = model_.sync_plugin_state(engine_);
-    bool media = false;
-    if (media_project) {
-        if (const engine::Project* project = media_project()) {
-            media = model_.sync_media(*project);
-        }
-    }
-    if (posted || dropped || state || media) {
+    if (model_.revision() != drawn_revision_) {
+        drawn_revision_ = model_.revision();
         repaint();
     }
 }
