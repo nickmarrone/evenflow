@@ -79,13 +79,18 @@
       "name": "base",
       "hidden": true,
       "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error", "jobs": 0 }
+      "execution": { "noTestsAction": "error", "jobs": 4 }
     },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan" },
     { "name": "ubsan", "inherits": "base", "configurePreset": "ubsan" },
-    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "configurePreset": "tsan",
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1" }
+    },
     { "name": "rtsan", "inherits": "base", "configurePreset": "rtsan" }
   ],
   "workflowPresets": [
