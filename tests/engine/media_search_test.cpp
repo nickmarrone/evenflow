@@ -4,6 +4,7 @@
 
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/media.hpp>
 #include <evenflow/engine/media_search.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +16,7 @@
 #include <system_error>
 #include <vector>
 
+using evenflow::engine::files_have_same_bytes;
 using evenflow::engine::MediaSearchLimits;
 using evenflow::engine::same_media_name;
 using evenflow::engine::search_media;
@@ -253,6 +255,17 @@ TEST_CASE("A search can be cancelled", "[engine][AUD-50]")
     CHECK(result.cancelled);
     CHECK(result.matches.size() == 1);
     CHECK(result.matches[0].empty());
+}
+
+TEST_CASE("Comparing two files can be cancelled", "[engine][AUD-50]")
+{
+    TempFolder root;
+    const fs::path a = put(root.path() / "a.wav", contents(1));
+    const fs::path b = put(root.path() / "b.wav", contents(1));
+    std::atomic<bool> cancel{false};
+    CHECK(files_have_same_bytes(a, b, &cancel));
+    cancel = true;
+    CHECK_FALSE(files_have_same_bytes(a, b, &cancel));
 }
 
 TEST_CASE("A search is bounded in depth, folders and matches", "[engine][AUD-50]")
