@@ -301,7 +301,7 @@ TEST_CASE("A search with several matches offers them, and the user picks", "[app
     REQUIRE(rig.relink.choices().size() == 1);
     REQUIRE(rig.relink.choices()[0].candidates.size() == 2);
     CHECK(rig.relink.choices()[0].missing == fs::path("media") / "loop.wav");
-    CHECK_THAT(rig.relink.report(), ContainsSubstring("need a choice"));
+    CHECK_THAT(rig.relink.report(), ContainsSubstring("1 file needs a choice"));
 
     CHECK_FALSE(rig.relink.choose(0, 5).empty());
     CHECK(rig.relink.choose(0, 1).empty());
@@ -365,6 +365,82 @@ TEST_CASE("A search needs something missing, folders, and no search under way", 
     CHECK_FALSE(rig.relink.search({rig.scratch.path()})); // one at a time
     rig.relink.cancel_search();
     (void)rig.settle();
+}
+
+TEST_CASE("A search that did not go everywhere links nothing by itself", "[app][AUD-50]")
+{
+    Rig rig;
+    // Deeper than a search goes, so it cannot say that there is no other match.
+    fs::path deep = "a";
+    for (int n = 0; n < 33; ++n) {
+        deep /= "a";
+    }
+    (void)rig.found_copy("other.wav", deep.string());
+    (void)rig.found_copy("loop.wav");
+
+    REQUIRE(rig.relink.search({rig.scratch.path() / "found"}));
+    CHECK(rig.settle());
+
+    CHECK(rig.grid().slot(0, 0).offline);
+    REQUIRE(rig.relink.choices().size() == 1);
+    REQUIRE(rig.relink.choices()[0].candidates.size() == 1);
+    CHECK_THAT(rig.relink.report(), ContainsSubstring("1 file needs a choice"));
+    CHECK(rig.relink.choose(0, 0).empty());
+    CHECK_FALSE(rig.grid().slot(0, 0).offline);
+}
+
+TEST_CASE("Two missing files of one name are not both linked to a single match", "[app][AUD-50]")
+{
+    Rig rig(false);
+    // The "kick.wav" of two kits, referenced in place, both gone.
+    for (const std::string kit : {"808", "909"}) {
+        const fs::path file = rig.scratch.path() / "kits" / kit / "kick.wav";
+        fs::create_directories(file.parent_path());
+        evenflow::test::write_file(
+            file, float_wav_file(48000, {constant(4800, kit == "808" ? 0.25f : 0.75f)}));
+        (void)rig.session.project().import_audio_clip(
+            rig.session.project().tracks()[0].id, kit == "808" ? 0 : 1, file, false,
+            MediaStorage::reference);
+    }
+    rig.session.save();
+    fs::remove_all(rig.scratch.path() / "kits");
+    rig.session.open(rig.folder);
+    REQUIRE(rig.relink.missing().size() == 2);
+    (void)rig.found_copy("kick.wav", "808");
+
+    REQUIRE(rig.relink.search({rig.scratch.path() / "found"}));
+    CHECK(rig.settle());
+
+    CHECK(rig.grid().slot(0, 0).offline);
+    CHECK(rig.grid().slot(0, 1).offline);
+    REQUIRE(rig.relink.choices().size() == 2);
+    // The user says whose it is; the other stays offline.
+    CHECK(rig.relink.choose(0, 0).empty());
+    CHECK_FALSE(rig.grid().slot(0, 0).offline);
+    CHECK(rig.grid().slot(0, 1).offline);
+    CHECK(rig.relink.choices().size() == 1);
+}
+
+TEST_CASE("A choice is dropped once its file is no longer offline", "[app][AUD-50]")
+{
+    Rig rig;
+    // Another file stays missing.
+    fs::remove(rig.folder / "media" / "pad.wav");
+    rig.session.open(rig.folder);
+    const fs::path first = rig.found_copy("loop.wav", "one");
+    const fs::path other = rig.scratch.path() / "found" / "two" / "loop.wav";
+    fs::create_directories(other.parent_path());
+    evenflow::test::write_file(other, float_wav_file(48000, {constant(4800, 0.75f)}));
+    REQUIRE(rig.relink.search({rig.scratch.path() / "found"}));
+    CHECK(rig.settle());
+    REQUIRE(rig.relink.choices().size() == 1);
+
+    // Linked without the model.
+    CHECK(rig.grid().relink_media({{.missing = fs::path("media") / "loop.wav", .file = first}}).empty());
+    REQUIRE(rig.relink.missing().size() == 1);
+    CHECK(rig.relink.poll());
+
+    CHECK(rig.relink.choices().empty());
 }
 
 TEST_CASE("A search that ends after another Project was opened is dropped", "[app][AUD-50]")

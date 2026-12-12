@@ -80,6 +80,17 @@ bool MediaRelinkModel::poll()
         not_found_.clear();
         report_.clear();
     }
+    // A choice for a file that is no longer offline (linked another way, or
+    // its clips deleted) is none.
+    if (!choices_.empty()) {
+        const std::vector<engine::OfflineMedia> offline = session_.project().offline_media();
+        const auto dropped = std::erase_if(choices_, [&](const Choice& choice) {
+            return std::ranges::none_of(offline, [&](const engine::OfflineMedia& media) {
+                return media.file == choice.missing;
+            });
+        });
+        changed = changed || dropped > 0;
+    }
     auto outcome = service_.take_result();
     if (!outcome) {
         return changed;
@@ -97,6 +108,9 @@ bool MediaRelinkModel::poll()
     // Only what is still offline can be linked.
     const std::vector<engine::OfflineMedia> offline = session_.project().offline_media();
     std::vector<GridModel::MediaLink> links;
+    // A search that did not go everywhere cannot know that a match is the only
+    // one, so it links nothing by itself.
+    const bool complete = !outcome->result.cancelled && !outcome->result.truncated;
     for (std::size_t n = 0; n < outcome->wanted.size() && n < outcome->result.matches.size(); ++n) {
         const std::filesystem::path& wanted = outcome->wanted[n];
         const auto& matches = outcome->result.matches[n];
@@ -105,9 +119,15 @@ bool MediaRelinkModel::poll()
         if (!still) {
             continue;
         }
-        if (matches.size() == 1) {
+        // Two missing files of one name (the "kick.wav" of two kits) have the
+        // same matches: which is whose is for the user to say.
+        const bool only_one_so_named =
+            std::ranges::count_if(outcome->wanted, [&](const std::filesystem::path& other) {
+                return engine::same_media_name(other, wanted);
+            }) == 1;
+        if (matches.size() == 1 && complete && only_one_so_named) {
             links.push_back({.missing = wanted, .file = matches.front()});
-        } else if (matches.size() > 1) {
+        } else if (!matches.empty()) {
             choices_.push_back({.missing = wanted, .candidates = matches});
         } else {
             not_found_.push_back(wanted);
@@ -133,7 +153,8 @@ bool MediaRelinkModel::poll()
     }
     report_ += "Linked " + files(linked_files);
     if (!choices_.empty()) {
-        report_ += "; " + files(choices_.size()) + " with several matches need a choice";
+        report_ += "; " + files(choices_.size())
+                   + (choices_.size() == 1 ? " needs a choice" : " need a choice");
     }
     if (!not_found_.empty()) {
         report_ += "; not found:";
