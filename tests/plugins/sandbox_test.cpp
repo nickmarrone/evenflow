@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -529,21 +530,30 @@ TEST_CASE("A slow load on one thread blocks neither the audio thread's blocks no
           "[engine][PLG-13][RT-1][test_plugins][TEST-5]")
 {
     const tp::ScopedLog log;
-    // Every plugin takes this long to load, in the Sandbox that inherits it.
-    tp::set_environment(tp::load_delay_env, "300");
+    // Every plugin takes this long to load, in the Sandbox that inherits it:
+    // long enough that a busy machine still runs the blocks within one load.
+    tp::set_environment(tp::load_delay_env, "1500");
     Sandbox sandbox(sandbox_options());
     tp::clear_environment(tp::load_delay_env);
     const SandboxSlot running = load_effect(sandbox);
     const SandboxSlot leaving = load_effect(sandbox);
 
     SandboxSlot loaded{};
-    std::thread loader([&] { loaded = load_effect(sandbox); });
-    // Give the loader time to be inside the Sandbox's init call.
-    std::this_thread::sleep_for(100ms);
+    std::atomic<bool> load_done = false;
+    std::jthread loader([&] {
+        loaded = load_effect(sandbox);
+        load_done = true;
+    });
+    // The plugin logs its opening before its slow init: from then on the loader
+    // holds the Sandbox's control area until the load is done.
+    const auto waiting = std::chrono::steady_clock::now();
+    while (tp::events_of_kind(tp::read_recorder_log(log.path()), "open").size() < 3) {
+        REQUIRE(std::chrono::steady_clock::now() - waiting < patient);
+        std::this_thread::sleep_for(5ms);
+    }
 
     // The audio thread's blocks go through while the load is in progress.
     const std::vector<float> signal = test_signal(512, 5);
-    const auto before = std::chrono::steady_clock::now();
     std::size_t blocks = 0;
     for (; blocks < 20; ++blocks) {
         REQUIRE(sandbox.begin_block(512));
@@ -556,7 +566,7 @@ TEST_CASE("A slow load on one thread blocks neither the audio thread's blocks no
     }
     // And an unload from this thread does not wait for the load.
     sandbox.unload(leaving);
-    CHECK(std::chrono::steady_clock::now() - before < 200ms);
+    CHECK_FALSE(load_done);
     loader.join();
 
     // The unload was done once the load was.
