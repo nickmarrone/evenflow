@@ -411,3 +411,22 @@ TEST_CASE("LFOs on another track and on the Project move a track's volume togeth
         return played_at(base + 0.2 * sine(5.0, n) + 0.1 * sine(3.0, n));
     });
 }
+
+TEST_CASE("A Range mapping plays the volume between its ends, whatever the fader says",
+          "[engine][MOD-3][MOD-5][MOD-13][MIX-8]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-30.0);
+    const ModulatorId lfo = mix.lfo(track, 5.0);
+    const AmountId amount = mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.3);
+    mix.project.set_amount_range(amount, 0.0, -24.0); // inverted
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const auto played = renderer.render(9600);
+    const double minimum = volume_travel(0.0);
+    const double maximum = volume_travel(-24.0);
+    check_frames(played, 0, [&](std::size_t n) {
+        return played_at(minimum + 0.5 * (sine(5.0, n) + 1.0) * (maximum - minimum));
+    });
+}

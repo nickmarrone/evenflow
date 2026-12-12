@@ -15,10 +15,13 @@
 //  - The value is the Base Value plus the sum of the Offsets, added on the
 //    Destination's travel and clamped to it. Without Amounts it is the Base
 //    Value itself, exactly.
+//  - A Range mapping sets the Base Value in place of the control: it moves along
+//    the travel between the mapping's two ends as its Source does (MOD-3).
 //  - A Base Value moves to a new one in a straight line over the ramp, or at
 //    once where the Destination asks for that (DestinationRange::smoothed).
-//  - An Offset's strength ramps too. One that an edit adds comes in from 0, and
-//    one that an edit takes away, whatever became of its Source, fades out.
+//  - An Offset's strength and a Range mapping's ends ramp too. An Amount that an
+//    edit adds comes in from nothing, and one that an edit takes away, whatever
+//    became of its Source, fades out; also where one mode takes the other's place.
 
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
@@ -53,6 +56,18 @@ struct DestinationRange {
         return {.min = 0.0, .max = max_volume_gain, .curve = Curve::volume, .smoothed = true};
     }
 
+    // A CV level, in volts. CV is not smoothed (CV-5).
+    [[nodiscard]] static constexpr DestinationRange cv_level(double span_volts) noexcept
+    {
+        return {.min = -span_volts, .max = span_volts, .smoothed = false};
+    }
+
+    // The same two for a value as the document has it, which for a volume is in
+    // decibels rather than a gain. A linear value beyond the range has a travel
+    // beyond [0, 1]. Not for the audio thread.
+    [[nodiscard]] double travel_of_setting(double setting) const noexcept;
+    [[nodiscard]] double setting_at(double travel) const noexcept;
+
     // The travel of a value, clamped to [0, 1], and the value at a travel in
     // [0, 1].
     [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
@@ -65,7 +80,7 @@ struct DestinationBlock {
     bool steady = true;
     double value = 0.0;
     const double* values = nullptr;
-    // The Offsets asked for more than the range holds, so it was clamped.
+    // The Amounts asked for more than the range holds, so it was clamped.
     bool clamped = false;
 
     [[nodiscard]] double at(std::size_t frame) const noexcept EVENFLOW_REALTIME
@@ -89,13 +104,14 @@ public:
 
     // Audio thread.
 
-    // The Base Value from the next run() on, in the Destination's units.
+    // The control's value, which is the Base Value without a Range mapping, from
+    // the next run() on, in the Destination's units.
     void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
     // Works out every value for the next `frames` frames. What moves gets to
     // where it is going in `ramp_frames` frames.
     void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
-    // Whether the value is the Base Value alone: no Offset moves it, and none
+    // Whether the value is the control's alone: no Amount moves it, and none
     // that an edit took away is still fading out.
     [[nodiscard]] bool unmodulated(Index destination) const noexcept EVENFLOW_REALTIME;
     // The value over the frames last run; good until the next run().
@@ -135,14 +151,34 @@ private:
         double added = 0.0;
     };
 
+    // A Range mapping (MOD-3): from `low` to `high` on the travel as the Source's
+    // output goes from its lowest to its highest. An end may be beyond the range:
+    // the value is clamped, as an Offset's is.
+    struct RangeMapping {
+        AmountId id{};
+        std::size_t source = 0;
+        double low = 0.0;
+        double high = 0.0;
+        // The ends as they are now.
+        GainRamp low_ramp{};
+        GainRamp high_ramp{};
+        // How much of the Base Value it sets, the rest being the control's: 1 once
+        // it has come in.
+        GainRamp share{};
+        // How far from the control's value it put the Base Value at the last
+        // frame run.
+        double added = 0.0;
+    };
+
     struct Destination {
         ModulationDestination id;
         DestinationRange range;
         std::vector<Offset> offsets{};
+        std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         double base = 0.0;
         // The Base Value as it is now, in the Destination's units.
         GainRamp base_ramp{};
-        // What is left of Offsets that an edit took away, on the travel, on its
+        // What is left of Amounts that an edit took away, on the travel, on its
         // way to 0.
         GainRamp leaving{};
         DestinationBlock block{};

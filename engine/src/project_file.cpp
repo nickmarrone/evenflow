@@ -1078,8 +1078,23 @@ private:
         } catch (const std::out_of_range&) {
             invalid(member(destination, which), "there is no such Destination");
         }
-        if (text(value, "mode") != "offset") {
-            invalid(member(value, "mode"), "an Amount's mode is \"offset\"");
+        const std::string mode = text(value, "mode");
+        if (mode == "range") {
+            if (project.amounts_to(amount.destination).range) {
+                invalid(member(value, "mode"), "a Destination has at most one Range mapping");
+            }
+            const auto end = [&](const char* key) {
+                return std::holds_alternative<TrackVolumeDestination>(amount.destination)
+                           ? decibels(value, key, MixerStrip::max_volume_db)
+                           : number(value, key);
+            };
+            amount.mode = ModulationMode::range;
+            amount.minimum = end("minimum");
+            amount.maximum = end("maximum");
+            return amount;
+        }
+        if (mode != "offset") {
+            invalid(member(value, "mode"), "an Amount's mode is \"offset\" or \"range\"");
         }
         amount.strength = number(value, "strength");
         if (!(amount.strength >= ModulationAmount::min_strength &&
@@ -1306,8 +1321,20 @@ std::string project_document(const Project& project)
                 destination.add("kind", Value::string("cv_level"));
                 destination.add("device", id_value(level->device));
             }
-            entry.add("mode", Value::string("offset"));
-            entry.add("strength", Value::number(amount.strength));
+            if (amount.mode == ModulationMode::offset) {
+                entry.add("mode", Value::string("offset"));
+                entry.add("strength", Value::number(amount.strength));
+                continue;
+            }
+            // In the Destination's units (MOD-3): a volume's are decibels.
+            const auto end = [&amount](double value) {
+                return std::holds_alternative<TrackVolumeDestination>(amount.destination)
+                           ? decibels_value(value)
+                           : Value::number(value);
+            };
+            entry.add("mode", Value::string("range"));
+            entry.add("minimum", end(amount.minimum));
+            entry.add("maximum", end(amount.maximum));
         }
     }
     return json::write(root);

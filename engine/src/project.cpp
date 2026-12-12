@@ -439,6 +439,42 @@ void Project::set_amount_strength(AmountId amount, double strength)
 {
     ModulationAmount& target = this->amount(amount);
     target.strength = checked_strength(strength);
+    target.mode = ModulationMode::offset;
+    target.minimum = target.maximum = 0.0;
+}
+
+void Project::set_amount_range(AmountId amount, double minimum, double maximum)
+{
+    ModulationAmount& target = this->amount(amount);
+    const auto checked = [&target](double value) {
+        if (std::holds_alternative<TrackVolumeDestination>(target.destination)) {
+            return checked_volume(value);
+        }
+        if (!std::isfinite(value)) {
+            throw std::invalid_argument("Project: a CV level is a number of volts");
+        }
+        return value;
+    };
+    minimum = checked(minimum);
+    maximum = checked(maximum);
+    if (target.mode != ModulationMode::range && amounts_to(target.destination).range) {
+        throw std::invalid_argument("Project: a Destination has at most one Range mapping");
+    }
+    target.mode = ModulationMode::range;
+    target.strength = ModulationAmount::default_strength;
+    target.minimum = minimum;
+    target.maximum = maximum;
+}
+
+DestinationAmounts Project::amounts_to(const ModulationDestination& destination) const noexcept
+{
+    DestinationAmounts found;
+    for (const ModulationAmount& amount : amounts_) {
+        if (amount.destination == destination) {
+            (amount.mode == ModulationMode::range ? found.range : found.offsets) = true;
+        }
+    }
+    return found;
 }
 
 void Project::remove_amount(AmountId amount)

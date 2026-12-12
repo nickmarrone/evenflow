@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <vector>
@@ -42,6 +43,16 @@ ModulationAmount offset(std::uint64_t id, std::uint64_t source, double strength,
             .source = ModulatorId{source},
             .destination = destination,
             .strength = strength};
+}
+
+ModulationAmount range(std::uint64_t id, std::uint64_t source, double minimum, double maximum)
+{
+    return {.id = AmountId{id},
+            .source = ModulatorId{source},
+            .destination = volume,
+            .mode = ModulationMode::range,
+            .minimum = minimum,
+            .maximum = maximum};
 }
 
 // One Destination, with the LFOs and Amounts given.
@@ -247,4 +258,122 @@ TEST_CASE("An Offset that an edit takes away fades out, with its LFO gone or not
     CHECK(last.values.at(last.index).steady);
     CHECK(last.values.at(last.index).value == 1.0);
     CHECK(last.values.modulated(volume) == std::nullopt);
+}
+
+TEST_CASE("A Range mapping sets the Base Value between its two ends", "[engine][MOD-1][MOD-3]")
+{
+    // Either way up.
+    const double minimum = GENERATE(-3.0, 2.0);
+    const double maximum = -1.0 - minimum;
+    // The control's value, 4, plays no part, and moving it changes nothing.
+    One one(ten, 4.0, {lfo(1, 375.0)}, {range(1, 1, minimum, maximum)}); // a cycle is 128 frames
+    std::vector<double> values = one.run(1000);
+    one.values.set_base(one.index, -4.0);
+    const std::vector<double> rest = one.run(1000);
+    values.insert(values.end(), rest.begin(), rest.end());
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        const double part = 0.5 * (sine(375.0, n) + 1.0);
+        REQUIRE(values[n] == Approx(minimum + part * (maximum - minimum)).margin(1e-9));
+    }
+    CHECK(*std::ranges::min_element(values) == Approx(-3.0));
+    CHECK(*std::ranges::max_element(values) == Approx(2.0));
+    CHECK(values[32] == Approx(maximum)); // the LFO's highest
+    CHECK_FALSE(one.values.unmodulated(one.index));
+    CHECK(one.values.modulated(volume) == std::optional<double>(values.back()));
+}
+
+TEST_CASE("A volume's Range mapping is in decibels and moves along the fader's travel",
+          "[engine][MOD-3][MIX-8]")
+{
+    const double silence = -std::numeric_limits<double>::infinity();
+    One one(DestinationRange::volume(), 1.0, {lfo(1, 375.0)}, {range(1, 1, silence, -6.0)});
+    const std::vector<double> values = one.run(128);
+    CHECK(values[32] == Approx(db_to_gain(-6.0)));
+    CHECK(values[96] == Approx(0.0).margin(1e-12));
+    CHECK(values[0] == Approx(volume_gain_at(0.5 * volume_travel(-6.0))));
+}
+
+TEST_CASE("Offsets add to what a Range mapping sets, and the sum is clamped",
+          "[engine][MOD-1][MOD-3]")
+{
+    One one(ten, 0.0, {lfo(1, 50.0), lfo(2, 170.0)}, {offset(1, 2, 0.1), range(2, 1, 0.0, 4.5)});
+    const std::vector<double> values = one.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        const double asked = 2.25 * (sine(50.0, n) + 1.0) + sine(170.0, n);
+        REQUIRE(values[n] == Approx(std::clamp(asked, -5.0, 5.0)).margin(1e-9));
+    }
+}
+
+TEST_CASE("A Range mapping with an end beyond the range is clamped there, and says so",
+          "[engine][MOD-1][MOD-3]")
+{
+    One one(ten, 0.0, {lfo(1, 375.0)}, {range(1, 1, 0.0, 8.0)});
+    const std::vector<double> values = one.run(128);
+    CHECK(one.values.at(one.index).clamped);
+    CHECK(*std::ranges::max_element(values) == 5.0);
+    CHECK(values[0] == Approx(4.0));
+}
+
+TEST_CASE("A Range mapping comes in, changes and goes without a step",
+          "[engine][MOD-3][MOD-12][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    One plain(ten, -4.0, lfos, {});
+    std::vector<double> values = plain.run(240); // the LFO is at its peak
+    const auto go_on = [&values](One& next, const One& previous) {
+        next.values.take_over_from(previous.values);
+        // The edit after this one comes in the middle of the ramp.
+        const std::vector<double> part = next.run(ramp / 2);
+        values.insert(values.end(), part.begin(), part.end());
+    };
+    One mapped(ten, -4.0, lfos, {range(1, 1, -4.0, 4.0)});
+    go_on(mapped, plain);
+    One moved(ten, -4.0, lfos, {range(1, 1, 3.0, -2.0)}); // its ends swap over
+    go_on(moved, mapped);
+    One switched(ten, -4.0, lfos, {offset(1, 1, 0.3)}); // the same Amount, now an Offset
+    go_on(switched, moved);
+    One back(ten, -4.0, lfos, {range(1, 1, -4.0, 4.0)});
+    go_on(back, switched);
+    One other(ten, -4.0, lfos, {range(2, 1, 4.0, -4.0)}); // another in its place
+    go_on(other, back);
+    One last(ten, -4.0, {}, {});
+    go_on(last, other);
+    const std::vector<double> rest = last.run(ramp);
+    values.insert(values.end(), rest.begin(), rest.end());
+    // Ten either way over 100 frames is the most that any two ramps make.
+    CHECK(largest_step(values) < 0.2);
+    CHECK(rest.back() == Approx(-4.0));
+    CHECK(last.values.unmodulated(last.index));
+}
+
+TEST_CASE("A Range mapping goes on across an edit as if there had been none",
+          "[engine][MOD-3][RT-2][MOD-13]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    One before(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
+    One whole(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
+    std::vector<double> values = before.run(300);
+    One after(ten, 1.0, {lfo(7, 3.0), lfo(1, 50.0)}, {range(1, 1, -2.0, 4.0)});
+    after.values.take_over_from(before.values);
+    const std::vector<double> rest = after.run(300);
+    values.insert(values.end(), rest.begin(), rest.end());
+    const std::vector<double> expected = whole.run(600);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(expected[n]).margin(1e-12));
+    }
+}
+
+TEST_CASE("A setting of the document is found on the travel and back", "[engine][MOD-3][MIX-8]")
+{
+    const DestinationRange fader = DestinationRange::volume();
+    CHECK(fader.travel_of_setting(-6.0) == Approx(volume_travel(-6.0)));
+    CHECK(fader.setting_at(fader.travel_of_setting(-6.0)) == Approx(-6.0));
+    CHECK(fader.setting_at(0.0) == -std::numeric_limits<double>::infinity());
+    CHECK(fader.setting_at(1.0) == Approx(6.0));
+    const DestinationRange level = DestinationRange::cv_level(10.0);
+    CHECK(level.travel_of_setting(5.0) == Approx(0.75));
+    CHECK(level.setting_at(0.25) == Approx(-5.0));
 }

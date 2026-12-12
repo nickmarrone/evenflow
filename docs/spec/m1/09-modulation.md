@@ -6,9 +6,9 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 
 - **MOD-1** A Destination's value is its Base Value plus the sum of its Offset Amounts, clamped to its range. The Base Value comes from its Range mapping if it has one, otherwise from its control. (Automation joins in milestone 3, between the Range mapping and the control.)
 - **MOD-2** An Offset Amount is a signed fraction of the Destination's full range, −100 % to +100 %, applied to the Source's output, which runs from −1 to +1 for bipolar Sources and 0 to 1 for unipolar ones.
-- **MOD-3** A Range mapping has a minimum and a maximum in the Destination's own units; the Source's lowest output gives the minimum and its highest the maximum. The minimum may be above the maximum to invert.
+- **MOD-3** A Range mapping has a minimum and a maximum in the Destination's own units; the Source's lowest output gives the minimum and its highest the maximum. The minimum may be above the maximum to invert. In between, the value moves along the Destination's own travel: a volume's along its fader's *(proposed)*.
 - **MOD-4** Each Amount has a curve that bends the Source's output before scaling: −100 % to +100 %, default 0 (straight) *(proposed)*.
-- **MOD-5** A Destination has at most one Range mapping. While it has one, its own control is shown as driven and cannot be moved.
+- **MOD-5** A Destination has at most one Range mapping. While it has one, its own control is shown as driven and cannot be moved; it keeps its value, which counts again once the Range mapping is gone *(proposed)*.
 - **MOD-6** A parameter shows distinct marks for *modulated* (Offsets present) and *driven* (Range mapping), and shows its current value moving.
 - **MOD-7** Every Amount is itself a Destination (its strength), so a Source can modulate another Source's Amount.
 - **MOD-8** A Destination with discrete values (a switch, a list) moves in steps: the modulated value is rounded to the nearest step.
@@ -17,7 +17,7 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 
 ## Making mappings
 
-- **MOD-10** To map, the user picks a Source and then clicks a parameter, the touched parameter of a plugin ([PLG-21](06-plugins.md)), or a CV output device's level. A new mapping from a Macro is a Range mapping; from any other Source, an Offset. Either can be switched afterwards.
+- **MOD-10** To map, the user picks a Source and then clicks a parameter, the touched parameter of a plugin ([PLG-21](06-plugins.md)), or a CV output device's level. A new mapping from a Macro is a Range mapping; from any other Source, an Offset. Either can be switched afterwards. An Offset that becomes a Range mapping covers what it covered around the control's value, so the sound does not jump; a Range mapping that becomes an Offset moves the Destination as far as before, around the control's value *(proposed)*.
 - **MOD-11** A Source on one track may drive Destinations on any track; a Source on the Project may drive anything. Duplicating a track copies the Amounts that reach its Destinations: where the Source is the track's own Modulator the copy's Modulator takes its place, otherwise the Source stays the same. What the track's Modulators do to other tracks is not copied, so the other tracks stay as they were *(proposed)*.
 - **MOD-12** Removing a Source removes its Amounts; removing a Destination removes the Amounts that reach it. Both are undoable. While playing, an Amount that comes or goes fades in or out over a few milliseconds rather than making the value jump *(proposed)*.
 

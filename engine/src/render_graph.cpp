@@ -1370,11 +1370,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             const auto index = static_cast<std::size_t>(found);
             CvLine& line = cv_lines_[index];
             line.volts += device.level_volts;
-            // CV is not smoothed (CV-5), so a new level is there at once.
-            const DestinationValues::Index level =
-                destinations_.add(CvLevelDestination{device.id}, {.min = -line.span_volts,
-                                                                  .max = line.span_volts,
-                                                                  .smoothed = false});
+            const DestinationValues::Index level = destinations_.add(
+                CvLevelDestination{device.id}, DestinationRange::cv_level(line.span_volts));
             destinations_.set_base(level, device.level_volts);
             cv_levels_.push_back({.id = device.id, .line = index, .level = level});
         };

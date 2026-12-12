@@ -53,8 +53,9 @@ struct CvLevelDestination {
 };
 using ModulationDestination = std::variant<TrackVolumeDestination, CvLevelDestination>;
 
-// How an Amount moves its Destination (ADR 0010). Range comes later.
-enum class ModulationMode : std::uint8_t { offset };
+// How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
+// Value, and a Range mapping sets it (MOD-3), in place of the control.
+enum class ModulationMode : std::uint8_t { offset, range };
 
 // A Modulation Amount: one connection from a Source to a Destination.
 struct ModulationAmount {
@@ -70,11 +71,24 @@ struct ModulationAmount {
     ModulatorId source{};
     ModulationDestination destination;
     ModulationMode mode = ModulationMode::offset;
-    // A fraction of the Destination's full range, applied to the Source's
-    // output (MOD-2).
+    // An Offset's: a fraction of the Destination's full range, applied to the
+    // Source's output (MOD-2). A Range mapping has the default one.
     double strength = default_strength;
+    // A Range mapping's (MOD-3): where the Source's lowest and highest output put
+    // the Destination, in its own units: a volume in dB, -infinity for silence, or
+    // a CV level in volts. The minimum may be above the maximum. An Offset has 0.
+    double minimum = 0.0;
+    double maximum = 0.0;
 
     friend bool operator==(const ModulationAmount&, const ModulationAmount&) = default;
+};
+
+// What kinds of Amount reach a Destination (MOD-6).
+struct DestinationAmounts {
+    bool offsets = false; // modulated
+    bool range = false;   // driven, its own control set aside (MOD-5)
+
+    [[nodiscard]] bool any() const noexcept { return offsets || range; }
 };
 
 } // namespace evenflow::engine
