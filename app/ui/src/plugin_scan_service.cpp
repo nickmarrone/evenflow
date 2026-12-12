@@ -43,7 +43,7 @@ PluginScanResult run_scan(const PluginScanSetup& setup, const std::atomic<bool>&
         options.scanner = setup.scanner;
         options.timeout = setup.timeout;
         options.cancel = &cancel;
-        result.report = engine::scan_clap_plugins(setup.folders, cache, options);
+        result.report = engine::scan_plugins(setup.folders, cache, options);
         result.cancelled = result.report.cancelled;
         try {
             if (!setup.cache_file.empty()) {

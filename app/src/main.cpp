@@ -710,7 +710,7 @@ private:
         // The folders are the standard ones and the user's, as the plugins page
         // left them (PLG-1); a settings file that cannot be read means the
         // defaults, and the page says so.
-        auto standard = engine::standard_clap_folders(engine::scan_environment_from_process());
+        auto standard = engine::standard_plugin_folders(engine::scan_environment_from_process());
         const auto settings_file = plugin_settings_file(path_of(settings_folder()));
         std::string trouble;
         PluginSettings saved = load_plugin_settings(settings_file, &trouble).value_or(PluginSettings{});

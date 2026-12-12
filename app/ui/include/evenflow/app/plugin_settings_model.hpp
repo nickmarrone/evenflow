@@ -32,7 +32,7 @@ namespace evenflow::app {
 class PluginSettingsModel {
 public:
     struct Setup {
-        // The platform's own folders (engine::standard_clap_folders()).
+        // The platform's own folders (engine::standard_plugin_folders()).
         std::vector<engine::ScanFolder> standard;
         PluginSettings settings = {};
         std::filesystem::path settings_file; // where the choices are kept

@@ -121,7 +121,8 @@ std::optional<std::vector<std::string>> split_fields(std::string_view line)
 
 void append_plugin_line(std::string& out, const PluginInfo& plugin)
 {
-    out += "plugin";
+    out += "plugin\t";
+    out += plugin_format_word(plugin.format);
     for (const std::string* field :
          {&plugin.id, &plugin.name, &plugin.vendor, &plugin.version, &plugin.description}) {
         out += '\t';
@@ -134,20 +135,32 @@ void append_plugin_line(std::string& out, const PluginInfo& plugin)
     out += '\n';
 }
 
-// The fields of a "plugin" line, `file` left empty.
-std::optional<PluginInfo> plugin_from_fields(const std::vector<std::string>& fields)
+// The fields of a "plugin" line, `file` left empty. Lines written before the
+// format was recorded (`with_format` false) are all CLAP.
+std::optional<PluginInfo> plugin_from_fields(const std::vector<std::string>& fields,
+                                             bool with_format = true)
 {
-    constexpr std::size_t fixed_fields = 6;  // the word "plugin", then five texts
+    // The word "plugin", the format's word, then five texts.
+    const std::size_t first = with_format ? 2 : 1;
+    const std::size_t fixed_fields = first + 5;
     if (fields.size() < fixed_fields || fields[0] != "plugin") {
         return std::nullopt;
     }
     PluginInfo plugin;
-    plugin.id = fields[1];
-    plugin.name = fields[2];
-    plugin.vendor = fields[3];
-    plugin.version = fields[4];
-    plugin.description = fields[5];
-    plugin.features.assign(fields.begin() + fixed_fields, fields.end());
+    if (with_format) {
+        const auto format = plugin_format_from_word(fields[1]);
+        if (!format) {
+            return std::nullopt;
+        }
+        plugin.format = *format;
+    }
+    plugin.id = fields[first];
+    plugin.name = fields[first + 1];
+    plugin.vendor = fields[first + 2];
+    plugin.version = fields[first + 3];
+    plugin.description = fields[first + 4];
+    plugin.features.assign(fields.begin() + static_cast<std::ptrdiff_t>(fixed_fields),
+                           fields.end());
     return plugin;
 }
 
@@ -162,7 +175,7 @@ bool parse_integer(const std::string& text, Integer& value)
 // "end" and a newline and have nothing after it. Returns false if it does not,
 // or if `visit` does.
 template <typename Visit>
-bool for_each_line(std::string_view text, std::string_view header, Visit&& visit)
+bool for_each_line(std::string_view text, std::span<const std::string_view> headers, Visit&& visit)
 {
     std::size_t position = 0;
     bool first = true;
@@ -174,7 +187,7 @@ bool for_each_line(std::string_view text, std::string_view header, Visit&& visit
         const auto line = text.substr(position, newline - position);
         position = newline + 1;
         if (first) {
-            if (line != header) {
+            if (std::find(headers.begin(), headers.end(), line) == headers.end()) {
                 return false;
             }
             first = false;
@@ -190,9 +203,13 @@ bool for_each_line(std::string_view text, std::string_view header, Visit&& visit
     return false;  // no "end"
 }
 
-constexpr std::string_view scanner_header = "evenflow-scan 1";
-// Version 2 added crash records and keeps times in the file clock's own ticks.
-constexpr std::string_view cache_header = "evenflow-scan-cache 2";
+// Version 2 added each plugin's format.
+constexpr std::string_view scanner_header = "evenflow-scan 2";
+// Version 2 added crash records and keeps times in the file clock's own ticks;
+// version 3 added each plugin's format. A version 2 cache is still read, its
+// plugins all CLAP.
+constexpr std::string_view cache_header = "evenflow-scan-cache 3";
+constexpr std::string_view cache_header_without_formats = "evenflow-scan-cache 2";
 
 // The kinds of failure a crash record can hold, as words in the text form.
 std::string_view crash_kind_word(ScanFailureKind kind)
@@ -213,10 +230,10 @@ std::optional<ScanFailureKind> crash_kind_from_word(std::string_view word)
 
 // ---- Files ------------------------------------------------------------------
 
-bool has_clap_extension(const fs::path& path)
+// Whether `path`'s extension is `wanted` (".clap"), ignoring ASCII case.
+bool has_extension(const fs::path& path, std::string_view wanted)
 {
     const auto extension = path.extension().native();
-    constexpr std::string_view wanted = ".clap";
     if (extension.size() != wanted.size()) {
         return false;
     }
@@ -263,6 +280,20 @@ ScanFailure failure_of(const fs::path& file, ScanFailureKind kind, std::string d
     return {file, kind, std::move(detail)};
 }
 
+// The paths as enabled folders, each once, in their first places.
+std::vector<ScanFolder> enabled_once(std::vector<fs::path> paths)
+{
+    std::vector<ScanFolder> folders;
+    for (fs::path& path : paths) {
+        const bool repeated = std::any_of(folders.begin(), folders.end(),
+                                          [&](const ScanFolder& f) { return f.path == path; });
+        if (!repeated) {
+            folders.push_back({std::move(path), true});
+        }
+    }
+    return folders;
+}
+
 } // namespace
 
 // ---- Wire format ------------------------------------------------------------
@@ -286,7 +317,8 @@ std::string encode_scanner_output(const ScannerOutput& output)
 std::optional<ScannerOutput> decode_scanner_output(std::string_view text)
 {
     ScannerOutput output;
-    const bool ok = for_each_line(text, scanner_header, [&](std::string_view line) {
+    const std::string_view headers[] = {scanner_header};
+    const bool ok = for_each_line(text, headers, [&](std::string_view line) {
         const auto fields = split_fields(line);
         if (!fields) {
             return false;
@@ -306,6 +338,32 @@ std::optional<ScannerOutput> decode_scanner_output(std::string_view text)
         return std::nullopt;
     }
     return output;
+}
+
+// ---- Formats ----------------------------------------------------------------
+
+std::string_view plugin_format_word(PluginFormat format) noexcept
+{
+    switch (format) {
+    case PluginFormat::vst3: return "vst3";
+    case PluginFormat::clap: break;
+    }
+    return "clap";
+}
+
+std::optional<PluginFormat> plugin_format_from_word(std::string_view word) noexcept
+{
+    for (const PluginFormat format : {PluginFormat::clap, PluginFormat::vst3}) {
+        if (word == plugin_format_word(format)) {
+            return format;
+        }
+    }
+    return std::nullopt;
+}
+
+PluginFormat plugin_format_of(const fs::path& file)
+{
+    return has_extension(file, ".vst3") ? PluginFormat::vst3 : PluginFormat::clap;
 }
 
 // ---- Where to look ----------------------------------------------------------
@@ -360,26 +418,56 @@ std::vector<ScanFolder> standard_clap_folders(const ScanEnvironment& environment
         start = end + 1;
     }
 
-    std::vector<ScanFolder> folders;
-    for (fs::path& path : paths) {
-        const bool repeated = std::any_of(folders.begin(), folders.end(),
-                                          [&](const ScanFolder& f) { return f.path == path; });
-        if (!repeated) {
-            folders.push_back({std::move(path), true});
+    return enabled_once(std::move(paths));
+}
+
+std::vector<ScanFolder> standard_vst3_folders(const ScanEnvironment& environment)
+{
+    std::vector<fs::path> paths;
+#if defined(_WIN32)
+    if (!environment.common_program_files.empty()) {
+        paths.push_back(environment.common_program_files / "VST3");
+    }
+    if (!environment.local_app_data.empty()) {
+        paths.push_back(environment.local_app_data / "Programs" / "Common" / "VST3");
+    }
+#elif defined(__APPLE__)
+    paths.push_back("/Library/Audio/Plug-Ins/VST3");
+    if (!environment.home.empty()) {
+        paths.push_back(environment.home / "Library" / "Audio" / "Plug-Ins" / "VST3");
+    }
+#else
+    if (!environment.home.empty()) {
+        paths.push_back(environment.home / ".vst3");
+    }
+    paths.push_back("/usr/lib/vst3");
+    paths.push_back("/usr/local/lib/vst3");
+#endif
+    return enabled_once(std::move(paths));
+}
+
+std::vector<ScanFolder> standard_plugin_folders(const ScanEnvironment& environment)
+{
+    std::vector<fs::path> paths;
+    for (const auto& folders : {standard_clap_folders(environment), standard_vst3_folders(environment)}) {
+        for (const ScanFolder& folder : folders) {
+            paths.push_back(folder.path);
         }
     }
-    return folders;
+    return enabled_once(std::move(paths));
 }
 
 bool is_instrument(const PluginInfo& plugin) noexcept
 {
-    // CLAP's feature names (clap/plugin-features.h).
-    return has_feature(plugin, "instrument");
+    // CLAP's feature names (clap/plugin-features.h); VST3's subcategories
+    // (ivstaudioprocessor.h), such as "Instrument|Synth", split at the bars.
+    return has_feature(plugin, plugin.format == PluginFormat::vst3 ? "Instrument" : "instrument");
 }
 
 bool is_audio_effect(const PluginInfo& plugin) noexcept
 {
-    return has_feature(plugin, "audio-effect") && !is_instrument(plugin);
+    return has_feature(plugin, plugin.format == PluginFormat::vst3 ? "Fx" : "audio-effect") &&
+           !is_instrument(plugin);
 }
 
 fs::path clap_module_path(const fs::path& file)
@@ -393,7 +481,7 @@ fs::path clap_module_path(const fs::path& file)
     return file;
 }
 
-std::vector<fs::path> find_clap_files(std::span<const ScanFolder> folders)
+std::vector<fs::path> find_plugin_files(std::span<const ScanFolder> folders)
 {
     constexpr int deepest = 8;  // also ends a symbolic link loop
     std::set<fs::path> seen;
@@ -412,20 +500,32 @@ std::vector<fs::path> find_clap_files(std::span<const ScanFolder> folders)
             const fs::path& path = it->path();
             std::error_code status_error;
             const bool is_directory = it->is_directory(status_error);
-            if (!has_clap_extension(path)) {
+            const bool vst3 = has_extension(path, ".vst3");
+            if (!vst3 && !has_extension(path, ".clap")) {
                 if (is_directory && it.depth() >= deepest) {
                     it.disable_recursion_pending();
                 }
                 continue;
             }
-#ifdef __APPLE__
-            const bool is_plugin = is_directory || it->is_regular_file(status_error);
             if (is_directory) {
                 it.disable_recursion_pending();  // a bundle, not a folder to look in
             }
+            // A VST3 plugin is a bundle; on Windows an older one may be a
+            // single file. A CLAP plugin is a file, or a bundle on macOS.
+#ifdef _WIN32
+            constexpr bool vst3_files = true;
 #else
-            const bool is_plugin = !is_directory && it->is_regular_file(status_error);
+            constexpr bool vst3_files = false;
 #endif
+#ifdef __APPLE__
+            constexpr bool clap_bundles = true;
+#else
+            constexpr bool clap_bundles = false;
+#endif
+            const bool as_bundle = vst3 || clap_bundles;
+            const bool as_file = !vst3 || vst3_files;
+            const bool is_plugin =
+                is_directory ? as_bundle : as_file && it->is_regular_file(status_error);
             if (!is_plugin) {
                 continue;
             }
@@ -445,7 +545,7 @@ std::vector<fs::path> find_clap_files(std::span<const ScanFolder> folders)
 
 // ---- Asking one file --------------------------------------------------------
 
-FileScan scan_clap_file(const fs::path& file, const ScanOptions& options)
+FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
 {
     FileScan scan;
     const auto fail = [&](ScanFailureKind kind, std::string detail) {
@@ -492,7 +592,7 @@ FileScan scan_clap_file(const fs::path& file, const ScanOptions& options)
     }
     if (outcome.exit_code == scanner_exit_load_failed || output->error) {
         return fail(ScanFailureKind::load_failed,
-                    output->error ? *output->error : "cannot be loaded as a CLAP plugin");
+                    output->error ? *output->error : "cannot be loaded as a plugin");
     }
 
     scan.plugins = output->plugins;
@@ -687,7 +787,9 @@ ScanCache ScanCache::from_text(std::string_view text)
     ScanCache cache;
     fs::path current;
     bool have_file = false;
-    const bool ok = for_each_line(text, cache_header, [&](std::string_view line) {
+    const bool with_formats = text.starts_with(cache_header);
+    const std::string_view headers[] = {cache_header, cache_header_without_formats};
+    const bool ok = for_each_line(text, headers, [&](std::string_view line) {
         const auto fields = split_fields(line);
         if (!fields) {
             return false;
@@ -717,7 +819,7 @@ ScanCache ScanCache::from_text(std::string_view text)
             cache.crashes_[path_from_utf8((*fields)[1])] = std::move(crashes);
             return true;
         }
-        auto plugin = plugin_from_fields(*fields);
+        auto plugin = plugin_from_fields(*fields, with_formats);
         if (!plugin || !have_file) {
             return false;
         }
@@ -730,11 +832,11 @@ ScanCache ScanCache::from_text(std::string_view text)
 
 // ---- Scanning folders -------------------------------------------------------
 
-ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
+ScanReport scan_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
                              const ScanOptions& options)
 {
     ScanReport report;
-    const std::vector<fs::path> files = find_clap_files(folders);
+    const std::vector<fs::path> files = find_plugin_files(folders);
     report.files_found = files.size();
     cache.drop_missing();
 
@@ -765,7 +867,7 @@ ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cac
         }
 
         ++report.files_scanned;
-        FileScan scan = scan_clap_file(file, options);
+        FileScan scan = scan_plugin_file(file, options);
         if (scan.failure && scan.failure->kind == ScanFailureKind::cancelled) {
             report.cancelled = true;  // not the file's fault: nothing is recorded
             break;
