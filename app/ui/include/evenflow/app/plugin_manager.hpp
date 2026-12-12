@@ -25,6 +25,10 @@ struct PluginManagerSetup {
     // Whether plugins load in the background (PluginHosting::loading, PLG-13).
     // Tests that need them loaded when update() returns set `blocking`.
     engine::PluginLoading loading = engine::PluginLoading::background;
+    // How plugins are spread over Sandbox processes, and the plugins set to run
+    // alone (PLG-10): the user's settings, which set_sandbox_options() changes.
+    engine::SandboxMode sandbox_mode = engine::SandboxMode::shared;
+    std::vector<engine::PluginKey> run_alone = {};
 };
 
 // Finds the plugins in the background and tells the engine where they are
@@ -59,6 +63,12 @@ public:
     // Takes a finished scan, if there is one. Returns true if it did, which
     // is when the catalog and the engine's hosting changed.
     bool poll();
+
+    // How plugins are spread over Sandboxes, and which are set to run alone
+    // (PLG-10). Plugins that load from now on go where this says; instances
+    // already loaded stay in the Sandbox they are in until the Project is opened
+    // again. Once a scan has landed it goes to the engine at once.
+    void set_sandbox_options(engine::SandboxMode mode, std::vector<engine::PluginKey> run_alone);
 
     [[nodiscard]] const PluginCatalog& catalog() const noexcept { return catalog_; }
     // Whether the scan is still running.
