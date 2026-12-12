@@ -690,6 +690,36 @@ TEST_CASE("A MIDI Track's Instrument is saved with it", "[engine][PLG-4][TRK-1][
     CHECK(project_document(opened) == document);
 }
 
+TEST_CASE("A VST3 plugin is saved with its format, apart from a CLAP plugin of the same id",
+          "[engine][PLG-1][PLG-4][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    evenflow::engine::PluginInfo synth = instrument_plugin("ABCDEF0123456789ABCDEF0123456789", "Synth");
+    synth.format = evenflow::engine::PluginFormat::vst3;
+    synth.features = {"Instrument", "Synth"};
+    evenflow::engine::PluginInfo vst3_delay = effect_plugin("org.example.delay", "Delay");
+    vst3_delay.format = evenflow::engine::PluginFormat::vst3;
+    vst3_delay.features = {"Fx", "Delay"};
+    (void)project.set_instrument(midi, synth);
+    (void)project.add_plugin_effect(midi, vst3_delay);
+    (void)project.add_plugin_effect(midi, effect_plugin("org.example.delay", "Delay"));
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document, ContainsSubstring(
+                             R"("instrument": {"id": 2, "format": "vst3", "plugin": "ABCDEF0123456789ABCDEF0123456789", "name": "Synth"})"));
+    CHECK_THAT(document, ContainsSubstring(R"({"id": 3, "format": "vst3", "plugin": "org.example.delay")"));
+    CHECK_THAT(document, ContainsSubstring(R"({"id": 4, "format": "clap", "plugin": "org.example.delay")"));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(opened.track(midi).instrument->format == evenflow::engine::PluginFormat::vst3);
+    CHECK(opened.track(midi).plugin_effects[0].format == evenflow::engine::PluginFormat::vst3);
+    CHECK(opened.track(midi).plugin_effects[1].format == evenflow::engine::PluginFormat::clap);
+    CHECK(project_document(opened) == document);
+}
+
 TEST_CASE("A document with an Instrument where none can be, or a broken one, is refused",
           "[engine][PLG-4][PRJ-2]")
 {
