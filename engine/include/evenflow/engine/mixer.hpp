@@ -38,6 +38,36 @@ struct MixerStrip {
 // -infinity. Volumes above max_volume_db are not limited here; callers clamp.
 [[nodiscard]] double db_to_gain(double db) noexcept;
 
+// The volume's travel: its range as a Destination (MOD-2), from 0, silent
+// (-inf dB), to 1, the top of the range (+6 dB). Offsets add to the Base
+// Value's travel, which is then clamped to [0, 1] (MOD-1).
+//
+// The gain is the cube of the travel, scaled to reach +6 dB at the top:
+// gain = max_volume_gain * travel^3 (proposed). It is exactly silent at 0, it
+// rises steadily, and an Offset moves the level by about the same number of
+// decibels anywhere in the upper part of the range, as a fader would. 0 dB is
+// at a travel of about 0.794.
+inline constexpr double max_volume_gain = 1.9952623149688795; // +6 dB
+
+// The gain at a travel, clamped to [0, 1]; NaN is silent.
+[[nodiscard]] inline double volume_gain_at(double travel) noexcept EVENFLOW_REALTIME
+{
+    if (!(travel > 0.0)) {
+        return 0.0;
+    }
+    if (travel >= 1.0) {
+        return max_volume_gain;
+    }
+    return max_volume_gain * travel * travel * travel;
+}
+
+// The travel of a volume in decibels: the inverse of volume_gain_at(), with
+// volumes above +6 dB at 1.
+[[nodiscard]] double volume_travel(double volume_db) noexcept;
+
+// The volume in decibels at a travel, clamped to [0, 1]: -inf at 0.
+[[nodiscard]] double volume_db_at(double travel) noexcept;
+
 // What a pan position does to the left and right channels of a stereo signal.
 struct PanGains {
     double left = 1.0;

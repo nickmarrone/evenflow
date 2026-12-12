@@ -22,6 +22,9 @@ using evenflow::engine::MixerStrip;
 using evenflow::engine::pan_gains;
 using evenflow::engine::Project;
 using evenflow::engine::silenced;
+using evenflow::engine::volume_db_at;
+using evenflow::engine::volume_gain_at;
+using evenflow::engine::volume_travel;
 using evenflow::engine::TrackId;
 using evenflow::test::TempFolder;
 
@@ -48,6 +51,40 @@ TEST_CASE("Volume runs from -inf to +6 dB and starts at 0 dB, which is exactly u
     CHECK(db_to_gain(-6.0) == Approx(0.501187).epsilon(1e-5));
     CHECK(db_to_gain(6.0) == Approx(1.995262).epsilon(1e-5));
     CHECK(db_to_gain(-20.0) == Approx(0.1).epsilon(1e-12));
+}
+
+TEST_CASE("Volume's travel runs from silence to +6 dB along a cubic curve",
+          "[engine][MIX-1][MOD-2]")
+{
+    // The ends are exact: 0 is silent, 1 is the top of the range.
+    CHECK(volume_gain_at(0.0) == 0.0);
+    CHECK(volume_gain_at(1.0) == Approx(db_to_gain(MixerStrip::max_volume_db)).epsilon(1e-15));
+    CHECK(volume_db_at(1.0) == Approx(6.0).epsilon(1e-12));
+    CHECK(volume_db_at(0.0) == -inf);
+    // Halfway along is 18 dB below the top: the cube of one half.
+    CHECK(volume_gain_at(0.5) == Approx(db_to_gain(6.0) / 8.0).epsilon(1e-12));
+    // Beyond the ends it is clamped (MOD-1); NaN is taken as silence.
+    CHECK(volume_gain_at(-0.5) == 0.0);
+    CHECK(volume_gain_at(1.5) == volume_gain_at(1.0));
+    CHECK(volume_gain_at(std::numeric_limits<double>::quiet_NaN()) == 0.0);
+
+    // volume_travel() is its inverse.
+    CHECK(volume_travel(-inf) == 0.0);
+    CHECK(volume_travel(6.0) == Approx(1.0).epsilon(1e-12));
+    CHECK(volume_travel(20.0) == volume_travel(6.0));
+    for (const double db : {-60.0, -20.0, -6.0, 0.0, 3.0}) {
+        CHECK(volume_gain_at(volume_travel(db)) == Approx(db_to_gain(db)).epsilon(1e-12));
+    }
+    // 0 dB is 6 dB below the top: a travel of 10^(-6/60), about 0.794.
+    CHECK(volume_travel(0.0) == Approx(std::pow(10.0, -0.1)).epsilon(1e-12));
+
+    // Monotonic: more travel is never quieter.
+    double last = -1.0;
+    for (int n = 0; n <= 1000; ++n) {
+        const double gain = volume_gain_at(n / 1000.0);
+        CHECK(gain > last);
+        last = gain;
+    }
 }
 
 TEST_CASE("Pan at the centre is 3 dB below hard left or hard right, which are unity",

@@ -20,6 +20,7 @@ Milestone 1 has Audio Tracks and MIDI Tracks feeding Main. Groups, Returns and S
 ## Mixer strip
 
 - **MIX-1** *Volume*: −inf to +6 dB, default 0 dB *(proposed)*.
+- **MIX-8** As a Destination ([MOD-2](09-modulation.md)), volume's range is a travel from 0 (−inf) to 1 (+6 dB), with the gain the cube of the travel scaled to +6 dB, so 0 dB sits at about 0.79 *(proposed)*. Offsets add on the travel and the sum is clamped to it ([MOD-1](09-modulation.md)). The fader itself moves as before.
 - **MIX-2** *Pan*: constant power: a hard-panned side passes at unity (0 dB) and the centre is −3 dB on each side *(proposed)*; reset returns to centre.
 - **MIX-3** *Mute*: silences the track's output.
 - **MIX-4** *Solo*: exclusive by default (soloing a track un-solos others); with a modifier, several tracks can be soloed. While any track is soloed, every unsoloed track is silent.
