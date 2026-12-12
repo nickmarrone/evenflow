@@ -3,7 +3,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
-#include <evenflow/app/engine_hand_over.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -63,9 +63,8 @@ enum class PitchGateSetting : std::uint8_t {
 // Every edit goes to the Project, which counts as an unsaved change (UI-20),
 // and is handed to the engine at once, so it plays from then on (PLG-13). Each
 // is a step of the undo history (PRJ-30); the level changes of one drag are
-// one. Each
-// returns an empty string, or a message for the user saying why it did nothing;
-// none throws. A level's slider moves are handed over at most every
+// one. Each returns an empty string, or a message for the user saying why it did
+// nothing; none throws. A level's slider moves are handed over at most every
 // level_interval (see set_cv_level()).
 //
 // A picker or a menu can stay open while the selection moves, tracks are
@@ -79,14 +78,12 @@ enum class PitchGateSetting : std::uint8_t {
 // UI thread only. The session, the engine and the catalog must outlive it.
 class ChainModel {
 public:
-    using Clock = EngineHandOver::Clock;
     using OutputsSource = std::function<DeviceOutputs()>;
 
     // `outputs` says what the device has now; without it there are no CV
     // outputs and no MIDI ports to choose.
     ChainModel(ProjectSession& session, engine::Engine& engine, const PluginCatalog& catalog,
-               OutputsSource outputs = {},
-               Clock clock = [] { return std::chrono::steady_clock::now(); });
+               OutputsSource outputs = {});
 
     // A track, by identity, in the Project that was open when it was made.
     struct Target {
@@ -274,13 +271,10 @@ public:
                               const std::optional<std::string>& output);
     // The level, in volts, as its slider moves. The Project has it at once; the
     // engine is given it at most every level_interval, because each change
-    // compiles the Project. poll() hands over the last of a drag.
+    // compiles the Project.
     std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
                              Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};
-
-    // Call regularly. Hands the engine what set_cv_level() held back.
-    void poll();
 
     // The level control of a device sending to an output with this span: from
     // minus to plus the span, in volts, 0 V by default (UI-21).
@@ -327,19 +321,16 @@ private:
                                              const std::vector<engine::DeviceId>& missing,
                                              const std::vector<engine::DeviceId>& loading) const;
 
-    // Finds the track, runs `make` on it and hands the Project to the engine if
-    // it says it changed something. `make` returns a message, which means it
-    // changed nothing and why, or an empty string; it may throw. Nothing
-    // escapes: what throws becomes a message.
-    // The edit is recorded as an undo step called `name`.
+    // ProjectEditor::edit() on the track, if it is still there; what throws
+    // becomes a message.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make);
+    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+                     Delivery delivery = {});
 
     ProjectSession& session_;
     engine::Engine& engine_;
     const PluginCatalog& catalog_;
     OutputsSource outputs_;
-    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app

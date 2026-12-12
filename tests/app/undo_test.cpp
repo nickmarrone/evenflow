@@ -60,7 +60,7 @@ struct Rig {
     PluginCatalog catalog;
     ChainModel chain{session, engine, catalog,
                      [] { return DeviceOutputs{{{"Pitch", 10.0}}, {"Synth"}}; }};
-    ClipModel clips{session, engine};
+    ClipModel clips{session};
     NoteEditorModel notes{session, engine};
 
     Rig()

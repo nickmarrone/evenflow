@@ -36,10 +36,7 @@ std::string destination_name(const engine::Project& project,
 
 } // namespace
 
-ModulationModel::ModulationModel(ProjectSession& session, engine::Engine& engine, Clock clock)
-    : session_(session), hand_over_(session, engine, std::move(clock))
-{
-}
+ModulationModel::ModulationModel(ProjectSession& session) : session_(session) {}
 
 const engine::Track* ModulationModel::find(const Target& target) const
 {
@@ -108,22 +105,11 @@ ModulationModel::View ModulationModel::view() const
     return view;
 }
 
-void ModulationModel::poll()
-{
-    hand_over_.poll();
-}
-
 template <class Make>
-std::string ModulationModel::edit(std::string name, Make&& make, Gesture gesture,
-                                  std::chrono::milliseconds interval)
+std::string ModulationModel::edit(std::string name, Make&& make, Gesture gesture, Delivery delivery)
 {
     try {
-        std::string message = make();
-        if (message.empty()) {
-            hand_over_.soon(interval);
-            session_.history().record(std::move(name), gesture);
-        }
-        return message;
+        return session_.editor().edit(std::move(name), std::forward<Make>(make), gesture, delivery);
     } catch (const std::exception&) {
         // What the Project refuses is refused here first; this is for what was
         // missed, so that it is a message and not the end of the app.
@@ -182,7 +168,7 @@ std::string ModulationModel::set_lfo_rate(const Target& target, engine::Modulato
             session_.project().set_lfo_rate(id, rate);
             return {};
         },
-        gesture, drag_interval);
+        gesture, Delivery::every(drag_interval));
 }
 
 // ---- Mapping ------------------------------------------------------------------
@@ -240,7 +226,7 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
             session_.project().set_amount_strength(amount, clamped);
             return {};
         },
-        gesture, drag_interval);
+        gesture, Delivery::every(drag_interval));
 }
 
 std::string ModulationModel::remove_amount(engine::AmountId amount)

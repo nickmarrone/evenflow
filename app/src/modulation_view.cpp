@@ -69,7 +69,6 @@ ModulationView::~ModulationView()
 
 void ModulationView::timerCallback()
 {
-    model_.poll();
     refresh();
 }
 

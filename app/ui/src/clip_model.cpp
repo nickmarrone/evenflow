@@ -198,10 +198,7 @@ std::string time_signature_name(const engine::TimeSignature& signature)
     return std::to_string(signature.numerator) + "/" + std::to_string(signature.denominator);
 }
 
-ClipModel::ClipModel(ProjectSession& session, engine::Engine& engine, Clock clock)
-    : session_(session), hand_over_(session, engine, std::move(clock))
-{
-}
+ClipModel::ClipModel(ProjectSession& session) : session_(session) {}
 
 std::optional<ClipModel::Place> ClipModel::find(const Target& target) const
 {
@@ -413,28 +410,17 @@ ClipModel::View ClipModel::view() const
     return view;
 }
 
-void ClipModel::poll()
-{
-    hand_over_.poll();
-}
-
 template <class Make>
 std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
-                            std::chrono::milliseconds interval, bool settle)
+                            Delivery delivery)
 {
     const std::optional<Place> place = find(target);
     if (!place) {
         return "That clip is no longer in the Project.";
     }
     try {
-        std::string message = make(*place);
-        if (gesture) {
-            hand_over_.soon(interval, settle); // a drag: poll() hands over the last of it
-        } else {
-            hand_over_.now();
-        }
-        session_.history().record(std::move(name), gesture);
-        return message;
+        return session_.editor().edit(
+            std::move(name), [&]() -> std::string { return make(*place); }, gesture, delivery);
     } catch (const std::exception&) {
         // What the Project refuses is refused here first; this is for what
         // was missed, so that it is a message and not the end of the app.
@@ -645,7 +631,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
             session_.project().set_clip_transpose(place.track, place.scene, semitones);
             return {};
         },
-        gesture, pitch_interval, true);
+        gesture, gesture ? Delivery::once_still(pitch_interval) : Delivery());
 }
 
 std::string ClipModel::set_detune_cents(const Target& target, double cents, Gesture gesture)
@@ -669,7 +655,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
             session_.project().set_clip_detune_cents(place.track, place.scene, cents);
             return {};
         },
-        gesture, pitch_interval, true);
+        gesture, gesture ? Delivery::once_still(pitch_interval) : Delivery());
 }
 
 std::string ClipModel::set_preserve_formants(const Target& target, bool preserve)
@@ -687,24 +673,19 @@ std::string ClipModel::set_preserve_formants(const Target& target, bool preserve
 
 std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture gesture)
 {
-    const std::optional<Place> place = find(target);
-    if (!place) {
-        return "That clip is no longer in the Project.";
-    }
-    if (place->audio == nullptr) {
-        return not_audio;
-    }
     if (!(gain_db <= engine::AudioClip::max_gain_db)) {
         gain_db = engine::AudioClip::max_gain_db; // NaN too
     }
-    try {
-        session_.project().set_clip_gain_db(place->track, place->scene, gain_db);
-        hand_over_.soon(gain_interval); // a wheel turned without a gesture too
-        session_.history().record("Change Clip Gain", gesture);
-    } catch (const std::exception&) {
-        return could_not;
-    }
-    return {};
+    return edit(
+        target, "Change Clip Gain",
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return not_audio;
+            }
+            session_.project().set_clip_gain_db(place.track, place.scene, gain_db);
+            return {};
+        },
+        gesture, Delivery::every(gain_interval)); // a wheel turned without a gesture too
 }
 
 template <class Make>
@@ -726,7 +707,7 @@ std::string ClipModel::edit_anchors(const Target& target, std::string name, Make
             }
             return make(place, *place.audio);
         },
-        gesture);
+        gesture, gesture ? Delivery::every(gain_interval) : Delivery());
 }
 
 std::optional<Tick> ClipModel::tick_at(const Target& target, double position) const

@@ -20,6 +20,7 @@
 using Catch::Approx;
 using evenflow::app::ControlModel;
 using evenflow::app::MixerModel;
+using evenflow::app::ProjectEditor;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::OfflineRenderer;
@@ -50,7 +51,8 @@ struct App {
 TEST_CASE("The mixer shows a strip for each track, and Main", "[app][UI-1][MIX-7]")
 {
     App app;
-    const MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    const MixerModel mixer(editor, app.engine);
     REQUIRE(mixer.track_count() == 2);
     const auto strip = mixer.strip(1);
     CHECK(strip.name == "Audio 2");
@@ -65,7 +67,8 @@ TEST_CASE("The mixer shows a strip for each track, and Main", "[app][UI-1][MIX-7
 TEST_CASE("The mixer's controls change the Project's strips", "[app][MIX-1][MIX-2][MIX-3]")
 {
     App app;
-    MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
     mixer.set_volume_db(0, -9.0);
     mixer.set_pan(0, 0.5);
     mixer.set_mute(1, true);
@@ -83,7 +86,8 @@ TEST_CASE("The mixer's controls change the Project's strips", "[app][MIX-1][MIX-
 TEST_CASE("Solo is exclusive, and adds with the modifier", "[app][MIX-4]")
 {
     App app;
-    MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
     mixer.toggle_solo(0, false);
     CHECK(mixer.strip(0).solo);
     mixer.toggle_solo(1, false);
@@ -147,7 +151,8 @@ TEST_CASE("A fader move reaches the running engine without a new graph", "[app][
     REQUIRE(app.engine.launch_clip(track, clip));
     (void)renderer.render(100);
 
-    MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
     mixer.set_volume_db(0, MixerModel::volume_from_control(-1000.0)); // silence
     (void)renderer.render(1000);
     const auto silent = renderer.render(64);
@@ -164,7 +169,8 @@ TEST_CASE("A strip is found again by its track's id when tracks are added, moved
           "[app][UI-1][GRID-6]")
 {
     App app;
-    MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
     const auto ids = mixer.track_ids();
     REQUIRE(ids.size() == 2);
     const auto added = app.project.add_midi_track("Keys");
@@ -181,7 +187,8 @@ TEST_CASE("A strip is found again by its track's id when tracks are added, moved
 TEST_CASE("A strip shows its track's colour", "[app][UI-1][GRID-6]")
 {
     App app;
-    MixerModel mixer(app.project, app.engine);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
     CHECK_FALSE(mixer.strip(0).colour);
     app.project.set_track_colour(app.project.tracks()[0].id, evenflow::engine::Colour{70, 110, 210});
     CHECK(mixer.strip(0).colour == evenflow::engine::Colour{70, 110, 210});

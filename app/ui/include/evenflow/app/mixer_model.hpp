@@ -3,7 +3,7 @@
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/meter_model.hpp>
-#include <evenflow/app/undo_history.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -49,7 +49,7 @@ public:
     // its value there stands for -infinity (MIX-1).
     static constexpr double volume_floor_db = -80.0;
 
-    MixerModel(engine::Project& project, engine::Engine& engine, UndoHistory* history = nullptr);
+    MixerModel(ProjectEditor& editor, engine::Engine& engine);
 
     [[nodiscard]] std::size_t track_count() const noexcept { return project_.tracks().size(); }
     // The tracks by identity, which a strip keeps through edits that move it,
@@ -96,12 +96,10 @@ public:
 
 private:
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
-    // Hands the change to the engine and records it as an undo step.
-    void commit(std::string name, Gesture gesture = {});
 
+    ProjectEditor& editor_;
     engine::Project& project_;
     engine::Engine& engine_;
-    UndoHistory* history_;
     // The meters of the tracks as of the last poll, with the track each is for.
     std::vector<engine::TrackId> metered_;
     std::vector<MeterModel> track_meters_;

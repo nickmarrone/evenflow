@@ -24,6 +24,7 @@
 using Catch::Approx;
 using evenflow::app::MeterModel;
 using evenflow::app::MixerModel;
+using evenflow::app::ProjectEditor;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::db_to_gain;
 using evenflow::engine::Engine;
@@ -154,7 +155,8 @@ TEST_CASE("The mixer model's meters read the engine", "[app][MIX-5][MIX-7][SIG-2
 
     Engine engine;
     engine.update(project);
-    MixerModel mixer(project, engine);
+    ProjectEditor editor(project, engine);
+    MixerModel mixer(editor, engine);
     OfflineRenderer renderer(engine, stereo);
 
     // Before anything plays, nothing shows.
@@ -195,7 +197,8 @@ TEST_CASE("The mixer model's meters follow the tracks as they are added", "[app]
     (void)project.add_audio_track("One");
     Engine engine;
     engine.update(project);
-    MixerModel mixer(project, engine);
+    ProjectEditor editor(project, engine);
+    MixerModel mixer(editor, engine);
     mixer.poll_meters(0.033);
     CHECK_THROWS_AS((void)mixer.track_meter(1), std::out_of_range);
     (void)project.add_audio_track("Two");

@@ -2,7 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
-#include <evenflow/app/engine_hand_over.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -30,17 +30,13 @@ namespace evenflow::app {
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
 // at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
 // with its Gesture, is one. Strength and rate changes reach the engine at most
-// every drag_interval, as each compiles the Project; poll() hands over the last
-// of a drag. Each edit returns an empty string, or a message for the user
-// saying why it did nothing; none throws.
+// every drag_interval, as each compiles the Project. Each edit returns an empty
+// string, or a message for the user saying why it did nothing; none throws.
 //
-// UI thread only. The session and the engine must outlive it.
+// UI thread only. The session must outlive it.
 class ModulationModel {
 public:
-    using Clock = EngineHandOver::Clock;
-
-    ModulationModel(ProjectSession& session, engine::Engine& engine,
-                    Clock clock = [] { return std::chrono::steady_clock::now(); });
+    explicit ModulationModel(ProjectSession& session);
 
     // A track, by identity, in the Project that was open when it was made.
     struct Target {
@@ -115,9 +111,6 @@ public:
     std::string remove_amount(engine::AmountId amount);
     static constexpr std::chrono::milliseconds drag_interval{50};
 
-    // Call regularly. Hands the engine what a drag held back.
-    void poll();
-
     // The controls (UI-21). A strength control's value is in percent, -100 to
     // +100; a rate control's in Hz.
     [[nodiscard]] static ControlSpec strength_control();
@@ -137,17 +130,13 @@ private:
     [[nodiscard]] const engine::Track* find(const Target& target) const;
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
-    // Runs `make`, which returns a message (nothing changed) or an empty
-    // string, and may throw; on success hands the Project to the engine, at most
-    // every `interval`, and records the step `name`.
+    // ProjectEditor::edit(), but what throws becomes a message.
     template <class Make>
-    std::string edit(std::string name, Make&& make, Gesture gesture = {},
-                     std::chrono::milliseconds interval = std::chrono::milliseconds{0});
+    std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
 
     ProjectSession& session_;
     std::optional<Picked> selected_;
     std::optional<Picked> mapping_;
-    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app

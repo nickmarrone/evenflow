@@ -33,9 +33,9 @@ namespace {
 struct Rig {
     TempFolder scratch;
     Engine engine;
-    ProjectSession session{engine, scratch.path() / "Untitled"};
     std::chrono::steady_clock::time_point now{};
-    ModulationModel modulation{session, engine, [this] { return now; }};
+    ProjectSession session{engine, scratch.path() / "Untitled", {}, [this] { return now; }};
+    ModulationModel modulation{session};
     std::size_t first = 0;
     std::size_t second = 0;
 
@@ -194,7 +194,7 @@ TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-
 
     // The held-back hand-over happens on a later poll (no throw either way).
     rig.now += ModulationModel::drag_interval;
-    rig.modulation.poll();
+    rig.session.editor().poll();
 }
 
 TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][PRJ-30]")
@@ -249,7 +249,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
 {
     Rig rig;
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
-    MixerModel mixer{rig.session.project(), rig.engine, &rig.session.history()};
+    MixerModel& mixer = rig.session.mixer();
     OfflineRenderer renderer(rig.engine, stereo);
     REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
     const auto lfo = rig.modulation.view().lfos.at(0).id;
@@ -273,11 +273,11 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     rig.now += ModulationModel::drag_interval / 2;
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 5.0, drag).empty());
     CHECK(rig.modulation.view().lfos.at(0).rate_hz == 5.0);
-    rig.modulation.poll();
+    rig.session.editor().poll();
     CHECK(movement() < 0.1);
     // ...until the interval is over, and the last of them is never lost.
     rig.now += ModulationModel::drag_interval;
-    rig.modulation.poll();
+    rig.session.editor().poll();
     CHECK(movement() > 0.5);
     // The drag is one undo step.
     REQUIRE(rig.session.undo());
@@ -300,7 +300,7 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
 {
     Rig rig;
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
-    MixerModel mixer{rig.session.project(), rig.engine, &rig.session.history()};
+    MixerModel& mixer = rig.session.mixer();
     OfflineRenderer renderer(rig.engine, stereo);
     mixer.set_volume_db(rig.first, -6.0);
 

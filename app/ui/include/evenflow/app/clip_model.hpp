@@ -3,7 +3,7 @@
 
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/control_model.hpp>
-#include <evenflow/app/engine_hand_over.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
@@ -51,13 +51,10 @@ namespace evenflow::app {
 // seconds into the file in an unstretched one (AUD-11). An audio clip keeps
 // the one it is not using, so switching Stretch back brings it back.
 //
-// UI thread only. The session and the engine must outlive it.
+// UI thread only. The session must outlive it.
 class ClipModel {
 public:
-    using Clock = EngineHandOver::Clock;
-
-    ClipModel(ProjectSession& session, engine::Engine& engine,
-              Clock clock = [] { return std::chrono::steady_clock::now(); });
+    explicit ClipModel(ProjectSession& session);
 
     // A clip, by identity, in the Project that was open when it was made.
     struct Target {
@@ -162,14 +159,14 @@ public:
     std::string set_stretch_mode(const Target& target, engine::StretchMode mode);
     // Gain, as its slider moves. The Project has it at once; the engine is
     // given it at most every gain_interval, because each change compiles the
-    // Project. poll() hands over the last of a drag.
+    // Project.
     std::string set_gain_db(const Target& target, double gain_db, Gesture gesture = {});
     static constexpr std::chrono::milliseconds gain_interval{50};
     // Transpose by `semitones` and detune by `cents` (AUD-43), from -48 to 48
     // and -50 to 50 (what is beyond is the limit). Only a stretched clip in
     // High quality sounds transposed or detuned; any other is refused, saying
     // so. A drag, made with a gesture, is one undo step; the engine is handed
-    // it, by poll(), once the drag has been still for pitch_interval, because
+    // it once the drag has been still for pitch_interval, because
     // each new pitch makes stretchers for it, which takes a moment.
     std::string set_transpose(const Target& target, int semitones, Gesture gesture = {});
     std::string set_detune_cents(const Target& target, double cents, Gesture gesture = {});
@@ -214,10 +211,6 @@ public:
     // later, at the file's end (AUD-25).
     std::string fit_to_bars(const Target& target, int bars);
 
-    // Call regularly. Hands the engine what set_gain_db() and a drag of an
-    // Anchor held back.
-    void poll();
-
     // The gain slider: from gain_floor_db, which reads "-inf dB" and is
     // silence, to +24 dB (AUD-42).
     static constexpr double gain_floor_db = -60.0;
@@ -244,14 +237,11 @@ private:
     // Throws as the Project's setters do.
     void apply(const Place& place, const clip_region::Region& region);
 
-    // Finds the clip, makes the edit and hands it to the engine. `make` returns
-    // the message, if any, and may throw what a Project's setters throw.
-    // The edit is recorded as an undo step called `name`.
-    // A drag's edit (`gesture`) is handed over at most every `interval`, or,
-    // with `settle`, only once no edit has come for `interval`.
+    // ProjectEditor::edit() on the clip, if it is still there; what throws
+    // becomes a message.
     template <class Make>
     std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
-                     std::chrono::milliseconds interval = gain_interval, bool settle = false);
+                     Delivery delivery = {});
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
     std::string edit_anchors(const Target& target, std::string name, Make&& make,
@@ -260,7 +250,6 @@ private:
     std::string restretch(const Place& place, double bpm);
 
     ProjectSession& session_;
-    EngineHandOver hand_over_;
 };
 
 } // namespace evenflow::app
