@@ -302,6 +302,10 @@ TEST_CASE("A device on the chain can be switched off and on, as an unsaved chang
     rig.session.history().redo();
     CHECK(rig.chain.set_device_enabled(target, effect, false).empty());
     CHECK_FALSE(rig.session.history().can_redo());
+    // So one undo still takes back the Instrument's switch, the last one made.
+    rig.session.history().undo();
+    CHECK(rig.track().instrument->enabled);
+    CHECK_FALSE(rig.track().plugin_effects.at(0).enabled);
     CHECK(rig.chain.set_device_enabled(target, effect, true).empty());
     CHECK(rig.track().plugin_effects.at(0).enabled);
 }

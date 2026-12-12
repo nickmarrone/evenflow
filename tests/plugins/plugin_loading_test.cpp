@@ -198,7 +198,7 @@ bool silent(const std::vector<float>& samples, std::size_t from, std::size_t to)
 TEST_CASE("Inserting a slow-loading plugin into a playing chain interrupts nothing",
           "[engine][PLG-13][RT-2][TRK-2][test_plugins][TEST-5]")
 {
-    const ScopedEnvironment delay(tp::load_delay_env, "250");
+    const ScopedEnvironment delay(tp::load_delay_env, "400");
     const ScopedEnvironment process_lines(tp::recorder_log_process_env, "1");
 
     // Two tracks, each with an effect; the first gets another while it plays.
@@ -214,13 +214,16 @@ TEST_CASE("Inserting a slow-loading plugin into a playing chain interrupts nothi
         rig.launch_all();
         rig.run(20);
 
-        const auto before = std::chrono::steady_clock::now();
         const DeviceId inserted =
             rig.project.add_plugin_effect(rig.tracks[0], recorder_effect());
         rig.update();
-        // update() came back while the plugin is still loading: nothing, here
-        // or on the audio thread, waited for it.
-        CHECK(std::chrono::steady_clock::now() - before < 200ms);
+        // update() came back before the load was done: nothing, here or on the
+        // audio thread, waited for it.
+        CHECK_FALSE(rig.engine.poll_plugin_loads());
+        // Another edit while it loads compiles again: still loading, not missing,
+        // so its place still passes the sound through.
+        (void)rig.project.add_audio_track("idle");
+        rig.update();
         CHECK(rig.engine.loading_plugins() == std::vector<DeviceId>{inserted});
         CHECK(rig.engine.missing_plugins().empty());
         CHECK(rig.engine.plugin_parameters(inserted).empty());
@@ -399,6 +402,35 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
     CHECK_FALSE(silent(rig.left, 2 * a, 3 * a));
     CHECK(rig.count("open") == 1);
     CHECK(rig.count("activate") == 1);
+    CHECK(rig.problems().empty());
+}
+
+TEST_CASE("Notes for a switched-off Instrument go to no other device",
+          "[engine][TRK-3][test_plugins][TEST-5]")
+{
+    Rig rig(0);
+    const TrackId midi = rig.project.add_midi_track("Notes");
+    const DeviceId instrument = rig.project.set_instrument(midi, recorder_instrument());
+    (void)rig.project.add_plugin_effect(midi, recorder_effect());
+    rig.project.set_plugin_enabled(midi, instrument, false);
+    (void)rig.project.create_midi_clip(midi, 0);
+    rig.project.add_midi_note(midi, 0, MidiNote{.pitch = 69,
+                                                .start = 0,
+                                                .length = ticks_per_quarter_note / 16,
+                                                .velocity = 100});
+    const ClipId clip = rig.project.track(midi).slots.at(0).midi_clip->id;
+    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                .plugins = {recorder_instrument(), recorder_effect()},
+                                                .wait = 10s,
+                                                .loading = PluginLoading::blocking});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(midi, clip));
+    rig.run(10);
+
+    // The effect after it runs, on silence, but the notes were the Instrument's.
+    CHECK(silent(rig.left, 0, rig.left.size()));
+    CHECK(rig.count("note_on") == 0);
+    CHECK(rig.count("note_off") == 0);
     CHECK(rig.problems().empty());
 }
 

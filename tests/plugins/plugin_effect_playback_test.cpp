@@ -406,6 +406,57 @@ TEST_CASE("A value set while its plugin's chain is silent reaches the plugin onc
     CHECK(values[0].real("value") == -6.0);
 }
 
+TEST_CASE("A value set for a switched-off effect waits for it, and the chain sounds as its last effect",
+          "[engine][PLG-20][TRK-3][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 5 * block;
+    const tp::ScopedLog log;
+
+    Session plain;
+    (void)plain.add_track();
+    plain.engine.update(plain.project);
+    plain.launch_all();
+    const RenderedChannels dry = render_offline(plain.engine, stereo, frames);
+    REQUIRE_FALSE(silent(dry[0]));
+
+    Session session;
+    const TrackId track = session.add_track();
+    (void)session.project.add_plugin_effect(track, recorder_effect());
+    const DeviceId last = session.project.add_plugin_effect(track, recorder_effect());
+    session.engine.set_plugin_hosting(hosting());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    RenderedChannels wet = renderer.render(block);
+    const auto append = [&wet](const RenderedChannels& more) {
+        for (std::size_t c = 0; c < 2; ++c) {
+            wet[c].insert(wet[c].end(), more[c].begin(), more[c].end());
+        }
+    };
+
+    // Off, it takes no block, so the value waits.
+    session.project.set_plugin_enabled(track, last, false);
+    session.engine.update(session.project);
+    REQUIRE(session.engine.set_plugin_parameter(last, tp::param_gain, -6.0));
+    append(renderer.render(2 * block));
+    CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value").empty());
+    CHECK(same_bits({wet[0].begin(), wet[0].end()}, {dry[0].begin(), dry[0].begin() + 3 * block}));
+
+    // On again, it gets the value with its first block, and the chain's sound
+    // is its output.
+    session.project.set_plugin_enabled(track, last, true);
+    session.engine.update(session.project);
+    append(renderer.render(2 * block));
+    const auto values = tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value");
+    REQUIRE(values.size() == 1);
+    CHECK(values[0].real("value") == -6.0);
+    const auto reduced = static_cast<float>(std::pow(10.0, -6.0 / 20.0));
+    for (std::size_t n = 3 * block; n < frames; ++n) {
+        REQUIRE(wet[0][n] == Catch::Approx(dry[0][n] * reduced).margin(1e-6));
+    }
+    CHECK(problems_of(session.engine).empty());
+}
+
 TEST_CASE("A plugin effect that is not installed plays silence and is reported",
           "[engine][PLG-11][PLG-50][test_plugins][TEST-5]")
 {
