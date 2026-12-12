@@ -519,7 +519,7 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
 
     // A document from before these keys: every key of the three removed.
     std::string older = document;
-    older.replace(older.find("\"schema_version\": 2"), 20, "\"schema_version\": 1");
+    older.replace(older.find("\"schema_version\": 2"), 19, "\"schema_version\": 1");
     for (const std::string key : {"transpose", "detune_cents", "preserve_formants"}) {
         for (std::size_t at = older.find("\"" + key + "\":"); at != std::string::npos;
              at = older.find("\"" + key + "\":")) {
