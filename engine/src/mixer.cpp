@@ -13,6 +13,22 @@ double db_to_gain(double db) noexcept
     return std::pow(10.0, db / 20.0);
 }
 
+double volume_travel(double volume_db) noexcept
+{
+    if (std::isnan(volume_db)) {
+        return 0.0;
+    }
+    if (volume_db >= MixerStrip::max_volume_db) {
+        return 1.0;
+    }
+    return std::cbrt(db_to_gain(volume_db) / max_volume_gain);
+}
+
+double volume_db_at(double travel) noexcept
+{
+    return 20.0 * std::log10(volume_gain_at(travel));
+}
+
 PanGains pan_gains(double pan) noexcept
 {
     constexpr double centre = std::numbers::sqrt2 / 2.0; // -3 dB
