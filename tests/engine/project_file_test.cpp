@@ -1368,7 +1368,7 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
         CHECK_THROWS_AS(read_project_document(changed("\"clips\": []", clip), folder.path()),
                         ProjectFileError);
     }
-    SECTION("a clip in a Scene that does not exist, or media that cannot be read")
+    SECTION("a clip in a Scene that does not exist; media that is missing opens offline")
     {
         Project with_audio(folder.path(), 1);
         const TrackId audio = with_audio.add_audio_track("A");
@@ -1383,13 +1383,15 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
                                               folder.path()),
                         ProjectFileError);
 
+        // Media that is not there no longer refuses the document: the clip
+        // opens offline, naming the file (AUD-50).
         fs::remove(folder.path() / "media" / "gone.wav");
-        try {
-            (void)read_project_document(project_document(with_audio), folder.path());
-            FAIL("read");
-        } catch (const ProjectFileError& error) {
-            CHECK_THAT(std::string(error.what()), ContainsSubstring("gone.wav"));
-        }
+        const Project opened = read_project_document(project_document(with_audio), folder.path());
+        const auto& clip = opened.tracks()[0].slots[0].clip;
+        REQUIRE(clip.has_value());
+        CHECK(clip->offline());
+        REQUIRE(clip->fault.has_value());
+        CHECK_THAT(clip->fault->message, ContainsSubstring("gone.wav"));
     }
 }
 
