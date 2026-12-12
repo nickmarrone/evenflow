@@ -27,6 +27,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using evenflow::engine::AudioBlock;
@@ -189,6 +190,23 @@ TEST_CASE("The clock device sits on any track and keeps its settings", "[engine]
     CHECK(project.track(midi).clock_devices.size() == 1);
 }
 
+TEST_CASE("A duplicated track has clock devices of its own", "[engine][CV-30]")
+{
+    Project project("clock-device-test", 1);
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_clock_device(track, "A");
+    project.set_clock_rate(track, device, 24);
+
+    const TrackId copy = project.duplicate_track(track);
+    REQUIRE(project.track(copy).clock_devices.size() == 1);
+    const ClockDevice copied = project.track(copy).clock_devices[0];
+    CHECK(copied.id != device);
+    CHECK(copied.output == "A");
+    CHECK(copied.pulses_per_quarter == 24);
+    project.set_clock_rate(copy, copied.id, 2);
+    CHECK(project.track(track).clock_devices[0].pulses_per_quarter == 24);
+}
+
 TEST_CASE("The clock device refuses a rate or width it cannot hold", "[engine][CV-31]")
 {
     Project project("clock-device-test", 1);
@@ -302,10 +320,12 @@ TEST_CASE("A width that would reach the next pulse leaves the output low between
     rig.project.set_clock_width_mode(rig.track, rig.device_id, ClockWidthMode::milliseconds);
     rig.project.set_clock_width_ms(rig.track, rig.device_id, ClockDevice::max_width_ms);
     rig.play();
-    rig.run(5000);
-    // Held high but for the last frame of each period, so each pulse still rises.
-    CHECK(rig.rises(5000).size() == 10);
-    for (std::size_t pulse = 0; pulse < 10; ++pulse) {
+    rig.run(10000);
+    // Held high but for the last frame of each period, so each pulse still
+    // rises: also the one at 8000, the first frame of a block.
+    static_assert(8000 % block_frames == 0);
+    CHECK(rig.rises(10000).size() == 20);
+    for (std::size_t pulse = 0; pulse < 20; ++pulse) {
         CHECK(rig.tap.output(clock_channel, pulse * 500 + 499) == 0.0f);
         CHECK(rig.tap.output(clock_channel, pulse * 500 + 498) == high);
     }
@@ -333,6 +353,29 @@ TEST_CASE("The pulses follow the tempo", "[engine][CV-30]")
     CHECK(rig.rises(3 * 12000) == std::vector<std::size_t>{0, 12000, 24000});
 }
 
+TEST_CASE("A tempo rise during a wide pulse still leaves the output low before the next",
+          "[engine][CV-30][CV-31]")
+{
+    // A pulse a quarter note at 60 BPM (1.68 ticks a frame), 99 % wide, then
+    // 240 BPM (6.72 ticks a frame) from frame `change`: the next pulse comes
+    // long before the one in progress would have ended. It falls in the middle
+    // of a block, or on the first frame of one.
+    const auto [change, next] = GENERATE(std::pair<std::size_t, std::size_t>{4800, 15600},
+                                         std::pair<std::size_t, std::size_t>{4736, 15552});
+    CAPTURE(change, next);
+    Rig rig;
+    rig.project.set_clock_rate(rig.track, rig.device_id, 1);
+    rig.project.set_clock_width_percent(rig.track, rig.device_id, 99.0);
+    rig.engine.transport().set_tempo(evenflow::engine::Tempo::from_bpm(60.0));
+    rig.play();
+    rig.device.step(change);
+    rig.engine.transport().set_tempo(evenflow::engine::Tempo::from_bpm(240.0));
+    rig.run(next + 12500 - change);
+    CHECK(rig.rises(next + 12500) == std::vector<std::size_t>{0, next, next + 12000});
+    CHECK(rig.all(clock_channel, 0, next - 1, high));
+    CHECK(rig.tap.output(clock_channel, next - 1) == 0.0f);
+}
+
 TEST_CASE("Nothing is sent while the transport is stopped", "[engine][CV-33]")
 {
     Rig rig;
@@ -358,6 +401,24 @@ TEST_CASE("Stopping sets the output to 0 V at once, in the middle of a pulse", "
     }
     CHECK(at <= 1024 + 2 * block_frames);
     CHECK(rig.all(clock_channel, at, 3072, 0.0f));
+}
+
+TEST_CASE("Playing on after a stop in the middle of a pulse waits for the next one",
+          "[engine][CV-30][CV-33]")
+{
+    Rig rig;
+    rig.play();
+    rig.device.step(1024); // the pulse would go on to frame 3000
+    REQUIRE(rig.engine.transport().stop());
+    rig.device.step(1024);
+    REQUIRE(rig.engine.transport().play());
+    rig.run(6000);
+    // The transport goes on from frame 1024 of the music, so the pulse due at
+    // 6000 comes the 1024 stopped frames later. What was left of the first one
+    // is not sent.
+    CHECK(rig.all(clock_channel, 0, 1024, high));
+    CHECK(rig.all(clock_channel, 1024, 7024, 0.0f));
+    CHECK(rig.all(clock_channel, 7024, 8000, high));
 }
 
 TEST_CASE("A device with no output sends nothing", "[engine][CV-30]")

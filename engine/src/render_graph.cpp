@@ -1249,9 +1249,7 @@ std::uint32_t ClockNode::width_frames(double period_frames, double seconds_per_f
     const double wanted = settings.width_mode == ClockWidthMode::percent
                               ? period_frames * settings.width_percent / 100.0
                               : settings.width_ms * 1.0e-3 / seconds_per_frame;
-    // Low for at least the last frame of the period.
-    const double most = std::max(1.0, std::floor(period_frames) - 1.0);
-    return static_cast<std::uint32_t>(std::clamp(std::round(wanted), 1.0, most));
+    return static_cast<std::uint32_t>(std::max(1.0, std::round(wanted)));
 }
 
 void ClockNode::render(const TransportBlock& transport, std::size_t first, std::size_t count,
@@ -1282,19 +1280,23 @@ void ClockNode::render(const TransportBlock& transport, std::size_t first, std::
         high_left -= static_cast<std::uint32_t>(std::min<std::size_t>(high_left, room));
         at = until;
     };
-    const Tick first_pulse = (transport.first_tick() + per_pulse - 1) / per_pulse;
-    for (Tick pulse = first_pulse; pulse * per_pulse < transport.end_tick(); ++pulse) {
-        const std::size_t start = transport.sample_offset(pulse * per_pulse);
+    const std::size_t end = first + count;
+    Tick pulse = (transport.first_tick() + per_pulse - 1) / per_pulse * per_pulse;
+    for (; pulse < transport.end_tick(); pulse += per_pulse) {
+        const std::size_t start = transport.sample_offset(pulse);
         if (start < first) {
             continue; // in an earlier chunk of this block
         }
-        if (start >= first + count) {
+        if (start >= end) {
             break;
         }
         run_to(start, true);
         high_left = width_frames(period_frames, seconds_per_frame);
     }
-    run_to(first + count, false);
+    // A pulse on the very next frame, in the next chunk or block, needs the last
+    // frame here low: a faster tempo can bring it on before this one's width is up.
+    const std::int64_t next = transport.rate().samples_until(transport.start(), pulse);
+    run_to(end, next == static_cast<std::int64_t>(end));
 }
 
 void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* const> outputs,

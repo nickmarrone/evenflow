@@ -1293,6 +1293,10 @@ TEST_CASE("A clock device is added, sent to an output, set and removed on any tr
     CHECK_FALSE(view.clock_devices[0].clipping);
     CHECK(view.clock_devices[0].width_control.unit == "%");
 
+    // A percentage is whole, as the control shows it.
+    CHECK(rig.chain.set_clock_width(target, id, 33.4).empty());
+    CHECK(rig.audio_track().clock_devices[0].width_percent == 33.0);
+    CHECK(rig.chain.set_clock_width(target, id, 50.0).empty());
     CHECK(rig.chain.set_clock_rate(target, id, 24).empty());
     CHECK(rig.chain.set_clock_width_mode(target, id, ClockWidthMode::milliseconds).empty());
     CHECK(rig.chain.set_clock_width(target, id, 12.5).empty());
