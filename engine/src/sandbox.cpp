@@ -70,7 +70,7 @@ Sandbox::Sandbox(const SandboxOptions& options) : options_(options)
 
 Sandbox::~Sandbox()
 {
-    if (process_.running()) {
+    if (process_running()) {
         shared_->command = Command::quit;
         shared_->request_id.store(++last_request_, std::memory_order_release);
         control_request_.post();
@@ -90,7 +90,7 @@ void Sandbox::request(const char* what)
         if (shared_->reply_id.load(std::memory_order_acquire) == id) {
             break;
         }
-        if (!process_.running()) {
+        if (!process_running()) {
             throw SandboxError(std::string{"the Sandbox ended during "} + what);
         }
         const auto left = deadline - std::chrono::steady_clock::now();
@@ -106,8 +106,28 @@ void Sandbox::request(const char* what)
     }
 }
 
+bool Sandbox::process_running() noexcept
+{
+    const std::lock_guard lock(process_mutex_);
+    return process_.running();
+}
+
 SandboxSlot Sandbox::load_clap(const std::filesystem::path& file, const std::string& plugin_id,
                                double sample_rate, std::uint32_t max_frames)
+{
+    SandboxSlot slot{};
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        slot = load_clap_locked(file, plugin_id, sample_rate, max_frames);
+    }
+    unload_deferred();
+    return slot;
+}
+
+SandboxSlot Sandbox::load_clap_locked(const std::filesystem::path& file,
+                                      const std::string& plugin_id, double sample_rate,
+                                      std::uint32_t max_frames)
 {
     const auto free = std::find(used_.begin(), used_.end(), false);
     if (free == used_.end()) {
@@ -131,6 +151,16 @@ SandboxSlot Sandbox::load_clap(const std::filesystem::path& file, const std::str
 
 void Sandbox::activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames)
 {
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        activate_locked(slot, sample_rate, max_frames);
+    }
+    unload_deferred();
+}
+
+void Sandbox::activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames)
+{
     const auto index = static_cast<std::uint32_t>(slot);
     if (index >= slot_capacity || !used_[index]) {
         throw SandboxError("no plugin in that slot");
@@ -143,6 +173,18 @@ void Sandbox::activate(SandboxSlot slot, double sample_rate, std::uint32_t max_f
 }
 
 std::vector<PluginParameter> Sandbox::parameters(SandboxSlot slot)
+{
+    std::vector<PluginParameter> result;
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        result = parameters_locked(slot);
+    }
+    unload_deferred();
+    return result;
+}
+
+std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
 {
     const auto index = static_cast<std::uint32_t>(slot);
     if (index >= slot_capacity || !used_[index]) {
@@ -185,26 +227,68 @@ std::vector<PluginParameter> Sandbox::parameters(SandboxSlot slot)
 void Sandbox::unload(SandboxSlot slot) noexcept
 {
     const auto index = static_cast<std::uint32_t>(slot);
-    if (index >= slot_capacity || !used_[index]) {
+    if (index >= slot_capacity) {
         return;
     }
-    used_[index] = false;
-    if (!process_.running()) {
-        return;
-    }
-    shared_->command = Command::unload;
-    shared_->slot = index;
+    // Whoever holds the control area (a slow load, say) unloads it when done;
+    // this thread never waits for that.
     try {
-        request("unloading a plugin");
-    } catch (const SandboxError&) {
-        // A Sandbox that cannot unload is ending or broken; the slot is free
-        // either way, and a crash is reported elsewhere (#55).
+        const std::lock_guard lock(deferred_mutex_);
+        deferred_unloads_.push_back(index);
+    } catch (...) {
+        return; // out of memory: the slot stays taken until the Sandbox ends
+    }
+    unload_deferred();
+}
+
+void Sandbox::unload_deferred() noexcept
+{
+    // Looks again after letting go, so a slot deferred while another thread was
+    // finishing is not left: if the lock is taken now, its holder looks later.
+    for (;;) {
+        {
+            const std::lock_guard lock(deferred_mutex_);
+            if (deferred_unloads_.empty()) {
+                return;
+            }
+        }
+        std::unique_lock lock(control_mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) {
+            return;
+        }
+        unload_deferred_locked();
+    }
+}
+
+void Sandbox::unload_deferred_locked() noexcept
+{
+    std::vector<std::uint32_t> slots;
+    {
+        const std::lock_guard lock(deferred_mutex_);
+        slots.swap(deferred_unloads_);
+    }
+    for (const std::uint32_t index : slots) {
+        if (!used_[index]) {
+            continue;
+        }
+        used_[index] = false;
+        if (!process_running()) {
+            continue;
+        }
+        shared_->command = Command::unload;
+        shared_->slot = index;
+        try {
+            request("unloading a plugin");
+        } catch (const SandboxError&) {
+            // A Sandbox that cannot unload is ending or broken; the slot is free
+            // either way, and a crash is reported elsewhere (#55).
+        }
     }
 }
 
 bool Sandbox::running() noexcept
 {
-    return process_.running();
+    return process_running();
 }
 
 bool Sandbox::begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME

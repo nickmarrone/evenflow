@@ -16,6 +16,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -219,8 +220,26 @@ public:
     // it is called, every plugin is missing.
     void set_plugin_hosting(PluginHosting hosting);
 
+    // Compiles the Project last handed over again if plugins finished loading
+    // since (PLG-13), so the graph it hands over runs them; until then they play
+    // as pass-throughs. Call it regularly from the UI thread, as reclaim() is
+    // (a timer): it costs nothing while no load has finished. Returns whether it
+    // handed over a graph. (update() takes in finished loads too.)
+    bool poll_plugin_loads();
+
+    // Waits, up to `timeout`, for every plugin still loading to finish, and
+    // hands over the graph that runs them (poll_plugin_loads()). Returns whether
+    // none is loading any more. For a program that must have the plugins
+    // before it renders, and for tests; the UI never calls it.
+    bool wait_for_plugin_loads(std::chrono::milliseconds timeout);
+
+    // The devices of the Project last handed over that are still loading
+    // (PLG-13): their place in the chain passes audio through until they are
+    // ready.
+    [[nodiscard]] std::vector<DeviceId> loading_plugins() const;
+
     // The plugins of the Project last handed over that cannot play: not
-    // installed, or would not load (PLG-50). Empty before prepare(): nothing
+    // installed, or would not load (PLG-50); not those still loading. Empty before prepare(): nothing
     // has been loaded yet. missing_plugin problems say the same when it
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;

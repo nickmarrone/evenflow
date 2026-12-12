@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 namespace evenflow::engine {
 
@@ -229,7 +230,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // A plugin that cannot play (PLG-50), once.
         for (TrackNode& track : current_->tracks()) {
             for (PluginNode& plugin : track.plugins) {
-                if (plugin.plugin == nullptr && !plugin.reported) {
+                if (plugin.plugin == nullptr && !plugin.loading && !plugin.reported) {
                     plugin.reported = true;
                     post_problem({ProblemKind::missing_plugin,
                                   static_cast<std::uint32_t>(plugin.id), 0});
@@ -384,6 +385,35 @@ std::vector<DeviceId> Engine::missing_plugins() const
     return plugins_.missing();
 }
 
+std::vector<DeviceId> Engine::loading_plugins() const
+{
+    return plugins_.loading_devices();
+}
+
+bool Engine::poll_plugin_loads()
+{
+    if (!plugins_.collect_loads() || !compiled_project_) {
+        return false;
+    }
+    compile(*compiled_project_);
+    return true;
+}
+
+bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        (void)poll_plugin_loads();
+        if (!plugins_.loading()) {
+            return true;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 void Engine::set_plugin_hosting(PluginHosting hosting)
 {
     plugin_wait_.store(hosting.wait ? hosting.wait->count() : -1, std::memory_order_relaxed);
@@ -447,6 +477,8 @@ void Engine::compile(const Project& project)
     for (Stretchers& entry : stretchers_) {
         entry.used = false;
     }
+    // Loads that finished since are in this graph.
+    (void)plugins_.collect_loads();
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,

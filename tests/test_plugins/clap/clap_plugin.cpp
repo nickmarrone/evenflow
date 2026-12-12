@@ -68,7 +68,13 @@ public:
     {
         plugin_.desc = &descriptor;
         plugin_.plugin_data = this;
-        plugin_.init = [](const clap_plugin_t*) { return true; };
+        plugin_.init = [](const clap_plugin_t*) {
+            // A plugin that is slow to load (recorder_log.hpp), for tests of PLG-13.
+            if (const std::int64_t delay = load_delay_ms(); delay > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            }
+            return true;
+        };
         plugin_.destroy = [](const clap_plugin_t* plugin) { delete self(plugin); };
         plugin_.activate = [](const clap_plugin_t* plugin, double sample_rate, std::uint32_t,
                               std::uint32_t max_frames) {

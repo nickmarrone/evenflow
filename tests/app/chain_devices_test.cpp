@@ -711,7 +711,8 @@ struct EffectRig {
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
         rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                     .plugins = {found_plugin(Kind::recorder_effect)},
-                                                    .wait = 10s});
+                                                    .wait = 10s,
+                                                    .loading = PluginLoading::blocking});
         target = rig.select_audio();
     }
 
@@ -843,7 +844,8 @@ TEST_CASE("A value changed in the parameter panel reaches an Instrument as a par
     rig.engine.set_plugin_hosting(
         PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                       .plugins = {found_plugin(Kind::recorder_instrument)},
-                      .wait = 10s});
+                      .wait = 10s,
+                                                    .loading = PluginLoading::blocking});
     const auto target = rig.select_midi();
     OfflineRenderer renderer(rig.engine, format);
     REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
@@ -876,7 +878,8 @@ TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sand
     // A short wait from now on; then the Sandbox dies.
     rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                 .plugins = {found_plugin(Kind::recorder_effect)},
-                                                .wait = 30ms});
+                                                .wait = 30ms,
+                                                .loading = PluginLoading::blocking});
     const auto opened = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "open");
     REQUIRE_FALSE(opened.empty());
     kill_process(opened.back().integer("pid"));

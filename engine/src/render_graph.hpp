@@ -501,9 +501,26 @@ struct MixBus {
 struct PluginNode {
     DeviceId id{};
     // Null: missing, or it did not load; the track then plays silence (PLG-50).
+    // Also null while `loading`.
     std::shared_ptr<HostedPlugin> plugin;
+    // Whether it is the track's Instrument.
+    bool is_instrument = false;
+    // Switched off (TRK-3): it is given no block, and its input passes through.
+    // The instance stays loaded and held, so switching it on needs no load.
+    bool enabled = true;
+    // Still being loaded off the audio thread (PLG-13): until it is ready the
+    // device is left out of the chain and its input passes through (TRK-3).
+    bool loading = false;
     // Whether it was posted as missing; carried over to the next graph.
     bool reported = false;
+
+    // Not run in this graph: switched off, or not loaded yet. Its input
+    // passes through unchanged.
+    [[nodiscard]] bool skipped() const noexcept { return !enabled || loading; }
+    // Run in this graph's chain.
+    [[nodiscard]] bool runs() const noexcept { return !skipped() && plugin != nullptr; }
+    // Should run but cannot: not installed, or it would not load (PLG-50).
+    [[nodiscard]] bool missing() const noexcept { return !skipped() && plugin == nullptr; }
 };
 
 // Where a track's sound comes from in the block being rendered.
@@ -528,11 +545,31 @@ struct TrackNode {
     // Instrument, then the effects. A MIDI Track without one has none.
     std::vector<PluginNode> plugins;
     // The notes on their way to the Instrument, plugins.front(): null without
-    // one, or if it did not load.
+    // one, or if it did not load. Kept while the Instrument is switched off
+    // (its notes are then dropped, and the ends owed to it wait).
     std::unique_ptr<InstrumentNotes> instrument_notes;
     // Whether this graph runs them: a newer graph that takes the track over
     // runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
+    // The last plugin of the chain sent to the Sandbox in the block being
+    // rendered (PluginChain::sent), whose output is the track's sound.
+    const HostedPlugin* chain_tail = nullptr;
+    // Whether this graph runs something in the Sandbox for the track: it holds
+    // the plugins (plugins_live) and at least one of them is not skipped. A
+    // track whose plugins are all switched off or still loading plays its
+    // clips as they are.
+    [[nodiscard]] bool has_chain() const noexcept
+    {
+        if (!plugins_live) {
+            return false;
+        }
+        for (const PluginNode& plugin : plugins) {
+            if (!plugin.skipped()) {
+                return true;
+            }
+        }
+        return false;
+    }
     // An edit took the Instrument away, so this graph, being replaced, fades
     // the track out (RT-2).
     bool leaving = false;
@@ -580,9 +617,9 @@ using AudioSelector =
 using StretcherSelector =
     std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
-// Gives the instance that plays a plugin in a chain, or null if it cannot play
-// (PluginHost::resolve()).
-using PluginResolver = std::function<std::shared_ptr<HostedPlugin>(const PluginDevice&)>;
+// Gives the instance that plays a plugin in a chain, or null if it cannot play,
+// or says it is still loading (PluginHost::resolve()).
+using PluginResolver = std::function<ResolvedPlugin(const PluginDevice&)>;
 
 // What a Scene launch does to one track: launches the clip at index `clip`
 // in the track's list, stops the track, or leaves it alone.

@@ -429,3 +429,47 @@ TEST_CASE("A Sandbox that cannot be started says so", "[engine][PLG-11]")
     CHECK_THROWS_AS(Sandbox(SandboxOptions{.executable = "/no/such/evenflow-sandbox"}),
                     SandboxError);
 }
+
+TEST_CASE("A slow load on one thread blocks neither the audio thread's blocks nor another thread's unload",
+          "[engine][PLG-13][RT-1][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    // Every plugin takes this long to load, in the Sandbox that inherits it.
+    tp::set_environment(tp::load_delay_env, "300");
+    Sandbox sandbox(sandbox_options());
+    tp::clear_environment(tp::load_delay_env);
+    const SandboxSlot running = load_effect(sandbox);
+    const SandboxSlot leaving = load_effect(sandbox);
+
+    SandboxSlot loaded{};
+    std::thread loader([&] { loaded = load_effect(sandbox); });
+    // Give the loader time to be inside the Sandbox's init call.
+    std::this_thread::sleep_for(100ms);
+
+    // The audio thread's blocks go through while the load is in progress.
+    const std::vector<float> signal = test_signal(512, 5);
+    const auto before = std::chrono::steady_clock::now();
+    std::size_t blocks = 0;
+    for (; blocks < 20; ++blocks) {
+        REQUIRE(sandbox.begin_block(512));
+        sandbox.add_to_block(running, false);
+        std::copy(signal.begin(), signal.end(), sandbox.input(running, 0));
+        std::copy(signal.begin(), signal.end(), sandbox.input(running, 1));
+        sandbox.submit();
+        REQUIRE(sandbox.wait(patient));
+        CHECK(same_bits(sandbox.output(running, 0), signal.data(), 512));
+    }
+    // And an unload from this thread does not wait for the load.
+    sandbox.unload(leaving);
+    CHECK(std::chrono::steady_clock::now() - before < 200ms);
+    loader.join();
+
+    // The unload was done once the load was.
+    const auto events = tp::read_recorder_log(log.path());
+    CHECK(tp::events_of_kind(events, "open").size() == 3);
+    CHECK(tp::events_of_kind(events, "close").size() == 1);
+    // Its slot is free again for the next load.
+    const SandboxSlot reused = load_effect(sandbox);
+    CHECK(reused == leaving);
+    (void)loaded;
+}

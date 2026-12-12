@@ -69,7 +69,8 @@ PluginInfo recorder_effect()
 // Hosting with the recorder effect installed, waiting `wait` at most per block.
 PluginHosting hosting(std::optional<std::chrono::nanoseconds> wait = 10s)
 {
-    return PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {recorder_effect()}, .wait = wait};
+    return PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {recorder_effect()}, .wait = wait,
+                         .loading = PluginLoading::blocking};
 }
 
 // Samples spread over the range, all exactly floats, different on each side.
@@ -416,7 +417,8 @@ TEST_CASE("A plugin effect that is not installed plays silence and is reported",
     const DeviceId device = session.project.add_plugin_effect(missing, recorder_effect());
     // The scan found nothing.
     session.engine.set_plugin_hosting(
-        PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s});
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s,
+                      .loading = PluginLoading::blocking});
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();

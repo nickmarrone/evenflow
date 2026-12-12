@@ -5,8 +5,11 @@
 // runs plugins, so a crashing plugin cannot take the app down. It hosts CLAP
 // plugins directly with the CLAP headers.
 //
-// The UI thread loads plugins into it, each into a slot, and unloads them; it
-// waits for each answer. The audio thread hands it one block at a time (PLG-11):
+// Other threads load plugins into it, each into a slot, and unload them; each
+// waits for the answer. Requests are served one at a time, in step with the
+// Sandbox's own main thread, so a loader thread can hold a slow load (PLG-13)
+// while the UI thread goes on: unload() never waits behind one (it is deferred),
+// but a call that needs an answer, such as parameters(), waits its turn. The audio thread hands it one block at a time (PLG-11):
 // it names the slots to run and their order, writes their input and events into
 // memory both processes share, wakes the Sandbox, and waits a bounded time for
 // the output, within the same block. A slot can take the output of the slot
@@ -28,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -122,7 +126,10 @@ public:
     Sandbox(Sandbox&&) = delete;
     Sandbox& operator=(Sandbox&&) = delete;
 
-    // ---- UI thread (one thread at a time) ------------------------------------
+    // ---- Control: any thread but the audio thread --------------------------------
+    //
+    // These may be called from several threads at once, for instance a loader
+    // thread and the UI thread; each request is served alone, in turn.
 
     // Loads the CLAP plugin `plugin_id` from `file` (a `.clap` file or, on
     // macOS, bundle) into a free slot, and activates it for blocks of up to
@@ -138,6 +145,9 @@ public:
     void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
+    // If another thread has a request in flight (a slow load), it does not wait
+    // for it: the unload is done as soon as that request is. Until then the
+    // slot stays taken.
     void unload(SandboxSlot slot) noexcept;
     // The parameters the plugin in `slot` publishes, in its order, hidden and
     // read-only ones included, with their current values (PLG-20). A round trip
@@ -186,7 +196,18 @@ public:
 private:
     // Sends the request already written into the shared memory and waits for
     // its answer; throws SandboxError if there is none in time or it failed.
+    // The caller holds control_mutex_.
     void request(const char* what);
+    // Unloads the slots unload() deferred. The caller holds control_mutex_.
+    void unload_deferred_locked() noexcept;
+    [[nodiscard]] SandboxSlot load_clap_locked(const std::filesystem::path& file,
+                                               const std::string& plugin_id, double sample_rate,
+                                               std::uint32_t max_frames);
+    void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
+    [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
+    // After a request: unloads what was deferred if no request is in flight.
+    void unload_deferred() noexcept;
+    [[nodiscard]] bool process_running() noexcept;
 
     SandboxOptions options_;
     ipc::SharedMemory memory_;
@@ -196,8 +217,16 @@ private:
     ipc::CrossProcessSignal block_request_;
     ipc::CrossProcessSignal block_done_;
     ipc::ChildProcess process_;
+    // Requests go through the one control area of the shared memory, so one at
+    // a time; it guards that area, used_ and last_request_.
+    std::mutex control_mutex_;
+    // Guards process_ (waitpid is not for several threads).
+    std::mutex process_mutex_;
+    // Slots unload() could not take control_mutex_ for.
+    std::mutex deferred_mutex_;
+    std::vector<std::uint32_t> deferred_unloads_;
     std::array<bool, slot_capacity> used_{};
-    std::uint64_t last_request_ = 0; // UI thread
+    std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
 };
 

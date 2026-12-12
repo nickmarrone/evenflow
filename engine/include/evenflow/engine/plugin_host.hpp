@@ -3,22 +3,38 @@
 
 // How the engine runs the plugins in a Project: in one shared Sandbox
 // process (ADR 0005, PLG-11), one instance for each plugin of the Project
-// last compiled, loaded on the UI thread before the graph that plays it is
-// handed over (PLG-13).
+// last compiled. A plugin loads on a thread of its own, off the audio thread
+// and the UI thread (PLG-13): until it is ready the render graph plays its
+// place in the chain as a pass-through, and the engine compiles the Project
+// again, handing over a graph that runs it, once it is.
 
+#include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace evenflow::engine {
+
+// Where a plugin loads (PLG-13).
+enum class PluginLoading : std::uint8_t {
+    // On a thread of its own: Engine::update() returns at once, and the engine
+    // hands over the graph that runs the plugin once it is ready (see
+    // Engine::poll_plugin_loads()). The default.
+    background,
+    // Engine::update() waits for every plugin to load, so the graph it hands
+    // over runs them all. For a program that renders at once, and for tests.
+    blocking,
+};
 
 // Where the engine finds the plugins a Project uses, and how it runs them.
 struct PluginHosting {
@@ -32,7 +48,9 @@ struct PluginHosting {
     // one, half the block's duration (proposed): a late Sandbox then still
     // leaves half the block for the rest of the Project.
     std::optional<std::chrono::nanoseconds> wait;
+    PluginLoading loading = PluginLoading::background;
 };
+
 
 // One plugin instance in the Sandbox. The render graphs that play it hold it,
 // and so does the PluginHost while the Project has it; it is unloaded when
@@ -64,9 +82,23 @@ private:
     std::uint32_t max_frames_;
 };
 
+// What a graph finds for a plugin of a chain: its instance, or none if it
+// cannot play (not installed, or it would not load: PLG-50), or that it is
+// still loading, so the graph leaves it out of the chain for now (PLG-13).
+struct ResolvedPlugin {
+    std::shared_ptr<HostedPlugin> plugin;
+    bool loading = false;
+};
+
 // The engine's plugin instances (used inside Engine; UI thread only).
 class PluginHost {
 public:
+    PluginHost();
+    // Waits for the load in progress, if any; the ones not begun are dropped.
+    ~PluginHost();
+    PluginHost(const PluginHost&) = delete;
+    PluginHost& operator=(const PluginHost&) = delete;
+
     // New settings. Plugins that could not load are tried again at the next
     // compile; instances already loaded stay.
     void set_hosting(PluginHosting hosting);
@@ -76,35 +108,62 @@ public:
     // begins: resolve() each plugin it plays, then end_compile().
     void begin_compile(double sample_rate, std::uint32_t max_frames) noexcept;
     // The instance that plays `device`: the one it had, activated again if
-    // the rate or block size changed, or a new one. Null if the plugin is not
-    // installed or will not load (PLG-50), and before the engine has a rate.
-    [[nodiscard]] std::shared_ptr<HostedPlugin> resolve(const PluginDevice& device);
+    // the rate or block size changed, or a new one. A new one starts loading
+    // (PLG-13) and is reported as loading until it is ready (it is not, if the
+    // hosting loads in the `blocking` way). No instance and not loading: the
+    // plugin is not installed or will not load (PLG-50), and before the engine
+    // has a rate.
+    [[nodiscard]] ResolvedPlugin resolve(const PluginDevice& device);
+    // Takes in the loads that finished since the last call: what each made is
+    // now the instance of its device (or, if it failed, its device is missing).
+    // True if any did, which is when the Project is to be compiled again.
+    [[nodiscard]] bool collect_loads();
+    // Whether any device is still loading, and which.
+    [[nodiscard]] bool loading() const noexcept;
+    [[nodiscard]] std::vector<DeviceId> loading_devices() const;
     // Lets go of the instances of plugins the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
     // The instance that plays `device` as of the last compile; null if it has
-    // none (it is not in the Project, not installed or would not load).
+    // none (it is not in the Project, not installed, would not load or is still
+    // loading).
     [[nodiscard]] std::shared_ptr<HostedPlugin> find(DeviceId device) const;
     // The devices of the last compile that cannot play: not installed, or
-    // would not load (PLG-50).
+    // would not load (PLG-50); not those still loading.
     [[nodiscard]] std::vector<DeviceId> missing() const;
 
 private:
+    // A load in progress on the loader thread.
+    struct LoadJob {
+        std::atomic<bool> done{false};
+        std::shared_ptr<HostedPlugin> result; // written before `done`
+    };
+    // The one Sandbox, started by the first load, which runs on the loader
+    // thread, so the UI thread never waits for the process to start.
+    struct SandboxCell {
+        std::mutex mutex;
+        std::shared_ptr<Sandbox> sandbox;
+        bool failed = false;
+    };
     struct Entry {
         DeviceId id{};
         std::string plugin_id;
-        std::shared_ptr<HostedPlugin> plugin; // null: it did not load
+        std::shared_ptr<HostedPlugin> plugin; // null: it did not load, or is loading
+        std::shared_ptr<LoadJob> job;         // set while it loads
         bool used = false;
     };
 
-    std::shared_ptr<HostedPlugin> load(const PluginDevice& device);
+    // Starts loading `device` as of the settings now; false if it can never
+    // load (not installed...), in which case it is missing.
+    std::shared_ptr<LoadJob> start_load(const PluginDevice& device);
 
     PluginHosting hosting_;
-    std::shared_ptr<Sandbox> sandbox_;
-    bool sandbox_failed_ = false;
+    std::shared_ptr<SandboxCell> sandbox_ = std::make_shared<SandboxCell>();
     std::vector<Entry> entries_;
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
+    // Last: it ends before anything the loads use.
+    std::unique_ptr<BackgroundWorker> loader_;
 };
 
 } // namespace evenflow::engine
