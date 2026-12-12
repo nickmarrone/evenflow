@@ -87,6 +87,14 @@ public:
     // std::invalid_argument, changing nothing, unless it is valid.
     void set_time_signature(engine::TimeSignature signature);
 
+    // The Stretch mode new clips start in (AUD-31), from the app's settings;
+    // handed to the Grid of every Project the session shows.
+    [[nodiscard]] engine::StretchMode default_stretch_mode() const noexcept
+    {
+        return default_stretch_mode_;
+    }
+    void set_default_stretch_mode(engine::StretchMode mode);
+
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }
     // The name of the Project's folder, or "Untitled".
@@ -145,6 +153,7 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     std::uint64_t generation_ = 0;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.

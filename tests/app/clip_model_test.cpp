@@ -198,8 +198,10 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
     }
     SECTION("Stretch mode")
     {
-        message = rig.clips.set_stretch_mode(target, StretchMode::high_quality);
+        // New clips are in High quality (AUD-31).
         CHECK(clip.stretch_mode == StretchMode::high_quality);
+        message = rig.clips.set_stretch_mode(target, StretchMode::repitch);
+        CHECK(clip.stretch_mode == StretchMode::repitch);
     }
     SECTION("Stretch")
     {

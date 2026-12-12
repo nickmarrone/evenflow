@@ -162,6 +162,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
             (void)project_.import_midi_file(column.id, scene, file);
         } else {
             (void)project_.import_audio_clip(column.id, scene, file, true);
+            project_.set_clip_stretch_mode(column.id, scene, default_stretch_mode_);
         }
     } catch (const engine::MidiFileError& error) {
         return error.what();

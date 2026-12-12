@@ -90,6 +90,14 @@ public:
     // string, or a message for the user saying why the file was not imported.
     std::string import_file(std::size_t track, std::size_t scene,
                             const std::filesystem::path& file);
+    // The Stretch mode an imported audio clip starts in (AUD-31): High quality
+    // until the app says otherwise (its setting). Clips already there keep
+    // theirs.
+    [[nodiscard]] engine::StretchMode default_stretch_mode() const noexcept
+    {
+        return default_stretch_mode_;
+    }
+    void set_default_stretch_mode(engine::StretchMode mode) noexcept { default_stretch_mode_ = mode; }
     // Creates an empty MIDI clip in a Slot of a MIDI Track, replacing its clip
     // (MID-1). Returns an empty string, or a message saying why not.
     std::string create_midi_clip(std::size_t track, std::size_t scene);
@@ -193,6 +201,7 @@ public:
     void refresh() noexcept { engine_.reclaim(); }
 
 private:
+    engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
     // Hands the edit to the engine and records it as an undo step.
     void commit(std::string name);

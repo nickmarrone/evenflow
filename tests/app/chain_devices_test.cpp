@@ -704,6 +704,9 @@ struct EffectRig {
         file = rig.sources.write("tone.wav",
                                  evenflow::test::float_wav_file(
                                      48000, {std::vector<float>(48000, 0.5f), std::vector<float>(48000, 0.5f)}));
+        // Repitch, so the clip is the tone as stored: High quality, the default
+        // (AUD-31), fades its stretcher in and out of the file's own sound.
+        rig.session.grid().set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
         rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                     .plugins = {found_plugin(Kind::recorder_effect)},
