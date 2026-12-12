@@ -218,14 +218,10 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     if (lfo(source) == nullptr) {
         return lfo_gone;
     }
-    engine::TrackId track{};
     try {
-        track = session_.project().destination_track(destination);
+        (void)session_.project().destination_track(destination);
     } catch (const std::out_of_range&) {
         return gone;
-    }
-    if (session_.project().lfo_track(source.lfo) != track) {
-        return "A track's LFO can modulate only that track for now.";
     }
     return edit("Map Modulation", [&]() -> std::string {
         (void)session_.project().add_offset(source.lfo, destination,

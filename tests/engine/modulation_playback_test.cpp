@@ -383,3 +383,31 @@ TEST_CASE("A modulated volume on a track playing nothing still follows its fader
     REQUIRE(value.has_value());
     CHECK(*value == Approx(-18.0).margin(1e-6));
 }
+
+TEST_CASE("LFOs on another track and on the Project move a track's volume together",
+          "[engine][MOD-11][MOD-13][LFO-1]")
+{
+    Modulated mix;
+    const TrackId from = mix.add(0.0);
+    const TrackId to = mix.add(-6.0);
+    const ModulatorId other = mix.lfo(from, 5.0);
+    const ModulatorId projects = mix.project.add_lfo();
+    mix.project.set_lfo_rate(projects, 3.0);
+    (void)mix.project.add_offset(other, TrackVolumeDestination{to}, 0.2);
+    (void)mix.project.add_offset(projects, TrackVolumeDestination{to}, 0.1);
+    // Only the modulated track plays: the Source's is silent, and its LFO runs.
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    REQUIRE(mix.engine.launch_clip(to, mix.clips[1]));
+    const double base = volume_travel(-6.0);
+    check_frames(renderer.render(4800), 0, [&](std::size_t n) {
+        return played_at(base + 0.2 * sine(5.0, n) + 0.1 * sine(3.0, n));
+    });
+
+    // An edit elsewhere: both carry on.
+    mix.project.rename_track(from, "Renamed");
+    mix.engine.update(mix.project);
+    check_frames(renderer.render(4800), 4800, [&](std::size_t n) {
+        return played_at(base + 0.2 * sine(5.0, n) + 0.1 * sine(3.0, n));
+    });
+}

@@ -424,6 +424,7 @@ private:
 
     std::vector<Scene> scenes_;
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
+    std::vector<Lfo> modulators_;
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
@@ -828,14 +829,19 @@ public:
     // std::invalid_argument for a value out of range; the Project is then
     // unchanged.
 
-    // Adds a sine LFO at the default rate to the track, after its others.
+    // Adds a sine LFO at the default rate to the Project itself or to the
+    // track, after its others.
+    ModulatorId add_lfo();
     ModulatorId add_lfo(TrackId track);
+    // The Project's own Modulators, in the order they were added; a track's
+    // are in Track::modulators.
+    [[nodiscard]] const std::vector<Lfo>& modulators() const noexcept { return modulators_; }
     // Removes the LFO and its Amounts (MOD-12).
     void remove_lfo(ModulatorId lfo);
     // From Lfo::min_rate_hz to Lfo::max_rate_hz.
     void set_lfo_rate(ModulatorId lfo, double rate_hz);
-    // The track that holds the LFO.
-    [[nodiscard]] TrackId lfo_track(ModulatorId lfo) const;
+    // The track that holds the LFO; nothing if it is the Project's own.
+    [[nodiscard]] std::optional<TrackId> lfo_track(ModulatorId lfo) const;
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
 
     // The track a Destination is on; std::out_of_range if it is on none.
@@ -843,9 +849,8 @@ public:
 
     // Every Amount, in the order they were made (MOD-9: no limit).
     [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
-    // Maps the LFO to `destination` with an Offset of `strength` (MOD-2,
-    // MOD-10). For now the Destination is on the LFO's own track
-    // (std::invalid_argument otherwise); MOD-11 lifts that.
+    // Maps the LFO to `destination`, on any track (MOD-11), with an Offset of
+    // `strength` (MOD-2, MOD-10).
     AmountId add_offset(ModulatorId source, ModulationDestination destination, double strength);
     // From -1 to +1 (MOD-2).
     void set_amount_strength(AmountId amount, double strength);
@@ -901,6 +906,7 @@ private:
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;
     std::vector<Track> tracks_;
+    std::vector<Lfo> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
