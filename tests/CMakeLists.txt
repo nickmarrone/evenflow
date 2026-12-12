@@ -57,6 +57,7 @@ add_executable(evenflow_tests
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/collect_test.cpp
+    engine/plugin_state_files_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
     engine/midi_playback_test.cpp
