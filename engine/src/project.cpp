@@ -206,15 +206,8 @@ MidiClip Project::copy_of(const MidiClip& clip)
 void Project::remove_track(TrackId track)
 {
     const auto& found = find_track(tracks_, track);
-    // Its Modulators' Amounts and those that reach it go with it (MOD-12).
-    std::erase_if(amounts_, [&found](const ModulationAmount& amount) {
-        const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination);
-        return (volume != nullptr && volume->track == found.id)
-               || std::ranges::any_of(found.modulators, [&amount](const Lfo& lfo) {
-                      return lfo.id == amount.source;
-                  });
-    });
     tracks_.erase(tracks_.begin() + (&found - tracks_.data()));
+    drop_loose_amounts();
 }
 
 TrackId Project::duplicate_track(TrackId track)
@@ -233,10 +226,27 @@ TrackId Project::duplicate_track(TrackId track)
             slot.midi_clip = copy_of(*slot.midi_clip);
         }
     }
+    std::vector<std::pair<DeviceId, DeviceId>> devices; // the original's, and its copy
     for (Device& device : copy.devices) {
+        const DeviceId original = id_of(device);
         set_id(device, DeviceId{new_id()});
+        devices.emplace_back(original, id_of(device));
     }
     // The copy's LFOs drive the copy as the original's drive the original.
+    const auto redirect = [&](ModulationDestination& destination) {
+        if (auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
+            if (volume->track == track) {
+                volume->track = copy.id;
+            }
+        } else if (auto* const level = std::get_if<CvLevelDestination>(&destination)) {
+            for (const auto& [original, copied] : devices) {
+                if (level->device == original) {
+                    level->device = copied;
+                    break;
+                }
+            }
+        }
+    };
     std::vector<ModulationAmount> amounts;
     for (Lfo& lfo : copy.modulators) {
         const ModulatorId original = lfo.id;
@@ -248,10 +258,7 @@ TrackId Project::duplicate_track(TrackId track)
             ModulationAmount copied = amount;
             copied.id = AmountId{new_id()};
             copied.source = lfo.id;
-            if (auto* volume = std::get_if<TrackVolumeDestination>(&copied.destination);
-                volume != nullptr && volume->track == track) {
-                volume->track = copy.id;
-            }
+            redirect(copied.destination);
             amounts.push_back(copied);
         }
     }
@@ -326,7 +333,45 @@ void Project::remove_lfo(ModulatorId lfo)
 {
     Track& track = find_track(tracks_, lfo_track(lfo));
     std::erase_if(track.modulators, [lfo](const Lfo& found) { return found.id == lfo; });
-    std::erase_if(amounts_, [lfo](const ModulationAmount& amount) { return amount.source == lfo; });
+    drop_loose_amounts();
+}
+
+std::optional<TrackId> Project::find_destination(
+    const ModulationDestination& destination) const noexcept
+{
+    const auto* const volume = std::get_if<TrackVolumeDestination>(&destination);
+    const auto* const level = std::get_if<CvLevelDestination>(&destination);
+    for (const Track& track : tracks_) {
+        if (volume != nullptr && track.id == volume->track) {
+            return track.id;
+        }
+        if (level != nullptr) {
+            const Device* const device = track.device(level->device);
+            if (device != nullptr && std::holds_alternative<CvLevelDevice>(*device)) {
+                return track.id;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+TrackId Project::destination_track(const ModulationDestination& destination) const
+{
+    const std::optional<TrackId> track = find_destination(destination);
+    if (!track) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    return *track;
+}
+
+void Project::drop_loose_amounts()
+{
+    std::erase_if(amounts_, [this](const ModulationAmount& amount) {
+        const bool has_source = std::ranges::any_of(tracks_, [&amount](const Track& track) {
+            return std::ranges::count(track.modulators, amount.source, &Lfo::id) > 0;
+        });
+        return !has_source || !find_destination(amount.destination);
+    });
 }
 
 void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
@@ -351,9 +396,7 @@ ModulationAmount& Project::amount(AmountId amount)
 AmountId Project::add_offset(ModulatorId source, ModulationDestination destination, double strength)
 {
     const TrackId home = lfo_track(source);
-    const auto& volume = std::get<TrackVolumeDestination>(destination);
-    (void)find_track(tracks_, volume.track);
-    if (volume.track != home) {
+    if (destination_track(destination) != home) {
         throw std::invalid_argument("Project: an LFO drives Destinations on its own track");
     }
     const AmountId id{new_id()};
@@ -476,6 +519,7 @@ void Project::remove_device(TrackId track, DeviceId device)
 {
     auto& devices = find_track(tracks_, track).devices;
     devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(place_of(devices, device)));
+    drop_loose_amounts();
 }
 
 void Project::remove_instrument(TrackId track)

@@ -686,6 +686,7 @@ public:
     DeviceId set_instrument(TrackId track, const PluginInfo& plugin);
     DeviceId add_plugin_effect(TrackId track, const PluginInfo& plugin);
 
+    // Removes the Device, and the Amounts that reach it (MOD-12).
     void remove_device(TrackId track, DeviceId device);
     // Empties the track's Instrument position, whatever is there, if anything.
     void remove_instrument(TrackId track);
@@ -837,6 +838,9 @@ public:
     [[nodiscard]] TrackId lfo_track(ModulatorId lfo) const;
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
 
+    // The track a Destination is on; std::out_of_range if it is on none.
+    [[nodiscard]] TrackId destination_track(const ModulationDestination& destination) const;
+
     // Every Amount, in the order they were made (MOD-9: no limit).
     [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
     // Maps the LFO to `destination` with an Offset of `strength` (MOD-2,
@@ -872,6 +876,11 @@ private:
     [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
     void replace_device(TrackId track, DeviceId device, Device changed);
     Lfo& lfo_in(ModulatorId lfo);
+    // Nothing if the Destination is not in the Project.
+    [[nodiscard]] std::optional<TrackId> find_destination(
+        const ModulationDestination& destination) const noexcept;
+    // Takes away the Amounts whose Source or Destination has gone (MOD-12).
+    void drop_loose_amounts();
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);

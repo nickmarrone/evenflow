@@ -104,6 +104,56 @@ TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wan
     CHECK_THROWS_AS(project.remove_amount(a), std::out_of_range);
 }
 
+TEST_CASE("An LFO maps to the level of a CV level device on its track",
+          "[engine][MOD-10][CV-20][CV-4]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId other = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(track);
+    const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Mod"});
+    const DeviceId clock = project.add_device(track, ClockDevice{});
+    const DeviceId elsewhere = project.add_device(other, CvLevelDevice{.output = "Mod"});
+
+    (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].destination == ModulationDestination{CvLevelDestination{level}});
+    CHECK(project.destination_track(CvLevelDestination{level}) == track);
+    CHECK(project.destination_track(CvLevelDestination{elsewhere}) == other);
+
+    // Only a CV level device has a level.
+    CHECK_THROWS_AS(project.add_offset(lfo, CvLevelDestination{clock}, 0.5), std::out_of_range);
+    CHECK_THROWS_AS(project.add_offset(lfo, CvLevelDestination{DeviceId{999}}, 0.5),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.add_offset(lfo, CvLevelDestination{elsewhere}, 0.5),
+                    std::invalid_argument);
+    CHECK(project.amounts().size() == 1);
+}
+
+TEST_CASE("Removing a CV level device removes the Amounts that reach it, and undo brings them back",
+          "[engine][MOD-12][PRJ-30][CV-20]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const DeviceId first = project.add_device(track, CvLevelDevice{.output = "Mod"});
+    const DeviceId second = project.add_device(track, CvLevelDevice{.output = "Pitch"});
+    (void)project.add_offset(lfo, CvLevelDestination{first}, 0.5);
+    const AmountId stays = project.add_offset(lfo, CvLevelDestination{second}, 0.25);
+    const ProjectSnapshot before = project.snapshot();
+
+    project.remove_device(track, first);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].id == stays);
+
+    project.restore(before);
+    CHECK(project.amounts().size() == 2);
+    CHECK(project.snapshot() == before);
+
+    project.remove_track(track);
+    CHECK(project.amounts().empty());
+}
+
 TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][LFO-1]")
 {
     Project project("modulation-test", 1);
@@ -145,6 +195,24 @@ TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GR
     CHECK(amount.source == copied.id);
     CHECK(volume_track(amount) == copy);
     CHECK(amount.strength == 0.25);
+}
+
+TEST_CASE("A duplicated track's LFO drives the copy's own CV level device",
+          "[engine][LFO-1][GRID-6][CV-20]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    (void)project.add_device(track, CvLevelDevice{.output = "Mod"});
+    const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Pitch"});
+    (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
+
+    const TrackId copy = project.duplicate_track(track);
+    const DeviceId copied = project.track(copy).devices_of<CvLevelDevice>().at(1)->id;
+    CHECK(copied != level);
+    REQUIRE(project.amounts().size() == 2);
+    CHECK(project.amounts()[0].destination == ModulationDestination{CvLevelDestination{level}});
+    CHECK(project.amounts()[1].destination == ModulationDestination{CvLevelDestination{copied}});
 }
 
 TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
@@ -208,6 +276,34 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     CHECK(opened.track(track).modulators == project.track(track).modulators);
     CHECK(opened.amounts() == project.amounts());
     CHECK(project_document(opened) == document);
+}
+
+TEST_CASE("An Amount on a CV level is saved and opened by its device",
+          "[engine][CV-20][MOD-10][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Mod"});
+    (void)project.add_device(track, ClockDevice{});
+    (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
+    const std::string document = project_document(project);
+    const std::string destination = R"("destination": {"kind": "cv_level", "device": 3})";
+    CHECK_THAT(document, ContainsSubstring(destination));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.amounts() == project.amounts());
+    CHECK(project_document(opened) == document);
+
+    // A device that is not there, and one that has no level.
+    for (const std::string_view device : {"99", "4"}) {
+        std::string broken = document;
+        broken.replace(broken.find(destination), destination.size(),
+                       R"("destination": {"kind": "cv_level", "device": )" + std::string(device)
+                           + "}");
+        CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+    }
 }
 
 TEST_CASE("A document without modulation opens as it always did", "[engine][LFO-1][PRJ-2]")
