@@ -112,22 +112,23 @@ bool Sandbox::process_running() noexcept
     return process_.running();
 }
 
-SandboxSlot Sandbox::load_clap(const std::filesystem::path& file, const std::string& plugin_id,
-                               double sample_rate, std::uint32_t max_frames)
+SandboxSlot Sandbox::load(PluginFormat format, const std::filesystem::path& file,
+                          const std::string& plugin_id, double sample_rate,
+                          std::uint32_t max_frames)
 {
     SandboxSlot slot{};
     {
         const std::lock_guard lock(control_mutex_);
         unload_deferred_locked();
-        slot = load_clap_locked(file, plugin_id, sample_rate, max_frames);
+        slot = load_locked(format, file, plugin_id, sample_rate, max_frames);
     }
     unload_deferred();
     return slot;
 }
 
-SandboxSlot Sandbox::load_clap_locked(const std::filesystem::path& file,
-                                      const std::string& plugin_id, double sample_rate,
-                                      std::uint32_t max_frames)
+SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::path& file,
+                                 const std::string& plugin_id, double sample_rate,
+                                 std::uint32_t max_frames)
 {
     const auto free = std::find(used_.begin(), used_.end(), false);
     if (free == used_.end()) {
@@ -140,7 +141,9 @@ SandboxSlot Sandbox::load_clap_locked(const std::filesystem::path& file,
         throw SandboxError("the plugin's id is too long");
     }
     const auto slot = static_cast<std::uint32_t>(free - used_.begin());
-    shared_->command = Command::load_clap;
+    shared_->command = Command::load;
+    shared_->format = format == PluginFormat::vst3 ? sandbox_protocol::format_vst3
+                                                   : sandbox_protocol::format_clap;
     shared_->slot = slot;
     shared_->sample_rate = sample_rate;
     shared_->max_frames = std::clamp<std::uint32_t>(max_frames, 1, max_block_frames);

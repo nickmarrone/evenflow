@@ -1,0 +1,487 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "clap_plugin.hpp"
+
+#include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/version.hpp>
+
+#include <clap/clap.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace evenflow::sandbox {
+
+namespace fs = std::filesystem;
+namespace protocol = engine::sandbox_protocol;
+using engine::PluginEvent;
+using engine::Sandbox;
+
+namespace {
+
+union ClapEvent {
+    clap_event_header_t header;
+    clap_event_note_t note;
+    clap_event_note_expression_t expression;
+    clap_event_param_value_t param_value;
+    clap_event_param_mod_t param_mod;
+    clap_event_midi_t midi;
+};
+
+clap_event_header_t header_for(std::uint32_t time, std::uint16_t type, std::size_t size)
+{
+    clap_event_header_t header{};
+    header.size = static_cast<std::uint32_t>(size);
+    header.time = time;
+    header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+    header.type = type;
+    header.flags = 0;
+    return header;
+}
+
+// The CLAP event for `event`, at frame `time`.
+ClapEvent to_clap(const PluginEvent& event, std::uint32_t time) noexcept
+{
+    ClapEvent out{};
+    switch (event.kind) {
+    case PluginEvent::Kind::note_on:
+    case PluginEvent::Kind::note_off:
+    case PluginEvent::Kind::note_choke: {
+        const auto type = event.kind == PluginEvent::Kind::note_on    ? CLAP_EVENT_NOTE_ON
+                          : event.kind == PluginEvent::Kind::note_off ? CLAP_EVENT_NOTE_OFF
+                                                                      : CLAP_EVENT_NOTE_CHOKE;
+        out.note.header =
+            header_for(time, static_cast<std::uint16_t>(type), sizeof(clap_event_note_t));
+        out.note.note_id = event.note_id;
+        out.note.port_index = event.port;
+        out.note.channel = event.channel;
+        out.note.key = event.key;
+        out.note.velocity = event.value;
+        break;
+    }
+    case PluginEvent::Kind::note_expression:
+        out.expression.header =
+            header_for(time, CLAP_EVENT_NOTE_EXPRESSION, sizeof(clap_event_note_expression_t));
+        out.expression.expression_id = static_cast<clap_note_expression>(event.id);
+        out.expression.note_id = event.note_id;
+        out.expression.port_index = event.port;
+        out.expression.channel = event.channel;
+        out.expression.key = event.key;
+        out.expression.value = event.value;
+        break;
+    case PluginEvent::Kind::param_value:
+        out.param_value.header =
+            header_for(time, CLAP_EVENT_PARAM_VALUE, sizeof(clap_event_param_value_t));
+        out.param_value.param_id = event.id;
+        out.param_value.cookie = nullptr; // the engine has none; CLAP allows that
+        out.param_value.note_id = event.note_id;
+        out.param_value.port_index = event.port;
+        out.param_value.channel = event.channel;
+        out.param_value.key = event.key;
+        out.param_value.value = event.value;
+        break;
+    case PluginEvent::Kind::param_mod:
+        out.param_mod.header =
+            header_for(time, CLAP_EVENT_PARAM_MOD, sizeof(clap_event_param_mod_t));
+        out.param_mod.param_id = event.id;
+        out.param_mod.cookie = nullptr;
+        out.param_mod.note_id = event.note_id;
+        out.param_mod.port_index = event.port;
+        out.param_mod.channel = event.channel;
+        out.param_mod.key = event.key;
+        out.param_mod.amount = event.value;
+        break;
+    case PluginEvent::Kind::midi:
+        out.midi.header = header_for(time, CLAP_EVENT_MIDI, sizeof(clap_event_midi_t));
+        out.midi.port_index = static_cast<std::uint16_t>(std::max<std::int16_t>(event.port, 0));
+        out.midi.data[0] = event.midi[0];
+        out.midi.data[1] = event.midi[1];
+        out.midi.data[2] = event.midi[2];
+        break;
+    }
+    return out;
+}
+
+// A note as the MIDI message that says the same, for a plugin that takes its
+// notes only so; any other event as it is.
+PluginEvent as_midi(const PluginEvent& event) noexcept
+{
+    const bool on = event.kind == PluginEvent::Kind::note_on;
+    const bool off = event.kind == PluginEvent::Kind::note_off ||
+                     event.kind == PluginEvent::Kind::note_choke;
+    if ((!on && !off) || event.key < 0 || event.key > 127) {
+        return event;
+    }
+    const auto channel = static_cast<unsigned>(std::clamp<int>(event.channel, 0, 15));
+    // An on with no velocity would be an off.
+    const double velocity = std::clamp(std::round(event.value * 127.0), on ? 1.0 : 0.0, 127.0);
+    PluginEvent message = event;
+    message.kind = PluginEvent::Kind::midi;
+    message.midi = {static_cast<std::uint8_t>((on ? 0x90u : 0x80u) | channel),
+                    static_cast<std::uint8_t>(event.key), static_cast<std::uint8_t>(velocity)};
+    return message;
+}
+
+class ClapPlugin final : public PluginInstance {
+public:
+    ClapPlugin()
+    {
+        host_.clap_version = CLAP_VERSION;
+        host_.host_data = this;
+        host_.name = "Evenflow";
+        host_.vendor = "Evenflow";
+        host_.url = "https://github.com/nickmarrone/evenflow";
+        host_.version = version_.c_str();
+        host_.get_extension = [](const clap_host_t*, const char*) -> const void* { return nullptr; };
+        host_.request_restart = [](const clap_host_t*) {};
+        host_.request_process = [](const clap_host_t*) {};
+        host_.request_callback = [](const clap_host_t* host) {
+            static_cast<ClapPlugin*>(host->host_data)
+                ->callback_requested_.store(true, std::memory_order_release);
+        };
+        events_.resize(Sandbox::event_capacity);
+        order_.resize(Sandbox::event_capacity);
+    }
+
+    ~ClapPlugin() override
+    {
+        if (plugin_ != nullptr) {
+            plugin_->destroy(plugin_);
+        }
+    }
+
+    // Creates plugin `id` from `entry`. Throws std::runtime_error.
+    void create(const clap_plugin_entry_t& entry, const std::string& id)
+    {
+        const auto* factory =
+            static_cast<const clap_plugin_factory_t*>(entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
+        if (factory == nullptr) {
+            throw std::runtime_error("the plugin's library has no plugin factory");
+        }
+        const clap_plugin_t* plugin = factory->create_plugin(factory, &host_, id.c_str());
+        if (plugin == nullptr) {
+            throw std::runtime_error("the library has no plugin " + id);
+        }
+        if (!plugin->init(plugin)) {
+            plugin->destroy(plugin);
+            throw std::runtime_error("the plugin " + id + " failed to initialise");
+        }
+        plugin_ = plugin;
+    }
+
+    // ---- Main thread ----
+
+    void activate(double sample_rate, std::uint32_t max_frames) override
+    {
+        const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_AUDIO_PORTS));
+        read_ports(ports, true, max_frames, inputs_, input_buffers_, main_input_);
+        read_ports(ports, false, max_frames, outputs_, output_buffers_, main_output_);
+        midi_notes_ = takes_only_midi_notes();
+        if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
+            throw std::runtime_error("the plugin refused to activate");
+        }
+    }
+
+    void deactivate() noexcept override { plugin_->deactivate(plugin_); }
+
+    std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
+                                  protocol::ParameterRecord* records,
+                                  std::size_t capacity) override
+    {
+        filled = 0;
+        const auto* params =
+            static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
+        if (params == nullptr || params->count == nullptr || params->get_info == nullptr) {
+            return 0;
+        }
+        const std::uint32_t total = params->count(plugin_);
+        for (std::uint32_t index = first; index < total && filled < capacity; ++index) {
+            clap_param_info_t info{};
+            if (!params->get_info(plugin_, index, &info)) {
+                throw std::runtime_error("the plugin did not describe its parameters");
+            }
+            protocol::ParameterRecord& record = records[filled++];
+            record = {};
+            record.id = info.id;
+            record.flags = ((info.flags & CLAP_PARAM_IS_STEPPED) != 0 ? protocol::parameter_stepped : 0u) |
+                           ((info.flags & CLAP_PARAM_IS_HIDDEN) != 0 ? protocol::parameter_hidden : 0u) |
+                           ((info.flags & CLAP_PARAM_IS_READONLY) != 0 ? protocol::parameter_read_only : 0u);
+            record.min = info.min_value;
+            record.max = info.max_value;
+            record.default_value = info.default_value;
+            record.value = info.default_value;
+            if (params->get_value != nullptr) {
+                double value = 0.0;
+                if (params->get_value(plugin_, info.id, &value)) {
+                    record.value = value;
+                }
+            }
+            copy_text(record.name, sizeof record.name, info.name);
+            copy_text(record.module, sizeof record.module, info.module);
+        }
+        return total;
+    }
+
+    bool save_state(std::vector<char>& bytes) override
+    {
+        const auto* ext = static_cast<const clap_plugin_state_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_STATE));
+        if (ext == nullptr || ext->save == nullptr) {
+            return false;
+        }
+        const clap_ostream_t stream{
+            &bytes, [](const clap_ostream_t* out, const void* buffer, std::uint64_t size) {
+                auto& into = *static_cast<std::vector<char>*>(out->ctx);
+                if (into.size() + size > Sandbox::max_state_bytes) {
+                    return std::int64_t{-1};
+                }
+                const char* from = static_cast<const char*>(buffer);
+                into.insert(into.end(), from, from + size);
+                return static_cast<std::int64_t>(size);
+            }};
+        if (!ext->save(plugin_, &stream)) {
+            throw std::runtime_error("the plugin could not save its state");
+        }
+        return true;
+    }
+
+    void load_state(const std::vector<char>& bytes) override
+    {
+        const auto* ext = static_cast<const clap_plugin_state_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_STATE));
+        if (ext == nullptr || ext->load == nullptr) {
+            throw std::runtime_error("the plugin takes no state");
+        }
+        struct Reader {
+            const std::vector<char>& bytes;
+            std::size_t at = 0;
+        } reader{bytes};
+        const clap_istream_t stream{
+            &reader, [](const clap_istream_t* in, void* buffer, std::uint64_t size) {
+                auto& source = *static_cast<Reader*>(in->ctx);
+                const std::size_t take = static_cast<std::size_t>(
+                    std::min<std::uint64_t>(size, source.bytes.size() - source.at));
+                std::memcpy(buffer, source.bytes.data() + source.at, take);
+                source.at += take;
+                return static_cast<std::int64_t>(take);
+            }};
+        if (!ext->load(plugin_, &stream)) {
+            throw std::runtime_error("the plugin refused its state");
+        }
+    }
+
+    void run_callback() override
+    {
+        if (callback_requested_.exchange(false, std::memory_order_acq_rel)) {
+            plugin_->on_main_thread(plugin_);
+        }
+    }
+
+    // ---- Audio thread ----
+
+    bool start_processing() noexcept override { return plugin_->start_processing(plugin_); }
+
+    void stop_processing() noexcept override { plugin_->stop_processing(plugin_); }
+
+    void process(std::uint32_t frames, float* const in[2], float* const out[2],
+                 const PluginEvent* events, std::uint32_t event_count) noexcept override
+    {
+        // The main ports use the shared memory; any others their own buffers.
+        if (main_input_ >= 0) {
+            Port& port = inputs_[static_cast<std::size_t>(main_input_)];
+            for (std::size_t c = 0; c < std::min<std::size_t>(port.channels, 2); ++c) {
+                port.pointers[c] = in[c];
+            }
+        }
+        if (main_output_ >= 0) {
+            Port& port = outputs_[static_cast<std::size_t>(main_output_)];
+            for (std::size_t c = 0; c < std::min<std::size_t>(port.channels, 2); ++c) {
+                port.pointers[c] = out[c];
+            }
+        }
+
+        event_count_ = std::min(event_count, Sandbox::event_capacity);
+        order_by_time(events, event_count_, frames, order_.data());
+        for (std::uint32_t n = 0; n < event_count_; ++n) {
+            events_[n] = to_clap(midi_notes_ ? as_midi(events[n]) : events[n],
+                                 std::min(events[n].offset, frames - 1));
+        }
+        const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
+        const clap_output_events_t out_events{
+            nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
+
+        clap_process_t data{};
+        data.steady_time = -1;
+        data.frames_count = frames;
+        data.transport = nullptr;
+        data.audio_inputs = input_buffers_.empty() ? nullptr : input_buffers_.data();
+        data.audio_outputs = output_buffers_.empty() ? nullptr : output_buffers_.data();
+        data.audio_inputs_count = static_cast<std::uint32_t>(input_buffers_.size());
+        data.audio_outputs_count = static_cast<std::uint32_t>(output_buffers_.size());
+        data.in_events = &in_events;
+        data.out_events = &out_events;
+        if (plugin_->process(plugin_, &data) == CLAP_PROCESS_ERROR) {
+            std::fill_n(out[0], frames, 0.0f);
+            std::fill_n(out[1], frames, 0.0f);
+            return;
+        }
+        // A mono output plays on both sides (TRK-4).
+        if (main_output_ >= 0 && outputs_[static_cast<std::size_t>(main_output_)].channels == 1) {
+            std::copy_n(out[0], frames, out[1]);
+        }
+    }
+
+private:
+    // One audio port as the plugin declared it, with room for every channel
+    // it has; the main ports' first two channels point into the shared memory
+    // instead, block by block.
+    struct Port {
+        std::uint32_t channels = 0;
+        std::vector<std::vector<float>> storage;
+        std::vector<float*> pointers;
+    };
+
+    static std::uint32_t event_count(const clap_input_events_t* list)
+    {
+        return static_cast<const ClapPlugin*>(list->ctx)->event_count_;
+    }
+    static const clap_event_header_t* event_at(const clap_input_events_t* list,
+                                               std::uint32_t index)
+    {
+        const auto* self = static_cast<const ClapPlugin*>(list->ctx);
+        return &self->events_[self->order_[index]].header;
+    }
+
+    // Whether the plugin's first note port, where its notes go, takes them as
+    // MIDI messages and not as CLAP's own note events.
+    [[nodiscard]] bool takes_only_midi_notes() const
+    {
+        const auto* ports = static_cast<const clap_plugin_note_ports_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_NOTE_PORTS));
+        clap_note_port_info_t info{};
+        if (ports == nullptr || ports->count(plugin_, true) == 0 ||
+            !ports->get(plugin_, 0, true, &info)) {
+            return false;
+        }
+        return (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) == 0 &&
+               (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+    }
+
+    void read_ports(const clap_plugin_audio_ports_t* ports, bool is_input, std::uint32_t frames,
+                    std::vector<Port>& list, std::vector<clap_audio_buffer_t>& buffers,
+                    int& main) const
+    {
+        list.clear();
+        buffers.clear();
+        main = -1;
+        const std::uint32_t count = ports != nullptr ? ports->count(plugin_, is_input) : 0;
+        list.resize(count);
+        for (std::uint32_t n = 0; n < count; ++n) {
+            clap_audio_port_info_t info{};
+            if (!ports->get(plugin_, n, is_input, &info)) {
+                throw std::runtime_error("the plugin did not describe its audio ports");
+            }
+            Port& port = list[n];
+            port.channels = info.channel_count;
+            port.storage.assign(info.channel_count, std::vector<float>(frames, 0.0f));
+            for (std::vector<float>& channel : port.storage) {
+                port.pointers.push_back(channel.data());
+            }
+            if (main < 0 && (info.flags & CLAP_AUDIO_PORT_IS_MAIN) != 0) {
+                main = static_cast<int>(n);
+            }
+        }
+        if (main < 0 && count > 0) {
+            main = 0;
+        }
+        for (Port& port : list) {
+            clap_audio_buffer_t buffer{};
+            buffer.data32 = port.pointers.data();
+            buffer.data64 = nullptr;
+            buffer.channel_count = port.channels;
+            buffer.latency = 0;
+            buffer.constant_mask = 0;
+            buffers.push_back(buffer);
+        }
+    }
+
+    std::string version_{engine::version()};
+    clap_host_t host_{};
+    const clap_plugin_t* plugin_ = nullptr;
+    std::atomic<bool> callback_requested_{false};
+
+    std::vector<Port> inputs_;
+    std::vector<Port> outputs_;
+    std::vector<clap_audio_buffer_t> input_buffers_;
+    std::vector<clap_audio_buffer_t> output_buffers_;
+    int main_input_ = -1;
+    int main_output_ = -1;
+    bool midi_notes_ = false;
+    std::vector<ClapEvent> events_;
+    std::vector<std::uint32_t> order_;
+    std::uint32_t event_count_ = 0;
+};
+
+} // namespace
+
+std::unique_ptr<PluginInstance> ClapHost::create(const fs::path& file, const std::string& id)
+{
+    auto plugin = std::make_unique<ClapPlugin>();
+    plugin->create(entry(file), id);
+    return plugin;
+}
+
+const clap_plugin_entry& ClapHost::entry(const fs::path& file)
+{
+    if (const auto found = loaded_.find(file); found != loaded_.end()) {
+        return *found->second;
+    }
+    const fs::path module = engine::clap_module_path(file);
+#ifdef _WIN32
+    HMODULE library = LoadLibraryExW(module.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (library == nullptr) {
+        throw std::runtime_error("cannot load " + utf8(file) + " (error " +
+                                 std::to_string(GetLastError()) + ")");
+    }
+    void* symbol = reinterpret_cast<void*>(GetProcAddress(library, "clap_entry"));
+#else
+    void* library = dlopen(module.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (library == nullptr) {
+        const char* why = dlerror();
+        throw std::runtime_error("cannot load " + utf8(file) + ": " +
+                                 (why != nullptr ? why : "unknown error"));
+    }
+    void* symbol = dlsym(library, "clap_entry");
+#endif
+    const auto* entry = static_cast<const clap_plugin_entry_t*>(symbol);
+    if (entry == nullptr) {
+        throw std::runtime_error(utf8(file) + " has no clap_entry");
+    }
+    if (!clap_version_is_compatible(entry->clap_version)) {
+        throw std::runtime_error(utf8(file) + " was built for an incompatible CLAP version");
+    }
+    if (!entry->init(utf8(file).c_str())) {
+        throw std::runtime_error(utf8(file) + ": the plugin library's init failed");
+    }
+    loaded_.emplace(file, entry);
+    return *entry;
+}
+
+} // namespace evenflow::sandbox

@@ -1,0 +1,755 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "vst3_plugin.hpp"
+
+#include <pluginterfaces/base/funknown.h>
+#include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/vst/ivstaudioprocessor.h>
+#include <pluginterfaces/vst/ivstcomponent.h>
+#include <pluginterfaces/vst/ivsteditcontroller.h>
+#include <pluginterfaces/vst/ivstevents.h>
+#include <pluginterfaces/vst/ivstmessage.h>
+#include <pluginterfaces/vst/ivstparameterchanges.h>
+#include <pluginterfaces/vst/ivstprocesscontext.h>
+#include <pluginterfaces/vst/vstspeaker.h>
+#include <public.sdk/source/common/memorystream.h>
+#include <public.sdk/source/vst/hosting/eventlist.h>
+#include <public.sdk/source/vst/hosting/hostclasses.h>
+#include <public.sdk/source/vst/hosting/module.h>
+#include <public.sdk/source/vst/utility/stringconvert.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace evenflow::sandbox {
+
+namespace fs = std::filesystem;
+namespace protocol = engine::sandbox_protocol;
+namespace vst = Steinberg::Vst;
+using engine::PluginEvent;
+using engine::Sandbox;
+using Steinberg::int32;
+using Steinberg::IPtr;
+using Steinberg::kResultOk;
+using Steinberg::kResultTrue;
+using Steinberg::tresult;
+
+namespace {
+
+// ---- Parameter changes, with no allocation in a block --------------------------
+
+// The SDK's interfaces have no virtual destructors: objects are released
+// through them, never deleted. These two are only ever owned by value.
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
+#endif
+
+// One parameter's changes in a block, in room set aside in a ParameterChanges.
+// Owned by the host side: counting references is left out.
+class ValueQueue final : public vst::IParamValueQueue {
+public:
+    ValueQueue() = default;
+    ValueQueue(const ValueQueue&) = delete;
+    ValueQueue& operator=(const ValueQueue&) = delete;
+    virtual ~ValueQueue() = default;
+
+    struct Point {
+        int32 offset;
+        vst::ParamValue value;
+    };
+
+    void reset(vst::ParamID id, Point* points, int32 capacity) noexcept
+    {
+        id_ = id;
+        points_ = points;
+        capacity_ = capacity;
+        count_ = 0;
+    }
+
+    vst::ParamID PLUGIN_API getParameterId() override { return id_; }
+    int32 PLUGIN_API getPointCount() override { return count_; }
+
+    tresult PLUGIN_API getPoint(int32 index, int32& offset, vst::ParamValue& value) override
+    {
+        if (index < 0 || index >= count_) {
+            return Steinberg::kInvalidArgument;
+        }
+        offset = points_[index].offset;
+        value = points_[index].value;
+        return kResultTrue;
+    }
+
+    // In order of offset; a point at the last one's offset takes its place.
+    tresult PLUGIN_API addPoint(int32 offset, vst::ParamValue value, int32& index) override
+    {
+        if (count_ > 0 && points_[count_ - 1].offset == offset) {
+            points_[count_ - 1].value = value;
+            index = count_ - 1;
+            return kResultTrue;
+        }
+        if (count_ >= capacity_ || (count_ > 0 && points_[count_ - 1].offset > offset)) {
+            return Steinberg::kResultFalse;
+        }
+        points_[count_] = {offset, value};
+        index = count_++;
+        return kResultTrue;
+    }
+
+    tresult PLUGIN_API queryInterface(const Steinberg::TUID wanted, void** obj) override
+    {
+        QUERY_INTERFACE(wanted, obj, Steinberg::FUnknown::iid, vst::IParamValueQueue)
+        QUERY_INTERFACE(wanted, obj, vst::IParamValueQueue::iid, vst::IParamValueQueue)
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+
+private:
+    vst::ParamID id_ = 0;
+    Point* points_ = nullptr;
+    int32 capacity_ = 0;
+    int32 count_ = 0;
+};
+
+// The changes to the parameters in a block: up to `queues` parameters, with
+// `points` points among them. The host fills it in two passes (count, lay
+// out, add); a plugin writing to it gets `room` points per parameter.
+class ParameterChanges final : public vst::IParameterChanges {
+public:
+    ParameterChanges(std::size_t queues, std::size_t points, int32 room)
+        : queues_(queues), capacity_(queues, 0), points_(points), room_(room)
+    {
+    }
+    ParameterChanges(const ParameterChanges&) = delete;
+    ParameterChanges& operator=(const ParameterChanges&) = delete;
+    virtual ~ParameterChanges() = default;
+
+    void clear() noexcept
+    {
+        count_ = 0;
+        used_ = 0;
+    }
+
+    // First pass: one more point for parameter `id`. False if there is no room.
+    bool count_point(vst::ParamID id) noexcept
+    {
+        for (int32 n = 0; n < count_; ++n) {
+            if (queues_[static_cast<std::size_t>(n)].getParameterId() == id) {
+                ++capacity_[static_cast<std::size_t>(n)];
+                return true;
+            }
+        }
+        if (static_cast<std::size_t>(count_) >= queues_.size()) {
+            return false;
+        }
+        queues_[static_cast<std::size_t>(count_)].reset(id, nullptr, 0);
+        capacity_[static_cast<std::size_t>(count_)] = 1;
+        ++count_;
+        return true;
+    }
+
+    // Gives each parameter counted its room.
+    void lay_out() noexcept
+    {
+        used_ = 0;
+        for (int32 n = 0; n < count_; ++n) {
+            const auto index = static_cast<std::size_t>(n);
+            const int32 room = std::min<int32>(
+                capacity_[index], static_cast<int32>(points_.size() - used_));
+            ValueQueue& queue = queues_[index];
+            queue.reset(queue.getParameterId(), points_.data() + used_, room);
+            used_ += static_cast<std::size_t>(room);
+        }
+    }
+
+    // Second pass: the point, in order of offset.
+    void add_point(vst::ParamID id, int32 offset, vst::ParamValue value) noexcept
+    {
+        for (int32 n = 0; n < count_; ++n) {
+            ValueQueue& queue = queues_[static_cast<std::size_t>(n)];
+            if (queue.getParameterId() == id) {
+                int32 index = 0;
+                (void)queue.addPoint(offset, value, index);
+                return;
+            }
+        }
+    }
+
+    int32 PLUGIN_API getParameterCount() override { return count_; }
+
+    vst::IParamValueQueue* PLUGIN_API getParameterData(int32 index) override
+    {
+        return index >= 0 && index < count_ ? &queues_[static_cast<std::size_t>(index)] : nullptr;
+    }
+
+    // For a plugin's own output.
+    vst::IParamValueQueue* PLUGIN_API addParameterData(const vst::ParamID& id,
+                                                       int32& index) override
+    {
+        for (int32 n = 0; n < count_; ++n) {
+            if (queues_[static_cast<std::size_t>(n)].getParameterId() == id) {
+                index = n;
+                return &queues_[static_cast<std::size_t>(n)];
+            }
+        }
+        const auto room = static_cast<std::size_t>(room_);
+        if (static_cast<std::size_t>(count_) >= queues_.size() || used_ + room > points_.size()) {
+            return nullptr;
+        }
+        ValueQueue& queue = queues_[static_cast<std::size_t>(count_)];
+        queue.reset(id, points_.data() + used_, room_);
+        used_ += room;
+        index = count_++;
+        return &queue;
+    }
+
+    tresult PLUGIN_API queryInterface(const Steinberg::TUID wanted, void** obj) override
+    {
+        QUERY_INTERFACE(wanted, obj, Steinberg::FUnknown::iid, vst::IParameterChanges)
+        QUERY_INTERFACE(wanted, obj, vst::IParameterChanges::iid, vst::IParameterChanges)
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+
+private:
+    std::vector<ValueQueue> queues_;
+    std::vector<int32> capacity_;
+    std::vector<ValueQueue::Point> points_;
+    int32 room_;
+    int32 count_ = 0;
+    std::size_t used_ = 0;
+};
+
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
+
+// ---- The plugin ----------------------------------------------------------------
+
+// One bus as the plugin has it, with room for every channel; the main buses'
+// first two channels point into the shared memory instead, block by block.
+struct Bus {
+    std::vector<std::vector<float>> storage;
+    std::vector<float*> pointers;
+};
+
+// A parameter as the audio thread knows it: how to turn the engine's value
+// into a normalised one, and the last value sent, for the controller.
+struct ParameterSlot {
+    vst::ParamID id = 0;
+    int32 steps = 0;
+};
+
+class Vst3Plugin final : public PluginInstance {
+public:
+    Vst3Plugin(vst::HostApplication& host, const VST3::Hosting::PluginFactory& factory,
+               const VST3::Hosting::ClassInfo& info)
+        : host_(host),
+          events_(Steinberg::owned(new vst::EventList(static_cast<int32>(Sandbox::event_capacity)))),
+          out_events_(Steinberg::owned(new vst::EventList(static_cast<int32>(Sandbox::event_capacity)))),
+          changes_(Sandbox::event_capacity, Sandbox::event_capacity, 0),
+          out_changes_(64, 64 * 16, 16),
+          order_(Sandbox::event_capacity)
+    {
+        component_ = factory.createInstance<vst::IComponent>(info.ID());
+        if (component_ == nullptr) {
+            throw std::runtime_error("the module could not make the plugin " + info.name());
+        }
+        if (component_->initialize(&host_) != kResultOk) {
+            component_ = nullptr;
+            throw std::runtime_error("the plugin " + info.name() + " failed to initialise");
+        }
+        try {
+            set_up(factory);
+        } catch (...) {
+            tear_down();
+            throw;
+        }
+    }
+
+    ~Vst3Plugin() override { tear_down(); }
+
+    // ---- Main thread ----
+
+    void activate(double sample_rate, std::uint32_t max_frames) override
+    {
+        if (processor_->canProcessSampleSize(vst::kSample32) != kResultTrue) {
+            throw std::runtime_error("the plugin does not process 32-bit samples");
+        }
+        vst::ProcessSetup setup{};
+        setup.processMode = vst::kRealtime;
+        setup.symbolicSampleSize = vst::kSample32;
+        setup.maxSamplesPerBlock = static_cast<int32>(max_frames);
+        setup.sampleRate = sample_rate;
+        if (processor_->setupProcessing(setup) != kResultOk) {
+            throw std::runtime_error("the plugin refused to process at that rate and block size");
+        }
+        make_room(inputs_, input_buffers_, max_frames);
+        make_room(outputs_, output_buffers_, max_frames);
+        context_ = {};
+        context_.sampleRate = sample_rate;
+        if (component_->setActive(true) != kResultOk) {
+            throw std::runtime_error("the plugin refused to activate");
+        }
+    }
+
+    void deactivate() noexcept override { (void)component_->setActive(false); }
+
+    std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
+                                  protocol::ParameterRecord* records,
+                                  std::size_t capacity) override
+    {
+        filled = 0;
+        if (controller_ == nullptr) {
+            return 0;
+        }
+        tell_controller();
+        const auto total = static_cast<std::uint32_t>(std::max(controller_->getParameterCount(), 0));
+        for (std::uint32_t index = first; index < total && filled < capacity; ++index) {
+            vst::ParameterInfo info{};
+            if (controller_->getParameterInfo(static_cast<int32>(index), info) != kResultOk) {
+                throw std::runtime_error("the plugin did not describe its parameters");
+            }
+            protocol::ParameterRecord& record = records[filled++];
+            record = {};
+            record.id = info.id;
+            const int32 steps = std::max(info.stepCount, 0);
+            record.flags = (steps > 0 ? protocol::parameter_stepped : 0u) |
+                           ((info.flags & vst::ParameterInfo::kIsHidden) != 0 ? protocol::parameter_hidden : 0u) |
+                           ((info.flags & vst::ParameterInfo::kIsReadOnly) != 0 ? protocol::parameter_read_only : 0u);
+            record.min = 0.0;
+            record.max = steps > 0 ? static_cast<double>(steps) : 1.0;
+            record.default_value = engine_value(info.defaultNormalizedValue, steps);
+            record.value = engine_value(controller_->getParamNormalized(info.id), steps);
+            copy_text(record.name, sizeof record.name, vst::StringConvert::convert(info.title));
+        }
+        return total;
+    }
+
+    bool save_state(std::vector<char>& bytes) override
+    {
+        Steinberg::MemoryStream stream;
+        const tresult result = component_->getState(&stream);
+        if (result == Steinberg::kNotImplemented) {
+            return false;
+        }
+        if (result != kResultOk) {
+            throw std::runtime_error("the plugin could not save its state");
+        }
+        const auto size = static_cast<std::size_t>(std::max<Steinberg::TSize>(stream.getSize(), 0));
+        if (size > Sandbox::max_state_bytes) {
+            throw std::runtime_error("the plugin's state is too large");
+        }
+        bytes.assign(stream.getData(), stream.getData() + size);
+        return true;
+    }
+
+    void load_state(const std::vector<char>& bytes) override
+    {
+        std::vector<char> copy = bytes;
+        Steinberg::MemoryStream stream(copy.data(), static_cast<Steinberg::TSize>(copy.size()));
+        if (component_->setState(&stream) != kResultOk) {
+            throw std::runtime_error("the plugin refused its state");
+        }
+        // Values sent before are gone; the controller learns the new ones.
+        for (std::size_t n = 0; n < parameters_.size(); ++n) {
+            sent_changed_[n].store(false, std::memory_order_relaxed);
+        }
+        if (controller_ != nullptr) {
+            stream.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
+            (void)controller_->setComponentState(&stream);
+        }
+    }
+
+    // ---- Audio thread ----
+
+    bool start_processing() noexcept override
+    {
+        // Most plugins have nothing to say here; only a failure refuses.
+        return processor_->setProcessing(true) != Steinberg::kInternalError;
+    }
+
+    void stop_processing() noexcept override { (void)processor_->setProcessing(false); }
+
+    void process(std::uint32_t frames, float* const in[2], float* const out[2],
+                 const PluginEvent* events, std::uint32_t event_count) noexcept override
+    {
+        if (!input_buffers_.empty()) {
+            point_at_shared(inputs_[0], input_buffers_[0], in);
+        }
+        point_at_shared(outputs_[0], output_buffers_[0], out);
+        const std::uint32_t count = std::min(event_count, Sandbox::event_capacity);
+        order_by_time(events, count, frames, order_.data());
+        fill_events(frames, events, count);
+
+        vst::ProcessData data{};
+        data.processMode = vst::kRealtime;
+        data.symbolicSampleSize = vst::kSample32;
+        data.numSamples = static_cast<int32>(frames);
+        data.numInputs = static_cast<int32>(input_buffers_.size());
+        data.numOutputs = static_cast<int32>(output_buffers_.size());
+        data.inputs = input_buffers_.empty() ? nullptr : input_buffers_.data();
+        data.outputs = output_buffers_.data();
+        data.inputParameterChanges = &changes_;
+        data.outputParameterChanges = &out_changes_;
+        data.inputEvents = events_;
+        data.outputEvents = out_events_;
+        data.processContext = &context_;
+        if (processor_->process(data) != kResultOk) {
+            std::fill_n(out[0], frames, 0.0f);
+            std::fill_n(out[1], frames, 0.0f);
+            return;
+        }
+        // A mono output plays on both sides (TRK-4).
+        if (output_buffers_[0].numChannels == 1) {
+            std::copy_n(out[0], frames, out[1]);
+        }
+    }
+
+private:
+    // The engine's value for a normalised one.
+    static double engine_value(double normalized, int32 steps)
+    {
+        return steps > 0 ? std::round(normalized * steps) : normalized;
+    }
+
+    void set_up(const VST3::Hosting::PluginFactory& factory)
+    {
+        processor_ = Steinberg::FUnknownPtr<vst::IAudioProcessor>(component_);
+        if (processor_ == nullptr) {
+            throw std::runtime_error("the plugin does not process audio");
+        }
+
+        // Its controller: a class of its own, connected to the component, or
+        // the component itself.
+        Steinberg::TUID controller_id{};
+        if (component_->getControllerClassId(controller_id) == kResultTrue) {
+            controller_ =
+                factory.createInstance<vst::IEditController>(VST3::UID::fromTUID(controller_id));
+            if (controller_ != nullptr) {
+                if (controller_->initialize(&host_) != kResultOk) {
+                    controller_ = nullptr;
+                    throw std::runtime_error("the plugin's controller failed to initialise");
+                }
+                separate_controller_ = true;
+            }
+        }
+        if (controller_ == nullptr) {
+            controller_ = Steinberg::FUnknownPtr<vst::IEditController>(component_);
+        }
+        if (separate_controller_) {
+            component_link_ = Steinberg::FUnknownPtr<vst::IConnectionPoint>(component_);
+            controller_link_ = Steinberg::FUnknownPtr<vst::IConnectionPoint>(controller_);
+            if (component_link_ != nullptr && controller_link_ != nullptr) {
+                component_link_->connect(controller_link_);
+                controller_link_->connect(component_link_);
+            } else {
+                component_link_ = nullptr;
+                controller_link_ = nullptr;
+            }
+        }
+        if (controller_ != nullptr) {
+            Steinberg::MemoryStream state;
+            if (component_->getState(&state) == kResultOk) {
+                state.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
+                (void)controller_->setComponentState(&state);
+            }
+        }
+
+        set_up_buses();
+        list_parameter_slots();
+    }
+
+    // Stereo main buses where the plugin takes them; the others stay off.
+    void set_up_buses()
+    {
+        const int32 audio_in = component_->getBusCount(vst::kAudio, vst::kInput);
+        const int32 audio_out = component_->getBusCount(vst::kAudio, vst::kOutput);
+        if (audio_out < 1) {
+            throw std::runtime_error("the plugin has no audio output");
+        }
+        std::vector<vst::SpeakerArrangement> in_arrangements(static_cast<std::size_t>(audio_in));
+        std::vector<vst::SpeakerArrangement> out_arrangements(static_cast<std::size_t>(audio_out));
+        for (int32 n = 0; n < audio_in; ++n) {
+            (void)processor_->getBusArrangement(vst::kInput, n,
+                                                in_arrangements[static_cast<std::size_t>(n)]);
+        }
+        for (int32 n = 0; n < audio_out; ++n) {
+            (void)processor_->getBusArrangement(vst::kOutput, n,
+                                                out_arrangements[static_cast<std::size_t>(n)]);
+        }
+        if (audio_in > 0) {
+            in_arrangements[0] = vst::SpeakerArr::kStereo;
+        }
+        out_arrangements[0] = vst::SpeakerArr::kStereo;
+        // A plugin that cannot take stereo keeps what it has.
+        (void)processor_->setBusArrangements(in_arrangements.empty() ? nullptr : in_arrangements.data(),
+                                             audio_in, out_arrangements.data(), audio_out);
+
+        const auto read_buses = [&](vst::BusDirection direction, int32 count, std::vector<Bus>& buses,
+                                    std::vector<vst::AudioBusBuffers>& buffers) {
+            buses.assign(static_cast<std::size_t>(count), Bus{});
+            buffers.assign(static_cast<std::size_t>(count), vst::AudioBusBuffers{});
+            for (int32 n = 0; n < count; ++n) {
+                vst::SpeakerArrangement arrangement = 0;
+                (void)processor_->getBusArrangement(direction, n, arrangement);
+                const auto index = static_cast<std::size_t>(n);
+                buffers[index].numChannels = vst::SpeakerArr::getChannelCount(arrangement);
+                (void)component_->activateBus(vst::kAudio, direction, n, n == 0);
+            }
+        };
+        read_buses(vst::kInput, audio_in, inputs_, input_buffers_);
+        read_buses(vst::kOutput, audio_out, outputs_, output_buffers_);
+        for (int32 n = 0; n < component_->getBusCount(vst::kEvent, vst::kInput); ++n) {
+            (void)component_->activateBus(vst::kEvent, vst::kInput, n, n == 0);
+        }
+    }
+
+    void list_parameter_slots()
+    {
+        parameters_.clear();
+        if (controller_ != nullptr) {
+            for (int32 n = 0; n < controller_->getParameterCount(); ++n) {
+                vst::ParameterInfo info{};
+                if (controller_->getParameterInfo(n, info) == kResultOk) {
+                    parameters_.push_back({info.id, std::max(info.stepCount, 0)});
+                }
+            }
+        }
+        std::ranges::sort(parameters_, {}, &ParameterSlot::id);
+        sent_ = std::make_unique<std::atomic<double>[]>(parameters_.size());
+        sent_changed_ = std::make_unique<std::atomic<bool>[]>(parameters_.size());
+    }
+
+    // Room for every channel of every bus.
+    static void make_room(std::vector<Bus>& buses, std::vector<vst::AudioBusBuffers>& buffers,
+                          std::uint32_t frames)
+    {
+        for (std::size_t n = 0; n < buses.size(); ++n) {
+            const auto channels = static_cast<std::size_t>(std::max(buffers[n].numChannels, 0));
+            buses[n].storage.assign(channels, std::vector<float>(frames, 0.0f));
+            buses[n].pointers.clear();
+            for (std::vector<float>& channel : buses[n].storage) {
+                buses[n].pointers.push_back(channel.data());
+            }
+            buffers[n].channelBuffers32 = buses[n].pointers.empty() ? nullptr : buses[n].pointers.data();
+            buffers[n].silenceFlags = 0;
+        }
+    }
+
+    static void point_at_shared(Bus& bus, const vst::AudioBusBuffers& buffer,
+                                float* const memory[2]) noexcept
+    {
+        const auto channels = std::min<std::size_t>(
+            static_cast<std::size_t>(std::max(buffer.numChannels, 0)), 2);
+        for (std::size_t c = 0; c < channels; ++c) {
+            bus.pointers[c] = memory[c];
+        }
+    }
+
+    const ParameterSlot* parameter(vst::ParamID id) const noexcept
+    {
+        const auto found = std::ranges::lower_bound(parameters_, id, {}, &ParameterSlot::id);
+        return found != parameters_.end() && found->id == id ? &*found : nullptr;
+    }
+
+    // The block's events and parameter changes, in order of time.
+    void fill_events(std::uint32_t frames, const PluginEvent* events, std::uint32_t count) noexcept
+    {
+        events_->clear();
+        out_events_->clear();
+        changes_.clear();
+        out_changes_.clear();
+        for (std::uint32_t n = 0; n < count; ++n) {
+            const PluginEvent& event = events[order_[n]];
+            if (event.kind == PluginEvent::Kind::param_value && parameter(event.id) != nullptr) {
+                (void)changes_.count_point(event.id);
+            }
+        }
+        changes_.lay_out();
+        for (std::uint32_t n = 0; n < count; ++n) {
+            const PluginEvent& event = events[order_[n]];
+            const auto offset = static_cast<int32>(std::min(event.offset, frames - 1));
+            switch (event.kind) {
+            case PluginEvent::Kind::note_on:
+                add_note(true, offset, event.note_id, event.channel, event.key,
+                         static_cast<float>(event.value), event.port);
+                break;
+            case PluginEvent::Kind::note_off:
+            case PluginEvent::Kind::note_choke:
+                add_note(false, offset, event.note_id, event.channel, event.key,
+                         static_cast<float>(event.value), event.port);
+                break;
+            case PluginEvent::Kind::midi:
+                add_midi_note(offset, event);
+                break;
+            case PluginEvent::Kind::param_value:
+                if (const ParameterSlot* slot = parameter(event.id); slot != nullptr) {
+                    const double value = slot->steps > 0 ? event.value / slot->steps : event.value;
+                    const double normalized = std::clamp(value, 0.0, 1.0);
+                    changes_.add_point(slot->id, offset, normalized);
+                    const auto index = static_cast<std::size_t>(slot - parameters_.data());
+                    sent_[index].store(normalized, std::memory_order_relaxed);
+                    sent_changed_[index].store(true, std::memory_order_release);
+                }
+                break;
+            case PluginEvent::Kind::note_expression:
+            case PluginEvent::Kind::param_mod:
+                break; // not in this format (note expression is to come)
+            }
+        }
+    }
+
+    void add_note(bool on, int32 offset, std::int32_t note_id, std::int16_t channel,
+                  std::int16_t key, float velocity, std::int16_t port) noexcept
+    {
+        if (key < 0 || key > 127) {
+            return;
+        }
+        vst::Event event{};
+        event.busIndex = std::max<int32>(port, 0);
+        event.sampleOffset = offset;
+        event.ppqPosition = 0.0;
+        event.flags = vst::Event::kIsLive;
+        const auto pitch = static_cast<Steinberg::int16>(key);
+        const auto on_channel = static_cast<Steinberg::int16>(std::clamp<int>(channel, 0, 15));
+        if (on) {
+            event.type = vst::Event::kNoteOnEvent;
+            event.noteOn = {};
+            event.noteOn.channel = on_channel;
+            event.noteOn.pitch = pitch;
+            event.noteOn.velocity = velocity;
+            event.noteOn.noteId = note_id;
+        } else {
+            event.type = vst::Event::kNoteOffEvent;
+            event.noteOff = {};
+            event.noteOff.channel = on_channel;
+            event.noteOff.pitch = pitch;
+            event.noteOff.velocity = velocity;
+            event.noteOff.noteId = note_id;
+        }
+        (void)events_->addEvent(event);
+    }
+
+    // A MIDI note on or off, as a note with no id.
+    void add_midi_note(int32 offset, const PluginEvent& event) noexcept
+    {
+        const unsigned status = event.midi[0] & 0xF0u;
+        const auto channel = static_cast<std::int16_t>(event.midi[0] & 0x0Fu);
+        const auto key = static_cast<std::int16_t>(event.midi[1] & 0x7Fu);
+        const float velocity = static_cast<float>(event.midi[2] & 0x7Fu) / 127.0f;
+        if (status == 0x90u && velocity > 0.0f) {
+            add_note(true, offset, -1, channel, key, velocity, event.port);
+        } else if (status == 0x80u || status == 0x90u) {
+            add_note(false, offset, -1, channel, key, velocity, event.port);
+        }
+    }
+
+    // Tells the controller the values sent to the plugin since it last heard.
+    void tell_controller()
+    {
+        for (std::size_t n = 0; n < parameters_.size(); ++n) {
+            if (sent_changed_[n].exchange(false, std::memory_order_acquire)) {
+                (void)controller_->setParamNormalized(parameters_[n].id,
+                                                      sent_[n].load(std::memory_order_relaxed));
+            }
+        }
+    }
+
+    void tear_down() noexcept
+    {
+        if (component_link_ != nullptr && controller_link_ != nullptr) {
+            component_link_->disconnect(controller_link_);
+            controller_link_->disconnect(component_link_);
+        }
+        component_link_ = nullptr;
+        controller_link_ = nullptr;
+        if (separate_controller_ && controller_ != nullptr) {
+            (void)controller_->terminate();
+        }
+        controller_ = nullptr;
+        processor_ = nullptr;
+        if (component_ != nullptr) {
+            (void)component_->terminate();
+        }
+        component_ = nullptr;
+    }
+
+    vst::HostApplication& host_;
+    IPtr<vst::IComponent> component_;
+    IPtr<vst::IAudioProcessor> processor_;
+    IPtr<vst::IEditController> controller_;
+    IPtr<vst::IConnectionPoint> component_link_;
+    IPtr<vst::IConnectionPoint> controller_link_;
+    bool separate_controller_ = false;
+
+    std::vector<Bus> inputs_;
+    std::vector<Bus> outputs_;
+    std::vector<vst::AudioBusBuffers> input_buffers_;
+    std::vector<vst::AudioBusBuffers> output_buffers_;
+    vst::ProcessContext context_{};
+
+    // Sorted by id.
+    std::vector<ParameterSlot> parameters_;
+    std::unique_ptr<std::atomic<double>[]> sent_;
+    std::unique_ptr<std::atomic<bool>[]> sent_changed_;
+
+    IPtr<vst::EventList> events_;
+    IPtr<vst::EventList> out_events_;
+    ParameterChanges changes_;
+    ParameterChanges out_changes_;
+    std::vector<std::uint32_t> order_;
+};
+
+bool same_id(std::string_view a, std::string_view b)
+{
+    return std::ranges::equal(a, b, [](char x, char y) {
+        return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
+    });
+}
+
+} // namespace
+
+struct Vst3Host::Impl {
+    // The SDK's host object ignores reference counting, so it lives here.
+    vst::HostApplication host;
+    std::map<fs::path, VST3::Hosting::Module::Ptr> modules;
+};
+
+Vst3Host::Vst3Host() : impl_(std::make_unique<Impl>()) {}
+
+Vst3Host::~Vst3Host() = default;
+
+std::unique_ptr<PluginInstance> Vst3Host::create(const fs::path& file, const std::string& id)
+{
+    auto found = impl_->modules.find(file);
+    if (found == impl_->modules.end()) {
+        std::string error;
+        VST3::Hosting::Module::Ptr module = VST3::Hosting::Module::create(utf8(file), error);
+        if (module == nullptr) {
+            throw std::runtime_error("cannot load " + utf8(file) +
+                                     (error.empty() ? std::string{} : ": " + error));
+        }
+        module->getFactory().setHostContext(&impl_->host);
+        found = impl_->modules.emplace(file, std::move(module)).first;
+    }
+    const VST3::Hosting::PluginFactory& factory = found->second->getFactory();
+    for (const VST3::Hosting::ClassInfo& info : factory.classInfos()) {
+        if (info.category() == kVstAudioEffectClass && same_id(info.ID().toString(), id)) {
+            return std::make_unique<Vst3Plugin>(impl_->host, factory, info);
+        }
+    }
+    throw std::runtime_error("the module has no plugin " + id);
+}
+
+} // namespace evenflow::sandbox

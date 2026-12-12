@@ -63,15 +63,20 @@ target_link_libraries(evenflow_engine PRIVATE
 
 # The Sandbox: the process plugins run in (ADR 0005, ADR 0014, PLG-11). Like
 # the scanner, the app finds it next to its own executable. It shares the
-# protocol header in src/ with the engine.
+# protocol header in src/ with the engine. It hosts CLAP and VST3 plugins.
 find_package(Threads REQUIRED)
-add_executable(evenflow_sandbox sandbox/sandbox_main.cpp)
+add_executable(evenflow_sandbox
+    sandbox/sandbox_main.cpp
+    sandbox/clap_plugin.cpp
+    sandbox/vst3_plugin.cpp
+)
 evenflow_target_defaults(evenflow_sandbox)
 set_target_properties(evenflow_sandbox PROPERTIES OUTPUT_NAME "evenflow-sandbox")
 target_include_directories(evenflow_sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(evenflow_sandbox PRIVATE
     evenflow::engine
     evenflow::third_party::clap
+    evenflow::third_party::vst3_hosting
     Threads::Threads
     ${CMAKE_DL_LIBS}
 )

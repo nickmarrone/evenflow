@@ -37,7 +37,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 3;
+inline constexpr std::uint32_t version = 4;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -46,6 +46,10 @@ inline constexpr std::size_t message_capacity = 1024;
 // a module name in it can be (longer ones are cut).
 inline constexpr std::size_t parameter_batch = 32;
 inline constexpr std::size_t parameter_text_capacity = 128;
+
+// A plugin's format, in a load request.
+inline constexpr std::uint32_t format_clap = 0;
+inline constexpr std::uint32_t format_vst3 = 1;
 
 inline constexpr std::uint32_t parameter_stepped = 1;
 inline constexpr std::uint32_t parameter_hidden = 2;
@@ -66,7 +70,7 @@ struct ParameterRecord {
 enum class Command : std::uint32_t {
     none = 0,
     hello,     // reply: the Sandbox's process id
-    load_clap, // path, plugin_id, slot, sample_rate, max_frames
+    load,      // format, path, plugin_id, slot, sample_rate, max_frames
     activate,  // slot, sample_rate, max_frames
     unload,    // slot
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
@@ -114,6 +118,7 @@ struct Sandbox::Shared {
     // ---- Control ----
     alignas(64) std::atomic<std::uint64_t> request_id;
     sandbox_protocol::Command command;
+    std::uint32_t format; // load: sandbox_protocol::format_clap or format_vst3
     std::uint32_t slot;
     double sample_rate;
     std::uint32_t max_frames;
