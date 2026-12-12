@@ -36,7 +36,7 @@ struct CountingGraph {
 
 using Graphs = evenflow::engine::GraphsInPlay<CountingGraph>;
 
-constexpr std::size_t fade_frames = 100;
+constexpr std::size_t fade_length = 100;
 
 // One block of `frames` frames, on the audio thread: the ids of the graphs that
 // sounded in it.
@@ -44,7 +44,7 @@ std::vector<int> play(Graphs& graphs, std::size_t frames)
 {
     std::array<int, Graphs::replaced_capacity + 1> sounded{};
     std::size_t count = 0;
-    graphs.take_offered(fade_frames);
+    graphs.take_offered(fade_length);
     graphs.for_each([&](CountingGraph& graph) noexcept EVENFLOW_REALTIME {
         ++graph.count;
         sounded[count++] = graph.id;
@@ -73,7 +73,7 @@ TEST_CASE("A graph offered plays from the next block, where the one before was",
     REQUIRE(graphs.playing() != nullptr);
     CHECK(graphs.seen_playing() == graphs.playing());
     CHECK(graphs.playing()->took_over == 1);
-    CHECK(graphs.playing()->fade == fade_frames);
+    CHECK(graphs.playing()->fade == fade_length);
     CHECK(graphs.playing()->count == 3);
 }
 
@@ -120,7 +120,7 @@ TEST_CASE("An edit waits while too many replaced graphs fade out, and then plays
     CHECK(play(graphs, 1).size() == Graphs::replaced_capacity + 1);
     CHECK(graphs.playing()->id == playing);
 
-    play(graphs, fade_frames);
+    play(graphs, fade_length);
     play(graphs, 1);
     CHECK(graphs.playing()->id == next);
     CHECK(graphs.playing()->took_over == playing);
