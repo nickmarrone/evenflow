@@ -8,7 +8,10 @@
 #include <atomic>
 #include <chrono>
 #include <exception>
+#include <fstream>
+#include <iterator>
 #include <mutex>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -20,6 +23,45 @@ std::uint64_t next_serial() noexcept
 {
     static std::atomic<std::uint64_t> last{0};
     return last.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+// Reads the state file of device `id`: the first that exists in `folders`.
+// `found` says whether there is one; false (with no bytes) if it exists but
+// cannot be read, which is `unreadable`.
+struct StateFile {
+    bool found = false;
+    bool unreadable = false;
+    std::string bytes;
+};
+
+StateFile read_state_file(const std::vector<std::filesystem::path>& folders, DeviceId id)
+{
+    StateFile result;
+    const std::string name = std::to_string(static_cast<std::uint64_t>(id)) + ".bin";
+    for (const std::filesystem::path& folder : folders) {
+        const std::filesystem::path file = folder / name;
+        std::error_code ec;
+        if (!std::filesystem::exists(file, ec) && !ec) {
+            continue;
+        }
+        result.found = true;
+        if (ec || !std::filesystem::is_regular_file(file, ec)) {
+            result.unreadable = true;
+            return result;
+        }
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            result.unreadable = true;
+            return result;
+        }
+        result.bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (in.bad()) {
+            result.bytes.clear();
+            result.unreadable = true;
+        }
+        return result;
+    }
+    return result;
 }
 
 } // namespace
@@ -46,6 +88,34 @@ PluginHost::~PluginHost()
     // The load in progress ends first, so nothing uses the entries or the
     // Sandbox after them.
     loader_.reset();
+}
+
+void PluginHost::set_state_folders(std::vector<std::filesystem::path> folders)
+{
+    state_folders_ = std::move(folders);
+}
+
+void PluginHost::forget() noexcept
+{
+    entries_.clear();
+}
+
+std::vector<DeviceId> PluginHost::state_refused() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.state_refused && entry.plugin != nullptr) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
+}
+
+bool PluginHost::state_refused(DeviceId device) const
+{
+    return std::ranges::any_of(entries_, [&](const Entry& entry) {
+        return entry.id == device && entry.state_refused && entry.plugin != nullptr;
+    });
 }
 
 void PluginHost::set_hosting(PluginHosting hosting)
@@ -102,6 +172,7 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         entry.plugin = std::move(entry.job->result);
+        entry.state_refused = entry.job->state_refused;
         entry.job = nullptr;
     }
     entries_.push_back(std::move(entry));
@@ -115,6 +186,7 @@ bool PluginHost::collect_loads()
     for (Entry& entry : entries_) {
         if (entry.job != nullptr && entry.job->done.load(std::memory_order_acquire)) {
             entry.plugin = std::move(entry.job->result);
+            entry.state_refused = entry.job->state_refused;
             entry.job = nullptr;
             any = true;
         }
@@ -178,7 +250,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
     }
     auto job = std::make_shared<LoadJob>();
     loader_->post([job, cell = sandbox_, executable = hosting_.sandbox, file = installed->file,
-                   id = installed->id, rate = sample_rate_, frames = max_frames_] {
+                   id = installed->id, rate = sample_rate_, frames = max_frames_,
+                   folders = state_folders_, device_id = device.id] {
         try {
             std::shared_ptr<Sandbox> sandbox;
             {
@@ -196,7 +269,22 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
                 sandbox = cell->sandbox;
             }
             if (sandbox != nullptr) {
-                const SandboxSlot slot = sandbox->load_clap(file, id, rate, frames);
+                const StateFile state = read_state_file(folders, device_id);
+                SandboxSlot slot = sandbox->load_clap(file, id, rate, frames);
+                // Its state goes in before it plays: the job is done only after.
+                if (state.unreadable) {
+                    job->state_refused = true;
+                } else if (state.found) {
+                    try {
+                        sandbox->load_state(slot, state.bytes);
+                    } catch (const SandboxError&) {
+                        // A plugin that refused it may be half changed: a new
+                        // instance is certain to hold its defaults.
+                        job->state_refused = true;
+                        sandbox->unload(slot);
+                        slot = sandbox->load_clap(file, id, rate, frames);
+                    }
+                }
                 job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames);
             }
         } catch (const SandboxError&) {

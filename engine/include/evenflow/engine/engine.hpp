@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -244,6 +245,37 @@ public:
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
 
+    // Where the plugins of the Project find their state files (PRJ-13): for
+    // each, the first `<folder>/<device id>.bin` that exists, tried in order,
+    // when it loads. Empty (the default): the `state` folder of the Project's
+    // own folder. Applies to plugins that load from now on; a recovery copy's
+    // state is read first from `autosave/state` (PRJ-22).
+    void set_plugin_state_folders(std::vector<std::filesystem::path> folders);
+
+    // The next update() is for a different Project: the plugins of the last are
+    // let go, and each plugin of the new one loads afresh, with its own state.
+    // (Without it, an instance of the same plugin under the same device id
+    // would carry on into the new Project.)
+    void forget_plugins();
+
+    // The state of the plugin of `device`, as it is now, for a Save (PRJ-13):
+    // the plugin's own opaque bytes. Empty if there is none to give: the device
+    // is missing or still loading, its state was refused when it loaded (what
+    // is on disk is then left alone), the plugin has no state, or the Sandbox
+    // does not answer (then plugin_state_failures() names it). A round trip to
+    // the Sandbox: UI thread only, never the audio thread. A parameter value
+    // just set shows once the plugin has run the block it went with.
+    [[nodiscard]] std::optional<std::string> plugin_state(DeviceId device);
+
+    // The devices whose state plugin_state() could not get from the Sandbox
+    // since the last call, once each.
+    [[nodiscard]] std::vector<DeviceId> take_plugin_state_failures();
+
+    // Plugins that loaded but whose state file could not be read, or that
+    // refused it (PRJ-13): each is at its defaults, and the UI says so, as it
+    // does for a missing plugin.
+    [[nodiscard]] std::vector<DeviceId> plugins_with_refused_state() const;
+
     // The parameters the plugin of `device` publishes, hidden and read-only
     // ones included, with their current values (PLG-20); empty if the device is
     // not a plugin of the Project last handed over by update(), or is missing,
@@ -437,6 +469,9 @@ private:
     };
     std::vector<Stretchers> stretchers_;
     PluginHost plugins_;
+    // Set by set_plugin_state_folders(); empty: the Project's own.
+    std::vector<std::filesystem::path> plugin_state_folders_;
+    std::vector<DeviceId> plugin_state_failures_;
     // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
     // the block (PluginHosting::wait).
     std::atomic<std::int64_t> plugin_wait_{-1};

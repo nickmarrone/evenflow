@@ -27,6 +27,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <vector>
 #include <stdexcept>
@@ -98,6 +99,27 @@ struct OpenedProject {
                                                             std::filesystem::path folder,
                                                             MediaServices services = {});
 
+// The ids of the plugin devices of `project`, in track order: an Instrument,
+// then the effects, of each track.
+[[nodiscard]] std::vector<DeviceId> plugin_devices(const Project& project);
+
+// Where Save gets a plugin's state (PRJ-13): the plugin's own opaque bytes,
+// written to `state/<device id>.bin` in the Project folder.
+struct PluginStateSource {
+    // The state of the plugin of a device as it is now: the engine's
+    // plugin_state(). Empty for a device that has none to give (missing, still
+    // loading, state refused, no plugin loaded...): its file is then never
+    // written or deleted by a save (PLG-50). Called on the thread that saves,
+    // for each plugin of the Project; may wait on the Sandbox.
+    std::function<std::optional<std::string>(DeviceId)> current;
+    // Where to find the file of a device that gave none, to carry it into the
+    // folder saved to, in order: the first `<folder>/<device id>.bin` that
+    // exists. Empty: the `state` folder of the Project's own folder. A Project
+    // opened from its recovery copy names `autosave/state` first (PRJ-22).
+    // A file already where it is wanted is left alone, its time too.
+    std::vector<std::filesystem::path> folders;
+};
+
 // Writes the Project's document into its folder, making the folder and its
 // `media/`, `state/` and `autosave/` folders if they are missing (PRJ-1). The
 // document is written durably (write_file_durably(): a temporary, flushed,
@@ -105,7 +127,18 @@ struct OpenedProject {
 // Project or the new one, never a mixture (PRJ-10). If the folder already
 // holds exactly these bytes, nothing is written. `observer` is told of each
 // step. Throws std::filesystem::filesystem_error if it cannot be written.
-void save_project(const Project& project, const DurableObserver& observer = {});
+//
+// Each plugin of the Project that `states` has state for gets its file under
+// `state/`, written durably (and not at all if it holds exactly those bytes),
+// before the document, which stays the commit. One that has none keeps the file
+// it has, never rewritten, touched or deleted (PLG-50); one found only in
+// another of `states.folders` is copied in. The file of a device taken out of
+// the Project is left where it is, so undoing the removal finds the state
+// again; the ids are never made twice (Project::restore()), so it names no
+// other device. The document is the same with or without state (the device id
+// names its file), and keeps its schema version.
+void save_project(const Project& project, const DurableObserver& observer = {},
+                  const PluginStateSource& states = {});
 
 // Save As (PRJ-11): makes `folder`, which must not exist or be empty, a new
 // Project folder holding the Project's document and its media. Each media
@@ -118,9 +151,11 @@ void save_project(const Project& project, const DurableObserver& observer = {});
 // The Project is then kept in `folder`. Throws
 // std::filesystem::filesystem_error if `folder` is not empty or anything
 // cannot be written; the Project is then unchanged and nothing is left in
-// `folder`.
+// `folder`. The plugins' state goes across as save_project() has it: written
+// from `states`, or, for a plugin with none to give, carried over from its
+// file in the old folder (or `states.folders`), which stays as it was.
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer = {});
+                     const DurableObserver& observer = {}, const PluginStateSource& states = {});
 
 // Opens the Project in `folder`: reads its document with
 // read_project_document(). Throws ProjectFileError (or NewerProjectError) if

@@ -380,6 +380,47 @@ bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, doub
         ParameterCommand{.instance = plugin->serial(), .parameter = parameter, .value = value});
 }
 
+void Engine::set_plugin_state_folders(std::vector<std::filesystem::path> folders)
+{
+    plugin_state_folders_ = std::move(folders);
+    if (!plugin_state_folders_.empty()) {
+        plugins_.set_state_folders(plugin_state_folders_);
+    } else if (compiled_project_) {
+        plugins_.set_state_folders({compiled_project_->folder() / "state"});
+    }
+}
+
+void Engine::forget_plugins()
+{
+    plugins_.forget();
+}
+
+std::optional<std::string> Engine::plugin_state(DeviceId device)
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    if (plugin == nullptr || plugins_.state_refused(device)) {
+        return std::nullopt;
+    }
+    try {
+        return plugin->sandbox().save_state(plugin->slot());
+    } catch (const SandboxError&) {
+        if (std::ranges::find(plugin_state_failures_, device) == plugin_state_failures_.end()) {
+            plugin_state_failures_.push_back(device);
+        }
+        return std::nullopt;
+    }
+}
+
+std::vector<DeviceId> Engine::take_plugin_state_failures()
+{
+    return std::exchange(plugin_state_failures_, {});
+}
+
+std::vector<DeviceId> Engine::plugins_with_refused_state() const
+{
+    return plugins_.state_refused();
+}
+
 std::vector<DeviceId> Engine::missing_plugins() const
 {
     return plugins_.missing();
@@ -479,6 +520,9 @@ void Engine::compile(const Project& project)
     }
     // Loads that finished since are in this graph.
     (void)plugins_.collect_loads();
+    if (plugin_state_folders_.empty()) {
+        plugins_.set_state_folders({project.folder() / "state"});
+    }
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,

@@ -104,6 +104,20 @@ public:
     void set_hosting(PluginHosting hosting);
     [[nodiscard]] const PluginHosting& hosting() const noexcept { return hosting_; }
 
+    // Where a plugin that loads finds its state file (PRJ-13): the first of
+    // `<folder>/<device id>.bin`, in order, that exists. A plugin with none
+    // loads with its defaults. Applies to loads that begin from now on.
+    void set_state_folders(std::vector<std::filesystem::path> folders);
+    // Lets go of every instance and load in progress, so the next compile
+    // loads each plugin of a different Project afresh, with its own state.
+    // Instances unload once no graph holds them either.
+    void forget() noexcept;
+    // Devices whose plugin loaded but whose state file could not be read, or
+    // was refused by the plugin: the plugin is at its defaults (PRJ-13).
+    // Flagged until the device leaves the Project or the Project is replaced.
+    [[nodiscard]] std::vector<DeviceId> state_refused() const;
+    [[nodiscard]] bool state_refused(DeviceId device) const;
+
     // A compile for blocks of up to `max_frames` frames at `sample_rate`
     // begins: resolve() each plugin it plays, then end_compile().
     void begin_compile(double sample_rate, std::uint32_t max_frames) noexcept;
@@ -137,6 +151,7 @@ private:
     struct LoadJob {
         std::atomic<bool> done{false};
         std::shared_ptr<HostedPlugin> result; // written before `done`
+        bool state_refused = false;           // written before `done`
     };
     // The one Sandbox, started by the first load, which runs on the loader
     // thread, so the UI thread never waits for the process to start.
@@ -150,6 +165,7 @@ private:
         std::string plugin_id;
         std::shared_ptr<HostedPlugin> plugin; // null: it did not load, or is loading
         std::shared_ptr<LoadJob> job;         // set while it loads
+        bool state_refused = false;
         bool used = false;
     };
 
@@ -158,6 +174,7 @@ private:
     std::shared_ptr<LoadJob> start_load(const PluginDevice& device);
 
     PluginHosting hosting_;
+    std::vector<std::filesystem::path> state_folders_;
     std::shared_ptr<SandboxCell> sandbox_ = std::make_shared<SandboxCell>();
     std::vector<Entry> entries_;
     double sample_rate_ = 0.0;

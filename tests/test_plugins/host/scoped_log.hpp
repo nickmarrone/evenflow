@@ -38,6 +38,23 @@ inline void clear_environment(const char* name)
 #endif
 }
 
+// Sets an environment variable for the plugins a Sandbox started from now on
+// runs, and clears it again.
+class ScopedEnvironment
+{
+public:
+    ScopedEnvironment(const char* name, const std::string& value) : name_(name)
+    {
+        set_environment(name, value);
+    }
+    ~ScopedEnvironment() { clear_environment(name_); }
+    ScopedEnvironment(const ScopedEnvironment&) = delete;
+    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
+
+private:
+    const char* name_;
+};
+
 class ScopedLog
 {
 public:

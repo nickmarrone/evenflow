@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A plugin's own state is kept in a file of the Project and given back when the
+// plugin loads, before it plays (PRJ-13, PLG-50). A state that cannot be read,
+// or that the plugin refuses, leaves it at its defaults and is flagged. The test
+// plugin is the recorder effect, whose state is its parameter values.
+
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include "common/plugin_spec.hpp"
+#include "host/plugin_paths.hpp"
+#include "host/scoped_log.hpp"
+#include "plugin_state_support.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace evenflow::engine;
+namespace tp = evenflow::test_plugins;
+using evenflow::test::TempFolder;
+using namespace evenflow::test::plugin_state;
+
+TEST_CASE("A plugin's state file is loaded into it before it plays",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+
+    std::string state;
+    {
+        Rig rig(project);
+        rig.engine.update(project);
+        REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        rig.run_block();
+        state = rig.engine.plugin_state(device).value_or("");
+        REQUIRE_FALSE(state.empty());
+    }
+
+    SECTION("a state file is given to the plugin")
+    {
+        write_state_file(folder.path(), device, state);
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(gain_of(rig.engine, device) == -9.0);
+        CHECK(rig.engine.plugins_with_refused_state().empty());
+        CHECK(rig.engine.missing_plugins().empty());
+    }
+    SECTION("no state file leaves it at its defaults, unflagged")
+    {
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(gain_of(rig.engine, device) == 0.0);
+        CHECK(rig.engine.plugins_with_refused_state().empty());
+    }
+    SECTION("it is also given in the background, before the graph that plays it")
+    {
+        write_state_file(folder.path(), device, state);
+        Rig rig(project, PluginLoading::background);
+        rig.engine.update(project);
+        REQUIRE(rig.engine.wait_for_plugin_loads(std::chrono::seconds(30)));
+        CHECK(gain_of(rig.engine, device) == -9.0);
+    }
+    SECTION("state folders are tried in order")
+    {
+        const std::filesystem::path first = folder.path() / "first";
+        const std::filesystem::path second = folder.path() / "second";
+        write_state_file(second, device, state, false);
+        Rig rig(project);
+        rig.engine.set_plugin_state_folders({first, second});
+        rig.engine.update(project);
+        CHECK(gain_of(rig.engine, device) == -9.0);
+
+        // The first holds a state of its own: that one wins.
+        Rig other(project);
+        other.engine.update(project);
+        REQUIRE(other.engine.set_plugin_parameter(device, tp::param_gain, 3.0));
+        other.run_block();
+        write_state_file(first, device, other.engine.plugin_state(device).value_or(""), false);
+        Rig third(project);
+        third.engine.set_plugin_state_folders({first, second});
+        third.engine.update(project);
+        CHECK(gain_of(third.engine, device) == 3.0);
+    }
+}
+
+TEST_CASE("A state that cannot be read or is refused leaves the plugin at its defaults, flagged",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    const DeviceId other = project.add_plugin_effect(track, recorder_effect());
+
+    SECTION("corrupt bytes")
+    {
+        write_state_file(folder.path(), device, "these bytes are not a state");
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        // It plays, at its defaults, and the plugin next to it is not touched.
+        CHECK(rig.engine.missing_plugins().empty());
+        CHECK(gain_of(rig.engine, device) == 0.0);
+        const auto parameters = rig.engine.plugin_parameters(device);
+        CHECK(std::ranges::all_of(parameters, [](const PluginParameter& parameter) {
+            return parameter.value == parameter.default_value;
+        }));
+        CHECK(gain_of(rig.engine, other) == 0.0);
+        // A Save has nothing of its own to write for it: the file is not its to
+        // replace.
+        CHECK_FALSE(rig.engine.plugin_state(device).has_value());
+        CHECK(rig.engine.plugin_state(other).has_value());
+    }
+    SECTION("a state cut short, which a plugin that wants more refuses")
+    {
+        Rig made(project);
+        made.engine.update(project);
+        REQUIRE(made.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        made.run_block();
+        std::string state = made.engine.plugin_state(device).value_or("");
+        REQUIRE(state.size() > 8);
+        state.resize(state.size() - 8);
+        write_state_file(folder.path(), device, state);
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(gain_of(rig.engine, device) == 0.0);
+    }
+    SECTION("a state the plugin takes in part, then refuses")
+    {
+        // The plugin takes the values, then finds the padding after them
+        // damaged: only a fresh instance is sure to hold its defaults.
+        const tp::ScopedEnvironment padding(tp::state_padding_env, "64");
+        Rig made(project);
+        made.engine.update(project);
+        REQUIRE(made.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        made.run_block();
+        std::string state = made.engine.plugin_state(device).value_or("");
+        REQUIRE(state.size() > 64);
+        state.back() = static_cast<char>(state.back() ^ 0x55);
+        write_state_file(folder.path(), device, state);
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(gain_of(rig.engine, device) == 0.0);
+    }
+    SECTION("an empty file")
+    {
+        write_state_file(folder.path(), device, "");
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+    }
+    SECTION("a file that cannot be read")
+    {
+        // A folder where the file should be.
+        std::filesystem::create_directories(state_file(folder.path(), device));
+        Rig rig(project);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(gain_of(rig.engine, device) == 0.0);
+        CHECK(rig.engine.missing_plugins().empty());
+    }
+    SECTION("the flag goes when the device does")
+    {
+        write_state_file(folder.path(), device, "these bytes are not a state");
+        Rig rig(project);
+        rig.engine.update(project);
+        REQUIRE_FALSE(rig.engine.plugins_with_refused_state().empty());
+        project.remove_plugin_effect(track, device);
+        rig.engine.update(project);
+        CHECK(rig.engine.plugins_with_refused_state().empty());
+    }
+}
+
+TEST_CASE("A new Project loads its plugins afresh, with their own state",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    Rig rig(project);
+    rig.engine.update(project);
+    REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+    rig.run_block();
+    const std::string state = rig.engine.plugin_state(device).value_or("");
+    REQUIRE_FALSE(state.empty());
+    write_state_file(folder.path(), device, state);
+
+    // Same plugin, same device id: without forgetting, the old instance would
+    // carry on, with whatever it holds.
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, device) == -9.0);
+    rig.engine.forget_plugins();
+    std::filesystem::remove(state_file(folder.path(), device));
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, device) == 0.0);
+}
+
+TEST_CASE("A plugin that keeps no state gives none, and a Save writes no file for it",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    const tp::ScopedEnvironment no_state(tp::no_state_env, "1");
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    Rig rig(project);
+    rig.engine.update(project);
+    REQUIRE(rig.engine.missing_plugins().empty());
+
+    CHECK_FALSE(rig.engine.plugin_state(device).has_value());
+    save_project(project, {},
+                 PluginStateSource{.current = [&](DeviceId id) { return rig.engine.plugin_state(id); },
+                                   .folders = {}});
+    // An empty file would be a state the plugin is then asked to take.
+    CHECK_FALSE(std::filesystem::exists(state_file(folder.path(), device)));
+    CHECK(rig.engine.plugins_with_refused_state().empty());
+}
