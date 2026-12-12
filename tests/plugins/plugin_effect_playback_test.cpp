@@ -499,6 +499,37 @@ TEST_CASE("A plugin effect that is not installed plays silence and is reported",
     CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
 }
 
+TEST_CASE("A plugin is found by its id in its own format only",
+          "[engine][PLG-1][PLG-4][PLG-11][test_plugins][TEST-5]")
+{
+    // Both formats of the recorder effect are installed; the Project asks for
+    // one format under the other's id.
+    const tp::Format asked = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const tp::Format other = asked == tp::Format::clap ? tp::Format::vst3 : tp::Format::clap;
+    CAPTURE(asked == tp::Format::vst3);
+    PluginInfo crossed = recorder_effect(asked);
+    crossed.id = recorder_effect(other).id;
+
+    Session session;
+    const TrackId missing = session.add_track();
+    (void)session.add_track();
+    session.project.set_track_pan(missing, 1.0);
+    session.project.set_track_pan(session.tracks[1], -1.0);
+    const DeviceId device = session.project.add_plugin_effect(missing, crossed);
+    session.engine.set_plugin_hosting(hosting());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    const RenderedChannels out = renderer.render(4 * block);
+
+    CHECK(silent(out[1]));
+    CHECK_FALSE(silent(out[0]));
+    const auto problems = problems_of(session.engine);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::missing_plugin);
+    CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
+}
+
 TEST_CASE("A Sandbox that misses its deadline never stalls the audio thread",
           "[engine][PLG-11][PLG-12][RT-1][test_plugins][TEST-5]")
 {
