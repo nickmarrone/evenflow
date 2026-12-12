@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,7 +17,9 @@ namespace evenflow::app {
 // What the status area shows (UI-22): the problems that need the user, in the
 // order they first happened, each in words. A problem that happens again is
 // not listed twice but counted. Nothing here opens a dialog: the status area
-// only displays this list, so nothing interrupts playback.
+// only displays this list, so nothing interrupts playback. There is one for as
+// long as the app runs: whoever finds a problem reports it here, whether or not
+// anything shows it yet (Upkeep does so for the engine and the Project).
 //
 // UI thread only.
 class StatusModel {
@@ -60,13 +64,28 @@ public:
     // while the file stays missing. Returns whether the list changed.
     bool sync_media(const engine::Project& project);
 
+    // Follows a problem that lasts (a failing autosave): `message` says why it
+    // holds, or is empty when it does not. It is listed once, not counted each
+    // time, and a dismissed one stays dismissed until its message changes.
+    void follow(engine::ProblemKind kind, const std::optional<std::string>& message);
+
+    // Lists `messages` as the problems of this kind there are now, in place of
+    // the ones listed before (what the scan for plugins found).
+    void replace(engine::ProblemKind kind, const std::vector<std::string>& messages);
+
+    // Another Project was opened: drops the problems that were about the one
+    // before, and keeps the app's own (the audio device, the preferences).
+    void project_replaced();
+
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
     // opened after all), if it is listed.
     void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
-    void clear() noexcept { entries_.clear(); }
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
+
+    // Changes whenever entries() does, so a view knows when to draw it again.
+    [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
 
     // One line for the status area's collapsed state: "No problems", the
     // message of the only problem, or how many there are.
@@ -76,8 +95,20 @@ public:
     [[nodiscard]] static std::string describe(const engine::Problem& problem);
 
 private:
+    // Removes the entries `gone` is true for. Returns whether any were.
+    template <typename Predicate>
+    bool drop(Predicate gone)
+    {
+        const bool any = std::erase_if(entries_, gone) > 0;
+        revision_ += any ? 1 : 0;
+        return any;
+    }
+
     std::vector<Entry> entries_;
     int next_id_ = 1;
+    std::uint64_t revision_ = 0;
+    // The problems follow() was told hold, with their messages.
+    std::map<engine::ProblemKind, std::string> followed_;
     // The devices listed for a refused state, so one dismissed is not listed
     // again while it stays refused.
     std::vector<engine::DeviceId> state_refused_seen_;

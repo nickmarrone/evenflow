@@ -110,7 +110,6 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
 
     grid.stop(0);
     (void)renderer.render(1200);
-    grid.refresh();
     CHECK_FALSE(grid.slot(0, 1).playing);
 }
 
@@ -283,7 +282,6 @@ TEST_CASE("A Scene's launch control launches its row and stops tracks with an em
     // Scene 1 is empty on track 0 and filled on track 1.
     grid.launch_scene(1);
     (void)renderer.render(1000);
-    grid.refresh();
     CHECK_FALSE(grid.slot(0, 0).playing);
     CHECK(grid.slot(1, 1).playing);
 }

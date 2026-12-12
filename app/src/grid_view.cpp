@@ -692,7 +692,6 @@ void GridView::edited()
 
 void GridView::timerCallback()
 {
-    model_.refresh();
     sync_structure();
     drag_scroll();
     repaint();

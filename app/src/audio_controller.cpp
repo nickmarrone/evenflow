@@ -16,6 +16,11 @@ namespace evenflow::app {
 
 namespace {
 
+// Two subjects, so a device that opens does not hide trouble with the settings
+// file, nor the reverse.
+constexpr engine::Problem device_problem{engine::ProblemKind::audio_device, 0, 0};
+constexpr engine::Problem settings_problem{engine::ProblemKind::audio_device, 1, 0};
+
 std::vector<BackendCandidate> candidates(const std::string& client_name,
                                          engine::PerformanceMonitor* monitor)
 {
@@ -27,8 +32,10 @@ std::vector<BackendCandidate> candidates(const std::string& client_name,
 
 } // namespace
 
-AudioController::AudioController(engine::Engine& engine, std::string client_name)
+AudioController::AudioController(engine::Engine& engine, StatusModel& status,
+                                 std::string client_name)
     : engine_(engine),
+      status_(status),
       settings_file_(settings_folder().getChildFile("audio.conf")),
       session_(engine, engine.transport(), candidates(client_name, &engine.performance()))
 {
@@ -46,7 +53,7 @@ void AudioController::start()
         settings_ = std::move(*loaded);
     } else if (!error.empty()) {
         // A broken file is not thrown away: it stays until the user applies new settings.
-        pending_trouble_ = "Using default audio settings: " + error;
+        status_.report(settings_problem, "Using default audio settings: " + error);
     }
     apply_engine_settings(settings_);
     note(session_.start(settings_));
@@ -70,20 +77,6 @@ void AudioController::stop() noexcept
     session_.close();
 }
 
-void AudioController::set_status_area(StatusArea* area)
-{
-    status_ = area;
-    report_pending();
-}
-
-void AudioController::report_pending()
-{
-    if (status_ != nullptr && pending_trouble_) {
-        status_->report({engine::ProblemKind::audio_device, 0, 0}, *pending_trouble_);
-        pending_trouble_.reset();
-    }
-}
-
 void AudioController::note(const SessionOutcome& outcome)
 {
     if (outcome.open) {
@@ -93,11 +86,10 @@ void AudioController::note(const SessionOutcome& outcome)
     }
     if (outcome.trouble) {
         juce::Logger::writeToLog(juce::String(*outcome.trouble));
-        pending_trouble_ = outcome.trouble;
-    } else if (status_ != nullptr) {
-        status_->resolve(engine::ProblemKind::audio_device);
+        status_.report(device_problem, *outcome.trouble);
+    } else {
+        status_.resolve(device_problem.kind, device_problem.subject);
     }
-    report_pending();
     if (on_status_changed) {
         on_status_changed();
     }
@@ -122,9 +114,10 @@ void AudioController::apply(const AudioSettings& settings)
 void AudioController::save_settings()
 {
     std::string error;
-    if (!save_audio_settings(path_of(settings_file_), settings_, &error)) {
-        pending_trouble_ = "Could not save the audio settings: " + error;
-        report_pending();
+    if (save_audio_settings(path_of(settings_file_), settings_, &error)) {
+        status_.resolve(settings_problem.kind, settings_problem.subject);
+    } else {
+        status_.report(settings_problem, "Could not save the audio settings: " + error);
     }
 }
 

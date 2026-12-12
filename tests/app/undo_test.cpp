@@ -525,7 +525,6 @@ TEST_CASE("An undo hands the engine the Project: a clip still in it plays on, on
     REQUIRE(rig.session.undo());
     CHECK_FALSE(rig.grid().slot(0, 0).filled);
     (void)renderer.render(48000);
-    rig.grid().refresh();
     CHECK_FALSE(rig.grid().slot(0, 0).playing);
     // Brought back, it is the same clip, and does not start by itself.
     REQUIRE(rig.session.redo());

@@ -33,7 +33,9 @@
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
+#include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
@@ -113,7 +115,7 @@ public:
     // The Grid keeps at least this much when the detail area grows.
     static constexpr int min_grid_height = 180;
 
-    MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
+    MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
              juce::KeyListener& keys, std::function<void()> show_plugin_settings,
@@ -122,7 +124,7 @@ public:
           modulation_model_(session, engine), chain_(chain, plugins, keys),
           modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
-          problems_(engine),
+          problems_(engine, status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
@@ -138,14 +140,12 @@ public:
         status_.plugin_settings_button().onClick = std::move(show_plugin_settings);
         status_.midi_ports_button().onClick = std::move(show_midi_ports);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
-        audio.set_status_area(&problems_);
         // Missing media (AUD-50, UI-22): the same actions from the Grid's
         // menus, the clip area and the status area.
         grid_.add_media_items = [this](juce::PopupMenu& menu) { media_.add_menu_items(menu); };
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
-        problems_.media_project = [&session] { return &session.project(); };
         problems_.on_media_clicked = [this] {
             juce::PopupMenu menu;
             media_.add_menu_items(menu);
@@ -158,14 +158,9 @@ public:
         stop_buttons_taking_focus(*this);
     }
 
-    StatusArea& problems() { return problems_; }
     GridView& grid() { return grid_; }
 
-    ~MainView() override
-    {
-        audio_.on_status_changed = nullptr;
-        audio_.set_status_area(nullptr);
-    }
+    ~MainView() override { audio_.on_status_changed = nullptr; }
 
     void resized() override
     {
@@ -319,7 +314,7 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, ProjectSession& session, ChainModel& chain,
+    MainWindow(engine::Engine& engine, StatusModel& status, ProjectSession& session, ChainModel& chain,
                ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
@@ -327,7 +322,7 @@ public:
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
+          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()),
           show_plugin_settings_(std::move(show_plugin_settings)),
           show_midi_ports_(std::move(show_midi_ports))
@@ -363,52 +358,11 @@ public:
     {
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
-        autosave_error_.reset(); // the new view has no problems yet
-        setContentOwned(new MainView(engine_, session_, session_.grid(),
+        setContentOwned(new MainView(engine_, status_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, relink_, notes_, plugins_, audio_,
                                      keys_, show_plugin_settings_, show_midi_ports_),
                         false);
-        show_scan_problems_in_view();
-        show_preferences_error_in_view();
         show_title();
-    }
-
-    // Says in the status area why the last autosave failed, or no longer, if
-    // `error` is empty (UI-22).
-    void show_autosave_error(const std::optional<std::string>& error)
-    {
-        if (error == autosave_error_) {
-            return;
-        }
-        autosave_error_ = error;
-        auto* view = dynamic_cast<MainView*>(getContentComponent());
-        if (view == nullptr) {
-            return;
-        }
-        if (error) {
-            view->problems().report({engine::ProblemKind::autosave, 0, 0},
-                                    "Could not autosave the Project: " + *error);
-        } else {
-            view->problems().resolve(engine::ProblemKind::autosave);
-        }
-    }
-
-    // Says in the status area what the scan for plugins found (UI-22): one
-    // line each, replacing what it said before. The lines are kept, to show
-    // again in the view of the next Project.
-    void show_scan_problems(std::vector<std::string> lines)
-    {
-        scan_problems_ = std::move(lines);
-        show_scan_problems_in_view();
-    }
-
-    // Says in the status area why the preferences could not be read or saved,
-    // or that it is no longer a problem, if `error` is empty (UI-22). Kept, to
-    // show again in the view of the next Project.
-    void show_preferences_error(std::string error)
-    {
-        preferences_error_ = std::move(error);
-        show_preferences_error_in_view();
     }
 
     // The Grid in the window, or none while the Project is being replaced.
@@ -416,21 +370,6 @@ public:
     {
         auto* view = dynamic_cast<MainView*>(getContentComponent());
         return view == nullptr ? nullptr : &view->grid();
-    }
-
-    // Says in the status area why a Project could not be saved or opened, or
-    // that it is no longer a problem, if `error` is empty (UI-22).
-    void show_project_error(const std::string& error)
-    {
-        auto* view = dynamic_cast<MainView*>(getContentComponent());
-        if (view == nullptr) {
-            return;
-        }
-        if (error.empty()) {
-            view->problems().resolve(engine::ProblemKind::project_file);
-        } else {
-            view->problems().report({engine::ProblemKind::project_file, 0, 0}, error);
-        }
     }
 
     void show_title()
@@ -444,35 +383,8 @@ public:
     }
 
 private:
-    void show_preferences_error_in_view()
-    {
-        auto* view = dynamic_cast<MainView*>(getContentComponent());
-        if (view == nullptr) {
-            return;
-        }
-        if (preferences_error_.empty()) {
-            view->problems().resolve(engine::ProblemKind::preferences);
-        } else {
-            view->problems().report({engine::ProblemKind::preferences, 0, 0}, preferences_error_);
-        }
-    }
-
-    void show_scan_problems_in_view()
-    {
-        auto* view = dynamic_cast<MainView*>(getContentComponent());
-        if (view == nullptr) {
-            return;
-        }
-        for (std::uint32_t line = 1; line <= PluginCatalog::max_problem_lines; ++line) {
-            view->problems().resolve(engine::ProblemKind::plugin_scan, line);
-        }
-        std::uint32_t line = 0;
-        for (const std::string& message : scan_problems_) {
-            view->problems().report({engine::ProblemKind::plugin_scan, ++line, 0}, message);
-        }
-    }
-
     engine::Engine& engine_;
+    StatusModel& status_;
     ProjectSession& session_;
     ChainModel& chain_;
     ClipModel& clips_;
@@ -483,9 +395,6 @@ private:
     juce::KeyListener& keys_; // the keys of the menu commands
     std::function<void()> show_plugin_settings_;
     std::function<void()> show_midi_ports_;
-    std::optional<std::string> autosave_error_;
-    std::vector<std::string> scan_problems_;
-    std::string preferences_error_;
 };
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
@@ -525,18 +434,22 @@ public:
         [this] { return preferences_.reference_media_in_place; },
         [this](bool reference) { choose_reference_media_in_place(reference); });
         start_plugin_scan();
-        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *relink_, *notes_,
+        window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
                                                plugins_->catalog(),
                                                audio_, commands_, *menu_,
                                                [this] { show_plugin_settings(); },
                                                [this] { show_midi_ports(); });
-        window_->show_scan_problems(plugins_->catalog().problems());
+        status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
         if (!preferences_trouble.empty()) {
-            window_->show_preferences_error("Using the default preferences: "
-                                            + preferences_trouble);
+            status_.report(preferences_problem, "Using the default preferences: "
+                                                    + preferences_trouble);
         }
         startTimer(1000); // autosave checks its interval (PRJ-20)
-        scan_timer_.start(plugin_poll_milliseconds, [this] { poll_plugin_scan(); });
+        upkeep_ = std::make_unique<Upkeep>(engine_, *session_, status_);
+        upkeep_timer_.start(upkeep_milliseconds, [this] {
+            poll_plugin_scan();
+            upkeep_->tick();
+        });
     }
 
     void shutdown() override
@@ -544,7 +457,8 @@ public:
         // Stops the audio thread and releases the engine before anything else
         // goes away.
         stopTimer();
-        scan_timer_.stopTimer();
+        upkeep_timer_.stopTimer();
+        upkeep_.reset();
         // A scan still running ends at once, even if a plugin hangs in it, so
         // quitting never waits for it (PLG-2).
         if (plugins_) {
@@ -741,9 +655,9 @@ private:
         std::string trouble;
         if (save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
                                  &trouble)) {
-            window_->show_preferences_error({});
+            status_.resolve(preferences_problem.kind);
         } else {
-            window_->show_preferences_error("Could not save the preferences: " + trouble);
+            status_.report(preferences_problem, "Could not save the preferences: " + trouble);
         }
     }
 
@@ -798,9 +712,7 @@ private:
         try {
             if (plugins_->poll()) {
                 plugin_settings_->scan_landed();
-                if (window_ != nullptr) {
-                    window_->show_scan_problems(plugins_->catalog().problems());
-                }
+                status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
             }
         } catch (const std::exception& problem) {
             // A timer callback: nothing may escape into JUCE.
@@ -982,10 +894,15 @@ private:
         };
     }
 
+    // Says in the status why a Project could not be saved or opened, or that
+    // it is no longer a problem, if `message` is empty (UI-22).
     void report_project_error(const std::string& message)
     {
-        if (window_ != nullptr) {
-            window_->show_project_error(message);
+        const engine::Problem problem{engine::ProblemKind::project_file, 0, 0};
+        if (message.empty()) {
+            status_.resolve(problem.kind);
+        } else {
+            status_.report(problem, message);
         }
     }
 
@@ -1021,7 +938,6 @@ private:
     void timerCallback() override
     {
         session_->poll_autosave();
-        window_->show_autosave_error(session_->autosaver().last_error());
     }
 
     // A Project with a recovery copy newer than its saved document asks first
@@ -1151,13 +1067,16 @@ private:
         void timerCallback() override { tick_(); }
         std::function<void()> tick_;
     };
-    static constexpr int plugin_poll_milliseconds = 100;
+    static constexpr int upkeep_milliseconds = 100;
+    static constexpr engine::Problem preferences_problem{engine::ProblemKind::preferences, 0, 0};
 
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
+    // What the status area shows, kept for the life of the app (UI-22).
+    StatusModel status_;
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;
     std::unique_ptr<UnsavedChangesGuard> guard_;
@@ -1170,8 +1089,10 @@ private:
     std::unique_ptr<ClipModel> clips_;
     std::unique_ptr<MediaRelinkModel> relink_;
     std::unique_ptr<NoteEditorModel> notes_;
-    PollTimer scan_timer_;
-    AudioController audio_{engine_, application_name.toStdString()};
+    // Polls the plugin scan and does the engine's and the status's upkeep.
+    PollTimer upkeep_timer_;
+    std::unique_ptr<Upkeep> upkeep_;
+    AudioController audio_{engine_, status_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;
     std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
