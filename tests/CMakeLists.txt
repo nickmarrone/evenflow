@@ -60,6 +60,7 @@ add_executable(evenflow_tests
     engine/high_quality_stretch_test.cpp
     engine/transpose_test.cpp
     engine/decode_cache_test.cpp
+    engine/destination_values_test.cpp
     engine/devices_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp

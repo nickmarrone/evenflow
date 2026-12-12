@@ -708,8 +708,6 @@ void RenderGraph::set_mixer(const Project& project) noexcept
             if (track.id == node.id) {
                 node.mixer.gain.store(db_to_gain(track.mixer.volume_db),
                                       std::memory_order_relaxed);
-                node.mixer.travel.store(volume_travel(track.mixer.volume_db),
-                                        std::memory_order_relaxed);
                 node.mixer.pan.store(track.mixer.pan, std::memory_order_relaxed);
                 node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
@@ -737,11 +735,7 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.block.ramp_right.assign(frames, 0.0);
         }
     }
-    for (LfoNode& lfo : lfos_) {
-        if (lfo.values.size() < frames) {
-            lfo.values.assign(frames, 0.0);
-        }
-    }
+    destinations_.reserve_block(frames);
     for (CvLine& line : cv_lines_) {
         if (line.dynamic && line.scratch.size() < frames) {
             line.scratch.assign(frames, 0.0);
@@ -769,68 +763,36 @@ void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body
     }
 }
 
-// The modulated volume's travel at frame `n` of the block: the Base Value
-// plus each Offset's strength times its LFO (MOD-1). Moves the ramps on one
-// frame. Not clamped: volume_gain_at() does that.
-double next_travel(TrackNode& track, std::span<const LfoNode> lfos, std::size_t n) noexcept
-    EVENFLOW_REALTIME
-{
-    double travel = track.playing.volume_travel.next();
-    for (VolumeOffset& offset : track.volume_offsets) {
-        travel += offset.playing.strength.next() * lfos[offset.lfo].values[n];
-    }
-    return travel;
-}
-
-// Moves a modulated volume's ramps on `frames` frames without producing them.
-void advance_travel(TrackNode& track, std::size_t frames) noexcept EVENFLOW_REALTIME
-{
-    track.playing.volume_travel.advance(frames);
-    for (VolumeOffset& offset : track.volume_offsets) {
-        offset.playing.strength.advance(frames);
-    }
-}
-
 } // namespace
+
+void RenderGraph::run_modulation(std::size_t frames, double seconds_per_frame,
+                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    for (const TrackNode& track : tracks_) {
+        destinations_.set_base(track.volume, track.mixer.gain.load(std::memory_order_relaxed));
+    }
+    destinations_.run(frames, seconds_per_frame, ramp_frames);
+}
 
 void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                              std::size_t fade_frames, std::size_t ramp_frames,
                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
-    // The LFOs first: every track they modulate reads them (MOD-13).
-    for (LfoNode& lfo : lfos_) {
-        lfo.run(frames, bus.seconds_per_frame);
-    }
-    const std::span<const LfoNode> lfos = lfos_;
-
     // Each track on a thread of its own: its clips, its strip, its meter, into
     // its own buffers (RT-3).
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         track.block.mixed = 0;
         track.block.ramped = 0;
-        // What the strip asks for, this block. A modulated volume is applied
-        // sample by sample below, so the gains then carry only pan and silence.
-        const bool modulated = !track.volume_offsets.empty();
+        // What the strip asks for, this block: the volume, and the pan's gains.
+        const DestinationBlock volume = destinations_.at(track.volume);
         const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
                                      track.mixer.solo.load(std::memory_order_relaxed), any_solo);
-        const double gain = silent      ? 0.0
-                            : modulated ? 1.0
-                                        : track.mixer.gain.load(std::memory_order_relaxed);
-        if (modulated) {
-            track.playing.volume_travel.set_target(
-                track.mixer.travel.load(std::memory_order_relaxed), ramp_frames);
-            for (VolumeOffset& offset : track.volume_offsets) {
-                offset.playing.strength.set_target(offset.strength, ramp_frames);
-            }
-        }
-        const PanGains pan = pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
-        if (track.leaving) {
-            track.playing.left_gain.set_target(0.0, fade_frames);
-            track.playing.right_gain.set_target(0.0, fade_frames);
-        } else {
-            track.playing.left_gain.set_target(gain * pan.left, ramp_frames);
-            track.playing.right_gain.set_target(gain * pan.right, ramp_frames);
-        }
+        const PanGains pan = silent || track.leaving
+                                 ? PanGains{.left = 0.0, .right = 0.0}
+                                 : pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
+        const std::size_t pan_frames = track.leaving ? fade_frames : ramp_frames;
+        track.playing.left_gain.set_target(pan.left, pan_frames);
+        track.playing.right_gain.set_target(pan.right, pan_frames);
 
         track.playing.meter.configure(bus.meter_slot_frames);
         double* const out_left = track.block.out_left.data();
@@ -850,10 +812,6 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             // still move on with the clock, and its meter falls silent.
             track.playing.left_gain.advance(frames);
             track.playing.right_gain.advance(frames);
-            if (modulated && frames > 0) {
-                advance_travel(track, frames - 1);
-                track.playing.volume_db.publish(volume_db_at(next_travel(track, lfos, frames - 1)));
-            }
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
             return;
@@ -863,38 +821,22 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             track.playing.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
         }
 
-        if (modulated) {
-            // The volume moves every sample (MOD-13): the gains are worked out
-            // for each frame, pan and silence times the modulated volume.
-            double travel = track.playing.volume_travel.value();
-            for (std::size_t n = 0; n < frames; ++n) {
-                travel = next_travel(track, lfos, n);
-                const double volume = volume_gain_at(travel);
-                const double left_gain = track.playing.left_gain.next() * volume;
-                const double right_gain = track.playing.right_gain.next() * volume;
-                track.block.ramp_left[n] = left_gain;
-                track.block.ramp_right[n] = right_gain;
-                track.playing.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
-            }
-            track.block.ramped = frames;
-            track.block.mixed = frames;
-            track.playing.volume_db.publish(volume_db_at(travel));
-            track.playing.level.publish(track.playing.meter.take());
-            return;
-        }
-
-        // The strip's gains, sample by sample while they move, and the level
-        // the track adds, in 64 bits (SIG-4). The sum below applies them.
+        // The strip's gains, the volume's times the pan's, sample by sample while
+        // any of them moves (MOD-13), and the level the track adds, in 64 bits
+        // (SIG-4). The sum below applies them.
         std::size_t n = 0;
         while (n < frames) {
-            if (track.playing.left_gain.settled() && track.playing.right_gain.settled()) {
-                const double left_gain = track.playing.left_gain.value();
-                const double right_gain = track.playing.right_gain.value();
-                if (left_gain == 0.0 && right_gain == 0.0) {
-                    // Silenced: the track plays on, unheard.
-                    track.playing.meter.add_silence(frames - n);
-                    break;
-                }
+            const bool settled = track.playing.left_gain.settled()
+                                 && track.playing.right_gain.settled();
+            if (settled && track.playing.left_gain.value() == 0.0
+                && track.playing.right_gain.value() == 0.0) {
+                // Silenced: the track plays on, unheard.
+                track.playing.meter.add_silence(frames - n);
+                break;
+            }
+            if (settled && volume.steady) {
+                const double left_gain = track.playing.left_gain.value() * volume.value;
+                const double right_gain = track.playing.right_gain.value() * volume.value;
                 track.block.settled_left = left_gain;
                 track.block.settled_right = right_gain;
                 for (; n < frames; ++n) {
@@ -902,8 +844,8 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                 }
                 break;
             }
-            const double left_gain = track.playing.left_gain.next();
-            const double right_gain = track.playing.right_gain.next();
+            const double left_gain = track.playing.left_gain.next() * volume.at(n);
+            const double right_gain = track.playing.right_gain.next() * volume.at(n);
             track.block.ramp_left[n] = left_gain;
             track.block.ramp_right[n] = right_gain;
             track.playing.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
@@ -1370,6 +1312,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
         node.id = track.id;
+        node.volume = destinations_.add(TrackVolumeDestination{track.id},
+                                        DestinationRange::volume());
         node.kind = track.kind;
         // The chain, in order. Every kind of Device is compiled here: one that
         // is missing does not build.
@@ -1555,25 +1499,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
-    // The LFOs, and the Offsets that their tracks' volumes take from them.
+    // Every track's volume is a Destination by now; the Amounts come last.
     for (const Track& track : project.tracks()) {
         for (const Lfo& lfo : track.modulators) {
-            lfos_.push_back(
-                LfoNode{.id = lfo.id, .rate_hz = lfo.rate_hz, .playing = {}, .values = {}});
+            destinations_.add_lfo(lfo);
         }
     }
     for (const ModulationAmount& amount : project.amounts()) {
-        const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination);
-        const auto lfo = std::find_if(lfos_.begin(), lfos_.end(),
-                                      [&amount](const LfoNode& node) { return node.id == amount.source; });
-        TrackNode* node = volume != nullptr ? find(volume->track) : nullptr;
-        if (node != nullptr && lfo != lfos_.end()) {
-            node->volume_offsets.push_back(
-                VolumeOffset{.id = amount.id,
-                             .lfo = static_cast<std::size_t>(lfo - lfos_.begin()),
-                             .strength = amount.strength,
-                             .playing = {}});
-        }
+        destinations_.connect(amount);
     }
     set_mixer(project);
 
@@ -1671,27 +1604,6 @@ void take_over_each(std::vector<Node>& nodes, std::vector<Node>& before) noexcep
 
 } // namespace
 
-void TrackNode::take_volume_over(const TrackNode& old) noexcept EVENFLOW_REALTIME
-{
-    // The gains and the travel go on where they were. A track whose volume
-    // starts or stops being modulated moves the fader's volume into or out of
-    // its gains, so the sound does not step.
-    const bool modulated = !volume_offsets.empty();
-    const bool was_modulated = !old.volume_offsets.empty();
-    if (modulated && !was_modulated) {
-        const double gain = old.mixer.gain.load(std::memory_order_relaxed);
-        const double factor = gain > 0.0 ? 1.0 / gain : 0.0;
-        playing.left_gain.scale(factor);
-        playing.right_gain.scale(factor);
-    } else if (!modulated && was_modulated) {
-        const double volume = volume_gain_at(playing.volume_travel.value());
-        playing.left_gain.scale(volume);
-        playing.right_gain.scale(volume);
-        playing.volume_travel = {};
-        playing.volume_db.publish(std::numeric_limits<double>::quiet_NaN());
-    }
-}
-
 void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = std::move(old.playing);
@@ -1701,13 +1613,6 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.notes = {};
     old.playing.hearing = {};
     playing.player.keep_only(clips, fade_frames);
-    take_volume_over(old);
-    // A new Offset comes in from 0. (An Offset taken away does step: this graph
-    // no longer holds it.)
-    for (VolumeOffset& offset : volume_offsets) {
-        offset.playing.strength.set_target(0.0, 0);
-    }
-    take_over_each(volume_offsets, old.volume_offsets);
     take_over_each(plugins, old.plugins);
     take_over_each(clocks, old.clocks);
     if (pitch_gate && old.pitch_gate) {
@@ -1758,7 +1663,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     main_ramp_ = previous.main_ramp_;
-    take_over_each(lfos_, previous.lfos_);
+    destinations_.take_over_from(previous.destinations_);
     for (CvLine& line : cv_lines_) {
         for (CvLine& old : previous.cv_lines_) {
             // A line that no longer clips is reported again when it next does.

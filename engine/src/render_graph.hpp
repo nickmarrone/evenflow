@@ -6,7 +6,7 @@
 // tracks and their clips) never changes once compiled; the audio thread keeps
 // what each part of it is doing in it too.
 //
-// So a node (a track, a device, an LFO, a CV output) holds up to three things:
+// So a node (a track, a device, a CV output) holds up to three things:
 //  - what was compiled, fixed from then on;
 //  - `playing`: what it is doing, which goes on across an edit (RT-2). When a
 //    newer graph replaces this one, the whole of it moves to the node with the
@@ -24,6 +24,11 @@
 // (RenderGraph::set_mixer()) and the audio thread reads once per block, so a
 // fader move needs no new graph. The audio thread smooths what it reads with
 // GainRamps, which go on across an edit, as do the level meters (MIX-5).
+//
+// The modulation, and the value that each Destination has because of it, is
+// worked out by DestinationValues before anything else of a block
+// (run_modulation()). What has a Destination in it, such as a track's volume,
+// gives its Base Value there and reads the value back.
 //
 // A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
 // the graph, not in a Sandbox: the MIDI player puts its notes into the device's
@@ -53,6 +58,7 @@
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -61,6 +67,7 @@
 #include <evenflow/engine/midi_input_port.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/plugin_host.hpp>
+#include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
@@ -87,34 +94,6 @@
 #include <vector>
 
 namespace evenflow::engine {
-
-// A value that the audio thread publishes for the UI thread, which reads it
-// whenever it likes. It can be part of a node's `playing`: taking it over copies
-// what was published last, so that the UI sees no gap between two graphs.
-template <class T>
-class Published {
-public:
-    Published() = default;
-    explicit Published(T value) noexcept : value_(value) {}
-    // Audio thread.
-    Published& operator=(const Published& previous) noexcept EVENFLOW_REALTIME
-    {
-        publish(previous.read());
-        return *this;
-    }
-    void publish(T value) noexcept EVENFLOW_REALTIME
-    {
-        value_.store(value, std::memory_order_relaxed);
-    }
-    [[nodiscard]] T read() const noexcept EVENFLOW_REALTIME
-    {
-        return value_.load(std::memory_order_relaxed);
-    }
-
-private:
-    std::atomic<T> value_{};
-    static_assert(std::atomic<T>::is_always_lock_free);
-};
 
 // How a stretched clip plays (AUD-10, AUD-30): where each moment of the clip
 // falls in the audio, and the part of the clip that plays, in ticks.
@@ -470,7 +449,6 @@ private:
 // after its volume; the ramps hide that.
 struct MixerSettings {
     std::atomic<double> gain{1.0}; // volume as a linear gain (MIX-1)
-    std::atomic<double> travel{1.0}; // the same volume as a travel (MIX-8)
     std::atomic<double> pan{0.0};  // -1 to +1 (MIX-2)
     std::atomic<bool> mute{false}; // MIX-3
     std::atomic<bool> solo{false}; // MIX-4
@@ -487,51 +465,6 @@ struct MixBus {
     double* right = nullptr;
     WorkerPool* pool = nullptr;
     std::size_t meter_slot_frames = 1;
-    // The device's frame period, for the LFOs' rates.
-    double seconds_per_frame = 1.0 / 48000.0;
-};
-
-// An LFO (LFO-1, LFO-2) as the audio thread runs it: its output for each
-// frame of the block being rendered, computed once a block before the tracks
-// that it modulates (MOD-13). Its phase carries over to the graph that
-// replaces this one, so an edit never restarts it.
-struct LfoNode {
-    ModulatorId id{};
-    double rate_hz = Lfo::default_rate_hz;
-    struct Playing {
-        // Where it is in its cycle, from 0 to 1.
-        double phase = 0.0;
-    };
-    Playing playing{};
-    // The block's output, -1 to +1, at least as long as the longest block
-    // (RenderGraph::reserve_block()).
-    std::vector<double> values;
-
-    // Fills values[0, frames) and moves the phase on.
-    void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME
-    {
-        const double step = rate_hz * seconds_per_frame;
-        double& phase = playing.phase;
-        for (std::size_t n = 0; n < frames; ++n) {
-            values[n] = std::sin(2.0 * std::numbers::pi * phase);
-            phase += step;
-            phase -= std::floor(phase);
-        }
-    }
-};
-
-// An Offset Amount on a track's volume (MOD-1, MOD-2): the LFO's output, at
-// `lfo` in the graph's list, times the strength, added to the volume's travel.
-// The strength moves over the mixer's ramp when it changes, and a new Amount
-// on a playing track comes in from 0, so neither steps the sound.
-struct VolumeOffset {
-    AmountId id{};
-    std::size_t lfo = 0;
-    double strength = 0.0;
-    struct Playing {
-        GainRamp strength;
-    };
-    Playing playing{};
 };
 
 // The Sandboxes that have work in the device block being rendered, and where
@@ -719,7 +652,7 @@ enum class PluginChain : std::uint8_t {
 };
 
 // What a track is doing: all that goes on across an edit (RT-2), apart from
-// what its devices and Offsets hold themselves.
+// what its devices hold themselves.
 struct TrackPlaying {
     // An Audio Track's clips playing; idle on a MIDI Track.
     TrackPlayer player;
@@ -730,25 +663,18 @@ struct TrackPlaying {
     TrackNotes notes;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
-    // The gains actually applied to the track's left and right output. On a
-    // track whose volume is modulated they hold only pan, mute and solo: the
-    // volume is then the travel below plus the Offsets, through the volume's
-    // curve (MIX-8), sample by sample (MOD-13).
+    // What pan, mute and solo do to the track's left and right output. Its volume
+    // comes on top, from the graph's DestinationValues.
     GainRamp left_gain;
     GainRamp right_gain;
-    // The fader's volume as a travel, the Base Value (MOD-1), ramped as the
-    // gains are. Used only while the volume is modulated.
-    GainRamp volume_travel;
     // The level of what the track adds to Main, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
 
-    // What the UI sees, as of the last block: the level; the modulated volume in
-    // dB at the block's last frame (MOD-6), NaN while not modulated; the id of
-    // the clip playing (0 for none; Project ids start at 1) and its position;
-    // and the id of the clip waiting to launch (0 for none).
+    // What the UI sees, as of the last block: the level; the id of the clip
+    // playing (0 for none; Project ids start at 1) and its position; and the id of
+    // the clip waiting to launch (0 for none).
     PublishedLevel level;
-    Published<double> volume_db{std::numeric_limits<double>::quiet_NaN()};
     Published<std::uint64_t> clip;
     Published<std::size_t> position;
     Published<std::uint64_t> pending;
@@ -802,8 +728,8 @@ struct TrackNode {
     std::unique_ptr<PitchGateNode> pitch_gate;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
-    // The Offsets on the track's volume; none, and the volume is the fader's.
-    std::vector<VolumeOffset> volume_offsets;
+    // The track's volume among the graph's DestinationValues (MIX-6).
+    DestinationValues::Index volume = 0;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     MixerSettings mixer;
 
@@ -841,10 +767,6 @@ struct TrackNode {
     // replaced, and fades out the clips no longer on it. `old` keeps only what
     // it has to fade out itself: an Instrument that is gone.
     void take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-
-private:
-    // The volume's part of that.
-    void take_volume_over(const TrackNode& old) noexcept EVENFLOW_REALTIME;
 };
 
 // Gives the audio a clip plays: the clip's own, or a copy converted to the
@@ -974,6 +896,19 @@ public:
     // Allocates.
     void reserve_block(std::size_t frames);
 
+    // Audio thread, before anything else of the next `frames` frames: runs the
+    // modulation and works out every Destination's value for them (MOD-13), which
+    // the functions below then read.
+    void run_modulation(std::size_t frames, double seconds_per_frame,
+                        std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // Any thread: a Destination's value at the last frame run, in its own units,
+    // or nothing while no modulation moves it (MOD-6).
+    [[nodiscard]] std::optional<double>
+    modulated(const ModulationDestination& destination) const noexcept
+    {
+        return destinations_.modulated(destination);
+    }
+
     // Audio thread: renders `frames` frames of every track, in parallel on
     // `bus.pool` (none: on this thread), and adds them to `bus.left` and
     // `bus.right`, each through its strip's volume, pan, mute and solo
@@ -1061,8 +996,8 @@ private:
     std::vector<TrackNode> tracks_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
-    // Every LFO of the Project, run once a block.
-    std::vector<LfoNode> lfos_;
+    // The modulation, and the value of every Destination there is.
+    DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
     // A newer graph has taken over: this one only fades out, and plays no
