@@ -697,7 +697,7 @@ TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10
 
     CHECK_THAT(document,
                ContainsSubstring(R"(      "chain": [
-        {"id": 3, "kind": "pitch_gate", "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]}
+        {"id": 3, "kind": "pitch_gate", "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "allocation": "rotate", "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]}
       ],
 )"));
     CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
@@ -765,8 +765,14 @@ TEST_CASE("A broken pitch and gate device is refused, saying where", "[engine][C
     CHECK_THROWS_AS(refused("\"velocity_max_volts\": 5", "\"velocity_max_volts\": 0"), ProjectFileError);
     CHECK_THROWS_AS(refused("\"pitch\": \"Pitch\"", "\"pitch\": \"\""), ProjectFileError);
     CHECK_THROWS_AS(refused("\"pitch\": \"Pitch\"", "\"pitch\": 7"), ProjectFileError);
-    // One voice, not none or two.
-    CHECK_THROWS_AS(refused("\"voices\": [{", "\"voices\": [{\"pitch\": null}, {"), ProjectFileError);
+    // One of the allocations, and 1 to 16 voices.
+    CHECK_THROWS_AS(refused("\"allocation\": \"rotate\"", "\"allocation\": \"random\""),
+                    ProjectFileError);
+    std::string sixteen_more = "\"voices\": [{";
+    for (int n = 0; n < 16; ++n) {
+        sixteen_more += "}, {";
+    }
+    CHECK_THROWS_AS(refused("\"voices\": [{", sixteen_more), ProjectFileError);
     CHECK_THROWS_AS(refused("\"voices\": [{\"pitch\": \"Pitch\", \"gate\": null, \"velocity\": null}]",
                             "\"voices\": []"),
                     ProjectFileError);
@@ -1165,7 +1171,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "loop_length", "chain", "output", "level_volts", "midi_output", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
-        "velocity_max_volts", "voices", "gate", "pulses_per_quarter", "width_mode",
+        "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
         "width_percent", "width_ms"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {

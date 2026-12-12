@@ -922,10 +922,10 @@ TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and
     REQUIRE(view.pitch_gate.has_value());
     // The first two CV outputs there are take the pitch and the gate; velocity
     // is sent nowhere until it is chosen.
-    CHECK(view.pitch_gate->pitch.name == "Pitch");
-    CHECK(view.pitch_gate->gate.name == "Mod");
-    CHECK_FALSE(view.pitch_gate->velocity.name.has_value());
-    CHECK(view.pitch_gate->pitch.found);
+    CHECK(view.pitch_gate->voices.at(0).pitch.name == "Pitch");
+    CHECK(view.pitch_gate->voices.at(0).gate.name == "Mod");
+    CHECK_FALSE(view.pitch_gate->voices.at(0).velocity.name.has_value());
+    CHECK(view.pitch_gate->voices.at(0).pitch.found);
     CHECK(view.pitch_gate->reference_note == 60.0);
     CHECK(view.pitch_gate->transpose == 0.0);
     CHECK(view.pitch_gate->bend_range == 2.0);
@@ -996,9 +996,9 @@ TEST_CASE("With no CV output marked a new pitch and gate device sends nowhere",
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
     const auto view = rig.chain.view();
     REQUIRE(view.pitch_gate.has_value());
-    CHECK_FALSE(view.pitch_gate->pitch.name.has_value());
-    CHECK_FALSE(view.pitch_gate->gate.name.has_value());
-    CHECK(view.pitch_gate->pitch.found); // sending nowhere is not a missing output
+    CHECK_FALSE(view.pitch_gate->voices.at(0).pitch.name.has_value());
+    CHECK_FALSE(view.pitch_gate->voices.at(0).gate.name.has_value());
+    CHECK(view.pitch_gate->voices.at(0).pitch.found); // sending nowhere is not a missing output
 }
 
 TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or nowhere",
@@ -1009,9 +1009,11 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
     rig.save_baseline();
 
-    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::velocity, "Mod").empty());
-    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
-    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch,
+    CHECK(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::velocity,
+                                          "Mod").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::gate,
+                                          "Pitch").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::pitch,
                                           std::nullopt).empty());
     CHECK(rig.changed());
     const PitchGateVoiceOutputs& outputs = rig.midi_track().pitch_gate()->voices.at(0);
@@ -1021,19 +1023,66 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
 
     // An output the device does not have is refused; the same one again is
     // no change.
-    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch,
+    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::pitch,
                                                 "Nowhere").empty());
     CHECK_FALSE(rig.midi_track().pitch_gate()->voices.at(0).pitch.has_value());
     const std::size_t steps = rig.session.history().size();
-    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::gate,
+                                          "Pitch").empty());
     CHECK(rig.session.history().size() == steps);
 
     // One that was unmarked since is kept, and shown as not found.
     rig.outputs.cv = {{"Pitch", 10.0}};
     const auto view = rig.chain.view();
-    CHECK(view.pitch_gate->gate.found);
-    CHECK_FALSE(view.pitch_gate->velocity.found);
+    CHECK(view.pitch_gate->voices.at(0).gate.found);
+    CHECK_FALSE(view.pitch_gate->voices.at(0).velocity.found);
     CHECK(rig.midi_track().pitch_gate()->voices.at(0).velocity == "Mod");
+}
+
+TEST_CASE("The pitch and gate device has 1 to 16 voices, each with outputs of its own",
+          "[app][CV-10]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    REQUIRE(rig.chain.view().pitch_gate->voices.size() == 1);
+
+    CHECK(rig.chain.set_pitch_gate_voices(target, 3).empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, 2, &PitchGateVoiceOutputs::gate, "Mod").empty());
+    const auto view = rig.chain.view();
+    REQUIRE(view.pitch_gate->voices.size() == 3);
+    // The first voice is as it was, and those added send nothing until told to.
+    CHECK(view.pitch_gate->voices[0].pitch.name == "Pitch");
+    CHECK_FALSE(view.pitch_gate->voices[1].pitch.name.has_value());
+    CHECK_FALSE(view.pitch_gate->voices[1].gate.name.has_value());
+    CHECK(view.pitch_gate->voices[2].gate.name == "Mod");
+
+    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, 3, &PitchGateVoiceOutputs::gate, "Mod")
+                    .empty());
+    CHECK_FALSE(rig.chain.set_pitch_gate_voices(target, 0).empty());
+    CHECK_FALSE(rig.chain.set_pitch_gate_voices(target, 17).empty());
+    CHECK(rig.midi_track().pitch_gate()->voices.size() == 3);
+    CHECK(rig.chain.set_pitch_gate_voices(target, 16).empty());
+
+    // Fewer takes the last ones away, and undo brings them back with their outputs.
+    CHECK(rig.chain.set_pitch_gate_voices(target, 1).empty());
+    CHECK(rig.midi_track().pitch_gate()->voices.size() == 1);
+    (void)rig.session.undo();
+    REQUIRE(rig.midi_track().pitch_gate()->voices.size() == 16);
+    CHECK(rig.midi_track().pitch_gate()->voices[2].gate == "Mod");
+}
+
+TEST_CASE("The pitch and gate device's voice allocation is chosen", "[app][CV-15]")
+{
+    using evenflow::engine::VoiceAllocation;
+    Rig rig;
+    const auto target = rig.select_midi();
+    CHECK_FALSE(rig.chain.set_voice_allocation(target, VoiceAllocation::lowest).empty());
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    CHECK(rig.chain.view().pitch_gate->allocation == VoiceAllocation::rotate);
+    CHECK(rig.chain.set_voice_allocation(target, VoiceAllocation::reuse).empty());
+    CHECK(rig.chain.view().pitch_gate->allocation == VoiceAllocation::reuse);
+    CHECK(rig.midi_track().pitch_gate()->allocation == VoiceAllocation::reuse);
 }
 
 TEST_CASE("The settings of the pitch and gate device are set within their limits",
@@ -1141,7 +1190,7 @@ TEST_CASE("The pitch and gate device's settings reach the engine, at most every 
     rig.now += 1s;
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 36.0).empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 48.0).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::velocity,
+    REQUIRE(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::velocity,
                                             "Mod").empty());
     CHECK(pitch() == 0.4f);
 }
@@ -1151,8 +1200,10 @@ TEST_CASE("A note played through the chosen device sounds as its voltages", "[ap
     Rig rig;
     const auto target = rig.select_midi();
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch, "Mod").empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::pitch,
+                                            "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, 0, &PitchGateVoiceOutputs::gate,
+                                            "Pitch").empty());
     rig.now += 1s;
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::gate_volts, 8.0).empty());
     REQUIRE(rig.engine.preview_note(rig.midi_track().id, 66, 100));
@@ -1171,7 +1222,8 @@ TEST_CASE("The pitch and gate device is there after saving and opening the Proje
     Rig rig;
     const auto midi = rig.select_midi();
     REQUIRE(rig.chain.choose_pitch_gate_device(midi).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(midi, &PitchGateVoiceOutputs::velocity, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(midi, 0, &PitchGateVoiceOutputs::velocity,
+                                            "Mod").empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::transpose, 12.0).empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::gate_volts, 7.5).empty());
     const PitchGateDevice device = *rig.midi_track().pitch_gate();
@@ -1183,7 +1235,7 @@ TEST_CASE("The pitch and gate device is there after saving and opening the Proje
     const auto view = rig.chain.view();
     REQUIRE(view.pitch_gate.has_value());
     CHECK(*rig.midi_track().pitch_gate() == device);
-    CHECK(view.pitch_gate->velocity.name == "Mod");
+    CHECK(view.pitch_gate->voices.at(0).velocity.name == "Mod");
     CHECK(view.pitch_gate->transpose == 12.0);
     CHECK(view.pitch_gate->gate_volts == 7.5);
     CHECK_FALSE(rig.session.has_unsaved_changes());

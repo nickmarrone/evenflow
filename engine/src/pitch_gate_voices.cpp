@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "pitch_gate_voices.hpp"
+
+#include <algorithm>
+
+namespace evenflow::engine {
+
+PitchGateVoices::PitchGateVoices(std::size_t count, VoiceAllocation allocation)
+    : allocation_(allocation), voices_(count), began_(count, 0)
+{
+    last_played_by_.fill(no_voice);
+}
+
+void PitchGateVoices::take_over_from(const PitchGateVoices& before) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t kept = std::min(voices_.size(), before.voices_.size());
+    std::copy_n(before.voices_.begin(), kept, voices_.begin());
+    std::copy_n(before.began_.begin(), kept, began_.begin());
+    notes_ = before.notes_;
+    turn_ = before.turn_ < voices_.size() ? before.turn_ : 0;
+    last_played_by_ = before.last_played_by_;
+    set_bend(before.bend_);
+}
+
+void PitchGateVoices::begin_block() noexcept EVENFLOW_REALTIME
+{
+    for (PitchGateVoice& voice : voices_) {
+        voice.begin_block();
+    }
+}
+
+std::size_t PitchGateVoices::free_from(std::size_t from) const noexcept EVENFLOW_REALTIME
+{
+    const std::size_t count = voices_.size();
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::size_t at = (from + n) % count;
+        if (voices_[at].held_count() == 0) {
+            return at;
+        }
+    }
+    return count;
+}
+
+std::size_t PitchGateVoices::voice_for(std::uint8_t pitch) const noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t n = 0; n < voices_.size(); ++n) {
+        if (voices_[n].holds(pitch)) {
+            return n;
+        }
+    }
+    const std::size_t last = last_played_by_[pitch];
+    if (allocation_ == VoiceAllocation::reuse && last < voices_.size()
+        && voices_[last].held_count() == 0) {
+        return last;
+    }
+    const std::size_t free = free_from(allocation_ == VoiceAllocation::lowest ? 0 : turn_);
+    if (free < voices_.size()) {
+        return free;
+    }
+    // Every voice is busy: the one held longest (CV-16).
+    return static_cast<std::size_t>(std::ranges::min_element(began_) - began_.begin());
+}
+
+void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity,
+                              std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    if (pitch > MidiNote::max_pitch) {
+        return;
+    }
+    const std::size_t to = voice_for(pitch);
+    voices_[to].note_on(pitch, velocity, frame);
+    if (voices_.size() > 1) {
+        voices_[to].forget_others();
+    }
+    began_[to] = ++notes_;
+    turn_ = (to + 1) % voices_.size();
+    last_played_by_[pitch] = static_cast<std::uint8_t>(to);
+}
+
+void PitchGateVoices::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    for (PitchGateVoice& voice : voices_) {
+        voice.note_off(pitch, frame); // nothing to a voice that does not hold it
+    }
+}
+
+void PitchGateVoices::set_bend(double bend) noexcept EVENFLOW_REALTIME
+{
+    bend_ = bend;
+    for (PitchGateVoice& voice : voices_) {
+        voice.set_bend(bend);
+    }
+}
+
+void PitchGateVoices::silence() noexcept EVENFLOW_REALTIME
+{
+    for (PitchGateVoice& voice : voices_) {
+        voice.silence();
+    }
+}
+
+} // namespace evenflow::engine

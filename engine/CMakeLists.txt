@@ -16,6 +16,7 @@ add_library(evenflow_engine
     src/high_quality_voice.cpp
     src/instrument_notes.cpp
     src/pitch_gate_voice.cpp
+    src/pitch_gate_voices.cpp
     src/json.cpp
     src/loopback_device.cpp
     src/media.cpp

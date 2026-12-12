@@ -158,16 +158,28 @@ struct PitchGateVoiceOutputs {
     friend bool operator==(const PitchGateVoiceOutputs&, const PitchGateVoiceOutputs&) = default;
 };
 
-// The pitch and gate device (CV-10..CV-14, CV-16): an Instrument for MIDI
+// Which voice of the pitch and gate device plays a new note (CV-15). A note with
+// no voice free takes the one held longest, whichever this is (CV-16).
+enum class VoiceAllocation : std::uint8_t {
+    rotate, // the next free voice in turn
+    reuse,  // the voice that last played the same pitch if it is free, or as rotate
+    lowest, // the lowest-numbered free voice
+};
+inline constexpr std::array<SettingWord<VoiceAllocation>, 3> voice_allocation_words{
+    {{VoiceAllocation::rotate, "rotate"},
+     {VoiceAllocation::reuse, "reuse"},
+     {VoiceAllocation::lowest, "lowest"}}};
+
+// The pitch and gate device (CV-10..CV-16): an Instrument for MIDI
 // Tracks that turns its notes into voltages on CV outputs, so a MIDI Track can
 // play eurorack gear. It takes a MIDI Track's Instrument position, in place of
 // a plugin Instrument (takes_instrument_position(), PLG-4).
 //
-// It has one voice for now, monophonic with last-note priority; `voices` holds
-// each voice's outputs so that more can follow without changing the document.
+// It has 1 to 16 voices. With one it is monophonic, with last-note priority;
+// with more, each plays a note of its own, shared out by `allocation`.
 struct PitchGateDevice {
-    // How many voices the device has (CV-10: up to 16 later).
-    static constexpr std::size_t max_voices = 1;
+    // How many voices the device can have (CV-10).
+    static constexpr std::size_t max_voices = 16;
     // The note that produces 0 V (CV-11), a MIDI note.
     static constexpr std::uint8_t default_reference_note = 60;
     static constexpr std::uint8_t max_reference_note = 127;
@@ -194,6 +206,7 @@ struct PitchGateDevice {
     DeviceId id{};
     // One entry for each voice, in voice order; never empty.
     std::vector<PitchGateVoiceOutputs> voices = std::vector<PitchGateVoiceOutputs>(1);
+    VoiceAllocation allocation = VoiceAllocation::rotate;
     std::uint8_t reference_note = default_reference_note;
     int transpose = 0;
     double fine_tune_cents = 0.0;
@@ -215,7 +228,7 @@ struct PitchGateDevice {
         settings.number("retrigger_ms", device.retrigger_ms, 0.0, max_retrigger_ms);
         settings.number("velocity_max_volts", device.velocity_max_volts, min_velocity_max_volts,
                         max_velocity_max_volts);
-        // One entry for each voice, so that more voices change no key.
+        settings.word("allocation", device.allocation, voice_allocation_words);
         settings.each("voices", device.voices, max_voices);
     }
 

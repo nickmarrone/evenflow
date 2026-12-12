@@ -141,10 +141,12 @@ ChainModel::View ChainModel::view() const
                                   != available.cv.end();
             return output;
         };
-        const engine::PitchGateVoiceOutputs& voice = device.voices.front();
-        shown.pitch = output_of(voice.pitch);
-        shown.gate = output_of(voice.gate);
-        shown.velocity = output_of(voice.velocity);
+        for (const engine::PitchGateVoiceOutputs& voice : device.voices) {
+            shown.voices.push_back({.pitch = output_of(voice.pitch),
+                                    .gate = output_of(voice.gate),
+                                    .velocity = output_of(voice.velocity)});
+        }
+        shown.allocation = device.allocation;
         shown.reference_note = device.reference_note;
         shown.transpose = device.transpose;
         shown.fine_tune_cents = device.fine_tune_cents;
@@ -433,13 +435,44 @@ engine::DeviceId ChainModel::pitch_gate_of(const Target& target) const
     return device != nullptr ? device->id : engine::DeviceId{};
 }
 
-std::string ChainModel::set_pitch_gate_output(const Target& target, PitchGateOutput which,
+std::string ChainModel::set_pitch_gate_output(const Target& target, std::size_t voice,
+                                              PitchGateOutput which,
                                               const std::optional<std::string>& output)
 {
     return change_device<engine::PitchGateDevice>(
         target, pitch_gate_of(target), "Change Pitch Gate Output",
+        [&](engine::PitchGateDevice& device) -> std::string {
+            if (voice >= device.voices.size()) {
+                return "That device has no voice " + std::to_string(voice + 1) + ".";
+            }
+            return send_to(device.voices[voice].*which, output);
+        },
+        no_pitch_gate);
+}
+
+std::string ChainModel::set_pitch_gate_voices(const Target& target, std::size_t count)
+{
+    return change_device<engine::PitchGateDevice>(
+        target, pitch_gate_of(target), "Change Voices",
+        [&](engine::PitchGateDevice& device) -> std::string {
+            if (count < 1 || count > engine::PitchGateDevice::max_voices) {
+                return "A pitch and gate device has 1 to "
+                       + std::to_string(engine::PitchGateDevice::max_voices) + " voices.";
+            }
+            device.voices.resize(count);
+            return {};
+        },
+        no_pitch_gate);
+}
+
+std::string ChainModel::set_voice_allocation(const Target& target,
+                                             engine::VoiceAllocation allocation)
+{
+    return change_device<engine::PitchGateDevice>(
+        target, pitch_gate_of(target), "Change Voice Allocation",
         [&](engine::PitchGateDevice& device) {
-            return send_to(device.voices.front().*which, output);
+            device.allocation = allocation;
+            return std::string{};
         },
         no_pitch_gate);
 }

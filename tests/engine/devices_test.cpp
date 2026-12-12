@@ -40,7 +40,9 @@ PluginDevice example(std::type_identity<PluginDevice>)
 
 PitchGateDevice example(std::type_identity<PitchGateDevice>)
 {
-    return {.voices = {{.pitch = "Pitch", .gate = "Gate", .velocity = "Velocity"}},
+    return {.voices = {{.pitch = "Pitch", .gate = "Gate", .velocity = "Velocity"},
+                       {.pitch = "Pitch 2", .gate = "Gate 2"}},
+            .allocation = evenflow::engine::VoiceAllocation::reuse,
             .reference_note = 48,
             .transpose = -12,
             .fine_tune_cents = 12.5,
@@ -209,7 +211,7 @@ TEST_CASE("A setting outside its limits is refused when it is added or changed, 
             "\"pulses_per_quarter\" must be one of 1, 2, 4, 8, 12, 24, 48");
     refused(ClockDevice{.width_ms = 0.0}, "\"width_ms\" must be from 0.1 to 1000");
     refused(PitchGateDevice{.reference_note = 128}, "\"reference_note\" must be from 0 to 127");
-    refused(PitchGateDevice{.voices = {}}, "\"voices\" must list 1 to 1");
+    refused(PitchGateDevice{.voices = {}}, "\"voices\" must list 1 to 16");
     refused(PitchGateDevice{.voices = {{.gate = ""}}}, "\"gate\" must name a CV output");
     refused(PluginDevice{}, "\"plugin\" must not be empty");
 

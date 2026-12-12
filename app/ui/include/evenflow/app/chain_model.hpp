@@ -136,13 +136,19 @@ public:
         bool found = true;
     };
 
-    // The pitch and gate device on a MIDI Track (CV-10). It has one voice for
-    // now; the outputs are that voice's.
-    struct PitchGateView {
-        engine::DeviceId id{};
+    // One voice of the pitch and gate device: where its outputs go.
+    struct PitchGateVoiceView {
         PitchGateOutputView pitch;
         PitchGateOutputView gate;
         PitchGateOutputView velocity;
+    };
+
+    // The pitch and gate device on a MIDI Track (CV-10).
+    struct PitchGateView {
+        engine::DeviceId id{};
+        // In voice order; never empty.
+        std::vector<PitchGateVoiceView> voices;
+        engine::VoiceAllocation allocation = engine::VoiceAllocation::rotate;
         // The settings, in the units of their controls (PitchGateSetting).
         double reference_note = engine::PitchGateDevice::default_reference_note;
         double transpose = 0.0;
@@ -231,11 +237,17 @@ public:
     std::string choose_pitch_gate_device(const Target& target);
     // Takes the device away.
     std::string remove_pitch_gate_device(const Target& target);
-    // Sends the voice's `which` output, such as &PitchGateVoiceOutputs::gate, to
-    // the CV output `output`, or to none.
+    // Sends voice `voice`'s (from 0) `which` output, such as
+    // &PitchGateVoiceOutputs::gate, to the CV output `output`, or to none.
     using PitchGateOutput = std::optional<std::string> engine::PitchGateVoiceOutputs::*;
-    std::string set_pitch_gate_output(const Target& target, PitchGateOutput which,
+    std::string set_pitch_gate_output(const Target& target, std::size_t voice,
+                                      PitchGateOutput which,
                                       const std::optional<std::string>& output);
+    // Gives the device this many voices, 1 to 16 (CV-10). Voices added send
+    // nothing until their outputs are chosen; fewer takes the last ones away.
+    std::string set_pitch_gate_voices(const Target& target, std::size_t count);
+    // Which voice plays a new note (CV-15).
+    std::string set_voice_allocation(const Target& target, engine::VoiceAllocation allocation);
     // A setting, as its slider moves: a value beyond the control's range is held
     // to it and a whole-number setting rounds, as the slider does. The Project
     // has it at once; the engine is given it at most every level_interval (see

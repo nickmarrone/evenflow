@@ -20,10 +20,10 @@
 //
 // A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
 // the graph, not in a Sandbox: the MIDI player puts its notes into the device's
-// voice on their frames, and render_cv() writes the voltages of its outputs to
-// the CV outputs, through the same lines as the CV level devices. The voice's
-// held notes, gate and retrigger countdown are carried over to the next graph
-// by track, as the players are. A clock output device (CV-30) adds its pulses
+// voices on their frames, and render_cv() writes the voltages of their outputs
+// to the CV outputs, through the same lines as the CV level devices. Each
+// voice's held notes, gate and retrigger countdown are carried over to the next
+// graph by track, as the players are. A clock output device (CV-30) adds its pulses
 // to the same lines, from the transport's ticks; the pulse in progress is
 // carried over by device.
 //
@@ -61,7 +61,7 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
-#include "pitch_gate_voice.hpp"
+#include "pitch_gate_voices.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
@@ -362,11 +362,11 @@ struct MidiDestination {
 
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
 // MIDI output ports, and the notes of the track's Instrument, if it has one:
-// a plugin's, or the voice of its pitch and gate device.
+// a plugin's, or the voices of its pitch and gate device.
 struct NoteOutputs {
     std::span<MidiBuffer* const> ports;
     InstrumentNotes* instrument = nullptr;
-    PitchGateVoice* pitch_gate = nullptr;
+    PitchGateVoices* pitch_gate = nullptr;
 };
 
 // What one MIDI Track plays: at most one clip at a time (GRID-2), the notes
@@ -660,19 +660,28 @@ struct PluginNode {
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
-// CV lines its outputs go to, and its voice, which the audio thread keeps and
-// the next graph takes over by track.
+// CV lines each voice's outputs go to, and its voices, which the audio thread
+// keeps and the next graph takes over by track.
 struct PitchGateNode {
     // The index in RenderGraph::cv_lines() of the CV output each output is
     // assigned to, or none: unassigned, or an output the settings do not mark
     // (it is then not sent, CV-10).
     static constexpr std::ptrdiff_t no_line = -1;
+    struct VoiceLines {
+        std::ptrdiff_t pitch = no_line;
+        std::ptrdiff_t gate = no_line;
+        std::ptrdiff_t velocity = no_line;
+    };
+
+    explicit PitchGateNode(const PitchGateDevice& device)
+        : settings(device), voices(device.voices.size(), device.allocation)
+    {
+    }
 
     PitchGateDevice settings;
-    std::ptrdiff_t pitch_line = no_line;
-    std::ptrdiff_t gate_line = no_line;
-    std::ptrdiff_t velocity_line = no_line;
-    PitchGateVoice voice;
+    // One for each voice, in voice order.
+    std::vector<VoiceLines> lines;
+    PitchGateVoices voices;
 };
 
 // A clock output device as compiled (CV-30): its settings, the CV line its

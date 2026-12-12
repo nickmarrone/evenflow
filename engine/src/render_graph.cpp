@@ -1215,16 +1215,16 @@ void RenderGraph::render_midi(const TransportBlock& block,
         if (notes != nullptr) {
             notes->begin_block();
         }
-        PitchGateVoice* const voice =
-            track.pitch_gate != nullptr ? &track.pitch_gate->voice : nullptr;
-        if (voice != nullptr) {
-            voice->begin_block();
+        PitchGateVoices* const voices =
+            track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
+        if (voices != nullptr) {
+            voices->begin_block();
         }
         // An Instrument on its way out fades with its notes held: ending them
         // would cut off one that has no release.
         const NoteOutputs out{.ports = ports,
                               .instrument = track.leaving ? nullptr : notes,
-                              .pitch_gate = voice};
+                              .pitch_gate = voices};
         track.midi_player.render(block, track.midi_clips, track.midi_destination, out);
         track.midi_player.render_preview(block.frames(), track.midi_destination, out);
     }
@@ -1233,12 +1233,12 @@ void RenderGraph::render_midi(const TransportBlock& block,
 void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        PitchGateVoice* const voice =
-            track.pitch_gate != nullptr ? &track.pitch_gate->voice : nullptr;
+        PitchGateVoices* const voices =
+            track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
         track.midi_player.silence(NoteOutputs{
-            .ports = ports, .instrument = track.instrument_notes.get(), .pitch_gate = voice});
-        if (voice != nullptr) {
-            voice->silence();
+            .ports = ports, .instrument = track.instrument_notes.get(), .pitch_gate = voices});
+        if (voices != nullptr) {
+            voices->silence();
         }
     }
 }
@@ -1327,9 +1327,12 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                        ? nullptr
                        : cv_lines_[static_cast<std::size_t>(line)].scratch.data();
         };
-        node.voice.render(static_cast<std::uint32_t>(first), count, node.settings, frames,
-                          scratch(node.pitch_line), scratch(node.gate_line),
-                          scratch(node.velocity_line));
+        const std::span<PitchGateVoice> voices = node.voices.voices();
+        for (std::size_t v = 0; v < voices.size(); ++v) {
+            const PitchGateNode::VoiceLines& lines = node.lines[v];
+            voices[v].render(static_cast<std::uint32_t>(first), count, node.settings, frames,
+                             scratch(lines.pitch), scratch(lines.gate), scratch(lines.velocity));
+        }
     }
     // Then through each line's calibration, span and clamp (CV-3, CV-4, CV-5).
     const auto hold = static_cast<std::size_t>(clip_seconds / seconds_per_frame);
@@ -1451,12 +1454,12 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         };
         // It plays the track's notes in place of a plugin Instrument (CV-10).
         const auto add_pitch_gate = [&](const PitchGateDevice& device) {
-            node.pitch_gate = std::make_unique<PitchGateNode>();
-            node.pitch_gate->settings = device;
-            const PitchGateVoiceOutputs& outputs = device.voices.front();
-            node.pitch_gate->pitch_line = dynamic_line_of(outputs.pitch);
-            node.pitch_gate->gate_line = dynamic_line_of(outputs.gate);
-            node.pitch_gate->velocity_line = dynamic_line_of(outputs.velocity);
+            node.pitch_gate = std::make_unique<PitchGateNode>(device);
+            for (const PitchGateVoiceOutputs& voice : device.voices) {
+                node.pitch_gate->lines.push_back({.pitch = dynamic_line_of(voice.pitch),
+                                                  .gate = dynamic_line_of(voice.gate),
+                                                  .velocity = dynamic_line_of(voice.velocity)});
+            }
             node.midi_destination = MidiDestination{.pitch_gate = true};
         };
         // Those aimed at one output add their voltages, on any track (CV-20):
@@ -1756,7 +1759,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             // The held notes, the gate and its retrigger countdown go on, so
             // an edit does not cut a note that is held (RT-2).
             if (track.pitch_gate && old->pitch_gate) {
-                track.pitch_gate->voice = old->pitch_gate->voice;
+                track.pitch_gate->voices.take_over_from(old->pitch_gate->voices);
             }
             // A pulse in progress goes on to its end (RT-2).
             for (ClockNode& clock : track.clocks) {

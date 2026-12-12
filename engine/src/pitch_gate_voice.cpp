@@ -95,6 +95,24 @@ void PitchGateVoice::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept 
     add_segment(frame, false);
 }
 
+bool PitchGateVoice::holds(std::uint8_t pitch) const noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t at = 0; at < held_count_; ++at) {
+        if (held_[at].pitch == pitch) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PitchGateVoice::forget_others() noexcept EVENFLOW_REALTIME
+{
+    if (held_count_ > 1) {
+        held_.front() = held_[held_count_ - 1];
+        held_count_ = 1;
+    }
+}
+
 void PitchGateVoice::set_bend(double bend) noexcept EVENFLOW_REALTIME
 {
     bend_ = std::clamp(bend, -1.0, 1.0);

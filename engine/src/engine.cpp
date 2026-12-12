@@ -809,7 +809,7 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
         }
         TrackNode* track = current_->find(command->track);
         if (track != nullptr && track->pitch_gate != nullptr) {
-            track->pitch_gate->voice.set_bend(command->bend);
+            track->pitch_gate->voices.set_bend(command->bend);
         }
     }
 }

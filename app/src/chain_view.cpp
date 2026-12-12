@@ -6,6 +6,7 @@
 #include "value_slider.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -29,6 +30,7 @@ constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
 constexpr int pitch_gate_outputs_width = 420;
+constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
 
@@ -49,7 +51,8 @@ std::string structure_of(const ChainModel::View& view)
                       + std::to_string(static_cast<std::uint64_t>(view.target.track))
                       + (view.takes_instrument ? "m" : "a");
     if (view.pitch_gate) {
-        key += " p" + std::to_string(static_cast<std::uint64_t>(view.pitch_gate->id));
+        key += " p" + std::to_string(static_cast<std::uint64_t>(view.pitch_gate->id)) + "x"
+               + std::to_string(view.pitch_gate->voices.size());
     }
     for (const auto& effect : view.effects) {
         key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id));
@@ -284,11 +287,99 @@ private:
     int current_channel_ = 1;
 };
 
-// Where the pitch and gate device sends its pitch, gate and velocity (CV-10): a
-// CV output each, or nowhere.
+// How many voices the pitch and gate device has (CV-10), and which of them plays
+// a new note (CV-15).
+class PitchGateVoicesCard final : public Card {
+public:
+    PitchGateVoicesCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    {
+        add_button(count_, "How many notes the device plays at once, each on outputs of its own; "
+                           "one voice plays the last note held");
+        count_.onClick = [this] {
+            std::vector<std::string> counts;
+            for (std::size_t count = 1; count <= engine::PitchGateDevice::max_voices; ++count) {
+                counts.push_back(std::to_string(count));
+            }
+            show_names(count_, counts, std::to_string(current_count_), {},
+                       [chain = &model(), target = target_](const std::optional<std::string>& count) {
+                           return count ? chain->set_pitch_gate_voices(
+                                              target, static_cast<std::size_t>(
+                                                          juce::String(*count).getIntValue()))
+                                        : std::string{};
+                       });
+        };
+        add_button(allocation_, "Which free voice plays a new note. Rotate: the next in turn. "
+                                "Reuse: the one that last played the same pitch. Lowest: the "
+                                "lowest numbered");
+        allocation_.onClick = [this] {
+            std::vector<std::string> names;
+            for (const auto& [allocation, name] : allocations) {
+                names.emplace_back(name);
+            }
+            show_names(allocation_, names, name_of(current_allocation_), {},
+                       [chain = &model(), target = target_](const std::optional<std::string>& chosen) {
+                           for (const auto& [allocation, name] : allocations) {
+                               if (chosen == name) {
+                                   return chain->set_voice_allocation(target, allocation);
+                               }
+                           }
+                           return std::string{};
+                       });
+        };
+    }
+
+    int width() const override { return pitch_gate_voices_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.pitch_gate) {
+            return;
+        }
+        current_count_ = view.pitch_gate->voices.size();
+        current_allocation_ = view.pitch_gate->allocation;
+        set_caption("Pitch and gate", false);
+        count_.setButtonText(current_count_ == 1 ? juce::String("1 voice")
+                                                 : juce::String(current_count_) + " voices");
+        allocation_.setButtonText(name_of(current_allocation_));
+        // One voice plays every note.
+        allocation_.setEnabled(current_count_ > 1);
+    }
+
+    void resized() override
+    {
+        auto row = second_row();
+        count_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
+        row.removeFromLeft(gap);
+        allocation_.setBounds(row);
+    }
+
+private:
+    static constexpr std::array<std::pair<engine::VoiceAllocation, const char*>, 3> allocations{
+        {{engine::VoiceAllocation::rotate, "Rotate"},
+         {engine::VoiceAllocation::reuse, "Reuse"},
+         {engine::VoiceAllocation::lowest, "Lowest"}}};
+    static const char* name_of(engine::VoiceAllocation wanted)
+    {
+        for (const auto& [allocation, name] : allocations) {
+            if (allocation == wanted) {
+                return name;
+            }
+        }
+        return "";
+    }
+
+    juce::TextButton count_{"1 voice"};
+    juce::TextButton allocation_{"Rotate"};
+    std::size_t current_count_ = 1;
+    engine::VoiceAllocation current_allocation_ = engine::VoiceAllocation::rotate;
+};
+
+// Where one voice of the pitch and gate device sends its pitch, gate and
+// velocity (CV-10): a CV output each, or nowhere.
 class PitchGateOutputsCard final : public Card {
 public:
-    PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target, std::size_t voice)
+        : Card(owner, target), voice_(voice)
     {
         set_up(pitch_, &engine::PitchGateVoiceOutputs::pitch,
                "The CV output the pitch (1 V per octave) is sent to");
@@ -302,16 +393,16 @@ public:
 
     void update(const ChainModel::View& view) override
     {
-        if (!view.pitch_gate) {
+        if (!view.pitch_gate || voice_ >= view.pitch_gate->voices.size()) {
             return;
         }
         outputs_ = view.cv_outputs;
-        show(pitch_, "Pitch", view.pitch_gate->pitch, current_.pitch);
-        show(gate_, "Gate", view.pitch_gate->gate, current_.gate);
-        show(velocity_, "Velocity", view.pitch_gate->velocity, current_.velocity);
-        set_caption("Pitch and gate: CV outputs",
-                    !view.pitch_gate->pitch.found || !view.pitch_gate->gate.found
-                        || !view.pitch_gate->velocity.found);
+        const ChainModel::PitchGateVoiceView& voice = view.pitch_gate->voices[voice_];
+        show(pitch_, "Pitch", voice.pitch, current_.pitch);
+        show(gate_, "Gate", voice.gate, current_.gate);
+        show(velocity_, "Velocity", voice.velocity, current_.velocity);
+        set_caption("Voice " + juce::String(voice_ + 1) + ": CV outputs",
+                    !voice.pitch.found || !voice.gate.found || !voice.velocity.found);
     }
 
     void resized() override
@@ -336,9 +427,9 @@ private:
                 names.push_back(output.name);
             }
             show_names(button, names, current_.*which, "None: send nothing",
-                       [chain = &model(), target = target_,
+                       [chain = &model(), target = target_, voice = voice_,
                         which](const std::optional<std::string>& output) {
-                           return chain->set_pitch_gate_output(target, which, output);
+                           return chain->set_pitch_gate_output(target, voice, which, output);
                        });
         };
     }
@@ -357,6 +448,7 @@ private:
                                       : juce::Colours::orange);
     }
 
+    std::size_t voice_;
     juce::TextButton pitch_{"Pitch: none"};
     juce::TextButton gate_{"Gate: none"};
     juce::TextButton velocity_{"Velocity: none"};
@@ -757,7 +849,11 @@ public:
                 cards_.push_back(std::make_unique<MidiOutCard>(owner, view.target));
             }
             if (view.pitch_gate) {
-                cards_.push_back(std::make_unique<PitchGateOutputsCard>(owner, view.target));
+                cards_.push_back(std::make_unique<PitchGateVoicesCard>(owner, view.target));
+                for (std::size_t voice = 0; voice < view.pitch_gate->voices.size(); ++voice) {
+                    cards_.push_back(
+                        std::make_unique<PitchGateOutputsCard>(owner, view.target, voice));
+                }
                 using Entry = PitchGateSettingsCard::Entry;
                 cards_.push_back(std::make_unique<PitchGateSettingsCard>(
                     owner, view.target,
