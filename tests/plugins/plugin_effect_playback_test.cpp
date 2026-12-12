@@ -40,6 +40,7 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#include <sys/wait.h>
 #endif
 
 using namespace evenflow::engine;
@@ -156,6 +157,10 @@ void kill_process(std::int64_t id)
     CloseHandle(process);
 #else
     REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
+    // The signal only asks: until the end is reported it may still answer.
+    // WNOWAIT leaves the report for the engine's own checks on its process.
+    siginfo_t ended{};
+    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
 #endif
 }
 
