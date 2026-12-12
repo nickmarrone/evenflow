@@ -700,8 +700,8 @@ struct ClockNode {
     void render(const TransportBlock& transport, std::size_t first, std::size_t count,
                 double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME;
     // How many frames a pulse stays high when the pulse period is `period_frames`
-    // long (CV-31): its width, at least one frame, and at least one frame short of
-    // the period so that the output is low before the next pulse.
+    // long (CV-31): its width, at least one frame. render() cuts it short where
+    // the next pulse comes first, so that the output is low in between.
     [[nodiscard]] std::uint32_t width_frames(double period_frames,
                                              double seconds_per_frame) const noexcept
         EVENFLOW_REALTIME;
