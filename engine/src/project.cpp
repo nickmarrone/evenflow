@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -528,7 +529,8 @@ void Project::fit(AudioClip& clip, const FileTempo& metadata) const
 }
 
 const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
-                                            const std::filesystem::path& file, bool fit_to_tempo)
+                                            const std::filesystem::path& file, bool fit_to_tempo,
+                                            MediaStorage storage)
 {
     Slot& target = slot(track, scene);
     require_audio_track(find_track(tracks_, track));
@@ -539,13 +541,15 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
         services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
     }
     auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
-    std::filesystem::path stored = copy_into_project(file, folder_);
+    std::filesystem::path stored = storage == MediaStorage::reference
+                                       ? reference_in_place(file)
+                                       : copy_into_project(file, folder_);
     std::shared_ptr<const WaveformOverview> overview;
     if (const AudioClip* shared = loaded(stored)) {
         audio = shared->audio;
         overview = shared->overview;
     } else {
-        overview = start_overview(folder_ / stored, audio);
+        overview = start_overview(stored.is_absolute() ? stored : folder_ / stored, audio);
     }
     AudioClip clip;
     clip.id = ClipId{new_id()};
@@ -560,6 +564,29 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
         fit(*target.clip, tempo_metadata);
     }
     return *target.clip;
+}
+
+std::size_t Project::collect_media()
+{
+    // Every copy is made before any clip changes.
+    std::map<std::filesystem::path, std::filesystem::path> collected;
+    for (const auto& track : tracks_) {
+        for (const auto& slot : track.slots) {
+            if (slot.clip && slot.clip->file.is_absolute() && !collected.contains(slot.clip->file)) {
+                collected.emplace(slot.clip->file, copy_into_project(slot.clip->file, folder_));
+            }
+        }
+    }
+    std::size_t changed = 0;
+    for (auto& track : tracks_) {
+        for (auto& slot : track.slots) {
+            if (slot.clip && slot.clip->file.is_absolute()) {
+                slot.clip->file = collected.at(slot.clip->file);
+                ++changed;
+            }
+        }
+    }
+    return changed;
 }
 
 AudioClip& Project::clip_in(TrackId track, std::size_t scene)

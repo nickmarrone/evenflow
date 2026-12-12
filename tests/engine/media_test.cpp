@@ -12,6 +12,7 @@
 #include <vector>
 
 using evenflow::engine::copy_into_project;
+using evenflow::engine::reference_in_place;
 using evenflow::test::Bytes;
 using evenflow::test::read_file;
 using evenflow::test::TempFolder;
@@ -94,4 +95,34 @@ TEST_CASE("A file that cannot be read is not imported", "[engine][AUD-2]")
     if (fs::exists(project.path() / "media")) {
         CHECK(names_in(project.path() / "media").empty());
     }
+}
+
+TEST_CASE("The same bytes under another name are stored once", "[engine][AUD-2]")
+{
+    TempFolder sources;
+    TempFolder project;
+    const Bytes bytes{4, 5, 6, 7};
+    const auto a = sources.write("kick.wav", bytes);
+    const auto b = sources.write("kick copy.wav", bytes);
+
+    const fs::path first = copy_into_project(a, project.path());
+    const fs::path second = copy_into_project(b, project.path());
+
+    CHECK(second == first);
+    CHECK(names_in(project.path() / "media") == std::vector<std::string>{"kick.wav"});
+}
+
+TEST_CASE("A file referenced in place is named by its absolute path and never copied",
+          "[engine][AUD-2][PRJ-4]")
+{
+    TempFolder sources;
+    TempFolder project;
+    const auto original = sources.write("loop.wav", Bytes{1, 2});
+
+    const fs::path reference = reference_in_place(original);
+
+    CHECK(reference.is_absolute());
+    CHECK(fs::equivalent(reference, original));
+    CHECK_FALSE(fs::exists(project.path() / "media"));
+    CHECK_THROWS(reference_in_place(sources.path() / "missing.wav"));
 }

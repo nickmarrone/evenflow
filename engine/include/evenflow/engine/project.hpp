@@ -5,6 +5,7 @@
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -685,9 +686,21 @@ public:
     // Project's tempo as AUD-20 says: Anchors at its start and at the end of
     // the bar count it is guessed to last, and looping over the whole clip
     // (AUD-41). Without it, the clip plays at its own speed.
+    //
+    // With `MediaStorage::reference` the file is not copied: the clip names it
+    // by its absolute path (AUD-2, PRJ-4).
     const AudioClip& import_audio_clip(TrackId track, std::size_t scene,
                                        const std::filesystem::path& file,
-                                       bool fit_to_tempo = false);
+                                       bool fit_to_tempo = false,
+                                       MediaStorage storage = MediaStorage::copy);
+
+    // Collect (PRJ-12): copies every file the clips reference in place into the
+    // Project folder's media folder, without duplicates, and makes the clips
+    // refer to the copies. Returns how many clips changed. Throws
+    // std::filesystem::filesystem_error if a file cannot be copied; the
+    // clips are then unchanged (copies already made stay in `media`, unused).
+    // Does I/O: never call it on the audio thread.
+    std::size_t collect_media();
 
     // Empties the Slot of `track` in Scene `scene`. Throws std::out_of_range
     // if there is no such track or Scene.
