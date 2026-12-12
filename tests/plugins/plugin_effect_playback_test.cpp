@@ -21,6 +21,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -55,22 +56,27 @@ constexpr std::size_t block = 512;
 const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
 
 // What the scan would have found for the recorder effect (PLG-1).
-PluginInfo recorder_effect()
+PluginInfo recorder_effect(tp::Format format = tp::Format::clap)
 {
     const tp::PluginSpec spec = tp::spec_for(tp::Kind::recorder_effect);
     PluginInfo info;
-    info.format = PluginFormat::clap;
-    info.file = tp::plugin_bundle(tp::Format::clap, spec.slug);
-    info.id = std::string{spec.clap_id};
+    info.format = format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
+    info.file = tp::plugin_bundle(format, spec.slug);
+    info.id = tp::plugin_id(format, tp::Kind::recorder_effect);
     info.name = std::string{spec.name};
-    info.features = {"audio-effect", "utility", "stereo"};
+    // The scan's words: CLAP's features, or VST3's subcategories.
+    info.features = format == tp::Format::clap
+                        ? std::vector<std::string>{"audio-effect", "utility", "stereo"}
+                        : std::vector<std::string>{"Fx", "Tools"};
     return info;
 }
 
 // Hosting with the recorder effect installed, waiting `wait` at most per block.
 PluginHosting hosting(std::optional<std::chrono::nanoseconds> wait = 10s)
 {
-    return PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {recorder_effect()}, .wait = wait,
+    return PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                         .plugins = {recorder_effect(), recorder_effect(tp::Format::vst3)},
+                         .wait = wait,
                          .loading = PluginLoading::blocking};
 }
 
@@ -166,9 +172,12 @@ void kill_process(std::int64_t id)
 
 } // namespace
 
-TEST_CASE("A CLAP effect on an Audio Track processes its audio bit-exactly within the block",
-          "[engine][PLG-11][RT-1][TRK-1][test_plugins][TEST-5]")
+TEST_CASE("A plugin effect on an Audio Track processes its audio bit-exactly within the block",
+          "[engine][PLG-11][PLG-4][RT-1][TRK-1][test_plugins][TEST-5]")
 {
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(vst3);
     constexpr std::size_t frames = 6 * block;
     const tp::ScopedLog log;
 
@@ -181,7 +190,7 @@ TEST_CASE("A CLAP effect on an Audio Track processes its audio bit-exactly withi
 
     Session effected;
     const TrackId track = effected.add_track();
-    const DeviceId device = effected.project.add_plugin_effect(track, recorder_effect());
+    const DeviceId device = effected.project.add_plugin_effect(track, recorder_effect(format));
     effected.engine.set_plugin_hosting(hosting());
     RenderedChannels wet;
     {
@@ -201,6 +210,7 @@ TEST_CASE("A CLAP effect on an Audio Track processes its audio bit-exactly withi
     const auto events = tp::read_recorder_log(log.path());
     const auto opened = tp::events_of_kind(events, "open");
     REQUIRE(opened.size() == 1);
+    CHECK(opened[0].text("format") == (vst3 ? "vst3" : "clap"));
     CHECK(opened[0].integer("pid") != ipc::current_process_id());
     const auto activated = tp::events_of_kind(events, "activate");
     REQUIRE(activated.size() == 1);
