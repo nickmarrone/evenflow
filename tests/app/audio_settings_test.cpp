@@ -2,12 +2,14 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -375,6 +377,38 @@ TEST_CASE("A missing settings file is not an error, a broken one is", "[app][IO-
     std::ofstream(broken) << "this is not settings\n";
     CHECK_FALSE(evenflow::app::load_audio_settings(broken, &error));
     CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("Audio settings are saved so a crash leaves the old file or the new one",
+          "[app][IO-4][CV-3]")
+{
+    const TempDir dir;
+    const auto file = dir.path() / "audio.conf";
+    // What a crash in an earlier save left: the same durable write replaces it.
+    const auto left_over = evenflow::engine::temporary_name_for(file);
+    std::ofstream(left_over) << "half a fi";
+
+    std::string error = "left over";
+    REQUIRE(evenflow::app::save_audio_settings(file, customised(), &error));
+
+    CHECK(error.empty());
+    CHECK_FALSE(std::filesystem::exists(left_over));
+    CHECK(evenflow::app::load_audio_settings(file) == customised());
+}
+
+TEST_CASE("Audio settings that cannot be saved say why and leave nothing behind", "[app][IO-4]")
+{
+    const TempDir dir;
+    // The settings "file" is a folder, so it cannot be replaced.
+    const auto file = dir.path() / "audio.conf";
+    std::filesystem::create_directory(file);
+
+    std::string error;
+    CHECK_FALSE(evenflow::app::save_audio_settings(file, AudioSettings{}, &error));
+
+    CHECK(error.find("audio.conf") != std::string::npos);
+    const std::filesystem::directory_iterator left(dir.path());
+    CHECK(std::distance(begin(left), end(left)) == 1);
 }
 
 TEST_CASE("Settings text that breaks the rules is rejected", "[app][IO-3][IO-4]")

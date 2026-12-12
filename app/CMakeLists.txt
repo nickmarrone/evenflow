@@ -31,6 +31,7 @@ add_library(evenflow_app_ui
     ui/src/plugin_settings.cpp
     ui/src/plugin_settings_model.cpp
     ui/src/project_session.cpp
+    ui/src/settings_text.cpp
     ui/src/status_model.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp

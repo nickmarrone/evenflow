@@ -2,15 +2,11 @@
 
 #include <evenflow/app/plugin_settings.hpp>
 
-#include <evenflow/engine/durable_file.hpp>
+#include "settings_text.hpp"
+
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
-#include <charconv>
-#include <system_error>
-#include <exception>
-#include <fstream>
-#include <iterator>
 #include <sstream>
 #include <utility>
 
@@ -18,8 +14,7 @@ namespace evenflow::app {
 
 namespace {
 
-constexpr std::string_view file_header = "evenflow-plugin-settings";
-constexpr int file_version = 1;
+constexpr SettingsFormat file_format{"evenflow-plugin-settings", 1, "plugin settings"};
 
 std::filesystem::path normal(const std::filesystem::path& folder)
 {
@@ -28,54 +23,6 @@ std::filesystem::path normal(const std::filesystem::path& folder)
         result = result.parent_path(); // "/a/b/" is "/a/b"
     }
     return result;
-}
-
-std::string escape(std::string_view text)
-{
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-        case '\\': out += "\\\\"; break;
-        case '\t': out += "\\t"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
-}
-
-std::string unescape(std::string_view text)
-{
-    std::string out;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == '\\' && i + 1 < text.size()) {
-            ++i;
-            switch (text[i]) {
-            case 't': out += '\t'; break;
-            case 'n': out += '\n'; break;
-            case 'r': out += '\r'; break;
-            default: out += text[i]; break;
-            }
-        } else {
-            out += text[i];
-        }
-    }
-    return out;
-}
-
-std::vector<std::string_view> split(std::string_view text, char separator)
-{
-    std::vector<std::string_view> parts;
-    while (true) {
-        const auto at = text.find(separator);
-        if (at == std::string_view::npos) {
-            parts.push_back(text);
-            return parts;
-        }
-        parts.push_back(text.substr(0, at));
-        text.remove_prefix(at + 1);
-    }
 }
 
 } // namespace
@@ -172,7 +119,7 @@ std::filesystem::path plugin_settings_file(const std::filesystem::path& settings
 std::string to_text(const PluginSettings& settings)
 {
     std::ostringstream out;
-    out << file_header << '\t' << file_version << '\n';
+    out << settings_header(file_format);
     for (const std::filesystem::path& folder : settings.switched_off()) {
         out << "folder_off\t" << escape(engine::utf8(folder)) << '\n';
     }
@@ -193,40 +140,16 @@ std::string to_text(const PluginSettings& settings)
 std::optional<PluginSettings> plugin_settings_from_text(std::string_view text, std::string* error)
 {
     const auto fail = [error](std::string message) -> std::optional<PluginSettings> {
-        if (error != nullptr) {
-            *error = std::move(message);
-        }
-        return std::nullopt;
+        return settings_error(error, std::move(message));
     };
 
+    const auto lines = read_settings_lines(text, file_format, error);
+    if (!lines) {
+        return std::nullopt;
+    }
     PluginSettings settings;
-    bool header_seen = false;
-    for (auto line : split(text, '\n')) {
-        if (!line.empty() && line.back() == '\r') {
-            line.remove_suffix(1);
-        }
-        if (line.empty()) {
-            continue;
-        }
-        const auto fields = split(line, '\t');
+    for (const SettingsLine& fields : *lines) {
         const std::string_view key = fields[0];
-        if (!header_seen) {
-            if (key != file_header || fields.size() != 2) {
-                return fail("not an Evenflow plugin settings file");
-            }
-            int version = 0;
-            const auto [end, code] =
-                std::from_chars(fields[1].data(), fields[1].data() + fields[1].size(), version);
-            if (code != std::errc{} || end != fields[1].data() + fields[1].size()) {
-                return fail("not an Evenflow plugin settings file");
-            }
-            if (version != file_version) {
-                return fail("plugin settings file version " + std::to_string(version)
-                            + " is not supported");
-            }
-            header_seen = true;
-            continue;
-        }
         if (key == "folder_off") {
             if (fields.size() != 2 || fields[1].empty()) {
                 return fail("a switched-off folder line needs a folder");
@@ -259,51 +182,20 @@ std::optional<PluginSettings> plugin_settings_from_text(std::string_view text, s
         }
         // Anything else is from a newer version: ignored.
     }
-    if (!header_seen) {
-        return fail("not an Evenflow plugin settings file");
-    }
     return settings;
 }
 
 bool save_plugin_settings(const std::filesystem::path& file, const PluginSettings& settings,
                           std::string* error)
 {
-    try {
-        if (file.has_parent_path()) {
-            std::filesystem::create_directories(file.parent_path());
-        }
-        engine::write_file_durably(file, to_text(settings));
-    } catch (const std::exception& problem) {
-        if (error != nullptr) {
-            *error = problem.what();
-        }
-        return false;
-    }
-    if (error != nullptr) {
-        error->clear();
-    }
-    return true;
+    return save_settings_text(file, to_text(settings), error);
 }
 
 std::optional<PluginSettings> load_plugin_settings(const std::filesystem::path& file,
                                                    std::string* error)
 {
-    if (error != nullptr) {
-        error->clear();
-    }
-    std::error_code code;
-    if (!std::filesystem::exists(file, code)) {
-        return std::nullopt;
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        if (error != nullptr) {
-            *error = "cannot read " + engine::utf8(file);
-        }
-        return std::nullopt;
-    }
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    return plugin_settings_from_text(text, error);
+    const auto text = load_settings_text(file, error);
+    return text ? plugin_settings_from_text(*text, error) : std::nullopt;
 }
 
 } // namespace evenflow::app

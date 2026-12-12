@@ -41,6 +41,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         }
         return "A plugin's saved state could not be loaded; it starts with its defaults (plugin "
                + subject + ")";
+    case engine::ProblemKind::preferences:
+        return "The preferences could not be read or saved";
     }
     return "Unknown problem";
 }

@@ -366,6 +366,7 @@ public:
                                      show_plugin_settings_, show_midi_ports_),
                         false);
         show_scan_problems_in_view();
+        show_preferences_error_in_view();
         show_title();
     }
 
@@ -396,6 +397,15 @@ public:
     {
         scan_problems_ = std::move(lines);
         show_scan_problems_in_view();
+    }
+
+    // Says in the status area why the preferences could not be read or saved,
+    // or that it is no longer a problem, if `error` is empty (UI-22). Kept, to
+    // show again in the view of the next Project.
+    void show_preferences_error(std::string error)
+    {
+        preferences_error_ = std::move(error);
+        show_preferences_error_in_view();
     }
 
     // The Grid in the window, or none while the Project is being replaced.
@@ -431,6 +441,19 @@ public:
     }
 
 private:
+    void show_preferences_error_in_view()
+    {
+        auto* view = dynamic_cast<MainView*>(getContentComponent());
+        if (view == nullptr) {
+            return;
+        }
+        if (preferences_error_.empty()) {
+            view->problems().resolve(engine::ProblemKind::preferences);
+        } else {
+            view->problems().report({engine::ProblemKind::preferences, 0, 0}, preferences_error_);
+        }
+    }
+
     void show_scan_problems_in_view()
     {
         auto* view = dynamic_cast<MainView*>(getContentComponent());
@@ -458,6 +481,7 @@ private:
     std::function<void()> show_midi_ports_;
     std::optional<std::string> autosave_error_;
     std::vector<std::string> scan_problems_;
+    std::string preferences_error_;
 };
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
@@ -478,8 +502,10 @@ public:
         (void)scratch_folder_.createDirectory();
         session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
         // The preferences the user left (AUD-31); a file that cannot be read
-        // means the defaults.
-        preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())))
+        // means the defaults, and the window says so.
+        std::string preferences_trouble;
+        preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())),
+                                            &preferences_trouble)
                            .value_or(AppPreferences{});
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
@@ -501,6 +527,10 @@ public:
                                                [this] { show_plugin_settings(); },
                                                [this] { show_midi_ports(); });
         window_->show_scan_problems(plugins_->catalog().problems());
+        if (!preferences_trouble.empty()) {
+            window_->show_preferences_error("Using the default preferences: "
+                                            + preferences_trouble);
+        }
         startTimer(1000); // autosave checks its interval (PRJ-20)
         scan_timer_.start(plugin_poll_milliseconds, [this] { poll_plugin_scan(); });
     }
@@ -690,11 +720,7 @@ private:
     {
         preferences_.default_stretch_mode = mode;
         session_->set_default_stretch_mode(mode);
-        std::string trouble;
-        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
-                                  &trouble)) {
-            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
-        }
+        save_preferences();
     }
 
     // The user's choice to keep imported files where they are (AUD-2): kept in
@@ -703,10 +729,17 @@ private:
     {
         preferences_.reference_media_in_place = reference;
         session_->set_reference_media_in_place(reference);
+        save_preferences();
+    }
+
+    void save_preferences()
+    {
         std::string trouble;
-        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
-                                  &trouble)) {
-            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
+        if (save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
+                                 &trouble)) {
+            window_->show_preferences_error({});
+        } else {
+            window_->show_preferences_error("Could not save the preferences: " + trouble);
         }
     }
 

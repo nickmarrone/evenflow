@@ -22,6 +22,7 @@ enum class ProblemKind : std::uint32_t {
     plugin_state,   // a plugin's state: its file could not be read or was refused when it
                     // loaded, so it is at its defaults (detail 0), or a save could not get
                     // its state, so its file is as it was (detail 1) (PRJ-13); the UI finds it
+    preferences,    // the user's preferences could not be read or saved; the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

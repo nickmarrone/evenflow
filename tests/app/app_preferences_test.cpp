@@ -61,10 +61,27 @@ TEST_CASE("Preferences text with unknown lines still loads; broken text is refus
     CHECK_FALSE(error.empty());
     CHECK_FALSE(app_preferences_from_text("evenflow-preferences\t9\n", &error).has_value());
     CHECK_THAT(error, ContainsSubstring("version 9"));
-    CHECK_FALSE(app_preferences_from_text(
-                    "evenflow-preferences\t1\ndefault_stretch_mode\ttape\n", &error)
-                    .has_value());
-    CHECK_THAT(error, ContainsSubstring("default_stretch_mode"));
+}
+
+TEST_CASE("A preference this version does not know the word for keeps its default, and the "
+          "others load",
+          "[app][AUD-31][AUD-2]")
+{
+    std::string error = "left over";
+    const auto tape = app_preferences_from_text("evenflow-preferences\t1\n"
+                                                "default_stretch_mode\ttape\n"
+                                                "reference_media_in_place\ttrue\n",
+                                                &error);
+    REQUIRE(tape.has_value());
+    CHECK(tape->default_stretch_mode == StretchMode::high_quality);
+    CHECK(tape->reference_media_in_place);
+
+    const auto sometimes = app_preferences_from_text("evenflow-preferences\t1\n"
+                                                     "reference_media_in_place\tsometimes\n"
+                                                     "default_stretch_mode\trepitch\n");
+    REQUIRE(sometimes.has_value());
+    CHECK_FALSE(sometimes->reference_media_in_place);
+    CHECK(sometimes->default_stretch_mode == StretchMode::repitch);
 }
 
 TEST_CASE("A preferences file that cannot be read is reported and the defaults stay",
