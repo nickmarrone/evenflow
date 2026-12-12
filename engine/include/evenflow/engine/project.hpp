@@ -4,6 +4,7 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -23,6 +24,9 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace evenflow::engine {
@@ -33,7 +37,6 @@ namespace evenflow::engine {
 enum class TrackId : std::uint64_t {};
 enum class ClipId : std::uint64_t {};
 enum class SceneId : std::uint64_t {};
-enum class DeviceId : std::uint64_t {};
 
 // Thrown when an edit would put a clip where it cannot go: an audio clip on a
 // MIDI Track or a MIDI clip on an Audio Track (GRID-1). The Project is then
@@ -294,161 +297,6 @@ struct MidiOutputTarget {
     friend bool operator==(const MidiOutputTarget&, const MidiOutputTarget&) = default;
 };
 
-// The CV level device (CV-20): a device on any track that sends a voltage to
-// one CV output, and passes the track's audio and notes through unchanged
-// (CV-21). The output is named, as Projects refer to CV outputs by name
-// (CV-3); the CV outputs themselves are device settings that the Project
-// never holds (PRJ-5).
-struct CvLevelDevice {
-    DeviceId id{};
-    // The CV output it sends to; none means it sends nothing.
-    std::optional<std::string> output;
-    // The level parameter's Base Value, in volts across the output's span: a
-    // voltage beyond what the output can produce is clamped there (CV-4).
-    double level_volts = 0.0;
-
-    friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;
-};
-
-// How a clock pulse's width is given (CV-31).
-enum class ClockWidthMode : std::uint8_t {
-    percent,      // a share of the pulse period
-    milliseconds, // a fixed time
-};
-
-// The clock output device (CV-30, CV-31, CV-33): a device on any track that
-// sends clock pulses to one CV output while the transport runs, and passes the
-// track's audio and notes through unchanged. The output is named, as for the CV
-// level device. The reset and run outputs (CV-32) join it later as further
-// optional output names.
-struct ClockDevice {
-    // The rates, in pulses per quarter note (CV-31). Every one divides the
-    // tick base (ticks_per_quarter_note) into whole ticks.
-    static constexpr std::array<std::uint8_t, 7> rates{1, 2, 4, 8, 12, 24, 48};
-    static constexpr std::uint8_t default_rate = 4;
-    // A pulse's high level, in volts across the output's span: +5 V, as the
-    // pitch and gate device's gate (proposed; the spec leaves it open).
-    static constexpr double high_volts = 5.0;
-    // The width as a share of the pulse period, in per cent (CV-31). The output
-    // always falls at least one frame before the next pulse, whatever the share.
-    static constexpr double default_width_percent = 50.0;
-    static constexpr double min_width_percent = 1.0;
-    static constexpr double max_width_percent = 99.0;
-    // The width as a fixed time, in milliseconds (CV-31; the limits are proposed).
-    static constexpr double default_width_ms = 5.0;
-    static constexpr double min_width_ms = 0.1;
-    static constexpr double max_width_ms = 1000.0;
-
-    DeviceId id{};
-    // The CV output it sends to; none means it sends nothing.
-    std::optional<std::string> output;
-    std::uint8_t pulses_per_quarter = default_rate;
-    ClockWidthMode width_mode = ClockWidthMode::percent;
-    // Both widths are kept, so switching the mode back finds the other as it was.
-    double width_percent = default_width_percent;
-    double width_ms = default_width_ms;
-
-    // Whether `rate` is one of the rates.
-    [[nodiscard]] static constexpr bool is_rate(int rate) noexcept
-    {
-        for (const std::uint8_t allowed : rates) {
-            if (allowed == rate) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    friend bool operator==(const ClockDevice&, const ClockDevice&) = default;
-};
-
-// The CV outputs one voice of the pitch and gate device sends to (CV-10), by
-// name as Projects refer to CV outputs (CV-3). An unassigned output (none) is
-// simply not sent.
-struct PitchGateVoiceOutputs {
-    std::optional<std::string> pitch;
-    std::optional<std::string> gate;
-    // Velocity is optional by nature (CV-14): used only when assigned.
-    std::optional<std::string> velocity;
-
-    friend bool operator==(const PitchGateVoiceOutputs&, const PitchGateVoiceOutputs&) = default;
-};
-
-// Which output of a voice.
-enum class PitchGateOutput : std::uint8_t { pitch, gate, velocity };
-
-// The pitch and gate device (CV-10..CV-14, CV-16): an Instrument for MIDI
-// Tracks that turns its notes into voltages on CV outputs, so a MIDI Track can
-// play eurorack gear. A MIDI Track holds it or a plugin Instrument in its
-// Instrument position, never both (Track::instrument, PLG-4).
-//
-// It has one voice for now, monophonic with last-note priority; `voices` holds
-// each voice's outputs so that more can follow without changing the document.
-struct PitchGateDevice {
-    // How many voices the device has (CV-10: up to 16 later).
-    static constexpr std::size_t max_voices = 1;
-    // The note that produces 0 V (CV-11), a MIDI note.
-    static constexpr std::uint8_t default_reference_note = 60;
-    static constexpr std::uint8_t max_reference_note = 127;
-    // Transpose, in semitones either way, and fine tune, in cents either way
-    // (CV-11).
-    static constexpr int max_transpose = 48;
-    static constexpr double max_fine_tune_cents = 100.0;
-    // The pitch bend's range, in semitones either way (CV-12).
-    static constexpr double default_bend_range = 2.0;
-    static constexpr double max_bend_range = 48.0;
-    // The gate's high level, in volts (CV-13).
-    static constexpr double default_gate_volts = 5.0;
-    static constexpr double min_gate_volts = 1.0;
-    static constexpr double max_gate_volts = 10.0;
-    // How long the gate drops when a voice moves straight to a new note, in
-    // milliseconds; 0 turns it off (CV-13; proposed, as is the upper limit).
-    static constexpr double default_retrigger_ms = 2.0;
-    static constexpr double max_retrigger_ms = 100.0;
-    // The voltage velocity 127 gives, and velocity 1 gives 0 V (CV-14).
-    static constexpr double default_velocity_max_volts = 5.0;
-    static constexpr double min_velocity_max_volts = 0.1;
-    static constexpr double max_velocity_max_volts = 10.0;
-
-    DeviceId id{};
-    // One entry for each voice, in voice order; never empty.
-    std::vector<PitchGateVoiceOutputs> voices = std::vector<PitchGateVoiceOutputs>(1);
-    std::uint8_t reference_note = default_reference_note;
-    int transpose = 0;
-    double fine_tune_cents = 0.0;
-    double bend_range = default_bend_range;
-    double gate_volts = default_gate_volts;
-    double retrigger_ms = default_retrigger_ms;
-    double velocity_max_volts = default_velocity_max_volts;
-
-    friend bool operator==(const PitchGateDevice&, const PitchGateDevice&) = default;
-};
-
-// A Plugin in a track's chain (TRK-1): its Instrument or an audio effect. It
-// runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
-// and id; where its file is belongs to the user's settings, with the scan
-// (PRJ-5).
-// Its state is the plugin's own opaque bytes, kept in `state/<id>.bin` in the
-// Project folder, not in the document (PRJ-13, PLG-50): the device id names the
-// file.
-struct PluginDevice {
-    DeviceId id{};
-    PluginFormat format = PluginFormat::clap;
-    // The format's id for the plugin (reverse-domain for CLAP, the class id
-    // as 32 hex digits for VST3).
-    std::string plugin_id;
-    // The plugin's name, kept to show if the plugin goes missing (PLG-50).
-    std::string name;
-    // Whether it takes part in the chain (TRK-3). A switched-off device passes
-    // its input through unchanged and is given no audio to process, but the
-    // engine keeps its instance loaded, so switching it on again does not load
-    // it again. An Instrument that is off plays nothing: it has no audio input
-    // to pass through. Saved only when off (PRJ-3); a file without it reads as on.
-    bool enabled = true;
-
-    friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
-};
-
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
 // without one, out of its MIDI output if it has one (TRK-12).
@@ -460,33 +308,53 @@ struct Track {
     std::vector<Slot> slots;
     // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
     MixerStrip mixer;
-    // The CV level devices on the track, on an Audio Track or a MIDI Track
-    // alike. They are the only devices there are for now; a chain of devices
-    // in order (TRK-1) will hold them.
-    std::vector<CvLevelDevice> cv_level_devices;
-    // The clock output devices on the track, on an Audio Track or a MIDI Track
-    // alike (CV-30).
-    std::vector<ClockDevice> clock_devices;
-    // The plugin in a MIDI Track's Instrument position, if any (TRK-1, PLG-4):
-    // the track's notes play it, and its sound is the track's. Always empty on
-    // an Audio Track.
-    std::optional<PluginDevice> instrument{};
-    // The pitch and gate device in a MIDI Track's Instrument position, if any
-    // (CV-10): instead of `instrument`, never with it. Always empty on an
-    // Audio Track.
-    std::optional<PitchGateDevice> pitch_gate{};
-    // The plugin effects, in chain order (TRK-1, TRK-2): the track's audio
-    // passes through each in turn on its way to the mixer strip. On a MIDI
-    // Track that audio is its plugin Instrument's; without one (or with the
-    // pitch and gate device, which makes no audio) they do not run.
-    std::vector<PluginDevice> plugin_effects;
+    // The track's Devices in chain order (TRK-1, TRK-2), as Project keeps them:
+    // the one in a MIDI Track's Instrument position, if any, is first.
+    //
+    // The track's notes play that one. A plugin there makes the track's sound,
+    // which passes through each plugin effect in turn on its way to the mixer
+    // strip, as an Audio Track's does; on a MIDI Track without one (or with the
+    // pitch and gate device, which makes no audio) the effects do not run. The
+    // other kinds send CV and change neither audio nor notes (CV-21), so where
+    // they stand makes no difference to the sound.
+    std::vector<Device> devices;
     // A MIDI Track's output (TRK-12): empty sends its notes nowhere. A track
     // with an Instrument (a plugin or the pitch and gate device) plays that
-    // instead, and keeps the output it was given for when the Instrument goes. Always empty on an Audio Track.
+    // instead, and keeps the output it was given for when the Instrument goes.
+    // Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
     // The track's Modulators (LFO-1), in the order they were added. Their
     // Amounts are the Project's (Project::amounts()).
     std::vector<Lfo> modulators;
+
+    // The Device with this id, or null if the track has none. These pointers
+    // are good until the Project changes.
+    [[nodiscard]] const Device* device(DeviceId wanted) const noexcept;
+    // The same, if it is of the kind asked for.
+    template <typename Kind>
+    [[nodiscard]] const Kind* device(DeviceId wanted) const noexcept
+    {
+        const Device* const found = device(wanted);
+        return found != nullptr ? std::get_if<Kind>(found) : nullptr;
+    }
+    // Every Device of one kind, in chain order.
+    template <typename Kind>
+    [[nodiscard]] std::vector<const Kind*> devices_of() const
+    {
+        std::vector<const Kind*> found;
+        for (const Device& each : devices) {
+            if (const Kind* const match = std::get_if<Kind>(&each)) {
+                found.push_back(match);
+            }
+        }
+        return found;
+    }
+    // What is in the Instrument position: a plugin, or the pitch and gate
+    // device; null if it is the other or there is neither.
+    [[nodiscard]] const PluginDevice* instrument() const noexcept;
+    [[nodiscard]] const PitchGateDevice* pitch_gate() const noexcept;
+    // The plugin effects, in chain order.
+    [[nodiscard]] std::vector<const PluginDevice*> effects() const;
 
     friend bool operator==(const Track&, const Track&) = default;
 };
@@ -772,95 +640,56 @@ public:
     void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
                                            std::optional<LaunchQuantization> quantization);
 
-    // ---- CV level devices (CV-20, CV-21) --------------------------------------
+    // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //
     // These change the Project only; the engine plays them once handed the
-    // Project with Engine::update(). Each throws std::out_of_range if there is
-    // no such track or device, and std::invalid_argument for a level that is
-    // not a finite number of volts or an empty output name; the Project is
-    // then unchanged.
+    // Project with Engine::update(). They are the same for every kind of Device.
+    // Each throws std::out_of_range if there is no such track or Device, and
+    // std::invalid_argument for a Device that cannot go there or a setting
+    // outside its limits (check_settings()); the Project is then unchanged.
 
-    // Adds a device to the track, after the others.
-    DeviceId add_cv_level_device(TrackId track, std::optional<std::string> output = std::nullopt,
-                                 double level_volts = 0.0);
-    void remove_cv_level_device(TrackId track, DeviceId device);
-    // The CV output the device sends to, or none (it then sends nothing).
-    void set_cv_level_output(TrackId track, DeviceId device, std::optional<std::string> output);
-    void set_cv_level(TrackId track, DeviceId device, double level_volts);
-
-    // ---- Clock output devices (CV-30, CV-31) ----------------------------------
-    //
-    // As the CV level devices: they change the Project only. Each throws
-    // std::out_of_range if there is no such track or device, and
-    // std::invalid_argument, changing nothing, for an empty output name, a rate
-    // that is not one of ClockDevice::rates or a width outside its limits.
-
-    DeviceId add_clock_device(TrackId track, std::optional<std::string> output = std::nullopt);
-    void remove_clock_device(TrackId track, DeviceId device);
-    void set_clock_output(TrackId track, DeviceId device, std::optional<std::string> output);
-    void set_clock_rate(TrackId track, DeviceId device, int pulses_per_quarter);
-    void set_clock_width_mode(TrackId track, DeviceId device, ClockWidthMode mode);
-    void set_clock_width_percent(TrackId track, DeviceId device, double percent);
-    void set_clock_width_ms(TrackId track, DeviceId device, double milliseconds);
-
-    // ---- Plugins (TRK-1, PLG-4, PLG-11) ---------------------------------------
-    //
-    // These change the Project only; the engine loads and plays them once
-    // handed the Project with Engine::update().
-
-    // Puts `plugin` in the MIDI Track's Instrument position, replacing the
-    // Instrument there. Throws std::out_of_range if there is no such track,
-    // and std::invalid_argument, changing nothing, unless the track is a MIDI
-    // Track and the plugin an instrument (is_instrument(), PLG-4).
+    // Puts `device` at the end of the track's chain, with a new id. One that
+    // takes the Instrument position (takes_instrument_position()) goes there
+    // instead, first in the chain, replacing the one there; only a MIDI Track
+    // has that position (PLG-4).
+    DeviceId add_device(TrackId track, Device device);
+    // Puts an instrument plugin in the MIDI Track's Instrument position, and an
+    // audio effect at the end of the chain: std::invalid_argument for a plugin
+    // that is not one (is_instrument(), is_audio_effect(), PLG-4).
     DeviceId set_instrument(TrackId track, const PluginInfo& plugin);
-    // Takes the track's Instrument away, if it has one. Throws
-    // std::out_of_range if there is no such track.
-    void remove_instrument(TrackId track);
-
-    // ---- Pitch and gate device (CV-10..CV-14, CV-16) ---------------------------
-    //
-    // The device takes a MIDI Track's Instrument position, and a track has one
-    // or the other: set_instrument() takes the device away, and
-    // set_pitch_gate_device() a plugin Instrument. These change the Project
-    // only; the engine plays them once handed the Project with
-    // Engine::update(). Each throws std::out_of_range if there is no such
-    // track or voice, or the track has no device (except
-    // set_pitch_gate_device()), and std::invalid_argument, changing nothing,
-    // for a value out of range (PitchGateDevice has the limits), an empty
-    // output name, or a track that is not a MIDI Track.
-
-    // Puts a new device, with the defaults and no outputs, in the MIDI Track's
-    // Instrument position, replacing the Instrument or device there.
-    DeviceId set_pitch_gate_device(TrackId track);
-    // Takes the track's device away, if it has one.
-    void remove_pitch_gate_device(TrackId track);
-    // The CV output voice `voice` sends `which` to, or none (it then sends
-    // nothing, CV-10).
-    void set_pitch_gate_output(TrackId track, std::size_t voice, PitchGateOutput which,
-                               std::optional<std::string> output);
-    void set_pitch_gate_reference_note(TrackId track, int note);
-    void set_pitch_gate_transpose(TrackId track, int semitones);
-    void set_pitch_gate_fine_tune(TrackId track, double cents);
-    void set_pitch_gate_bend_range(TrackId track, double semitones);
-    void set_pitch_gate_gate_volts(TrackId track, double volts);
-    void set_pitch_gate_retrigger(TrackId track, double milliseconds);
-    void set_pitch_gate_velocity_max(TrackId track, double volts);
-
-    // Adds `plugin` at the end of the track's chain of effects. Throws
-    // std::out_of_range if there is no such track, and std::invalid_argument,
-    // changing nothing, unless the plugin is an audio effect
-    // (is_audio_effect(): an Instrument goes only in a MIDI Track's
-    // Instrument position, PLG-4).
     DeviceId add_plugin_effect(TrackId track, const PluginInfo& plugin);
-    // Throws std::out_of_range if there is no such track or effect.
-    void remove_plugin_effect(TrackId track, DeviceId device);
-    // Moves the effect to position `index` in the track's chain of effects
-    // (TRK-2), the others keeping their order; an index past the end is the
-    // end. Throws std::out_of_range if there is no such track or effect.
-    void move_plugin_effect(TrackId track, DeviceId device, std::size_t index);
-    // Switches the track's Instrument or effect `device` on or off (TRK-3).
-    // Throws std::out_of_range if there is no such track or device on it.
-    void set_plugin_enabled(TrackId track, DeviceId device, bool enabled);
+
+    void remove_device(TrackId track, DeviceId device);
+    // Empties the track's Instrument position, whatever is there, if anything.
+    void remove_instrument(TrackId track);
+    // Moves the Device to position `index` in the chain (TRK-2), the others
+    // keeping their order. The Instrument position stays first: the Device in
+    // it does not move, and no other moves before it. An index past the end is
+    // the end.
+    void move_device(TrackId track, DeviceId device, std::size_t index);
+
+    // Changes the settings of a Device of this kind: `change` is given a copy
+    // to change, which then takes the Device's place in one step. Its id and
+    // whether it takes the Instrument position stay as they are.
+    template <typename Kind, typename Change>
+    void change_device(TrackId track, DeviceId device, Change&& change)
+    {
+        const Kind* const kind = std::get_if<Kind>(&this->device(track, device));
+        if (kind == nullptr) {
+            throw std::out_of_range("Project: no such device");
+        }
+        Kind changed = *kind;
+        std::forward<Change>(change)(changed);
+        replace_device(track, device, std::move(changed));
+    }
+    // Changes one setting: set_device(track, clock, &ClockDevice::width_ms, 5.0).
+    template <typename Kind, typename Setting>
+    void set_device(TrackId track, DeviceId device, Setting Kind::* setting,
+                    std::type_identity_t<Setting> value)
+    {
+        change_device<Kind>(track, device,
+                            [&](Kind& changed) { changed.*setting = std::move(value); });
+    }
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
@@ -1013,8 +842,8 @@ private:
     Slot& slot(TrackId track, std::size_t scene);
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
-    CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
-    ClockDevice& clock_device(TrackId track, DeviceId device);
+    [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
+    void replace_device(TrackId track, DeviceId device, Device changed);
     Lfo& lfo_in(ModulatorId lfo);
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);

@@ -182,11 +182,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .colour = std::nullopt,
                             .slots = std::vector<Slot>(scenes_.size()),
                             .mixer = {},
-                            .cv_level_devices = {},
-                            .clock_devices = {},
-                            .instrument = std::nullopt,
-                            .pitch_gate = std::nullopt,
-                            .plugin_effects = {},
+                            .devices = {},
                             .midi_output = std::nullopt,
                             .modulators = {}});
     return id;
@@ -236,20 +232,8 @@ TrackId Project::duplicate_track(TrackId track)
             slot.midi_clip = copy_of(*slot.midi_clip);
         }
     }
-    for (CvLevelDevice& device : copy.cv_level_devices) {
-        device.id = DeviceId{new_id()};
-    }
-    for (ClockDevice& device : copy.clock_devices) {
-        device.id = DeviceId{new_id()};
-    }
-    if (copy.instrument) {
-        copy.instrument->id = DeviceId{new_id()};
-    }
-    if (copy.pitch_gate) {
-        copy.pitch_gate->id = DeviceId{new_id()};
-    }
-    for (PluginDevice& effect : copy.plugin_effects) {
-        effect.id = DeviceId{new_id()};
+    for (Device& device : copy.devices) {
+        set_id(device, DeviceId{new_id()});
     }
     // The copy's LFOs drive the copy as the original's drive the original.
     std::vector<ModulationAmount> amounts;
@@ -392,314 +376,136 @@ void Project::remove_amount(AmountId amount)
     amounts_.erase(amounts_.begin() + (&target - amounts_.data()));
 }
 
-CvLevelDevice& Project::cv_level_device(TrackId track, DeviceId device)
-{
-    for (CvLevelDevice& found : find_track(tracks_, track).cv_level_devices) {
-        if (found.id == device) {
-            return found;
-        }
-    }
-    throw std::out_of_range("Project: no such device");
-}
-
-DeviceId Project::add_cv_level_device(TrackId track, std::optional<std::string> output,
-                                      double level_volts)
-{
-    Track& target = find_track(tracks_, track);
-    if (!std::isfinite(level_volts) || (output && output->empty())) {
-        throw std::invalid_argument("Project: a CV level is a finite number of volts");
-    }
-    const DeviceId id{new_id()};
-    target.cv_level_devices.push_back(
-        CvLevelDevice{.id = id, .output = std::move(output), .level_volts = level_volts});
-    return id;
-}
-
-void Project::remove_cv_level_device(TrackId track, DeviceId device)
-{
-    CvLevelDevice& found = cv_level_device(track, device);
-    auto& devices = find_track(tracks_, track).cv_level_devices;
-    devices.erase(devices.begin() + (&found - devices.data()));
-}
-
-void Project::set_cv_level_output(TrackId track, DeviceId device,
-                                  std::optional<std::string> output)
-{
-    CvLevelDevice& found = cv_level_device(track, device);
-    if (output && output->empty()) {
-        throw std::invalid_argument("Project: a CV output has a name");
-    }
-    found.output = std::move(output);
-}
-
-void Project::set_cv_level(TrackId track, DeviceId device, double level_volts)
-{
-    CvLevelDevice& found = cv_level_device(track, device);
-    if (!std::isfinite(level_volts)) {
-        throw std::invalid_argument("Project: a CV level is a finite number of volts");
-    }
-    found.level_volts = level_volts;
-}
-
-ClockDevice& Project::clock_device(TrackId track, DeviceId device)
-{
-    for (ClockDevice& found : find_track(tracks_, track).clock_devices) {
-        if (found.id == device) {
-            return found;
-        }
-    }
-    throw std::out_of_range("Project: no such device");
-}
-
-DeviceId Project::add_clock_device(TrackId track, std::optional<std::string> output)
-{
-    Track& target = find_track(tracks_, track);
-    if (output && output->empty()) {
-        throw std::invalid_argument("Project: a CV output has a name");
-    }
-    const DeviceId id{new_id()};
-    target.clock_devices.push_back(ClockDevice{.id = id, .output = std::move(output)});
-    return id;
-}
-
-void Project::remove_clock_device(TrackId track, DeviceId device)
-{
-    ClockDevice& found = clock_device(track, device);
-    auto& devices = find_track(tracks_, track).clock_devices;
-    devices.erase(devices.begin() + (&found - devices.data()));
-}
-
-void Project::set_clock_output(TrackId track, DeviceId device, std::optional<std::string> output)
-{
-    ClockDevice& found = clock_device(track, device);
-    if (output && output->empty()) {
-        throw std::invalid_argument("Project: a CV output has a name");
-    }
-    found.output = std::move(output);
-}
-
-void Project::set_clock_rate(TrackId track, DeviceId device, int pulses_per_quarter)
-{
-    ClockDevice& found = clock_device(track, device);
-    if (!ClockDevice::is_rate(pulses_per_quarter)) {
-        throw std::invalid_argument("Project: a clock rate is 1, 2, 4, 8, 12, 24 or 48 per quarter note");
-    }
-    found.pulses_per_quarter = static_cast<std::uint8_t>(pulses_per_quarter);
-}
-
-void Project::set_clock_width_mode(TrackId track, DeviceId device, ClockWidthMode mode)
-{
-    clock_device(track, device).width_mode = mode;
-}
-
-void Project::set_clock_width_percent(TrackId track, DeviceId device, double percent)
-{
-    ClockDevice& found = clock_device(track, device);
-    if (!(percent >= ClockDevice::min_width_percent && percent <= ClockDevice::max_width_percent)) {
-        throw std::invalid_argument("Project: a pulse width is 1 to 99 per cent of the period");
-    }
-    found.width_percent = percent;
-}
-
-void Project::set_clock_width_ms(TrackId track, DeviceId device, double milliseconds)
-{
-    ClockDevice& found = clock_device(track, device);
-    if (!(milliseconds >= ClockDevice::min_width_ms && milliseconds <= ClockDevice::max_width_ms)) {
-        throw std::invalid_argument("Project: a pulse width is 0.1 to 1000 milliseconds");
-    }
-    found.width_ms = milliseconds;
-}
-
-DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
-{
-    Track& target = find_track(tracks_, track);
-    if (target.kind != TrackKind::midi) {
-        throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
-    }
-    if (!is_instrument(plugin)) {
-        throw std::invalid_argument("Project: only an instrument goes in the Instrument position");
-    }
-    const DeviceId id{new_id()};
-    target.instrument =
-        PluginDevice{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name};
-    // The Instrument position holds one or the other (CV-10).
-    target.pitch_gate.reset();
-    return id;
-}
-
-void Project::remove_instrument(TrackId track)
-{
-    find_track(tracks_, track).instrument.reset();
-}
-
 namespace {
 
-// The track's pitch and gate device; throws if it has none.
-PitchGateDevice& pitch_gate_of(Track& track)
+// Where the Device with this id is among `devices`; throws if it is not there.
+std::size_t place_of(const std::vector<Device>& devices, DeviceId id)
 {
-    if (!track.pitch_gate) {
+    const auto found = std::ranges::find(devices, id, id_of);
+    if (found == devices.end()) {
         throw std::out_of_range("Project: no such device");
     }
-    return *track.pitch_gate;
+    return static_cast<std::size_t>(found - devices.begin());
 }
 
-[[noreturn]] void out_of_range_value(const char* what)
+// Whether something is in the Instrument position, which is first.
+bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 {
-    throw std::invalid_argument(std::string("Project: ") + what);
+    return !devices.empty() && takes_instrument_position(devices.front());
 }
 
 } // namespace
 
-DeviceId Project::set_pitch_gate_device(TrackId track)
+const Device* Track::device(DeviceId wanted) const noexcept
+{
+    const auto found = std::ranges::find(devices, wanted, id_of);
+    return found == devices.end() ? nullptr : &*found;
+}
+
+const PluginDevice* Track::instrument() const noexcept
+{
+    return instrument_position_taken(devices) ? std::get_if<PluginDevice>(&devices.front())
+                                              : nullptr;
+}
+
+const PitchGateDevice* Track::pitch_gate() const noexcept
+{
+    return instrument_position_taken(devices) ? std::get_if<PitchGateDevice>(&devices.front())
+                                              : nullptr;
+}
+
+std::vector<const PluginDevice*> Track::effects() const
+{
+    auto plugins = devices_of<PluginDevice>();
+    std::erase_if(plugins, [](const PluginDevice* plugin) {
+        return plugin->role != PluginRole::effect;
+    });
+    return plugins;
+}
+
+const Device& Project::device(TrackId track, DeviceId device) const
+{
+    const auto& devices = find_track(tracks_, track).devices;
+    return devices[place_of(devices, device)];
+}
+
+DeviceId Project::add_device(TrackId track, Device device)
 {
     Track& target = find_track(tracks_, track);
-    if (target.kind != TrackKind::midi) {
+    check_settings(device);
+    const bool as_instrument = takes_instrument_position(device);
+    if (as_instrument && target.kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
     }
     const DeviceId id{new_id()};
-    target.pitch_gate = PitchGateDevice{.id = id};
-    target.instrument.reset();
+    set_id(device, id);
+    if (!as_instrument) {
+        target.devices.push_back(std::move(device));
+    } else if (instrument_position_taken(target.devices)) {
+        target.devices.front() = std::move(device);
+    } else {
+        target.devices.insert(target.devices.begin(), std::move(device));
+    }
     return id;
 }
 
-void Project::remove_pitch_gate_device(TrackId track)
+DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
 {
-    find_track(tracks_, track).pitch_gate.reset();
-}
-
-void Project::set_pitch_gate_output(TrackId track, std::size_t voice, PitchGateOutput which,
-                                    std::optional<std::string> output)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (voice >= device.voices.size()) {
-        throw std::out_of_range("Project: no such voice");
+    if (!is_instrument(plugin)) {
+        throw std::invalid_argument("Project: only an instrument goes in the Instrument position");
     }
-    if (output && output->empty()) {
-        throw std::invalid_argument("Project: a CV output has a name");
-    }
-    PitchGateVoiceOutputs& outputs = device.voices[voice];
-    (which == PitchGateOutput::pitch  ? outputs.pitch
-     : which == PitchGateOutput::gate ? outputs.gate
-                                      : outputs.velocity) = std::move(output);
-}
-
-void Project::set_pitch_gate_reference_note(TrackId track, int note)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (note < 0 || note > PitchGateDevice::max_reference_note) {
-        out_of_range_value("the reference note is a MIDI note, 0 to 127");
-    }
-    device.reference_note = static_cast<std::uint8_t>(note);
-}
-
-void Project::set_pitch_gate_transpose(TrackId track, int semitones)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (semitones < -PitchGateDevice::max_transpose || semitones > PitchGateDevice::max_transpose) {
-        out_of_range_value("transpose is within 48 semitones");
-    }
-    device.transpose = semitones;
-}
-
-void Project::set_pitch_gate_fine_tune(TrackId track, double cents)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (!(std::abs(cents) <= PitchGateDevice::max_fine_tune_cents)) {
-        out_of_range_value("fine tune is within 100 cents");
-    }
-    device.fine_tune_cents = cents;
-}
-
-void Project::set_pitch_gate_bend_range(TrackId track, double semitones)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (!(semitones >= 0.0 && semitones <= PitchGateDevice::max_bend_range)) {
-        out_of_range_value("the pitch bend range is from 0 to 48 semitones");
-    }
-    device.bend_range = semitones;
-}
-
-void Project::set_pitch_gate_gate_volts(TrackId track, double volts)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (!(volts >= PitchGateDevice::min_gate_volts && volts <= PitchGateDevice::max_gate_volts)) {
-        out_of_range_value("the gate level is from 1 to 10 V");
-    }
-    device.gate_volts = volts;
-}
-
-void Project::set_pitch_gate_retrigger(TrackId track, double milliseconds)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (!(milliseconds >= 0.0 && milliseconds <= PitchGateDevice::max_retrigger_ms)) {
-        out_of_range_value("the retrigger gap is from 0 to 100 ms");
-    }
-    device.retrigger_ms = milliseconds;
-}
-
-void Project::set_pitch_gate_velocity_max(TrackId track, double volts)
-{
-    PitchGateDevice& device = pitch_gate_of(find_track(tracks_, track));
-    if (!(volts >= PitchGateDevice::min_velocity_max_volts
-          && volts <= PitchGateDevice::max_velocity_max_volts)) {
-        out_of_range_value("the velocity's maximum is from 0.1 to 10 V");
-    }
-    device.velocity_max_volts = volts;
+    return add_device(track, PluginDevice{.role = PluginRole::instrument,
+                                          .format = plugin.format,
+                                          .plugin_id = plugin.id,
+                                          .name = plugin.name});
 }
 
 DeviceId Project::add_plugin_effect(TrackId track, const PluginInfo& plugin)
 {
-    Track& target = find_track(tracks_, track);
     if (!is_audio_effect(plugin)) {
         throw std::invalid_argument("Project: only an audio effect goes in a track's effects");
     }
-    const DeviceId id{new_id()};
-    target.plugin_effects.push_back(
-        PluginDevice{.id = id, .format = plugin.format, .plugin_id = plugin.id, .name = plugin.name});
-    return id;
+    return add_device(track, PluginDevice{.role = PluginRole::effect,
+                                          .format = plugin.format,
+                                          .plugin_id = plugin.id,
+                                          .name = plugin.name});
 }
 
-void Project::remove_plugin_effect(TrackId track, DeviceId device)
+void Project::remove_device(TrackId track, DeviceId device)
 {
-    auto& effects = find_track(tracks_, track).plugin_effects;
-    const auto found = std::find_if(effects.begin(), effects.end(),
-                                    [device](const PluginDevice& effect) { return effect.id == device; });
-    if (found == effects.end()) {
-        throw std::out_of_range("Project: no such device");
-    }
-    effects.erase(found);
+    auto& devices = find_track(tracks_, track).devices;
+    devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(place_of(devices, device)));
 }
 
-void Project::move_plugin_effect(TrackId track, DeviceId device, std::size_t index)
+void Project::remove_instrument(TrackId track)
 {
-    auto& effects = find_track(tracks_, track).plugin_effects;
-    const auto found = std::find_if(effects.begin(), effects.end(),
-                                    [device](const PluginDevice& effect) { return effect.id == device; });
-    if (found == effects.end()) {
-        throw std::out_of_range("Project: no such device");
-    }
-    const auto from = static_cast<std::size_t>(found - effects.begin());
-    const std::size_t to = std::min(index, effects.size() - 1);
-    if (from < to) {
-        std::rotate(found, found + 1, effects.begin() + static_cast<std::ptrdiff_t>(to) + 1);
-    } else if (to < from) {
-        std::rotate(effects.begin() + static_cast<std::ptrdiff_t>(to), found, found + 1);
+    auto& devices = find_track(tracks_, track).devices;
+    if (instrument_position_taken(devices)) {
+        devices.erase(devices.begin());
     }
 }
 
-void Project::set_plugin_enabled(TrackId track, DeviceId device, bool enabled)
+void Project::move_device(TrackId track, DeviceId device, std::size_t index)
 {
-    Track& target = find_track(tracks_, track);
-    if (target.instrument && target.instrument->id == device) {
-        target.instrument->enabled = enabled;
+    auto& devices = find_track(tracks_, track).devices;
+    const std::size_t from = place_of(devices, device);
+    if (takes_instrument_position(devices[from])) {
         return;
     }
-    const auto found = std::find_if(target.plugin_effects.begin(), target.plugin_effects.end(),
-                                    [device](const PluginDevice& effect) { return effect.id == device; });
-    if (found == target.plugin_effects.end()) {
-        throw std::out_of_range("Project: no such device");
+    move_within(devices, from,
+                instrument_position_taken(devices) ? std::max<std::size_t>(index, 1) : index);
+}
+
+void Project::replace_device(TrackId track, DeviceId device, Device changed)
+{
+    auto& devices = find_track(tracks_, track).devices;
+    Device& now = devices[place_of(devices, device)];
+    if (id_of(changed) != device
+        || takes_instrument_position(changed) != takes_instrument_position(now)) {
+        throw std::invalid_argument("Project: a Device keeps its id and its position");
     }
-    found->enabled = enabled;
+    check_settings(changed);
+    now = std::move(changed);
 }
 
 void Project::rename_track(TrackId track, std::string name)
@@ -1548,9 +1354,7 @@ namespace {
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, clock_devices, instrument,
-                 pitch_gate,
-                 plugin_effects, midi_output, modulators] = track;
+    const auto& [id, kind, name, colour, slots, mixer, devices, midi_output, modulators] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -1558,11 +1362,7 @@ Track head_of(const Track& track)
                  .colour = colour,
                  .slots = {},
                  .mixer = mixer,
-                 .cv_level_devices = cv_level_devices,
-                 .clock_devices = clock_devices,
-                 .instrument = instrument,
-                 .pitch_gate = pitch_gate,
-                 .plugin_effects = plugin_effects,
+                 .devices = devices,
                  .midi_output = midi_output,
                  .modulators = modulators};
 }
@@ -1732,16 +1532,9 @@ std::size_t bytes_of(const std::string& text) noexcept
 std::size_t bytes_of(const Track& head) noexcept
 {
     std::size_t bytes = sizeof(Track) + bytes_of(head.name);
-    bytes += head.cv_level_devices.capacity() * sizeof(CvLevelDevice);
-    bytes += head.clock_devices.capacity() * sizeof(ClockDevice);
-    bytes += head.plugin_effects.capacity() * sizeof(PluginDevice);
-    if (head.pitch_gate) {
-        bytes += head.pitch_gate->voices.capacity() * sizeof(PitchGateVoiceOutputs);
-        for (const PitchGateVoiceOutputs& voice : head.pitch_gate->voices) {
-            for (const auto* output : {&voice.pitch, &voice.gate, &voice.velocity}) {
-                bytes += output->has_value() ? bytes_of(**output) : 0;
-            }
-        }
+    bytes += head.devices.capacity() * sizeof(Device);
+    for (const Device& device : head.devices) {
+        bytes += extra_bytes_of(device);
     }
     bytes += head.modulators.capacity() * sizeof(Lfo);
     return bytes;

@@ -9,6 +9,7 @@
 // a whole number of ticks: the clips below put their notes on such frames, and
 // every voltage is compared with the sample that is due on exactly that frame.
 
+#include "device_helpers.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
@@ -34,12 +35,14 @@ using evenflow::engine::AudioBlock;
 using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
+using evenflow::engine::CvLevelDevice;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::LoopbackDevice;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
-using evenflow::engine::PitchGateOutput;
+using evenflow::engine::PitchGateDevice;
+using evenflow::engine::PitchGateVoiceOutputs;
 using evenflow::engine::Problem;
 using evenflow::engine::ProblemKind;
 using evenflow::engine::Project;
@@ -113,10 +116,10 @@ struct Rig {
     Rig() : project(folder.path(), 2), track(project.add_midi_track("Bass"))
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        (void)project.set_pitch_gate_device(track);
-        project.set_pitch_gate_output(track, 0, PitchGateOutput::pitch, "Pitch");
-        project.set_pitch_gate_output(track, 0, PitchGateOutput::gate, "Gate");
-        project.set_pitch_gate_output(track, 0, PitchGateOutput::velocity, "Vel");
+        (void)project.add_device(track, PitchGateDevice{});
+        set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::pitch, "Pitch");
+        set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::gate, "Gate");
+        set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::velocity, "Vel");
         engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Vel", 4, 10.0}});
         engine.set_midi_outputs({"Synth"});
     }
@@ -207,7 +210,7 @@ TEST_CASE("The reference note, transpose and fine tune offset the pitch",
           "[engine][CV-11]")
 {
     struct Case {
-        int reference;
+        std::uint8_t reference;
         int transpose;
         double fine_tune;
         double semitones; // MIDI note 60 sounds this far above 0 V
@@ -218,11 +221,11 @@ TEST_CASE("The reference note, transpose and fine tune offset the pitch",
                             Case{60, 0, 100.0, 1.0}, Case{60, 0, -50.0, -0.5},
                             Case{60, 0, 12.5, 0.125}, Case{36, -12, 25.0, 12.25},
                             Case{0, 0, 0.0, 60.0}, Case{127, 0, 0.0, -67.0});
-    CAPTURE(c.reference, c.transpose, c.fine_tune);
+    CAPTURE(int{c.reference}, c.transpose, c.fine_tune);
     Rig rig;
-    rig.project.set_pitch_gate_reference_note(rig.track, c.reference);
-    rig.project.set_pitch_gate_transpose(rig.track, c.transpose);
-    rig.project.set_pitch_gate_fine_tune(rig.track, c.fine_tune);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::reference_note, c.reference);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::transpose, c.transpose);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::fine_tune_cents, c.fine_tune);
     rig.clip({note(60, 100, 600)});
     rig.launch();
     rig.run(1000);
@@ -248,7 +251,7 @@ TEST_CASE("Pitch bend moves the pitch by up to its range", "[engine][CV-12]")
                             Case{12.0, 3.0, 1.0});
     CAPTURE(c.range, c.bend);
     Rig rig;
-    rig.project.set_pitch_gate_bend_range(rig.track, c.range);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, c.range);
     rig.clip({note(60, 0, 3000)});
     rig.launch();
     rig.run(1024);
@@ -279,7 +282,7 @@ TEST_CASE("Pitch bend moves the pitch by up to its range", "[engine][CV-12]")
 TEST_CASE("The gate is high at its level while a note is held", "[engine][CV-13]")
 {
     Rig rig;
-    rig.project.set_pitch_gate_gate_volts(rig.track, 8.0);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, 8.0);
     rig.clip({note(60, 100, 600), note(64, 1000, 1500)});
     rig.launch();
     rig.run(2000);
@@ -296,7 +299,7 @@ TEST_CASE("The gate level is 1 to 10 V, through the span", "[engine][CV-13][CV-2
     CAPTURE(volts);
     Rig rig;
     rig.engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
-    rig.project.set_pitch_gate_gate_volts(rig.track, volts);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, volts);
     rig.clip({note(60, 0, 500)});
     rig.launch();
     rig.run(1000);
@@ -309,7 +312,7 @@ TEST_CASE("A clipped output goes on showing it for a while, through an edit", "[
 {
     Rig rig;
     rig.engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
-    rig.project.set_pitch_gate_gate_volts(rig.track, 10.0);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, 10.0);
     rig.clip({note(60, 0, 500)});
     rig.launch();
     rig.run(1000);
@@ -317,7 +320,7 @@ TEST_CASE("A clipped output goes on showing it for a while, through an edit", "[
 
     // An edit replaces the render graph a moment after the last clipped
     // sample: the output still shows that it clipped.
-    rig.project.set_pitch_gate_retrigger(rig.track, 3.0);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, 3.0);
     rig.update();
     rig.run(1000);
     CHECK(rig.engine.cv_clipping(3));
@@ -337,7 +340,7 @@ TEST_CASE("A note pressed while another is held retriggers: the gate drops for t
     const auto c = GENERATE(Case{2.0, 96}, Case{5.0, 240}, Case{0.0, 0});
     CAPTURE(c.ms);
     Rig rig;
-    rig.project.set_pitch_gate_retrigger(rig.track, c.ms);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, c.ms);
     rig.clip({note(60, 0, 3000), note(64, 1000, 2000)});
     rig.launch();
     rig.run(4000);
@@ -385,7 +388,7 @@ TEST_CASE("Releasing a note returns to the one still held, with no gap in the ga
 TEST_CASE("A note released inside the gap returns without touching it", "[engine][CV-16]")
 {
     Rig rig;
-    rig.project.set_pitch_gate_retrigger(rig.track, 5.0); // 240 frames
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, 5.0); // 240 frames
     rig.clip({note(60, 0, 2000), note(64, 1000, 1100)});
     rig.launch();
     rig.run(3000);
@@ -406,7 +409,7 @@ TEST_CASE("Notes that follow one another directly retrigger", "[engine][CV-13]")
     const auto c = GENERATE(Case{2.0, 96}, Case{0.0, 0});
     CAPTURE(c.ms);
     Rig rig;
-    rig.project.set_pitch_gate_retrigger(rig.track, c.ms);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, c.ms);
     // The first ends on the frame the second starts: the voice moves straight
     // from one to the other, and the envelope it drives must start again.
     rig.clip({note(60, 0, 1000), note(64, 1000, 2000), note(67, 2500, 3000)});
@@ -426,7 +429,7 @@ TEST_CASE("Notes that follow one another directly retrigger", "[engine][CV-13]")
 TEST_CASE("A note repeated straight after itself retriggers and keeps sounding", "[engine][CV-13]")
 {
     Rig rig;
-    rig.project.set_pitch_gate_retrigger(rig.track, 2.0); // 96 frames
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, 2.0); // 96 frames
     // The second starts on the frame the first ends, on the same pitch: its
     // end and its start meet, and the second must still sound to its end.
     rig.clip({note(62, 0, 1000), note(62, 1000, 2000)});
@@ -444,7 +447,7 @@ TEST_CASE("Velocity maps 1 to 127 onto 0 V up to its maximum, and holds", "[engi
     const double maximum = GENERATE(5.0, 8.0, 10.0);
     CAPTURE(maximum);
     Rig rig;
-    rig.project.set_pitch_gate_velocity_max(rig.track, maximum);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::velocity_max_volts, maximum);
     rig.clip({note(60, 0, 500, 1), note(60, 1000, 1500, 64), note(60, 2000, 2500, 127),
               note(60, 3000, 3500, 32)});
     rig.launch();
@@ -460,8 +463,8 @@ TEST_CASE("An output that is not assigned, or names no CV output, is not sent",
           "[engine][CV-10]")
 {
     Rig rig;
-    rig.project.set_pitch_gate_output(rig.track, 0, PitchGateOutput::velocity, std::nullopt);
-    rig.project.set_pitch_gate_output(rig.track, 0, PitchGateOutput::gate, "Not marked");
+    set_pitch_gate_output(rig.project, rig.track, &PitchGateVoiceOutputs::velocity, std::nullopt);
+    set_pitch_gate_output(rig.project, rig.track, &PitchGateVoiceOutputs::gate, "Not marked");
     rig.clip({note(72, 0, 1000, 127)});
     rig.launch();
     rig.run(1500);
@@ -523,8 +526,8 @@ TEST_CASE("The device's voltage adds to the CV level devices sending to the same
           "[engine][CV-20][CV-10]")
 {
     Rig rig;
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 1.5);
-    (void)rig.project.add_cv_level_device(rig.track, "Gate", 2.0);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 1.5});
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Gate", .level_volts = 2.0});
     rig.clip({note(72, 100, 600)});
     rig.launch();
     rig.run(1000);
@@ -621,7 +624,7 @@ TEST_CASE("A graph swap keeps the held notes, the gate and the bend", "[engine][
 
     // An edit that changes the gate's level compiles a new graph, which the
     // audio thread takes at the next block (frame 1536).
-    rig.project.set_pitch_gate_gate_volts(rig.track, 8.0);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, 8.0);
     rig.update();
     rig.device.step(3072);
 
@@ -642,11 +645,11 @@ TEST_CASE("A graph swap keeps the held notes, the gate and the bend", "[engine][
 TEST_CASE("A graph swap in the middle of a retrigger gap does not cut it short", "[engine][CV-13][RT-2]")
 {
     Rig rig;
-    rig.project.set_pitch_gate_retrigger(rig.track, 20.0); // 960 frames
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::retrigger_ms, 20.0); // 960 frames
     rig.clip({note(60, 0, 3000), note(64, 1000, 3000)});
     rig.launch();
     rig.run(1216); // 20 blocks: 280 frames into the gap
-    rig.project.set_pitch_gate_gate_volts(rig.track, 8.0);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, 8.0);
     rig.update();
     rig.device.step(2000);
     CHECK(rig.all(gate_channel, 1000, 1960, 0.0f));

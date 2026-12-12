@@ -231,8 +231,10 @@ public:
     std::string choose_pitch_gate_device(const Target& target);
     // Takes the device away.
     std::string remove_pitch_gate_device(const Target& target);
-    // Sends the voice's `which` output to the CV output `output`, or to none.
-    std::string set_pitch_gate_output(const Target& target, engine::PitchGateOutput which,
+    // Sends the voice's `which` output, such as &PitchGateVoiceOutputs::gate, to
+    // the CV output `output`, or to none.
+    using PitchGateOutput = std::optional<std::string> engine::PitchGateVoiceOutputs::*;
+    std::string set_pitch_gate_output(const Target& target, PitchGateOutput which,
                                       const std::optional<std::string>& output);
     // A setting, as its slider moves: a value beyond the control's range is held
     // to it and a whole-number setting rounds, as the slider does. The Project
@@ -326,6 +328,24 @@ private:
     template <class Make>
     std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
+    // Edits the track's Device of this kind: `change` is given a copy to change
+    // and returns a message if it will not. Without the device, `gone` is said.
+    static constexpr const char* device_gone = "That device is no longer on the track.";
+    template <class Kind, class Change>
+    std::string change_device(const Target& target, engine::DeviceId device, std::string name,
+                              Change&& change, const char* gone = device_gone,
+                              Gesture gesture = {}, Delivery delivery = {});
+    template <class Kind>
+    std::string remove_device(const Target& target, engine::DeviceId device, std::string name,
+                              const char* gone = device_gone);
+    // Sets a device's output to `chosen`, if it is one of the audio device's or
+    // none; a message if it is not.
+    std::string send_to(std::optional<std::string>& output,
+                        const std::optional<std::string>& chosen) const;
+    // The audio device's CV output at `index`, or none if it has fewer.
+    [[nodiscard]] std::optional<std::string> cv_output(std::size_t index) const;
+    // The track's pitch and gate device, or an id no device has.
+    [[nodiscard]] engine::DeviceId pitch_gate_of(const Target& target) const;
 
     ProjectSession& session_;
     engine::Engine& engine_;

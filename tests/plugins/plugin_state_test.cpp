@@ -193,7 +193,7 @@ TEST_CASE("A state that cannot be read or is refused leaves the plugin at its de
         Rig rig(project);
         rig.engine.update(project);
         REQUIRE_FALSE(rig.engine.plugins_with_refused_state().empty());
-        project.remove_plugin_effect(track, device);
+        project.remove_device(track, device);
         rig.engine.update(project);
         CHECK(rig.engine.plugins_with_refused_state().empty());
     }

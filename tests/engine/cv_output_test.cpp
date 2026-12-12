@@ -31,6 +31,7 @@
 using evenflow::engine::AudioBlock;
 using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
+using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DeviceId;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
@@ -132,9 +133,9 @@ TEST_CASE("The level reaches the CV output as the expected sample values",
     Rig rig;
     // The level is in volts across the output's span: 10 V span, 2.5 V is a
     // quarter of full scale; 1 V span, -0.5 V is minus a half.
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     const TrackId notes = rig.project.add_midi_track("Notes");
-    (void)rig.project.add_cv_level_device(notes, "Mod", -0.5);
+    (void)rig.project.add_device(notes, CvLevelDevice{.output = "Mod", .level_volts = -0.5});
     rig.engine.update(rig.project);
 
     // Not a multiple of the block size, so a block ends mid-run.
@@ -153,8 +154,9 @@ TEST_CASE("A CV output nothing sends to sits at 0 V", "[engine][CV-20][CV-1]")
     Rig rig;
     // A device with no output, and one naming an output the settings do not
     // mark.
-    (void)rig.project.add_cv_level_device(rig.track, std::nullopt, 5.0);
-    (void)rig.project.add_cv_level_device(rig.track, "Unknown", 5.0);
+    (void)rig.project.add_device(rig.track,
+                                 CvLevelDevice{.output = std::nullopt, .level_volts = 5.0});
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Unknown", .level_volts = 5.0});
     rig.engine.update(rig.project);
     rig.run(256);
     CHECK(count_not_equal(rig.tap, 2, 0, 256, 0.0f) == 0);
@@ -165,8 +167,9 @@ TEST_CASE("A voltage beyond the span is clamped and the output shows it clips",
           "[engine][CV-4]")
 {
     Rig rig;
-    const DeviceId high = rig.project.add_cv_level_device(rig.track, "Pitch", 15.0);
-    (void)rig.project.add_cv_level_device(rig.track, "Mod", -4.0);
+    const DeviceId high =
+        rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 15.0});
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Mod", .level_volts = -4.0});
     rig.engine.update(rig.project);
     CHECK_FALSE(rig.engine.cv_clipping(2)); // until the audio thread has it
     rig.run(256);
@@ -188,7 +191,7 @@ TEST_CASE("A voltage beyond the span is clamped and the output shows it clips",
 
     // Back within range: no longer clipping, and the value is exact. An edit
     // that leaves the other output clipping does not post it again.
-    rig.project.set_cv_level(rig.track, high, -10.0);
+    rig.project.set_device(rig.track, high, &CvLevelDevice::level_volts, -10.0);
     rig.engine.update(rig.project);
     rig.run(256);
     CHECK(count_not_equal(rig.tap, 2, 320, 512, -1.0f) == 0);
@@ -201,11 +204,12 @@ TEST_CASE("CV is written with no smoothing: a new level steps at a block start",
           "[engine][CV-5]")
 {
     Rig rig;
-    const DeviceId device = rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    const DeviceId device =
+        rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     rig.engine.update(rig.project);
     rig.run(256);
 
-    rig.project.set_cv_level(rig.track, device, 7.5);
+    rig.project.set_device(rig.track, device, &CvLevelDevice::level_volts, 7.5);
     rig.engine.update(rig.project);
     rig.run(256);
 
@@ -222,9 +226,9 @@ TEST_CASE("CV is written with no smoothing: a new level steps at a block start",
 TEST_CASE("Devices sending to one output add their voltages", "[engine][CV-20]")
 {
     Rig rig;
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     const TrackId notes = rig.project.add_midi_track("Notes");
-    (void)rig.project.add_cv_level_device(notes, "Pitch", 1.25);
+    (void)rig.project.add_device(notes, CvLevelDevice{.output = "Pitch", .level_volts = 1.25});
     rig.engine.update(rig.project);
     rig.run(128);
     CHECK(count_not_equal(rig.tap, 2, 0, 128, 0.375f) == 0);
@@ -233,8 +237,8 @@ TEST_CASE("Devices sending to one output add their voltages", "[engine][CV-20]")
 TEST_CASE("The span of a CV output scales the level", "[engine][CV-2]")
 {
     Rig rig;
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
-    (void)rig.project.add_cv_level_device(rig.track, "Mod", 0.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Mod", .level_volts = 0.5});
     rig.engine.update(rig.project);
     rig.run(128);
     CHECK(count_not_equal(rig.tap, 2, 0, 128, 0.25f) == 0);
@@ -266,7 +270,8 @@ TEST_CASE("The CV device passes the track's audio through unchanged", "[engine][
         const auto clip = rig.project.import_audio_clip(rig.track, 0, file).id;
         rig.project.set_launch_quantization(LaunchQuantization::none());
         if (with_device) {
-            (void)rig.project.add_cv_level_device(rig.track, "Pitch", 3.0);
+            (void)rig.project.add_device(rig.track,
+                                         CvLevelDevice{.output = "Pitch", .level_volts = 3.0});
         }
         rig.engine.update(rig.project);
         REQUIRE(rig.engine.launch_clip(rig.track, clip));
@@ -289,7 +294,7 @@ TEST_CASE("Only CV is written to a CV output, whatever else is aimed at it",
     // The metronome clicks on channel 2, which the settings mark as CV.
     rig.engine.metronome().set_enabled(true);
     rig.engine.metronome().set_output(2);
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     rig.engine.update(rig.project);
     REQUIRE(rig.engine.transport().play());
     rig.run(4800);
@@ -320,7 +325,7 @@ TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]
     Tap tap(engine);
     Project project("cv-output-test", 1);
     const TrackId track = project.add_audio_track("Audio");
-    (void)project.add_cv_level_device(track, "Pitch", 5.0);
+    (void)project.add_device(track, CvLevelDevice{.output = "Pitch", .level_volts = 5.0});
     engine.set_cv_outputs({{"Pitch", 2, 10.0}});
     engine.update(project);
 
@@ -398,8 +403,8 @@ TEST_CASE("A calibrated output writes the corrected sample values", "[engine][CV
     // "Pitch" really produces 0.2 V + 0.9 times what it is asked for; "Mod"
     // is not calibrated.
     rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}, {"Mod", 3, 1.0}});
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.0);
-    (void)rig.project.add_cv_level_device(rig.track, "Mod", 0.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.0});
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Mod", .level_volts = 0.5});
     rig.engine.update(rig.project);
     rig.run(300);
 
@@ -422,7 +427,7 @@ TEST_CASE("Calibration that pushes the output past its span clips", "[engine][CV
     // Asking for 9.5 V from an output that gives only 0.8 of what it is asked
     // needs 11.875 V.
     rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.0, 0.8}, std::nullopt}});
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 9.5);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 9.5});
     rig.engine.update(rig.project);
     rig.run(256);
     CHECK(rig.engine.cv_clipping(2));
@@ -433,7 +438,7 @@ TEST_CASE("A test level is held raw, whatever the Project asks", "[engine][CV-3]
 {
     Rig rig;
     rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}});
-    (void)rig.project.add_cv_level_device(rig.track, "Pitch", 2.0);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.0});
     rig.engine.update(rig.project);
 
     rig.engine.hold_cv_test_level("Pitch", 5.0);

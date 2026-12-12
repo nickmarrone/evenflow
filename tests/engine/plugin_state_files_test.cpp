@@ -179,7 +179,7 @@ TEST_CASE("The state file of a device taken out of the Project is left in place"
     // (undo keeps no state of its own, but the file is still there to load).
     Fixture f;
     save_project(f.project, {}, source_of({{f.loaded, "one"}, {f.missing, "two"}}));
-    f.project.remove_plugin_effect(f.audio, f.loaded);
+    f.project.remove_device(f.audio, f.loaded);
     save_project(f.project, {}, source_of({{f.missing, "two"}}));
     CHECK(read(state_of(f.folder.path(), f.loaded)) == "one");
     CHECK(read(state_of(f.folder.path(), f.missing)) == "two");

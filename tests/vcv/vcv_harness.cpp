@@ -637,8 +637,10 @@ AppSide::AppSide()
     : project_name_((fs::temp_directory_path() / "evenflow-vcv-project").string()),
       project_(project_name_, 1),
       track_(project_.add_audio_track("Audio")),
-      pitch_device_(project_.add_cv_level_device(track_, "Pitch", 0.0)),
-      mod_device_(project_.add_cv_level_device(track_, "Mod", 0.0))
+      pitch_device_(
+          project_.add_device(track_, engine::CvLevelDevice{.output = "Pitch", .level_volts = 0.0})),
+      mod_device_(project_.add_device(track_,
+                                      engine::CvLevelDevice{.output = "Mod", .level_volts = 0.0}))
 {
     engine_.set_cv_outputs({{"Pitch", 2, engine::default_cv_span_volts},
                             {"Mod", 3, engine::default_cv_span_volts}});
@@ -661,8 +663,8 @@ AppSide::~AppSide()
 
 void AppSide::send(double pitch_volts, double mod_volts)
 {
-    project_.set_cv_level(track_, pitch_device_, pitch_volts);
-    project_.set_cv_level(track_, mod_device_, mod_volts);
+    project_.set_device(track_, pitch_device_, &engine::CvLevelDevice::level_volts, pitch_volts);
+    project_.set_device(track_, mod_device_, &engine::CvLevelDevice::level_volts, mod_volts);
     engine_.update(project_);
 }
 

@@ -157,10 +157,10 @@ TEST_CASE("A CV level device is added, sent to an output, set in volts and remov
 
     CHECK(rig.chain.add_cv_level_device(target).empty());
 
-    REQUIRE(rig.audio_track().cv_level_devices.size() == 1);
+    REQUIRE(rig.audio_track().devices_of<CvLevelDevice>().size() == 1);
     // On the first CV output there is, at 0 V.
-    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
-    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.0);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->level_volts == 0.0);
     CHECK(rig.changed());
     auto view = rig.chain.view();
     REQUIRE(view.cv_devices.size() == 1);
@@ -171,7 +171,7 @@ TEST_CASE("A CV level device is added, sent to an output, set in volts and remov
 
     // Its voltage reaches the output: 2.5 V of a 10 V span is a quarter.
     CHECK(rig.level(target, device, 2.5).empty());
-    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 2.5);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->level_volts == 2.5);
     CHECK(voltage_of(rig.engine, 2) == 0.25f);
     CHECK(voltage_of(rig.engine, 3) == 0.0f);
 
@@ -184,13 +184,13 @@ TEST_CASE("A CV level device is added, sent to an output, set in volts and remov
 
     // Sent nowhere it sends nothing, and keeps its level.
     CHECK(rig.chain.set_cv_output(target, device, std::nullopt).empty());
-    CHECK_FALSE(rig.audio_track().cv_level_devices[0].output.has_value());
+    CHECK_FALSE(rig.audio_track().devices_of<CvLevelDevice>()[0]->output.has_value());
     CHECK(voltage_of(rig.engine, 3) == 0.0f);
-    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.5);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->level_volts == 0.5);
 
     CHECK(rig.chain.set_cv_output(target, device, "Pitch").empty());
     CHECK(rig.chain.remove_cv_level_device(target, device).empty());
-    CHECK(rig.audio_track().cv_level_devices.empty());
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>().empty());
     CHECK(rig.chain.view().cv_devices.empty());
     CHECK(voltage_of(rig.engine, 2) == 0.0f);
 }
@@ -203,7 +203,7 @@ TEST_CASE("A MIDI Track takes a CV level device too, and the device passes the t
     CHECK(rig.chain.add_cv_level_device(target).empty());
     const auto device = rig.chain.view().cv_devices.at(0).id;
     CHECK(rig.level(target, device, -5.0).empty());
-    REQUIRE(rig.midi_track().cv_level_devices.size() == 1);
+    REQUIRE(rig.midi_track().devices_of<CvLevelDevice>().size() == 1);
     CHECK(voltage_of(rig.engine, 2) == -0.5f);
 }
 
@@ -216,8 +216,8 @@ TEST_CASE("With no CV output marked a new device sends nowhere, and says which o
 
     CHECK(rig.chain.add_cv_level_device(target).empty());
 
-    REQUIRE(rig.audio_track().cv_level_devices.size() == 1);
-    CHECK_FALSE(rig.audio_track().cv_level_devices[0].output.has_value());
+    REQUIRE(rig.audio_track().devices_of<CvLevelDevice>().size() == 1);
+    CHECK_FALSE(rig.audio_track().devices_of<CvLevelDevice>()[0]->output.has_value());
     const auto view = rig.chain.view();
     CHECK(view.cv_outputs.empty());
     CHECK(view.cv_devices.at(0).output_found); // sending nowhere is not a missing output
@@ -237,7 +237,7 @@ TEST_CASE("A device whose CV output is gone keeps the name and says it is not fo
     REQUIRE(view.cv_devices.size() == 1);
     CHECK(view.cv_devices[0].output == "Pitch");
     CHECK_FALSE(view.cv_devices[0].output_found);
-    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
 }
 
 TEST_CASE("The level control runs from minus to plus the span, 0 V by default",
@@ -301,7 +301,7 @@ TEST_CASE("The level slider reaches the output at once, then at most every inter
     rig.now += ChainModel::level_interval / 2;
     CHECK(rig.chain.set_cv_level(target, device, 2.0).empty());
     CHECK(rig.chain.set_cv_level(target, device, 3.0).empty());
-    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 3.0);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->level_volts == 3.0);
     rig.session.editor().poll();
     CHECK(heard() == Approx(0.1));
     // ...until the interval is over, and the last of them is never lost.
@@ -343,8 +343,8 @@ TEST_CASE("A CV edit that is refused changes nothing", "[app][CV-20]")
     CHECK_FALSE(rig.chain.set_cv_output(target, DeviceId{9999}, "Mod").empty());
     CHECK_FALSE(rig.chain.remove_cv_level_device(target, DeviceId{9999}).empty());
 
-    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
-    CHECK(rig.audio_track().cv_level_devices[0].level_volts == 0.0);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->level_volts == 0.0);
     CHECK_FALSE(rig.changed());
 }
 
@@ -354,7 +354,7 @@ TEST_CASE("An edit that fails inside never throws, it says so and changes nothin
     const auto audio = rig.select_audio();
     const auto midi = rig.select_midi();
     REQUIRE(rig.chain.add_cv_level_device(audio).empty());
-    const DeviceId cv = rig.audio_track().cv_level_devices.at(0).id;
+    const DeviceId cv = rig.audio_track().devices_of<CvLevelDevice>().at(0)->id;
     rig.save_baseline();
 
     rig.outputs_fail = true;
@@ -364,8 +364,8 @@ TEST_CASE("An edit that fails inside never throws, it says so and changes nothin
     CHECK_FALSE(rig.chain.set_midi_port(midi, "Synth").empty());
     rig.outputs_fail = false;
 
-    CHECK(rig.audio_track().cv_level_devices.size() == 1);
-    CHECK(rig.audio_track().cv_level_devices[0].output == "Pitch");
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>().size() == 1);
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>()[0]->output == "Pitch");
     CHECK_FALSE(rig.midi_track().midi_output.has_value());
     CHECK_FALSE(rig.changed());
 }
@@ -383,12 +383,12 @@ TEST_CASE("Every kind of edit to the chain is an unsaved change", "[app][UI-20][
         CHECK(rig.changed());
     };
     after([&] { REQUIRE(rig.chain.add_cv_level_device(audio).empty()); });
-    const DeviceId cv = rig.audio_track().cv_level_devices.at(0).id;
+    const DeviceId cv = rig.audio_track().devices_of<CvLevelDevice>().at(0)->id;
     after([&] { REQUIRE(rig.chain.set_cv_level(audio, cv, 1.5).empty()); });
     after([&] { REQUIRE(rig.chain.set_cv_output(audio, cv, "Mod").empty()); });
     after([&] { REQUIRE(rig.chain.remove_cv_level_device(audio, cv).empty()); });
     after([&] { REQUIRE(rig.chain.add_effect(audio, choice_of(Kind::recorder_effect)).empty()); });
-    const DeviceId effect = rig.audio_track().plugin_effects.at(0).id;
+    const DeviceId effect = rig.audio_track().effects().at(0)->id;
     after([&] { REQUIRE(rig.chain.remove_effect(audio, effect).empty()); });
     after([&] { REQUIRE(rig.chain.set_midi_port(midi, "Drums").empty()); });
     after([&] { REQUIRE(rig.chain.set_midi_channel(midi, 10).empty()); });
@@ -407,10 +407,10 @@ TEST_CASE("An edit made after the selection moved goes to the track it was opene
     CHECK(rig.chain.add_cv_level_device(opened_for).empty());
     CHECK(rig.chain.add_effect(opened_for, choice_of(Kind::recorder_effect)).empty());
 
-    CHECK(rig.audio_track().cv_level_devices.size() == 1);
-    CHECK(rig.audio_track().plugin_effects.size() == 1);
-    CHECK(rig.midi_track().cv_level_devices.empty());
-    CHECK(rig.midi_track().plugin_effects.empty());
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>().size() == 1);
+    CHECK(rig.audio_track().effects().size() == 1);
+    CHECK(rig.midi_track().devices_of<CvLevelDevice>().empty());
+    CHECK(rig.midi_track().effects().empty());
 }
 
 TEST_CASE("An edit for a track that was deleted changes nothing", "[app][UI-4]")
@@ -433,8 +433,8 @@ TEST_CASE("An edit for a track that was deleted changes nothing", "[app][UI-4]")
     CHECK_FALSE(rig.chain.set_midi_channel(opened_for, 2).empty());
 
     for (const auto& track : rig.session.project().tracks()) {
-        CHECK(track.cv_level_devices.empty());
-        CHECK(track.plugin_effects.empty());
+        CHECK(track.devices_of<CvLevelDevice>().empty());
+        CHECK(track.effects().empty());
         CHECK_FALSE(track.midi_output.has_value());
     }
     CHECK_FALSE(rig.changed());
@@ -451,8 +451,8 @@ TEST_CASE("An edit made after another Project was opened changes nothing", "[app
     CHECK_FALSE(rig.chain.add_cv_level_device(opened_for).empty());
     CHECK_FALSE(rig.chain.add_effect(opened_for, choice_of(Kind::recorder_effect)).empty());
 
-    CHECK(rig.audio_track().cv_level_devices.empty());
-    CHECK(rig.audio_track().plugin_effects.empty());
+    CHECK(rig.audio_track().devices_of<CvLevelDevice>().empty());
+    CHECK(rig.audio_track().effects().empty());
     CHECK_FALSE(rig.changed());
 }
 
@@ -469,8 +469,8 @@ TEST_CASE("An audio effect is added to an Audio Track, in order, and removed",
     CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
     CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
 
-    REQUIRE(rig.audio_track().plugin_effects.size() == 2);
-    CHECK(rig.audio_track().plugin_effects[0].plugin_id == "org.evenflow.test.recorder-effect");
+    REQUIRE(rig.audio_track().effects().size() == 2);
+    CHECK(rig.audio_track().effects()[0]->plugin_id == "org.evenflow.test.recorder-effect");
     CHECK(rig.changed());
     auto view = rig.chain.view();
     REQUIRE(view.effects.size() == 2);
@@ -481,8 +481,8 @@ TEST_CASE("An audio effect is added to an Audio Track, in order, and removed",
     const auto first = view.effects[0].id;
     const auto second = view.effects[1].id;
     CHECK(rig.chain.remove_effect(target, first).empty());
-    REQUIRE(rig.audio_track().plugin_effects.size() == 1);
-    CHECK(rig.audio_track().plugin_effects[0].id == second);
+    REQUIRE(rig.audio_track().effects().size() == 1);
+    CHECK(rig.audio_track().effects()[0]->id == second);
     CHECK(rig.chain.remove_effect(target, second).empty());
     CHECK(rig.chain.view().effects.empty());
     // Taking away what is not there is refused with a reason, and changes nothing.
@@ -502,7 +502,7 @@ TEST_CASE("Only audio effects are offered to the effect chain", "[app][PLG-4]")
                        target, PluginChoice{PluginFormat::clap, "org.example.gone", "Gone", ""})
                     .empty());
 
-    CHECK(rig.audio_track().plugin_effects.empty());
+    CHECK(rig.audio_track().effects().empty());
     CHECK_FALSE(rig.changed());
 }
 
@@ -514,12 +514,12 @@ TEST_CASE("A MIDI Track takes audio effects after its Instrument", "[app][TRK-1]
 
     // Without an Instrument there is no audio to put an effect on.
     CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
-    CHECK(rig.midi_track().plugin_effects.empty());
+    CHECK(rig.midi_track().effects().empty());
 
     REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
     CHECK(rig.chain.view().takes_effects);
     CHECK(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
-    CHECK(rig.midi_track().plugin_effects.size() == 1);
+    CHECK(rig.midi_track().effects().size() == 1);
 }
 
 TEST_CASE("An effect that is not installed stays in the Project and is shown as not found",
@@ -539,7 +539,7 @@ TEST_CASE("An effect that is not installed stays in the Project and is shown as 
     REQUIRE(view.effects.size() == 1);
     CHECK(view.effects[0].status.state == InstrumentStatus::State::not_found);
     CHECK(view.effects[0].status.text.find("Evenflow Test Recorder Effect") != std::string::npos);
-    REQUIRE(rig.audio_track().plugin_effects.size() == 1);
+    REQUIRE(rig.audio_track().effects().size() == 1);
     CHECK(chain.remove_effect(view.target, view.effects[0].id).empty());
 }
 
@@ -915,8 +915,8 @@ TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and
 
     CHECK(rig.chain.choose_pitch_gate_device(target).empty());
 
-    REQUIRE(rig.midi_track().pitch_gate.has_value());
-    CHECK_FALSE(rig.midi_track().instrument.has_value());
+    REQUIRE(rig.midi_track().pitch_gate() != nullptr);
+    CHECK(rig.midi_track().instrument() == nullptr);
     CHECK(rig.changed());
     auto view = rig.chain.view();
     REQUIRE(view.pitch_gate.has_value());
@@ -938,17 +938,17 @@ TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and
     CHECK_FALSE(view.takes_effects);
     CHECK_FALSE(view.midi_output.in_use);
     CHECK_FALSE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
-    CHECK(rig.midi_track().plugin_effects.empty());
+    CHECK(rig.midi_track().effects().empty());
 
     // Choosing it again changes nothing, and so adds no step.
     const std::size_t steps = rig.session.history().size();
-    const DeviceId device = rig.midi_track().pitch_gate->id;
+    const DeviceId device = rig.midi_track().pitch_gate()->id;
     CHECK(rig.chain.choose_pitch_gate_device(target).empty());
-    CHECK(rig.midi_track().pitch_gate->id == device);
+    CHECK(rig.midi_track().pitch_gate()->id == device);
     CHECK(rig.session.history().size() == steps);
 
     CHECK(rig.chain.remove_pitch_gate_device(target).empty());
-    CHECK_FALSE(rig.midi_track().pitch_gate.has_value());
+    CHECK(rig.midi_track().pitch_gate() == nullptr);
     CHECK_FALSE(rig.chain.view().pitch_gate.has_value());
     CHECK(rig.chain.view().midi_output.in_use);
     // Nothing to take away is no change either.
@@ -966,14 +966,14 @@ TEST_CASE("The pitch and gate device and a plugin Instrument take each other's p
     REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
 
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
-    CHECK_FALSE(rig.midi_track().instrument.has_value());
-    CHECK(rig.midi_track().pitch_gate.has_value());
+    CHECK(rig.midi_track().instrument() == nullptr);
+    CHECK(rig.midi_track().pitch_gate() != nullptr);
     // The effect stays in the Project for when an Instrument is back.
-    CHECK(rig.midi_track().plugin_effects.size() == 1);
+    CHECK(rig.midi_track().effects().size() == 1);
 
     REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
-    CHECK(rig.midi_track().instrument.has_value());
-    CHECK_FALSE(rig.midi_track().pitch_gate.has_value());
+    CHECK(rig.midi_track().instrument() != nullptr);
+    CHECK(rig.midi_track().pitch_gate() == nullptr);
     CHECK(rig.chain.view().takes_effects);
 }
 
@@ -983,7 +983,7 @@ TEST_CASE("An Audio Track has no Instrument position for the pitch and gate devi
     Rig rig;
     const auto target = rig.select_audio();
     CHECK_FALSE(rig.chain.choose_pitch_gate_device(target).empty());
-    CHECK_FALSE(rig.audio_track().pitch_gate.has_value());
+    CHECK(rig.audio_track().pitch_gate() == nullptr);
     CHECK_FALSE(rig.chain.view().pitch_gate.has_value());
 }
 
@@ -1009,21 +1009,23 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
     rig.save_baseline();
 
-    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::velocity, "Mod").empty());
-    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
-    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, std::nullopt).empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::velocity, "Mod").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch,
+                                          std::nullopt).empty());
     CHECK(rig.changed());
-    const PitchGateVoiceOutputs& outputs = rig.midi_track().pitch_gate->voices.at(0);
+    const PitchGateVoiceOutputs& outputs = rig.midi_track().pitch_gate()->voices.at(0);
     CHECK(outputs.velocity == "Mod");
     CHECK(outputs.gate == "Pitch");
     CHECK_FALSE(outputs.pitch.has_value());
 
     // An output the device does not have is refused; the same one again is
     // no change.
-    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, "Nowhere").empty());
-    CHECK_FALSE(rig.midi_track().pitch_gate->voices.at(0).pitch.has_value());
+    CHECK_FALSE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch,
+                                                "Nowhere").empty());
+    CHECK_FALSE(rig.midi_track().pitch_gate()->voices.at(0).pitch.has_value());
     const std::size_t steps = rig.session.history().size();
-    CHECK(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
+    CHECK(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
     CHECK(rig.session.history().size() == steps);
 
     // One that was unmarked since is kept, and shown as not found.
@@ -1031,7 +1033,7 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
     const auto view = rig.chain.view();
     CHECK(view.pitch_gate->gate.found);
     CHECK_FALSE(view.pitch_gate->velocity.found);
-    CHECK(rig.midi_track().pitch_gate->voices.at(0).velocity == "Mod");
+    CHECK(rig.midi_track().pitch_gate()->voices.at(0).velocity == "Mod");
 }
 
 TEST_CASE("The settings of the pitch and gate device are set within their limits",
@@ -1050,7 +1052,7 @@ TEST_CASE("The settings of the pitch and gate device are set within their limits
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::gate_volts, 8.0).empty());
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::retrigger_ms, 0.0).empty());
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::velocity_max_volts, 2.5).empty());
-    const PitchGateDevice& device = *rig.midi_track().pitch_gate;
+    const PitchGateDevice& device = *rig.midi_track().pitch_gate();
     CHECK(device.reference_note == 48);
     CHECK(device.transpose == -7);
     CHECK(device.fine_tune_cents == 33.5);
@@ -1062,27 +1064,27 @@ TEST_CASE("The settings of the pitch and gate device are set within their limits
     // The whole-number settings round, and a value beyond a limit is held to it
     // as a slider holds it.
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::transpose, 3.4).empty());
-    CHECK(rig.midi_track().pitch_gate->transpose == 3);
+    CHECK(rig.midi_track().pitch_gate()->transpose == 3);
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::transpose, 99.0).empty());
-    CHECK(rig.midi_track().pitch_gate->transpose == 48);
+    CHECK(rig.midi_track().pitch_gate()->transpose == 48);
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::reference_note, -3.0).empty());
-    CHECK(rig.midi_track().pitch_gate->reference_note == 0);
+    CHECK(rig.midi_track().pitch_gate()->reference_note == 0);
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::fine_tune, 500.0).empty());
-    CHECK(rig.midi_track().pitch_gate->fine_tune_cents == 100.0);
+    CHECK(rig.midi_track().pitch_gate()->fine_tune_cents == 100.0);
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::gate_volts, 0.0).empty());
-    CHECK(rig.midi_track().pitch_gate->gate_volts == 1.0);
+    CHECK(rig.midi_track().pitch_gate()->gate_volts == 1.0);
     CHECK(rig.chain.set_pitch_gate_setting(target, Setting::velocity_max_volts, 0.0).empty());
-    CHECK(rig.midi_track().pitch_gate->velocity_max_volts == 0.1);
+    CHECK(rig.midi_track().pitch_gate()->velocity_max_volts == 0.1);
 
     // Not a number is refused, and changes nothing.
-    const PitchGateDevice before = *rig.midi_track().pitch_gate;
+    const PitchGateDevice before = *rig.midi_track().pitch_gate();
     CHECK_FALSE(rig.chain.set_pitch_gate_setting(target, Setting::bend_range,
                                                  std::numeric_limits<double>::quiet_NaN())
                     .empty());
     CHECK_FALSE(rig.chain.set_pitch_gate_setting(target, Setting::bend_range,
                                                  std::numeric_limits<double>::infinity())
                     .empty());
-    CHECK(*rig.midi_track().pitch_gate == before);
+    CHECK(*rig.midi_track().pitch_gate() == before);
 
     // The view shows them, and the control of each runs over its limits.
     const auto view = rig.chain.view();
@@ -1129,7 +1131,7 @@ TEST_CASE("The pitch and gate device's settings reach the engine, at most every 
     // Those just after are in the Project but held back, the last never lost.
     rig.now += ChainModel::level_interval / 2;
     CHECK(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 24.0).empty());
-    CHECK(rig.midi_track().pitch_gate->transpose == 24);
+    CHECK(rig.midi_track().pitch_gate()->transpose == 24);
     rig.session.editor().poll();
     CHECK(pitch() == 0.1f);
     rig.now += ChainModel::level_interval;
@@ -1139,7 +1141,8 @@ TEST_CASE("The pitch and gate device's settings reach the engine, at most every 
     rig.now += 1s;
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 36.0).empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::transpose, 48.0).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::velocity, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::velocity,
+                                            "Mod").empty());
     CHECK(pitch() == 0.4f);
 }
 
@@ -1148,8 +1151,8 @@ TEST_CASE("A note played through the chosen device sounds as its voltages", "[ap
     Rig rig;
     const auto target = rig.select_midi();
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::pitch, "Mod").empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(target, PitchGateOutput::gate, "Pitch").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::pitch, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(target, &PitchGateVoiceOutputs::gate, "Pitch").empty());
     rig.now += 1s;
     REQUIRE(rig.chain.set_pitch_gate_setting(target, PitchGateSetting::gate_volts, 8.0).empty());
     REQUIRE(rig.engine.preview_note(rig.midi_track().id, 66, 100));
@@ -1168,10 +1171,10 @@ TEST_CASE("The pitch and gate device is there after saving and opening the Proje
     Rig rig;
     const auto midi = rig.select_midi();
     REQUIRE(rig.chain.choose_pitch_gate_device(midi).empty());
-    REQUIRE(rig.chain.set_pitch_gate_output(midi, PitchGateOutput::velocity, "Mod").empty());
+    REQUIRE(rig.chain.set_pitch_gate_output(midi, &PitchGateVoiceOutputs::velocity, "Mod").empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::transpose, 12.0).empty());
     REQUIRE(rig.chain.set_pitch_gate_setting(midi, PitchGateSetting::gate_volts, 7.5).empty());
-    const PitchGateDevice device = *rig.midi_track().pitch_gate;
+    const PitchGateDevice device = *rig.midi_track().pitch_gate();
     rig.session.save_as(rig.elsewhere.path() / "Song");
 
     rig.session.open(rig.elsewhere.path() / "Song");
@@ -1179,7 +1182,7 @@ TEST_CASE("The pitch and gate device is there after saving and opening the Proje
     rig.select_midi();
     const auto view = rig.chain.view();
     REQUIRE(view.pitch_gate.has_value());
-    CHECK(*rig.midi_track().pitch_gate == device);
+    CHECK(*rig.midi_track().pitch_gate() == device);
     CHECK(view.pitch_gate->velocity.name == "Mod");
     CHECK(view.pitch_gate->transpose == 12.0);
     CHECK(view.pitch_gate->gate_volts == 7.5);
@@ -1247,9 +1250,9 @@ TEST_CASE("A clock device is added, sent to an output, set and removed on any tr
     const auto target = rig.select_audio();
 
     CHECK(rig.chain.add_clock_device(target).empty());
-    REQUIRE(rig.audio_track().clock_devices.size() == 1);
+    REQUIRE(rig.audio_track().devices_of<ClockDevice>().size() == 1);
     // The first CV output, 4 pulses per quarter note at 50 %.
-    const ClockDevice& device = rig.audio_track().clock_devices[0];
+    const ClockDevice& device = *rig.audio_track().devices_of<ClockDevice>()[0];
     CHECK(device.output == "Pitch");
     CHECK(device.pulses_per_quarter == 4);
     CHECK(device.width_mode == ClockWidthMode::percent);
@@ -1266,35 +1269,36 @@ TEST_CASE("A clock device is added, sent to an output, set and removed on any tr
 
     // A percentage is whole, as the control shows it.
     CHECK(rig.chain.set_clock_width(target, id, 33.4).empty());
-    CHECK(rig.audio_track().clock_devices[0].width_percent == 33.0);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_percent == 33.0);
     CHECK(rig.chain.set_clock_width(target, id, 50.0).empty());
     CHECK(rig.chain.set_clock_rate(target, id, 24).empty());
     CHECK(rig.chain.set_clock_width_mode(target, id, ClockWidthMode::milliseconds).empty());
     CHECK(rig.chain.set_clock_width(target, id, 12.5).empty());
-    CHECK(rig.audio_track().clock_devices[0].pulses_per_quarter == 24);
-    CHECK(rig.audio_track().clock_devices[0].width_mode == ClockWidthMode::milliseconds);
-    CHECK(rig.audio_track().clock_devices[0].width_ms == 12.5);
-    CHECK(rig.audio_track().clock_devices[0].width_percent == 50.0); // kept
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->pulses_per_quarter == 24);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_mode
+          == ClockWidthMode::milliseconds);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_ms == 12.5);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_percent == 50.0); // kept
     view = rig.chain.view();
     CHECK(view.clock_devices[0].width_control.unit == "ms");
 
     // A value beyond the control is held to its range.
     CHECK(rig.chain.set_clock_width(target, id, 5000.0).empty());
-    CHECK(rig.audio_track().clock_devices[0].width_ms == ClockDevice::max_width_ms);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_ms == ClockDevice::max_width_ms);
 
     // Output "Mod" has a 1 V span: the 5 V pulse clips there (CV-4).
     CHECK(rig.chain.set_clock_output(target, id, "Mod").empty());
     CHECK(rig.chain.view().clock_devices[0].clipping);
     CHECK(rig.chain.set_clock_output(target, id, std::nullopt).empty());
-    CHECK_FALSE(rig.audio_track().clock_devices[0].output.has_value());
+    CHECK_FALSE(rig.audio_track().devices_of<ClockDevice>()[0]->output.has_value());
 
     CHECK(rig.chain.remove_clock_device(target, id).empty());
-    CHECK(rig.audio_track().clock_devices.empty());
+    CHECK(rig.audio_track().devices_of<ClockDevice>().empty());
 
     // A MIDI Track takes one too.
     const auto midi = rig.select_midi();
     CHECK(rig.chain.add_clock_device(midi).empty());
-    CHECK(rig.midi_track().clock_devices.size() == 1);
+    CHECK(rig.midi_track().devices_of<ClockDevice>().size() == 1);
 }
 
 TEST_CASE("The clock device's edits refuse what it cannot do, saying why",
@@ -1310,8 +1314,8 @@ TEST_CASE("The clock device's edits refuse what it cannot do, saying why",
     CHECK_FALSE(rig.chain.set_clock_width(target, id, std::nan("")).empty());
     CHECK_FALSE(rig.chain.set_clock_rate(target, DeviceId{999}, 4).empty());
     CHECK_FALSE(rig.chain.remove_clock_device(target, DeviceId{999}).empty());
-    CHECK(rig.audio_track().clock_devices[0].pulses_per_quarter == 4);
-    CHECK(rig.audio_track().clock_devices[0].output == "Pitch");
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->pulses_per_quarter == 4);
+    CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->output == "Pitch");
     // Setting what is already set is no change.
     rig.save_baseline();
     CHECK(rig.chain.set_clock_rate(target, id, 4).empty());

@@ -6,6 +6,7 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/midi_note.hpp>
 
+#include "device_limits.hpp"
 #include "json.hpp"
 
 #include <array>
@@ -20,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -187,17 +189,73 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     return value;
 }
 
-void fill_plugin(Value& entry, const PluginDevice& plugin)
-{
-    entry.add("id", id_value(plugin.id));
-    entry.add("format", Value::string(std::string{plugin_format_word(plugin.format)}));
-    entry.add("plugin", Value::string(plugin.plugin_id));
-    entry.add("name", Value::string(plugin.name));
-    // Only when off, so a Project that never switches one off reads and writes
-    // as it did before the flag existed (TRK-3).
-    if (!plugin.enabled) {
-        entry.add("enabled", Value::boolean(false));
+// Writes what a kind of Device describes of itself (devices.hpp).
+class DeviceWriter {
+public:
+    explicit DeviceWriter(Value& entry) : entry_(entry) {}
+
+    void output(std::string_view key, const std::optional<std::string>& name)
+    {
+        add(key, name ? Value::string(*name) : Value{});
     }
+    template <typename... Limits>
+    void number(std::string_view key, double value, Limits...)
+    {
+        add(key, Value::number(value));
+    }
+    void whole(std::string_view key, int value, int, int) { add(key, Value::number(value)); }
+    template <typename Allowed>
+    void choice(std::string_view key, int value, const Allowed&)
+    {
+        add(key, Value::number(value));
+    }
+    template <typename Word, std::size_t Count>
+    void word(std::string_view key, Word value, const std::array<SettingWord<Word>, Count>& words)
+    {
+        for (const SettingWord<Word>& one : words) {
+            if (one.value == value) {
+                add(key, Value::string(std::string(one.word)));
+            }
+        }
+    }
+    void name(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
+    void text(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
+    void flag(std::string_view key, bool value, bool fallback)
+    {
+        if (value != fallback) {
+            add(key, Value::boolean(value));
+        }
+    }
+    template <typename Item>
+    void each(std::string_view key, const std::vector<Item>& items, std::size_t)
+    {
+        Value& list = entry_.add(std::string(key), Value::array(true));
+        for (const Item& item : items) {
+            DeviceWriter writer(list.push(Value::object(true)));
+            Item::describe(item, writer);
+        }
+    }
+
+private:
+    void add(std::string_view key, Value value)
+    {
+        entry_.add(std::string(key), std::move(value));
+    }
+
+    Value& entry_;
+};
+
+void fill_device(Value& entry, const Device& device)
+{
+    entry.add("id", id_value(id_of(device)));
+    std::visit(
+        [&entry](const auto& kind) {
+            using Kind = std::remove_cvref_t<decltype(kind)>;
+            entry.add("kind", Value::string(std::string(Kind::kind)));
+            DeviceWriter writer(entry);
+            Kind::describe(kind, writer);
+        },
+        device);
 }
 
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
@@ -212,65 +270,11 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
     mixer.add("pan", Value::number(track.mixer.pan));
     mixer.add("mute", Value::boolean(track.mixer.mute));
     mixer.add("solo", Value::boolean(track.mixer.solo));
-    // Written only when there are some, so a Project without them reads and
-    // writes as it did before they existed.
-    if (!track.cv_level_devices.empty()) {
-        Value& levels = value.add("cv_levels", Value::array());
-        for (const CvLevelDevice& device : track.cv_level_devices) {
-            Value& entry = levels.push(Value::object(true));
-            entry.add("id", id_value(device.id));
-            entry.add("output", device.output ? Value::string(*device.output) : Value{});
-            entry.add("level_volts", Value::number(device.level_volts));
-        }
-    }
-    // The clock output devices (CV-30), likewise only when there are some.
-    if (!track.clock_devices.empty()) {
-        Value& clocks = value.add("clocks", Value::array());
-        for (const ClockDevice& device : track.clock_devices) {
-            Value& entry = clocks.push(Value::object(true));
-            entry.add("id", id_value(device.id));
-            entry.add("output", device.output ? Value::string(*device.output) : Value{});
-            entry.add("pulses_per_quarter", Value::integer(device.pulses_per_quarter));
-            entry.add("width_mode", Value::string(device.width_mode == ClockWidthMode::percent
-                                                      ? "percent"
-                                                      : "milliseconds"));
-            entry.add("width_percent", Value::number(device.width_percent));
-            entry.add("width_ms", Value::number(device.width_ms));
-        }
-    }
-    // The plugins in chain order (TRK-1), likewise only when there are some:
-    // a MIDI Track's Instrument, then the effects.
-    if (track.instrument) {
-        fill_plugin(value.add("instrument", Value::object(true)), *track.instrument);
-    }
-    // The pitch and gate device takes the Instrument's place (CV-10).
-    if (track.pitch_gate) {
-        const PitchGateDevice& device = *track.pitch_gate;
-        Value& entry = value.add("pitch_gate", Value::object(true));
-        entry.add("id", id_value(device.id));
-        entry.add("reference_note", Value::integer(device.reference_note));
-        entry.add("transpose", Value::number(device.transpose));
-        entry.add("fine_tune_cents", Value::number(device.fine_tune_cents));
-        entry.add("bend_range", Value::number(device.bend_range));
-        entry.add("gate_volts", Value::number(device.gate_volts));
-        entry.add("retrigger_ms", Value::number(device.retrigger_ms));
-        entry.add("velocity_max_volts", Value::number(device.velocity_max_volts));
-        // One entry for each voice, so that more voices change no key.
-        Value& voices = entry.add("voices", Value::array(true));
-        const auto name = [](const std::optional<std::string>& output) {
-            return output ? Value::string(*output) : Value{};
-        };
-        for (const PitchGateVoiceOutputs& voice : device.voices) {
-            Value& item = voices.push(Value::object(true));
-            item.add("pitch", name(voice.pitch));
-            item.add("gate", name(voice.gate));
-            item.add("velocity", name(voice.velocity));
-        }
-    }
-    if (!track.plugin_effects.empty()) {
-        Value& effects = value.add("plugin_effects", Value::array());
-        for (const PluginDevice& effect : track.plugin_effects) {
-            fill_plugin(effects.push(Value::object(true)), effect);
+    // The track's Devices in chain order (TRK-1), only when it has some.
+    if (!track.devices.empty()) {
+        Value& chain = value.add("chain", Value::array());
+        for (const Device& device : track.devices) {
+            fill_device(chain.push(Value::object(true)), device);
         }
     }
     // A MIDI Track's output, only when it has one (TRK-12).
@@ -490,6 +494,129 @@ fs::path path(const Value& object, std::string_view key)
         invalid(member(object, key), quoted(key) + " must name a file");
     }
     return path_from_utf8(name);
+}
+
+// Reads what a kind of Device describes of itself (devices.hpp) over a Device
+// that already has its defaults, which a setting left out keeps. A setting
+// outside its limits is refused before it is narrowed to the setting's type.
+class DeviceReader {
+    // First, as what it returns has to be known where it is used.
+    [[nodiscard]] auto limits() const
+    {
+        return detail::DeviceLimits([&object = object_](std::string_view key,
+                                                        const std::string& message) {
+            invalid(member(object, key), message);
+        });
+    }
+
+public:
+    explicit DeviceReader(const Value& object) : object_(object) {}
+
+    void output(std::string_view key, std::optional<std::string>& name) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        name.reset();
+        if (!member(object_, key).is_null()) {
+            name = engine::text(object_, key);
+        }
+        limits().output(key, name);
+    }
+    template <typename... Limits>
+    void number(std::string_view key, double& value, Limits... least_most) const
+    {
+        if (has(key)) {
+            value = engine::number(object_, key);
+            limits().number(key, value, least_most...);
+        }
+    }
+    template <typename Whole>
+    void whole(std::string_view key, Whole& value, int least, int most) const
+    {
+        if (has(key)) {
+            const double read = engine::number(object_, key);
+            limits().whole(key, read, least, most);
+            value = static_cast<Whole>(read);
+        }
+    }
+    template <typename Whole, typename Allowed>
+    void choice(std::string_view key, Whole& value, const Allowed& allowed) const
+    {
+        if (has(key)) {
+            const double read = engine::number(object_, key);
+            limits().choice(key, read, allowed);
+            value = static_cast<Whole>(read);
+        }
+    }
+    template <typename Word, std::size_t Count>
+    void word(std::string_view key, Word& value,
+              const std::array<SettingWord<Word>, Count>& words) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        const std::string& read = engine::text(object_, key);
+        for (const SettingWord<Word>& one : words) {
+            if (read == one.word) {
+                value = one.value;
+                return;
+            }
+        }
+        invalid(member(object_, key), quoted(key) + " must be " + limits().choices(words));
+    }
+    // It may not be empty, so it may not be left out either.
+    void name(std::string_view key, std::string& value) const
+    {
+        value = engine::text(object_, key);
+        limits().name(key, value);
+    }
+    void text(std::string_view key, std::string& value) const
+    {
+        if (has(key)) {
+            value = engine::text(object_, key);
+        }
+    }
+    void flag(std::string_view key, bool& value, bool) const
+    {
+        if (has(key)) {
+            value = boolean(object_, key);
+        }
+    }
+    template <typename Item>
+    void each(std::string_view key, std::vector<Item>& items, std::size_t most) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        const std::vector<Value>& list = array(object_, key);
+        limits().count(key, list.size(), most);
+        items.assign(list.size(), Item{});
+        for (std::size_t n = 0; n < list.size(); ++n) {
+            if (list[n].kind() != Value::Kind::object) {
+                invalid(list[n], quoted(key) + " lists objects in { }");
+            }
+            const DeviceReader reader(list[n]);
+            Item::describe(items[n], reader);
+        }
+    }
+
+private:
+    [[nodiscard]] bool has(std::string_view key) const { return object_.find(key) != nullptr; }
+
+    const Value& object_;
+};
+
+// A Device of the kind the document names, with its defaults.
+template <std::size_t Index = 0>
+Device blank_device(const Value& value, const std::string& kind)
+{
+    if constexpr (Index == std::variant_size_v<Device>) {
+        invalid(member(value, "kind"), "there is no kind of device \"" + kind + "\"");
+    } else {
+        using Kind = std::variant_alternative_t<Index, Device>;
+        return kind == Kind::kind ? Device{Kind{}} : blank_device<Index + 1>(value, kind);
+    }
 }
 
 // Every id in the document, which must differ and be below next_id.
@@ -742,40 +869,7 @@ private:
         track.mixer.mute = boolean(mixer, "mute");
         track.mixer.solo = boolean(mixer, "solo");
 
-        if (value.find("cv_levels") != nullptr) {
-            for (const Value& device : array(value, "cv_levels")) {
-                track.cv_level_devices.push_back(read_cv_level_device(device, ids));
-            }
-        }
-
-        if (value.find("clocks") != nullptr) {
-            for (const Value& device : array(value, "clocks")) {
-                track.clock_devices.push_back(read_clock_device(device, ids));
-            }
-        }
-
-        if (value.find("instrument") != nullptr) {
-            const Value& instrument = member(value, "instrument");
-            if (track.kind != TrackKind::midi) {
-                invalid(instrument, "only a MIDI Track has an Instrument");
-            }
-            track.instrument = read_plugin(instrument, ids);
-        }
-        if (value.find("pitch_gate") != nullptr) {
-            const Value& device = member(value, "pitch_gate");
-            if (track.kind != TrackKind::midi) {
-                invalid(device, "only a MIDI Track has a pitch and gate device");
-            }
-            if (track.instrument) {
-                invalid(device, "a track has an Instrument or a pitch and gate device, not both");
-            }
-            track.pitch_gate = read_pitch_gate_device(device, ids);
-        }
-        if (value.find("plugin_effects") != nullptr) {
-            for (const Value& effect : array(value, "plugin_effects")) {
-                track.plugin_effects.push_back(read_plugin(effect, ids));
-            }
-        }
+        read_devices(value, track, ids);
 
         if (value.find("midi_output") != nullptr) {
             const Value& output = member(value, "midi_output");
@@ -821,6 +915,53 @@ private:
             }
         }
         return track;
+    }
+
+    // The track's Devices. Each kind had a key of its own before the chain had
+    // one: "instrument", "pitch_gate", "plugin_effects", "cv_levels" and
+    // "clocks" are still read, and never written.
+    static void read_devices(const Value& value, Track& track, Ids& ids)
+    {
+        const auto add = [&track, &ids](const Value& entry, Device device) {
+            set_id(device, DeviceId{ids.take(entry)});
+            const DeviceReader reader(entry);
+            std::visit(
+                [&reader](auto& kind) {
+                    std::remove_cvref_t<decltype(kind)>::describe(kind, reader);
+                },
+                device);
+            if (takes_instrument_position(device)) {
+                if (track.kind != TrackKind::midi) {
+                    invalid(entry, "only a MIDI Track has an Instrument");
+                }
+                if (!track.devices.empty()) {
+                    invalid(entry, "a track has one Instrument, first in its chain");
+                }
+            }
+            track.devices.push_back(std::move(device));
+        };
+        const auto add_list = [&value, &add](std::string_view key, const Device& blank) {
+            if (value.find(key) != nullptr) {
+                for (const Value& entry : array(value, key)) {
+                    add(entry, blank);
+                }
+            }
+        };
+
+        if (value.find("chain") != nullptr) {
+            for (const Value& entry : array(value, "chain")) {
+                add(entry, blank_device(entry, text(entry, "kind")));
+            }
+        }
+        if (const Value* const instrument = value.find("instrument")) {
+            add(*instrument, PluginDevice{.role = PluginRole::instrument});
+        }
+        if (const Value* const pitch_gate = value.find("pitch_gate")) {
+            add(*pitch_gate, PitchGateDevice{});
+        }
+        add_list("plugin_effects", PluginDevice{});
+        add_list("cv_levels", CvLevelDevice{});
+        add_list("clocks", ClockDevice{});
     }
 
     static Lfo read_lfo(const Value& value, Ids& ids)
@@ -870,154 +1011,6 @@ private:
             invalid(member(value, "strength"), "an Amount's strength is from -1 to 1");
         }
         return amount;
-    }
-
-    static PluginDevice read_plugin(const Value& value, Ids& ids)
-    {
-        PluginDevice plugin;
-        plugin.id = DeviceId{ids.take(value)};
-        const auto format = plugin_format_from_word(text(value, "format"));
-        if (!format) {
-            invalid(member(value, "format"), "a plugin's format is \"clap\" or \"vst3\"");
-        }
-        plugin.format = *format;
-        plugin.plugin_id = text(value, "plugin");
-        if (plugin.plugin_id.empty()) {
-            invalid(member(value, "plugin"), "\"plugin\" must name a plugin");
-        }
-        plugin.name = text(value, "name");
-        if (value.find("enabled") != nullptr) {
-            plugin.enabled = boolean(value, "enabled");
-        }
-        return plugin;
-    }
-
-    // A setting that may be left out, as the document of an earlier version
-    // does: the default then. In range, or the document is refused.
-    static double setting(const Value& device, std::string_view key, double fallback, double least,
-                          double most)
-    {
-        if (device.find(key) == nullptr) {
-            return fallback;
-        }
-        const double value = number(device, key);
-        if (!(value >= least && value <= most)) {
-            invalid(member(device, key), quoted(key) + " must be from " + std::to_string(least) +
-                                             " to " + std::to_string(most));
-        }
-        return value;
-    }
-
-    static std::optional<std::string> output_name(const Value& voice, std::string_view key)
-    {
-        if (voice.find(key) == nullptr || voice.find(key)->is_null()) {
-            return std::nullopt;
-        }
-        const std::string& name = text(voice, key);
-        if (name.empty()) {
-            invalid(member(voice, key), quoted(key) + " must name a CV output, or be null");
-        }
-        return name;
-    }
-
-    static PitchGateDevice read_pitch_gate_device(const Value& value, Ids& ids)
-    {
-        PitchGateDevice device;
-        device.id = DeviceId{ids.take(value)};
-        if (value.find("reference_note") != nullptr) {
-            const std::uint64_t note = whole_number(value, "reference_note");
-            if (note > PitchGateDevice::max_reference_note) {
-                invalid(member(value, "reference_note"), "\"reference_note\" must be from 0 to 127");
-            }
-            device.reference_note = static_cast<std::uint8_t>(note);
-        }
-        const double transpose = setting(value, "transpose", 0.0, -PitchGateDevice::max_transpose,
-                                         PitchGateDevice::max_transpose);
-        if (transpose != std::floor(transpose)) {
-            invalid(member(value, "transpose"), "\"transpose\" must be a whole number of semitones");
-        }
-        device.transpose = static_cast<int>(transpose);
-        device.fine_tune_cents = setting(value, "fine_tune_cents", 0.0,
-                                         -PitchGateDevice::max_fine_tune_cents,
-                                         PitchGateDevice::max_fine_tune_cents);
-        device.bend_range = setting(value, "bend_range", PitchGateDevice::default_bend_range, 0.0,
-                                    PitchGateDevice::max_bend_range);
-        device.gate_volts = setting(value, "gate_volts", PitchGateDevice::default_gate_volts,
-                                    PitchGateDevice::min_gate_volts,
-                                    PitchGateDevice::max_gate_volts);
-        device.retrigger_ms = setting(value, "retrigger_ms", PitchGateDevice::default_retrigger_ms,
-                                      0.0, PitchGateDevice::max_retrigger_ms);
-        device.velocity_max_volts = setting(
-            value, "velocity_max_volts", PitchGateDevice::default_velocity_max_volts,
-            PitchGateDevice::min_velocity_max_volts, PitchGateDevice::max_velocity_max_volts);
-        if (value.find("voices") != nullptr) {
-            const std::vector<Value>& voices = array(value, "voices");
-            if (voices.empty() || voices.size() > PitchGateDevice::max_voices) {
-                invalid(member(value, "voices"),
-                        "\"voices\" must list " + std::to_string(PitchGateDevice::max_voices)
-                            + " voice(s)");
-            }
-            device.voices.clear();
-            for (const Value& voice : voices) {
-                device.voices.push_back({.pitch = output_name(voice, "pitch"),
-                                         .gate = output_name(voice, "gate"),
-                                         .velocity = output_name(voice, "velocity")});
-            }
-        }
-        return device;
-    }
-
-    static ClockDevice read_clock_device(const Value& value, Ids& ids)
-    {
-        ClockDevice device;
-        device.id = DeviceId{ids.take(value)};
-        if (value.find("output") != nullptr && !member(value, "output").is_null()) {
-            device.output = text(value, "output");
-            if (device.output->empty()) {
-                invalid(member(value, "output"), "\"output\" must name a CV output, or be null");
-            }
-        }
-        if (value.find("pulses_per_quarter") != nullptr) {
-            const std::uint64_t rate = whole_number(value, "pulses_per_quarter");
-            if (rate > 255 || !ClockDevice::is_rate(static_cast<int>(rate))) {
-                invalid(member(value, "pulses_per_quarter"),
-                        "\"pulses_per_quarter\" must be 1, 2, 4, 8, 12, 24 or 48");
-            }
-            device.pulses_per_quarter = static_cast<std::uint8_t>(rate);
-        }
-        if (value.find("width_mode") != nullptr) {
-            const std::string& mode = text(value, "width_mode");
-            if (mode == "milliseconds") {
-                device.width_mode = ClockWidthMode::milliseconds;
-            } else if (mode != "percent") {
-                invalid(member(value, "width_mode"),
-                        "\"width_mode\" must be \"percent\" or \"milliseconds\"");
-            }
-        }
-        device.width_percent = setting(value, "width_percent", ClockDevice::default_width_percent,
-                                       ClockDevice::min_width_percent,
-                                       ClockDevice::max_width_percent);
-        device.width_ms = setting(value, "width_ms", ClockDevice::default_width_ms,
-                                  ClockDevice::min_width_ms, ClockDevice::max_width_ms);
-        return device;
-    }
-
-    static CvLevelDevice read_cv_level_device(const Value& value, Ids& ids)
-    {
-        CvLevelDevice device;
-        device.id = DeviceId{ids.take(value)};
-        const Value& output = member(value, "output");
-        if (!output.is_null()) {
-            device.output = text(value, "output");
-            if (device.output->empty()) {
-                invalid(output, "\"output\" must name a CV output, or be null");
-            }
-        }
-        device.level_volts = number(value, "level_volts");
-        if (!std::isfinite(device.level_volts)) {
-            invalid(member(value, "level_volts"), "\"level_volts\" must be a finite number");
-        }
-        return device;
     }
 
     static MidiClip read_midi_clip(const Value& value, Ids& ids)
@@ -1302,11 +1295,8 @@ std::vector<DeviceId> plugin_devices(const Project& project)
 {
     std::vector<DeviceId> ids;
     for (const Track& track : project.tracks()) {
-        if (track.instrument) {
-            ids.push_back(track.instrument->id);
-        }
-        for (const PluginDevice& device : track.plugin_effects) {
-            ids.push_back(device.id);
+        for (const PluginDevice* const plugin : track.devices_of<PluginDevice>()) {
+            ids.push_back(plugin->id);
         }
     }
     return ids;

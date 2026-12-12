@@ -35,6 +35,7 @@ using evenflow::engine::AudioCallback;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClockDevice;
 using evenflow::engine::ClockWidthMode;
+using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DeviceId;
 using evenflow::engine::Engine;
 using evenflow::engine::LoopbackDevice;
@@ -98,7 +99,7 @@ struct Rig {
     Rig() : project(folder.path(), 1), track(project.add_audio_track("Clock track"))
     {
         project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
-        device_id = project.add_clock_device(track, "Clock");
+        device_id = project.add_device(track, ClockDevice{.output = "Clock"});
         engine.set_cv_outputs({{"Clock", clock_channel, 10.0}, {"Other", other_channel, 10.0}});
     }
     ~Rig() { device.stop(); }
@@ -162,76 +163,81 @@ TEST_CASE("The clock device sits on any track and keeps its settings", "[engine]
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
 
-    const DeviceId first = project.add_clock_device(audio);
-    const DeviceId second = project.add_clock_device(midi, "Clock 1");
+    const DeviceId first = project.add_device(audio, ClockDevice{});
+    const DeviceId second = project.add_device(midi, ClockDevice{.output = "Clock 1"});
     CHECK(first != second);
-    const ClockDevice& fresh = project.track(audio).clock_devices.at(0);
+    const ClockDevice& fresh = *project.track(audio).devices_of<ClockDevice>().at(0);
     CHECK(fresh.output == std::nullopt);
     CHECK(fresh.pulses_per_quarter == 4);
     CHECK(fresh.width_mode == ClockWidthMode::percent);
     CHECK(fresh.width_percent == 50.0);
     CHECK(fresh.width_ms == 5.0);
-    CHECK(project.track(midi).clock_devices.at(0).output == "Clock 1");
+    CHECK(project.track(midi).devices_of<ClockDevice>().at(0)->output == "Clock 1");
 
-    project.set_clock_output(audio, first, "Out");
-    project.set_clock_rate(audio, first, 48);
-    project.set_clock_width_mode(audio, first, ClockWidthMode::milliseconds);
-    project.set_clock_width_percent(audio, first, 25.0);
-    project.set_clock_width_ms(audio, first, 12.5);
-    const ClockDevice& set = project.track(audio).clock_devices.at(0);
+    project.set_device(audio, first, &ClockDevice::output, "Out");
+    project.set_device(audio, first, &ClockDevice::pulses_per_quarter, 48);
+    project.set_device(audio, first, &ClockDevice::width_mode, ClockWidthMode::milliseconds);
+    project.set_device(audio, first, &ClockDevice::width_percent, 25.0);
+    project.set_device(audio, first, &ClockDevice::width_ms, 12.5);
+    const ClockDevice& set = *project.track(audio).devices_of<ClockDevice>().at(0);
     CHECK(set.output == "Out");
     CHECK(set.pulses_per_quarter == 48);
     CHECK(set.width_mode == ClockWidthMode::milliseconds);
     CHECK(set.width_percent == 25.0);
     CHECK(set.width_ms == 12.5);
 
-    project.remove_clock_device(audio, first);
-    CHECK(project.track(audio).clock_devices.empty());
-    CHECK(project.track(midi).clock_devices.size() == 1);
+    project.remove_device(audio, first);
+    CHECK(project.track(audio).devices_of<ClockDevice>().empty());
+    CHECK(project.track(midi).devices_of<ClockDevice>().size() == 1);
 }
 
 TEST_CASE("A duplicated track has clock devices of its own", "[engine][CV-30]")
 {
     Project project("clock-device-test", 1);
     const TrackId track = project.add_audio_track("Audio");
-    const DeviceId device = project.add_clock_device(track, "A");
-    project.set_clock_rate(track, device, 24);
+    const DeviceId device = project.add_device(track, ClockDevice{.output = "A"});
+    project.set_device(track, device, &ClockDevice::pulses_per_quarter, 24);
 
     const TrackId copy = project.duplicate_track(track);
-    REQUIRE(project.track(copy).clock_devices.size() == 1);
-    const ClockDevice copied = project.track(copy).clock_devices[0];
+    REQUIRE(project.track(copy).devices_of<ClockDevice>().size() == 1);
+    const ClockDevice copied = *project.track(copy).devices_of<ClockDevice>()[0];
     CHECK(copied.id != device);
     CHECK(copied.output == "A");
     CHECK(copied.pulses_per_quarter == 24);
-    project.set_clock_rate(copy, copied.id, 2);
-    CHECK(project.track(track).clock_devices[0].pulses_per_quarter == 24);
+    project.set_device(copy, copied.id, &ClockDevice::pulses_per_quarter, 2);
+    CHECK(project.track(track).devices_of<ClockDevice>()[0]->pulses_per_quarter == 24);
 }
 
 TEST_CASE("The clock device refuses a rate or width it cannot hold", "[engine][CV-31]")
 {
     Project project("clock-device-test", 1);
     const TrackId track = project.add_audio_track("Audio");
-    const DeviceId device = project.add_clock_device(track, "A");
+    const DeviceId device = project.add_device(track, ClockDevice{.output = "A"});
 
-    for (const int rate : {-1, 0, 3, 5, 6, 16, 47, 49, 96, 260}) {
-        INFO("rate " << rate);
-        CHECK_THROWS_AS(project.set_clock_rate(track, device, rate), std::invalid_argument);
+    for (const std::uint8_t rate : std::vector<std::uint8_t>{0, 3, 5, 6, 16, 47, 49, 96, 255}) {
+        INFO("rate " << int{rate});
+        CHECK_THROWS_AS(project.set_device(track, device, &ClockDevice::pulses_per_quarter, rate),
+                        std::invalid_argument);
     }
     for (const double percent : {0.0, 0.5, 99.5, 100.0, -5.0, std::nan("")}) {
-        CHECK_THROWS_AS(project.set_clock_width_percent(track, device, percent),
+        CHECK_THROWS_AS(project.set_device(track, device, &ClockDevice::width_percent, percent),
                         std::invalid_argument);
     }
     for (const double ms : {0.0, 0.05, 1000.5, -1.0, std::nan("")}) {
-        CHECK_THROWS_AS(project.set_clock_width_ms(track, device, ms), std::invalid_argument);
+        CHECK_THROWS_AS(project.set_device(track, device, &ClockDevice::width_ms, ms),
+                        std::invalid_argument);
     }
-    CHECK_THROWS_AS(project.set_clock_output(track, device, ""), std::invalid_argument);
-    CHECK_THROWS_AS(project.add_clock_device(track, ""), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_clock_rate(track, DeviceId{999}, 4), std::out_of_range);
-    CHECK_THROWS_AS(project.set_clock_rate(TrackId{999}, device, 4), std::out_of_range);
-    CHECK_THROWS_AS(project.remove_clock_device(track, DeviceId{999}), std::out_of_range);
-    CHECK_THROWS_AS(project.add_clock_device(TrackId{999}), std::out_of_range);
+    CHECK_THROWS_AS(project.set_device(track, device, &ClockDevice::output, ""),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.add_device(track, ClockDevice{.output = ""}), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_device(track, DeviceId{999}, &ClockDevice::pulses_per_quarter, 4),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.set_device(TrackId{999}, device, &ClockDevice::pulses_per_quarter, 4),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.remove_device(track, DeviceId{999}), std::out_of_range);
+    CHECK_THROWS_AS(project.add_device(TrackId{999}, ClockDevice{}), std::out_of_range);
     // Nothing changed.
-    const ClockDevice& kept = project.track(track).clock_devices.at(0);
+    const ClockDevice& kept = *project.track(track).devices_of<ClockDevice>().at(0);
     CHECK(kept.pulses_per_quarter == 4);
     CHECK(kept.width_percent == 50.0);
     CHECK(kept.width_ms == 5.0);
@@ -248,10 +254,10 @@ TEST_CASE("Every rate divides the quarter note into whole ticks", "[engine][CV-3
 TEST_CASE("Pulses rise on the expected samples for each rate, from the downbeat",
           "[engine][CV-30][CV-31][CV-5]")
 {
-    const int rate = GENERATE(1, 2, 4, 8, 12, 24, 48);
-    INFO("rate " << rate);
+    const std::uint8_t rate = GENERATE(as<std::uint8_t>{}, 1, 2, 4, 8, 12, 24, 48);
+    INFO("rate " << int{rate});
     Rig rig;
-    rig.project.set_clock_rate(rig.track, rig.device_id, rate);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::pulses_per_quarter, rate);
     rig.play();
     const std::size_t frames = 2 * quarter_frames + 1000;
     rig.run(frames);
@@ -276,7 +282,7 @@ TEST_CASE("A percentage width is that share of the pulse period", "[engine][CV-3
     const double percent = GENERATE(1.0, 10.0, 25.0, 50.0, 75.0, 99.0);
     INFO("percent " << percent);
     Rig rig;
-    rig.project.set_clock_width_percent(rig.track, rig.device_id, percent);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_percent, percent);
     rig.play();
     rig.run(4 * 6000);
     // The default rate: 6000 frames between pulses.
@@ -291,7 +297,8 @@ TEST_CASE("A percentage width is that share of the pulse period", "[engine][CV-3
 TEST_CASE("A fixed width is that time, 5 ms by default", "[engine][CV-31]")
 {
     Rig rig;
-    rig.project.set_clock_width_mode(rig.track, rig.device_id, ClockWidthMode::milliseconds);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_mode,
+                           ClockWidthMode::milliseconds);
     rig.play();
     rig.run(3 * 6000);
     // 5 ms is 240 frames at 48 kHz.
@@ -304,8 +311,9 @@ TEST_CASE("A fixed width is that time, 5 ms by default", "[engine][CV-31]")
 TEST_CASE("A fixed width of another time follows the setting", "[engine][CV-31]")
 {
     Rig rig;
-    rig.project.set_clock_width_mode(rig.track, rig.device_id, ClockWidthMode::milliseconds);
-    rig.project.set_clock_width_ms(rig.track, rig.device_id, 0.5);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_mode,
+                           ClockWidthMode::milliseconds);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_ms, 0.5);
     rig.play();
     rig.run(2 * 6000);
     CHECK(rig.high_frames(0, 6000) == 24);
@@ -316,9 +324,12 @@ TEST_CASE("A width that would reach the next pulse leaves the output low between
           "[engine][CV-31]")
 {
     Rig rig;
-    rig.project.set_clock_rate(rig.track, rig.device_id, 48); // 500 frames apart
-    rig.project.set_clock_width_mode(rig.track, rig.device_id, ClockWidthMode::milliseconds);
-    rig.project.set_clock_width_ms(rig.track, rig.device_id, ClockDevice::max_width_ms);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::pulses_per_quarter,
+                           48); // 500 frames apart
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_mode,
+                           ClockWidthMode::milliseconds);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_ms,
+                           ClockDevice::max_width_ms);
     rig.play();
     rig.run(10000);
     // Held high but for the last frame of each period, so each pulse still
@@ -333,9 +344,9 @@ TEST_CASE("A width that would reach the next pulse leaves the output low between
     // The same at the widest percentage, at a rate fast enough for one frame to
     // matter.
     Rig narrow;
-    narrow.project.set_clock_rate(narrow.track, narrow.device_id, 48);
-    narrow.project.set_clock_width_percent(narrow.track, narrow.device_id,
-                                           ClockDevice::max_width_percent);
+    narrow.project.set_device(narrow.track, narrow.device_id, &ClockDevice::pulses_per_quarter, 48);
+    narrow.project.set_device(narrow.track, narrow.device_id, &ClockDevice::width_percent,
+                              ClockDevice::max_width_percent);
     narrow.play();
     narrow.run(5000);
     CHECK(narrow.rises(5000).size() == 10);
@@ -364,8 +375,8 @@ TEST_CASE("A tempo rise during a wide pulse still leaves the output low before t
                                          std::pair<std::size_t, std::size_t>{4736, 15552});
     CAPTURE(change, next);
     Rig rig;
-    rig.project.set_clock_rate(rig.track, rig.device_id, 1);
-    rig.project.set_clock_width_percent(rig.track, rig.device_id, 99.0);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::pulses_per_quarter, 1);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_percent, 99.0);
     rig.engine.transport().set_tempo(evenflow::engine::Tempo::from_bpm(60.0));
     rig.play();
     rig.device.step(change);
@@ -387,7 +398,7 @@ TEST_CASE("Nothing is sent while the transport is stopped", "[engine][CV-33]")
 TEST_CASE("Stopping sets the output to 0 V at once, in the middle of a pulse", "[engine][CV-33]")
 {
     Rig rig;
-    rig.project.set_clock_width_percent(rig.track, rig.device_id, 99.0);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_percent, 99.0);
     rig.play();
     rig.run(1024);
     REQUIRE(rig.all(clock_channel, 0, 1024, high));
@@ -424,14 +435,14 @@ TEST_CASE("Playing on after a stop in the middle of a pulse waits for the next o
 TEST_CASE("A device with no output sends nothing", "[engine][CV-30]")
 {
     Rig rig;
-    rig.project.set_clock_output(rig.track, rig.device_id, std::nullopt);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::output, std::nullopt);
     rig.play();
     rig.run(8000);
     CHECK(rig.all(clock_channel, 0, 8000, 0.0f));
     CHECK(rig.all(other_channel, 0, 8000, 0.0f));
 
     // And one naming an output the device does not have.
-    rig.project.set_clock_output(rig.track, rig.device_id, "Not there");
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::output, "Not there");
     rig.update();
     rig.device.step(8000);
     CHECK(rig.all(clock_channel, 8000, 16000, 0.0f));
@@ -440,7 +451,7 @@ TEST_CASE("A device with no output sends nothing", "[engine][CV-30]")
 TEST_CASE("The pulses add to a CV level device sending to the same output", "[engine][CV-30][CV-20]")
 {
     Rig rig;
-    (void)rig.project.add_cv_level_device(rig.track, "Clock", 1.0);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Clock", .level_volts = 1.0});
     rig.play();
     rig.run(6000);
     CHECK(rig.all(clock_channel, 0, 3000, sample(6.0)));
@@ -465,10 +476,10 @@ TEST_CASE("A graph swap in the middle of a pulse neither cuts it nor repeats it"
     rig.run(1000); // 3000 frames of pulse to go
     // An edit of something else, then one of the width itself (no effect on the
     // pulse in progress), each a new graph.
-    (void)rig.project.add_cv_level_device(rig.track, "Other", 0.0);
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Other", .level_volts = 0.0});
     rig.update();
     rig.device.step(500);
-    rig.project.set_clock_width_percent(rig.track, rig.device_id, 50.0);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::width_percent, 50.0);
     rig.update();
     rig.device.step(6000);
     const std::size_t frames = 7500 - block_frames;

@@ -63,8 +63,8 @@ void fill(Fixture& f)
                                           .velocity = 90});
     }
     (void)p.set_instrument(midi, plugin("org.test.synth", {"instrument"}));
-    (void)p.add_cv_level_device(midi, std::string("CV 1"), 2.5);
-    (void)p.add_clock_device(midi, std::string("Clock 1"));
+    (void)p.add_device(midi, CvLevelDevice{.output = std::string("CV 1"), .level_volts = 2.5});
+    (void)p.add_device(midi, ClockDevice{.output = std::string("Clock 1")});
 
     p.rename_scene(2, "Chorus");
     p.set_tempo(Tempo::from_bpm(97.0));

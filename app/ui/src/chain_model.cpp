@@ -14,12 +14,8 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const could_not = "That could not be done to this track.";
 
-template <class Devices>
-const auto* device_in(const Devices& devices, engine::DeviceId id)
-{
-    const auto found = std::ranges::find(devices, id, &Devices::value_type::id);
-    return found == devices.end() ? nullptr : &*found;
-}
+const char* const effect_gone = "That effect is no longer on the track.";
+const char* const no_pitch_gate = "That track has no pitch and gate device.";
 
 std::string quoted(const std::string& name)
 {
@@ -127,15 +123,15 @@ ChainModel::View ChainModel::view() const
     view.target = {session_.generation(), track.id};
     view.track_name = track.name;
     view.takes_instrument = midi;
-    if (track.instrument) {
-        view.instrument = status_of(*track.instrument, missing, loading);
-        view.instrument_enabled = track.instrument->enabled;
-        view.instrument_id = track.instrument->plugin_id;
-        view.instrument_device = track.instrument->id;
+    if (const engine::PluginDevice* const instrument = track.instrument()) {
+        view.instrument = status_of(*instrument, missing, loading);
+        view.instrument_enabled = instrument->enabled;
+        view.instrument_id = instrument->plugin_id;
+        view.instrument_device = instrument->id;
     }
 
-    if (track.pitch_gate) {
-        const engine::PitchGateDevice& device = *track.pitch_gate;
+    if (const engine::PitchGateDevice* const pitch_gate = track.pitch_gate()) {
+        const engine::PitchGateDevice& device = *pitch_gate;
         PitchGateView shown;
         shown.id = device.id;
         const auto output_of = [&](const std::optional<std::string>& name) {
@@ -160,7 +156,8 @@ ChainModel::View ChainModel::view() const
     }
 
     view.midi_output.shown = midi;
-    view.midi_output.in_use = midi && !track.instrument && !track.pitch_gate;
+    view.midi_output.in_use = midi && track.instrument() == nullptr
+                              && track.pitch_gate() == nullptr;
     view.midi_output.target = track.midi_output;
     view.midi_output.port_found =
         !track.midi_output
@@ -168,45 +165,42 @@ ChainModel::View ChainModel::view() const
                != available.midi_ports.end();
     view.midi_ports = available.midi_ports;
 
-    view.takes_effects = !midi || track.instrument.has_value();
-    for (const engine::PluginDevice& effect : track.plugin_effects) {
-        view.effects.push_back({effect.id, status_of(effect, missing, loading), effect.enabled});
+    view.takes_effects = !midi || track.instrument() != nullptr;
+    for (const engine::PluginDevice* const effect : track.effects()) {
+        view.effects.push_back({effect->id, status_of(*effect, missing, loading), effect->enabled});
     }
 
     view.cv_outputs = available.cv;
-    for (const engine::CvLevelDevice& device : track.cv_level_devices) {
-        CvDeviceView shown;
-        shown.id = device.id;
-        shown.output = device.output;
-        shown.level_volts = device.level_volts;
-        if (device.output) {
-            const auto output = std::ranges::find(available.cv, *device.output,
-                                                  &CvOutputChoice::name);
+    // The output a device sends to, whether it is there and how far it reaches.
+    const auto show_output = [&available](auto& shown, const std::optional<std::string>& name) {
+        shown.output = name;
+        if (name) {
+            const auto output = std::ranges::find(available.cv, *name, &CvOutputChoice::name);
             shown.output_found = output != available.cv.end();
             if (shown.output_found) {
                 shown.span_volts = output->span_volts;
             }
         }
+    };
+    for (const engine::CvLevelDevice* const level : track.devices_of<engine::CvLevelDevice>()) {
+        const engine::CvLevelDevice& device = *level;
+        CvDeviceView shown;
+        shown.id = device.id;
+        shown.level_volts = device.level_volts;
+        show_output(shown, device.output);
         shown.clipping = std::abs(shown.level_volts) > shown.span_volts;
         shown.control = cv_level_control(shown.span_volts);
         view.cv_devices.push_back(std::move(shown));
     }
-    for (const engine::ClockDevice& device : track.clock_devices) {
+    for (const engine::ClockDevice* const clock : track.devices_of<engine::ClockDevice>()) {
+        const engine::ClockDevice& device = *clock;
         ClockView shown;
         shown.id = device.id;
-        shown.output = device.output;
         shown.pulses_per_quarter = device.pulses_per_quarter;
         shown.width_mode = device.width_mode;
         shown.width_percent = device.width_percent;
         shown.width_ms = device.width_ms;
-        if (device.output) {
-            const auto output = std::ranges::find(available.cv, *device.output,
-                                                  &CvOutputChoice::name);
-            shown.output_found = output != available.cv.end();
-            if (shown.output_found) {
-                shown.span_volts = output->span_volts;
-            }
-        }
+        show_output(shown, device.output);
         shown.clipping = engine::ClockDevice::high_volts > shown.span_volts;
         shown.width_control = clock_width_control(device.width_mode);
         view.clock_devices.push_back(std::move(shown));
@@ -232,6 +226,64 @@ std::string ChainModel::edit(const Target& target, std::string name, Make&& make
     }
 }
 
+template <class Kind, class Change>
+std::string ChainModel::change_device(const Target& target, engine::DeviceId device,
+                                      std::string name, Change&& change, const char* gone,
+                                      Gesture gesture, Delivery delivery)
+{
+    return edit(
+        target, std::move(name),
+        [&](const engine::Track& track) -> std::string {
+            const Kind* const now = track.device<Kind>(device);
+            if (now == nullptr) {
+                return gone;
+            }
+            Kind changed = *now;
+            if (std::string refused = change(changed); !refused.empty()) {
+                return refused;
+            }
+            if (changed != *now) {
+                session_.project().change_device<Kind>(
+                    target.track, device, [&](Kind& kept) { kept = std::move(changed); });
+            }
+            return {};
+        },
+        gesture, delivery);
+}
+
+template <class Kind>
+std::string ChainModel::remove_device(const Target& target, engine::DeviceId device,
+                                      std::string name, const char* gone)
+{
+    return edit(target, std::move(name), [&](const engine::Track& track) -> std::string {
+        if (track.device<Kind>(device) == nullptr) {
+            return gone;
+        }
+        session_.project().remove_device(target.track, device);
+        return {};
+    });
+}
+
+std::string ChainModel::send_to(std::optional<std::string>& output,
+                                const std::optional<std::string>& chosen) const
+{
+    if (chosen) {
+        const DeviceOutputs available = outputs();
+        if (std::ranges::find(available.cv, *chosen, &CvOutputChoice::name)
+            == available.cv.end()) {
+            return quoted(*chosen) + " is not a CV output of the audio device.";
+        }
+    }
+    output = chosen;
+    return {};
+}
+
+std::optional<std::string> ChainModel::cv_output(std::size_t index) const
+{
+    const DeviceOutputs available = outputs();
+    return index < available.cv.size() ? std::optional(available.cv[index].name) : std::nullopt;
+}
+
 // ---- Instrument ---------------------------------------------------------------
 
 std::string ChainModel::choose_instrument(const Target& target, const InstrumentChoice& choice)
@@ -241,8 +293,8 @@ std::string ChainModel::choose_instrument(const Target& target, const Instrument
         if (plugin == nullptr) {
             return quoted(choice.name) + " is no longer installed.";
         }
-        if (track.instrument && track.instrument->format == choice.format
-            && track.instrument->plugin_id == choice.id) {
+        const engine::PluginDevice* const now = track.instrument();
+        if (now != nullptr && now->format == choice.format && now->plugin_id == choice.id) {
             return {}; // already there: nothing to load again
         }
         if (track.kind != engine::TrackKind::midi) {
@@ -259,7 +311,7 @@ std::string ChainModel::choose_instrument(const Target& target, const Instrument
 std::string ChainModel::remove_instrument(const Target& target)
 {
     return edit(target, "Remove Instrument", [&](const engine::Track& track) -> std::string {
-        if (!track.instrument) {
+        if (track.instrument() == nullptr) {
             return {};
         }
         session_.project().remove_instrument(target.track);
@@ -326,21 +378,15 @@ std::string ChainModel::choose_pitch_gate_device(const Target& target)
         if (track.kind != engine::TrackKind::midi) {
             return "Only a MIDI Track has an Instrument.";
         }
-        if (track.pitch_gate) {
+        if (track.pitch_gate() != nullptr) {
             return {}; // already there
         }
-        const DeviceOutputs available = outputs();
-        (void)session_.project().set_pitch_gate_device(target.track);
         // A first device is worth hearing at once: pitch and gate on the first
         // two CV outputs.
-        if (available.cv.size() > 0) {
-            session_.project().set_pitch_gate_output(target.track, 0, engine::PitchGateOutput::pitch,
-                                                     available.cv[0].name);
-        }
-        if (available.cv.size() > 1) {
-            session_.project().set_pitch_gate_output(target.track, 0, engine::PitchGateOutput::gate,
-                                                     available.cv[1].name);
-        }
+        engine::PitchGateDevice device;
+        device.voices.front().pitch = cv_output(0);
+        device.voices.front().gate = cv_output(1);
+        (void)session_.project().add_device(target.track, std::move(device));
         return {};
     });
 }
@@ -349,17 +395,15 @@ std::string ChainModel::remove_pitch_gate_device(const Target& target)
 {
     return edit(target, "Remove Pitch and Gate Device",
                 [&](const engine::Track& track) -> std::string {
-        if (!track.pitch_gate) {
+        if (track.pitch_gate() == nullptr) {
             return {};
         }
-        session_.project().remove_pitch_gate_device(target.track);
+        session_.project().remove_instrument(target.track);
         return {};
     });
 }
 
 namespace {
-const char* const no_pitch_gate = "That track has no pitch and gate device.";
-
 const char* name_of(PitchGateSetting setting)
 {
     switch (setting) {
@@ -382,43 +426,30 @@ const char* name_of(PitchGateSetting setting)
 }
 } // namespace
 
-std::string ChainModel::set_pitch_gate_output(const Target& target, engine::PitchGateOutput which,
+engine::DeviceId ChainModel::pitch_gate_of(const Target& target) const
+{
+    const engine::Track* const track = find(target);
+    const engine::PitchGateDevice* const device = track != nullptr ? track->pitch_gate() : nullptr;
+    return device != nullptr ? device->id : engine::DeviceId{};
+}
+
+std::string ChainModel::set_pitch_gate_output(const Target& target, PitchGateOutput which,
                                               const std::optional<std::string>& output)
 {
-    return edit(target, "Change Pitch Gate Output",
-                [&](const engine::Track& track) -> std::string {
-        if (!track.pitch_gate) {
-            return no_pitch_gate;
-        }
-        if (output) {
-            const DeviceOutputs available = outputs();
-            if (std::ranges::find(available.cv, *output, &CvOutputChoice::name)
-                == available.cv.end()) {
-                return quoted(*output) + " is not a CV output of the audio device.";
-            }
-        }
-        const engine::PitchGateVoiceOutputs& voice = track.pitch_gate->voices.front();
-        const std::optional<std::string>& now =
-            which == engine::PitchGateOutput::pitch  ? voice.pitch
-            : which == engine::PitchGateOutput::gate ? voice.gate
-                                                     : voice.velocity;
-        if (now == output) {
-            return {};
-        }
-        session_.project().set_pitch_gate_output(target.track, 0, which, output);
-        return {};
-    });
+    return change_device<engine::PitchGateDevice>(
+        target, pitch_gate_of(target), "Change Pitch Gate Output",
+        [&](engine::PitchGateDevice& device) {
+            return send_to(device.voices.front().*which, output);
+        },
+        no_pitch_gate);
 }
 
 std::string ChainModel::set_pitch_gate_setting(const Target& target, PitchGateSetting setting,
                                                double value, Gesture gesture)
 {
-    return edit(
-        target, name_of(setting),
-        [&](const engine::Track& track) -> std::string {
-            if (!track.pitch_gate) {
-                return no_pitch_gate;
-            }
+    return change_device<engine::PitchGateDevice>(
+        target, pitch_gate_of(target), name_of(setting),
+        [&](engine::PitchGateDevice& device) -> std::string {
             if (!std::isfinite(value)) {
                 return "That is not a number.";
             }
@@ -429,33 +460,32 @@ std::string ChainModel::set_pitch_gate_setting(const Target& target, PitchGateSe
             if (spec.decimals == 0) {
                 value = std::round(value);
             }
-            engine::Project& project = session_.project();
             switch (setting) {
             case PitchGateSetting::reference_note:
-                project.set_pitch_gate_reference_note(target.track, static_cast<int>(value));
+                device.reference_note = static_cast<std::uint8_t>(value);
                 break;
             case PitchGateSetting::transpose:
-                project.set_pitch_gate_transpose(target.track, static_cast<int>(value));
+                device.transpose = static_cast<int>(value);
                 break;
             case PitchGateSetting::fine_tune:
-                project.set_pitch_gate_fine_tune(target.track, value);
+                device.fine_tune_cents = value;
                 break;
             case PitchGateSetting::bend_range:
-                project.set_pitch_gate_bend_range(target.track, value);
+                device.bend_range = value;
                 break;
             case PitchGateSetting::gate_volts:
-                project.set_pitch_gate_gate_volts(target.track, value);
+                device.gate_volts = value;
                 break;
             case PitchGateSetting::retrigger_ms:
-                project.set_pitch_gate_retrigger(target.track, value);
+                device.retrigger_ms = value;
                 break;
             case PitchGateSetting::velocity_max_volts:
-                project.set_pitch_gate_velocity_max(target.track, value);
+                device.velocity_max_volts = value;
                 break;
             }
             return {};
         },
-        gesture, Delivery::every(level_interval));
+        no_pitch_gate, gesture, Delivery::every(level_interval));
 }
 
 // ---- Audio effects ------------------------------------------------------------
@@ -470,10 +500,10 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
         if (!engine::is_audio_effect(*plugin)) {
             return quoted(choice.name) + " is not an audio effect.";
         }
-        if (track.kind == engine::TrackKind::midi && track.pitch_gate) {
+        if (track.kind == engine::TrackKind::midi && track.pitch_gate() != nullptr) {
             return "The pitch and gate device makes no audio for an effect to change.";
         }
-        if (track.kind == engine::TrackKind::midi && !track.instrument) {
+        if (track.kind == engine::TrackKind::midi && track.instrument() == nullptr) {
             return "Audio effects follow the Instrument: give this MIDI Track one first.";
         }
         (void)session_.project().add_plugin_effect(target.track, *plugin);
@@ -483,28 +513,27 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
 
 std::string ChainModel::remove_effect(const Target& target, engine::DeviceId device)
 {
-    return edit(target, "Remove Effect", [&](const engine::Track& track) -> std::string {
-        if (device_in(track.plugin_effects, device) == nullptr) {
-            return "That effect is no longer on the track.";
-        }
-        session_.project().remove_plugin_effect(target.track, device);
-        return {};
-    });
+    return remove_device<engine::PluginDevice>(target, device, "Remove Effect", effect_gone);
 }
 
 std::string ChainModel::move_effect(const Target& target, engine::DeviceId device,
                                     std::size_t index)
 {
     return edit(target, "Move Effect", [&](const engine::Track& track) -> std::string {
-        const auto found = std::ranges::find(track.plugin_effects, device, &engine::PluginDevice::id);
-        if (found == track.plugin_effects.end()) {
-            return "That effect is no longer on the track.";
+        const std::vector<const engine::PluginDevice*> effects = track.effects();
+        const auto found = std::ranges::find(effects, device, &engine::PluginDevice::id);
+        if (found == effects.end()) {
+            return effect_gone;
         }
-        const auto from = static_cast<std::size_t>(found - track.plugin_effects.begin());
-        if (std::min(index, track.plugin_effects.size() - 1) == from) {
+        const engine::DeviceId there = effects[std::min(index, effects.size() - 1)]->id;
+        if (there == device) {
             return {}; // where it is
         }
-        session_.project().move_plugin_effect(target.track, device, index);
+        // The other kinds of Device may stand between the effects: it takes the
+        // place in the chain of the effect that is there now.
+        const auto place = std::ranges::find(track.devices, there, engine::id_of);
+        session_.project().move_device(target.track, device,
+                                       static_cast<std::size_t>(place - track.devices.begin()));
         return {};
     });
 }
@@ -512,23 +541,12 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
 std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceId device,
                                            bool enabled)
 {
-    return edit(target, enabled ? "Switch Device On" : "Switch Device Off",
-                [&](const engine::Track& track) -> std::string {
-        const engine::PluginDevice* found = nullptr;
-        if (track.instrument && track.instrument->id == device) {
-            found = &*track.instrument;
-        } else {
-            found = device_in(track.plugin_effects, device);
-        }
-        if (found == nullptr) {
-            return "That device is no longer on the track.";
-        }
-        if (found->enabled == enabled) {
+    return change_device<engine::PluginDevice>(
+        target, device, enabled ? "Switch Device On" : "Switch Device Off",
+        [&](engine::PluginDevice& plugin) -> std::string {
+            plugin.enabled = enabled;
             return {};
-        }
-        session_.project().set_plugin_enabled(target.track, device, enabled);
-        return {};
-    });
+        });
 }
 
 // ---- CV level devices ---------------------------------------------------------
@@ -542,73 +560,41 @@ ControlSpec ChainModel::cv_level_control(double span_volts)
                        .decimals = 2};
 }
 
-namespace {
-const char* const device_gone = "That device is no longer on the track.";
-}
-
 std::string ChainModel::add_cv_level_device(const Target& target)
 {
     return edit(target, "Add CV Level Device", [&](const engine::Track&) -> std::string {
-        const DeviceOutputs available = outputs();
-        std::optional<std::string> output;
-        if (!available.cv.empty()) {
-            output = available.cv.front().name;
-        }
-        (void)session_.project().add_cv_level_device(target.track, std::move(output), 0.0);
+        (void)session_.project().add_device(target.track,
+                                            engine::CvLevelDevice{.output = cv_output(0)});
         return {};
     });
 }
 
 std::string ChainModel::remove_cv_level_device(const Target& target, engine::DeviceId device)
 {
-    return edit(target, "Remove CV Level Device", [&](const engine::Track& track) -> std::string {
-        if (device_in(track.cv_level_devices, device) == nullptr) {
-            return device_gone;
-        }
-        session_.project().remove_cv_level_device(target.track, device);
-        return {};
-    });
+    return remove_device<engine::CvLevelDevice>(target, device, "Remove CV Level Device");
 }
 
 std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId device,
                                       const std::optional<std::string>& output)
 {
-    return edit(target, "Change CV Output", [&](const engine::Track& track) -> std::string {
-        const auto* found = device_in(track.cv_level_devices, device);
-        if (found == nullptr) {
-            return device_gone;
-        }
-        if (output) {
-            const DeviceOutputs available = outputs();
-            if (std::ranges::find(available.cv, *output, &CvOutputChoice::name)
-                == available.cv.end()) {
-                return quoted(*output) + " is not a CV output of the audio device.";
-            }
-        }
-        if (found->output == output) {
-            return {};
-        }
-        session_.project().set_cv_level_output(target.track, device, output);
-        return {};
-    });
+    return change_device<engine::CvLevelDevice>(
+        target, device, "Change CV Output",
+        [&](engine::CvLevelDevice& level) { return send_to(level.output, output); });
 }
 
 std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts,
                                      Gesture gesture)
 {
-    return edit(
-        target, "Change CV Level",
-        [&](const engine::Track& track) -> std::string {
-            if (device_in(track.cv_level_devices, device) == nullptr) {
-                return device_gone;
-            }
+    return change_device<engine::CvLevelDevice>(
+        target, device, "Change CV Level",
+        [&](engine::CvLevelDevice& level) -> std::string {
             if (!std::isfinite(volts)) {
                 return "That is not a voltage.";
             }
-            session_.project().set_cv_level(target.track, device, volts);
+            level.level_volts = volts;
             return {};
         },
-        gesture, Delivery::every(level_interval));
+        device_gone, gesture, Delivery::every(level_interval));
 }
 
 // ---- Clock output devices -----------------------------------------------------
@@ -632,111 +618,67 @@ ControlSpec ChainModel::clock_width_control(engine::ClockWidthMode mode)
 std::string ChainModel::add_clock_device(const Target& target)
 {
     return edit(target, "Add Clock Device", [&](const engine::Track&) -> std::string {
-        const DeviceOutputs available = outputs();
-        std::optional<std::string> output;
-        if (!available.cv.empty()) {
-            output = available.cv.front().name;
-        }
-        (void)session_.project().add_clock_device(target.track, std::move(output));
+        (void)session_.project().add_device(target.track,
+                                            engine::ClockDevice{.output = cv_output(0)});
         return {};
     });
 }
 
 std::string ChainModel::remove_clock_device(const Target& target, engine::DeviceId device)
 {
-    return edit(target, "Remove Clock Device", [&](const engine::Track& track) -> std::string {
-        if (device_in(track.clock_devices, device) == nullptr) {
-            return device_gone;
-        }
-        session_.project().remove_clock_device(target.track, device);
-        return {};
-    });
+    return remove_device<engine::ClockDevice>(target, device, "Remove Clock Device");
 }
 
 std::string ChainModel::set_clock_output(const Target& target, engine::DeviceId device,
                                          const std::optional<std::string>& output)
 {
-    return edit(target, "Change Clock Output", [&](const engine::Track& track) -> std::string {
-        const auto* found = device_in(track.clock_devices, device);
-        if (found == nullptr) {
-            return device_gone;
-        }
-        if (output) {
-            const DeviceOutputs available = outputs();
-            if (std::ranges::find(available.cv, *output, &CvOutputChoice::name)
-                == available.cv.end()) {
-                return quoted(*output) + " is not a CV output of the audio device.";
-            }
-        }
-        if (found->output == output) {
-            return {};
-        }
-        session_.project().set_clock_output(target.track, device, output);
-        return {};
-    });
+    return change_device<engine::ClockDevice>(
+        target, device, "Change Clock Output",
+        [&](engine::ClockDevice& clock) { return send_to(clock.output, output); });
 }
 
 std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId device,
                                        int pulses_per_quarter)
 {
-    return edit(target, "Change Clock Rate", [&](const engine::Track& track) -> std::string {
-        const auto* found = device_in(track.clock_devices, device);
-        if (found == nullptr) {
-            return device_gone;
-        }
-        if (!engine::ClockDevice::is_rate(pulses_per_quarter)) {
-            return "A clock rate is 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note.";
-        }
-        if (found->pulses_per_quarter == pulses_per_quarter) {
+    return change_device<engine::ClockDevice>(
+        target, device, "Change Clock Rate", [&](engine::ClockDevice& clock) -> std::string {
+            if (!engine::ClockDevice::is_rate(pulses_per_quarter)) {
+                return "A clock rate is 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note.";
+            }
+            clock.pulses_per_quarter = static_cast<std::uint8_t>(pulses_per_quarter);
             return {};
-        }
-        session_.project().set_clock_rate(target.track, device, pulses_per_quarter);
-        return {};
-    });
+        });
 }
 
 std::string ChainModel::set_clock_width_mode(const Target& target, engine::DeviceId device,
                                              engine::ClockWidthMode mode)
 {
-    return edit(target, "Change Clock Pulse Width Mode",
-                [&](const engine::Track& track) -> std::string {
-        const auto* found = device_in(track.clock_devices, device);
-        if (found == nullptr) {
-            return device_gone;
-        }
-        if (found->width_mode == mode) {
-            return {};
-        }
-        session_.project().set_clock_width_mode(target.track, device, mode);
-        return {};
-    });
+    return change_device<engine::ClockDevice>(target, device, "Change Clock Pulse Width Mode",
+                                              [&](engine::ClockDevice& clock) -> std::string {
+                                                  clock.width_mode = mode;
+                                                  return {};
+                                              });
 }
 
 std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId device,
                                         double value, Gesture gesture)
 {
-    return edit(
-        target, "Change Clock Pulse Width",
-        [&](const engine::Track& track) -> std::string {
-            const auto* found = device_in(track.clock_devices, device);
-            if (found == nullptr) {
-                return device_gone;
-            }
+    return change_device<engine::ClockDevice>(
+        target, device, "Change Clock Pulse Width",
+        [&](engine::ClockDevice& clock) -> std::string {
             if (!std::isfinite(value)) {
                 return "That is not a number.";
             }
-            const engine::ClockWidthMode mode = found->width_mode;
-            const ControlSpec spec = clock_width_control(mode);
+            const ControlSpec spec = clock_width_control(clock.width_mode);
             value = std::clamp(value, spec.min, spec.max);
-            if (mode == engine::ClockWidthMode::percent) {
-                session_.project().set_clock_width_percent(target.track, device,
-                                                           std::round(value));
+            if (clock.width_mode == engine::ClockWidthMode::percent) {
+                clock.width_percent = std::round(value);
             } else {
-                session_.project().set_clock_width_ms(target.track, device, value);
+                clock.width_ms = value;
             }
             return {};
         },
-        gesture, Delivery::every(level_interval));
+        device_gone, gesture, Delivery::every(level_interval));
 }
 
 // ---- MIDI output --------------------------------------------------------------

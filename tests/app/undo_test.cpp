@@ -290,7 +290,7 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Change Pitch Gate Output",
          [&] {
              CHECK(rig.chain.set_pitch_gate_output(rig.select_track(midi),
-                                                   PitchGateOutput::velocity, "Pitch")
+                                                   &PitchGateVoiceOutputs::velocity, "Pitch")
                        .empty());
          }},
         {"Change Transpose",

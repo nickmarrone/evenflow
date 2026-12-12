@@ -1375,6 +1375,14 @@ const std::shared_ptr<const AudioData>& offline_silence()
     return silence;
 }
 
+// One function out of several, for std::visit.
+template <typename... Functions>
+struct Overloaded : Functions... {
+    using Functions::operator()...;
+};
+template <typename... Functions>
+Overloaded(Functions...) -> Overloaded<Functions...>;
+
 } // namespace
 
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
@@ -1389,6 +1397,30 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
     }
+    for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
+        const CvOutput& output = cv_outputs[n];
+        CvLine& line = cv_lines_[n];
+        line.channel = output.channel;
+        line.span_volts = output.span_volts;
+        line.calibration = output.calibration;
+        line.test_volts = output.test_volts;
+    }
+    // The CV line a device's output is, or no_line if it names none of the
+    // audio device's CV outputs: what the device sends there is then not sent.
+    const auto line_of = [&](const std::optional<std::string>& name) {
+        const auto found = name ? std::ranges::find(cv_outputs, *name, &CvOutput::name)
+                                : cv_outputs.end();
+        return found == cv_outputs.end() ? PitchGateNode::no_line
+                                         : static_cast<std::ptrdiff_t>(found - cv_outputs.begin());
+    };
+    // The same for a device that changes the voltage as it plays.
+    const auto dynamic_line_of = [&](const std::optional<std::string>& name) {
+        const std::ptrdiff_t line = line_of(name);
+        if (line != PitchGateNode::no_line) {
+            cv_lines_[static_cast<std::size_t>(line)].dynamic = true;
+        }
+        return line;
+    };
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
     std::size_t next = 0;
@@ -1396,36 +1428,51 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         TrackNode& node = tracks_[next++];
         node.id = track.id;
         node.kind = track.kind;
-        const auto add_plugin = [&](const PluginDevice& device, bool is_instrument) {
+        // The chain, in order. Every kind of Device is compiled here: one that
+        // is missing does not build.
+        const auto add_plugin = [&](const PluginDevice& device) {
+            const bool is_instrument = device.role == PluginRole::instrument;
+            // A MIDI Track without an Instrument has no audio to put through
+            // an effect.
+            if (!is_instrument && track.kind != TrackKind::audio && track.instrument() == nullptr) {
+                return;
+            }
             ResolvedPlugin resolved = resolve ? resolve(device) : ResolvedPlugin{};
             node.plugins.push_back(PluginNode{.id = device.id,
                                               .plugin = std::move(resolved.plugin),
                                               .is_instrument = is_instrument,
                                               .enabled = device.enabled,
                                               .loading = resolved.loading});
+            const HostedPlugin* const plugin = node.plugins.back().plugin.get();
+            if (is_instrument && plugin != nullptr) {
+                node.instrument_notes = std::make_unique<InstrumentNotes>(*plugin);
+                node.midi_destination = MidiDestination{.instrument = plugin};
+            }
         };
-        if (track.instrument) {
-            add_plugin(*track.instrument, true);
-            if (const HostedPlugin* instrument = node.plugins.front().plugin.get()) {
-                node.instrument_notes = std::make_unique<InstrumentNotes>(*instrument);
-                node.midi_destination = MidiDestination{.instrument = instrument};
-            }
-        }
-        // The pitch and gate device plays the track's notes in place of an
-        // Instrument; its outputs are found among the CV outputs below.
-        if (track.pitch_gate && track.kind == TrackKind::midi) {
+        // It plays the track's notes in place of a plugin Instrument (CV-10).
+        const auto add_pitch_gate = [&](const PitchGateDevice& device) {
             node.pitch_gate = std::make_unique<PitchGateNode>();
-            node.pitch_gate->settings = *track.pitch_gate;
+            node.pitch_gate->settings = device;
+            const PitchGateVoiceOutputs& outputs = device.voices.front();
+            node.pitch_gate->pitch_line = dynamic_line_of(outputs.pitch);
+            node.pitch_gate->gate_line = dynamic_line_of(outputs.gate);
+            node.pitch_gate->velocity_line = dynamic_line_of(outputs.velocity);
             node.midi_destination = MidiDestination{.pitch_gate = true};
-        }
-        for (const ClockDevice& device : track.clock_devices) {
-            node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
-        }
-        // A MIDI Track without an Instrument has no audio to put through them.
-        if (track.kind == TrackKind::audio || track.instrument) {
-            for (const PluginDevice& effect : track.plugin_effects) {
-                add_plugin(effect, false);
+        };
+        // Those aimed at one output add their voltages, on any track (CV-20):
+        // clamped once, after the sum.
+        const auto add_cv_level = [&](const CvLevelDevice& device) {
+            const std::ptrdiff_t line = line_of(device.output);
+            if (line != PitchGateNode::no_line) {
+                cv_lines_[static_cast<std::size_t>(line)].volts += device.level_volts;
             }
+        };
+        const auto add_clock = [&](const ClockDevice& device) {
+            node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
+            node.clocks.back().line = dynamic_line_of(device.output);
+        };
+        for (const Device& device : track.devices) {
+            std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock}, device);
         }
         // The chain's runs: consecutive plugins in one Sandbox (PLG-11).
         {
@@ -1445,7 +1492,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
         // With an Instrument, the notes are for it alone (TRK-12).
-        if (track.midi_output && !track.instrument && !track.pitch_gate) {
+        if (track.midi_output && track.instrument() == nullptr && track.pitch_gate() == nullptr) {
             // Where the track's output port is among the device's, if it is.
             const auto port = std::ranges::find(midi_ports, track.midi_output->port);
             if (port != midi_ports.end()) {
@@ -1573,51 +1620,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     }
     set_mixer(project);
 
-    // The CV level devices on every track, Audio or MIDI (CV-20): those
-    // aimed at one output add their voltages (clamped once, after the sum).
-    for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
-        const CvOutput& output = cv_outputs[n];
-        CvLine& line = cv_lines_[n];
-        line.channel = output.channel;
-        line.span_volts = output.span_volts;
-        line.calibration = output.calibration;
-        line.test_volts = output.test_volts;
-        for (const Track& track : project.tracks()) {
-            for (const CvLevelDevice& device : track.cv_level_devices) {
-                if (device.output && *device.output == output.name) {
-                    line.volts += device.level_volts;
-                }
-            }
-        }
-        // A held test level is raw; otherwise the output is asked for the
-        // voltage that its calibration turns into the requested one (CV-3).
+    // Once every CV level is added. A held test level is raw; otherwise the
+    // output is asked for the voltage that its calibration turns into the
+    // requested one (CV-3).
+    for (CvLine& line : cv_lines_) {
         line.sample = line.sample_for(line.volts, line.clipping);
-    }
-    // The CV lines that pitch and gate devices send to (CV-10): an output
-    // naming none of the device's CV outputs is not sent.
-    const auto line_of = [&](const std::optional<std::string>& name) {
-        if (!name) {
-            return PitchGateNode::no_line;
-        }
-        const auto found = std::ranges::find(cv_outputs, *name, &CvOutput::name);
-        if (found == cv_outputs.end()) {
-            return PitchGateNode::no_line;
-        }
-        const auto index = found - cv_outputs.begin();
-        cv_lines_[static_cast<std::size_t>(index)].dynamic = true;
-        return static_cast<std::ptrdiff_t>(index);
-    };
-    for (TrackNode& node : tracks_) {
-        for (ClockNode& clock : node.clocks) {
-            clock.line = line_of(clock.settings.output);
-        }
-        if (node.pitch_gate == nullptr) {
-            continue;
-        }
-        const PitchGateVoiceOutputs& outputs = node.pitch_gate->settings.voices.front();
-        node.pitch_gate->pitch_line = line_of(outputs.pitch);
-        node.pitch_gate->gate_line = line_of(outputs.gate);
-        node.pitch_gate->velocity_line = line_of(outputs.velocity);
     }
 }
 

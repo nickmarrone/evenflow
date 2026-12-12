@@ -299,7 +299,7 @@ TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no b
     rig.run(segment); // on
     CHECK(std::ranges::count(rig.processed(), 0) == static_cast<std::ptrdiff_t>(segment));
 
-    rig.project.set_plugin_enabled(rig.tracks[0], device, false);
+    rig.project.set_device(rig.tracks[0], device, &PluginDevice::enabled, false);
     rig.update();
     rig.run(segment); // off
     // No block went to it while it was off, and it is still loaded.
@@ -309,7 +309,7 @@ TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no b
     CHECK(rig.engine.missing_plugins().empty());
     CHECK_FALSE(rig.engine.plugin_parameters(device).empty()); // still answers
 
-    rig.project.set_plugin_enabled(rig.tracks[0], device, true);
+    rig.project.set_device(rig.tracks[0], device, &PluginDevice::enabled, true);
     rig.update();
     rig.run(segment); // on again, without loading or activating again
     CHECK(std::ranges::count(rig.processed(), 0) == static_cast<std::ptrdiff_t>(2 * segment));
@@ -352,7 +352,7 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
     const std::size_t a = segment * block;
     REQUIRE_FALSE(silent(rig.left, 0, a));
 
-    rig.project.set_plugin_enabled(midi, instrument, false);
+    rig.project.set_device(midi, instrument, &PluginDevice::enabled, false);
     rig.update();
     rig.run(segment);
     // Silence: it has no audio input to pass through. And no CPU: no block.
@@ -361,7 +361,7 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
     CHECK(std::ranges::count(rig.processed(), 0) == static_cast<std::ptrdiff_t>(segment));
     CHECK(rig.count("close") == 0);
 
-    rig.project.set_plugin_enabled(midi, instrument, true);
+    rig.project.set_device(midi, instrument, &PluginDevice::enabled, true);
     rig.update();
     rig.run(segment);
     CHECK_FALSE(silent(rig.left, 2 * a, 3 * a));
@@ -377,7 +377,7 @@ TEST_CASE("Notes for a switched-off Instrument go to no other device",
     const TrackId midi = rig.project.add_midi_track("Notes");
     const DeviceId instrument = rig.project.set_instrument(midi, recorder_instrument());
     (void)rig.project.add_plugin_effect(midi, recorder_effect());
-    rig.project.set_plugin_enabled(midi, instrument, false);
+    rig.project.set_device(midi, instrument, &PluginDevice::enabled, false);
     (void)rig.project.create_midi_clip(midi, 0);
     rig.project.add_midi_note(midi, 0, MidiNote{.pitch = 69,
                                                 .start = 0,
@@ -421,7 +421,7 @@ TEST_CASE("Inserting, reordering, switching off and removing devices keep the au
     rig.run(step);
 
     // Reorder: the new device now runs first, and the instances are the same.
-    rig.project.move_plugin_effect(rig.tracks[0], second, 0);
+    rig.project.move_device(rig.tracks[0], second, 0);
     rig.update();
     const std::size_t seen = rig.processed().size();
     rig.run(1);
@@ -439,13 +439,13 @@ TEST_CASE("Inserting, reordering, switching off and removing devices keep the au
     rig.run(step);
 
     // Switch off, on, then remove.
-    rig.project.set_plugin_enabled(rig.tracks[0], first, false);
+    rig.project.set_device(rig.tracks[0], first, &PluginDevice::enabled, false);
     rig.update();
     rig.run(step);
-    rig.project.set_plugin_enabled(rig.tracks[0], first, true);
+    rig.project.set_device(rig.tracks[0], first, &PluginDevice::enabled, true);
     rig.update();
     rig.run(step);
-    rig.project.remove_plugin_effect(rig.tracks[0], second);
+    rig.project.remove_device(rig.tracks[0], second);
     rig.update();
     rig.run(step);
     rig.engine.reclaim();

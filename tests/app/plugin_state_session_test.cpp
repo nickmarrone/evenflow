@@ -80,7 +80,7 @@ struct SessionRig {
     }
     DeviceId first_effect()
     {
-        return session.project().tracks().at(0).plugin_effects.at(0).id;
+        return session.project().tracks().at(0).effects().at(0)->id;
     }
 };
 
@@ -167,7 +167,7 @@ TEST_CASE("Opening without the plugin keeps its state file untouched, through Sa
     SessionRig rig(false);
     rig.session.open(song);
     // Missing: it keeps its place in the chain and is shown as missing.
-    CHECK(rig.session.project().tracks().at(0).plugin_effects.size() == 1);
+    CHECK(rig.session.project().tracks().at(0).effects().size() == 1);
     CHECK(rig.engine.missing_plugins() == std::vector<DeviceId>{device});
     StatusModel status;
     (void)rig.session.project().add_audio_track("Changed");
@@ -238,7 +238,7 @@ TEST_CASE("A state that cannot be loaded is shown as a problem and is not overwr
     CHECK(read_file(state_file(song, device)) == corrupt);
 
     // It is no problem once the device is gone.
-    rig.session.project().remove_plugin_effect(rig.session.project().tracks().at(0).id, device);
+    rig.session.project().remove_device(rig.session.project().tracks().at(0).id, device);
     rig.engine.update(rig.session.project());
     CHECK(status.sync_plugin_state(rig.engine));
     CHECK(status.entries().empty());

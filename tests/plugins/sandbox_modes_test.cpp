@@ -299,8 +299,7 @@ TEST_CASE("A Sandbox with no plugin left ends, so the processes follow the mode"
 
     // The only plugin of the second vendor goes.
     const TrackId third = rig.session.tracks[2];
-    rig.session.project.remove_plugin_effect(third,
-                                             rig.session.project.track(third).plugin_effects[0].id);
+    rig.session.project.remove_device(third, rig.session.project.track(third).effects()[0]->id);
     rig.session.engine.update(rig.session.project);
     (void)rig.renderer.render(2 * block);
     rig.session.engine.reclaim();

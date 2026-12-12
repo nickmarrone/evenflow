@@ -218,7 +218,7 @@ TEST_CASE("An edit keeps a plugin effect's instance playing",
     CHECK(tp::events_of_kind(events, "close").empty());
 
     // Removing it unloads it once the graphs that played it are done.
-    session.project.remove_plugin_effect(track, session.project.track(track).plugin_effects[0].id);
+    session.project.remove_device(track, session.project.track(track).effects()[0]->id);
     session.engine.update(session.project);
     (void)renderer.render(2 * block);
     session.engine.reclaim();
@@ -347,7 +347,7 @@ TEST_CASE("A value set while its plugin's chain is silent reaches the plugin onc
     CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value").empty());
 
     // Without the missing plugin the chain plays, and the value goes with it.
-    session.project.remove_plugin_effect(held, missing);
+    session.project.remove_device(held, missing);
     session.engine.update(session.project);
     (void)renderer.render(2 * block);
     session.engine.reclaim();
@@ -386,7 +386,7 @@ TEST_CASE("A value set for a switched-off effect waits for it, and the chain sou
     };
 
     // Off, it takes no block, so the value waits.
-    session.project.set_plugin_enabled(track, last, false);
+    session.project.set_device(track, last, &PluginDevice::enabled, false);
     session.engine.update(session.project);
     REQUIRE(session.engine.set_plugin_parameter(last, tp::param_gain, -6.0));
     append(renderer.render(2 * block));
@@ -395,7 +395,7 @@ TEST_CASE("A value set for a switched-off effect waits for it, and the chain sou
 
     // On again, it gets the value with its first block, and the chain's sound
     // is its output.
-    session.project.set_plugin_enabled(track, last, true);
+    session.project.set_device(track, last, &PluginDevice::enabled, true);
     session.engine.update(session.project);
     append(renderer.render(2 * block));
     const auto values = tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value");
