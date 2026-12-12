@@ -142,6 +142,46 @@ void Sandbox::activate(SandboxSlot slot, double sample_rate, std::uint32_t max_f
     request("activating a plugin");
 }
 
+std::vector<PluginParameter> Sandbox::parameters(SandboxSlot slot)
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    if (index >= slot_capacity || !used_[index]) {
+        throw SandboxError("no plugin in that slot");
+    }
+    std::vector<PluginParameter> result;
+    std::uint32_t next = 0;
+    do {
+        shared_->command = Command::list_parameters;
+        shared_->slot = index;
+        shared_->first_parameter = next;
+        request("listing a plugin's parameters");
+        const std::uint32_t count =
+            std::min<std::uint32_t>(shared_->parameter_count, sandbox_protocol::parameter_batch);
+        if (next == 0) {
+            result.reserve(shared_->parameter_total);
+        }
+        for (std::uint32_t n = 0; n < count; ++n) {
+            const sandbox_protocol::ParameterRecord& record = shared_->parameters[n];
+            result.push_back(PluginParameter{
+                .id = record.id,
+                .name = text_of(record.name, sizeof record.name),
+                .module = text_of(record.module, sizeof record.module),
+                .min = record.min,
+                .max = record.max,
+                .default_value = record.default_value,
+                .value = record.value,
+                .stepped = (record.flags & sandbox_protocol::parameter_stepped) != 0,
+                .hidden = (record.flags & sandbox_protocol::parameter_hidden) != 0,
+                .read_only = (record.flags & sandbox_protocol::parameter_read_only) != 0});
+        }
+        next += count;
+        if (count == 0) {
+            break; // the plugin has fewer than it said: take what came
+        }
+    } while (next < shared_->parameter_total);
+    return result;
+}
+
 void Sandbox::unload(SandboxSlot slot) noexcept
 {
     const auto index = static_cast<std::uint32_t>(slot);

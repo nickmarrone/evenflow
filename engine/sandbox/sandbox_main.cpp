@@ -242,6 +242,12 @@ PluginEvent as_midi(const PluginEvent& event) noexcept
     return message;
 }
 
+// Copies `text` into a fixed field, cutting it to fit with its ending 0.
+void copy_text(char* field, std::size_t capacity, const char* text)
+{
+    std::snprintf(field, capacity, "%s", text);
+}
+
 class Instance {
 public:
     Instance()
@@ -337,6 +343,45 @@ public:
         outputs_.clear();
         resume();
         return true;
+    }
+
+    // Fills `records` with the parameters from `first` on, as many as fit, and
+    // returns how many there are in all. Throws std::runtime_error.
+    std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
+                                  protocol::ParameterRecord* records, std::size_t capacity) const
+    {
+        filled = 0;
+        const auto* params =
+            static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
+        if (params == nullptr || params->count == nullptr || params->get_info == nullptr) {
+            return 0;
+        }
+        const std::uint32_t total = params->count(plugin_);
+        for (std::uint32_t index = first; index < total && filled < capacity; ++index) {
+            clap_param_info_t info{};
+            if (!params->get_info(plugin_, index, &info)) {
+                throw std::runtime_error("the plugin did not describe its parameters");
+            }
+            protocol::ParameterRecord& record = records[filled++];
+            record = {};
+            record.id = info.id;
+            record.flags = ((info.flags & CLAP_PARAM_IS_STEPPED) != 0 ? protocol::parameter_stepped : 0u) |
+                           ((info.flags & CLAP_PARAM_IS_HIDDEN) != 0 ? protocol::parameter_hidden : 0u) |
+                           ((info.flags & CLAP_PARAM_IS_READONLY) != 0 ? protocol::parameter_read_only : 0u);
+            record.min = info.min_value;
+            record.max = info.max_value;
+            record.default_value = info.default_value;
+            record.value = info.default_value;
+            if (params->get_value != nullptr) {
+                double value = 0.0;
+                if (params->get_value(plugin_, info.id, &value)) {
+                    record.value = value;
+                }
+            }
+            copy_text(record.name, sizeof record.name, info.name);
+            copy_text(record.module, sizeof record.module, info.module);
+        }
+        return total;
     }
 
     // Runs the plugin's main-thread callback if it asked for one.
@@ -677,6 +722,11 @@ private:
         }
         case protocol::Command::activate:
             instance_for(true).reactivate(shared_.sample_rate, frames_asked());
+            return;
+        case protocol::Command::list_parameters:
+            shared_.parameter_total =
+                instance_for(true).list_parameters(shared_.first_parameter, shared_.parameter_count,
+                                                   shared_.parameters, protocol::parameter_batch);
             return;
         case protocol::Command::unload:
             if (!instance_for(true).unload()) {

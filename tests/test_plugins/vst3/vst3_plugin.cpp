@@ -298,7 +298,9 @@ public:
             const auto unit = to_tchars(spec.unit);
             parameters.addParameter(new vst::RangeParameter(
                 title.data(), id, unit.data(), spec.min, spec.max, spec.default_value, spec.steps,
-                vst::ParameterInfo::kCanAutomate));
+                vst::ParameterInfo::kCanAutomate
+                    | (spec.hidden ? vst::ParameterInfo::kIsHidden : 0)
+                    | (spec.read_only ? vst::ParameterInfo::kIsReadOnly : 0)));
         }
         return Steinberg::kResultOk;
     }

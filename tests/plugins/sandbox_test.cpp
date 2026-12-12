@@ -15,6 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -262,6 +263,58 @@ TEST_CASE("A Sandbox says why it cannot load a plugin, and carries on",
     sandbox.submit();
     REQUIRE(sandbox.wait(patient));
     CHECK(sandbox.output(slot, 0)[7] == 0.25f);
+}
+
+TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and flags",
+          "[engine][PLG-20][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_effect(sandbox);
+    const std::vector<PluginParameter> parameters = sandbox.parameters(slot);
+
+    // Every parameter the plugin publishes, hidden and read-only ones too: it
+    // is for the panel to leave those out.
+    const tp::PluginSpec spec = tp::spec_for(tp::Kind::recorder_effect);
+    REQUIRE(parameters.size() == spec.param_ids.size());
+    for (std::size_t n = 0; n < parameters.size(); ++n) {
+        const tp::ParamSpec& wanted = tp::param_spec(spec.param_ids[n]);
+        const PluginParameter& got = parameters[n];
+        CAPTURE(wanted.name);
+        CHECK(got.id == wanted.id);
+        CHECK(got.name == wanted.name);
+        CHECK(got.min == wanted.min);
+        CHECK(got.max == wanted.max);
+        CHECK(got.default_value == wanted.default_value);
+        CHECK(got.value == wanted.default_value);
+        CHECK(got.stepped == (wanted.steps > 0));
+        CHECK(got.hidden == wanted.hidden);
+        CHECK(got.read_only == wanted.read_only);
+    }
+    CHECK(std::count_if(parameters.begin(), parameters.end(),
+                        [](const PluginParameter& p) { return p.hidden; }) == 1);
+    CHECK(std::count_if(parameters.begin(), parameters.end(),
+                        [](const PluginParameter& p) { return p.read_only; }) == 1);
+
+    // The value is the plugin's current one.
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(slot, false);
+    PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
+    gain.id = tp::param_gain;
+    gain.value = -12.0;
+    REQUIRE(sandbox.add_event(slot, gain));
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+    const auto changed = sandbox.parameters(slot);
+    const auto found = std::find_if(changed.begin(), changed.end(), [](const PluginParameter& p) {
+        return p.id == tp::param_gain;
+    });
+    REQUIRE(found != changed.end());
+    CHECK(found->value == -12.0);
+    CHECK(found->default_value == 0.0);
+
+    // A slot with no plugin says so.
+    sandbox.unload(slot);
+    CHECK_THROWS_AS(sandbox.parameters(slot), SandboxError);
 }
 
 TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh",

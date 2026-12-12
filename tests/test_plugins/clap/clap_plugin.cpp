@@ -250,6 +250,12 @@ private:
         std::memset(info, 0, sizeof *info);
         info->id = spec.id;
         info->flags = CLAP_PARAM_IS_AUTOMATABLE;
+        if (spec.hidden) {
+            info->flags |= CLAP_PARAM_IS_HIDDEN;
+        }
+        if (spec.read_only) {
+            info->flags |= CLAP_PARAM_IS_READONLY;
+        }
         if (spec.steps > 0) {
             info->flags |= CLAP_PARAM_IS_STEPPED;
         } else {

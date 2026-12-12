@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -60,6 +61,27 @@ struct PluginEvent {
     double value = 0.0;
     // A MIDI message's three bytes (midi).
     std::array<std::uint8_t, 3> midi{};
+};
+
+// One parameter a plugin publishes (PLG-20): what a generic panel lists and
+// what a value change names. Format neutral; the values are the plugin's plain
+// ones, in its own range.
+struct PluginParameter {
+    // The format's id for it: what a param_value event names.
+    std::uint32_t id = 0;
+    std::string name;
+    // The group it belongs to, as the plugin names it; may be empty.
+    std::string module;
+    double min = 0.0;
+    double max = 1.0;
+    double default_value = 0.0;
+    // Its value when it was asked for.
+    double value = 0.0;
+    // Only whole numbers from min to max make sense.
+    bool stepped = false;
+    // The plugin marks it hidden or read-only: a generic panel does not list it.
+    bool hidden = false;
+    bool read_only = false;
 };
 
 // The Sandbox could not be started, did not answer in time, or refused a
@@ -117,6 +139,12 @@ public:
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
     void unload(SandboxSlot slot) noexcept;
+    // The parameters the plugin in `slot` publishes, in its order, hidden and
+    // read-only ones included, with their current values (PLG-20). A round trip
+    // to the Sandbox's main thread, so not for the audio thread; a value set
+    // from a block is seen once the plugin has processed that block. Throws
+    // SandboxError if the slot holds no plugin or the Sandbox does not answer.
+    [[nodiscard]] std::vector<PluginParameter> parameters(SandboxSlot slot);
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }

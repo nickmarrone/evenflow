@@ -37,11 +37,31 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t version = 2;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
 inline constexpr std::size_t message_capacity = 1024;
+// How many parameters one list_parameters reply holds, and how long a name or
+// a module name in it can be (longer ones are cut).
+inline constexpr std::size_t parameter_batch = 32;
+inline constexpr std::size_t parameter_text_capacity = 128;
+
+inline constexpr std::uint32_t parameter_stepped = 1;
+inline constexpr std::uint32_t parameter_hidden = 2;
+inline constexpr std::uint32_t parameter_read_only = 4;
+
+// One parameter in a reply.
+struct ParameterRecord {
+    std::uint32_t id;
+    std::uint32_t flags; // parameter_stepped | parameter_hidden | parameter_read_only
+    double min;
+    double max;
+    double default_value;
+    double value;
+    char name[parameter_text_capacity];   // ends with a 0
+    char module[parameter_text_capacity]; // ends with a 0
+};
 
 enum class Command : std::uint32_t {
     none = 0,
@@ -49,6 +69,7 @@ enum class Command : std::uint32_t {
     load_clap, // path, plugin_id, slot, sample_rate, max_frames
     activate,  // slot, sample_rate, max_frames
     unload,    // slot
+    list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
     quit,      // unload everything and end; no reply
 };
 
@@ -96,10 +117,14 @@ struct Sandbox::Shared {
     std::uint32_t max_frames;
     char path[sandbox_protocol::path_capacity];         // UTF-8, ends with a 0
     char plugin_id[sandbox_protocol::id_capacity];      // ends with a 0
+    std::uint32_t first_parameter;                       // list_parameters: where to begin
     alignas(64) std::atomic<std::uint64_t> reply_id;
     std::uint32_t ok; // nonzero: the request succeeded
     std::int64_t process_id;
     char message[sandbox_protocol::message_capacity]; // why it failed; ends with a 0
+    std::uint32_t parameter_total;                    // list_parameters: all the plugin has
+    std::uint32_t parameter_count;                    // list_parameters: how many are in `parameters`
+    sandbox_protocol::ParameterRecord parameters[sandbox_protocol::parameter_batch];
 
     // ---- Blocks ----
     alignas(64) std::atomic<std::uint64_t> block_requested;
@@ -113,5 +138,6 @@ struct Sandbox::Shared {
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
               "the counters must work across processes, so they must be lock-free");
 static_assert(std::is_trivially_copyable_v<PluginEvent>);
+static_assert(std::is_trivially_copyable_v<sandbox_protocol::ParameterRecord>);
 
 } // namespace evenflow::engine
