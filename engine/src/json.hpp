@@ -50,6 +50,7 @@ public:
     [[nodiscard]] bool as_boolean() const noexcept { return boolean_; }
     [[nodiscard]] const std::string& text() const noexcept { return text_; } // number or string
     [[nodiscard]] const std::vector<Value>& items() const noexcept { return items_; }
+    [[nodiscard]] std::vector<Value>& items() noexcept { return items_; }
     [[nodiscard]] const std::vector<Member>& members() const noexcept { return members_; }
 
     // Adds to an array.
@@ -58,6 +59,7 @@ public:
     Value& add(std::string key, Value value);
     // The member of an object with this key, or null if there is none.
     [[nodiscard]] const Value* find(std::string_view key) const noexcept;
+    [[nodiscard]] Value* find(std::string_view key) noexcept;
 
     // Whether the writer puts this array or object on one line.
     [[nodiscard]] bool one_line() const noexcept { return one_line_; }

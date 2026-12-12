@@ -28,7 +28,9 @@ inline constexpr std::uint32_t param_tone = 1;        // continuous, recorded bu
 inline constexpr std::uint32_t param_mode = 2;        // stepped, 4 choices, recorded but unused
 inline constexpr std::uint32_t param_crash = 3;       // stepped, 2 choices: >= 0.5 crashes
 inline constexpr std::uint32_t param_crash_mode = 4;  // stepped, 2 choices: how it crashes
-inline constexpr std::size_t param_slots = 5;
+inline constexpr std::uint32_t param_hidden = 5;      // continuous, marked hidden (PLG-20)
+inline constexpr std::uint32_t param_meter = 6;       // continuous, marked read-only (PLG-20)
+inline constexpr std::size_t param_slots = 7;
 
 // The note that makes the crash plugin crash.
 inline constexpr std::int16_t crash_note_key = 127;
@@ -42,18 +44,26 @@ struct ParamSpec
     double max;
     double default_value;
     std::int32_t steps;  // 0: continuous; n: n + 1 choices from min to max, whole numbers
+    bool hidden;         // the plugin marks it hidden: a host does not list it
+    bool read_only;      // the plugin marks it read-only: a host does not list it
 };
 
 inline constexpr std::array<ParamSpec, param_slots> all_params{{
-    {param_gain, "Gain", "dB", -60.0, 12.0, 0.0, 0},
-    {param_tone, "Tone", "", 0.0, 1.0, 0.5, 0},
-    {param_mode, "Mode", "", 0.0, 3.0, 0.0, 3},
-    {param_crash, "Crash", "", 0.0, 1.0, 0.0, 1},
-    {param_crash_mode, "Crash mode", "", 0.0, 1.0, 0.0, 1},
+    {param_gain, "Gain", "dB", -60.0, 12.0, 0.0, 0, false, false},
+    {param_tone, "Tone", "", 0.0, 1.0, 0.5, 0, false, false},
+    {param_mode, "Mode", "", 0.0, 3.0, 0.0, 3, false, false},
+    {param_crash, "Crash", "", 0.0, 1.0, 0.0, 1, false, false},
+    {param_crash_mode, "Crash mode", "", 0.0, 1.0, 0.0, 1, false, false},
+    {param_hidden, "Hidden", "", 0.0, 1.0, 0.25, 0, true, false},
+    {param_meter, "Meter", "", 0.0, 1.0, 0.75, 0, false, true},
 }};
 
 inline constexpr std::array<std::uint32_t, 3> recorder_param_ids{param_gain, param_tone,
                                                                  param_mode};
+// The effect also publishes a hidden and a read-only parameter, which a host's
+// generic panel must leave out (PLG-20).
+inline constexpr std::array<std::uint32_t, 5> effect_param_ids{param_gain, param_tone, param_mode,
+                                                               param_hidden, param_meter};
 inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_crash,
                                                               param_crash_mode};
 
@@ -88,7 +98,7 @@ constexpr PluginSpec spec_for(Kind kind)
                 "Evenflow Test Recorder Effect",
                 "Applies a gain and records every note, parameter and modulation event",
                 true,
-                recorder_param_ids,
+                effect_param_ids,
                 {0x45564E46, 0x54455354, 0x52454345, 0x00000001},
                 {0x45564E46, 0x54455354, 0x52454345, 0x00000002}};
     case Kind::crash:

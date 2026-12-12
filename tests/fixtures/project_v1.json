@@ -1,0 +1,55 @@
+{
+  "format": "evenflow-project",
+  "schema_version": 1,
+  "ticks_per_quarter_note": 80640,
+  "next_id": 6,
+  "tempo": 96,
+  "time_signature": {"numerator": 4, "denominator": 4},
+  "launch_quantization": {"grid": "one_bar", "triplet": false},
+  "main": {"volume_db": 0},
+  "scenes": [
+    {"id": 1, "name": "Intro", "colour": null}
+  ],
+  "tracks": [
+    {
+      "id": 2,
+      "kind": "audio",
+      "name": "Tone",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": false, "solo": false},
+      "clips": [
+        {
+          "id": 3,
+          "scene": 1,
+          "name": "tone",
+          "file": "media/tone.flac",
+          "start": 0,
+          "end": null,
+          "gain_db": 0,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null,
+          "stretch": false,
+          "stretch_mode": "repitch",
+          "source_tempo": 96,
+          "anchors": [],
+          "start_tick": 0,
+          "end_tick": null,
+          "loop": false,
+          "loop_start": null,
+          "loop_length": null
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "midi",
+      "name": "Keys",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": false, "solo": false},
+      "clips": []
+    }
+  ]
+}

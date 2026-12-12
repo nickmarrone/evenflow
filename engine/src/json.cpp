@@ -107,6 +107,16 @@ const Value* Value::find(std::string_view key) const noexcept
     return nullptr;
 }
 
+Value* Value::find(std::string_view key) noexcept
+{
+    for (Member& member : members_) {
+        if (member.key == key) {
+            return &member.value;
+        }
+    }
+    return nullptr;
+}
+
 bool to_unsigned(std::string_view text, std::uint64_t& value) noexcept
 {
     const char* end = text.data() + text.size();

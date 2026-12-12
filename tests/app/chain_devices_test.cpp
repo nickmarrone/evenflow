@@ -10,6 +10,7 @@
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -43,6 +44,7 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#include <sys/wait.h>
 #endif
 
 using namespace evenflow::app;
@@ -710,7 +712,8 @@ struct EffectRig {
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
         rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                     .plugins = {found_plugin(Kind::recorder_effect)},
-                                                    .wait = 10s});
+                                                    .wait = 10s,
+                                                    .loading = PluginLoading::blocking});
         target = rig.select_audio();
     }
 
@@ -730,6 +733,10 @@ void kill_process(std::int64_t id)
     CloseHandle(process);
 #else
     REQUIRE(::kill(static_cast<pid_t>(id), SIGKILL) == 0);
+    // The signal only asks: until the end is reported it may still answer.
+    // WNOWAIT leaves the report for the engine's own checks on its process.
+    siginfo_t ended{};
+    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &ended, WEXITED | WNOWAIT) == 0);
 #endif
 }
 
@@ -775,6 +782,93 @@ TEST_CASE("A CLAP effect added in the chain is heard, and gone when removed",
     CHECK(tp::events_of_kind(events, "close").size() == 1);
 }
 
+TEST_CASE("A value changed in the parameter panel reaches the effect as a parameter event",
+          "[app][PLG-20][test_plugins][TEST-5]")
+{
+    EffectRig fixture;
+    Rig& rig = fixture.rig;
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    (void)renderer.render(2 * block);
+
+    ParameterPanelModel panel(parameters_of(rig.engine));
+    panel.open(device, "Effect");
+
+    // The recorder effect publishes five parameters; one is hidden and one
+    // read-only, and neither is listed.
+    auto view = panel.view();
+    REQUIRE(view.rows.size() == 3);
+    CHECK(view.rows[0].name == "Gain");
+    CHECK(view.rows[1].name == "Tone");
+    CHECK(view.rows[2].name == "Mode");
+    CHECK(view.rows[2].stepped);
+    CHECK(view.rows[0].value == 0.0);
+    CHECK(view.rows[1].value == 0.5);
+    panel.set_search("ton");
+    REQUIRE(panel.view().rows.size() == 1);
+    CHECK(panel.view().rows[0].id == tp::param_tone);
+    panel.set_search("hidden");
+    CHECK(panel.view().rows.empty());
+    panel.set_search("");
+
+    // Changing a value sends it; the plugin has it as an event, and says so.
+    CHECK(panel.set_value(tp::param_gain, -9.0).empty());
+    CHECK(panel.set_value(tp::param_mode, 2.0).empty());
+    CHECK_FALSE(panel.set_value(tp::param_hidden, 1.0).empty());
+    CHECK_FALSE(panel.set_value(tp::param_meter, 1.0).empty());
+    (void)renderer.render(2 * block);
+    const auto values = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "param_value");
+    REQUIRE(values.size() == 2);
+    CHECK(values[0].integer("param") == tp::param_gain);
+    CHECK(values[0].real("value") == -9.0);
+    CHECK(values[0].integer("offset") == 0);
+    CHECK(values[1].integer("param") == tp::param_mode);
+    CHECK(values[1].real("value") == 2.0);
+
+    // Read again, the panel has what the plugin has now.
+    panel.refresh();
+    view = panel.view();
+    CHECK(view.rows[0].value == -9.0);
+    CHECK(view.rows[2].value == 2.0);
+    CHECK(view.rows[1].value == 0.5);
+
+    // An effect taken away leaves the panel with nothing to send to.
+    REQUIRE(rig.chain.remove_effect(fixture.target, device).empty());
+    CHECK_FALSE(panel.set_value(tp::param_gain, -3.0).empty());
+    panel.refresh();
+    CHECK(panel.view().rows.empty());
+    CHECK_FALSE(rig.engine.pop_problem().has_value());
+}
+
+TEST_CASE("A value changed in the parameter panel reaches an Instrument as a parameter event",
+          "[app][PLG-20][test_plugins][TEST-5]")
+{
+    Rig rig;
+    const tp::ScopedLog log;
+    rig.engine.set_plugin_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                      .plugins = {found_plugin(Kind::recorder_instrument)},
+                      .wait = 10s,
+                      .loading = PluginLoading::blocking});
+    const auto target = rig.select_midi();
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
+    REQUIRE(rig.engine.missing_plugins().empty());
+    (void)renderer.render(2 * block);
+
+    ParameterPanelModel panel(parameters_of(rig.engine));
+    panel.open(rig.chain.view().instrument_device, "Instrument");
+    REQUIRE(panel.view().rows.size() == 3);
+    CHECK(panel.set_value(tp::param_tone, 0.125).empty());
+    (void)renderer.render(2 * block);
+
+    const auto values = tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value");
+    REQUIRE(values.size() == 1);
+    CHECK(values[0].integer("param") == tp::param_tone);
+    CHECK(values[0].real("value") == 0.125);
+}
+
 TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sandbox is silence",
           "[app][PLG-11][PLG-12][test_plugins][TEST-5]")
 {
@@ -789,7 +883,8 @@ TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sand
     // A short wait from now on; then the Sandbox dies.
     rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                 .plugins = {found_plugin(Kind::recorder_effect)},
-                                                .wait = 30ms});
+                                                .wait = 30ms,
+                                                .loading = PluginLoading::blocking});
     const auto opened = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "open");
     REQUIRE_FALSE(opened.empty());
     kill_process(opened.back().integer("pid"));
@@ -835,4 +930,54 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     CHECK_FALSE(rig.session.has_unsaved_changes());
     // And it plays: the opened Project's voltage is at the output.
     CHECK(voltage_of(rig.engine, 3) == Approx(-0.25));
+}
+
+TEST_CASE("The chain shows a device as loading until the engine has it, and switching it off stops its blocks",
+          "[app][PLG-13][TRK-3][test_plugins][TEST-5]")
+{
+    struct Environment {
+        Environment()
+        {
+            tp::set_environment(tp::load_delay_env, "150");
+            tp::set_environment(tp::recorder_log_process_env, "1");
+        }
+        ~Environment()
+        {
+            tp::clear_environment(tp::load_delay_env);
+            tp::clear_environment(tp::recorder_log_process_env);
+        }
+    };
+    Rig rig;
+    const tp::ScopedLog log;
+    const Environment environment;
+    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                .plugins = {found_plugin(Kind::recorder_effect)},
+                                                .wait = 10s});
+    const auto target = rig.select_audio();
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    const auto processed = [&] {
+        return tp::events_of_kind(tp::read_recorder_log(log.path()), "process").size();
+    };
+
+    // Still loading, in the background: the view says so, and audio runs.
+    CHECK(rig.chain.view().effects.at(0).status.state == InstrumentStatus::State::loading);
+    CHECK(rig.chain.view().effects.at(0).enabled);
+    (void)renderer.render(2 * block);
+    REQUIRE(rig.engine.wait_for_plugin_loads(10s));
+    CHECK(rig.chain.view().effects.at(0).status.state == InstrumentStatus::State::ready);
+    (void)renderer.render(4 * block);
+    const std::size_t on = processed();
+    CHECK(on > 0);
+
+    REQUIRE(rig.chain.set_device_enabled(target, device, false).empty());
+    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
+    (void)renderer.render(4 * block);
+    CHECK(processed() == on); // not run while it is off
+
+    REQUIRE(rig.chain.set_device_enabled(target, device, true).empty());
+    (void)renderer.render(4 * block);
+    CHECK(processed() > on);
+    CHECK(rig.engine.missing_plugins().empty());
 }

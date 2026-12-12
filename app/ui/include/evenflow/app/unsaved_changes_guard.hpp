@@ -20,6 +20,12 @@ namespace evenflow::app {
 //   - Discard goes on without saving.
 //   - Cancel goes nowhere.
 //
+// The first save over a Project that was migrated from an older document
+// (ProjectSession::migrated_from(), PRJ-2) asks first, whoever saves it: the
+// older Evenflow could not read what is written. Declining writes nothing and
+// goes nowhere. Save As to a new folder does not ask: it leaves the older
+// document alone.
+//
 // The questions are asked through `Prompts`, which the window implements and
 // tests replace. Each prompt answers through its callback, at once or later
 // (a dialog), so the guard never blocks. A second request while one is
@@ -42,6 +48,12 @@ public:
             choose_folder;
         // Says why a save failed: in the status area, not a dialog (UI-22).
         std::function<void(const std::string& message)> report_error;
+        // Asks whether to save over the older document the Project was
+        // migrated from (`from_version`), which an older Evenflow could not
+        // then open; replies true to save.
+        std::function<void(const std::string& title, int from_version,
+                           std::function<void(bool)> reply)>
+            confirm_overwrite;
     };
 
     UnsavedChangesGuard(ProjectSession& session, Prompts prompts);
@@ -51,11 +63,19 @@ public:
     // and does nothing, if a request is already waiting for the user.
     bool request(std::function<void()> proceed);
 
+    // Saves the Project as the Save and Save As commands do: asks first if
+    // it was migrated, asks for a folder if it was never saved. `done` is told
+    // whether it was saved; a failure is reported through the prompts. Returns
+    // false, and does nothing, if a request is already waiting for the user.
+    bool save(std::function<void(bool saved)> done = {});
+
     // True from the question until it is answered and acted on.
     [[nodiscard]] bool waiting() const noexcept { return waiting_; }
 
 private:
     void answered(Answer answer, std::function<void()> proceed);
+    void save_now(std::function<void(bool)> done);
+    void write(const std::function<void(bool)>& done);
     void finish(bool go_on, const std::function<void()>& proceed);
 
     ProjectSession& session_;

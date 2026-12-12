@@ -9,16 +9,21 @@
 #include <evenflow/engine/sandbox.hpp>
 
 #include "common/plugin_spec.hpp"
+#include "common/recorder_log.hpp"
 #include "host/plugin_paths.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <string>
 #include <random>
 #include <thread>
 #include <vector>
@@ -264,6 +269,150 @@ TEST_CASE("A Sandbox says why it cannot load a plugin, and carries on",
     CHECK(sandbox.output(slot, 0)[7] == 0.25f);
 }
 
+TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and flags",
+          "[engine][PLG-20][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_effect(sandbox);
+    const std::vector<PluginParameter> parameters = sandbox.parameters(slot);
+
+    // Every parameter the plugin publishes, hidden and read-only ones too: it
+    // is for the panel to leave those out.
+    const tp::PluginSpec spec = tp::spec_for(tp::Kind::recorder_effect);
+    REQUIRE(parameters.size() == spec.param_ids.size());
+    for (std::size_t n = 0; n < parameters.size(); ++n) {
+        const tp::ParamSpec& wanted = tp::param_spec(spec.param_ids[n]);
+        const PluginParameter& got = parameters[n];
+        CAPTURE(wanted.name);
+        CHECK(got.id == wanted.id);
+        CHECK(got.name == wanted.name);
+        CHECK(got.min == wanted.min);
+        CHECK(got.max == wanted.max);
+        CHECK(got.default_value == wanted.default_value);
+        CHECK(got.value == wanted.default_value);
+        CHECK(got.stepped == (wanted.steps > 0));
+        CHECK(got.hidden == wanted.hidden);
+        CHECK(got.read_only == wanted.read_only);
+    }
+    CHECK(std::count_if(parameters.begin(), parameters.end(),
+                        [](const PluginParameter& p) { return p.hidden; }) == 1);
+    CHECK(std::count_if(parameters.begin(), parameters.end(),
+                        [](const PluginParameter& p) { return p.read_only; }) == 1);
+
+    // The value is the plugin's current one.
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(slot, false);
+    PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
+    gain.id = tp::param_gain;
+    gain.value = -12.0;
+    REQUIRE(sandbox.add_event(slot, gain));
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+    const auto changed = sandbox.parameters(slot);
+    const auto found = std::find_if(changed.begin(), changed.end(), [](const PluginParameter& p) {
+        return p.id == tp::param_gain;
+    });
+    REQUIRE(found != changed.end());
+    CHECK(found->value == -12.0);
+    CHECK(found->default_value == 0.0);
+
+    // A slot with no plugin says so.
+    sandbox.unload(slot);
+    CHECK_THROWS_AS(sandbox.parameters(slot), SandboxError);
+}
+
+namespace {
+
+// Sets the gain of the plugin in `slot` by running one block with the value.
+void set_gain(Sandbox& sandbox, SandboxSlot slot, double value)
+{
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(slot, false);
+    PluginEvent gain = event(PluginEvent::Kind::param_value, 0);
+    gain.id = tp::param_gain;
+    gain.value = value;
+    REQUIRE(sandbox.add_event(slot, gain));
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+}
+
+double gain_of(Sandbox& sandbox, SandboxSlot slot)
+{
+    const auto parameters = sandbox.parameters(slot);
+    const auto found = std::find_if(parameters.begin(), parameters.end(),
+                                    [](const PluginParameter& p) { return p.id == tp::param_gain; });
+    REQUIRE(found != parameters.end());
+    return found->value;
+}
+
+using evenflow::test_plugins::ScopedEnvironment;
+
+} // namespace
+
+TEST_CASE("A Sandbox saves a plugin's state and loads it into another instance",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot first = load_effect(sandbox);
+    set_gain(sandbox, first, -12.0);
+    const std::optional<std::string> state = sandbox.save_state(first);
+    REQUIRE(state.has_value());
+    CHECK_FALSE(state->empty());
+
+    const SandboxSlot second = load_effect(sandbox);
+    CHECK(gain_of(sandbox, second) == 0.0);
+    sandbox.load_state(second, *state);
+    CHECK(gain_of(sandbox, second) == -12.0);
+    // The first is as it was, and saving again gives the same bytes.
+    CHECK(gain_of(sandbox, first) == -12.0);
+    CHECK(sandbox.save_state(second) == state);
+}
+
+TEST_CASE("A state larger than the control area crosses in pieces, whole",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    const std::size_t padding = 3 * Sandbox::state_chunk + 123;
+    const ScopedEnvironment environment(tp::state_padding_env, std::to_string(padding));
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot first = load_effect(sandbox);
+    set_gain(sandbox, first, 6.5);
+    const std::optional<std::string> state = sandbox.save_state(first);
+    REQUIRE(state.has_value());
+    REQUIRE(state->size() > padding);
+    // The padding is the plugin's own pattern, so every piece came across in
+    // its place.
+    const std::size_t values = state->size() - padding;
+    for (std::size_t n = 0; n < padding; ++n) {
+        REQUIRE((*state)[values + n] == tp::state_padding_byte(n));
+    }
+
+    const SandboxSlot second = load_effect(sandbox);
+    sandbox.load_state(second, *state);
+    CHECK(gain_of(sandbox, second) == 6.5);
+
+    // One byte wrong, in the last piece: the plugin refuses it, and the error
+    // says so.
+    std::string damaged = *state;
+    damaged.back() = static_cast<char>(damaged.back() ^ 0x55);
+    const SandboxSlot third = load_effect(sandbox);
+    CHECK_THROWS_AS(sandbox.load_state(third, damaged), SandboxError);
+    // The Sandbox serves the next request as ever.
+    sandbox.load_state(third, *state);
+    CHECK(gain_of(sandbox, third) == 6.5);
+}
+
+TEST_CASE("A Sandbox refuses state a plugin cannot read, and a slot with no plugin",
+          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+{
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_effect(sandbox);
+    CHECK_THROWS_AS(sandbox.load_state(slot, "xyz"), SandboxError);
+    CHECK_THROWS_AS(sandbox.load_state(slot, ""), SandboxError);
+    sandbox.unload(slot);
+    CHECK_THROWS_AS(sandbox.save_state(slot), SandboxError);
+    CHECK_THROWS_AS(sandbox.load_state(slot, "xyz"), SandboxError);
+}
+
 TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh",
           "[engine][PLG-11][IO-5][test_plugins][TEST-5]")
 {
@@ -375,4 +524,57 @@ TEST_CASE("A Sandbox that cannot be started says so", "[engine][PLG-11]")
 {
     CHECK_THROWS_AS(Sandbox(SandboxOptions{.executable = "/no/such/evenflow-sandbox"}),
                     SandboxError);
+}
+
+TEST_CASE("A slow load on one thread blocks neither the audio thread's blocks nor another thread's unload",
+          "[engine][PLG-13][RT-1][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    // Every plugin takes this long to load, in the Sandbox that inherits it:
+    // long enough that a busy machine still runs the blocks within one load.
+    tp::set_environment(tp::load_delay_env, "1500");
+    Sandbox sandbox(sandbox_options());
+    tp::clear_environment(tp::load_delay_env);
+    const SandboxSlot running = load_effect(sandbox);
+    const SandboxSlot leaving = load_effect(sandbox);
+
+    SandboxSlot loaded{};
+    std::atomic<bool> load_done = false;
+    std::jthread loader([&] {
+        loaded = load_effect(sandbox);
+        load_done = true;
+    });
+    // The plugin logs its opening before its slow init: from then on the loader
+    // holds the Sandbox's control area until the load is done.
+    const auto waiting = std::chrono::steady_clock::now();
+    while (tp::events_of_kind(tp::read_recorder_log(log.path()), "open").size() < 3) {
+        REQUIRE(std::chrono::steady_clock::now() - waiting < patient);
+        std::this_thread::sleep_for(5ms);
+    }
+
+    // The audio thread's blocks go through while the load is in progress.
+    const std::vector<float> signal = test_signal(512, 5);
+    std::size_t blocks = 0;
+    for (; blocks < 20; ++blocks) {
+        REQUIRE(sandbox.begin_block(512));
+        sandbox.add_to_block(running, false);
+        std::copy(signal.begin(), signal.end(), sandbox.input(running, 0));
+        std::copy(signal.begin(), signal.end(), sandbox.input(running, 1));
+        sandbox.submit();
+        REQUIRE(sandbox.wait(patient));
+        CHECK(same_bits(sandbox.output(running, 0), signal.data(), 512));
+    }
+    // And an unload from this thread does not wait for the load.
+    sandbox.unload(leaving);
+    CHECK_FALSE(load_done);
+    loader.join();
+
+    // The unload was done once the load was.
+    const auto events = tp::read_recorder_log(log.path());
+    CHECK(tp::events_of_kind(events, "open").size() == 3);
+    CHECK(tp::events_of_kind(events, "close").size() == 1);
+    // Its slot is free again for the next load.
+    const SandboxSlot reused = load_effect(sandbox);
+    CHECK(reused == leaving);
+    (void)loaded;
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "parameter_panel.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 
@@ -23,6 +25,8 @@ namespace evenflow::app {
 // from the effects the scan found. A CV level device (CV-20) has a CV output
 // to send to and a slider for its level in volts (UI-21). The two add buttons
 // stay in view at the right; the cards scroll sideways when they do not fit.
+// An Instrument and each effect have a Parameters button, which opens the
+// generic parameter panel for that plugin in a window of its own (PLG-20).
 //
 // A picker or menu stays open while the Grid changes under it: the choice is
 // made on the track it was opened for, found by id when it is made, and does
@@ -79,6 +83,8 @@ private:
                       const std::vector<PluginGroup>& groups, const std::string& current_id,
                       Chosen chosen);
     void show_instruments(juce::Component& under);
+    // Opens the parameter panel for the plugin of `device`, under `title`.
+    void show_parameters(engine::DeviceId device, const std::string& title);
     void show_effects(juce::Component& under);
     // A menu of `names`, "None" first when `none` says so, with `current` ticked.
     void show_names(juce::Component& under, const std::vector<std::string>& names,
@@ -88,6 +94,9 @@ private:
     ChainModel& model_;
     const PluginCatalog& catalog_;
     ChainModel::View view_;
+    // What the parameter window shows; the window goes first.
+    ParameterPanelModel parameters_;
+    std::unique_ptr<ParameterWindow> parameter_window_;
     // What the cards were built for: they are rebuilt when it changes.
     std::string structure_;
     std::string message_;

@@ -3,6 +3,7 @@
 // Saving and opening the Project document (PRJ-1..5, PRJ-10, PRJ-11).
 
 #include "midi_bytes.hpp"
+#include "../../engine/src/json.hpp" // a test migration edits the parsed document
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,12 +41,14 @@ using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::open_project;
+using evenflow::engine::open_project_migrating;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::project_schema_version;
 using evenflow::engine::ProjectFileError;
 using evenflow::engine::QuantizationGrid;
 using evenflow::engine::read_project_document;
+using evenflow::engine::read_project_document_migrating;
 using evenflow::engine::save_project;
 using evenflow::engine::save_project_as;
 using evenflow::engine::StretchMode;
@@ -631,6 +635,40 @@ TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-
           project.add_plugin_effect(other, effect_plugin("a.b", "C")));
 }
 
+TEST_CASE("A switched-off plugin is saved with its flag, and one that is on has none (TRK-3)",
+          "[engine][TRK-3][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    const auto synth = project.set_instrument(midi, instrument_plugin("org.example.synth", "Synth"));
+    const auto delay = project.add_plugin_effect(midi, effect_plugin("org.example.delay", "Delay"));
+    (void)project.add_plugin_effect(midi, effect_plugin("org.example.verb", "Verb"));
+    const std::string all_on = project_document(project);
+    CHECK(all_on.find("enabled") == std::string::npos);
+
+    project.set_plugin_enabled(midi, synth, false);
+    project.set_plugin_enabled(midi, delay, false);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Synth", "enabled": false})"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Delay", "enabled": false})"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Verb"})"));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK_FALSE(opened.track(midi).instrument->enabled);
+    CHECK_FALSE(opened.track(midi).plugin_effects[0].enabled);
+    CHECK(opened.track(midi).plugin_effects[1].enabled);
+    CHECK(project_document(opened) == document);
+    // A file written before the flag existed reads as on, at the same schema version.
+    const Project older = read_project_document(all_on, folder.path());
+    CHECK(older.track(midi).instrument->enabled);
+    CHECK(older.track(midi).plugin_effects[0].enabled);
+    // A flag that is not a boolean is refused.
+    std::string broken = document;
+    broken.replace(broken.find("\"enabled\": false"), 17, "\"enabled\": 3");
+    CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+}
+
 TEST_CASE("A MIDI Track's Instrument is saved with it", "[engine][PLG-4][TRK-1][PRJ-3]")
 {
     TempFolder folder;
@@ -978,15 +1016,19 @@ TEST_CASE("A document from a newer Evenflow is refused with a clear message", "[
                                            std::to_string(project_schema_version) + ",\n"));
 
     const std::string newer = std::to_string(project_schema_version + 1);
-    document.replace(document.find("\"schema_version\": 1"),
-                     std::string_view("\"schema_version\": 1").size(),
-                     "\"schema_version\": " + newer);
+    const std::string current = "\"schema_version\": " + std::to_string(project_schema_version);
+    document.replace(document.find(current), current.size(), "\"schema_version\": " + newer);
     try {
         (void)read_project_document(document, folder.path());
         FAIL("a newer document was read");
     } catch (const NewerProjectError& error) {
         CHECK(error.version() == project_schema_version + 1);
         CHECK_THAT(std::string(error.what()), ContainsSubstring("newer"));
+        // Both versions are named, so the user can tell what to update to.
+        CHECK_THAT(std::string(error.what()),
+                   ContainsSubstring("document version " + newer));
+        CHECK_THAT(std::string(error.what()),
+                   ContainsSubstring("up to version " + std::to_string(project_schema_version)));
     }
 }
 
@@ -1035,12 +1077,14 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
     }
     SECTION("an older or broken schema version")
     {
+        const std::string current_version =
+            "\"schema_version\": " + std::to_string(project_schema_version);
         CHECK_THROWS_AS(
-            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 0"),
+            read_project_document(changed(current_version, "\"schema_version\": 0"),
                                   folder.path()),
             ProjectFileError);
         CHECK_THROWS_AS(
-            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 1.5"),
+            read_project_document(changed(current_version, "\"schema_version\": 1.5"),
                                   folder.path()),
             ProjectFileError);
     }
@@ -1456,4 +1500,144 @@ TEST_CASE("The reader takes any JSON escape and refuses text that is not UTF-8",
     // Nesting deep enough to exhaust the stack is refused, not followed.
     const std::string deep = std::string(100'000, '[') + std::string(100'000, ']');
     CHECK_THROWS_AS(read_project_document(deep, folder.path()), ProjectFileError);
+}
+
+// ---- Migration (PRJ-2) --------------------------------------------------------
+//
+// Version 1 is the only layout so far, so these tests stand an older one in
+// with SchemaForTests: the committed version 1 document plays the older one.
+
+namespace {
+
+using evenflow::engine::older_schema_version;
+using evenflow::engine::detail::SchemaForTests;
+namespace json = evenflow::engine::json;
+
+// A folder holding the committed version 1 document and the media it names.
+struct OlderProject {
+    TempFolder folder;
+    TempFolder cache;
+    std::string document;
+
+    OlderProject()
+    {
+        const std::filesystem::path fixtures{EVENFLOW_TEST_FIXTURES};
+        std::filesystem::create_directories(folder.path() / "media");
+        std::filesystem::copy_file(fixtures / "tone.flac", folder.path() / "media" / "tone.flac");
+        std::filesystem::copy_file(fixtures / "project_v1.json",
+                                   folder.path() / "project.json");
+        document = text_of(folder.path() / "project.json");
+    }
+};
+
+// Which test steps ran, in order.
+std::vector<int> steps_run;
+
+// From version 1 to 2: the tempo becomes 140.
+void step_1_to_2(json::Value& root)
+{
+    steps_run.push_back(1);
+    if (json::Value* tempo = root.find("tempo")) {
+        *tempo = json::Value::number(140);
+    }
+}
+
+// From version 2 to 3: changes nothing but says it ran.
+void step_2_to_3(json::Value&)
+{
+    steps_run.push_back(2);
+}
+
+std::string with_version(std::string document, int version)
+{
+    const std::string from = "\"schema_version\": 1,";
+    const auto at = document.find(from);
+    REQUIRE(at != std::string::npos);
+    return document.replace(at, from.size(), "\"schema_version\": " + std::to_string(version) + ",");
+}
+
+} // namespace
+
+TEST_CASE("An older document is migrated in memory, step by step, and says from what",
+          "[engine][PRJ-2]")
+{
+    OlderProject older;
+    const SchemaForTests schema(3, {step_1_to_2, step_2_to_3});
+    steps_run.clear();
+
+    SECTION("from version 1, every step runs in order, and the file is left alone")
+    {
+        const auto opened = open_project_migrating(older.folder.path(), services_in(older.cache));
+        CHECK(opened.migrated_from == 1);
+        CHECK(steps_run == std::vector<int>{1, 2});
+        // The reader saw what the steps made.
+        CHECK(opened.project.tempo() == Tempo::from_bpm(140));
+        REQUIRE(opened.project.tracks().size() == 2);
+        CHECK(opened.project.tracks()[0].slots[0].clip->name == "tone");
+        // It would now be written as the current version; nothing was written.
+        CHECK_THAT(project_document(opened.project), ContainsSubstring("\"schema_version\": 3,"));
+        CHECK(text_of(older.folder.path() / "project.json") == older.document);
+    }
+    SECTION("from version 2, only the steps after it run")
+    {
+        const auto opened = read_project_document_migrating(
+            with_version(older.document, 2), older.folder.path(), services_in(older.cache));
+        CHECK(opened.migrated_from == 2);
+        CHECK(steps_run == std::vector<int>{2});
+        CHECK(opened.project.tempo() == Tempo::from_bpm(96));
+    }
+    SECTION("a current document runs none and is not reported as migrated")
+    {
+        const auto opened = read_project_document_migrating(
+            with_version(older.document, 3), older.folder.path(), services_in(older.cache));
+        CHECK_FALSE(opened.migrated_from.has_value());
+        CHECK(steps_run.empty());
+    }
+    SECTION("a migrated document is still checked, saying where it is wrong")
+    {
+        std::string broken = older.document;
+        broken.replace(broken.find("\"next_id\": "), 11, "\"next_id\": -");
+        CHECK_THROWS_AS(read_project_document_migrating(broken, older.folder.path(),
+                                                        services_in(older.cache)),
+                        ProjectFileError);
+    }
+}
+
+TEST_CASE("Today's version 1 documents are current: none is reported as migrated",
+          "[engine][PRJ-2]")
+{
+    OlderProject older;
+    const auto opened = open_project_migrating(older.folder.path(), services_in(older.cache));
+    CHECK_FALSE(opened.migrated_from.has_value());
+    CHECK(opened.project.tempo() == Tempo::from_bpm(96));
+    TempFolder folder;
+    CHECK_FALSE(read_project_document_migrating(project_document(Project(folder.path())),
+                                                folder.path())
+                    .migrated_from.has_value());
+}
+
+TEST_CASE("Only an older document's version is read without opening it", "[engine][PRJ-2]")
+{
+    OlderProject older;
+    CHECK_FALSE(older_schema_version(older.document).has_value());
+    {
+        const SchemaForTests schema(2, {step_2_to_3});
+        CHECK(older_schema_version(older.document) == 1);
+        CHECK_FALSE(older_schema_version(with_version(older.document, 2)).has_value());
+        CHECK_FALSE(older_schema_version(with_version(older.document, 3)).has_value());
+    }
+    // Anything without a whole version number has none.
+    for (const std::string_view broken :
+         {"not json", "[]", "{}", R"({"schema_version": 0.5})", R"({"schema_version": "1"})", ""}) {
+        const SchemaForTests schema(2, {step_2_to_3});
+        CHECK_FALSE(older_schema_version(broken).has_value());
+    }
+}
+
+TEST_CASE("A stand-in schema needs a step for each version after 1, one at a time",
+          "[engine][PRJ-2]")
+{
+    CHECK_THROWS_AS(SchemaForTests(3, {step_1_to_2}), std::logic_error);
+    const SchemaForTests schema(2, {step_1_to_2});
+    CHECK_THROWS_AS(SchemaForTests(2, {step_1_to_2}), std::logic_error);
 }

@@ -9,6 +9,10 @@
 #include <future>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
 #include <system_error>
 #include <utility>
 
@@ -19,6 +23,11 @@ namespace fs = std::filesystem;
 fs::path autosave_document_path(const fs::path& project_folder)
 {
     return project_folder / "autosave" / std::string(autosave_document_name);
+}
+
+fs::path autosave_state_folder(const fs::path& project_folder)
+{
+    return project_folder / "autosave" / "state";
 }
 
 bool recovery_available(const fs::path& project_folder)
@@ -48,6 +57,7 @@ void discard_recovery(const fs::path& project_folder) noexcept
 {
     std::error_code ec;
     fs::remove(autosave_document_path(project_folder), ec);
+    fs::remove_all(autosave_state_folder(project_folder), ec);
 }
 
 Autosaver::Autosaver(BackgroundWorker& worker, Time now, std::chrono::seconds interval)
@@ -89,7 +99,7 @@ void Autosaver::saved(std::string saved_document, Time now)
     }
 }
 
-bool Autosaver::poll(const Project& project, Time now)
+bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& states)
 {
     if (!folder_ || now < next_) {
         return false;
@@ -101,9 +111,37 @@ bool Autosaver::poll(const Project& project, Time now)
     }
     failed_ = false;
     last_document_ = document;
-    worker_.post([this, path = autosave_document_path(*folder_), document = std::move(document)] {
+    // The plugins' state is asked for here, where the Sandbox may be spoken
+    // to; the worker only writes it.
+    std::vector<std::pair<std::string, std::string>> state_files;
+    std::set<std::string> wanted;
+    for (const DeviceId device : plugin_devices(project)) {
+        std::string name = std::to_string(static_cast<std::uint64_t>(device)) + ".bin";
+        wanted.insert(name);
+        if (states.current) {
+            if (std::optional<std::string> state = states.current(device)) {
+                state_files.emplace_back(std::move(name), std::move(*state));
+            }
+        }
+    }
+    worker_.post([this, path = autosave_document_path(*folder_),
+                  state_folder = autosave_state_folder(*folder_), document = std::move(document),
+                  state_files = std::move(state_files), wanted = std::move(wanted)] {
         try {
             make_folders_durably(path.parent_path());
+            // The state first: the document is what makes the copy newer.
+            if (!state_files.empty()) {
+                make_folders_durably(state_folder);
+            }
+            for (const auto& [name, bytes] : state_files) {
+                write_file_durably(state_folder / name, bytes);
+            }
+            std::error_code ignored;
+            for (const auto& entry : fs::directory_iterator(state_folder, ignored)) {
+                if (!wanted.contains(entry.path().filename().string())) {
+                    fs::remove(entry.path(), ignored);
+                }
+            }
             write_file_durably(path, document);
             const std::scoped_lock lock(error_mutex_);
             error_.reset();
