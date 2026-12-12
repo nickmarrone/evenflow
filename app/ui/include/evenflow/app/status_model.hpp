@@ -42,6 +42,15 @@ public:
     // since, replaced, or taken out of the Project. Returns whether any were.
     bool drop_found_plugins(const engine::Engine& engine);
 
+    // Lists the plugins that loaded without their state (PRJ-13): its file could
+    // not be read, or the plugin refused it, so they are at their defaults;
+    // and the ones whose state a save could not get, whose file was left as it
+    // was. Drops the first when the plugin is no longer so (taken out of the
+    // Project, or the Project replaced). Each is listed once, and a dismissed
+    // one stays dismissed while it is still so. Returns whether the list
+    // changed.
+    bool sync_plugin_state(engine::Engine& engine);
+
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
     // opened after all), if it is listed.
@@ -60,6 +69,9 @@ public:
 private:
     std::vector<Entry> entries_;
     int next_id_ = 1;
+    // The devices listed for a refused state, so one dismissed is not listed
+    // again while it stays refused.
+    std::vector<engine::DeviceId> state_refused_seen_;
 };
 
 } // namespace evenflow::app
