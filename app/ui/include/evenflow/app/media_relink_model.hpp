@@ -21,8 +21,11 @@ namespace evenflow::app {
 // every missing file at once, and a later poll() takes its outcome: a file
 // with one match is linked by itself; one with several is listed in choices()
 // for the user to pick from; one with none is listed in not_found(), and its
-// clips stay offline. Everything linked by one search, or one choice, is one
-// undo step (PRJ-30), which undo puts back offline and redo links again.
+// clips stay offline. A lone match is listed in choices() too, rather than
+// linked, when it is not certain: the search was stopped or reached its
+// limits, or another missing file has the same name. Everything linked by one
+// search, or one choice, is one undo step (PRJ-30), which undo puts back
+// offline and redo links again.
 //
 // Nothing here opens a dialog; the messages are for the status area.
 //
@@ -48,7 +51,7 @@ public:
     // returns at once; does nothing, and returns false, if nothing is missing,
     // no folder is given, or a search is under way or waiting to be polled.
     bool search(std::vector<std::filesystem::path> folders);
-    // Stops the search; poll() then takes what it had.
+    // Stops the search; poll() then lists what it had found, and links nothing.
     void cancel_search() noexcept;
     // Whether a search runs, or its outcome is not taken yet.
     [[nodiscard]] bool searching() const noexcept { return service_.busy(); }
@@ -58,7 +61,7 @@ public:
     // whether anything changed.
     bool poll();
 
-    // A missing file with several matches, for the user to pick from.
+    // A missing file and its matches, for the user to pick from.
     struct Choice {
         std::filesystem::path missing;
         std::vector<std::filesystem::path> candidates;

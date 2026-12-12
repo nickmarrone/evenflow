@@ -92,13 +92,17 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
         const auto& choice = model_.choices()[n];
         juce::PopupMenu candidates;
         for (std::size_t c = 0; c < choice.candidates.size(); ++c) {
-            candidates.addItem(text_of(utf8_of(choice.candidates[c])), act([this, n, c] {
-                                   say_(model_.choose(n, c));
+            // By path, not by place in the list: the list can change while the
+            // menu is open.
+            candidates.addItem(text_of(utf8_of(choice.candidates[c])),
+                               act([this, missing_file = choice.missing, file = choice.candidates[c]] {
+                                   say_(model_.link(missing_file, file));
                                    changed_();
                                }));
         }
         menu.addSubMenu(text_of("Choose a file for \"" + name_of(choice.missing) + "\" ("
-                                + std::to_string(choice.candidates.size()) + " matches)"),
+                                + std::to_string(choice.candidates.size())
+                                + (choice.candidates.size() == 1 ? " match)" : " matches)")),
                         candidates);
     }
 }
