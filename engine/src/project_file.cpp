@@ -190,7 +190,7 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
 void fill_plugin(Value& entry, const PluginDevice& plugin)
 {
     entry.add("id", id_value(plugin.id));
-    entry.add("format", Value::string("clap"));
+    entry.add("format", Value::string(std::string{plugin_format_word(plugin.format)}));
     entry.add("plugin", Value::string(plugin.plugin_id));
     entry.add("name", Value::string(plugin.name));
     // Only when off, so a Project that never switches one off reads and writes
@@ -750,9 +750,11 @@ private:
     {
         PluginDevice plugin;
         plugin.id = DeviceId{ids.take(value)};
-        if (text(value, "format") != "clap") {
-            invalid(member(value, "format"), "a plugin's format is \"clap\"");
+        const auto format = plugin_format_from_word(text(value, "format"));
+        if (!format) {
+            invalid(member(value, "format"), "a plugin's format is \"clap\" or \"vst3\"");
         }
+        plugin.format = *format;
         plugin.plugin_id = text(value, "plugin");
         if (plugin.plugin_id.empty()) {
             invalid(member(value, "plugin"), "\"plugin\" must name a plugin");
