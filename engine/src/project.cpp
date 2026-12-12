@@ -466,6 +466,20 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
     target.maximum = maximum;
 }
 
+void Project::set_amount_curve(AmountId amount, double curve)
+{
+    ModulationAmount& target = this->amount(amount);
+    if (!(curve >= ModulationAmount::min_curve && curve <= ModulationAmount::max_curve)) {
+        throw std::invalid_argument("Project: an Amount's curve is from -1 to +1");
+    }
+    target.curve = curve;
+}
+
+void Project::set_amount_unipolar(AmountId amount, bool unipolar)
+{
+    this->amount(amount).unipolar = unipolar;
+}
+
 DestinationAmounts Project::amounts_to(const ModulationDestination& destination) const noexcept
 {
     DestinationAmounts found;

@@ -455,6 +455,48 @@ TEST_CASE("Range mappings are saved and opened, in the Destination's units",
     refused(R"("mode": "offset", "strength": 0.5)", R"("mode": "range", "minimum": 0, "maximum": 1)");
 }
 
+TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
+          "[engine][MOD-4][MOD-16][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const AmountId amount = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
+    CHECK(project.amounts()[0].curve == 0.0);
+    CHECK_FALSE(project.amounts()[0].unipolar);
+    // Left out of the file while they are as an Amount starts.
+    CHECK_THAT(project_document(project), !ContainsSubstring("curve"));
+    CHECK_THAT(project_document(project), !ContainsSubstring("unipolar"));
+
+    const ProjectSnapshot before = project.snapshot();
+    project.set_amount_curve(amount, -0.25);
+    const ProjectSnapshot curved = project.snapshot(&before);
+    CHECK_FALSE(curved == before);
+    project.set_amount_unipolar(amount, true);
+    CHECK_FALSE(project.snapshot(&curved) == curved);
+    CHECK_THROWS_AS(project.set_amount_curve(amount, 1.1), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_amount_curve(amount, not_a_number), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_amount_curve(AmountId{99}, 0.0), std::out_of_range);
+    CHECK_THROWS_AS(project.set_amount_unipolar(AmountId{99}, true), std::out_of_range);
+
+    // Either mode has them.
+    project.set_amount_range(amount, -12.0, 0.0);
+    CHECK(project.amounts()[0].curve == -0.25);
+    CHECK(project.amounts()[0].unipolar);
+    CHECK(read_project_document(project_document(project), folder.path()).amounts()
+          == project.amounts());
+    project.set_amount_strength(amount, 0.5);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(
+                             R"("curve": -0.25, "unipolar": true, "mode": "offset")"));
+    CHECK(read_project_document(document, folder.path()).amounts() == project.amounts());
+
+    std::string broken = document;
+    broken.replace(broken.find("-0.25"), 5, "-1.25");
+    CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+}
+
 TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
 {
     Project project("modulation-test", 1);

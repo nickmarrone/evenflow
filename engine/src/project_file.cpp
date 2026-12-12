@@ -1078,6 +1078,16 @@ private:
         } catch (const std::out_of_range&) {
             invalid(member(destination, which), "there is no such Destination");
         }
+        if (value.find("curve") != nullptr) {
+            amount.curve = number(value, "curve");
+            if (!(amount.curve >= ModulationAmount::min_curve &&
+                  amount.curve <= ModulationAmount::max_curve)) {
+                invalid(member(value, "curve"), "an Amount's curve is from -1 to 1");
+            }
+        }
+        if (value.find("unipolar") != nullptr) {
+            amount.unipolar = boolean(value, "unipolar");
+        }
         const std::string mode = text(value, "mode");
         if (mode == "range") {
             if (project.amounts_to(amount.destination).range) {
@@ -1320,6 +1330,13 @@ std::string project_document(const Project& project)
             } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("cv_level"));
                 destination.add("device", id_value(level->device));
+            }
+            // Only where they are not as an Amount starts (MOD-4, MOD-16).
+            if (amount.curve != 0.0) {
+                entry.add("curve", Value::number(amount.curve));
+            }
+            if (amount.unipolar) {
+                entry.add("unipolar", Value::boolean(true));
             }
             if (amount.mode == ModulationMode::offset) {
                 entry.add("mode", Value::string("offset"));

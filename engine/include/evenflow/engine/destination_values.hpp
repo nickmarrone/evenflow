@@ -17,9 +17,12 @@
 //    Value itself, exactly.
 //  - A Range mapping sets the Base Value in place of the control: it moves along
 //    the travel between the mapping's two ends as its Source does (MOD-3).
+//  - On its way to either, a Source's output is made unipolar and bent, as the
+//    Amount says (MOD-4, MOD-16).
+//  - A Destination that moves in steps is always at one of them (MOD-8).
 //  - A Base Value moves to a new one in a straight line over the ramp, or at
 //    once where the Destination asks for that (DestinationRange::smoothed).
-//  - An Offset's strength and a Range mapping's ends ramp too. An Amount that an
+//  - An Amount's strength or ends, its curve and its unipolar switch ramp too. An Amount that an
 //    edit adds comes in from nothing, and one that an edit takes away, whatever
 //    became of its Source, fades out; also where one mode takes the other's place.
 
@@ -49,6 +52,9 @@ struct DestinationRange {
     Curve curve = Curve::linear;
     // Whether a new Base Value is reached over the ramp rather than at once.
     bool smoothed = true;
+    // How many values there are, evenly apart from `min` to `max`, for a switch or
+    // a list (MOD-8); 0 where every value between them is one.
+    std::size_t steps = 0;
 
     // A volume, as a linear gain.
     [[nodiscard]] static constexpr DestinationRange volume() noexcept
@@ -62,6 +68,13 @@ struct DestinationRange {
         return {.min = -span_volts, .max = span_volts, .smoothed = false};
     }
 
+    // A switch or a list of `count` values, 2 or more (MOD-8).
+    [[nodiscard]] static constexpr DestinationRange stepped(double min, double max,
+                                                            std::size_t count) noexcept
+    {
+        return {.min = min, .max = max, .smoothed = false, .steps = count};
+    }
+
     // The same two for a value as the document has it, which for a volume is in
     // decibels rather than a gain. A linear value beyond the range has a travel
     // beyond [0, 1]. Not for the audio thread.
@@ -69,7 +82,7 @@ struct DestinationRange {
     [[nodiscard]] double setting_at(double travel) const noexcept;
 
     // The travel of a value, clamped to [0, 1], and the value at a travel in
-    // [0, 1].
+    // [0, 1]: the nearest step, where there are steps.
     [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
 };
@@ -139,11 +152,27 @@ private:
         void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME;
     };
 
+    // What an Amount makes of its Source's output before it is scaled.
+    struct Shape {
+        double curve = 0.0;
+        // From 0 to 1 (MOD-16), as a Range mapping always takes it.
+        bool unipolar = false;
+        // Both as they are now.
+        GainRamp curve_ramp{};
+        GainRamp unipolar_ramp{};
+
+        void set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+        // For the next frame, in which the Source is at `output`, -1 to +1.
+        [[nodiscard]] double next(double output) noexcept EVENFLOW_REALTIME;
+        void take_over_from(const Shape& previous) noexcept EVENFLOW_REALTIME;
+    };
+
     // An Offset Amount (MOD-2): the Source's output times the strength, added on
     // the travel.
     struct Offset {
         AmountId id{};
         std::size_t source = 0;
+        Shape shape{};
         double strength = 0.0;
         // The strength as it is now.
         GainRamp ramp{};
@@ -157,6 +186,7 @@ private:
     struct RangeMapping {
         AmountId id{};
         std::size_t source = 0;
+        Shape shape{};
         double low = 0.0;
         double high = 0.0;
         // The ends as they are now.

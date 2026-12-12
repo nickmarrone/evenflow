@@ -366,6 +366,129 @@ TEST_CASE("A Range mapping goes on across an edit as if there had been none",
     }
 }
 
+TEST_CASE("An Amount's curve bends its Source's output", "[engine][MOD-4]")
+{
+    // What half of the output becomes, and a quarter of it.
+    struct Reference {
+        double curve;
+        double half;
+        double quarter;
+    };
+    const Reference bend = GENERATE(Reference{0.0, 0.5, 0.25}, Reference{1.0, 0.9, 0.75},
+                                    Reference{-1.0, 0.1, 0.0357142857142857},
+                                    Reference{0.5, 0.7, 0.4375});
+    // A cycle is 48 frames: half of the highest output at frame 4, the highest at
+    // 12, and the same below zero half a cycle on.
+    ModulationAmount amount = offset(1, 1, 0.4);
+    amount.curve = bend.curve;
+    One one(ten, 0.0, {lfo(1, 1000.0)}, {amount});
+    const std::vector<double> values = one.run(48);
+    CHECK(values[0] == Approx(0.0).margin(1e-9));
+    CHECK(values[4] == Approx(4.0 * bend.half));
+    CHECK(values[12] == Approx(4.0));
+    CHECK(values[28] == Approx(-4.0 * bend.half));
+    CHECK(values[36] == Approx(-4.0));
+
+    // A Range mapping's goes from the lowest output to the highest, so a quarter
+    // of the way is half of the lowest, and the middle is at zero.
+    ModulationAmount mapping = range(1, 1, -4.0, 4.0);
+    mapping.curve = bend.curve;
+    One driven(ten, 0.0, {lfo(1, 1000.0)}, {mapping});
+    const std::vector<double> between = driven.run(48);
+    CHECK(between[36] == Approx(-4.0));
+    CHECK(between[28] == Approx(-4.0 + 8.0 * bend.quarter));
+    CHECK(between[0] == Approx(-4.0 + 8.0 * bend.half));
+    CHECK(between[12] == Approx(4.0));
+}
+
+TEST_CASE("A unipolar Offset moves its Destination one way only", "[engine][MOD-16][MOD-4]")
+{
+    const double strength = GENERATE(0.4, -0.4);
+    ModulationAmount amount = offset(1, 1, strength);
+    amount.unipolar = true;
+    One one(ten, 1.0, {lfo(1, 1000.0)}, {amount});
+    const std::vector<double> values = one.run(480);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        const double one_way = 0.5 * (sine(1000.0, n) + 1.0);
+        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength * one_way).margin(1e-9));
+    }
+    CHECK(values[36] == Approx(1.0)); // the LFO's lowest
+
+    // It is made unipolar before it is bent.
+    amount.curve = 0.5;
+    One bent(ten, 1.0, {lfo(1, 1000.0)}, {amount});
+    const std::vector<double> curved = bent.run(48);
+    CHECK(curved[36] == Approx(1.0));
+    CHECK(curved[28] == Approx(1.0 + 10.0 * strength * 0.4375));
+    CHECK(curved[0] == Approx(1.0 + 10.0 * strength * 0.7));
+    CHECK(curved[12] == Approx(1.0 + 10.0 * strength));
+
+    // A Range mapping is as it is without the switch.
+    ModulationAmount mapping = range(1, 1, -2.0, 3.0);
+    mapping.unipolar = true;
+    One switched(ten, 1.0, {lfo(1, 1000.0)}, {mapping});
+    One plain(ten, 1.0, {lfo(1, 1000.0)}, {range(1, 1, -2.0, 3.0)});
+    CHECK(switched.run(480) == plain.run(480));
+}
+
+TEST_CASE("A curve and the unipolar switch change without a step",
+          "[engine][MOD-4][MOD-16][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    ModulationAmount amount = offset(1, 1, 0.4);
+    One before(ten, 0.0, lfos, {amount});
+    std::vector<double> values = before.run(720); // the LFO is at its lowest
+    amount.unipolar = true;
+    One one_way(ten, 0.0, lfos, {amount});
+    one_way.values.take_over_from(before.values);
+    std::vector<double> part = one_way.run(400);
+    values.insert(values.end(), part.begin(), part.end());
+    amount.curve = -1.0;
+    One bent(ten, 0.0, lfos, {amount});
+    bent.values.take_over_from(one_way.values);
+    part = bent.run(400);
+    values.insert(values.end(), part.begin(), part.end());
+    CHECK(largest_step(values) < 0.1); // 4 over 100 frames, and the LFO's own pace
+
+    // And it is where it would be had it always been so.
+    One always(ten, 0.0, lfos, {amount});
+    CHECK(values.back() == Approx(always.run(values.size()).back()).margin(1e-9));
+}
+
+TEST_CASE("A Destination with steps is at the nearest one", "[engine][MOD-8]")
+{
+    // A list of five: 0 to 4.
+    One list(DestinationRange::stepped(0.0, 4.0, 5), 2.0, {lfo(1, 50.0)}, {offset(1, 1, 0.4)});
+    std::vector<double> values = list.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const double asked = 2.0 + 1.6 * sine(50.0, n);
+        INFO("frame " << n << ", asked for " << asked);
+        REQUIRE(values[n] == std::round(values[n]));
+        REQUIRE(std::abs(values[n] - asked) <= 0.5 + 1e-9);
+    }
+    CHECK(*std::ranges::min_element(values) == 0.0);
+    CHECK(*std::ranges::max_element(values) == 4.0);
+
+    // A switch, driven.
+    One other(DestinationRange::stepped(0.0, 1.0, 2), 0.0, {lfo(1, 375.0)},
+              {range(1, 1, 0.0, 1.0)});
+    values = other.run(128);
+    for (std::size_t n = 1; n < values.size(); ++n) {
+        INFO("frame " << n);
+        if (n != 64) { // the LFO crosses zero there
+            REQUIRE(values[n] == (n < 64 ? 1.0 : 0.0));
+        }
+    }
+
+    // What an edit took away goes in steps as well.
+    One without(DestinationRange::stepped(0.0, 4.0, 5), 2.0, {}, {});
+    without.values.take_over_from(list.values);
+    values = without.run(ramp + 10);
+    CHECK(std::ranges::all_of(values, [](double value) { return value == std::round(value); }));
+    CHECK(values.back() == 2.0);
+}
+
 TEST_CASE("A setting of the document is found on the travel and back", "[engine][MOD-3][MIX-8]")
 {
     const DestinationRange fader = DestinationRange::volume();

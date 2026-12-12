@@ -22,6 +22,10 @@ double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIM
 
 double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIME
 {
+    if (steps > 1) {
+        const auto gaps = static_cast<double>(steps - 1);
+        travel = std::round(travel * gaps) / gaps;
+    }
     return curve == Curve::volume ? volume_gain_at(travel) : min + travel * (max - min);
 }
 
@@ -80,12 +84,16 @@ void DestinationValues::connect(const ModulationAmount& amount)
     Destination& destination = destinations_[place];
     if (amount.mode == ModulationMode::offset) {
         destination.offsets.push_back(
-            {.id = amount.id, .source = source, .strength = amount.strength});
+            {.id = amount.id,
+             .source = source,
+             .shape = {.curve = amount.curve, .unipolar = amount.unipolar},
+             .strength = amount.strength});
         return;
     }
     const DestinationRange& range = destination.range;
     destination.mapping = RangeMapping{.id = amount.id,
                                        .source = source,
+                                       .shape = {.curve = amount.curve, .unipolar = true},
                                        .low = range.travel_of_setting(amount.minimum),
                                        .high = range.travel_of_setting(amount.maximum)};
 }
@@ -116,6 +124,40 @@ void DestinationValues::LfoSource::run(std::size_t frames, double seconds_per_fr
         phase += step;
         phase -= std::floor(phase);
     }
+}
+
+namespace {
+
+// `output` bent by `curve` (MOD-4): -1, 0 and +1 stay, and half of it becomes
+// `half`. Its slope is finite everywhere, so a smooth Source stays smooth, and
+// the opposite curve undoes it.
+double bent(double output, double curve) noexcept EVENFLOW_REALTIME
+{
+    const double half = 0.5 + 0.4 * curve;
+    const double size = std::abs(output);
+    return output / ((1.0 / half - 2.0) * (1.0 - size) + 1.0);
+}
+
+} // namespace
+
+void DestinationValues::Shape::set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    curve_ramp.set_target(curve, ramp_frames);
+    unipolar_ramp.set_target(unipolar ? 1.0 : 0.0, ramp_frames);
+}
+
+double DestinationValues::Shape::next(double output) noexcept EVENFLOW_REALTIME
+{
+    const double one_way = 0.5 * (output + 1.0);
+    output += unipolar_ramp.next() * (one_way - output);
+    const double bend = curve_ramp.next();
+    return bend == 0.0 ? output : bent(output, bend);
+}
+
+void DestinationValues::Shape::take_over_from(const Shape& previous) noexcept EVENFLOW_REALTIME
+{
+    curve_ramp = previous.curve_ramp;
+    unipolar_ramp = previous.unipolar_ramp;
 }
 
 void DestinationValues::run(std::size_t frames, double seconds_per_frame,
@@ -167,6 +209,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     if (destination.mapping) {
         RangeMapping& mapping = *destination.mapping;
         const double* const source = lfos_[mapping.source].output.data();
+        mapping.shape.set_targets(ramp_frames);
         mapping.low_ramp.set_target(mapping.low, ramp_frames);
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
         mapping.share.set_target(1.0, ramp_frames);
@@ -174,7 +217,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         for (std::size_t n = 0; n < frames; ++n) {
             const double low = mapping.low_ramp.next();
             const double high = mapping.high_ramp.next();
-            const double part = 0.5 * (source[n] + 1.0); // a bipolar Source's, 0 to 1
+            const double part = mapping.shape.next(source[n]);
             const double share = mapping.share.next();
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
         }
@@ -182,11 +225,12 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     }
     for (Offset& offset : destination.offsets) {
         const double* const source = lfos_[offset.source].output.data();
+        offset.shape.set_targets(ramp_frames);
         offset.ramp.set_target(offset.strength, ramp_frames);
         for (std::size_t n = 0; n < frames; ++n) {
-            values[n] += offset.ramp.next() * source[n];
+            offset.added = offset.ramp.next() * offset.shape.next(source[n]);
+            values[n] += offset.added;
         }
-        offset.added = offset.ramp.value() * source[frames - 1];
     }
     if (!leaving.settled()) {
         for (std::size_t n = 0; n < frames; ++n) {
@@ -252,6 +296,7 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
     for (const Offset& old : previous.offsets) {
         const std::size_t place = find_from(offsets, old.id, next);
         if (place < offsets.size()) {
+            offsets[place].shape.take_over_from(old.shape);
             offsets[place].ramp = old.ramp;
             offsets[place].added = old.added;
             next = place + 1;
@@ -265,6 +310,7 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
     if (previous.mapping) {
         const RangeMapping& old = *previous.mapping;
         if (mapping && mapping->id == old.id) {
+            mapping->shape.take_over_from(old.shape);
             mapping->low_ramp = old.low_ramp;
             mapping->high_ramp = old.high_ramp;
             mapping->share = old.share;

@@ -65,6 +65,9 @@ struct ModulationAmount {
     static constexpr double max_strength = 1.0;
     // A new mapping's strength (proposed).
     static constexpr double default_strength = 0.25;
+    // The curve runs from -100 % to +100 % (MOD-4).
+    static constexpr double min_curve = -1.0;
+    static constexpr double max_curve = 1.0;
 
     AmountId id{};
     // The Modulator that is its Source.
@@ -79,6 +82,12 @@ struct ModulationAmount {
     // a CV level in volts. The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;
+    // How the Source's output is bent on its way (MOD-4): 0 is straight.
+    double curve = 0.0;
+    // The output goes from 0 to 1 rather than from -1 to +1, so that an Offset
+    // moves its Destination one way only (MOD-16). A Range mapping goes one way
+    // in any case, and only keeps this.
+    bool unipolar = false;
 
     friend bool operator==(const ModulationAmount&, const ModulationAmount&) = default;
 };
