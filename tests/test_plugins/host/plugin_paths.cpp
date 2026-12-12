@@ -18,6 +18,22 @@ std::filesystem::path plugin_bundle(Format format, std::string_view slug)
                                   : root / "vst3" / (base + ".vst3");
 }
 
+std::string plugin_id(Format format, Kind kind)
+{
+    const PluginSpec spec = spec_for(kind);
+    if (format == Format::clap) {
+        return std::string{spec.clap_id};
+    }
+    std::string id;
+    for (const std::uint32_t word : spec.vst3_processor_id) {
+        constexpr std::string_view digits = "0123456789ABCDEF";
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            id += digits[(word >> shift) & 0xFu];
+        }
+    }
+    return id;
+}
+
 std::filesystem::path clap_binary(const std::filesystem::path& bundle)
 {
 #ifdef __APPLE__

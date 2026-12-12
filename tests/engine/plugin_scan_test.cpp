@@ -145,14 +145,7 @@ const std::set<std::string> test_plugin_ids{"org.evenflow.test.recorder-instrume
 // A VST3 class id as the scan gives it: the four words of the id in hex.
 std::string vst3_id(evenflow::test_plugins::Kind kind)
 {
-    std::string id;
-    for (const std::uint32_t word : evenflow::test_plugins::spec_for(kind).vst3_processor_id) {
-        constexpr std::string_view digits = "0123456789ABCDEF";
-        for (int shift = 28; shift >= 0; shift -= 4) {
-            id += digits[(word >> shift) & 0xF];
-        }
-    }
-    return id;
+    return evenflow::test_plugins::plugin_id(evenflow::test_plugins::Format::vst3, kind);
 }
 
 }  // namespace
