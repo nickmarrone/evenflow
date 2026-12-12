@@ -812,7 +812,7 @@ struct CvLine {
     double volts = 0.0;      // the sum of the CV level devices' levels, unmodulated
     double span_volts = default_cv_span_volts;
     float sample = 0.0f;     // volts over the span, clamped to -1..+1
-    bool clipping = false;   // volts is beyond what the output can produce
+    bool clipping = false;   // not dynamic, and volts is beyond what the output can produce
     CvCalibration calibration;
     // The raw voltage the output is held at for calibration, if any (CV-3).
     std::optional<double> test_volts;

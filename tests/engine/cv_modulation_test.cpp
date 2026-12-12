@@ -302,7 +302,7 @@ TEST_CASE("A Range mapping sets a CV level in volts, and another device still ad
           "[engine][MOD-3][CV-20]")
 {
     Rig rig(50.0);
-    const DeviceId device = rig.level(-9.0);
+    const DeviceId device = rig.level(-12.0); // beyond the span, and set aside
     (void)rig.level(1.0);
     rig.project.set_amount_range(rig.map(device, 0.5), 0.0, 5.0);
     rig.engine.update(rig.project);
@@ -311,5 +311,6 @@ TEST_CASE("A Range mapping sets a CV level in volts, and another device still ad
         INFO("frame " << n);
         REQUIRE(rig.volts(n) == Approx(1.0 + 2.5 * (sine(50.0, n) + 1.0)).margin(1e-5));
     }
+    CHECK_FALSE(rig.engine.pop_problem());
     CHECK_FALSE(rig.engine.cv_level_clipping(device));
 }

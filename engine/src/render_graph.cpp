@@ -1540,6 +1540,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // requested one (CV-3).
     for (CvLine& line : cv_lines_) {
         line.sample = line.sample_for(line.volts, line.clipping);
+        // A dynamic line tells as it plays: what moves a level may keep it within
+        // the span, and a Range mapping sets it aside (MOD-5).
+        line.clipping = line.clipping && !line.dynamic;
     }
 }
 
