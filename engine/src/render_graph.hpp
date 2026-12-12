@@ -57,6 +57,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <string>
 #include <vector>
@@ -479,6 +480,7 @@ private:
 // after its volume; the ramps hide that.
 struct MixerSettings {
     std::atomic<double> gain{1.0}; // volume as a linear gain (MIX-1)
+    std::atomic<double> travel{1.0}; // the same volume as a travel (MIX-8)
     std::atomic<double> pan{0.0};  // -1 to +1 (MIX-2)
     std::atomic<bool> mute{false}; // MIX-3
     std::atomic<bool> solo{false}; // MIX-4
@@ -495,6 +497,44 @@ struct MixBus {
     double* right = nullptr;
     WorkerPool* pool = nullptr;
     std::size_t meter_slot_frames = 1;
+    // The device's frame period, for the LFOs' rates.
+    double seconds_per_frame = 1.0 / 48000.0;
+};
+
+// An LFO (LFO-1, LFO-2) as the audio thread runs it: its output for each
+// frame of the block being rendered, computed once a block before the tracks
+// that it modulates (MOD-13). Its phase carries over to the graph that
+// replaces this one, so an edit never restarts it.
+struct LfoNode {
+    ModulatorId id{};
+    double rate_hz = Lfo::default_rate_hz;
+    // Where it is in its cycle, from 0 to 1.
+    double phase = 0.0;
+    // The block's output, -1 to +1, at least as long as the longest block
+    // (RenderGraph::reserve_block()).
+    std::vector<double> values;
+
+    // Fills values[0, frames) and moves the phase on.
+    void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME
+    {
+        const double step = rate_hz * seconds_per_frame;
+        for (std::size_t n = 0; n < frames; ++n) {
+            values[n] = std::sin(2.0 * std::numbers::pi * phase);
+            phase += step;
+            phase -= std::floor(phase);
+        }
+    }
+};
+
+// An Offset Amount on a track's volume (MOD-1, MOD-2): the LFO's output, at
+// `lfo` in the graph's list, times the strength, added to the volume's travel.
+// The strength moves over the mixer's ramp when it changes, and a new Amount
+// on a playing track comes in from 0, so neither steps the sound.
+struct VolumeOffset {
+    AmountId id{};
+    std::size_t lfo = 0;
+    double strength = 0.0;
+    GainRamp strength_ramp;
 };
 
 // A plugin in a track's chain (TRK-1).
@@ -589,9 +629,20 @@ struct TrackNode {
     std::size_t ramped = 0;
     std::size_t mixed = 0;
     MixerSettings mixer;
-    // The gains actually applied to the track's left and right output.
+    // The gains actually applied to the track's left and right output. On a
+    // track whose volume is modulated they hold only pan, mute and solo: the
+    // volume is then the travel below plus the Offsets, through the volume's
+    // curve (MIX-8), sample by sample (MOD-13).
     GainRamp left_gain;
     GainRamp right_gain;
+    // The Offsets on the track's volume; none, and the volume is the fader's.
+    std::vector<VolumeOffset> volume_offsets;
+    // The fader's volume as a travel, the Base Value (MOD-1), ramped as the
+    // gains are. Used only while the volume is modulated.
+    GainRamp volume_travel;
+    // The modulated volume in dB at the last frame of the last block (MOD-6),
+    // published by the audio thread for the UI; NaN while not modulated.
+    std::atomic<double> published_volume_db{std::numeric_limits<double>::quiet_NaN()};
     // The level of what the track adds to Main, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block, for the UI.
     LevelMeter meter;
@@ -759,6 +810,8 @@ private:
     std::vector<TrackNode> tracks_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
+    // Every LFO of the Project, run once a block.
+    std::vector<LfoNode> lfos_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
     TimeSignature time_signature_;

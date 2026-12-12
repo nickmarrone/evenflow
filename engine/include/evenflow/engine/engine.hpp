@@ -371,6 +371,12 @@ public:
     [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
     [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
+    // A track's volume as its Offsets move it (MOD-6), in dB at the last frame
+    // rendered: published by the audio thread once a block, like the meters.
+    // None for a track whose volume is not modulated, or not yet rendered.
+    // Call from the UI thread.
+    [[nodiscard]] std::optional<double> modulated_volume_db(TrackId track) noexcept;
+
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
     [[nodiscard]] std::optional<Problem> pop_problem() noexcept { return problems_.try_pop(); }

@@ -143,6 +143,16 @@ public:
         }
     }
 
+    // Multiplies where it is, where it is going and how fast by `factor`, as
+    // when a gain it held is split off into another (a factor of 0 holds it
+    // at silence).
+    void scale(double factor) noexcept EVENFLOW_REALTIME
+    {
+        current_ *= factor;
+        target_ *= factor;
+        step_ *= factor;
+    }
+
     // Not moving: next() keeps returning value().
     [[nodiscard]] bool settled() const noexcept { return left_ == 0; }
     [[nodiscard]] double value() const noexcept { return current_; }

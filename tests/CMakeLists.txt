@@ -66,6 +66,7 @@ add_executable(evenflow_tests
     engine/mixer_playback_test.cpp
     engine/mixer_test.cpp
     engine/modulation_document_test.cpp
+    engine/modulation_playback_test.cpp
     engine/metronome_test.cpp
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp

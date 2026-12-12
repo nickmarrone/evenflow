@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
+#include <variant>
 
 namespace evenflow::engine {
 namespace {
@@ -823,6 +825,8 @@ void RenderGraph::set_mixer(const Project& project) noexcept
             if (track.id == node.id) {
                 node.mixer.gain.store(db_to_gain(track.mixer.volume_db),
                                       std::memory_order_relaxed);
+                node.mixer.travel.store(volume_travel(track.mixer.volume_db),
+                                        std::memory_order_relaxed);
                 node.mixer.pan.store(track.mixer.pan, std::memory_order_relaxed);
                 node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
@@ -850,6 +854,11 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.ramp_right.assign(frames, 0.0);
         }
     }
+    for (LfoNode& lfo : lfos_) {
+        if (lfo.values.size() < frames) {
+            lfo.values.assign(frames, 0.0);
+        }
+    }
 }
 
 namespace {
@@ -872,21 +881,60 @@ void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body
     }
 }
 
+// The modulated volume's travel at frame `n` of the block: the Base Value
+// plus each Offset's strength times its LFO (MOD-1). Moves the ramps on one
+// frame. Not clamped: volume_gain_at() does that.
+double next_travel(TrackNode& track, std::span<const LfoNode> lfos, std::size_t n) noexcept
+    EVENFLOW_REALTIME
+{
+    double travel = track.volume_travel.next();
+    for (VolumeOffset& offset : track.volume_offsets) {
+        travel += offset.strength_ramp.next() * lfos[offset.lfo].values[n];
+    }
+    return travel;
+}
+
+// Moves a modulated volume's ramps on `frames` frames without producing them.
+void advance_travel(TrackNode& track, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    track.volume_travel.advance(frames);
+    for (VolumeOffset& offset : track.volume_offsets) {
+        offset.strength_ramp.advance(frames);
+    }
+}
+
 } // namespace
 
 void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                              std::size_t fade_frames, std::size_t ramp_frames,
                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
+    // The LFOs first: every track they modulate reads them (MOD-13).
+    for (LfoNode& lfo : lfos_) {
+        lfo.run(frames, bus.seconds_per_frame);
+    }
+    const std::span<const LfoNode> lfos = lfos_;
+
     // Each track on a thread of its own: its clips, its strip, its meter, into
     // its own buffers (RT-3).
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         track.mixed = 0;
         track.ramped = 0;
-        // What the strip asks for, this block.
+        // What the strip asks for, this block. A modulated volume is applied
+        // sample by sample below, so the gains then carry only pan and silence.
+        const bool modulated = !track.volume_offsets.empty();
         const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
                                      track.mixer.solo.load(std::memory_order_relaxed), any_solo);
-        const double gain = silent ? 0.0 : track.mixer.gain.load(std::memory_order_relaxed);
+        const double gain = silent      ? 0.0
+                            : modulated ? 1.0
+                                        : track.mixer.gain.load(std::memory_order_relaxed);
+        if (modulated) {
+            track.volume_travel.set_target(track.mixer.travel.load(std::memory_order_relaxed),
+                                           ramp_frames);
+            for (VolumeOffset& offset : track.volume_offsets) {
+                offset.strength_ramp.set_target(offset.strength, ramp_frames);
+            }
+        }
         const PanGains pan = pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
         if (track.leaving) {
             track.left_gain.set_target(0.0, fade_frames);
@@ -914,6 +962,11 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             // still move on with the clock, and its meter falls silent.
             track.left_gain.advance(frames);
             track.right_gain.advance(frames);
+            if (modulated && frames > 0) {
+                advance_travel(track, frames - 1);
+                track.published_volume_db.store(
+                    volume_db_at(next_travel(track, lfos, frames - 1)), std::memory_order_relaxed);
+            }
             track.meter.add_silence(frames);
             track.level.publish(track.meter.take());
             return;
@@ -921,6 +974,26 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
             track.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
+        }
+
+        if (modulated) {
+            // The volume moves every sample (MOD-13): the gains are worked out
+            // for each frame, pan and silence times the modulated volume.
+            double travel = track.volume_travel.value();
+            for (std::size_t n = 0; n < frames; ++n) {
+                travel = next_travel(track, lfos, n);
+                const double volume = volume_gain_at(travel);
+                const double left_gain = track.left_gain.next() * volume;
+                const double right_gain = track.right_gain.next() * volume;
+                track.ramp_left[n] = left_gain;
+                track.ramp_right[n] = right_gain;
+                track.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
+            }
+            track.ramped = frames;
+            track.mixed = frames;
+            track.published_volume_db.store(volume_db_at(travel), std::memory_order_relaxed);
+            track.level.publish(track.meter.take());
+            return;
         }
 
         // The strip's gains, sample by sample while they move, and the level
@@ -1261,6 +1334,25 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
+    // The LFOs, and the Offsets that their tracks' volumes take from them.
+    for (const Track& track : project.tracks()) {
+        for (const Lfo& lfo : track.modulators) {
+            lfos_.push_back(LfoNode{.id = lfo.id, .rate_hz = lfo.rate_hz, .phase = 0.0, .values = {}});
+        }
+    }
+    for (const ModulationAmount& amount : project.amounts()) {
+        const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination);
+        const auto lfo = std::find_if(lfos_.begin(), lfos_.end(),
+                                      [&amount](const LfoNode& node) { return node.id == amount.source; });
+        TrackNode* node = volume != nullptr ? find(volume->track) : nullptr;
+        if (node != nullptr && lfo != lfos_.end()) {
+            node->volume_offsets.push_back(
+                VolumeOffset{.id = amount.id,
+                             .lfo = static_cast<std::size_t>(lfo - lfos_.begin()),
+                             .strength = amount.strength,
+                             .strength_ramp = {}});
+        }
+    }
     set_mixer(project);
 
     // The CV level devices on every track, Audio or MIDI (CV-20): those
@@ -1355,6 +1447,45 @@ const TrackNode* RenderGraph::find(TrackId id) const noexcept EVENFLOW_REALTIME
     return nullptr;
 }
 
+namespace {
+
+// The volume's part of taking a track over (RT-2), after its gains: the
+// travel and the Offsets' strengths go on where they were, and a track whose
+// volume starts or stops being modulated moves the fader's volume into or out
+// of its gains, so the sound does not step. A new Offset comes in from 0.
+// (An Offset taken away does step: this graph no longer holds it.)
+void take_volume_over(TrackNode& track, const TrackNode& old) noexcept EVENFLOW_REALTIME
+{
+    const bool modulated = !track.volume_offsets.empty();
+    const bool was_modulated = !old.volume_offsets.empty();
+    if (modulated && was_modulated) {
+        track.volume_travel = old.volume_travel;
+    } else if (modulated) {
+        const double gain = old.mixer.gain.load(std::memory_order_relaxed);
+        const double factor = gain > 0.0 ? 1.0 / gain : 0.0;
+        track.left_gain.scale(factor);
+        track.right_gain.scale(factor);
+    } else if (was_modulated) {
+        const double volume = volume_gain_at(old.volume_travel.value());
+        track.left_gain.scale(volume);
+        track.right_gain.scale(volume);
+    }
+    for (VolumeOffset& offset : track.volume_offsets) {
+        offset.strength_ramp.set_target(0.0, 0);
+        for (const VolumeOffset& before : old.volume_offsets) {
+            if (before.id == offset.id) {
+                offset.strength_ramp = before.strength_ramp;
+            }
+        }
+    }
+    if (modulated) {
+        track.published_volume_db.store(old.published_volume_db.load(std::memory_order_relaxed),
+                                        std::memory_order_relaxed);
+    }
+}
+
+} // namespace
+
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
@@ -1366,6 +1497,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             old->midi_player = MidiPlayer{};
             track.left_gain = old->left_gain;
             track.right_gain = old->right_gain;
+            take_volume_over(track, *old);
             track.meter = old->meter;
             track.level.take_over_from(old->level);
             if (track.instrument_notes && old->instrument_notes
@@ -1399,6 +1531,13 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     main_ramp_ = previous.main_ramp_;
+    for (LfoNode& lfo : lfos_) {
+        for (const LfoNode& old : previous.lfos_) {
+            if (old.id == lfo.id) {
+                lfo.phase = old.phase;
+            }
+        }
+    }
     for (CvLine& line : cv_lines_) {
         for (const CvLine& old : previous.cv_lines_) {
             if (old.channel == line.channel && line.clipping) {
