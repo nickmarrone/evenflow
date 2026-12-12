@@ -352,6 +352,36 @@ TEST_CASE("Main's volume scales the whole mix, from -inf to +6 dB", "[engine][MI
     CHECK(all_equal(silent[1], 0, 64, 0.0f));
 }
 
+TEST_CASE("An edit while Main's volume moves does not step the mix", "[engine][MIX-7][RT-2]")
+{
+    Mix mix;
+    (void)mix.add({constant(48000, 0.5f)});
+    mix.start();
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    std::vector<float> heard = renderer.render(640)[0];
+    REQUIRE(heard.back() == centred(0.5));
+    const auto append = [&] {
+        const Channels more = renderer.render(64);
+        heard.insert(heard.end(), more[0].begin(), more[0].end());
+    };
+
+    mix.project.set_main_volume(-inf);
+    mix.engine.update_mixer(mix.project);
+    append();
+    REQUIRE(heard.back() > 0.0f); // on its way
+    (void)mix.project.add_audio_track("New");
+    mix.engine.update(mix.project);
+    for (int block = 0; block < 15; ++block) {
+        append();
+    }
+    CHECK(heard.back() == 0.0f);
+    for (std::size_t n = 640; n < heard.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(std::abs(heard[n] - heard[n - 1]) < 0.01f);
+    }
+}
+
 TEST_CASE("The metronome sent to Main follows Main's volume, on its own output it does not",
           "[engine][MIX-7][TR-7]")
 {

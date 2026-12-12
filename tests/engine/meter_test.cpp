@@ -326,6 +326,23 @@ TEST_CASE("A meter keeps reading across an edit that replaces the render graph",
     CHECK(reading.rms_left == Approx(0.5).epsilon(1e-3));
 }
 
+TEST_CASE("A peak not read yet is held across an edit", "[engine][MIX-5][RT-2]")
+{
+    // A short burst, then silence.
+    std::vector<float> samples(200, 0.0f);
+    samples[10] = 2.0f;
+    Meters meters(samples);
+    OfflineRenderer renderer(meters.engine, stereo);
+    REQUIRE(meters.engine.launch_clip(meters.track, meters.clip));
+    (void)renderer.render(6400);
+    (void)meters.project.add_audio_track("New");
+    meters.engine.update(meters.project);
+    (void)renderer.render(640);
+    const LevelReading reading = meters.engine.track_level(meters.track);
+    CHECK(reading.peak_left == Approx(2.0).epsilon(1e-6));
+    CHECK(reading.peak_right == Approx(2.0).epsilon(1e-6));
+}
+
 TEST_CASE("A track with nothing playing, and one the engine does not have, read silence",
           "[engine][MIX-5][SIG-3]")
 {

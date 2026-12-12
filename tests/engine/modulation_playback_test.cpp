@@ -305,6 +305,30 @@ TEST_CASE("Taking a volume's last Amount away puts the fader's level back withou
     }
 }
 
+TEST_CASE("A volume modulated again starts from where its fader is now",
+          "[engine][MOD-10][MIX-1][RT-2]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-24.0);
+    const ModulatorId lfo = mix.lfo(track, 20.0);
+    const AmountId amount = mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    (void)renderer.render(640);
+    mix.project.remove_amount(amount);
+    mix.engine.update(mix.project);
+    (void)renderer.render(64);
+    mix.project.set_track_volume(track, -6.0);
+    mix.engine.update_mixer(mix.project);
+    (void)renderer.render(960);
+
+    (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.0);
+    mix.engine.update(mix.project);
+    check_frames(renderer.render(960), 0,
+                 [&](std::size_t) { return played_at(volume_travel(-6.0)); });
+}
+
 TEST_CASE("A modulated volume on a track playing nothing still follows its fader",
           "[engine][MOD-6][MIX-1][SIG-3]")
 {
