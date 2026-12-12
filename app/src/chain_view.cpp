@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <utility>
@@ -29,6 +28,7 @@ constexpr int midi_out_width = 220;
 constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
+constexpr int clock_reset_run_width = 360;
 constexpr int pitch_gate_outputs_width = 420;
 constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
@@ -59,13 +59,44 @@ std::string structure_of(const ChainModel::View& view)
     }
     for (const auto& device : view.cv_devices) {
         key += " c" + std::to_string(static_cast<std::uint64_t>(device.id)) + "/"
-               + std::to_string(device.span_volts);
+               + std::to_string(device.output.span_volts);
     }
     for (const auto& device : view.clock_devices) {
         key += " k" + std::to_string(static_cast<std::uint64_t>(device.id));
     }
     return key;
 }
+
+// A button that shows which CV output a device sends to, orange when the audio
+// device has no such output now, and a menu of the others under it when clicked.
+class CvOutputButton final : public juce::TextButton {
+public:
+    // `label` goes before the output's name ("Gate: CV 2"), if there is one.
+    explicit CvOutputButton(juce::String label = {}) : label_(std::move(label)) {}
+
+    void update(const ChainModel::CvOutputView& output, const std::vector<CvOutputChoice>& choices)
+    {
+        current_ = output.name;
+        names_.clear();
+        for (const CvOutputChoice& choice : choices) {
+            names_.push_back(choice.name);
+        }
+        const juce::String name = !output.name     ? (label_.isEmpty() ? "No output" : "none")
+                                  : !output.found ? juce::String(*output.name) + " (missing)"
+                                                  : juce::String(*output.name);
+        setButtonText(label_.isEmpty() ? name : label_ + ": " + name);
+        setColour(textColourOffId, output.found ? getLookAndFeel().findColour(textColourOffId)
+                                                : juce::Colours::orange);
+    }
+
+    [[nodiscard]] const std::vector<std::string>& names() const { return names_; }
+    [[nodiscard]] const std::optional<std::string>& current() const { return current_; }
+
+private:
+    juce::String label_;
+    std::vector<std::string> names_;
+    std::optional<std::string> current_;
+};
 
 } // namespace
 
@@ -118,6 +149,17 @@ protected:
         button.setTooltip(tooltip);
         keep_focus_away(button);
         addAndMakeVisible(button);
+    }
+
+    // Adds the button of a CV output, which `what` says the use of; `chosen` sends
+    // the device there, or to none.
+    void add_output_button(CvOutputButton& button, const juce::String& what,
+                           std::function<std::string(const std::optional<std::string>&)> chosen)
+    {
+        add_button(button, "The CV output " + what + "; mark outputs as CV in the audio settings");
+        button.onClick = [this, &button, chosen = std::move(chosen)] {
+            show_names(button, button.names(), button.current(), "None: send nothing", chosen);
+        };
     }
 
     // What the card can do through the view that holds it.
@@ -382,11 +424,11 @@ public:
         : Card(owner, target), voice_(voice)
     {
         set_up(pitch_, &engine::PitchGateVoiceOutputs::pitch,
-               "The CV output the pitch (1 V per octave) is sent to");
+               "the pitch (1 V per octave) is sent to");
         set_up(gate_, &engine::PitchGateVoiceOutputs::gate,
-               "The CV output the gate is sent to: high while a note is held");
+               "the gate is sent to: high while a note is held");
         set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
-               "The CV output the velocity is sent to; none sends no velocity");
+               "the velocity is sent to; none sends no velocity");
     }
 
     int width() const override { return pitch_gate_outputs_width; }
@@ -396,11 +438,10 @@ public:
         if (!view.pitch_gate || voice_ >= view.pitch_gate->voices.size()) {
             return;
         }
-        outputs_ = view.cv_outputs;
         const ChainModel::PitchGateVoiceView& voice = view.pitch_gate->voices[voice_];
-        show(pitch_, "Pitch", voice.pitch, current_.pitch);
-        show(gate_, "Gate", voice.gate, current_.gate);
-        show(velocity_, "Velocity", voice.velocity, current_.velocity);
+        pitch_.update(voice.pitch, view.cv_outputs);
+        gate_.update(voice.gate, view.cv_outputs);
+        velocity_.update(voice.velocity, view.cv_outputs);
         set_caption("Voice " + juce::String(voice_ + 1) + ": CV outputs",
                     !voice.pitch.found || !voice.gate.found || !voice.velocity.found);
     }
@@ -417,43 +458,20 @@ public:
     }
 
 private:
-    void set_up(juce::TextButton& button, ChainModel::PitchGateOutput which,
-                const juce::String& tip)
+    void set_up(CvOutputButton& button, ChainModel::PitchGateOutput which,
+                const juce::String& what)
     {
-        add_button(button, tip + "; mark outputs as CV in the audio settings");
-        button.onClick = [this, &button, which] {
-            std::vector<std::string> names;
-            for (const CvOutputChoice& output : outputs_) {
-                names.push_back(output.name);
-            }
-            show_names(button, names, current_.*which, "None: send nothing",
-                       [chain = &model(), target = target_, voice = voice_,
-                        which](const std::optional<std::string>& output) {
-                           return chain->set_pitch_gate_output(target, voice, which, output);
-                       });
-        };
-    }
-
-    void show(juce::TextButton& button, const juce::String& what,
-              const ChainModel::PitchGateOutputView& output, std::optional<std::string>& current)
-    {
-        current = output.name;
-        button.setButtonText(what + ": "
-                             + (!output.name     ? juce::String("none")
-                                : !output.found ? juce::String(*output.name) + " (missing)"
-                                                : juce::String(*output.name)));
-        button.setColour(juce::TextButton::textColourOffId,
-                         output.found ? getLookAndFeel().findColour(
-                                            juce::TextButton::textColourOffId)
-                                      : juce::Colours::orange);
+        add_output_button(button, what,
+                          [chain = &model(), target = target_, voice = voice_,
+                           which](const std::optional<std::string>& output) {
+                              return chain->set_pitch_gate_output(target, voice, which, output);
+                          });
     }
 
     std::size_t voice_;
-    juce::TextButton pitch_{"Pitch: none"};
-    juce::TextButton gate_{"Gate: none"};
-    juce::TextButton velocity_{"Velocity: none"};
-    std::vector<CvOutputChoice> outputs_;
-    engine::PitchGateVoiceOutputs current_;
+    CvOutputButton pitch_{"Pitch"};
+    CvOutputButton gate_{"Gate"};
+    CvOutputButton velocity_{"Velocity"};
 };
 
 // A card of labelled sliders for settings of the pitch and gate device, two
@@ -507,11 +525,7 @@ public:
         }
         for (auto& control : controls_) {
             const double value = view.pitch_gate->value(control->setting);
-            // Follows the Project unless the user is moving it.
-            if (!control->slider.isMouseButtonDown()
-                && std::abs(control->slider.getValue() - value) > 1e-9) {
-                control->slider.setValue(value, juce::dontSendNotification);
-            }
+            control->slider.follow(value);
         }
     }
 
@@ -614,19 +628,11 @@ public:
            const ChainModel::CvDeviceView& device)
         : Card(owner, target), device_(device.id), level_(device.control)
     {
-        add_button(output_, "The CV output this device sends its level to; mark outputs as CV in "
-                            "the audio settings");
-        output_.onClick = [this] {
-            std::vector<std::string> names;
-            for (const CvOutputChoice& output : outputs_) {
-                names.push_back(output.name);
-            }
-            show_names(output_, names, current_output_, "None: send nothing",
-                       [chain = &model(), target = target_,
-                        device = device_](const std::optional<std::string>& output) {
-                           return chain->set_cv_output(target, device, output);
-                       });
-        };
+        add_output_button(output_, "this device sends its level to",
+                          [chain = &model(), target,
+                           id = device.id](const std::optional<std::string>& output) {
+                              return chain->set_cv_output(target, id, output);
+                          });
         add_button(remove_, "Takes this device off the track");
         remove_.onClick = [this] { done(model().remove_cv_level_device(target_, device_)); };
 
@@ -654,20 +660,9 @@ public:
         if (found == view.cv_devices.end()) {
             return;
         }
-        outputs_ = view.cv_outputs;
-        current_output_ = found->output;
         set_caption("CV level", found->clipping);
-        output_.setButtonText(!found->output       ? juce::String("No output")
-                              : !found->output_found ? juce::String(*found->output) + " (missing)"
-                                                     : juce::String(*found->output));
-        output_.setColour(juce::TextButton::textColourOffId,
-                          found->output_found ? getLookAndFeel().findColour(
-                                                    juce::TextButton::textColourOffId)
-                                              : juce::Colours::orange);
-        // Follows the Project unless the user is moving it.
-        if (!level_.isMouseButtonDown() && std::abs(level_.getValue() - found->level_volts) > 1e-9) {
-            level_.setValue(found->level_volts, juce::dontSendNotification);
-        }
+        output_.update(found->output, view.cv_outputs);
+        level_.follow(found->level_volts);
     }
 
     void resized() override
@@ -688,11 +683,9 @@ protected:
 
 private:
     engine::DeviceId device_;
-    juce::TextButton output_{"No output"};
+    CvOutputButton output_;
     juce::TextButton remove_{"x"};
     ValueSlider level_;
-    std::vector<CvOutputChoice> outputs_;
-    std::optional<std::string> current_output_;
     std::string said_;
 };
 
@@ -704,19 +697,12 @@ public:
               const ChainModel::ClockView& device)
         : Card(owner, target), device_(device.id), width_(device.width_control)
     {
-        add_button(output_, "The CV output this device sends its clock pulses to; mark outputs as "
-                            "CV in the audio settings");
-        output_.onClick = [this] {
-            std::vector<std::string> names;
-            for (const CvOutputChoice& output : outputs_) {
-                names.push_back(output.name);
-            }
-            show_names(output_, names, current_output_, "None: send nothing",
-                       [chain = &model(), target = target_,
-                        device = device_](const std::optional<std::string>& output) {
-                           return chain->set_clock_output(target, device, output);
-                       });
-        };
+        add_output_button(output_, "this device sends its clock pulses to",
+                          [chain = &model(), target,
+                           id = device.id](const std::optional<std::string>& output) {
+                              return chain->set_clock_output(target, id,
+                                                             &engine::ClockDevice::output, output);
+                          });
         add_button(remove_, "Takes this device off the track");
         remove_.onClick = [this] { done(model().remove_clock_device(target_, device_)); };
 
@@ -773,16 +759,8 @@ public:
         if (found == view.clock_devices.end()) {
             return;
         }
-        outputs_ = view.cv_outputs;
-        current_output_ = found->output;
         set_caption("Clock", found->clipping);
-        output_.setButtonText(!found->output       ? juce::String("No output")
-                              : !found->output_found ? juce::String(*found->output) + " (missing)"
-                                                     : juce::String(*found->output));
-        output_.setColour(juce::TextButton::textColourOffId,
-                          found->output_found ? getLookAndFeel().findColour(
-                                                    juce::TextButton::textColourOffId)
-                                              : juce::Colours::orange);
+        output_.update(found->output, view.cv_outputs);
         updating_ = true;
         rate_.setSelectedId(found->pulses_per_quarter, juce::dontSendNotification);
         const bool percent = found->width_mode == engine::ClockWidthMode::percent;
@@ -793,10 +771,7 @@ public:
             width_.setTextValueSuffix(percent ? " %" : " ms");
         }
         const double value = percent ? found->width_percent : found->width_ms;
-        // Follows the Project unless the user is moving it.
-        if (!width_.isMouseButtonDown() && std::abs(width_.getValue() - value) > 1e-9) {
-            width_.setValue(value, juce::dontSendNotification);
-        }
+        width_.follow(value);
         updating_ = false;
     }
 
@@ -823,15 +798,91 @@ protected:
 
 private:
     engine::DeviceId device_;
-    juce::TextButton output_{"No output"};
+    CvOutputButton output_;
     juce::TextButton remove_{"x"};
     juce::ComboBox rate_;
     juce::ComboBox mode_;
     ValueSlider width_;
-    std::vector<CvOutputChoice> outputs_;
-    std::optional<std::string> current_output_;
     std::string said_;
     bool updating_ = false;
+};
+
+// The optional reset and run outputs of a clock output device (CV-32), beside its
+// ClockCard.
+class ClockResetRunCard final : public Card {
+public:
+    ClockResetRunCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device), width_(ChainModel::clock_reset_width_control())
+    {
+        set_up(reset_, &engine::ClockDevice::reset_output,
+               "a pulse is sent to when the transport starts, and when the song position is moved "
+               "while playing");
+        set_up(run_, &engine::ClockDevice::run_output, "that is high while the transport runs");
+
+        width_.setSliderStyle(juce::Slider::LinearHorizontal);
+        width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
+        width_.setTextValueSuffix(" ms");
+        keep_focus_away(width_);
+        width_.setTooltip("The width of the reset pulse; double-click for the default");
+        width_.onValueChange = [this] {
+            const std::string message =
+                model().set_clock_reset_width(target_, device_, width_.getValue(),
+                                              width_.gesture());
+            if (message != said_) {
+                said_ = message;
+                done(message);
+            }
+        };
+        addAndMakeVisible(width_);
+    }
+
+    int width() const override { return clock_reset_run_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found =
+            std::ranges::find(view.clock_devices, device_, &ChainModel::ClockView::id);
+        if (found == view.clock_devices.end()) {
+            return;
+        }
+        set_caption("Clock: reset and run", found->reset_or_run_clipping);
+        reset_.update(found->reset, view.cv_outputs);
+        run_.update(found->run, view.cv_outputs);
+        width_.follow(found->reset_width_ms);
+    }
+
+    void resized() override
+    {
+        width_.setBounds(first_row().withTrimmedLeft(caption_width + gap));
+        auto row = second_row();
+        reset_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
+        row.removeFromLeft(gap);
+        run_.setBounds(row);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withWidth(caption_width);
+    }
+
+private:
+    static constexpr int caption_width = 130;
+
+    void set_up(CvOutputButton& button, ChainModel::ClockOutput which, const juce::String& what)
+    {
+        add_output_button(button, what,
+                          [chain = &model(), target = target_, device = device_,
+                           which](const std::optional<std::string>& output) {
+                              return chain->set_clock_output(target, device, which, output);
+                          });
+    }
+
+    engine::DeviceId device_;
+    CvOutputButton reset_{"Reset"};
+    CvOutputButton run_{"Run"};
+    ValueSlider width_;
+    std::string said_;
 };
 
 } // namespace
@@ -884,6 +935,8 @@ public:
             }
             for (const auto& device : view.clock_devices) {
                 cards_.push_back(std::make_unique<ClockCard>(owner, view.target, device));
+                cards_.push_back(
+                    std::make_unique<ClockResetRunCard>(owner, view.target, device.id));
             }
         }
         for (auto& card : cards_) {

@@ -166,6 +166,9 @@ struct FullProject {
                                ClockWidthMode::milliseconds);
             project.set_device(drums, clock, &ClockDevice::width_percent, 1.0 / 3.0 * 100.0);
             project.set_device(drums, clock, &ClockDevice::width_ms, 7.25);
+            project.set_device(drums, clock, &ClockDevice::reset_output, "Reset");
+            project.set_device(drums, clock, &ClockDevice::reset_width_ms, 12.5);
+            project.set_device(drums, clock, &ClockDevice::run_output, "Run");
             (void)project.add_device(keys, ClockDevice{});
         }
 
@@ -642,9 +645,10 @@ TEST_CASE("Clock output devices are saved with their track, and a document witho
     const DeviceId device = project.add_device(midi, ClockDevice{.output = "Clock"});
     project.set_device(midi, device, &ClockDevice::pulses_per_quarter, 12);
     project.set_device(midi, device, &ClockDevice::width_mode, ClockWidthMode::milliseconds);
+    project.set_device(midi, device, &ClockDevice::reset_output, "Reset");
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"("chain": [
-        {"id": 3, "kind": "clock", "output": "Clock", "pulses_per_quarter": 12, "width_mode": "milliseconds", "width_percent": 50, "width_ms": 5}
+        {"id": 3, "kind": "clock", "output": "Clock", "pulses_per_quarter": 12, "width_mode": "milliseconds", "width_percent": 50, "width_ms": 5, "reset_output": "Reset", "reset_width_ms": 10, "run_output": null}
       ],)"));
     CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
 
@@ -1172,7 +1176,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
-        "width_percent", "width_ms"};
+        "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

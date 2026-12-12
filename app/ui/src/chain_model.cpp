@@ -130,17 +130,23 @@ ChainModel::View ChainModel::view() const
         view.instrument_device = instrument->id;
     }
 
+    view.cv_outputs = available.cv;
+    // The output a device sends to, whether it is there and how far it reaches.
+    const auto output_of = [&available](const std::optional<std::string>& name) {
+        CvOutputView output{.name = name};
+        if (name) {
+            const auto there = std::ranges::find(available.cv, *name, &CvOutputChoice::name);
+            output.found = there != available.cv.end();
+            if (output.found) {
+                output.span_volts = there->span_volts;
+            }
+        }
+        return output;
+    };
     if (const engine::PitchGateDevice* const pitch_gate = track.pitch_gate()) {
         const engine::PitchGateDevice& device = *pitch_gate;
         PitchGateView shown;
         shown.id = device.id;
-        const auto output_of = [&](const std::optional<std::string>& name) {
-            PitchGateOutputView output{.name = name};
-            output.found = !name
-                           || std::ranges::find(available.cv, *name, &CvOutputChoice::name)
-                                  != available.cv.end();
-            return output;
-        };
         for (const engine::PitchGateVoiceOutputs& voice : device.voices) {
             shown.voices.push_back({.pitch = output_of(voice.pitch),
                                     .gate = output_of(voice.gate),
@@ -172,26 +178,14 @@ ChainModel::View ChainModel::view() const
         view.effects.push_back({effect->id, status_of(*effect, missing, loading), effect->enabled});
     }
 
-    view.cv_outputs = available.cv;
-    // The output a device sends to, whether it is there and how far it reaches.
-    const auto show_output = [&available](auto& shown, const std::optional<std::string>& name) {
-        shown.output = name;
-        if (name) {
-            const auto output = std::ranges::find(available.cv, *name, &CvOutputChoice::name);
-            shown.output_found = output != available.cv.end();
-            if (shown.output_found) {
-                shown.span_volts = output->span_volts;
-            }
-        }
-    };
     for (const engine::CvLevelDevice* const level : track.devices_of<engine::CvLevelDevice>()) {
         const engine::CvLevelDevice& device = *level;
         CvDeviceView shown;
         shown.id = device.id;
         shown.level_volts = device.level_volts;
-        show_output(shown, device.output);
-        shown.clipping = std::abs(shown.level_volts) > shown.span_volts;
-        shown.control = cv_level_control(shown.span_volts);
+        shown.output = output_of(device.output);
+        shown.clipping = std::abs(shown.level_volts) > shown.output.span_volts;
+        shown.control = cv_level_control(shown.output.span_volts);
         view.cv_devices.push_back(std::move(shown));
     }
     for (const engine::ClockDevice* const clock : track.devices_of<engine::ClockDevice>()) {
@@ -202,9 +196,15 @@ ChainModel::View ChainModel::view() const
         shown.width_mode = device.width_mode;
         shown.width_percent = device.width_percent;
         shown.width_ms = device.width_ms;
-        show_output(shown, device.output);
-        shown.clipping = engine::ClockDevice::high_volts > shown.span_volts;
+        shown.output = output_of(device.output);
+        shown.clipping = engine::ClockDevice::high_volts > shown.output.span_volts;
         shown.width_control = clock_width_control(device.width_mode);
+        shown.reset = output_of(device.reset_output);
+        shown.run = output_of(device.run_output);
+        shown.reset_width_ms = device.reset_width_ms;
+        shown.reset_or_run_clipping =
+            engine::ClockDevice::high_volts
+            > std::min(shown.reset.span_volts, shown.run.span_volts);
         view.clock_devices.push_back(std::move(shown));
     }
     return view;
@@ -663,11 +663,12 @@ std::string ChainModel::remove_clock_device(const Target& target, engine::Device
 }
 
 std::string ChainModel::set_clock_output(const Target& target, engine::DeviceId device,
+                                         ClockOutput which,
                                          const std::optional<std::string>& output)
 {
     return change_device<engine::ClockDevice>(
         target, device, "Change Clock Output",
-        [&](engine::ClockDevice& clock) { return send_to(clock.output, output); });
+        [&](engine::ClockDevice& clock) { return send_to(clock.*which, output); });
 }
 
 std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId device,
@@ -709,6 +710,29 @@ std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId d
             } else {
                 clock.width_ms = value;
             }
+            return {};
+        },
+        device_gone, gesture, Delivery::every(level_interval));
+}
+
+ControlSpec ChainModel::clock_reset_width_control()
+{
+    ControlSpec spec = clock_width_control(engine::ClockWidthMode::milliseconds);
+    spec.default_value = engine::ClockDevice::default_reset_width_ms;
+    return spec;
+}
+
+std::string ChainModel::set_clock_reset_width(const Target& target, engine::DeviceId device,
+                                              double value, Gesture gesture)
+{
+    return change_device<engine::ClockDevice>(
+        target, device, "Change Clock Reset Width",
+        [&](engine::ClockDevice& clock) -> std::string {
+            if (!std::isfinite(value)) {
+                return "That is not a number.";
+            }
+            const ControlSpec spec = clock_reset_width_control();
+            clock.reset_width_ms = std::clamp(value, spec.min, spec.max);
             return {};
         },
         device_gone, gesture, Delivery::every(level_interval));

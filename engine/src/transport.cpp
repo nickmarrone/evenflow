@@ -51,19 +51,22 @@ TransportBlock Transport::process(std::uint32_t frames) noexcept EVENFLOW_REALTI
 
     const TickPosition start = position_;
     const Tick first_tick = next_tick_;
+    const bool starts = playing_ && starts_;
     if (playing_ && frames > 0) {
         // The block holds every tick up to and including its last sample's.
         next_tick_ = rate_.advance(start, frames - 1).tick + 1;
         position_ = rate_.advance(start, frames);
+        starts_ = false;
     }
     publish();
-    return TransportBlock(playing_, start, rate_, frames, first_tick, next_tick_);
+    return TransportBlock(playing_, starts, start, rate_, frames, first_tick, next_tick_);
 }
 
 void Transport::apply(Command command) noexcept
 {
     switch (command) {
     case Command::play:
+        starts_ = starts_ || !playing_;
         playing_ = true;
         break;
     case Command::stop:

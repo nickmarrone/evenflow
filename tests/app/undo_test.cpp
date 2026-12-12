@@ -266,8 +266,18 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
              const auto target = rig.select_track(midi);
              CHECK(rig.chain
                        .set_clock_output(target, rig.chain.view().clock_devices.at(0).id,
-                                         std::nullopt)
+                                         &ClockDevice::output, std::nullopt)
                        .empty());
+         }},
+        {"Change Clock Reset Width",
+         [&] {
+             const auto target = rig.select_track(midi);
+             const DeviceId device = rig.chain.view().clock_devices.at(0).id;
+             gesture_drag([&](Gesture drag) {
+                 for (double ms = 2.0; ms <= 6.0; ms += 1.0) {
+                     CHECK(rig.chain.set_clock_reset_width(target, device, ms, drag).empty());
+                 }
+             });
          }},
         {"Remove Clock Device",
          [&] {

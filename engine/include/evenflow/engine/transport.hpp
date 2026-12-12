@@ -20,14 +20,17 @@ namespace evenflow::engine {
 // skips nothing. While stopped, the range is empty.
 class TransportBlock {
 public:
-    constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
+    constexpr TransportBlock(bool playing, bool starts, TickPosition start, TickRate rate,
                              std::uint32_t frames, Tick first_tick, Tick end_tick) noexcept
-        : playing_(playing), start_(start), rate_(rate), frames_(frames),
+        : playing_(playing), starts_(starts), start_(start), rate_(rate), frames_(frames),
           first_tick_(first_tick), end_tick_(end_tick)
     {
     }
 
     [[nodiscard]] constexpr bool playing() const noexcept { return playing_; }
+    // Whether playing starts with this block's first sample: from a stop, or from
+    // another song position than the one the last block led to (CV-32).
+    [[nodiscard]] constexpr bool starts() const noexcept { return starts_; }
     // The position of the block's first sample.
     [[nodiscard]] constexpr TickPosition start() const noexcept { return start_; }
     // The sample rate and tempo for the whole block.
@@ -52,6 +55,7 @@ public:
 
 private:
     bool playing_;
+    bool starts_;
     TickPosition start_;
     TickRate rate_;
     std::uint32_t frames_;
@@ -133,6 +137,9 @@ private:
     // Audio thread only (and prepare(), while the audio thread is idle).
     TickRate rate_{48'000, Tempo{}};
     bool playing_ = false;
+    // Playing has started, or the position has moved, since the last block that
+    // played.
+    bool starts_ = false;
     TickPosition position_;
     // The first tick whose events have not sounded yet.
     Tick next_tick_ = 0;

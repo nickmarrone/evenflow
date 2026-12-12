@@ -480,20 +480,14 @@ void ClipView::refresh()
         mode_.setButtonText(mode_name(view_.stretch_mode));
         mode_.setEnabled(view_.stretch);
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
-        if (!gain_.isMouseButtonDown()) {
-            gain_.setValue(ClipModel::control_from_gain(view_.gain_db), juce::dontSendNotification);
-        }
+        gain_.follow(ClipModel::control_from_gain(view_.gain_db));
         // Pitch moves only in High quality, with Stretch on (AUD-30).
         for (juce::Component* component : std::initializer_list<juce::Component*>{
                  &transpose_, &detune_, &formants_}) {
             component->setEnabled(view_.can_transpose);
         }
-        if (!transpose_.isMouseButtonDown()) {
-            transpose_.setValue(view_.transpose, juce::dontSendNotification);
-        }
-        if (!detune_.isMouseButtonDown()) {
-            detune_.setValue(view_.detune_cents, juce::dontSendNotification);
-        }
+        transpose_.follow(view_.transpose);
+        detune_.follow(view_.detune_cents);
         formants_.setToggleState(view_.preserve_formants, juce::dontSendNotification);
         waveform_.show(view_);
         show_text(tempo_, view_.source_tempo);
