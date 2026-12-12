@@ -9,6 +9,7 @@
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
+#include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -20,6 +21,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -418,5 +421,70 @@ TEST_CASE("Save As and Collect with a file missing do not fail and keep the refe
     // A file put where the reference says is found on the next open.
     fs::copy_file(rig.found_copy("loop.wav"), target / "media" / "loop.wav");
     rig.session.open(target);
+    CHECK_FALSE(rig.grid().slot(0, 0).offline);
+}
+
+TEST_CASE("Saving a Project opened with a file missing writes the same document and keeps the "
+          "clips offline",
+          "[app][AUD-50][PRJ-3]")
+{
+    Rig rig;
+    const std::string before = [&] {
+        std::ifstream in(rig.folder / "project.json", std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }();
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    fs::remove(rig.folder / "project.json");
+    rig.session.save();
+
+    std::ifstream in(rig.folder / "project.json", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()) == before);
+    CHECK(rig.grid().slot(0, 0).offline);
+}
+
+TEST_CASE("A recovery copy with a file missing opens, and the search can link it",
+          "[app][AUD-50][PRJ-21]")
+{
+    Rig rig;
+    const std::string document = project_document(rig.session.project());
+    fs::create_directories(autosave_document_path(rig.folder).parent_path());
+    evenflow::test::write_file(autosave_document_path(rig.folder),
+                               evenflow::test::Bytes(document.begin(), document.end()));
+
+    REQUIRE_NOTHROW(rig.session.open_recovered(rig.folder));
+
+    CHECK(rig.grid().slot(0, 0).offline);
+    CHECK_FALSE(rig.grid().slot(1, 0).offline);
+    (void)rig.found_copy("loop.wav");
+    REQUIRE(rig.relink.search({rig.scratch.path() / "found"}));
+    CHECK(rig.settle());
+    CHECK_FALSE(rig.grid().slot(0, 0).offline);
+}
+
+TEST_CASE("A match already inside the Project folder is referenced where it is, not copied again",
+          "[app][AUD-50][AUD-2]")
+{
+    Rig rig;
+    const fs::path inside = rig.folder / "samples" / "loop.wav";
+    fs::create_directories(inside.parent_path());
+    evenflow::test::write_file(inside, float_wav_file(48000, {constant(4800, 0.25f)}));
+
+    REQUIRE(rig.relink.search({rig.folder}));
+    CHECK(rig.settle());
+
+    CHECK_FALSE(rig.grid().slot(0, 0).offline);
+    CHECK(rig.session.project().tracks()[0].slots[0].clip->file == fs::path("samples") / "loop.wav");
+    CHECK_FALSE(fs::exists(rig.folder / "media" / "loop.wav"));
+}
+
+TEST_CASE("A search finds a file whatever the case of its name", "[app][AUD-50]")
+{
+    Rig rig;
+    (void)rig.found_copy("LOOP.WAV", "Nested/Deeper");
+
+    REQUIRE(rig.relink.search({rig.scratch.path() / "found"}));
+    CHECK(rig.settle());
+
     CHECK_FALSE(rig.grid().slot(0, 0).offline);
 }

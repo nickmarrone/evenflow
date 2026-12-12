@@ -6,6 +6,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+
 namespace evenflow::app {
 
 // The one status area (UI-22): lists the problems the engine reports, newest
@@ -27,6 +29,14 @@ public:
     // Problems the UI finds itself, with their reason in words (device trouble).
     void report(const engine::Problem& problem, std::string message);
     void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
+
+    // Lists the media that clips name and that is missing (AUD-50, UI-22): the
+    // area asks for the open Project on each refresh, and the list follows it.
+    // Clicking such a message calls `on_media_clicked` (to offer the link),
+    // where any other message is dismissed. The window sets both; with no
+    // source the area lists no media.
+    std::function<const engine::Project*()> media_project;
+    std::function<void()> on_media_clicked;
 
     void paint(juce::Graphics& g) override;
     void resized() override;

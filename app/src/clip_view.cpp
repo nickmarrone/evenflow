@@ -41,6 +41,10 @@ juce::String mode_name(engine::StretchMode mode)
 
 void ClipView::Waveform::show(const ClipModel::View& view)
 {
+    if (view.offline_reason != offline_) {
+        offline_ = view.offline_reason;
+        repaint();
+    }
     const auto width = static_cast<std::size_t>(std::max(0, getWidth()));
     const bool other = view.overview != overview_ || trace_.width() != width;
     overview_ = view.overview;
@@ -72,6 +76,15 @@ void ClipView::Waveform::paint(juce::Graphics& g)
 {
     const auto clip = g.getClipBounds();
     g.fillAll(juce::Colours::black.withAlpha(0.35f));
+    if (!offline_.empty()) {
+        // Nothing of the file is known (AUD-50): say what is wrong, in the
+        // place where the waveform would be.
+        g.setColour(juce::Colours::indianred);
+        g.drawFittedText(text_of(offline_ + "\nThis clip plays silence until its file is linked."),
+                         getLocalBounds().reduced(12, 4).withTrimmedBottom(row_height + 8),
+                         juce::Justification::centred, 3);
+        return;
+    }
 
     const float middle = static_cast<float>(getHeight()) / 2.0f;
     const float scale = middle - 2.0f;
@@ -322,6 +335,18 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
         done(model_.set_preserve_formants(view_.target, formants_.getToggleState()));
     };
     addChildComponent(waveform_);
+    add_button(link_file_, "Choose the file for this clip's missing file; every clip that names it follows");
+    link_file_.onClick = [this] {
+        if (on_link_file && view_.offline) {
+            on_link_file(std::filesystem::path(reinterpret_cast<const char8_t*>(view_.file.c_str())));
+        }
+    };
+    add_button(search_folder_, "Search a folder and its subfolders for every missing file");
+    search_folder_.onClick = [this] {
+        if (on_search_folder) {
+            on_search_folder();
+        }
+    };
     editor_.on_message = [this](std::string message) {
         if (message != message_) {
             done(std::move(message));
@@ -413,6 +438,9 @@ void ClipView::refresh()
         component->setVisible(audio);
     }
     editor_.setVisible(shown && view_.midi);
+    const bool offline = audio && view_.offline;
+    link_file_.setVisible(offline);
+    search_folder_.setVisible(offline);
     if (layout) {
         resized();
         repaint();
@@ -491,6 +519,11 @@ void ClipView::resized()
     auto left = area.removeFromLeft(std::min(properties_width, area.getWidth()));
     area.removeFromLeft(item_gap);
     waveform_.setBounds(area);
+    // Over the foot of the waveform, where an offline clip needs them.
+    auto buttons = area.removeFromBottom(row_height + 4).reduced(4, 2);
+    link_file_.setBounds(buttons.removeFromLeft(110));
+    buttons.removeFromLeft(item_gap);
+    search_folder_.setBounds(buttons.removeFromLeft(150));
 
     const auto next_row = [&left] {
         const auto row = left.removeFromTop(row_height);
