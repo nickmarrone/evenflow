@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "track_notes.hpp"
+
+#include "instrument_notes.hpp"
+#include "pitch_gate_voices.hpp"
+
+#include <algorithm>
+
+namespace evenflow::engine {
+namespace {
+
+constexpr std::uint8_t bit_of(NoteSource source) noexcept
+{
+    return static_cast<std::uint8_t>(1U << static_cast<unsigned>(source));
+}
+
+} // namespace
+
+// ---- TrackNotes ---------------------------------------------------------------
+
+void TrackNotes::begin_block(const MidiDestination& to, const NoteOutputs& out) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!(sent_to_ == to)) {
+        end_all(out);
+        sent_to_ = to;
+    }
+}
+
+void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity,
+                         std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if (played_by_[pitch] != 0) {
+        send_off(pitch, frame, out);
+    }
+    played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] | bit_of(source));
+    send_on(pitch, velocity, frame, out);
+}
+
+void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
+                          const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if ((played_by_[pitch] & bit_of(source)) == 0) {
+        return;
+    }
+    played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] & ~bit_of(source));
+    if (played_by_[pitch] == 0) {
+        send_off(pitch, frame, out);
+    }
+}
+
+void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+        if (played_by_[pitch] != 0) {
+            played_by_[pitch] = 0;
+            send_off(pitch, 0, out);
+        }
+    }
+}
+
+void TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                         const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
+{
+    if (sent_to_.instrument != nullptr) {
+        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
+            out.instrument->note_on(pitch, velocity, frame);
+        }
+    } else if (sent_to_.pitch_gate) {
+        if (out.pitch_gate != nullptr) {
+            out.pitch_gate->note_on(pitch, velocity, frame);
+        }
+    } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
+        out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
+            frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity));
+    }
+}
+
+void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const
+    noexcept EVENFLOW_REALTIME
+{
+    if (sent_to_.instrument != nullptr) {
+        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
+            out.instrument->note_off(pitch, frame);
+        }
+    } else if (sent_to_.pitch_gate) {
+        if (out.pitch_gate != nullptr) {
+            out.pitch_gate->note_off(pitch, frame);
+        }
+    } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
+        out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
+            frame, MidiMessage::note_off(sent_to_.channel, pitch));
+    }
+}
+
+// ---- NotePreviews -------------------------------------------------------------
+
+void NotePreviews::play(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    if (pitch > MidiNote::max_pitch || velocity == 0) {
+        return;
+    }
+    waiting_[pitch] = std::min(velocity, MidiNote::max_velocity);
+    length_[pitch] = std::clamp<std::uint32_t>(frames, 1, not_sounding - 1);
+    any_waiting_ = true;
+}
+
+void NotePreviews::start(TrackNotes& notes, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    if (!any_waiting_) {
+        return;
+    }
+    any_waiting_ = false;
+    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+        if (waiting_[pitch] != 0) {
+            notes.note_on(NoteSource::preview, pitch, waiting_[pitch], 0, out);
+            waiting_[pitch] = 0;
+            ends_at_[pitch] = length_[pitch];
+        }
+    }
+    next_end_ = *std::ranges::min_element(ends_at_);
+}
+
+void NotePreviews::end_up_to(std::uint32_t frame, TrackNotes& notes, const NoteOutputs& out) noexcept
+    EVENFLOW_REALTIME
+{
+    while (next_end_ != not_sounding && next_end_ <= frame) {
+        for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+            if (ends_at_[pitch] == next_end_) {
+                notes.note_off(NoteSource::preview, pitch, next_end_, out);
+                ends_at_[pitch] = not_sounding;
+            }
+        }
+        next_end_ = *std::ranges::min_element(ends_at_);
+    }
+}
+
+void NotePreviews::end_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (next_end_ == not_sounding) {
+        return;
+    }
+    for (std::uint32_t& end : ends_at_) {
+        if (end != not_sounding) {
+            end -= frames;
+        }
+    }
+    next_end_ -= frames;
+}
+
+// ---- BlockNotes ---------------------------------------------------------------
+
+BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const MidiDestination& to,
+                       const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+    : notes_(notes),
+      previews_(previews),
+      out_(out)
+{
+    notes_.begin_block(to, out_);
+    previews_.start(notes_, out_);
+}
+
+void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    others_up_to(frame);
+    notes_.note_on(NoteSource::clips, pitch, velocity, frame, out_);
+}
+
+void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    others_up_to(frame);
+    notes_.note_off(NoteSource::clips, pitch, frame, out_);
+}
+
+void BlockNotes::finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (frames == 0) {
+        return;
+    }
+    others_up_to(frames - 1);
+    previews_.end_block(frames);
+}
+
+void BlockNotes::others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    previews_.end_up_to(frame, notes_, out_);
+}
+
+} // namespace evenflow::engine

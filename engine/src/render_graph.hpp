@@ -68,6 +68,7 @@
 #include "instrument_notes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "stretch_engine.hpp"
+#include "track_notes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -380,33 +381,11 @@ struct MidiClipNode {
     [[nodiscard]] Tick segment_end() const noexcept { return loop ? loop_end : region_end; }
 };
 
-// Where a MIDI Track's notes go: its Instrument, or an index into the device's
-// MIDI output ports (AudioBlock::midi_outputs) and a channel from 0 to 15;
-// neither sends nothing (TRK-12).
-struct MidiDestination {
-    std::int32_t port = -1;
-    std::uint8_t channel = 0;
-    // Which instance, only ever compared.
-    const HostedPlugin* instrument = nullptr;
-    // The notes are for the track's pitch and gate device (CV-10).
-    bool pitch_gate = false;
-    friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
-};
-
-// Where a MIDI Track's notes can be put in a block: the buffers of the device's
-// MIDI output ports, and the notes of the track's Instrument, if it has one:
-// a plugin's, or the voices of its pitch and gate device.
-struct NoteOutputs {
-    std::span<MidiBuffer* const> ports;
-    InstrumentNotes* instrument = nullptr;
-    PitchGateVoices* pitch_gate = nullptr;
-};
-
 // What one MIDI Track plays: at most one clip at a time (GRID-2), the notes
 // sounding from it, and a launch or stop waiting for its boundary (TR-12). A
 // note that starts also ends, wherever the clip goes (MID-11): at its own end,
-// the clip's end or loop point, a replacement, a stop, an edit that removes the
-// clip, or a change of where the track sends its notes.
+// the clip's end or loop point, a replacement, a stop, or an edit that removes
+// the clip.
 //
 // It follows the transport's ticks, not the sample rate: each event is placed
 // on the sample of its tick in the block (TR-6, SYNC-6). The clip it plays is
@@ -429,32 +408,9 @@ public:
 
     // Plays the ticks of `block` (a stopped transport ends every note), putting
     // each note's start and end on its frame in `out` (SYNC-6, PLG-24). `clips`
-    // are the track's clips; `destination` is where its notes go now. Notes of
-    // an Instrument that `out` no longer holds are let go of: it plays no more.
+    // are the track's clips.
     void render(const TransportBlock& block, std::span<const MidiClipNode> clips,
-                MidiDestination destination, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-
-    // At the start of the block: ends every sounding note and stops the clip
-    // (the engine was released, MID-11). Drops the pending action. Ends the
-    // previewed notes too.
-    void silence(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-
-    // Previewed notes (MID-28): notes the user plays from the editor, apart
-    // from the clips and whether or not the transport runs. preview() asks for
-    // `pitch` to start on the first frame of the next block render_preview()
-    // renders, and to end `frames` frames after it; one asked for again while it
-    // sounds is ended and started again. render_preview() puts the starts and
-    // ends of a block of `frames` frames on their frames in `out`. A note that
-    // starts is always ended: when its time is up, or at once if the track no
-    // longer sends where it started (or the engine is released, silence(), or
-    // end_previews() was called).
-    void preview(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frames) noexcept
-        EVENFLOW_REALTIME;
-    void render_preview(std::uint32_t frames, MidiDestination destination,
-                        const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-    // Ends every previewed note in the next render_preview(), and drops those
-    // waiting to start.
-    void end_previews() noexcept EVENFLOW_REALTIME { end_previews_ = true; }
+                BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
     // The clip playing, if any, and the clip waiting to launch.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
@@ -472,29 +428,10 @@ private:
     enum class Pending : std::uint8_t { none, launch, stop };
     static constexpr Tick not_sounding = -1;
 
-    // Both at sent_to_.
-    void end_note(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
+    void end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
         EVENFLOW_REALTIME;
-    void end_all(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    void end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
     void begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME;
-    // Notes on and off at `to`, which need not be where the clip's go.
-    static void send_note_on(const MidiDestination& to, std::uint8_t pitch, std::uint8_t velocity,
-                             std::uint32_t frame, const NoteOutputs& out) noexcept
-        EVENFLOW_REALTIME;
-    static void send_note_off(const MidiDestination& to, std::uint8_t pitch, std::uint32_t frame,
-                              const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-    void end_all_previews(std::uint32_t frame, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-
-    // Previewed notes, by pitch: a velocity above 0 is a start waiting for the
-    // next block; the frames left of one that sounds (`previewing_`).
-    std::array<std::uint8_t, MidiNote::max_pitch + 1U> preview_velocity_{};
-    std::array<std::uint32_t, MidiNote::max_pitch + 1U> preview_length_{};
-    std::array<std::uint32_t, MidiNote::max_pitch + 1U> preview_left_{};
-    std::array<bool, MidiNote::max_pitch + 1U> previewing_{};
-    // Whether any is waiting or sounding, so that a block with none costs nothing.
-    bool previews_ = false;
-    bool end_previews_ = false;
-    MidiDestination preview_sent_to_{};
 
     Pending pending_ = Pending::none;
     // Counted in ticks of the transport: a pending launch with a boundary of
@@ -516,8 +453,6 @@ private:
     // The notes sounding: the transport tick each ends on, or not_sounding.
     std::array<Tick, MidiNote::max_pitch + 1U> ends_at_ = make_not_sounding();
     std::uint32_t sounding_ = 0;
-    // Where the sounding notes were sent.
-    MidiDestination sent_to_{};
 
     static constexpr std::array<Tick, MidiNote::max_pitch + 1U> make_not_sounding() noexcept
     {
@@ -787,8 +722,11 @@ enum class PluginChain : std::uint8_t {
 struct TrackPlaying {
     // An Audio Track's clips playing; idle on a MIDI Track.
     TrackPlayer player;
-    // A MIDI Track's clips playing, and its sounding notes.
+    // A MIDI Track's clips playing, the notes previewed on it, and what sounds
+    // of both.
     MidiPlayer midi_player;
+    NotePreviews previews;
+    TrackNotes notes;
     // The gains actually applied to the track's left and right output. On a
     // track whose volume is modulated they hold only pan, mute and solo: the
     // volume is then the travel below plus the Offsets, through the volume's
@@ -1115,6 +1053,9 @@ private:
     std::vector<LfoNode> lfos_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
+    // A newer graph has taken over: this one only fades out, and plays no
+    // notes.
+    bool replaced_ = false;
     TimeSignature time_signature_;
     Tick stop_step_ = 0;
 };

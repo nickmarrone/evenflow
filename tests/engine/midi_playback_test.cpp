@@ -785,6 +785,42 @@ TEST_CASE("A previewed note ends where it began when the track's output changes,
     }
 }
 
+TEST_CASE("A pitch previewed while a clip plays it starts again, and ends with the last of the two",
+          "[engine][MID-28][MID-11]")
+{
+    Rig rig;
+    // The preview's end falls inside the clip's note, or after it.
+    const bool clip_ends_first = GENERATE(false, true);
+    const Tick length = clip_ends_first ? quarter / 4 : 2 * quarter;
+    const ClipId clip = rig.clip(0, {note(64, 0, length)});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run(128);
+    REQUIRE(rig.engine.preview_note(rig.track, 64, 90));
+    rig.run(sample_rate + 1'000);
+
+    const std::uint64_t end = clip_ends_first ? 128 + preview_frames : frame_of(length);
+    CHECK(rig.synth()
+          == std::vector<Ev>{on(0, 2, 64), off(128, 2, 64), on(128, 2, 64, 90), off(end, 2, 64)});
+}
+
+TEST_CASE("The notes of a clip and the end of a preview leave in the order of their frames",
+          "[engine][MID-28][SYNC-6]")
+{
+    Rig rig(8'192);
+    // At 120 BPM a quarter note is 24 000 frames: the preview's end, at frame
+    // 12 000, falls between two notes of the same block.
+    const ClipId clip = rig.clip(0, {note(60, quarter / 2 - quarter / 12, quarter / 24),
+                                     note(62, quarter / 2 + quarter / 24, quarter / 24)});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    REQUIRE(rig.engine.preview_note(rig.track, 72, 90));
+    rig.run(3 * 8'192);
+    CHECK(rig.synth()
+          == std::vector<Ev>{on(0, 2, 72, 90), on(10'000, 2, 60), off(11'000, 2, 60),
+                             off(12'000, 2, 72), on(13'000, 2, 62), off(14'000, 2, 62)});
+}
+
 TEST_CASE("A previewed note is also ended when the engine is released, and by a stopped transport",
           "[engine][MID-28][MID-11]")
 {

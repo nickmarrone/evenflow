@@ -690,7 +690,7 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
         RenderGraph* const graph = graphs_.playing();
         TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
         if (track != nullptr && track->kind == TrackKind::midi) {
-            track->playing.midi_player.preview(command->pitch, command->velocity, preview_frames_);
+            track->playing.previews.play(command->pitch, command->velocity, preview_frames_);
         }
     }
 }
