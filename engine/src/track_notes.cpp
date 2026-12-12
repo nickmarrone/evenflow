@@ -50,6 +50,13 @@ void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t f
     }
 }
 
+void TrackNotes::end_all_of(NoteSource source, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+        note_off(source, pitch, 0, out);
+    }
+}
+
 void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
     for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
@@ -150,12 +157,28 @@ void NotePreviews::end_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME
     next_end_ -= frames;
 }
 
+// ---- LiveNotes ----------------------------------------------------------------
+
+const LiveMidiEvent* LiveNotes::next_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    while (!events_.empty() && events_.front().frame <= frame) {
+        const LiveMidiEvent& event = events_.front();
+        events_ = events_.subspan(1);
+        if (heard_.hears(event) && (event.message.is_note_on() || event.message.is_note_off())
+            && event.message.data1 <= MidiNote::max_pitch) {
+            return &event;
+        }
+    }
+    return nullptr;
+}
+
 // ---- BlockNotes ---------------------------------------------------------------
 
-BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const MidiDestination& to,
-                       const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
+                       const MidiDestination& to, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
     : notes_(notes),
       previews_(previews),
+      live_(live),
       out_(out)
 {
     notes_.begin_block(to, out_);
@@ -186,6 +209,16 @@ void BlockNotes::finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 
 void BlockNotes::others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
+    while (const LiveMidiEvent* event = live_.next_up_to(frame)) {
+        previews_.end_up_to(event->frame, notes_, out_);
+        const MidiMessage& message = event->message;
+        // A note on with no velocity is a note off on the wire.
+        if (message.is_note_on() && message.data2 != 0) {
+            notes_.note_on(NoteSource::input, message.data1, message.data2, event->frame, out_);
+        } else {
+            notes_.note_off(NoteSource::input, message.data1, event->frame, out_);
+        }
+    }
     previews_.end_up_to(frame, notes_, out_);
 }
 

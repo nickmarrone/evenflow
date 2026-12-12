@@ -15,6 +15,7 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -42,6 +43,8 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
 using evenflow::engine::MidiClip;
 using evenflow::engine::MidiNote;
+using evenflow::engine::MidiInputSource;
+using evenflow::engine::MidiMonitor;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::PitchGateDevice;
@@ -195,6 +198,10 @@ struct FullProject {
 
         // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
         project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
+        // What it listens to (TRK-10, TRK-11).
+        project.set_track_midi_input(
+            keys,
+            MidiInputSource{.port = "Keys \"A\" ü", .channel = 10, .monitor = MidiMonitor::on});
         (void)project.create_midi_clip(keys, 1);
         project.add_midi_note(keys, 1, MidiNote{.pitch = 60, .start = 0, .length = 20'160, .velocity = 90});
         project.add_midi_note(keys, 1, MidiNote{.pitch = 64, .start = 20'160, .length = 80'640, .velocity = 1});
@@ -337,6 +344,7 @@ void check_same(const Project& a, const Project& b)
         CHECK(x.devices == y.devices);
         CHECK(std::signbit(x.mixer.pan) == std::signbit(y.mixer.pan));
         CHECK(x.midi_output == y.midi_output);
+        CHECK(x.midi_input == y.midi_input);
         REQUIRE(x.slots.size() == y.slots.size());
         for (std::size_t s = 0; s < x.slots.size(); ++s) {
             REQUIRE(x.slots[s].clip.has_value() == y.slots[s].clip.has_value());
@@ -1172,7 +1180,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
         "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "transpose", "detune_cents", "preserve_formants", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
-        "loop_length", "chain", "output", "level_volts", "midi_output", "port",
+        "loop_length", "chain", "output", "level_volts", "midi_output", "midi_input", "monitor", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
@@ -1539,6 +1547,56 @@ TEST_CASE("A document with a broken MIDI clip or MIDI output is refused, saying 
 
     // An output on an Audio Track, a MIDI clip on one, and two clips in one Slot.
     refused("\"kind\": \"midi\"", "\"kind\": \"audio\"");
+}
+
+TEST_CASE("The document holds what a MIDI Track's input differs in from the default",
+          "[engine][TRK-10][TRK-11][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    const TrackId keys = project.add_midi_track("Keys");
+    CHECK(project_document(project).find("midi_input") == std::string::npos);
+
+    const auto [input, text] = GENERATE(
+        std::pair{MidiInputSource{.port = "Keys", .channel = 3, .monitor = MidiMonitor::off},
+                  R"("midi_input": {"port": "Keys", "channel": 3, "monitor": "off"},)"},
+        std::pair{MidiInputSource{.port = {}, .channel = 16, .monitor = MidiMonitor::automatic},
+                  R"("midi_input": {"channel": 16, "monitor": "auto"},)"},
+        std::pair{MidiInputSource{.port = {}, .channel = {}, .monitor = MidiMonitor::on},
+                  R"("midi_input": {"monitor": "on"},)"});
+    project.set_track_midi_input(keys, input);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(text));
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.track(keys).midi_input == input);
+    CHECK(project_document(opened) == document);
+}
+
+TEST_CASE("A damaged MIDI input is refused", "[engine][TRK-10][TRK-11][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    const TrackId keys = project.add_midi_track("Keys");
+    project.set_track_midi_input(
+        keys, MidiInputSource{.port = "Keys In", .channel = 3, .monitor = MidiMonitor::off});
+    const std::string good = project_document(project);
+
+    const auto [from, to] = GENERATE(Catch::Generators::table<std::string, std::string>({
+        {"\"port\": \"Keys In\"", "\"port\": \"\""},
+        {"\"port\": \"Keys In\"", "\"port\": 1"},
+        {"\"channel\": 3", "\"channel\": 0"},
+        {"\"channel\": 3", "\"channel\": 17"},
+        {"\"monitor\": \"off\"", "\"monitor\": \"loud\""},
+        {"\"monitor\": \"off\"", "\"monitor\": false"},
+        {"\"midi_input\": {", "\"midi_input\": 5, \"x\": {"},
+        {"\"kind\": \"midi\"", "\"kind\": \"audio\""},
+    }));
+    std::string text = good;
+    const auto at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    CAPTURE(from, to);
+    CHECK_THROWS_AS(read_project_document(text, folder.path()), ProjectFileError);
 }
 
 // A crash cannot be staged in a test, but the observer stops a save between

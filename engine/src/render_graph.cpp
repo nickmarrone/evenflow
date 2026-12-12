@@ -1091,8 +1091,9 @@ void RenderGraph::plugins_late(std::uint32_t round, const Sandbox& sandbox) noex
     }
 }
 
-void RenderGraph::render_midi(const TransportBlock& block,
-                              std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
+                              TrackId selected, std::span<MidiBuffer* const> ports) noexcept
+    EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
         InstrumentNotes* const notes = track.instrument_notes.get();
@@ -1114,7 +1115,17 @@ void RenderGraph::render_midi(const TransportBlock& block,
             track.playing.notes.end_all(out);
             continue;
         }
-        BlockNotes sent(track.playing.notes, track.playing.previews, track.midi_destination, out);
+        const bool monitored = track.midi_monitor == MidiMonitor::on
+                               || (track.midi_monitor == MidiMonitor::automatic
+                                   && track.id == selected);
+        const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
+        if (!(heard == track.playing.hearing)) {
+            // The end of a note it has started hearing may not come any more.
+            track.playing.notes.end_all_of(NoteSource::input, out);
+            track.playing.hearing = heard;
+        }
+        BlockNotes sent(track.playing.notes, track.playing.previews, LiveNotes(live, heard),
+                        track.midi_destination, out);
         track.playing.midi_player.render(block, track.midi_clips, sent);
         sent.finish(block.frames());
     }
@@ -1319,6 +1330,7 @@ Overloaded(Functions...) -> Overloaded<Functions...>;
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const std::string> midi_ports,
+                         std::span<const MidiInputPort> midi_inputs,
                          const PluginResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
@@ -1435,6 +1447,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1)};
             }
         }
+        for (std::size_t port = 0; port < midi_inputs.size(); ++port) {
+            if (midi_inputs[port].track
+                && (!track.midi_input.port || *track.midi_input.port == midi_inputs[port].name)) {
+                node.midi_input.ports |= std::uint64_t{1} << port;
+            }
+        }
+        if (track.midi_input.channel) {
+            node.midi_input.channel = static_cast<std::uint8_t>(*track.midi_input.channel - 1);
+        }
+        node.midi_monitor = track.midi_input.monitor;
         for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
             const Slot& slot = track.slots[scene];
             if (scene < scenes_.size()) {
@@ -1677,6 +1699,7 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.midi_player = {};
     old.playing.previews = {};
     old.playing.notes = {};
+    old.playing.hearing = {};
     playing.player.keep_only(clips, fade_frames);
     take_volume_over(old);
     // A new Offset comes in from 0. (An Offset taken away does step: this graph

@@ -58,6 +58,7 @@
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/midi_input_port.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -723,10 +724,12 @@ struct TrackPlaying {
     // An Audio Track's clips playing; idle on a MIDI Track.
     TrackPlayer player;
     // A MIDI Track's clips playing, the notes previewed on it, and what sounds
-    // of both.
+    // of these and of its input.
     MidiPlayer midi_player;
     NotePreviews previews;
     TrackNotes notes;
+    // What it heard of the MIDI input ports in the last block.
+    HeardMidi hearing;
     // The gains actually applied to the track's left and right output. On a
     // track whose volume is modulated they hold only pan, mute and solo: the
     // volume is then the travel below plus the Offsets, through the volume's
@@ -781,6 +784,10 @@ struct TrackNode {
     // A MIDI Track's clips, and where it sends its notes (TRK-12).
     std::vector<MidiClipNode> midi_clips;
     MidiDestination midi_destination;
+    // What a MIDI Track hears of the input ports while its monitor is on, and
+    // when that is (TRK-10, TRK-11).
+    HeardMidi midi_input;
+    MidiMonitor midi_monitor = MidiMonitor::automatic;
     // The track's plugins, in chain order (TRK-1, PLG-11): a MIDI Track's
     // Instrument, then the effects. A MIDI Track without one has none.
     std::vector<PluginNode> plugins;
@@ -927,7 +934,8 @@ public:
     // `select` returns for its own, each CV level device sends to the CV
     // output of `cv_outputs` it names (a device naming none is not sent), and
     // each MIDI Track sends to the MIDI output port of `midi_ports` that its
-    // output names, the port's position in the list being its index (TRK-12).
+    // output names, and hears the ones of `midi_inputs` its input asks for, a
+    // port's position in its list being its index (TRK-10, TRK-12).
     // Each track's plugins play the instances `resolve` gives (none: every
     // plugin is missing), and an Audio Track's clips in High quality play
     // through the stretchers `stretchers` gives for the track (none: they play
@@ -935,6 +943,7 @@ public:
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const std::string> midi_ports = {},
+                std::span<const MidiInputPort> midi_inputs = {},
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
@@ -1006,8 +1015,11 @@ public:
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
     // ticks of `block` into `ports` (SYNC-6), or to their Instruments with the
-    // block's send_plugins() (PLG-24). A stopped transport ends every note.
-    void render_midi(const TransportBlock& block, std::span<MidiBuffer* const> ports) noexcept
+    // block's send_plugins() (PLG-24), with those of `live`, what came in, that
+    // each track hears while `selected` is the selected track (MID-40). A
+    // stopped transport ends the clips' notes.
+    void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
+                     TrackId selected, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,

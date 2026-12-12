@@ -30,7 +30,9 @@ namespace evenflow::engine {
 // records what the callback sends each, with the device frame it leaves on
 // (the frame of the block it was written in, plus its frame in the block), so a
 // test can check notes sample by sample without a server. MIDI is not delayed
-// by the audio's latency: it is recorded where it is written.
+// by the audio's latency: it is recorded where it is written. It also has
+// AudioFormat::midi_input_ports MIDI input ports, which bring what the test
+// sends with send_midi().
 //
 // The device allocates everything in the constructor, so step() does not.
 class LoopbackDevice {
@@ -74,6 +76,14 @@ public:
     // The loopback latency in effect (never below max_block_frames).
     [[nodiscard]] std::uint32_t latency_frames() const noexcept { return latency_frames_; }
 
+    // `message` arrives on MIDI input port `port` at device frame `frame`,
+    // counted as frames_run(), which must not have run yet. The callback gets
+    // it one buffer (format.max_block_frames) later, as AudioBlock::midi_inputs
+    // says. Messages of the same frame arrive in the order sent. Before start(),
+    // the frames are those the device will run; stop() forgets the messages not
+    // delivered yet. Does nothing for a port the device does not have.
+    void send_midi(std::uint32_t port, std::uint64_t frame, MidiMessage message);
+
     // What MIDI output port `port` has received since start() or the last
     // clear_midi_events(), in time order. A port the device does not have has
     // received nothing.
@@ -101,6 +111,11 @@ private:
     std::vector<MidiBuffer*> midi_pointers_;
     std::vector<std::vector<MidiRecord>> midi_records_;
     std::uint64_t midi_dropped_ = 0;
+    std::vector<MidiBuffer> midi_input_buffers_;
+    std::vector<const MidiBuffer*> midi_input_pointers_;
+    // By port: what has arrived and is not delivered yet, in time order, each
+    // with the device frame it is delivered on.
+    std::vector<std::vector<MidiRecord>> midi_arriving_;
 };
 
 } // namespace evenflow::engine

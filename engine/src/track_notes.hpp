@@ -4,11 +4,13 @@
 // The notes of a MIDI Track on their way to the one place the track sends them
 // (TRK-12): a MIDI output port, its Instrument, or its pitch and gate device.
 //
-// More than one source plays them at once: the track's clips, and the notes the
-// user plays from the note editor. Each source only says when its notes start
-// and end. What they share is here: their events reach the destination in the
+// More than one source plays them at once: the track's clips, the notes the user
+// plays from the note editor, and those that come in on the track's MIDI input.
+// Each source only says when its notes start and end. What they share is here: their events reach the destination in the
 // order of their frames, a pitch that two sources play sounds once, and a note
 // that started where the track no longer sends is ended there (MID-11).
+
+#include "live_midi.hpp"
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -49,7 +51,7 @@ struct NoteOutputs {
     PitchGateVoices* pitch_gate = nullptr;
 };
 
-enum class NoteSource : std::uint8_t { clips, preview };
+enum class NoteSource : std::uint8_t { clips, preview, input };
 
 // What sounds on a track. Trivially copyable, so it is carried from one graph
 // to the next without allocating. Audio thread only.
@@ -69,6 +71,8 @@ public:
     void note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
                   const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
+    // Ends the notes `source` plays, on the block's first frame.
+    void end_all_of(NoteSource source, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
     // Ends every note, whoever plays it, on the block's first frame.
     void end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
@@ -128,13 +132,32 @@ private:
     bool any_waiting_ = false;
 };
 
+// What a track hears of a block's live input (MID-40): the notes among `events`
+// that `heard` lets through. Audio thread only.
+class LiveNotes {
+public:
+    LiveNotes(std::span<const LiveMidiEvent> events, const HeardMidi& heard) noexcept
+        EVENFLOW_REALTIME : events_(events),
+                            heard_(heard)
+    {
+    }
+
+    // Takes the next note start or end on or before `frame`; null if there is
+    // none.
+    [[nodiscard]] const LiveMidiEvent* next_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+
+private:
+    std::span<const LiveMidiEvent> events_; // those not looked at yet
+    HeardMidi heard_;
+};
+
 // One block of a track's notes while it is rendered: the clips' notes as the
 // player gives them, with the other sources' events put in between on their
 // frames.
 class BlockNotes {
 public:
-    BlockNotes(TrackNotes& notes, NotePreviews& previews, const MidiDestination& to,
-               const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
+               const MidiDestination& to, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
     // The clips' notes, in the order of their frames.
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
@@ -150,6 +173,7 @@ private:
 
     TrackNotes& notes_;
     NotePreviews& previews_;
+    LiveNotes live_;
     const NoteOutputs& out_;
 };
 

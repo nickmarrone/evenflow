@@ -297,6 +297,27 @@ struct MidiOutputTarget {
     friend bool operator==(const MidiOutputTarget&, const MidiOutputTarget&) = default;
 };
 
+// When a MIDI Track plays the notes that come in on its input (TRK-11).
+enum class MidiMonitor {
+    automatic, // while the track is selected
+    on,        // always
+    off,       // never
+};
+
+// What a MIDI Track listens to (TRK-10): a MIDI input port, named as the user
+// named it in the device settings (PRJ-5), or every port whose Track switch is
+// on (SYNC-4); a channel from 1 to 16, or every channel; and when.
+struct MidiInputSource {
+    static constexpr std::uint8_t min_channel = 1;
+    static constexpr std::uint8_t max_channel = 16;
+
+    std::optional<std::string> port;     // empty: all ports
+    std::optional<std::uint8_t> channel; // empty: all channels
+    MidiMonitor monitor = MidiMonitor::automatic;
+
+    friend bool operator==(const MidiInputSource&, const MidiInputSource&) = default;
+};
+
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
 // without one, out of its MIDI output if it has one (TRK-12).
@@ -323,6 +344,8 @@ struct Track {
     // instead, and keeps the output it was given for when the Instrument goes.
     // Always empty on an Audio Track.
     std::optional<MidiOutputTarget> midi_output;
+    // What a MIDI Track plays live (MID-40). As constructed on an Audio Track.
+    MidiInputSource midi_input;
     // The track's Modulators (LFO-1), in the order they were added. Their
     // Amounts are the Project's (Project::amounts()).
     std::vector<Lfo> modulators;
@@ -585,6 +608,10 @@ public:
     // std::invalid_argument for an empty port name or a channel not from 1 to
     // 16, and IncompatibleSlot for an Audio Track.
     void set_track_midi_output(TrackId track, std::optional<MidiOutputTarget> output);
+    // What a MIDI Track listens to, and when (TRK-10, TRK-11). Throws
+    // std::invalid_argument for an empty port name or a channel not from 1 to
+    // 16, and IncompatibleSlot for an Audio Track.
+    void set_track_midi_input(TrackId track, MidiInputSource input);
 
     // Creates an empty clip in the Slot, replacing any clip there (MID-1): one
     // bar of the Project's time signature long, looping.

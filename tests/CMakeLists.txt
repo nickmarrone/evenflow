@@ -67,6 +67,7 @@ add_executable(evenflow_tests
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
     engine/launch_quantization_test.cpp
+    engine/live_midi_input_test.cpp
     engine/loopback_device_test.cpp
     engine/collect_test.cpp
     engine/plugin_state_files_test.cpp

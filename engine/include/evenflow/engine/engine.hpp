@@ -6,6 +6,7 @@
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/midi_input_port.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -30,6 +31,7 @@
 namespace evenflow::engine {
 
 class RenderGraph;
+class LiveMidi;
 class BlockSandboxes;
 class StretcherPool;
 struct PitchSetting;
@@ -117,6 +119,12 @@ struct TrackPlayback {
 // made on the UI thread in update() (and again in prepare() if the rate
 // changed), never on the audio thread. The copy is kept for as long as the
 // Project holds the clip.
+//
+// Notes that come in on a MIDI input port play on each MIDI Track that listens
+// to it (MID-40), as a clip's would and alongside them, whether or not the
+// transport runs: each on the frame one buffer after it arrived (SYNC-6, see
+// AudioBlock::midi_inputs). One that sounds ends at once when its track stops
+// listening: by its monitor, the selection, or a change of its input.
 //
 // Edits never click (RT-2): a clip that is removed, replaced, or stopped
 // fades out over fade_seconds; clips an edit leaves alone play on unchanged.
@@ -229,6 +237,21 @@ public:
     // std::invalid_argument, changing nothing, for an empty name or a name used
     // twice.
     void set_midi_outputs(std::vector<std::string> names);
+
+    // The MIDI input ports of the device, in the order of
+    // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
+    // name (TRK-10), and its Track switch (SYNC-4): no track hears the notes of
+    // a port that has it off. They are device settings like the outputs, and
+    // the Project last handed over by update() is compiled again for them. A
+    // track whose port is not among them hears nothing. Throws
+    // std::invalid_argument, changing nothing, for an empty name, a name used
+    // twice or more than max_midi_inputs ports.
+    static constexpr std::size_t max_midi_inputs = 64;
+    void set_midi_inputs(std::vector<MidiInputPort> ports);
+
+    // The track the user has selected, or none: the one a monitor on Auto is
+    // heard on (TRK-11), from the next block on. UI thread; never allocates.
+    void set_selected_track(std::optional<TrackId> track) noexcept;
 
     // Where the plugins are and how long a block waits for the Sandbox
     // (PLG-11). The Project last handed over by update() is compiled again
@@ -467,6 +490,8 @@ private:
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
+    // The selected track's id, or 0, which no track has.
+    std::atomic<std::uint64_t> selected_track_{0};
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
     // Audio thread (and prepare()): the notes were ended after release().
@@ -488,6 +513,7 @@ private:
     std::optional<Project> compiled_project_;
     std::vector<CvOutput> cv_outputs_;
     std::vector<std::string> midi_outputs_;
+    std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
     // Each track's stretchers for each pitch setting its clips in High quality
@@ -528,6 +554,8 @@ private:
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;
     // Audio thread: the Sandboxes with work in the device block being rendered.
+    // Audio thread only once prepared: what came in on the MIDI input ports.
+    std::unique_ptr<LiveMidi> live_midi_;
     std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.

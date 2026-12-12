@@ -55,10 +55,10 @@ struct MidiEvent {
     friend constexpr bool operator==(const MidiEvent&, const MidiEvent&) noexcept = default;
 };
 
-// The MIDI one output port carries for one block: events in time order, as a
-// device writes them to the port. The device owns the buffer and allocates it
-// before the first block; the engine clears it at the start of every block and
-// fills it, so it never allocates (RT-1). An event that does not fit is
+// The MIDI one port carries for one block: events in time order. The device
+// owns the buffer and allocates it before the first block. The engine clears an
+// output port's at the start of every block and fills it; the device does so
+// for an input port. Neither allocates (RT-1). An event that does not fit is
 // dropped and counted, never waited for.
 //
 // Events with the same frame stay in the order they were pushed, so a note off
@@ -96,11 +96,11 @@ public:
     }
 
     // The events pushed since the last clear(), in time order.
-    [[nodiscard]] std::span<const MidiEvent> events() const noexcept
+    [[nodiscard]] std::span<const MidiEvent> events() const noexcept EVENFLOW_REALTIME
     {
         return std::span<const MidiEvent>(events_.data(), size_);
     }
-    [[nodiscard]] std::size_t size() const noexcept { return size_; }
+    [[nodiscard]] std::size_t size() const noexcept EVENFLOW_REALTIME { return size_; }
     [[nodiscard]] std::size_t capacity() const noexcept { return events_.size(); }
     // How many events since the last clear() found the buffer full.
     [[nodiscard]] std::size_t dropped() const noexcept { return dropped_; }
