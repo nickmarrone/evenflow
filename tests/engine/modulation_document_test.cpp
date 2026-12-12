@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The LFO and its Amounts in the document (LFO-1, LFO-2, MOD-2, MOD-9,
+// MOD-10): editing, undo (PRJ-30) and saving (PRJ-2, PRJ-3).
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <variant>
+
+using namespace evenflow::engine;
+using evenflow::test::TempFolder;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+
+TrackId volume_track(const ModulationAmount& amount)
+{
+    return std::get<TrackVolumeDestination>(amount.destination).track;
+}
+
+} // namespace
+
+TEST_CASE("A track holds sine LFOs at 1 Hz until set", "[engine][LFO-1][LFO-2]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    CHECK(project.track(track).modulators.empty());
+
+    const ModulatorId first = project.add_lfo(track);
+    const ModulatorId second = project.add_lfo(track);
+    CHECK(first != second);
+    REQUIRE(project.track(track).modulators.size() == 2);
+    const Lfo& lfo = project.track(track).modulators[0];
+    CHECK(lfo.id == first);
+    CHECK(lfo.waveform == LfoWaveform::sine);
+    CHECK(lfo.rate_hz == 1.0);
+    CHECK(project.lfo_track(first) == track);
+
+    project.set_lfo_rate(first, 4.5);
+    CHECK(project.track(track).modulators[0].rate_hz == 4.5);
+    CHECK_THROWS_AS(project.set_lfo_rate(first, 0.0), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_lfo_rate(first, not_a_number), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_lfo_rate(ModulatorId{999}, 1.0), std::out_of_range);
+    CHECK(project.track(track).modulators[0].rate_hz == 4.5);
+
+    project.remove_lfo(second);
+    CHECK(project.track(track).modulators.size() == 1);
+    CHECK_THROWS_AS(project.remove_lfo(second), std::out_of_range);
+    CHECK_THROWS_AS(project.add_lfo(TrackId{999}), std::out_of_range);
+}
+
+TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wanted",
+          "[engine][MOD-2][MOD-9][MOD-10]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId other = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(track);
+
+    const AmountId a = project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    const AmountId b = project.add_offset(lfo, TrackVolumeDestination{track}, -0.5);
+    CHECK(a != b);
+    REQUIRE(project.amounts().size() == 2);
+    CHECK(project.amounts()[0].id == a);
+    CHECK(project.amounts()[0].source == lfo);
+    CHECK(volume_track(project.amounts()[0]) == track);
+    CHECK(project.amounts()[0].mode == ModulationMode::offset);
+    CHECK(project.amounts()[0].strength == 0.25);
+    CHECK(project.amounts()[1].strength == -0.5);
+
+    project.set_amount_strength(b, 1.0);
+    CHECK(project.amounts()[1].strength == 1.0);
+
+    // A strength is a fraction of the range, -100 % to +100 % (MOD-2).
+    CHECK_THROWS_AS(project.set_amount_strength(b, 1.5), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_amount_strength(b, not_a_number), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_offset(lfo, TrackVolumeDestination{track}, -1.01),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.add_offset(ModulatorId{999}, TrackVolumeDestination{track}, 0.1),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.add_offset(lfo, TrackVolumeDestination{TrackId{999}}, 0.1),
+                    std::out_of_range);
+    // Destinations on other tracks come later (MOD-11).
+    CHECK_THROWS_AS(project.add_offset(lfo, TrackVolumeDestination{other}, 0.1),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_amount_strength(AmountId{999}, 0.1), std::out_of_range);
+    CHECK(project.amounts().size() == 2);
+
+    project.remove_amount(a);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].id == b);
+    CHECK_THROWS_AS(project.remove_amount(a), std::out_of_range);
+}
+
+TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][LFO-1]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId kept = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(track);
+    const ModulatorId other = project.add_lfo(kept);
+    (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    const AmountId stays = project.add_offset(other, TrackVolumeDestination{kept}, 0.5);
+
+    project.remove_lfo(lfo);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].id == stays);
+
+    const ModulatorId again = project.add_lfo(track);
+    (void)project.add_offset(again, TrackVolumeDestination{track}, 0.25);
+    project.remove_track(track);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].id == stays);
+    CHECK_THROWS_AS(project.lfo_track(again), std::out_of_range);
+}
+
+TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GRID-6]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    project.set_lfo_rate(lfo, 3.0);
+    (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+
+    const TrackId copy = project.duplicate_track(track);
+    REQUIRE(project.track(copy).modulators.size() == 1);
+    const Lfo& copied = project.track(copy).modulators[0];
+    CHECK(copied.id != lfo);
+    CHECK(copied.rate_hz == 3.0);
+    REQUIRE(project.amounts().size() == 2);
+    const ModulationAmount& amount = project.amounts()[1];
+    CHECK(amount.id != project.amounts()[0].id);
+    CHECK(amount.source == copied.id);
+    CHECK(volume_track(amount) == copy);
+    CHECK(amount.strength == 0.25);
+}
+
+TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ProjectSnapshot empty = project.snapshot();
+
+    const ModulatorId lfo = project.add_lfo(track);
+    const ProjectSnapshot with_lfo = project.snapshot(&empty);
+    CHECK_FALSE(with_lfo == empty);
+
+    const AmountId amount = project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    const ProjectSnapshot mapped = project.snapshot(&with_lfo);
+    CHECK_FALSE(mapped == with_lfo);
+    CHECK(mapped.bytes_beyond(with_lfo) > 0);
+
+    project.set_amount_strength(amount, 0.75);
+    const ProjectSnapshot stronger = project.snapshot(&mapped);
+    CHECK_FALSE(stronger == mapped);
+
+    project.restore(mapped);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].strength == 0.25);
+    CHECK(project.snapshot() == mapped);
+
+    project.restore(with_lfo);
+    CHECK(project.amounts().empty());
+    CHECK(project.track(track).modulators.size() == 1);
+
+    project.restore(empty);
+    CHECK(project.track(track).modulators.empty());
+
+    project.restore(stronger);
+    CHECK(project.amounts()[0].strength == 0.75);
+}
+
+TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
+          "[engine][LFO-1][MOD-10][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    project.set_lfo_rate(lfo, 2.5);
+    (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    (void)project.add_offset(lfo, TrackVolumeDestination{track}, -0.125);
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
+        {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5}
+      ],)"));
+    CHECK_THAT(document,
+               ContainsSubstring(R"(  "modulation": [
+    {"id": 3, "source": 2, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": 0.25},
+    {"id": 4, "source": 2, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": -0.125}
+  ]
+})"));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.track(track).modulators == project.track(track).modulators);
+    CHECK(opened.amounts() == project.amounts());
+    CHECK(project_document(opened) == document);
+}
+
+TEST_CASE("A document without modulation opens as it always did", "[engine][LFO-1][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    (void)project.add_audio_track("Audio");
+    const std::string document = project_document(project);
+    CHECK(document.find("modulators") == std::string::npos);
+    CHECK(document.find("modulation") == std::string::npos);
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.tracks()[0].modulators.empty());
+    CHECK(opened.amounts().empty());
+}
+
+TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][MOD-10][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId other = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(track);
+    (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    (void)other;
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+
+    const auto changed = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    };
+    const auto refused = [&](std::string_view from, std::string_view to) {
+        CHECK_THROWS_AS(read_project_document(changed(from, to), folder.path()), ProjectFileError);
+    };
+    refused(R"("rate_hz": 1})", R"("rate_hz": 0})");
+    refused(R"("rate_hz": 1})", R"("rate_hz": "fast"})");
+    refused(R"("waveform": "sine")", R"("waveform": "wobble")");
+    refused(R"("kind": "lfo")", R"("kind": "dice")");
+    refused(R"({"id": 3, "kind": "lfo")", R"({"id": 1, "kind": "lfo")");
+    refused(R"("source": 3)", R"("source": 99)");
+    refused(R"("track": 1})", R"("track": 99})");
+    refused(R"("track": 1})", R"("track": 2})");
+    refused(R"("kind": "track_volume")", R"("kind": "pitch")");
+    refused(R"("mode": "offset")", R"("mode": "sideways")");
+    refused(R"("strength": 0.25)", R"("strength": 2)");
+    refused(R"({"id": 4, "source")", R"({"id": 3, "source")");
+}
