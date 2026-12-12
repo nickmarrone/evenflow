@@ -66,6 +66,27 @@ StateFile read_state_file(const std::vector<std::filesystem::path>& folders, Dev
 
 } // namespace
 
+std::string_view sandbox_mode_word(SandboxMode mode) noexcept
+{
+    switch (mode) {
+    case SandboxMode::shared: return "shared";
+    case SandboxMode::by_vendor: return "by_vendor";
+    case SandboxMode::each_alone: return "each_alone";
+    }
+    return "shared";
+}
+
+std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcept
+{
+    for (const SandboxMode mode :
+         {SandboxMode::shared, SandboxMode::by_vendor, SandboxMode::each_alone}) {
+        if (word == sandbox_mode_word(mode)) {
+            return mode;
+        }
+    }
+    return std::nullopt;
+}
+
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames) noexcept
     : sandbox_(std::move(sandbox)),

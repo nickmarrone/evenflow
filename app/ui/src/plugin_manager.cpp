@@ -30,7 +30,9 @@ engine::PluginHosting PluginManager::hosting() const
     return {.sandbox = sandbox_there_ ? setup_.programs.sandbox : std::filesystem::path{},
             .plugins = catalog_.plugins(),
             .wait = setup_.sandbox_wait,
-            .loading = setup_.loading};
+            .loading = setup_.loading,
+            .sandbox_mode = setup_.sandbox_mode,
+            .run_alone = setup_.run_alone};
 }
 
 bool PluginManager::scanner_there() const
@@ -72,6 +74,21 @@ void PluginManager::start()
         return;
     }
     begin(false);
+}
+
+void PluginManager::set_sandbox_options(engine::SandboxMode mode,
+                                        std::vector<engine::PluginKey> run_alone)
+{
+    if (mode == setup_.sandbox_mode && run_alone == setup_.run_alone) {
+        return;
+    }
+    setup_.sandbox_mode = mode;
+    setup_.run_alone = std::move(run_alone);
+    // Before a scan has landed the engine has no plugins to load, and the first
+    // hosting it is given carries these.
+    if (catalog_.scanned()) {
+        engine_.set_plugin_hosting(hosting());
+    }
 }
 
 bool PluginManager::rescan(std::vector<engine::ScanFolder> folders, bool clean)

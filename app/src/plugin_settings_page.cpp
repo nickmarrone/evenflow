@@ -66,6 +66,8 @@ public:
         for (std::size_t row = 0; row < model.disabled().size(); ++row) {
             disabled_row(row, model.disabled()[row], y);
         }
+        y += gap * 2;
+        sandbox_section(y);
         setSize(width_, y + gap);
     }
 
@@ -116,6 +118,76 @@ private:
             };
         }
         y += row_height + gap;
+    }
+
+    // How plugins are spread over Sandbox processes (PLG-10): the mode, and a
+    // switch on each plugin found to run it alone.
+    void sandbox_section(int& y)
+    {
+        const auto& model = page_.model_;
+        header("Sandboxes", y);
+        auto& help = make<juce::Label>(y, 3 * row_height, juce::String(),
+                                       juce::String::fromUTF8(model.sandbox_help().c_str()));
+        help.setFont(juce::FontOptions(12.0f));
+        help.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        y += 3 * row_height + gap;
+
+        auto& label = make<juce::Label>(y, row_height, juce::String(), "Run plugins in");
+        label.setBounds(0, y, 120, row_height);
+        auto& mode = make<juce::ComboBox>(y, row_height);
+        mode.setBounds(130, y, 220, row_height);
+        mode.addItem("One shared process", 1);
+        mode.addItem("A process for each vendor", 2);
+        mode.addItem("A process for each plugin", 3);
+        mode.setSelectedId(mode_id(model.sandbox_mode()), juce::dontSendNotification);
+        never_take_focus(mode);
+        mode.onChange = [this, &mode] {
+            const auto chosen = mode_of(mode.getSelectedId());
+            page_.act([this, chosen] { return page_.model_.set_sandbox_mode(chosen); });
+        };
+        y += row_height + gap;
+
+        const auto rows = model.sandbox_rows();
+        if (rows.empty()) {
+            auto& none = make<juce::Label>(y, row_height, juce::String(),
+                                           "No plugins found yet. Run a scan to list them.");
+            none.setColour(juce::Label::textColourId, juce::Colours::grey);
+            y += row_height + gap;
+        }
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            const auto& plugin = rows[row];
+            juce::String text = juce::String::fromUTF8(plugin.name.c_str());
+            text += plugin.key.format == engine::PluginFormat::clap ? "  (CLAP)" : "  (VST3)";
+            if (!plugin.vendor.empty()) {
+                text += "  by " + juce::String::fromUTF8(plugin.vendor.c_str());
+            }
+            if (!plugin.found) {
+                text += "   (not found by the last scan)";
+            }
+            auto& alone = make<juce::ToggleButton>(y, row_height, text + "  -  run alone");
+            alone.setToggleState(plugin.alone, juce::dontSendNotification);
+            if (!plugin.found) {
+                alone.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);
+            }
+            alone.onClick = [this, row, &alone] {
+                const bool on = alone.getToggleState();
+                page_.act([this, row, on] { return page_.model_.set_run_alone(row, on); });
+            };
+            y += row_height + gap;
+        }
+    }
+
+    static int mode_id(engine::SandboxMode mode)
+    {
+        return mode == engine::SandboxMode::shared ? 1
+               : mode == engine::SandboxMode::by_vendor ? 2
+                                                        : 3;
+    }
+    static engine::SandboxMode mode_of(int id)
+    {
+        return id == 2 ? engine::SandboxMode::by_vendor
+               : id == 3 ? engine::SandboxMode::each_alone
+                         : engine::SandboxMode::shared;
     }
 
     void disabled_row(std::size_t row, const PluginSettingsModel::DisabledRow& plugin, int& y)

@@ -24,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace evenflow::engine {
@@ -50,6 +51,10 @@ enum class SandboxMode : std::uint8_t {
     // One Sandbox for each plugin instance.
     each_alone,
 };
+
+// The word a mode is stored as ("shared", "by_vendor", "each_alone"), and back.
+[[nodiscard]] std::string_view sandbox_mode_word(SandboxMode mode) noexcept;
+[[nodiscard]] std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcept;
 
 // A plugin by its identity: its format and id (the scan's PluginInfo).
 struct PluginKey {

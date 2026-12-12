@@ -14,7 +14,8 @@ namespace evenflow::app {
 // scanned with their switches, a button to add a folder, Rescan and Clean
 // rescan with a line saying whether a scan runs, and the plugin files disabled
 // for crashing the scan, each with a button to enable it again (PLG-1 to
-// PLG-3). It only draws what PluginSettingsModel holds and forwards the
+// PLG-3), and how plugins are spread over Sandbox processes: a mode choice and
+// a switch on each plugin found to run it alone (PLG-10). It only draws what PluginSettingsModel holds and forwards the
 // user's clicks to it; it never opens a dialog but the folder chooser, and
 // says what went wrong in a line of its own.
 class PluginSettingsPage final : public juce::Component, private juce::Timer {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
 #include <filesystem>
@@ -20,6 +21,12 @@ namespace evenflow::app {
 // The standard folders themselves are not stored: they come from the platform
 // and the environment each run (engine::standard_plugin_folders()), so only the
 // switches the user flipped are kept, by folder.
+//
+// And how plugins are spread over Sandbox processes (PLG-10): the mode, Shared
+// until the user chooses another, and the plugins the user set to run alone,
+// each by its format and id. A file written before these existed has neither
+// and reads as Shared with none alone; a default is not written, so a file
+// stays readable by an older version.
 class PluginSettings {
 public:
     // The folders to scan: the standard ones with the user's switches applied,
@@ -48,11 +55,26 @@ public:
     // Switches an added folder. False if it is not one.
     bool set_added_enabled(const std::filesystem::path& folder, bool enabled);
 
+    // ---- Sandboxes (PLG-10) ----------------------------------------------------
+
+    [[nodiscard]] engine::SandboxMode sandbox_mode() const noexcept { return sandbox_mode_; }
+    void set_sandbox_mode(engine::SandboxMode mode) noexcept { sandbox_mode_ = mode; }
+    // The plugins set to run alone, in the order they were set.
+    [[nodiscard]] const std::vector<engine::PluginKey>& run_alone() const noexcept
+    {
+        return run_alone_;
+    }
+    [[nodiscard]] bool runs_alone(const engine::PluginKey& plugin) const;
+    // Sets or clears a plugin's run-alone switch. Setting it twice is once.
+    void set_run_alone(const engine::PluginKey& plugin, bool alone);
+
     friend bool operator==(const PluginSettings&, const PluginSettings&) = default;
 
 private:
     std::vector<std::filesystem::path> switched_off_; // standard folders
     std::vector<engine::ScanFolder> added_;
+    engine::SandboxMode sandbox_mode_ = engine::SandboxMode::shared;
+    std::vector<engine::PluginKey> run_alone_;
 };
 
 // Whether two paths name the same folder as far as their text goes (trailing

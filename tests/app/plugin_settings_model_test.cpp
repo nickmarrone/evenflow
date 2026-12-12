@@ -25,6 +25,7 @@
 
 using namespace evenflow::app;
 using evenflow::engine::Engine;
+using evenflow::engine::SandboxMode;
 using evenflow::engine::ScanCache;
 using evenflow::engine::ScanFolder;
 using evenflow::test::PluginFolder;
@@ -413,4 +414,100 @@ TEST_CASE("Without the scanner program a rescan says why it cannot run", "[app][
 
     CHECK_FALSE(model.rescan(false).empty());
     CHECK_FALSE(model.scanning());
+}
+
+TEST_CASE("The page offers the Sandbox modes, Shared first, and keeps the choice",
+          "[app][plugins][PLG-10][UI-10]")
+{
+    Rig rig;
+    rig.restart();
+    CHECK(rig.model->sandbox_mode() == SandboxMode::shared);
+    CHECK(rig.model->set_sandbox_mode(SandboxMode::each_alone).empty());
+    CHECK(rig.model->sandbox_mode() == SandboxMode::each_alone);
+    // The same choice again changes nothing and says nothing.
+    CHECK(rig.model->set_sandbox_mode(SandboxMode::each_alone).empty());
+    // It is in the settings file, and not in a Project.
+    CHECK(text_of(rig.settings_file()).find("sandbox_mode\teach_alone") != std::string::npos);
+
+    rig.restart();
+    CHECK(rig.model->sandbox_mode() == SandboxMode::each_alone);
+    CHECK(rig.model->set_sandbox_mode(SandboxMode::shared).empty());
+    rig.restart();
+    CHECK(rig.model->sandbox_mode() == SandboxMode::shared);
+}
+
+TEST_CASE("The page lists the plugins found with a switch to run each alone, and keeps the choice",
+          "[app][plugins][PLG-10][UI-10]")
+{
+    Rig rig;
+    rig.restart();
+    REQUIRE(rig.model->add_folder(rig.own.path()).empty());
+    REQUIRE(rig.model->rescan(false).empty());
+    rig.land();
+
+    auto rows = rig.model->sandbox_rows();
+    REQUIRE(rows.size() == 2);
+    for (const auto& row : rows) {
+        CHECK_FALSE(row.alone);
+        CHECK_FALSE(row.name.empty());
+    }
+    const auto effect = std::ranges::find_if(
+        rows, [](const auto& row) { return row.key.id == effect_id; });
+    REQUIRE(effect != rows.end());
+    const std::size_t at = static_cast<std::size_t>(effect - rows.begin());
+
+    CHECK(rig.model->set_run_alone(at, true).empty());
+    CHECK(rig.model->sandbox_rows()[at].alone);
+    CHECK(rig.model->sandbox_rows()[1 - at].alone == false);
+    CHECK(text_of(rig.settings_file()).find("run_alone\tclap\t" + effect_id) != std::string::npos);
+    CHECK_FALSE(rig.model->set_run_alone(99, true).empty());
+
+    // After a restart the choice is still there, for the plugin in its format.
+    rig.restart(); // the folder is kept, so the first scan finds both
+    rows = rig.model->sandbox_rows();
+    REQUIRE(rows.size() == 2);
+    for (const auto& row : rows) {
+        CHECK(row.alone == (row.key.id == effect_id));
+    }
+    CHECK(rig.model->set_run_alone(at, false).empty());
+    CHECK_FALSE(rig.model->sandbox_rows()[at].alone);
+}
+
+TEST_CASE("A plugin set to run alone that a scan no longer finds is still listed, so it can be unset",
+          "[app][plugins][PLG-10][UI-10]")
+{
+    Rig rig;
+    rig.restart();
+    REQUIRE(rig.model->add_folder(rig.own.path()).empty());
+    REQUIRE(rig.model->rescan(false).empty());
+    rig.land();
+    const auto rows = rig.model->sandbox_rows();
+    const auto effect = std::ranges::find_if(
+        rows, [](const auto& row) { return row.key.id == effect_id; });
+    REQUIRE(effect != rows.end());
+    REQUIRE(rig.model->set_run_alone(static_cast<std::size_t>(effect - rows.begin()), true).empty());
+
+    // The folder goes, and its plugin with the next scan.
+    REQUIRE(rig.model->remove_folder(1).empty());
+    REQUIRE(rig.model->rescan(false).empty());
+    rig.land();
+    const auto after = rig.model->sandbox_rows();
+    const auto kept = std::ranges::find_if(
+        after, [](const auto& row) { return row.key.id == effect_id; });
+    REQUIRE(kept != after.end());
+    CHECK(kept->alone);
+    CHECK_FALSE(kept->found);
+    CHECK(rig.model->set_run_alone(static_cast<std::size_t>(kept - after.begin()), false).empty());
+    CHECK(rig.model->sandbox_rows().size() == 1);
+}
+
+TEST_CASE("The page says when a change in the Sandbox settings takes effect",
+          "[app][plugins][PLG-10][UI-10]")
+{
+    Rig rig;
+    rig.restart();
+    const std::string help = rig.model->sandbox_help();
+    // Plugins loaded now stay where they are; the rest follows the new choice.
+    CHECK(help.find("loaded from now on") != std::string::npos);
+    CHECK(help.find("opened") != std::string::npos);
 }
