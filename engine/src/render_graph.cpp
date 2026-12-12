@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace evenflow::engine {
 namespace {
@@ -23,43 +24,15 @@ std::size_t frames_at_rate(std::size_t frames, std::uint32_t from, std::uint32_t
     return std::min(static_cast<std::size_t>(scaled), limit);
 }
 
-// One sample of `data` (`size` long) at fractional frame `position`, by cubic
-// interpolation through the four frames around it (Catmull-Rom): exact on a
-// straight line, and on a whole frame it returns that frame. Frames beyond
-// the data's ends count as the end frame, so the interpolation never rings
-// past them; positions outside the data are silent.
-double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
-    EVENFLOW_REALTIME
-{
-    const double whole = std::floor(position);
-    const auto index = static_cast<std::ptrdiff_t>(whole);
-    if (index < 0 || index >= size) {
-        return 0.0;
-    }
-    const auto at = [&](std::ptrdiff_t n) {
-        return static_cast<double>(data[std::clamp<std::ptrdiff_t>(n, 0, size - 1)]);
-    };
-    const double t = position - whole;
-    const double p1 = at(index);
-    if (t == 0.0) {
-        return p1;
-    }
-    const double p0 = at(index - 1);
-    const double p2 = at(index + 1);
-    const double p3 = at(index + 2);
-    return p1 + 0.5 * t
-                    * (p2 - p0
-                       + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
-                              + t * (3.0 * (p1 - p2) + p3 - p0)));
-}
-
 // A stretched voice (Repitch, AUD-30): it moves through the clip by
 // `ticks_per_frame` a frame, and each frame plays the audio the Anchors put at
 // that tick, read at a fractional position. It loops by going back from the
 // loop's end to its start, keeping the fraction of a tick, so the loop never
-// drifts however long it runs.
+// drifts however long it runs. Where it runs at exactly its own speed it
+// plays the file's whole frames instead (AUD-32), crossfading between the two
+// over `fade_frames` (Voice::direct).
 void render_stretched(Voice& voice, double* left, double* right, std::size_t frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     const AudioData& audio = *voice.audio;
@@ -72,6 +45,12 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
     // The position is `tick` plus `elapsed` frames at `rate`, one product
     // rather than a sum of many, so it stays exact however long the clip
     // plays; a change of tempo, or a loop, starts a new base.
+    if (voice.rate == 0.0) {
+        // The first render: at its own speed, it plays the file from the start.
+        voice.start_direct(
+            at_own_speed(ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint)),
+            plan.map.frame_at(voice.tick, voice.anchor_hint), fade_frames);
+    }
     if (voice.rate != ticks_per_frame) {
         voice.tick += static_cast<double>(voice.elapsed) * voice.rate;
         voice.elapsed = 0;
@@ -94,12 +73,15 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
             break;
         }
         frame = plan.map.frame_at(tick, voice.anchor_hint);
-        // A position a hair from a whole frame is that frame, so a clip that
-        // runs at exactly its own speed plays the file as it is (AUD-32).
+        // A position a hair from a whole frame is that frame.
         const double nearest = std::round(frame);
         if (std::abs(frame - nearest) < 1.0e-9) {
             frame = nearest;
         }
+        double read = frame;
+        const double direct = voice.follow_speed(
+            at_own_speed(voice.rate, plan.map.frames_per_tick_at(tick, voice.anchor_hint)), frame,
+            fade_frames, read);
         if (voice.gain_left != 0) {
             voice.gain += voice.gain_step;
             if (--voice.gain_left == 0) {
@@ -111,8 +93,19 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
             --voice.fade_left;
             gain *= static_cast<double>(voice.fade_left) / length;
         }
-        left[n] += gain * interpolate(source_left, size, frame);
-        right[n] += gain * interpolate(source_right, size, frame);
+        if (direct == 0.0 || direct == 1.0) {
+            const double at = direct == 0.0 ? frame : read;
+            left[n] += gain * interpolate(source_left, size, at);
+            right[n] += gain * interpolate(source_right, size, at);
+        } else {
+            const double stretched = 1.0 - direct;
+            left[n] += gain
+                       * (stretched * interpolate(source_left, size, frame)
+                          + direct * interpolate(source_left, size, read));
+            right[n] += gain
+                        * (stretched * interpolate(source_right, size, frame)
+                           + direct * interpolate(source_right, size, read));
+        }
     }
     voice.position = frame > 0.0 ? static_cast<std::size_t>(frame) : 0;
 
@@ -127,16 +120,16 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
 // Adds the voice's next `frames` frames to `left` and `right`, and silences
 // it once its audio, its end or its fade has run out.
 void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
-                  double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                  std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     if (voice.audio == nullptr) {
         return;
     }
     if (voice.plan != nullptr) {
         if (voice.stretcher != nullptr) {
-            render_high_quality(voice, left, right, frames, ticks_per_frame);
+            render_high_quality(voice, left, right, frames, fade_frames, ticks_per_frame);
         } else {
-            render_stretched(voice, left, right, frames, ticks_per_frame);
+            render_stretched(voice, left, right, frames, fade_frames, ticks_per_frame);
         }
         return;
     }
@@ -195,6 +188,32 @@ const MidiClipNode* find_midi_clip(std::span<const MidiClipNode> clips, ClipId i
 }
 
 } // namespace
+
+double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
+    EVENFLOW_REALTIME
+{
+    const double whole = std::floor(position);
+    const auto index = static_cast<std::ptrdiff_t>(whole);
+    if (index < 0 || index >= size) {
+        return 0.0;
+    }
+    const auto at = [&](std::ptrdiff_t n) {
+        return static_cast<double>(data[std::clamp<std::ptrdiff_t>(n, 0, size - 1)]);
+    };
+    const double t = position - whole;
+    const double p1 = at(index);
+    if (t == 0.0) {
+        return p1;
+    }
+    const double p0 = at(index - 1);
+    const double p2 = at(index + 1);
+    const double p3 = at(index + 2);
+    return p1 + 0.5 * t
+                    * (p2 - p0
+                       + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
+                              + t * (3.0 * (p1 - p2) + p3 - p0)));
+}
+
 
 void MidiPlayer::launch(ClipId clip) noexcept EVENFLOW_REALTIME
 {
@@ -501,6 +520,42 @@ double Voice::edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME
     return edges;
 }
 
+void Voice::start_direct(bool own_speed, double frame, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    direct = own_speed ? std::max<std::size_t>(fade_frames, 1) : 0;
+    direct_phase = frame - std::round(frame);
+}
+
+double Voice::follow_speed(bool own_speed, double frame, std::size_t fade_frames,
+                           double& read) noexcept EVENFLOW_REALTIME
+{
+    if (direct == 0) {
+        // Direct play would begin here, from the frame this one is nearest.
+        direct_phase = frame - std::round(frame);
+    }
+    const std::size_t full = std::max<std::size_t>(fade_frames, 1);
+    if (own_speed) {
+        direct = std::min(direct + 1, full);
+    } else if (direct > 0) {
+        direct = std::min(direct - 1, full);
+    }
+    read = frame - direct_phase;
+    if (direct == full) {
+        read = std::round(read);
+        return 1.0;
+    }
+    if (direct == 0) {
+        return 0.0;
+    }
+    // Half a cosine, which starts and ends flat: the two sounds can differ
+    // (the stretcher's phase drifts from the file's), and a straight line's
+    // corners would put a kink of that difference into the sound.
+    return 0.5
+           - 0.5 * std::cos(std::numbers::pi * static_cast<double>(direct)
+                            / static_cast<double>(full));
+}
+
 void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (target == gain_target && gain_left == 0) {
@@ -733,13 +788,13 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames,
         if (due_in_ != not_due) {
             due_in_ -= frames;
         }
-        render_voices(left, right, frames, ticks_per_frame);
+        render_voices(left, right, frames, fade_frames, ticks_per_frame);
         return;
     }
     // Up to the boundary as before, then from its sample on as the action
     // leaves the track (GRID-2).
     const std::size_t before = due_in_;
-    render_voices(left, right, before, ticks_per_frame);
+    render_voices(left, right, before, fade_frames, ticks_per_frame);
     const PendingAction action = pending_;
     pending_ = PendingAction{};
     due_in_ = not_due;
@@ -748,15 +803,16 @@ void TrackPlayer::render(double* left, double* right, std::size_t frames,
     } else {
         fade_out_playing(fade_frames);
     }
-    render_voices(left + before, right + before, frames - before, ticks_per_frame);
+    render_voices(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
 }
 
 void TrackPlayer::render_voices(double* left, double* right, std::size_t frames,
-                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                                std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
-    render_voice(playing_, left, right, frames, ticks_per_frame);
+    render_voice(playing_, left, right, frames, fade_frames, ticks_per_frame);
     for (Voice& voice : fading_) {
-        render_voice(voice, left, right, frames, ticks_per_frame);
+        render_voice(voice, left, right, frames, fade_frames, ticks_per_frame);
     }
 }
 

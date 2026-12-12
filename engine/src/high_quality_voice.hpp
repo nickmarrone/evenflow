@@ -28,8 +28,14 @@ void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
 // Adds the next `frames` frames of a high-quality voice to `left` and
 // `right`; `ticks_per_frame` is the Transport's speed. Clears the voice (giving
 // back its stretcher) once it has ended or faded out.
+//
+// Where the voice runs at exactly its own speed it plays its source directly
+// (AUD-32), crossfading to and from the stretcher's output over `fade_frames`
+// (Voice::direct). The stretcher is fed all the while, so it is ready the
+// moment the tempo moves away.
 void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
-                         double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                         std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME;
 
 // Clears `voice`, giving back its stretcher if it has one.
 void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME;
