@@ -402,6 +402,22 @@ TEST_CASE("Notes that follow one another directly retrigger", "[engine][CV-13]")
     CHECK(rig.all(pitch_channel, 2500, 4000, sample(7.0 / 12.0)));
 }
 
+TEST_CASE("A note repeated straight after itself retriggers and keeps sounding", "[engine][CV-13]")
+{
+    Rig rig;
+    rig.project.set_pitch_gate_retrigger(rig.track, 2.0); // 96 frames
+    // The second starts on the frame the first ends, on the same pitch: its
+    // end and its start meet, and the second must still sound to its end.
+    rig.clip({note(62, 0, 1000), note(62, 1000, 2000)});
+    rig.launch();
+    rig.run(3000);
+    CHECK(rig.all(gate_channel, 0, 1000, sample(5.0)));
+    CHECK(rig.all(gate_channel, 1000, 1096, 0.0f));
+    CHECK(rig.all(gate_channel, 1096, 2000, sample(5.0)));
+    CHECK(rig.all(gate_channel, 2000, 3000, 0.0f));
+    CHECK(rig.all(pitch_channel, 0, 3000, sample(2.0 / 12.0)));
+}
+
 TEST_CASE("Velocity maps 1 to 127 onto 0 V up to its maximum, and holds", "[engine][CV-14]")
 {
     const double maximum = GENERATE(5.0, 8.0, 10.0);
