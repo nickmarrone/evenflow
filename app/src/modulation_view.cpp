@@ -41,12 +41,32 @@ ModulationView::LfoRow::LfoRow() : rate(ModulationModel::rate_control())
     }
 }
 
-ModulationView::AmountRow::AmountRow() : strength(ModulationModel::strength_control())
+ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount) : id(amount.id)
 {
-    strength.setSliderStyle(juce::Slider::LinearHorizontal);
-    strength.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
-    strength.setTooltip("Strength: how far the LFO moves it (double-click to reset)");
+    const auto slider = [](const ControlSpec& control, const char* tooltip) {
+        auto made = std::make_unique<ValueSlider>(control);
+        made->setSliderStyle(juce::Slider::LinearHorizontal);
+        made->setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        made->setTooltip(tooltip);
+        return made;
+    };
+    if (amount.mode == engine::ModulationMode::offset) {
+        strength = slider(ModulationModel::strength_control(),
+                          "Strength: how far the LFO moves it (double-click to reset)");
+        mode.setButtonText("Offset");
+        mode.setTooltip("Adds to what the control says. Click to make it a Range mapping, which "
+                        "sets the value instead");
+    } else {
+        minimum = slider(amount.minimum_control, "Minimum: the value at the LFO's lowest");
+        maximum = slider(amount.maximum_control,
+                         "Maximum: the value at the LFO's highest; below the minimum, the "
+                         "LFO works upside down");
+        mode.setButtonText("Range");
+        mode.setTooltip("Sets the value between the two, in place of the control. Click to make "
+                        "it an Offset, which adds to what the control says");
+    }
     remove.setTooltip("Removes this mapping");
+    keep_focus_away(mode);
     keep_focus_away(remove);
 }
 
@@ -129,6 +149,10 @@ void ModulationView::refresh()
     }
     for (const auto& amount : view_.amounts) {
         structure += ",a" + std::to_string(static_cast<std::uint64_t>(amount.id));
+        if (amount.mode == engine::ModulationMode::range) {
+            // Another CV output can have another span.
+            structure += "r" + std::to_string(amount.maximum_control.max);
+        }
     }
     if (structure != structure_) {
         structure_ = std::move(structure);
@@ -170,17 +194,31 @@ void ModulationView::rebuild()
         lfos_.push_back(std::move(row));
     }
     for (const auto& amount : view_.amounts) {
-        auto row = std::make_unique<AmountRow>();
-        row->id = amount.id;
+        auto row = std::make_unique<AmountRow>(amount);
         const engine::AmountId id = amount.id;
-        AmountRow& r = *row;
-        row->strength.onValueChange = [this, id, &r] {
-            done(model_.set_strength(id, ModulationModel::strength_from_control(r.strength.getValue()),
-                                     r.strength.gesture()));
+        if (amount.mode == engine::ModulationMode::offset) {
+            row->strength->onValueChange = [this, id, &slider = *row->strength] {
+                done(model_.set_strength(
+                    id, ModulationModel::strength_from_control(slider.getValue()),
+                    slider.gesture()));
+            };
+            amount_list_.addAndMakeVisible(*row->strength);
+        } else {
+            row->minimum->onValueChange = [this, id, &slider = *row->minimum] {
+                done(model_.set_minimum(id, slider.getValue(), slider.gesture()));
+            };
+            row->maximum->onValueChange = [this, id, &slider = *row->maximum] {
+                done(model_.set_maximum(id, slider.getValue(), slider.gesture()));
+            };
+            amount_list_.addAndMakeVisible(*row->minimum);
+            amount_list_.addAndMakeVisible(*row->maximum);
+        }
+        row->mode.onClick = [this, id, offset = amount.mode == engine::ModulationMode::offset] {
+            done(model_.set_mode(id, offset ? engine::ModulationMode::range
+                                            : engine::ModulationMode::offset));
         };
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
         amount_list_.addAndMakeVisible(row->destination);
-        amount_list_.addAndMakeVisible(row->strength);
         amount_list_.addAndMakeVisible(row->curve);
         amount_list_.addAndMakeVisible(row->mode);
         amount_list_.addAndMakeVisible(row->remove);
@@ -227,10 +265,13 @@ void ModulationView::show_values()
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
         row.destination.setText(juce::String(amount.destination), juce::dontSendNotification);
-        row.strength.setValue(ModulationModel::control_from_strength(amount.strength),
-                              juce::dontSendNotification);
+        if (row.strength) {
+            row.strength->follow(ModulationModel::control_from_strength(amount.strength));
+        } else {
+            row.minimum->follow(amount.minimum);
+            row.maximum->follow(amount.maximum);
+        }
         row.curve.setText(juce::String(amount.curve), juce::dontSendNotification);
-        row.mode.setText(juce::String(amount.mode), juce::dontSendNotification);
     }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
@@ -311,7 +352,12 @@ void ModulationView::resized()
         line.removeFromRight(4);
         row->mode.setBounds(line.removeFromRight(56));
         row->curve.setBounds(line.removeFromRight(72));
-        row->strength.setBounds(line);
+        if (row->strength) {
+            row->strength->setBounds(line);
+        } else {
+            row->minimum->setBounds(line.removeFromLeft(line.getWidth() / 2));
+            row->maximum->setBounds(line);
+        }
     }
 }
 

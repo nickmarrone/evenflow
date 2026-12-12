@@ -17,7 +17,9 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <optional>
+#include <string>
 #include <variant>
 
 using namespace evenflow::app;
@@ -26,6 +28,7 @@ using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::ModulationAmount;
 using evenflow::engine::ModulationDestination;
+using evenflow::engine::ModulationMode;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::TrackVolumeDestination;
 using evenflow::test::TempFolder;
@@ -57,6 +60,14 @@ struct Rig {
     }
     ModulationModel::Target the_project() { return {session.generation(), std::nullopt}; }
     const std::vector<ModulationAmount>& amounts() { return session.project().amounts(); }
+    // Maps a new LFO of the first track to the volume of `track`.
+    evenflow::engine::AmountId map_volume(std::size_t track)
+    {
+        REQUIRE(modulation.add_lfo(target(first)).empty());
+        modulation.start_mapping(*modulation.view().selected);
+        REQUIRE(modulation.click_track_volume(id(track)).empty());
+        return amounts().back().id;
+    }
 };
 
 } // namespace
@@ -115,7 +126,7 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
     const ModulationAmount& amount = rig.amounts()[0];
     CHECK(amount.source == lfo);
     CHECK(std::get<TrackVolumeDestination>(amount.destination).track == rig.id(rig.first));
-    CHECK(amount.mode == evenflow::engine::ModulationMode::offset);
+    CHECK(amount.mode == ModulationMode::offset);
     CHECK(amount.strength == ModulationAmount::default_strength);
 
     const auto view = rig.modulation.view();
@@ -124,7 +135,7 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
     CHECK(view.amounts[0].destination == "Drums: Volume");
     CHECK(view.amounts[0].strength == Approx(0.25));
     CHECK(view.amounts[0].curve == "Straight");
-    CHECK(view.amounts[0].mode == "Offset");
+    CHECK(view.amounts[0].mode == ModulationMode::offset);
     CHECK(rig.session.history().undo_name() == "Map Modulation");
 
     // Mapping again adds another Amount: there is no limit (MOD-9).
@@ -449,4 +460,139 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
     // Removing the mapping takes the mark away.
     REQUIRE(rig.modulation.remove_amount(rig.amounts().at(0).id).empty());
     CHECK_FALSE(mixer.strip(rig.first).modulated);
+}
+
+TEST_CASE("A mapping switches to a Range mapping that covers what it covered, and back",
+          "[app][MOD-3][MOD-10][UI-5]")
+{
+    Rig rig;
+    rig.session.mixer().set_volume_db(rig.first, -12.0);
+    const auto amount = rig.map_volume(rig.first);
+    // Upside down: the LFO's highest gives the quietest.
+    REQUIRE(rig.modulation.set_strength(amount, -0.2).empty());
+
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    const double middle = evenflow::engine::volume_travel(-12.0);
+    CHECK(evenflow::engine::volume_travel(rig.amounts()[0].minimum) == Approx(middle + 0.2));
+    CHECK(evenflow::engine::volume_travel(rig.amounts()[0].maximum) == Approx(middle - 0.2));
+    auto shown = rig.modulation.view().amounts.at(0);
+    CHECK(shown.mode == ModulationMode::range);
+    CHECK(shown.minimum == rig.amounts()[0].minimum); // in dB
+    CHECK(shown.minimum_control.unit == "dB");
+    CHECK(shown.minimum_control.default_value == MixerModel::volume_floor_db);
+    CHECK(shown.maximum_control.default_value == 6.0);
+
+    // Its ends, as the control has them: the bottom is silence.
+    REQUIRE(rig.modulation.set_minimum(amount, MixerModel::volume_floor_db).empty());
+    REQUIRE(rig.modulation.set_maximum(amount, 100.0).empty());
+    CHECK(rig.amounts()[0].minimum == -std::numeric_limits<double>::infinity());
+    CHECK(rig.amounts()[0].maximum == 6.0);
+    CHECK(rig.modulation.view().amounts.at(0).minimum == MixerModel::volume_floor_db);
+    CHECK_FALSE(rig.modulation.set_minimum(amount, std::nan("")).empty());
+    CHECK_FALSE(rig.modulation.set_strength(amount, 0.5).empty()); // it has none
+    CHECK(rig.amounts()[0].mode == ModulationMode::range);
+
+    // The whole of the fader's travel is half of it either way.
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::offset).empty());
+    CHECK(rig.modulation.view().amounts.at(0).strength == Approx(0.5));
+    CHECK_FALSE(rig.modulation.set_minimum(amount, 0.0).empty());
+    CHECK_FALSE(rig.modulation.set_maximum(amount, 0.0).empty());
+
+    // Each is a step of the undo history.
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts()[0].maximum == 6.0);
+    REQUIRE(rig.session.undo());
+    REQUIRE(rig.session.undo());
+    CHECK(rig.modulation.view().amounts.at(0).maximum == Approx(shown.maximum));
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts()[0].strength == -0.2);
+
+    // What an Offset reached beyond the travel is left out.
+    REQUIRE(rig.modulation.set_strength(amount, 1.0).empty());
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    CHECK(rig.modulation.view().amounts.at(0).minimum == MixerModel::volume_floor_db);
+    CHECK(rig.modulation.view().amounts.at(0).maximum == Approx(6.0));
+    CHECK_FALSE(rig.modulation.set_mode({}, ModulationMode::offset).empty());
+}
+
+TEST_CASE("A second Range mapping on one parameter is refused", "[app][MOD-5][UI-5]")
+{
+    Rig rig;
+    const auto first = rig.map_volume(rig.first);
+    const auto second = rig.map_volume(rig.first);
+    const auto elsewhere = rig.map_volume(rig.second);
+    REQUIRE(rig.modulation.set_mode(first, ModulationMode::range).empty());
+    CHECK(rig.modulation.set_mode(second, ModulationMode::range)
+          == "That parameter has a Range mapping already.");
+    CHECK(rig.amounts()[1].mode == ModulationMode::offset);
+    CHECK(rig.modulation.set_mode(elsewhere, ModulationMode::range).empty());
+
+    REQUIRE(rig.modulation.remove_amount(first).empty());
+    CHECK(rig.modulation.set_mode(second, ModulationMode::range).empty());
+}
+
+TEST_CASE("A Range mapping of a CV level is in volts, across the output's span",
+          "[app][MOD-3][MOD-10][CV-20]")
+{
+    Rig rig;
+    std::string asked;
+    ModulationModel modulation{rig.session, [&](const std::optional<std::string>& output) {
+                                   asked = output.value_or("");
+                                   return 5.0;
+                               }};
+    auto& project = rig.session.project();
+    const auto device = project.add_device(
+        rig.id(rig.first), evenflow::engine::CvLevelDevice{.output = "Mod", .level_volts = 1.0});
+    REQUIRE(modulation.add_lfo(rig.target(rig.first)).empty());
+    modulation.start_mapping(*modulation.view().selected);
+    REQUIRE(modulation.click_cv_level(device).empty());
+    const auto amount = rig.amounts()[0].id;
+    REQUIRE(modulation.set_strength(amount, 0.2).empty()); // 2 V either way
+    REQUIRE(modulation.set_mode(amount, ModulationMode::range).empty());
+    CHECK(asked == "Mod");
+    const auto shown = modulation.view().amounts.at(0);
+    CHECK(shown.minimum == Approx(-1.0));
+    CHECK(shown.maximum == Approx(3.0));
+    CHECK(shown.maximum_control.max == 5.0);
+    CHECK(shown.maximum_control.unit == "V");
+    REQUIRE(modulation.set_maximum(amount, 9.0).empty());
+    CHECK(rig.amounts()[0].maximum == 5.0);
+    REQUIRE(modulation.set_mode(amount, ModulationMode::offset).empty());
+    CHECK(rig.amounts()[0].strength == Approx(0.3));
+}
+
+TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved",
+          "[app][MOD-5][MOD-6][MIX-1]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel& mixer = rig.session.mixer();
+    OfflineRenderer renderer(rig.engine, stereo);
+    mixer.set_volume_db(rig.first, -6.0);
+    const auto amount = rig.map_volume(rig.first);
+    CHECK_FALSE(mixer.strip(rig.first).driven);
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_minimum(amount, -20.0).empty());
+    REQUIRE(rig.modulation.set_maximum(amount, -20.0).empty());
+
+    CHECK(mixer.strip(rig.first).driven);
+    CHECK_FALSE(mixer.strip(rig.first).modulated); // the two marks are apart
+    mixer.set_volume_db(rig.first, 0.0);
+    CHECK(mixer.strip(rig.first).volume_db == -6.0);
+    CHECK(rig.session.history().undo_name() == "Change Mapping Range");
+    mixer.set_volume_db(rig.second, 0.0); // the others move
+    CHECK(mixer.strip(rig.second).volume_db == 0.0);
+    rig.now += ModulationModel::drag_interval;
+    rig.session.editor().poll();
+    (void)renderer.render(4800);
+    CHECK(mixer.strip(rig.first).modulated_volume_db.value() == Approx(-20.0));
+
+    // The LFO may be mapped to it a second time, as an Offset.
+    (void)rig.map_volume(rig.first);
+    CHECK(mixer.strip(rig.first).driven);
+    CHECK(mixer.strip(rig.first).modulated);
+
+    REQUIRE(rig.modulation.remove_amount(amount).empty());
+    mixer.set_volume_db(rig.first, 0.0);
+    CHECK(mixer.strip(rig.first).volume_db == 0.0);
 }

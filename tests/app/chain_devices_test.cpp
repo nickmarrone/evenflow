@@ -323,6 +323,36 @@ TEST_CASE("A modulated level is marked, shows its value moving, and shows when i
     CHECK(rig.chain.view().cv_devices.at(0).clipping);
 }
 
+TEST_CASE("A level with a Range mapping is shown as driven and cannot be moved",
+          "[app][MOD-5][MOD-6][CV-4][CV-20]")
+{
+    Rig rig;
+    auto& project = rig.session.project();
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_cv_level_device(target).empty());
+    const auto device = rig.chain.view().cv_devices.at(0).id;
+    REQUIRE(rig.level(target, device, 12.0).empty()); // beyond the span
+    CHECK(rig.chain.view().cv_devices.at(0).clipping);
+
+    const auto amount =
+        project.add_offset(project.add_lfo(rig.audio_track().id), CvLevelDestination{device}, 0.1);
+    project.set_amount_range(amount, 1.0, 1.0);
+    rig.engine.update(project);
+    OfflineRenderer renderer(rig.engine, format);
+    (void)renderer.render(48000); // until the mark of what clipped before is gone
+    const auto driven = rig.chain.view().cv_devices.at(0);
+    CHECK(driven.driven);
+    CHECK_FALSE(driven.modulated);
+    CHECK_FALSE(driven.clipping); // the control's own level plays no part
+    CHECK(driven.modulated_level_volts == std::optional<double>(1.0));
+    CHECK_FALSE(rig.level(target, device, 3.0).empty());
+    CHECK(rig.chain.view().cv_devices.at(0).level_volts == 12.0);
+
+    project.remove_amount(amount);
+    CHECK(rig.level(target, device, 3.0).empty());
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).driven);
+}
+
 TEST_CASE("The level slider reaches the output at once, then at most every interval",
           "[app][CV-20][UI-21]")
 {

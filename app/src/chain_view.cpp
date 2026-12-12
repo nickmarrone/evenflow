@@ -730,8 +730,6 @@ public:
         : Card(owner, target), device_(device.id), level_(device.control)
     {
         modulated_.setJustificationType(juce::Justification::centredRight);
-        modulated_.setColour(juce::Label::textColourId, juce::Colours::cyan);
-        modulated_.setTooltip("The level now, as its modulation moves it");
         addChildComponent(modulated_);
         add_output_button(output_, "this device sends its level to",
                           [chain = &model(), target,
@@ -775,20 +773,17 @@ public:
         output_.update(found->output, view.cv_outputs);
         level_.follow(found->level_volts);
         // MOD-6: the mark, and the value moving.
-        if (modulated_.isVisible() != found->modulated) {
-            modulated_.setVisible(found->modulated);
+        const bool was_visible = modulated_.isVisible();
+        show_modulation(level_, modulated_, found->modulated, found->driven);
+        if (modulated_.isVisible() != was_visible) {
             resized(); // the label takes its room from the output's button
         }
-        if (found->modulated) {
+        if (modulated_.isVisible()) {
             modulated_.setText(found->modulated_level_volts
                                    ? level_.getTextFromValue(*found->modulated_level_volts)
                                    : juce::String("~"),
                                juce::dontSendNotification);
         }
-        level_.setColour(juce::Slider::trackColourId,
-                         found->modulated
-                             ? juce::Colours::darkcyan
-                             : getLookAndFeel().findColour(juce::Slider::trackColourId));
         map_.setVisible(modulation().mapping());
     }
 

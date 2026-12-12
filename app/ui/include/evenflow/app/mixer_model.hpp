@@ -38,10 +38,12 @@ public:
         double pan = 0.0;       // -1 (left) to +1 (right)
         bool mute = false;
         bool solo = false;
-        // Offsets move the volume (MOD-6): volume_db is then its Base Value,
-        // and modulated_volume_db what it is now, as the engine last
-        // rendered it (none until it has).
+        // Offsets move the volume, or a Range mapping sets it in place of the
+        // control, which then cannot be moved (MOD-5, MOD-6). With either,
+        // modulated_volume_db is what it is now, as the engine last rendered
+        // it (none until it has).
         bool modulated = false;
+        bool driven = false;
         std::optional<double> modulated_volume_db;
     };
 
@@ -61,7 +63,8 @@ public:
     [[nodiscard]] StripView strip(std::size_t track) const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 
-    // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence.
+    // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Does
+    // nothing while a Range mapping drives it (MOD-5).
     void set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
     // Pan from -1 to +1 (MIX-2).
     void set_pan(std::size_t track, double pan, Gesture gesture = {});

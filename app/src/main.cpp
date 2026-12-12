@@ -120,7 +120,11 @@ public:
              juce::KeyListener& keys, std::function<void()> show_plugin_settings,
              std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
-          modulation_model_(session), chain_(chain, modulation_model_, plugins, keys),
+          modulation_model_(session,
+                            [&chain](const std::optional<std::string>& output) {
+                                return chain.cv_span_volts(output);
+                            }),
+          chain_(chain, modulation_model_, plugins, keys),
           modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine, status),

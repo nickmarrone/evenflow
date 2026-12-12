@@ -101,6 +101,20 @@ InstrumentStatus ChainModel::status_of(const engine::PluginDevice& device,
     return status;
 }
 
+ChainModel::CvOutputView ChainModel::output_among(const DevicePorts& available,
+                                                  const std::optional<std::string>& name)
+{
+    CvOutputView output{.name = name};
+    if (name) {
+        const auto there = std::ranges::find(available.cv, *name, &CvOutputChoice::name);
+        output.found = there != available.cv.end();
+        if (output.found) {
+            output.span_volts = there->span_volts;
+        }
+    }
+    return output;
+}
+
 ChainModel::View ChainModel::view() const
 {
     View view;
@@ -132,17 +146,8 @@ ChainModel::View ChainModel::view() const
     }
 
     view.cv_outputs = available.cv;
-    // The output a device sends to, whether it is there and how far it reaches.
     const auto output_of = [&available](const std::optional<std::string>& name) {
-        CvOutputView output{.name = name};
-        if (name) {
-            const auto there = std::ranges::find(available.cv, *name, &CvOutputChoice::name);
-            output.found = there != available.cv.end();
-            if (output.found) {
-                output.span_volts = there->span_volts;
-            }
-        }
-        return output;
+        return output_among(available, name);
     };
     if (const engine::PitchGateDevice* const pitch_gate = track.pitch_gate()) {
         const engine::PitchGateDevice& device = *pitch_gate;
@@ -193,14 +198,15 @@ ChainModel::View ChainModel::view() const
         shown.id = device.id;
         shown.level_volts = device.level_volts;
         shown.output = output_of(device.output);
-        shown.clipping = std::abs(shown.level_volts) > shown.output.span_volts
-                         || engine_.cv_level_clipping(device.id);
-        shown.modulated = std::ranges::any_of(session_.project().amounts(),
-                                              [&](const auto& amount) {
-            return amount.destination
-                   == engine::ModulationDestination{engine::CvLevelDestination{device.id}};
-        });
-        if (shown.modulated) {
+        const engine::DestinationAmounts amounts =
+            session_.project().amounts_to(engine::CvLevelDestination{device.id});
+        shown.modulated = amounts.offsets;
+        shown.driven = amounts.range;
+        // While it is driven, its own level plays no part.
+        shown.clipping =
+            (!shown.driven && std::abs(shown.level_volts) > shown.output.span_volts)
+            || engine_.cv_level_clipping(device.id);
+        if (amounts.any()) {
             shown.modulated_level_volts = engine_.modulated_cv_level(device.id);
         }
         shown.control = cv_level_control(shown.output.span_volts);
@@ -641,6 +647,9 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
         [&](engine::CvLevelDevice& level) -> std::string {
             if (!std::isfinite(volts)) {
                 return "That is not a voltage.";
+            }
+            if (session_.project().amounts_to(engine::CvLevelDestination{device}).range) {
+                return "A Range mapping sets that level.";
             }
             level.level_volts = volts;
             return {};

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <utility>
-#include <variant>
 
 namespace evenflow::app {
 
@@ -43,19 +42,18 @@ std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) con
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
+    const engine::DestinationAmounts amounts =
+        project_.amounts_to(engine::TrackVolumeDestination{column.id});
     StripView view{.name = column.name,
                    .colour = column.colour,
                    .volume_db = column.mixer.volume_db,
                    .pan = column.mixer.pan,
                    .mute = column.mixer.mute,
                    .solo = column.mixer.solo,
-                   .modulated = std::ranges::any_of(project_.amounts(), [&column](const auto& amount) {
-                       const auto* volume =
-                           std::get_if<engine::TrackVolumeDestination>(&amount.destination);
-                       return volume != nullptr && volume->track == column.id;
-                   }),
+                   .modulated = amounts.offsets,
+                   .driven = amounts.range,
                    .modulated_volume_db = std::nullopt};
-    if (view.modulated) {
+    if (amounts.any()) {
         view.modulated_volume_db = engine_.modulated_volume_db(column.id);
     }
     return view;
@@ -63,6 +61,9 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
 
 void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
 {
+    if (project_.amounts_to(engine::TrackVolumeDestination{id(track)}).range) {
+        return;
+    }
     editor_.edit(
         "Change Volume", [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
         Delivery::mixer());
