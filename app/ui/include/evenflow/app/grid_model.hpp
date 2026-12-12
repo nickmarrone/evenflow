@@ -48,6 +48,11 @@ public:
         double progress = 0.0; // 0 to 1 through the clip while playing
         // The clip's own colour, else its track's (AUD-45); empty for neither.
         std::optional<engine::Colour> colour;
+        // The clip's media is missing or unusable, so it plays silence
+        // (AUD-50, UI-22): the cell shows it, and `offline_reason` says why in
+        // words, naming the file.
+        bool offline = false;
+        std::string offline_reason{};
     };
 
     // What is selected, as positions at this moment (an edit can move it, see
@@ -109,6 +114,26 @@ public:
     // clips changed. Returns an empty string, or a message saying why not (the
     // Project is then unchanged).
     std::string collect_media(std::size_t* collected = nullptr);
+    // The media files that are missing or unusable, each once with the clips
+    // that name it (AUD-50).
+    [[nodiscard]] std::vector<engine::OfflineMedia> offline_media() const
+    {
+        return project_.offline_media();
+    }
+    // One missing file and the file chosen for it.
+    struct MediaLink {
+        std::filesystem::path missing; // as the clips name it
+        std::filesystem::path file;    // the file that is there
+    };
+    // Relinks (AUD-50): every clip that names a link's missing file is pointed
+    // at its chosen file, kept where the import rules say (AUD-2; a file inside
+    // the Project folder stays where it is), as one undoable step "Relink
+    // Media" however many files there are. A file that is not audio, or does
+    // not hold what its clips play, changes nothing and is told of in the
+    // message; the others are still linked. Sets *relinked, if given, to the
+    // number of clips linked. Returns an empty string, or the messages for the
+    // user, one to a line.
+    std::string relink_media(const std::vector<MediaLink>& links, std::size_t* relinked = nullptr);
     // Creates an empty MIDI clip in a Slot of a MIDI Track, replacing its clip
     // (MID-1). Returns an empty string, or a message saying why not.
     std::string create_midi_clip(std::size_t track, std::size_t scene);

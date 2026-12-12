@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/problem.hpp>
+#include <evenflow/engine/project.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +52,14 @@ public:
     // changed.
     bool sync_plugin_state(engine::Engine& engine);
 
+    // Lists the media files that clips name and that are missing or unusable
+    // (AUD-50, UI-22): one entry for each file, naming it and saying why and how
+    // many clips play silence for it, with a clip that names it as the
+    // problem's subject. Drops an entry once its file is found, linked or no
+    // longer named. Each is listed once, and a dismissed one stays dismissed
+    // while the file stays missing. Returns whether the list changed.
+    bool sync_media(const engine::Project& project);
+
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
     // opened after all), if it is listed.
@@ -72,6 +81,8 @@ private:
     // The devices listed for a refused state, so one dismissed is not listed
     // again while it stays refused.
     std::vector<engine::DeviceId> state_refused_seen_;
+    // The same for missing media, by the subject of its entry.
+    std::vector<std::uint32_t> media_seen_;
 };
 
 } // namespace evenflow::app

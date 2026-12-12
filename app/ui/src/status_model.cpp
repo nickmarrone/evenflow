@@ -3,6 +3,7 @@
 #include <evenflow/app/status_model.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace evenflow::app {
@@ -116,6 +117,55 @@ bool StatusModel::sync_plugin_state(engine::Engine& engine)
     for (const engine::DeviceId device : engine.take_plugin_state_failures()) {
         report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 1});
         changed = true;
+    }
+    return changed;
+}
+
+bool StatusModel::sync_media(const engine::Project& project)
+{
+    struct Wanted {
+        std::uint32_t subject;
+        std::int64_t detail;
+        std::string message;
+    };
+    std::vector<Wanted> wanted;
+    for (const engine::OfflineMedia& media : project.offline_media()) {
+        const std::size_t clips = media.clips.size();
+        wanted.push_back({static_cast<std::uint32_t>(media.clips.front()),
+                          static_cast<std::int64_t>(media.fault.kind),
+                          media.fault.message + "; " + std::to_string(clips)
+                              + (clips == 1 ? " clip plays" : " clips play") + " silence"});
+    }
+    const auto missing_kind = [](const Entry& entry) {
+        return entry.problem.kind == engine::ProblemKind::missing_media;
+    };
+    bool changed = false;
+    std::erase_if(media_seen_, [&](std::uint32_t subject) {
+        return std::ranges::none_of(wanted, [&](const Wanted& one) { return one.subject == subject; });
+    });
+    changed |= std::erase_if(entries_, [&](const Entry& entry) {
+                   return missing_kind(entry)
+                          && std::ranges::none_of(wanted, [&](const Wanted& one) {
+                                 return one.subject == entry.problem.subject;
+                             });
+               }) > 0;
+    for (const Wanted& one : wanted) {
+        const engine::Problem problem{engine::ProblemKind::missing_media, one.subject, one.detail};
+        if (std::ranges::find(media_seen_, one.subject) == media_seen_.end()) {
+            media_seen_.push_back(one.subject);
+            report(problem, one.message);
+            changed = true;
+            continue;
+        }
+        // Listed, or dismissed: a change of reason or of count shows if listed.
+        const auto listed = std::ranges::find_if(entries_, [&](const Entry& entry) {
+            return missing_kind(entry) && entry.problem.subject == one.subject;
+        });
+        if (listed != entries_.end() && listed->message != one.message) {
+            listed->message = one.message;
+            listed->problem = problem;
+            changed = true;
+        }
     }
     return changed;
 }

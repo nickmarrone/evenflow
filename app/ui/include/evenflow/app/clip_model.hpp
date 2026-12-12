@@ -42,6 +42,11 @@ namespace evenflow::app {
 // clip's id and the Project's generation, and the edit finds the clip by them
 // when it is made, doing nothing, and saying so, if it is gone.
 //
+// A clip whose media is missing (AUD-50) keeps every setting. Its name,
+// colour, gain, launch quantization, time signature, declick, Active switch
+// and pitch settings can be edited; what needs the file (its region, loop,
+// Stretch and Anchors) is refused with a message saying to link the file first.
+//
 // Positions are musical in a stretched audio clip or a MIDI clip and in
 // seconds into the file in an unstretched one (AUD-11). An audio clip keeps
 // the one it is not using, so switching Stretch back brings it back.
@@ -121,6 +126,14 @@ public:
         std::string source_tempo;
         // The file's length in frames; 0 without audio.
         std::size_t frames = 0;
+
+        // The clip's media is missing or unusable and the clip plays silence
+        // (AUD-50, UI-22): `file` is the file as the clip names it, and
+        // `offline_reason` says in words what is wrong with it. The positions
+        // above are blank and the waveform is empty: they would need the file.
+        bool offline = false;
+        std::string file;
+        std::string offline_reason;
     };
 
     // The selected clip.

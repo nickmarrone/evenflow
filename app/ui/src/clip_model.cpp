@@ -12,6 +12,7 @@
 #include <sstream>
 #include <span>
 #include <stdexcept>
+#include <filesystem>
 #include <utility>
 
 namespace evenflow::app {
@@ -27,6 +28,15 @@ engine::AnchorMap anchor_map(const engine::AudioClip& clip)
     return {clip.anchors, 1.0,
             engine::frames_per_tick(clip.audio->sample_rate(), clip.source_tempo)};
 }
+
+std::string utf8_text(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+const char* const offline_message =
+    "This clip's file is offline. Link the file to change that.";
 
 std::string format_tempo(engine::Tempo tempo)
 {
@@ -333,6 +343,23 @@ ClipModel::View ClipModel::view() const
         common(*place.audio);
     }
 
+    if (place.audio != nullptr && place.audio->offline()) {
+        // Nothing of the file is known, so no position is shown (AUD-50).
+        const engine::AudioClip& clip = *place.audio;
+        view.offline = true;
+        view.file = utf8_text(clip.file);
+        view.offline_reason = clip.fault ? clip.fault->message : "\"" + view.file + "\" is offline";
+        view.can_loop = false;
+        view.gain_db = clip.gain_db;
+        view.declick = clip.declick;
+        view.stretch = clip.stretch;
+        view.stretch_mode = clip.stretch_mode;
+        view.transpose = clip.transpose;
+        view.detune_cents = clip.detune_cents;
+        view.preserve_formants = clip.preserve_formants;
+        view.can_transpose = clip.stretch && clip.stretch_mode == engine::StretchMode::high_quality;
+        return view;
+    }
     const Region region = region_of(place);
     const engine::TimeSignature signature = signature_of(place);
     if (musical(place)) {
@@ -438,6 +465,9 @@ std::string ClipModel::set_position(const Target& target, Field field, const std
     const char* const names[] = {"Change Clip Start", "Change Clip End", "Change Loop Start",
                                  "Change Loop Length"};
     return edit(target, names[static_cast<std::size_t>(field)], [&](const Place& place) -> std::string {
+        if (place.audio != nullptr && place.audio->offline()) {
+            return offline_message;
+        }
         const engine::TimeSignature signature = signature_of(place);
         Region region = region_of(place);
         std::optional<std::int64_t> value;
@@ -490,6 +520,9 @@ std::string ClipModel::set_position(const Target& target, Field field, const std
 std::string ClipModel::set_loop(const Target& target, bool loop)
 {
     return edit(target, loop ? "Turn Loop On" : "Turn Loop Off", [&](const Place& place) -> std::string {
+        if (place.audio != nullptr && place.audio->offline()) {
+            return offline_message;
+        }
         if (!musical(place)) {
             return loop ? "Only a stretched clip can loop." : "";
         }
@@ -587,6 +620,9 @@ std::string ClipModel::set_stretch(const Target& target, bool stretch)
     return edit(target, stretch ? "Turn Stretch On" : "Turn Stretch Off", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
+        }
+        if (place.audio->offline()) {
+            return offline_message;
         }
         session_.project().set_clip_stretch(place.track, place.scene, stretch);
         return {};
@@ -698,6 +734,9 @@ std::string ClipModel::edit_anchors(const Target& target, std::string name, Make
         [&](const Place& place) -> std::string {
             if (place.audio == nullptr) {
                 return "Only an audio clip has Anchors.";
+            }
+            if (place.audio->offline()) {
+                return offline_message;
             }
             if (!by_ticks(*place.audio) || !place.audio->audio
                 || place.audio->audio->frames() == 0) {
