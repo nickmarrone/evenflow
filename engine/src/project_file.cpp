@@ -864,6 +864,13 @@ struct ProjectFileAccess {
             for (const Value& amount : array(root, "modulation")) {
                 project.amounts_.push_back(read_amount(amount, project, ids));
             }
+            // Now that they are all known, as one may move another that comes later.
+            for (std::size_t n = 0; n < project.amounts_.size(); ++n) {
+                if (!project.has(project.amounts_[n].destination)) {
+                    const Value& entry = array(root, "modulation")[n];
+                    invalid(member(entry, "destination"), "there is no such Destination");
+                }
+            }
         }
 
         // The audio, once every clip is in its Slot, so clips of one file
@@ -1049,6 +1056,16 @@ private:
         }
     }
 
+    static double strength(const Value& value, const char* key)
+    {
+        const double strength = number(value, key);
+        if (!(strength >= ModulationAmount::min_strength &&
+              strength <= ModulationAmount::max_strength)) {
+            invalid(member(value, key), "an Amount's strength is from -1 to 1");
+        }
+        return strength;
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
@@ -1062,21 +1079,17 @@ private:
         }
         const Value& destination = member(value, "destination");
         const std::string kind = text(destination, "kind");
-        // The key that says which one of its kind it is.
-        const char* which = "track";
+        // The key beside it says which one of its kind it is.
         if (kind == "track_volume") {
-            amount.destination = TrackVolumeDestination{TrackId{whole_number(destination, which)}};
+            amount.destination = TrackVolumeDestination{TrackId{whole_number(destination,
+                                                                             "track")}};
         } else if (kind == "cv_level") {
-            which = "device";
-            amount.destination = CvLevelDestination{DeviceId{whole_number(destination, which)}};
+            amount.destination = CvLevelDestination{DeviceId{whole_number(destination, "device")}};
+        } else if (kind == "amount") {
+            amount.destination = AmountDestination{AmountId{whole_number(destination, "amount")}};
         } else {
             invalid(member(destination, "kind"),
-                    "a Destination's kind is \"track_volume\" or \"cv_level\"");
-        }
-        try {
-            (void)project.destination_track(amount.destination);
-        } catch (const std::out_of_range&) {
-            invalid(member(destination, which), "there is no such Destination");
+                    "a Destination's kind is \"track_volume\", \"cv_level\" or \"amount\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1094,6 +1107,9 @@ private:
                 invalid(member(value, "mode"), "a Destination has at most one Range mapping");
             }
             const auto end = [&](const char* key) {
+                if (std::holds_alternative<AmountDestination>(amount.destination)) {
+                    return strength(value, key);
+                }
                 return std::holds_alternative<TrackVolumeDestination>(amount.destination)
                            ? decibels(value, key, MixerStrip::max_volume_db)
                            : number(value, key);
@@ -1106,11 +1122,7 @@ private:
         if (mode != "offset") {
             invalid(member(value, "mode"), "an Amount's mode is \"offset\" or \"range\"");
         }
-        amount.strength = number(value, "strength");
-        if (!(amount.strength >= ModulationAmount::min_strength &&
-              amount.strength <= ModulationAmount::max_strength)) {
-            invalid(member(value, "strength"), "an Amount's strength is from -1 to 1");
-        }
+        amount.strength = strength(value, "strength");
         return amount;
     }
 
@@ -1330,6 +1342,9 @@ std::string project_document(const Project& project)
             } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("cv_level"));
                 destination.add("device", id_value(level->device));
+            } else if (const auto* moved = std::get_if<AmountDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("amount"));
+                destination.add("amount", id_value(moved->amount));
             }
             // Only where they are not as an Amount starts (MOD-4, MOD-16).
             if (amount.curve != 0.0) {

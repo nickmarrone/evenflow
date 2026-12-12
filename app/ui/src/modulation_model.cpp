@@ -323,9 +323,7 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     if (lfo(source) == nullptr) {
         return lfo_gone;
     }
-    try {
-        (void)session_.project().destination_track(destination);
-    } catch (const std::out_of_range&) {
+    if (!session_.project().has(destination)) {
         return gone;
     }
     return edit("Map Modulation", [&]() -> std::string {
