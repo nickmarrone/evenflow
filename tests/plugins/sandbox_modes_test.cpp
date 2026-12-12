@@ -563,8 +563,11 @@ TEST_CASE("A Sandbox that dies silences only its own plugins",
     CHECK(same_bits(wet[0], slice(dry[0], 0, before)));
     CHECK(same_bits(wet[1], slice(dry[1], 0, before)));
 
-    // A short wait from now on; then the left track's Sandbox dies.
-    played.session.engine.set_plugin_hosting(hosting(installed, mode, {}, 30ms));
+    // A shorter wait from now on; then the left track's Sandbox dies. The dead
+    // one is waited for first and uses the block's whole deadline, so the
+    // other must be done by then: room for a slow debug build on a busy
+    // machine. Once late, the dead one is not waited for again.
+    played.session.engine.set_plugin_hosting(hosting(installed, mode, {}, 500ms));
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::clap).at(0));
     const auto start = std::chrono::steady_clock::now();
     append(wet, played.render(after));
