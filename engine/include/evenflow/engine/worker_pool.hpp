@@ -79,7 +79,9 @@ public:
     {
         run(
             count,
-            [](void* context, std::size_t index) noexcept { (*static_cast<Body*>(context))(index); },
+            [](void* context, std::size_t index) noexcept {
+                (*static_cast<Body*>(context))(index);
+            },
             &body);
     }
 

@@ -67,7 +67,8 @@ WorkerPool::WorkerPool(std::size_t threads)
     auto sleepers = std::make_unique<Sleeper[]>(wanted - 1);
     try {
         for (std::size_t n = 0; n + 1 < wanted; ++n) {
-            sleepers[n].wake = ipc::CrossProcessSignal::create(sleepers[n].storage, wake_name(this, n));
+            sleepers[n].wake =
+                ipc::CrossProcessSignal::create(sleepers[n].storage, wake_name(this, n));
         }
     } catch (const ipc::IpcError&) {
         return; // no wake-up for workers: everything runs on the calling thread
