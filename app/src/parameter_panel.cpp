@@ -19,11 +19,6 @@ constexpr int said_height = 22;
 constexpr int gap = 6;
 constexpr int name_width = 150;
 
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
-}
-
 } // namespace
 
 // One parameter: its name and a slider for its value. Made for one parameter
@@ -33,9 +28,9 @@ public:
     Row(ParameterPanelModel::Row row, std::function<void(std::uint32_t, double)> edited)
         : id_(row.id), range_(row.control), slider_(row.control), edited_(std::move(edited))
     {
-        name_.setText(text_of(row.name), juce::dontSendNotification);
-        name_.setTooltip(row.module.empty() ? text_of(row.name)
-                                            : text_of(row.module) + ": " + text_of(row.name));
+        name_.setText(juce::String(row.name), juce::dontSendNotification);
+        name_.setTooltip(row.module.empty() ? juce::String(row.name)
+                                            : juce::String(row.module + ": " + row.name));
         name_.setMinimumHorizontalScale(0.8f);
         addAndMakeVisible(name_);
 
@@ -57,7 +52,7 @@ public:
         return row.id == id_ && row.control.min == range_.min && row.control.max == range_.max
                && row.control.default_value == range_.default_value
                && row.control.decimals == range_.decimals
-               && name_.getText() == text_of(row.name);
+               && name_.getText() == juce::String(row.name);
     }
 
     // The value the model has, unless the user is moving the slider.
@@ -135,9 +130,9 @@ void ParameterPanel::update()
     // What the search field says follows the model when it was cleared by an
     // open(); typing is the model's own.
     if (search_.getText().toStdString() != view_.search) {
-        search_.setText(text_of(view_.search), juce::dontSendNotification);
+        search_.setText(juce::String(view_.search), juce::dontSendNotification);
     }
-    said_.setText(text_of(view_.message), juce::dontSendNotification);
+    said_.setText(juce::String(view_.message), juce::dontSendNotification);
     list_.updateContent();
     list_.repaint();
 }
@@ -167,7 +162,7 @@ void ParameterPanel::edited(std::uint32_t id, double value)
 {
     // A slider callback: nothing may escape into JUCE (the model does not throw).
     const std::string message = model_.set_value(id, value);
-    said_.setText(text_of(message), juce::dontSendNotification);
+    said_.setText(juce::String(message), juce::dontSendNotification);
     // The model's own view of the value, kept for the search to come back to;
     // the rows are not rebuilt while the slider is held.
     view_ = model_.view();
@@ -190,7 +185,7 @@ void ParameterWindow::show_for(ParameterPanelModel& model, engine::DeviceId devi
                                const std::string& title)
 {
     model.open(device, title);
-    setName(text_of(title));
+    setName(juce::String(title));
     panel_->update();
     setVisible(true);
     toFront(true);

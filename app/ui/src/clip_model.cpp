@@ -2,6 +2,7 @@
 
 #include <evenflow/app/clip_model.hpp>
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/stretch.hpp>
 
 #include <algorithm>
@@ -27,12 +28,6 @@ engine::AnchorMap anchor_map(const engine::AudioClip& clip)
 {
     return {clip.anchors, 1.0,
             engine::frames_per_tick(clip.audio->sample_rate(), clip.source_tempo)};
-}
-
-std::string utf8_text(const std::filesystem::path& path)
-{
-    const std::u8string text = path.generic_u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
 }
 
 const char* const offline_message =
@@ -347,7 +342,7 @@ ClipModel::View ClipModel::view() const
         // Nothing of the file is known, so no position is shown (AUD-50).
         const engine::AudioClip& clip = *place.audio;
         view.offline = true;
-        view.file = utf8_text(clip.file);
+        view.file = engine::utf8_generic(clip.file);
         view.offline_reason = clip.fault ? clip.fault->message : "\"" + view.file + "\" is offline";
         view.can_loop = false;
         view.gain_db = clip.gain_db;

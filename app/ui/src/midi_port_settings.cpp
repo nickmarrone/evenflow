@@ -3,6 +3,7 @@
 #include <evenflow/app/midi_port_settings.hpp>
 
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -72,12 +73,6 @@ bool whole_int(std::string_view text, int& value)
 {
     const auto [end, code] = std::from_chars(text.data(), text.data() + text.size(), value);
     return code == std::errc{} && end == text.data() + text.size();
-}
-
-std::string message_of(const std::filesystem::path& file)
-{
-    const std::u8string text = file.u8string();
-    return std::string(reinterpret_cast<const char*>(text.data()), text.size());
 }
 
 } // namespace
@@ -235,7 +230,7 @@ std::optional<MidiPortSettings> load_midi_port_settings(const std::filesystem::p
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         if (error != nullptr) {
-            *error = "cannot read " + message_of(file);
+            *error = "cannot read " + engine::utf8(file);
         }
         return std::nullopt;
     }

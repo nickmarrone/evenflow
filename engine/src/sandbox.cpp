@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
-#include "path_text.hpp"
 #include "sandbox_protocol.hpp"
 
 #include <algorithm>
@@ -136,7 +136,7 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
     if (free == used_.end()) {
         throw SandboxError("the Sandbox holds as many plugins as it can");
     }
-    if (!copy_text(shared_->path, sizeof shared_->path, detail::utf8_from_path(file))) {
+    if (!copy_text(shared_->path, sizeof shared_->path, utf8(file))) {
         throw SandboxError("the plugin's path is too long");
     }
     if (!copy_text(shared_->plugin_id, sizeof shared_->plugin_id, plugin_id)) {

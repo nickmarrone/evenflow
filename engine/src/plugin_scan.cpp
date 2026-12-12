@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
-#include "path_text.hpp"
 #include "process.hpp"
 
 #include <algorithm>
@@ -23,8 +23,6 @@
 namespace evenflow::engine {
 
 namespace fs = std::filesystem;
-using detail::path_from_utf8;
-using detail::utf8_from_path;
 
 namespace {
 
@@ -763,7 +761,7 @@ std::string ScanCache::to_text() const
     text += '\n';
     for (const auto& [file, entry] : entries_) {
         text += "file\t";
-        append_field(text, utf8_from_path(file));
+        append_field(text, utf8(file));
         text += '\t' + std::to_string(entry.stamp.modified);
         text += '\t' + std::to_string(entry.stamp.size) + '\n';
         for (const PluginInfo& plugin : entry.plugins) {
@@ -772,7 +770,7 @@ std::string ScanCache::to_text() const
     }
     for (const auto& [file, crashes] : crashes_) {
         text += "crashed\t";
-        append_field(text, utf8_from_path(file));
+        append_field(text, utf8(file));
         text += '\t' + std::to_string(crashes.stamp.modified);
         text += '\t' + std::to_string(crashes.stamp.size);
         text += '\t' + std::to_string(crashes.count);

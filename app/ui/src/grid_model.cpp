@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/midi_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -17,13 +18,6 @@ namespace {
 
 using engine::LaunchQuantization;
 using engine::QuantizationGrid;
-
-// A path as UTF-8 text, for messages.
-std::string path_text(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
 
 constexpr QuantizationGrid quantization_grids[] = {
     QuantizationGrid::eight_bars,   QuantizationGrid::four_bars,
@@ -134,7 +128,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
         view.offline = true;
         view.offline_file = clip->file;
         view.offline_reason = clip->fault ? clip->fault->message
-                                          : "\"" + path_text(clip->file) + "\" is offline";
+                                          : "\"" + engine::utf8(clip->file) + "\" is offline";
         // It plays silence: playing, at the start, until the engine stops it.
         view.playing = playback.clip == clip->id;
         return view;
@@ -188,8 +182,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     } catch (const engine::AudioFileError& error) {
         return error.what();
     } catch (const std::filesystem::filesystem_error& error) {
-        const std::u8string name = file.filename().u8string();
-        return "\"" + std::string(reinterpret_cast<const char*>(name.data()), name.size())
+        return "\"" + engine::utf8(file.filename())
                + "\" could not be copied into the Project: " + error.code().message();
     } catch (const std::exception& error) {
         return error.what();
@@ -232,7 +225,7 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
         if (!messages.empty()) {
             messages += '\n';
         }
-        messages += "Could not link \"" + path_text(file.filename()) + "\": " + why;
+        messages += "Could not link \"" + engine::utf8(file.filename()) + "\": " + why;
     };
     for (const MediaLink& link : links) {
         try {

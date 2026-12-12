@@ -10,6 +10,7 @@
 #include "clip_view.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
+#include "juce_text.hpp"
 #include "media_link_actions.hpp"
 #include "midi_port_settings_page.hpp"
 #include "mixer_view.hpp"
@@ -458,17 +459,6 @@ private:
     std::optional<std::string> autosave_error_;
     std::vector<std::string> scan_problems_;
 };
-
-std::filesystem::path path_of(const juce::File& file)
-{
-    return {reinterpret_cast<const char8_t*>(file.getFullPathName().toRawUTF8())};
-}
-
-juce::File file_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return juce::File(juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str())));
-}
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
 public:

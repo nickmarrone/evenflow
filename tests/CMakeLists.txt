@@ -78,6 +78,7 @@ add_executable(evenflow_tests
     engine/musical_time_test.cpp
     engine/offline_renderer_test.cpp
     engine/parallel_render_test.cpp
+    engine/path_text_test.cpp
     engine/performance_monitor_test.cpp
     engine/plugin_effect_test.cpp
     engine/plugin_scan_test.cpp

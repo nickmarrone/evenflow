@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/plugin_catalog.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -19,12 +20,6 @@ std::string lower(std::string_view text)
         return static_cast<char>(std::tolower(c));
     });
     return result;
-}
-
-std::string file_name(const std::filesystem::path& file)
-{
-    const std::u8string name = file.filename().u8string();
-    return {reinterpret_cast<const char*>(name.data()), name.size()};
 }
 
 PluginChoice choice_of(const engine::PluginInfo& plugin)
@@ -53,7 +48,7 @@ void PluginCatalog::scan_done(const PluginScanResult& result)
     std::set<std::filesystem::path> disabled;
     for (const engine::ScanFailure& file : result.report.disabled) {
         disabled.insert(file.file);
-        scan_problems_.push_back("The plugin file \"" + file_name(file.file)
+        scan_problems_.push_back("The plugin file \"" + engine::utf8(file.file.filename())
                                  + "\" is disabled: it crashed or hung the scan twice. It is "
                                    "scanned again when it changes.");
     }
@@ -65,7 +60,8 @@ void PluginCatalog::scan_done(const PluginScanResult& result)
             scan_problems_.push_back("The plugin scanner could not be started: " + failure.detail);
             break; // every other file failed the same way
         }
-        scan_problems_.push_back("Could not scan the plugin file \"" + file_name(failure.file)
+        scan_problems_.push_back("Could not scan the plugin file \""
+                                 + engine::utf8(failure.file.filename())
                                  + "\": " + failure.detail);
     }
     if (!result.error.empty()) {

@@ -65,12 +65,6 @@ public:
 
 // ---- Shared by the formats ----------------------------------------------------
 
-inline std::string utf8(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return std::string(text.begin(), text.end());
-}
-
 // Copies `text` into a fixed field, cutting it to fit with its ending 0.
 inline void copy_text(char* field, std::size_t capacity, std::string_view text)
 {

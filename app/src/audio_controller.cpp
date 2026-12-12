@@ -3,6 +3,7 @@
 #include "audio_controller.hpp"
 
 #include "audio_settings_page.hpp"
+#include "juce_text.hpp"
 #include "settings_folder.hpp"
 #include "juce_audio_backend.hpp"
 
@@ -71,7 +72,7 @@ AudioController::~AudioController()
 void AudioController::start()
 {
     std::string error;
-    if (auto loaded = load_audio_settings(settings_file_.getFullPathName().toStdString(), &error)) {
+    if (auto loaded = load_audio_settings(path_of(settings_file_), &error)) {
         settings_ = std::move(*loaded);
     } else if (!error.empty()) {
         // A broken file is not thrown away: it stays until the user applies new settings.
@@ -151,7 +152,7 @@ void AudioController::apply(const AudioSettings& settings)
 void AudioController::save_settings()
 {
     std::string error;
-    if (!save_audio_settings(settings_file_.getFullPathName().toStdString(), settings_, &error)) {
+    if (!save_audio_settings(path_of(settings_file_), settings_, &error)) {
         pending_trouble_ = "Could not save the audio settings: " + error;
         report_pending();
     }

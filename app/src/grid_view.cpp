@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "grid_view.hpp"
+#include "juce_text.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -31,11 +32,6 @@ constexpr int drag_threshold = 6;
 constexpr juce::uint32 pending_blink_ms = 250;
 
 const juce::String midi_files = "*.mid;*.midi";
-
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour otherwise)
 {
@@ -77,7 +73,7 @@ public:
                        juce::Justification::centredRight);
             g.setColour(juce::Colours::white);
             g.setFont(juce::FontOptions(14.0f));
-            g.drawText(text_of(owner_.model_.track_name(track)), text,
+            g.drawText(juce::String(owner_.model_.track_name(track)), text,
                        juce::Justification::centredLeft, true);
         }
     }
@@ -220,7 +216,7 @@ public:
                     const juce::String marker = slot.playing
                                                     ? juce::String::fromUTF8("\xe2\x96\xb6 ")
                                                     : juce::String::fromUTF8("\xe2\x96\xb7 ");
-                    g.drawText(marker + text_of(slot.name)
+                    g.drawText(marker + juce::String(slot.name)
                                    + (slot.offline ? juce::String(" (offline)") : juce::String()),
                                bounds.reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
                 }
@@ -257,7 +253,7 @@ public:
         g.setColour(colour_or(slot.colour, juce::Colours::steelblue).withAlpha(0.7f));
         g.fillRoundedRectangle(ghost.toFloat(), 3.0f);
         g.setColour(juce::Colours::white);
-        g.drawText((drag.copy ? "+ " : "") + text_of(slot.name), ghost.reduced(8, 0).toFloat(),
+        g.drawText((drag.copy ? "+ " : "") + juce::String(slot.name), ghost.reduced(8, 0).toFloat(),
                    juce::Justification::centredLeft, true);
     }
 
@@ -356,7 +352,7 @@ public:
             }
             g.setColour(juce::Colours::white);
             g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
-                           + text_of(owner_.model_.scene_label(scene)),
+                           + juce::String(owner_.model_.scene_label(scene)),
                        bounds.toFloat().reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
         }
     }
@@ -820,7 +816,7 @@ void GridView::add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colo
     juce::PopupMenu colours;
     colours.addItem("Default", true, !current.has_value(), [choose] { choose(std::nullopt); });
     for (const NamedColour& named : colour_choices()) {
-        juce::PopupMenu::Item item(text_of(named.name));
+        juce::PopupMenu::Item item(juce::String(named.name));
         item.setColour(colour_of(named.colour))
             .setTicked(current == named.colour)
             .setAction([choose, colour = named.colour] { choose(colour); });
@@ -982,13 +978,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             juce::PopupMenu quantization;
             const std::string global =
                 "Global (" + launch_quantization_name(model_.launch_quantization()) + ")";
-            quantization.addItem(text_of(global), true, !own.has_value(),
+            quantization.addItem(juce::String(global), true, !own.has_value(),
                                  with_slot(track, scene, [](GridView& view, Cell cell) {
                                      view.model_.set_clip_launch_quantization(cell.track, cell.scene,
                                                                               std::nullopt);
                                  }));
             for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
-                quantization.addItem(text_of(launch_quantization_name(choice)), true, own == choice,
+                quantization.addItem(launch_quantization_name(choice), true, own == choice,
                                      with_slot(track, scene, [choice](GridView& view, Cell cell) {
                                          view.model_.set_clip_launch_quantization(
                                              cell.track, cell.scene, choice);
@@ -1071,7 +1067,7 @@ void GridView::launch_selected()
 
 void GridView::show_message(const std::string& message)
 {
-    message_.setText(text_of(message), juce::dontSendNotification);
+    message_.setText(juce::String(message), juce::dontSendNotification);
 }
 
 // ---- Renaming ---------------------------------------------------------------------
@@ -1155,7 +1151,7 @@ void GridView::begin_rename(RenameTarget target)
     }
     editor_ = std::make_unique<juce::TextEditor>();
     editor_->setMultiLine(false);
-    editor_->setText(text_of(current), false);
+    editor_->setText(juce::String(current), false);
     editor_->selectAll();
     // The editor owns its keys, so Delete and the letters edit the name and
     // never reach the Grid's shortcuts.
@@ -1243,10 +1239,7 @@ void GridView::choose_file(Cell cell)
 
 void GridView::import(Cell cell, const juce::File& file)
 {
-    const juce::String path = file.getFullPathName();
-    show_message(model_.import_file(
-        cell.track, cell.scene,
-        std::filesystem::path(reinterpret_cast<const char8_t*>(path.toRawUTF8()))));
+    show_message(model_.import_file(cell.track, cell.scene, path_of(file)));
     edited();
 }
 

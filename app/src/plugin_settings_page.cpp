@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "plugin_settings_page.hpp"
+#include "juce_text.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -15,17 +16,6 @@ constexpr int row_height = 28;
 constexpr int disabled_row_height = 50;
 constexpr int gap = 6;
 constexpr int button_width = 110;
-
-juce::String text_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return juce::String::fromUTF8(reinterpret_cast<const char*>(text.c_str()));
-}
-
-std::filesystem::path path_of(const juce::File& file)
-{
-    return {reinterpret_cast<const char8_t*>(file.getFullPathName().toRawUTF8())};
-}
 
 // Space plays and stops from wherever the user last clicked, so a click on a
 // button does not make the button take the space bar.

@@ -18,11 +18,6 @@ const juce::Colour beat_line{0xff4b525c};
 const juce::Colour step_line{0xff343a43};
 const juce::Colour selection_colour{0xfff2f4f8};
 
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str(), static_cast<int>(text.size()));
-}
-
 // A note's colour shows its velocity: brighter the harder it is (MID-27).
 juce::Colour note_colour(int velocity, bool silent)
 {
@@ -85,7 +80,8 @@ void NoteEditorView::show_grid_menu()
     juce::PopupMenu menu;
     const auto choices = NoteEditorModel::grid_choices();
     for (std::size_t index = 0; index < choices.size(); ++index) {
-        menu.addItem(static_cast<int>(index) + 1, text_of(NoteEditorModel::grid_name(choices[index])),
+        menu.addItem(static_cast<int>(index) + 1,
+                     juce::String(NoteEditorModel::grid_name(choices[index])),
                      true, choices[index] == model_.grid());
         if (index == 0) {
             menu.addSeparator();
@@ -120,7 +116,7 @@ void NoteEditorView::apply_velocity_text()
 
 void NoteEditorView::update_toolbar()
 {
-    grid_button_.setButtonText("Grid: " + text_of(NoteEditorModel::grid_name(model_.grid())));
+    grid_button_.setButtonText("Grid: " + juce::String(NoteEditorModel::grid_name(model_.grid())));
     snap_button_.setToggleState(model_.snap(), juce::dontSendNotification);
     preview_button_.setToggleState(model_.preview(), juce::dontSendNotification);
     const bool shown = model_.view().shown;
@@ -310,7 +306,8 @@ void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
         g.fillRect(key.withTrimmedBottom(1));
         if (!row.label.empty()) {
             g.setColour(juce::Colours::black);
-            g.drawText(text_of(row.label), key.withTrimmedRight(3), juce::Justification::centredRight);
+            g.drawText(juce::String(row.label), key.withTrimmedRight(3),
+                       juce::Justification::centredRight);
         }
     }
 }
@@ -336,7 +333,8 @@ void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
         g.fillRect(x, bar ? 0 : ruler_height / 2, 1, bar ? ruler_height : ruler_height / 2);
         if (!line.label.empty()) {
             g.setColour(bar ? juce::Colours::white : juce::Colours::lightgrey);
-            g.drawText(text_of(line.label), x + 3, 0, 48, ruler_height, juce::Justification::centredLeft);
+            g.drawText(juce::String(line.label), x + 3, 0, 48, ruler_height,
+                       juce::Justification::centredLeft);
         }
     }
 }

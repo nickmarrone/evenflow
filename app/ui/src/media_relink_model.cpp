@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/media_relink_model.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -12,8 +13,7 @@ namespace {
 
 std::string name_of(const std::filesystem::path& file)
 {
-    const std::u8string text = file.filename().u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
+    return engine::utf8(file.filename());
 }
 
 std::string files(std::size_t count)

@@ -2,6 +2,8 @@
 
 #include "vst3_plugin.hpp"
 
+#include <evenflow/engine/path_text.hpp>
+
 #include <pluginterfaces/base/funknown.h>
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
@@ -34,6 +36,7 @@ namespace protocol = engine::sandbox_protocol;
 namespace vst = Steinberg::Vst;
 using engine::PluginEvent;
 using engine::Sandbox;
+using engine::utf8;
 using Steinberg::int32;
 using Steinberg::IPtr;
 using Steinberg::kResultOk;

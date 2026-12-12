@@ -3,6 +3,7 @@
 #include <evenflow/engine/autosave.hpp>
 
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <fstream>
@@ -138,7 +139,7 @@ bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& 
             }
             std::error_code ignored;
             for (const auto& entry : fs::directory_iterator(state_folder, ignored)) {
-                if (!wanted.contains(entry.path().filename().string())) {
+                if (!wanted.contains(utf8(entry.path().filename()))) {
                     fs::remove(entry.path(), ignored);
                 }
             }

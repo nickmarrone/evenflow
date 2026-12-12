@@ -3,6 +3,7 @@
 #include <evenflow/app/plugin_settings.hpp>
 
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -27,18 +28,6 @@ std::filesystem::path normal(const std::filesystem::path& folder)
         result = result.parent_path(); // "/a/b/" is "/a/b"
     }
     return result;
-}
-
-std::string text_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-
-std::filesystem::path path_of(std::string_view text)
-{
-    return std::filesystem::path(
-        std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
 }
 
 std::string escape(std::string_view text)
@@ -127,7 +116,7 @@ void PluginSettings::set_standard_enabled(const std::filesystem::path& folder, b
 bool PluginSettings::add_folder(const std::filesystem::path& folder,
                                 std::span<const engine::ScanFolder> standard)
 {
-    if (folder.empty() || text_of(folder).find_first_of("\r\n") != std::string::npos) {
+    if (folder.empty() || engine::utf8(folder).find_first_of("\r\n") != std::string::npos) {
         return false;
     }
     const auto is_it = [&](const auto& listed) { return same_folder(listed.path, folder); };
@@ -185,11 +174,11 @@ std::string to_text(const PluginSettings& settings)
     std::ostringstream out;
     out << file_header << '\t' << file_version << '\n';
     for (const std::filesystem::path& folder : settings.switched_off()) {
-        out << "folder_off\t" << escape(text_of(folder)) << '\n';
+        out << "folder_off\t" << escape(engine::utf8(folder)) << '\n';
     }
     for (const engine::ScanFolder& folder : settings.added()) {
         out << "folder\t" << (folder.enabled ? "on" : "off") << '\t'
-            << escape(text_of(folder.path)) << '\n';
+            << escape(engine::utf8(folder.path)) << '\n';
     }
     if (settings.sandbox_mode() != engine::SandboxMode::shared) {
         out << "sandbox_mode\t" << engine::sandbox_mode_word(settings.sandbox_mode()) << '\n';
@@ -242,13 +231,13 @@ std::optional<PluginSettings> plugin_settings_from_text(std::string_view text, s
             if (fields.size() != 2 || fields[1].empty()) {
                 return fail("a switched-off folder line needs a folder");
             }
-            settings.set_standard_enabled(path_of(unescape(fields[1])), false);
+            settings.set_standard_enabled(engine::path_from_utf8(unescape(fields[1])), false);
         } else if (key == "folder") {
             if (fields.size() != 3 || (fields[1] != "on" && fields[1] != "off")
                 || fields[2].empty()) {
                 return fail("a folder line needs \"on\" or \"off\" and a folder");
             }
-            const auto folder = path_of(unescape(fields[2]));
+            const auto folder = engine::path_from_utf8(unescape(fields[2]));
             // A repeat of a folder keeps the first.
             if (settings.add_folder(folder, {})) {
                 settings.set_added_enabled(folder, fields[1] == "on");
@@ -309,7 +298,7 @@ std::optional<PluginSettings> load_plugin_settings(const std::filesystem::path& 
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         if (error != nullptr) {
-            *error = "cannot read " + text_of(file);
+            *error = "cannot read " + engine::utf8(file);
         }
         return std::nullopt;
     }

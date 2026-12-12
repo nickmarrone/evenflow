@@ -3,6 +3,7 @@
 #include <evenflow/app/plugin_settings_model.hpp>
 
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -14,12 +15,6 @@
 namespace evenflow::app {
 
 namespace {
-
-std::string text_of(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
 
 std::string count_of(std::size_t count, const char* one, const char* many)
 {
@@ -113,7 +108,7 @@ std::string PluginSettingsModel::add_folder(const std::filesystem::path& folder)
         return "Choose a folder to add.";
     }
     if (!settings_.add_folder(folder, standard_)) {
-        return "The folder \"" + text_of(folder) + "\" is already in the list.";
+        return "The folder \"" + engine::utf8(folder) + "\" is already in the list.";
     }
     needs_rescan_ = true;
     return save();

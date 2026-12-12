@@ -2,6 +2,7 @@
 
 #include "clap_plugin.hpp"
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/version.hpp>
 
@@ -32,6 +33,7 @@ namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
 using engine::PluginEvent;
 using engine::Sandbox;
+using engine::utf8;
 
 namespace {
 

@@ -2,6 +2,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
@@ -632,7 +633,8 @@ bool save_audio_settings(const std::filesystem::path& file, const AudioSettings&
     if (file.has_parent_path()) {
         fs::create_directories(file.parent_path(), code);
         if (code) {
-            return fail("cannot create " + file.parent_path().string() + ": " + code.message());
+            return fail("cannot create " + engine::utf8(file.parent_path()) + ": "
+                        + code.message());
         }
     }
     auto temporary = file;
@@ -642,13 +644,13 @@ bool save_audio_settings(const std::filesystem::path& file, const AudioSettings&
         out << to_text(settings);
         out.flush();
         if (!out) {
-            return fail("cannot write " + temporary.string());
+            return fail("cannot write " + engine::utf8(temporary));
         }
     }
     fs::rename(temporary, file, code);
     if (code) {
         fs::remove(temporary, code);
-        return fail("cannot replace " + file.string());
+        return fail("cannot replace " + engine::utf8(file));
     }
     if (error != nullptr) {
         error->clear();
@@ -669,7 +671,7 @@ std::optional<AudioSettings> load_audio_settings(const std::filesystem::path& fi
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         if (error != nullptr) {
-            *error = "cannot read " + file.string();
+            *error = "cannot read " + engine::utf8(file);
         }
         return std::nullopt;
     }

@@ -3,6 +3,7 @@
 #include <evenflow/app/project_session.hpp>
 
 #include <evenflow/engine/autosave.hpp>
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <fstream>
@@ -35,8 +36,7 @@ std::string ProjectSession::title() const
     if (untitled_) {
         return "Untitled";
     }
-    const std::u8string name = project_->folder().filename().u8string();
-    return {reinterpret_cast<const char*>(name.data()), name.size()};
+    return engine::utf8(project_->folder().filename());
 }
 
 bool ProjectSession::has_unsaved_changes() const

@@ -3,6 +3,7 @@
 #include <evenflow/app/app_preferences.hpp>
 
 #include <evenflow/engine/durable_file.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <charconv>
 #include <exception>
@@ -148,7 +149,7 @@ std::optional<AppPreferences> load_app_preferences(const std::filesystem::path& 
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         if (error != nullptr) {
-            *error = "cannot read " + file.string();
+            *error = "cannot read " + engine::utf8(file);
         }
         return std::nullopt;
     }

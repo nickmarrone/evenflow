@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
@@ -7,7 +8,6 @@
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_file.hpp>
 
-#include "path_text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -876,8 +876,7 @@ namespace {
 // platform, as the document writes it.
 std::string reference_text(const std::filesystem::path& file)
 {
-    const std::u8string text = file.generic_u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
+    return utf8_generic(file);
 }
 
 } // namespace
