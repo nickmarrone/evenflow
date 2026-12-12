@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -368,6 +369,12 @@ TEST_CASE("Undoing back to the saved document leaves nothing unsaved, and autosa
     Rig rig;
     const std::filesystem::path folder = rig.elsewhere.path() / "Song";
     rig.session.save_as(folder);
+    // A recovery copy counts only if it is newer than the saved document, and
+    // the file system's clock is coarse: a copy written in the same tick
+    // would look no newer.
+    std::filesystem::last_write_time(folder / "project.json",
+                                     std::filesystem::file_time_type::clock::now()
+                                         - std::chrono::seconds(30));
     REQUIRE_FALSE(rig.session.has_unsaved_changes());
     CHECK(rig.history().saved_position() == 0u);
 

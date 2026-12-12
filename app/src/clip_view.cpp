@@ -207,7 +207,12 @@ void ClipView::Waveform::mouseDoubleClick(const juce::MouseEvent& event)
 // ---- The view ----------------------------------------------------------------
 
 ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
-    : model_(model), gain_(ClipModel::gain_control()), waveform_(*this), editor_(notes)
+    : model_(model),
+      gain_(ClipModel::gain_control()),
+      transpose_(ClipModel::transpose_control()),
+      detune_(ClipModel::detune_control()),
+      waveform_(*this),
+      editor_(notes)
 {
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {
@@ -271,6 +276,51 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
         }
     };
     addChildComponent(gain_);
+
+    transpose_caption_.setText("Transpose", juce::dontSendNotification);
+    transpose_caption_.setJustificationType(juce::Justification::centredRight);
+    addChildComponent(transpose_caption_);
+    transpose_.setSliderStyle(juce::Slider::LinearHorizontal);
+    transpose_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, row_height);
+    transpose_.setMouseClickGrabsKeyboardFocus(false);
+    transpose_.setRange(transpose_.getMinimum(), transpose_.getMaximum(), 1.0);
+    transpose_.setTooltip("Moves the pitch in semitones, keeping the timing; needs High quality");
+    transpose_.onDragStart = [this] { transpose_target_ = view_.target; };
+    transpose_.onValueChange = [this] {
+        const bool dragged = transpose_.isMouseButtonDown();
+        const std::string message =
+            model_.set_transpose(dragged ? transpose_target_ : view_.target,
+                                 static_cast<int>(std::lround(transpose_.getValue())),
+                                 dragged ? transpose_.gesture() : Gesture{});
+        if (message != message_) {
+            done(message);
+        }
+    };
+    addChildComponent(transpose_);
+
+    detune_caption_.setText("Detune", juce::dontSendNotification);
+    detune_caption_.setJustificationType(juce::Justification::centredRight);
+    addChildComponent(detune_caption_);
+    detune_.setSliderStyle(juce::Slider::LinearHorizontal);
+    detune_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, row_height);
+    detune_.setMouseClickGrabsKeyboardFocus(false);
+    detune_.setTooltip("Moves the pitch in cents, keeping the timing; needs High quality");
+    detune_.onDragStart = [this] { detune_target_ = view_.target; };
+    detune_.onValueChange = [this] {
+        const bool dragged = detune_.isMouseButtonDown();
+        const std::string message =
+            model_.set_detune_cents(dragged ? detune_target_ : view_.target, detune_.getValue(),
+                                    dragged ? detune_.gesture() : Gesture{});
+        if (message != message_) {
+            done(message);
+        }
+    };
+    addChildComponent(detune_);
+
+    add_button(formants_, "Keeps the timbre of a voice where it was when the pitch moves");
+    formants_.onClick = [this] {
+        done(model_.set_preserve_formants(view_.target, formants_.getToggleState()));
+    };
     addChildComponent(waveform_);
     editor_.on_message = [this](std::string message) {
         if (message != message_) {
@@ -357,7 +407,8 @@ void ClipView::refresh()
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &waveform_, &tempo_.caption,
+             &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &transpose_caption_, &transpose_, &detune_caption_,
+             &detune_, &formants_, &waveform_, &tempo_.caption,
              &tempo_.text, &halve_, &double_, &fit_}) {
         component->setVisible(audio);
     }
@@ -407,6 +458,18 @@ void ClipView::refresh()
         if (!gain_.isMouseButtonDown()) {
             gain_.setValue(ClipModel::control_from_gain(view_.gain_db), juce::dontSendNotification);
         }
+        // Pitch moves only in High quality, with Stretch on (AUD-30).
+        for (juce::Component* component : std::initializer_list<juce::Component*>{
+                 &transpose_, &detune_, &formants_}) {
+            component->setEnabled(view_.can_transpose);
+        }
+        if (!transpose_.isMouseButtonDown()) {
+            transpose_.setValue(view_.transpose, juce::dontSendNotification);
+        }
+        if (!detune_.isMouseButtonDown()) {
+            detune_.setValue(view_.detune_cents, juce::dontSendNotification);
+        }
+        formants_.setToggleState(view_.preserve_formants, juce::dontSendNotification);
         waveform_.show(view_);
         show_text(tempo_, view_.source_tempo);
         for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -465,6 +528,13 @@ void ClipView::resized()
     place(row, declick_, 84);
     gain_caption_.setBounds(row.removeFromLeft(44));
     gain_.setBounds(row);
+
+    row = next_row();
+    transpose_caption_.setBounds(row.removeFromLeft(70));
+    place(row, transpose_, 200);
+    detune_caption_.setBounds(row.removeFromLeft(50));
+    place(row, detune_, 160);
+    place(row, formants_, 110);
 
     row = next_row();
     place_field(row, tempo_, 52, 80);

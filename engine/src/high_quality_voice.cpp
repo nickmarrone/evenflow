@@ -190,13 +190,22 @@ void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME
 }
 
 void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
-                         double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                         std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
     StretchEngine& engine = *stretcher.engine;
+    const AudioData& audio = *voice.audio;
+    const float* source_left = audio.channel(0).data();
+    const float* source_right = audio.channel(audio.channel_count() - 1).data();
+    const auto size = static_cast<std::ptrdiff_t>(audio.frames());
+    std::size_t hint = 0; // the Anchors' segment at the frame heard
     if (voice.ratio == 0.0) {
         prime(voice, ticks_per_frame);
+        // At its own speed, it plays the file from its first frame.
+        voice.start_direct(plays_directly(plan, ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, hint)),
+                           plan.map.frame_at(voice.tick, hint), fade_frames);
     }
     // As in render_stretched(): the voice is at tick + elapsed * rate, a new
     // base whenever the Transport's speed changes.
@@ -244,8 +253,26 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
                 --voice.fade_left;
                 gain *= static_cast<double>(voice.fade_left) / length;
             }
-            left[n] += gain * static_cast<double>(stretcher.out_left[i]);
-            right[n] += gain * static_cast<double>(stretcher.out_right[i]);
+            double sample_left = static_cast<double>(stretcher.out_left[i]);
+            double sample_right = static_cast<double>(stretcher.out_right[i]);
+            const double in_clip = wrap_into_loop(plan, tick);
+            double read = 0.0;
+            const double direct = voice.follow_speed(
+                plays_directly(plan, voice.rate, plan.map.frames_per_tick_at(in_clip, hint)),
+                plan.map.frame_at(in_clip, hint), fade_frames, read);
+            if (direct != 0.0) {
+                const double direct_left = interpolate(source_left, size, read);
+                const double direct_right = interpolate(source_right, size, read);
+                if (direct == 1.0) {
+                    sample_left = direct_left;
+                    sample_right = direct_right;
+                } else {
+                    sample_left = (1.0 - direct) * sample_left + direct * direct_left;
+                    sample_right = (1.0 - direct) * sample_right + direct * direct_right;
+                }
+            }
+            left[n] += gain * sample_left;
+            right[n] += gain * sample_right;
         }
     }
     const double frame = source_frame(plan, stretched_tick(voice));

@@ -198,8 +198,10 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
     }
     SECTION("Stretch mode")
     {
-        message = rig.clips.set_stretch_mode(target, StretchMode::high_quality);
+        // New clips are in High quality (AUD-31).
         CHECK(clip.stretch_mode == StretchMode::high_quality);
+        message = rig.clips.set_stretch_mode(target, StretchMode::repitch);
+        CHECK(clip.stretch_mode == StretchMode::repitch);
     }
     SECTION("Stretch")
     {
@@ -803,4 +805,112 @@ TEST_CASE("Anchors are edited only on a stretched clip, and only while it is the
     rig.session.grid().remove_clip(0, 0);
     CHECK_FALSE(rig.clips.add_anchor(audio, 480).empty());
     CHECK_FALSE(rig.clips.delete_anchor(audio, 0).empty());
+}
+
+TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High quality",
+          "[app][AUD-30][AUD-43]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::high_quality).empty());
+    CHECK(rig.clips.view().can_transpose);
+
+    SECTION("transpose")
+    {
+        check_one_undo_step(rig, "Change Transpose", [&] { return rig.clips.set_transpose(target, -7); });
+        CHECK(clip().transpose == -7);
+        CHECK(rig.clips.view().transpose == -7);
+        CHECK(rig.changed());
+    }
+    SECTION("detune")
+    {
+        check_one_undo_step(rig, "Change Detune", [&] { return rig.clips.set_detune_cents(target, 12.5); });
+        CHECK(clip().detune_cents == 12.5);
+        CHECK(rig.clips.view().detune_cents == 12.5);
+    }
+    SECTION("formants")
+    {
+        check_one_undo_step(rig, "Preserve Formants",
+                            [&] { return rig.clips.set_preserve_formants(target, true); });
+        CHECK(clip().preserve_formants);
+        CHECK(rig.clips.view().preserve_formants);
+    }
+    SECTION("values past the limits stop at them")
+    {
+        REQUIRE(rig.clips.set_transpose(target, 100).empty());
+        CHECK(clip().transpose == 48);
+        REQUIRE(rig.clips.set_transpose(target, -100).empty());
+        CHECK(clip().transpose == -48);
+        REQUIRE(rig.clips.set_detune_cents(target, 75.0).empty());
+        CHECK(clip().detune_cents == 50.0);
+        CHECK_FALSE(rig.clips.set_detune_cents(target, std::nan("")).empty());
+        CHECK(clip().detune_cents == 50.0);
+    }
+    SECTION("a drag of the transpose is one undo step")
+    {
+        const std::size_t steps = rig.session.history().position();
+        const Gesture drag = Gesture::start();
+        for (int semitones = 1; semitones <= 5; ++semitones) {
+            REQUIRE(rig.clips.set_transpose(target, semitones, drag).empty());
+        }
+        CHECK(rig.session.history().position() == steps + 1);
+        CHECK(clip().transpose == 5);
+        REQUIRE(rig.session.undo());
+        CHECK(clip().transpose == 0);
+        // The engine has the last of the drag once it is polled.
+        rig.now += std::chrono::seconds(1);
+        rig.clips.poll();
+    }
+}
+
+TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[app][AUD-30][AUD-43]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::repitch).empty());
+    CHECK_FALSE(rig.clips.view().can_transpose);
+    CHECK_FALSE(rig.clips.set_transpose(target, 3).empty());
+    CHECK_FALSE(rig.clips.set_detune_cents(target, 3.0).empty());
+    CHECK(rig.audio().transpose == 0);
+    CHECK(rig.audio().detune_cents == 0.0);
+
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::high_quality).empty());
+    REQUIRE(rig.clips.set_transpose(target, 3).empty());
+    // Switching to Repitch keeps the setting, which then does not sound; back
+    // in High quality it returns.
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::repitch).empty());
+    CHECK(rig.audio().transpose == 3);
+    CHECK_FALSE(rig.clips.view().can_transpose);
+    CHECK(rig.audio().sounding_pitch_scale() == 1.0);
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::high_quality).empty());
+    CHECK(rig.audio().sounding_pitch_scale() == Approx(std::exp2(3.0 / 12.0)));
+
+    REQUIRE(rig.clips.set_stretch(target, false).empty());
+    CHECK_FALSE(rig.clips.view().can_transpose);
+    CHECK(rig.audio().sounding_pitch_scale() == 1.0);
+    // Back to zero is always allowed.
+    CHECK(rig.clips.set_transpose(target, 0).empty());
+}
+
+TEST_CASE("The transpose and detune sliders cover the ranges, in whole steps", "[app][AUD-43][UI-21]")
+{
+    ControlModel transpose(ClipModel::transpose_control());
+    transpose.set_value(100.0);
+    CHECK(transpose.value() == 48.0);
+    CHECK(transpose.display() == "48 st");
+    CHECK(transpose.set_text("-12 st"));
+    CHECK(transpose.value() == -12.0);
+    transpose.set_value(-100.0);
+    CHECK(transpose.value() == -48.0);
+    transpose.reset();
+    CHECK(transpose.value() == 0.0);
+
+    ControlModel detune(ClipModel::detune_control());
+    detune.set_value(75.0);
+    CHECK(detune.value() == 50.0);
+    CHECK(detune.display() == "50 ct");
+    detune.set_value(-75.0);
+    CHECK(detune.value() == -50.0);
 }
