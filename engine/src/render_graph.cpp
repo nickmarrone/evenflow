@@ -1524,6 +1524,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
     }
     // Every Destination is known by now; the Amounts come last.
+    for (const Lfo& lfo : project.modulators()) {
+        destinations_.add_lfo(lfo);
+    }
     for (const Track& track : project.tracks()) {
         for (const Lfo& lfo : track.modulators) {
             destinations_.add_lfo(lfo);

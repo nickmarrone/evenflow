@@ -13,8 +13,7 @@ enum class TrackId : std::uint64_t;
 enum class DeviceId : std::uint64_t;
 
 // Stable identities, unique across the Project like every other id, so a
-// Source can name a Modulator wherever it lives (on a Track now, on the
-// Project later).
+// Source can name a Modulator wherever it lives, on a Track or on the Project.
 enum class ModulatorId : std::uint64_t {};
 enum class AmountId : std::uint64_t {};
 

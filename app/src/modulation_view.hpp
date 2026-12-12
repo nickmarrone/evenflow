@@ -8,19 +8,23 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace evenflow::app {
 
-// The modulation area of the detail area (LFO-1, MOD-10, UI-5): the selected
-// track's LFOs at the left, each with its rate, a Map button that picks it as
-// the Source of a mapping, and a button that removes it; and at the right the
-// modulation panel, listing the selected LFO's Amounts with their Destination,
-// strength, curve and mode, and a button that removes each.
+// The modulation area of the detail area (LFO-1, MOD-10, UI-5): the Project's
+// LFOs and the selected track's at the left, each with its rate, a Map button
+// that picks it as the Source of a mapping, and a button that removes it; and
+// at the right the modulation panel, listing the selected LFO's Amounts with
+// their Destination, strength, curve and mode, and a button that removes each.
+// Each list scrolls when it is longer than the area.
 //
-// While a Source is picked, the mixer's strips offer to map their volume; the
-// Map button reads "Cancel" until a volume is clicked.
+// While a Source is picked, the mixer's strips offer to map their volume and
+// the chain its CV levels; the Map button reads "Cancel" until one is clicked.
+// When another track is selected meanwhile, the panel names the Source and has
+// the Cancel button.
 //
 // The rows are rebuilt when what they show changes, after the click that
 // changed it is over; the values follow the model ten times a second.
@@ -71,15 +75,26 @@ private:
     void done(std::string message);
     void rebuild();
     void show_values();
+    // The Source picked is an LFO that has no row here.
+    [[nodiscard]] bool maps_from_elsewhere() const;
 
     ModulationModel& model_;
     ModulationModel::View view_;
     // What the rows were built for: they are rebuilt when it changes.
     std::string structure_;
+    // The selected LFO that the list was last scrolled to.
+    std::optional<engine::ModulatorId> revealed_;
     std::string message_;
     juce::Label title_;
-    juce::TextButton add_lfo_{"+ LFO"};
+    juce::TextButton add_project_lfo_{"+ Project LFO"};
+    juce::TextButton add_track_lfo_{"+ Track LFO"};
     juce::Label panel_title_;
+    juce::TextButton cancel_{"Cancel"};
+    // The rows, each list within its viewport.
+    juce::Component lfo_list_;
+    juce::Component amount_list_;
+    juce::Viewport lfo_view_;
+    juce::Viewport amount_view_;
     std::vector<std::unique_ptr<LfoRow>> lfos_;
     std::vector<std::unique_ptr<AmountRow>> amounts_;
 };

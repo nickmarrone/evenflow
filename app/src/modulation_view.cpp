@@ -3,6 +3,7 @@
 #include "modulation_view.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 
 namespace evenflow::app {
@@ -13,8 +14,9 @@ constexpr int refreshes_per_second = 10;
 constexpr int row_height = 22;
 constexpr int row_gap = 2;
 constexpr int title_height = 22;
-constexpr int lfo_width = 360;
+constexpr int lfo_width = 400;
 constexpr int text_box_width = 64;
+constexpr int scroll_bar_width = 8;
 
 void keep_focus_away(juce::Button& button)
 {
@@ -51,12 +53,34 @@ ModulationView::AmountRow::AmountRow() : strength(ModulationModel::strength_cont
 ModulationView::ModulationView(ModulationModel& model) : model_(model)
 {
     title_.setText("Modulation", juce::dontSendNotification);
-    add_lfo_.setTooltip("Adds a sine LFO to the selected track");
-    keep_focus_away(add_lfo_);
-    add_lfo_.onClick = [this] { done(model_.add_lfo(view_.target)); };
+    add_project_lfo_.setTooltip("Adds a sine LFO to the Project, whichever track is selected");
+    add_project_lfo_.onClick = [this] { done(model_.add_lfo(view_.project)); };
+    add_track_lfo_.setTooltip("Adds a sine LFO to the selected track");
+    add_track_lfo_.onClick = [this] {
+        if (view_.track) {
+            done(model_.add_lfo(*view_.track));
+        }
+    };
+    cancel_.setTooltip("Stops mapping");
+    cancel_.onClick = [this] {
+        model_.cancel_mapping();
+        triggerAsyncUpdate();
+    };
+    for (auto* button : {&add_project_lfo_, &add_track_lfo_, &cancel_}) {
+        keep_focus_away(*button);
+    }
     addAndMakeVisible(title_);
-    addAndMakeVisible(add_lfo_);
+    addAndMakeVisible(add_project_lfo_);
+    addAndMakeVisible(add_track_lfo_);
     addAndMakeVisible(panel_title_);
+    addChildComponent(cancel_);
+    for (auto [view, list] : {std::pair{&lfo_view_, &lfo_list_},
+                              std::pair{&amount_view_, &amount_list_}}) {
+        view->setViewedComponent(list, false);
+        view->setScrollBarsShown(true, false);
+        view->setScrollBarThickness(scroll_bar_width);
+        addAndMakeVisible(view);
+    }
     refresh();
     startTimerHz(refreshes_per_second);
 }
@@ -80,6 +104,7 @@ void ModulationView::handleAsyncUpdate()
 void ModulationView::done(std::string message)
 {
     message_ = std::move(message);
+    resized(); // the lists make room for it
     repaint();
     // The rows follow once the click that made the edit is over: an edit can
     // remove the row the click was on.
@@ -89,13 +114,13 @@ void ModulationView::done(std::string message)
 void ModulationView::refresh()
 {
     ModulationModel::View view = model_.view();
-    if (view.shown != view_.shown || view.target != view_.target) {
+    if ((view.project != view_.project || view.track != view_.track) && !message_.empty()) {
         message_.clear(); // what was said was about another track
+        resized();
+        repaint();
     }
     view_ = std::move(view);
-    std::string structure = view_.shown ? std::to_string(view_.target.project) + ":"
-                                              + std::to_string(static_cast<std::uint64_t>(view_.target.track))
-                                        : std::string("none");
+    std::string structure = std::to_string(view_.project.project);
     for (const auto& lfo : view_.lfos) {
         structure += ",l" + std::to_string(static_cast<std::uint64_t>(lfo.id));
     }
@@ -125,22 +150,23 @@ void ModulationView::rebuild()
             model_.select(id);
             triggerAsyncUpdate();
         };
-        row->rate.onValueChange = [this, id, &r] {
-            done(model_.set_lfo_rate(view_.target, id, r.rate.getValue(), r.rate.gesture()));
+        const ModulationModel::Target target = lfo.target;
+        row->rate.onValueChange = [this, target, id, &r] {
+            done(model_.set_lfo_rate(target, id, r.rate.getValue(), r.rate.gesture()));
         };
         row->map.onClick = [this, id] {
-            if (model_.mapping()) {
+            if (view_.mapping == id) {
                 model_.cancel_mapping();
             } else {
                 model_.start_mapping(id);
             }
             triggerAsyncUpdate();
         };
-        row->remove.onClick = [this, id] { done(model_.remove_lfo(view_.target, id)); };
-        addAndMakeVisible(row->name);
-        addAndMakeVisible(row->rate);
-        addAndMakeVisible(row->map);
-        addAndMakeVisible(row->remove);
+        row->remove.onClick = [this, target, id] { done(model_.remove_lfo(target, id)); };
+        lfo_list_.addAndMakeVisible(row->name);
+        lfo_list_.addAndMakeVisible(row->rate);
+        lfo_list_.addAndMakeVisible(row->map);
+        lfo_list_.addAndMakeVisible(row->remove);
         lfos_.push_back(std::move(row));
     }
     for (const auto& amount : view_.amounts) {
@@ -153,27 +179,47 @@ void ModulationView::rebuild()
                                      r.strength.gesture()));
         };
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
-        addAndMakeVisible(row->destination);
-        addAndMakeVisible(row->strength);
-        addAndMakeVisible(row->curve);
-        addAndMakeVisible(row->mode);
-        addAndMakeVisible(row->remove);
+        amount_list_.addAndMakeVisible(row->destination);
+        amount_list_.addAndMakeVisible(row->strength);
+        amount_list_.addAndMakeVisible(row->curve);
+        amount_list_.addAndMakeVisible(row->mode);
+        amount_list_.addAndMakeVisible(row->remove);
         amounts_.push_back(std::move(row));
     }
     resized();
     repaint();
+    // A newly selected LFO, such as one just added, comes into view.
+    if (view_.selected != revealed_) {
+        revealed_ = view_.selected;
+        for (std::size_t n = 0; n < lfos_.size(); ++n) {
+            if (lfos_[n]->id == revealed_) {
+                const int top = static_cast<int>(n) * (row_height + row_gap);
+                const int bottom = top + row_height + row_gap;
+                const int seen = lfo_view_.getViewPositionY();
+                lfo_view_.setViewPosition(0, std::max(std::min(seen, top),
+                                                      bottom - lfo_view_.getHeight()));
+            }
+        }
+    }
+}
+
+bool ModulationView::maps_from_elsewhere() const
+{
+    return view_.mapping
+           && std::ranges::count(view_.lfos, *view_.mapping, &ModulationModel::LfoView::id) == 0;
 }
 
 void ModulationView::show_values()
 {
-    add_lfo_.setEnabled(view_.shown);
+    add_track_lfo_.setEnabled(view_.track.has_value());
+    cancel_.setVisible(maps_from_elsewhere());
     for (std::size_t n = 0; n < lfos_.size() && n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
         LfoRow& row = *lfos_[n];
         row.name.setButtonText(juce::String(lfo.name + " " + lfo.waveform));
         row.name.setToggleState(view_.selected == lfo.id, juce::dontSendNotification);
         row.rate.setValue(lfo.rate_hz, juce::dontSendNotification);
-        const bool picked = view_.mapping && view_.selected == lfo.id;
+        const bool picked = view_.mapping == lfo.id;
         row.map.setButtonText(picked ? "Cancel" : "Map");
         row.map.setToggleState(picked, juce::dontSendNotification);
     }
@@ -187,13 +233,16 @@ void ModulationView::show_values()
         row.mode.setText(juce::String(amount.mode), juce::dontSendNotification);
     }
     juce::String panel = "Mappings";
-    if (view_.selected) {
+    if (maps_from_elsewhere()) {
+        panel = "Click a volume in the mixer or a CV level to map "
+                + juce::String(view_.mapping_source);
+    } else if (view_.selected) {
         const auto lfo = std::ranges::find(view_.lfos, *view_.selected, &ModulationModel::LfoView::id);
         if (lfo != view_.lfos.end()) {
             panel = juce::String(lfo->name) + " mappings";
         }
         if (view_.amounts.empty()) {
-            panel += view_.mapping ? ": click a volume in the mixer or a CV level"
+            panel += view_.mapping == view_.selected ? ": click a volume in the mixer or a CV level"
                                    : ": none (press Map)";
         }
     } else if (!view_.lfos.empty()) {
@@ -218,11 +267,31 @@ void ModulationView::paint(juce::Graphics& g)
 void ModulationView::resized()
 {
     auto area = getLocalBounds().reduced(4, 2);
+    if (!message_.empty()) {
+        area.removeFromBottom(row_height);
+    }
     auto left = area.removeFromLeft(lfo_width);
     area.removeFromLeft(8);
     auto header = left.removeFromTop(title_height);
-    add_lfo_.setBounds(header.removeFromRight(60));
+    add_track_lfo_.setBounds(header.removeFromRight(90));
+    header.removeFromRight(4);
+    add_project_lfo_.setBounds(header.removeFromRight(100));
     title_.setBounds(header);
+    auto panel_header = area.removeFromTop(title_height);
+    cancel_.setBounds(panel_header.removeFromRight(64));
+    panel_title_.setBounds(panel_header);
+
+    // A list as wide as its viewport, less the scroll bar, and as high as its
+    // rows; its scroll position stays.
+    const auto lay_out = [](juce::Viewport& view, juce::Component& list,
+                            juce::Rectangle<int> bounds, std::size_t rows) {
+        view.setBounds(bounds);
+        list.setSize(std::max(0, bounds.getWidth() - scroll_bar_width),
+                     static_cast<int>(rows) * (row_height + row_gap));
+        return list.getLocalBounds();
+    };
+    left = lay_out(lfo_view_, lfo_list_, left, lfos_.size());
+    area = lay_out(amount_view_, amount_list_, area, amounts_.size());
     for (auto& row : lfos_) {
         left.removeFromTop(row_gap);
         auto line = left.removeFromTop(row_height);
@@ -230,11 +299,10 @@ void ModulationView::resized()
         line.removeFromRight(4);
         row->map.setBounds(line.removeFromRight(56));
         line.removeFromRight(4);
-        row->name.setBounds(line.removeFromLeft(96));
+        row->name.setBounds(line.removeFromLeft(130));
         line.removeFromLeft(4);
         row->rate.setBounds(line);
     }
-    panel_title_.setBounds(area.removeFromTop(title_height));
     for (auto& row : amounts_) {
         area.removeFromTop(row_gap);
         auto line = area.removeFromTop(row_height);

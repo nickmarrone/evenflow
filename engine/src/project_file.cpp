@@ -271,6 +271,22 @@ std::string monitor_name(MidiMonitor monitor)
     return "off";
 }
 
+// Adds the Modulators (LFO-1) of a track or of the Project to what describes it.
+void add_modulators(Value& value, const std::vector<Lfo>& lfos)
+{
+    if (lfos.empty()) {
+        return;
+    }
+    Value& modulators = value.add("modulators", Value::array());
+    for (const Lfo& lfo : lfos) {
+        Value& entry = modulators.push(Value::object(true));
+        entry.add("id", id_value(lfo.id));
+        entry.add("kind", Value::string("lfo"));
+        entry.add("waveform", Value::string("sine"));
+        entry.add("rate_hz", Value::number(lfo.rate_hz));
+    }
+}
+
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
@@ -310,16 +326,7 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
         input.add("monitor", Value::string(monitor_name(track.midi_input.monitor)));
     }
     // The track's Modulators (LFO-1), only when it has some.
-    if (!track.modulators.empty()) {
-        Value& modulators = value.add("modulators", Value::array());
-        for (const Lfo& lfo : track.modulators) {
-            Value& entry = modulators.push(Value::object(true));
-            entry.add("id", id_value(lfo.id));
-            entry.add("kind", Value::string("lfo"));
-            entry.add("waveform", Value::string("sine"));
-            entry.add("rate_hz", Value::number(lfo.rate_hz));
-        }
-    }
+    add_modulators(value, track.modulators);
     // Clips name their Scene by id, so moving a Scene changes only the
     // Scenes' order, not every track. The clips of an Audio Track are audio
     // clips and those of a MIDI Track MIDI clips.
@@ -852,6 +859,7 @@ struct ProjectFileAccess {
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
         }
+        read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
                 project.amounts_.push_back(read_amount(amount, project, ids));
@@ -943,11 +951,7 @@ private:
             track.midi_input.monitor = *found;
         }
 
-        if (value.find("modulators") != nullptr) {
-            for (const Value& modulator : array(value, "modulators")) {
-                track.modulators.push_back(read_lfo(modulator, ids));
-            }
-        }
+        read_modulators(value, track.modulators, ids);
 
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
@@ -1035,14 +1039,23 @@ private:
         return lfo;
     }
 
+    // The Modulators of the track or of the Project that `value` describes.
+    static void read_modulators(const Value& value, std::vector<Lfo>& modulators, Ids& ids)
+    {
+        if (value.find("modulators") != nullptr) {
+            for (const Value& modulator : array(value, "modulators")) {
+                modulators.push_back(read_lfo(modulator, ids));
+            }
+        }
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
         amount.id = AmountId{ids.take(value)};
         amount.source = ModulatorId{whole_number(value, "source")};
-        TrackId home{};
         try {
-            home = project.lfo_track(amount.source);
+            (void)project.lfo(amount.source);
         } catch (const std::out_of_range&) {
             invalid(member(value, "source"), "there is no Modulator " +
                                                  std::to_string(whole_number(value, "source")));
@@ -1060,14 +1073,10 @@ private:
             invalid(member(destination, "kind"),
                     "a Destination's kind is \"track_volume\" or \"cv_level\"");
         }
-        std::optional<TrackId> track;
         try {
-            track = project.destination_track(amount.destination);
+            (void)project.destination_track(amount.destination);
         } catch (const std::out_of_range&) {
             invalid(member(destination, which), "there is no such Destination");
-        }
-        if (track != home) {
-            invalid(member(destination, which), "an LFO drives Destinations on its own track");
         }
         if (text(value, "mode") != "offset") {
             invalid(member(value, "mode"), "an Amount's mode is \"offset\"");
@@ -1280,6 +1289,8 @@ std::string project_document(const Project& project)
     for (const Track& track : project.tracks()) {
         tracks.push(track_value(track, project.scenes()));
     }
+    // The Project's own Modulators (LFO-1), only when it has some.
+    add_modulators(root, project.modulators());
     // The Amounts (ADR 0010), one to a line, only when there are some.
     if (!project.amounts().empty()) {
         Value& modulation = root.add("modulation", Value::array());

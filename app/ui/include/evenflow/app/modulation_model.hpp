@@ -18,14 +18,16 @@
 namespace evenflow::app {
 
 // What the modulation area of the detail area shows and does (LFO-1, MOD-10,
-// UI-5), without widgets: the selected track's LFOs, the mapping workflow, and
-// the modulation panel, which lists the selected LFO's Amounts.
+// UI-5), without widgets: the Project's LFOs and the selected track's, the
+// mapping workflow, and the modulation panel, which lists the selected LFO's
+// Amounts.
 //
 // To map (MOD-10), the user picks a Source with start_mapping() and then clicks
 // a parameter; the view of that parameter calls the click function for it
 // (click_track_volume(), click_cv_level()) while mapping() is true, instead of
-// moving it. The click makes an Offset of ModulationAmount::default_strength and ends the
-// workflow, whether or not it mapped.
+// moving it. The click makes an Offset of ModulationAmount::default_strength
+// and ends the workflow, whether or not it mapped. Until then the user may
+// select other tracks, to get at their parameters (MOD-11).
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
 // at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
@@ -38,16 +40,20 @@ class ModulationModel {
 public:
     explicit ModulationModel(ProjectSession& session);
 
-    // A track, by identity, in the Project that was open when it was made.
+    // What holds Modulators: a track, by identity, or, without one, the
+    // Project itself; in the Project that was open when it was made.
     struct Target {
         std::uint64_t project = 0;
-        engine::TrackId track{};
+        std::optional<engine::TrackId> track;
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
 
     struct LfoView {
         engine::ModulatorId id{};
-        // "LFO 1", "LFO 2", ... by its place on the track.
+        // Where it is.
+        Target target;
+        // "LFO 1", "LFO 2", ... by its place on the track; "Project LFO 1",
+        // ... for the Project's.
         std::string name;
         std::string waveform;
         double rate_hz = engine::Lfo::default_rate_hz;
@@ -65,25 +71,29 @@ public:
     };
 
     struct View {
-        // False when no track is selected.
-        bool shown = false;
-        Target target;
+        // The Project, and the selected track if there is one.
+        Target project;
+        std::optional<Target> track;
         std::string track_name;
+        // The Project's LFOs, then the track's.
         std::vector<LfoView> lfos;
-        // The LFO the panel is for, if one of the track's is selected.
+        // The LFO the panel is for, if one of these is selected.
         std::optional<engine::ModulatorId> selected;
         std::vector<AmountView> amounts;
-        // A Source is picked and the next parameter clicked maps it.
-        bool mapping = false;
+        // The Source that is picked, which the next parameter clicked maps. It
+        // may be on a track that is not the selected one.
+        std::optional<engine::ModulatorId> mapping;
+        // Its name, such as "Drums: LFO 1"; empty without one.
+        std::string mapping_source;
     };
 
-    // The selected track's LFOs (of the clip's or Slot's track too), and the
-    // selected one's Amounts.
+    // The LFOs of the Project and of the selected track (the clip's or Slot's
+    // track too), and the selected one's Amounts.
     [[nodiscard]] View view() const;
 
     // ---- LFOs (LFO-1) -------------------------------------------------------
 
-    // Adds a sine LFO at 1 Hz after the track's others, and selects it.
+    // Adds a sine LFO at 1 Hz after the target's others, and selects it.
     std::string add_lfo(const Target& target);
     // Removes the LFO and its Amounts, as one step.
     std::string remove_lfo(const Target& target, engine::ModulatorId lfo);
@@ -129,7 +139,10 @@ private:
         engine::ModulatorId lfo{};
     };
 
-    [[nodiscard]] const engine::Track* find(const Target& target) const;
+    // The target's LFOs; null if it is gone.
+    [[nodiscard]] const std::vector<engine::Lfo>* find(const Target& target) const;
+    // Why the LFO cannot be edited there; empty if it can.
+    [[nodiscard]] std::string missing(const Target& target, engine::ModulatorId lfo) const;
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
     // What every click does: ends the workflow, and adds an Offset from the
