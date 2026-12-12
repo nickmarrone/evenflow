@@ -129,9 +129,10 @@ public:
     // UI thread: the peaks since the last read (they start again) and the
     // latest RMS. Only one thread may read.
     [[nodiscard]] LevelReading read() noexcept;
+    PublishedLevel() = default;
     // Audio thread: takes over what `previous` holds, when a graph replaces
-    // another.
-    void take_over_from(PublishedLevel& previous) noexcept EVENFLOW_REALTIME;
+    // another. Its peaks start again, so that the UI sees each once.
+    PublishedLevel& operator=(PublishedLevel&& previous) noexcept EVENFLOW_REALTIME;
 
 private:
     static void raise(std::atomic<double>& peak, double value) noexcept EVENFLOW_REALTIME

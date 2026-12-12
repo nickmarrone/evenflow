@@ -253,12 +253,21 @@ TEST_CASE("A plugin that will not load is loading, then missing; one not install
     rig.launch_all();
     rig.run(2);
     // Each is posted as missing once (PLG-50), and the track plays silence.
-    std::size_t reported = 0;
-    for (const Problem& problem : rig.problems()) {
-        reported += problem.kind == ProblemKind::missing_plugin ? 1 : 0;
-    }
-    CHECK(reported == 2);
+    const auto missing_posted = [&rig] {
+        std::size_t posted = 0;
+        for (const Problem& problem : rig.problems()) {
+            posted += problem.kind == ProblemKind::missing_plugin ? 1 : 0;
+        }
+        return posted;
+    };
+    CHECK(missing_posted() == 2);
     CHECK(silent(rig.left, 0, rig.left.size()));
+
+    // An edit that leaves them missing does not post them again.
+    (void)rig.project.add_audio_track("New");
+    rig.update();
+    rig.run(2);
+    CHECK(missing_posted() == 0);
 }
 
 TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no block, and stays loaded",
