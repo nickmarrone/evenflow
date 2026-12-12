@@ -415,6 +415,9 @@ private:
             bytes += read;
             remaining -= static_cast<std::size_t>(read);
         }
+        // Like many plugins, it takes the values as it reads them, before it
+        // knows the rest is sound: a state it refuses may leave it changed.
+        self(plugin)->core_.values() = values;
         // The padding must be there whole, and as it was made.
         const std::size_t padding = state_padding();
         std::vector<char> piece(4096);
@@ -430,7 +433,6 @@ private:
                 }
             }
         }
-        self(plugin)->core_.values() = values;
         return true;
     }
 
@@ -450,7 +452,7 @@ private:
         if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0) {
             return &note_ports;
         }
-        if (std::strcmp(id, CLAP_EXT_STATE) == 0) {
+        if (std::strcmp(id, CLAP_EXT_STATE) == 0 && environment(no_state_env).empty()) {
             return &state;
         }
         return nullptr;

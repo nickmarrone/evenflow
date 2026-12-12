@@ -344,20 +344,7 @@ double gain_of(Sandbox& sandbox, SandboxSlot slot)
     return found->value;
 }
 
-// Sets an environment variable for the plugins the Sandbox starts, and clears it.
-class ScopedEnvironment {
-public:
-    ScopedEnvironment(const char* name, const std::string& value) : name_(name)
-    {
-        tp::set_environment(name, value);
-    }
-    ~ScopedEnvironment() { tp::clear_environment(name_); }
-    ScopedEnvironment(const ScopedEnvironment&) = delete;
-    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
-
-private:
-    const char* name_;
-};
+using evenflow::test_plugins::ScopedEnvironment;
 
 } // namespace
 

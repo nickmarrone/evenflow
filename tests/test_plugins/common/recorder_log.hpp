@@ -77,6 +77,8 @@ inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
 inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
+// Set to anything: a plugin offers no state extension, as some plugins do not.
+inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
 
 // The value of an environment variable; empty if it is not set.
 inline std::string environment(const char* name)
