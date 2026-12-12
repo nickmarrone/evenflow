@@ -22,6 +22,7 @@ add_executable(evenflow_tests
     app/midi_port_settings_test.cpp
     app/mixer_model_test.cpp
     app/note_editor_model_test.cpp
+    app/parameter_panel_model_test.cpp
     app/plugin_catalog_test.cpp
     app/plugin_locations_test.cpp
     app/plugin_manager_test.cpp
@@ -29,6 +30,7 @@ add_executable(evenflow_tests
     app/plugin_settings_model_test.cpp
     app/plugin_settings_test.cpp
     app/project_session_test.cpp
+    app/plugin_state_session_test.cpp
     app/status_model_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp
@@ -56,6 +58,7 @@ add_executable(evenflow_tests
     engine/launch_quantization_test.cpp
     engine/loopback_device_test.cpp
     engine/collect_test.cpp
+    engine/plugin_state_files_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
     engine/midi_playback_test.cpp
@@ -86,6 +89,8 @@ add_executable(evenflow_tests
     plugins/recorder_log_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/plugin_effect_playback_test.cpp
+    plugins/plugin_loading_test.cpp
+    plugins/plugin_state_test.cpp
     plugins/sandbox_test.cpp
     plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp

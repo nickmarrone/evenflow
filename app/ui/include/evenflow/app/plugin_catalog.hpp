@@ -40,6 +40,7 @@ struct InstrumentStatus {
         not_found, // the scan did not find it: the Project keeps it (PLG-50)
         no_host,   // the Sandbox program is missing, so no plugin can play
         not_loaded, // installed, but it would not load (PLG-50)
+        loading,   // installed, and the engine is still loading it (PLG-13)
     };
     State state = State::scanning;
     // For the chain area: the plugin's name and, when it cannot play, why.

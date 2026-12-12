@@ -20,6 +20,7 @@ add_library(evenflow_app_ui
     ui/src/midi_port_settings_model.cpp
     ui/src/mixer_model.cpp
     ui/src/note_editor_model.cpp
+    ui/src/parameter_panel_model.cpp
     ui/src/plugin_catalog.cpp
     ui/src/plugin_locations.cpp
     ui/src/plugin_manager.cpp
@@ -95,6 +96,7 @@ if(EVENFLOW_WITH_JACK)
         src/chain_view.cpp
         src/clip_view.cpp
         src/note_editor_view.cpp
+        src/parameter_panel.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
         src/juce_audio_backend.cpp

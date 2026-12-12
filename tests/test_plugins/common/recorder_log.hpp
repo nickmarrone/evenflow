@@ -34,8 +34,20 @@
 //     param_value   offset param port channel key note_id value  (CLAP: plain value;
 //                                                                 VST3: normalised)
 //     param_mod     offset param port channel key note_id amount (CLAP only)
+//     process       (only with EVENFLOW_TEST_PLUGIN_LOG_PROCESS set, see below)
 //     crash         trigger (note or param), mode (abort or null_write); written and
 //                   flushed just before the plugin crashes
+//
+// Process calls. With EVENFLOW_TEST_PLUGIN_LOG_PROCESS set (to anything but empty)
+// an instance also writes a `process` line, with no fields of its own, for each
+// process call, so a test can count the blocks a plugin was given: none for a
+// device that is switched off (TRK-3). Unset, nothing changes.
+//
+// Slow loads. With EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS set to a number of
+// milliseconds, a CLAP plugin waits that long in its init() call, as a plugin that
+// takes long to load does (PLG-13). Like the log path, it is read when an
+// instance is created, in the Sandbox process, which inherits the environment
+// of the process that started it, so a test sets it before the Sandbox starts.
 //
 // The writer buffers a block's lines and writes them with one call at
 // end_block(), so lines never interleave between instances or processes and the
@@ -62,6 +74,11 @@
 namespace evenflow::test_plugins {
 
 inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
+inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
+inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
+inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
+// Set to anything: a plugin offers no state extension, as some plugins do not.
+inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
 
 // The value of an environment variable; empty if it is not set.
 inline std::string environment(const char* name)
@@ -79,6 +96,40 @@ inline std::string environment(const char* name)
     const char* value = std::getenv(name);
     return value != nullptr ? std::string{value} : std::string{};
 #endif
+}
+
+// How long a plugin takes to load, in milliseconds (EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS);
+// 0 if it is not set or is not a number.
+inline std::int64_t load_delay_ms()
+{
+    const std::string text = environment(load_delay_env);
+    if (text.empty()) {
+        return 0;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text.c_str(), &end, 10);
+    return end != text.c_str() && value > 0 ? static_cast<std::int64_t>(value) : 0;
+}
+
+// How many bytes of a fixed pattern a plugin's state carries after its parameter
+// values (EVENFLOW_TEST_PLUGIN_STATE_PADDING), so a test can make a state larger
+// than a host's chunks; 0 if it is not set or is not a number. A plugin refuses a
+// state whose pattern is not whole.
+inline std::size_t state_padding()
+{
+    const std::string text = environment(state_padding_env);
+    if (text.empty()) {
+        return 0;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text.c_str(), &end, 10);
+    return end != text.c_str() && value > 0 ? static_cast<std::size_t>(value) : 0;
+}
+
+// The byte at `index` of the state's padding.
+inline char state_padding_byte(std::size_t index)
+{
+    return static_cast<char>((index * 31 + 7) & 0xff);
 }
 
 class RecorderLog
@@ -105,6 +156,7 @@ public:
 #else
         file_ = std::fopen(path.c_str(), "ab");
 #endif
+        log_process_ = !environment(recorder_log_process_env).empty();
         if (file_ == nullptr) {
             return;
         }
@@ -137,6 +189,9 @@ public:
     {
         block_ = next_block_++;
         frames_ = frames;
+        if (log_process_) {
+            event("process", {});
+        }
     }
 
     // Writes out what this block recorded. Call it before the process call returns.
@@ -213,6 +268,7 @@ private:
     std::string plugin_;
     std::int64_t instance_;
     std::FILE* file_ = nullptr;
+    bool log_process_ = false;
     std::string pending_;
     std::int64_t block_ = -1;
     std::int64_t next_block_ = 0;

@@ -16,6 +16,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 - **PRJ-11** *Save As* creates a new Project folder holding one document, and copies the media into it, using hard links where the file system allows.
 - **PRJ-12** *Collect* copies every file referenced in place into `media/` and updates the references.
 - **PRJ-13** Plugin state is written to `state/<id>.bin` when the Project is saved and when autosaved. A plugin whose state cannot be read is loaded with its defaults and flagged.
+  - *Clarification (proposed).* "When autosaved" means into the recovery copy, `autosave/state/<id>.bin`, never over `state/`, which holds what the user saved (PRJ-22); restoring the copy reads it first. A plugin that is missing, or whose state was refused, has its file left exactly as it is by every save and autosave.
 
 ## Autosave and recovery
 

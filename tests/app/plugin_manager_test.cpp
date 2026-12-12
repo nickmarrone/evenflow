@@ -81,7 +81,8 @@ struct Rig {
                 .folders = plugins.folders(),
                 .cache_file = plugin_scan_cache_file(settings.path()),
                 .scan_timeout = std::chrono::seconds(60),
-                .sandbox_wait = std::chrono::seconds(10)};
+                .sandbox_wait = std::chrono::seconds(10),
+                .loading = evenflow::engine::PluginLoading::blocking};
     }
 
     // The loudest sample over `blocks` blocks.
@@ -196,7 +197,8 @@ TEST_CASE("An installed Instrument that will not load says so, and stays a probl
     catalog.scan_done(found);
     rig.engine.set_plugin_hosting({.sandbox = evenflow::test::real_programs().sandbox,
                                    .plugins = catalog.plugins(),
-                                   .wait = std::chrono::seconds(10)});
+                                   .wait = std::chrono::seconds(10),
+                                   .loading = evenflow::engine::PluginLoading::blocking});
 
     ChainModel chain(rig.session, rig.engine, catalog);
     const auto view = chain.view();

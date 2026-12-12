@@ -12,13 +12,16 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <optional>
 #include <string>
 
 using evenflow::engine::Autosaver;
 using evenflow::engine::autosave_document_path;
 using evenflow::engine::BackgroundWorker;
 using evenflow::engine::discard_recovery;
+using evenflow::engine::autosave_state_folder;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::read_recovery;
@@ -189,4 +192,120 @@ TEST_CASE("A failed write is reported and tried again", "[engine][PRJ-20]")
     s.autosaver.wait_idle();
     CHECK_FALSE(s.autosaver.last_error());
     CHECK(fs::exists(autosave_document_path(s.folder.path())));
+}
+
+// ---- Plugin state (PRJ-13, PRJ-22) ------------------------------------------------
+
+namespace {
+
+evenflow::engine::PluginInfo effect_plugin(std::string id)
+{
+    evenflow::engine::PluginInfo info;
+    info.file = "/plugins/" + id + ".clap";
+    info.name = id;
+    info.id = std::move(id);
+    info.features = {"audio-effect"};
+    return info;
+}
+
+std::string write_text(const fs::path& file, const std::string& bytes)
+{
+    fs::create_directories(file.parent_path());
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << bytes;
+    return bytes;
+}
+
+fs::path state_file(const fs::path& folder, evenflow::engine::DeviceId device)
+{
+    return folder / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
+}
+
+// A saved Project with two plugins: `loaded` gives state, `missing` does not.
+struct WithPlugins : Saved {
+    evenflow::engine::TrackId track = project.add_audio_track("FX");
+    evenflow::engine::DeviceId loaded = project.add_plugin_effect(track, effect_plugin("org.example.a"));
+    evenflow::engine::DeviceId missing = project.add_plugin_effect(track, effect_plugin("org.example.b"));
+    int asked = 0;
+
+    [[nodiscard]] evenflow::engine::PluginStateSource source(std::string bytes = "live")
+    {
+        return {.current = [this, bytes = std::move(bytes)](evenflow::engine::DeviceId device)
+                    -> std::optional<std::string> {
+            ++asked;
+            if (device == loaded) {
+                return bytes;
+            }
+            return std::nullopt;
+        }, .folders = {}};
+    }
+};
+
+} // namespace
+
+TEST_CASE("Autosave writes plugin state into autosave/state, never over state/",
+          "[engine][PRJ-13][PRJ-20][PRJ-22]")
+{
+    WithPlugins s;
+    // What the user saved, for both plugins.
+    save_project(s.project, {},
+                 {.current = [&](evenflow::engine::DeviceId) { return std::optional<std::string>{"saved"}; },
+                  .folders = {}});
+    fs::last_write_time(s.folder.path() / "project.json", fs::file_time_type::clock::now() - 30s);
+    const fs::path saved_missing = state_file(s.folder.path() / "state", s.missing);
+    fs::last_write_time(saved_missing, fs::file_time_type::clock::now() - 24h);
+    const auto saved_time = fs::last_write_time(saved_missing);
+    s.autosaver.saved(project_document(s.project), start);
+    s.autosaver.wait_idle();
+
+    (void)s.project.add_audio_track("Changed");
+    REQUIRE(s.autosaver.poll(s.project, start + 60s, s.source("live")));
+    s.autosaver.wait_idle();
+
+    const fs::path recovery = autosave_state_folder(s.folder.path());
+    CHECK(text_of(state_file(recovery, s.loaded)) == "live");
+    // The one with none to give has no recovery file, and what was saved for
+    // both is as it was, to the byte and the time.
+    CHECK_FALSE(fs::exists(state_file(recovery, s.missing)));
+    CHECK(text_of(state_file(s.folder.path() / "state", s.loaded)) == "saved");
+    CHECK(text_of(saved_missing) == "saved");
+    CHECK(fs::last_write_time(saved_missing) == saved_time);
+    CHECK(recovery_available(s.folder.path()));
+}
+
+TEST_CASE("Autosave asks the plugins for state only when it writes a copy",
+          "[engine][PRJ-13][PRJ-20][RT-1]")
+{
+    WithPlugins s;
+    s.autosaver.watch(s.folder.path(), project_document(s.project), start);
+    // Nothing changed: no copy, and no round trip to the plugins.
+    CHECK_FALSE(s.autosaver.poll(s.project, start + 60s, s.source()));
+    CHECK(s.asked == 0);
+    (void)s.project.add_audio_track("Changed");
+    CHECK_FALSE(s.autosaver.poll(s.project, start + 90s, s.source()));
+    CHECK(s.asked == 0);
+    CHECK(s.autosaver.poll(s.project, start + 120s, s.source()));
+    CHECK(s.asked == 2); // each plugin once
+    s.autosaver.wait_idle();
+}
+
+TEST_CASE("Autosave removes recovery state of devices that are gone, and Save removes it all",
+          "[engine][PRJ-13][PRJ-21]")
+{
+    WithPlugins s;
+    s.autosaver.watch(s.folder.path(), project_document(s.project), start);
+    const fs::path recovery = autosave_state_folder(s.folder.path());
+    (void)write_text(state_file(recovery, evenflow::engine::DeviceId{9999}), "of a removed device");
+
+    (void)s.project.add_audio_track("Changed");
+    REQUIRE(s.autosaver.poll(s.project, start + 60s, s.source()));
+    s.autosaver.wait_idle();
+    CHECK(fs::exists(state_file(recovery, s.loaded)));
+    CHECK_FALSE(fs::exists(state_file(recovery, evenflow::engine::DeviceId{9999})));
+
+    s.autosaver.saved(project_document(s.project), start + 61s);
+    s.autosaver.wait_idle();
+    CHECK_FALSE(fs::exists(autosave_document_path(s.folder.path())));
+    CHECK_FALSE(fs::exists(recovery));
+    discard_recovery(s.folder.path()); // and once more is harmless
 }
