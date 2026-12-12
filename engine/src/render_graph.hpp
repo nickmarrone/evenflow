@@ -77,6 +77,9 @@ struct StretchPlan {
     bool loop = false;
     double loop_start_tick = 0.0;
     double loop_end_tick = 0.0; // after loop_start_tick
+    // High quality: the factor the pitch is moved by (AUD-43), exactly 1
+    // where there is no transposition. The stretchers are made for it.
+    double pitch_scale = 1.0;
 
     // Whether a clip in the middle of playing plays the same audio at the same
     // ticks under either plan (but for an end marker it has yet to reach).
@@ -205,6 +208,14 @@ struct Voice {
     EVENFLOW_REALTIME
 {
     return std::abs(ticks_per_frame * frames_per_tick - 1.0) <= 1.0e-9;
+}
+
+// Whether a stretched voice in High quality plays its source directly (AUD-32):
+// at its own speed, and not transposed or detuned (AUD-43).
+[[nodiscard]] inline bool plays_directly(const StretchPlan& plan, double ticks_per_frame,
+                                         double frames_per_tick) noexcept EVENFLOW_REALTIME
+{
+    return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
 }
 
 // A launch or stop waiting for its quantization boundary (TR-12).
@@ -564,9 +575,10 @@ using AudioSelector =
     std::function<std::shared_ptr<const AudioData>(const std::shared_ptr<const AudioData>&)>;
 
 // Gives the stretchers of a track that holds a clip in High quality (AUD-30),
-// the same for the track in every graph; or null, and the clip plays with
+// the same for the track and pitch setting (AUD-43) in every graph; or null, and the clip plays with
 // Repitch.
-using StretcherSelector = std::function<std::shared_ptr<StretcherPool>(TrackId)>;
+using StretcherSelector =
+    std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
 // Gives the instance that plays a plugin in a chain, or null if it cannot play
 // (PluginHost::resolve()).

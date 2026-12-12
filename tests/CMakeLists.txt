@@ -43,6 +43,7 @@ add_executable(evenflow_tests
     engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp
+    engine/transpose_test.cpp
     engine/live_tempo_test.cpp
     engine/decode_cache_test.cpp
     engine/durable_file_test.cpp

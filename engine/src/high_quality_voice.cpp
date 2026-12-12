@@ -204,7 +204,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     if (voice.ratio == 0.0) {
         prime(voice, ticks_per_frame);
         // At its own speed, it plays the file from its first frame.
-        voice.start_direct(at_own_speed(ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, hint)),
+        voice.start_direct(plays_directly(plan, ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, hint)),
                            plan.map.frame_at(voice.tick, hint), fade_frames);
     }
     // As in render_stretched(): the voice is at tick + elapsed * rate, a new
@@ -258,7 +258,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
             const double in_clip = wrap_into_loop(plan, tick);
             double read = 0.0;
             const double direct = voice.follow_speed(
-                at_own_speed(voice.rate, plan.map.frames_per_tick_at(in_clip, hint)),
+                plays_directly(plan, voice.rate, plan.map.frames_per_tick_at(in_clip, hint)),
                 plan.map.frame_at(in_clip, hint), fade_frames, read);
             if (direct != 0.0) {
                 const double direct_left = interpolate(source_left, size, read);

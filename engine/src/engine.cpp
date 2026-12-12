@@ -394,20 +394,25 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     return converted_.back().audio;
 }
 
-std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track)
+std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track, const PitchSetting& pitch)
 {
     if (device_rate_ == 0) {
         return nullptr;
     }
-    for (auto& [id, pool] : stretchers_) {
-        if (id == track) {
-            if (pool->sample_rate() != device_rate_) {
-                pool = std::make_shared<StretcherPool>(device_rate_);
+    for (Stretchers& entry : stretchers_) {
+        if (entry.track == track && entry.pool->pitch() == pitch) {
+            if (entry.pool->sample_rate() != device_rate_) {
+                entry.pool = std::make_shared<StretcherPool>(device_rate_, pitch);
             }
-            return pool;
+            entry.used = true;
+            return entry.pool;
         }
     }
-    return stretchers_.emplace_back(track, std::make_shared<StretcherPool>(device_rate_)).second;
+    return stretchers_
+        .emplace_back(Stretchers{.track = track,
+                                 .pool = std::make_shared<StretcherPool>(device_rate_, pitch),
+                                 .used = true})
+        .pool;
 }
 
 void Engine::compile(const Project& project)
@@ -415,20 +420,20 @@ void Engine::compile(const Project& project)
     for (Converted& entry : converted_) {
         entry.used = false;
     }
-    // Stretchers of removed tracks go (the graphs still playing them keep
-    // them alive until the audio thread is done).
-    std::erase_if(stretchers_, [&](const auto& entry) {
-        return std::ranges::none_of(project.tracks(),
-                                    [&](const Track& track) { return track.id == entry.first; });
-    });
+    for (Stretchers& entry : stretchers_) {
+        entry.used = false;
+    }
     plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
-        [this](TrackId track) { return stretchers_for(track); });
+        [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
     graph->reserve_block(left_.size());
+    // Stretchers no clip plays through now go (the graphs still playing them
+    // keep them alive until the audio thread is done).
+    std::erase_if(stretchers_, [](const Stretchers& entry) { return !entry.used; });
     // Instances of plugins no longer in the Project unload once the graphs
     // still playing them are freed.
     plugins_.end_compile();

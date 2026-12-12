@@ -194,6 +194,9 @@ struct FullProject {
         project.set_clip_tick_region(pads, 3, 10, 150'000);
         project.set_clip_loop(pads, 3, true, 20, 5'000);
         project.set_clip_stretch_mode(pads, 3, StretchMode::high_quality);
+        project.set_clip_transpose(pads, 3, -19);
+        project.set_clip_detune_cents(pads, 3, 12.5);
+        project.set_clip_preserve_formants(pads, 3, true);
         project.set_clip_stretch(drums, 0, true);
         project.set_clip_anchors(drums, 0, {{.sample = 1, .tick = 500}});
         project.set_clip_tick_region(drums, 0, 0, 1'000);
@@ -233,6 +236,9 @@ void check_same_clip(const AudioClip& a, const AudioClip& b)
     CHECK(a.end == b.end);
     CHECK(a.stretch == b.stretch);
     CHECK(a.stretch_mode == b.stretch_mode);
+    CHECK(a.transpose == b.transpose);
+    CHECK(a.detune_cents == b.detune_cents);
+    CHECK(a.preserve_formants == b.preserve_formants);
     CHECK(a.anchors == b.anchors);
     CHECK(a.source_tempo == b.source_tempo);
     CHECK(a.start_tick == b.start_tick);
@@ -413,6 +419,9 @@ TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
           "launch_quantization": null,
           "stretch": false,
           "stretch_mode": "repitch",
+          "transpose": 0,
+          "detune_cents": 0,
+          "preserve_formants": false,
           "source_tempo": 120,
           "anchors": [],
           "start_tick": 0,
@@ -482,6 +491,55 @@ TEST_CASE("A clip's Stretch mode is saved and opened", "[engine][PRJ-3][AUD-30]"
         FAIL("read");
     } catch (const ProjectFileError& error) {
         CHECK_THAT(std::string(error.what()), ContainsSubstring("stretch_mode"));
+    }
+}
+
+TEST_CASE("A clip's transpose, detune and formant setting are saved, and an older document "
+          "without them opens untransposed",
+          "[engine][PRJ-3][AUD-43]")
+{
+    FullProject full;
+    const std::string document = project_document(full.project);
+    CHECK_THAT(document, ContainsSubstring("\"transpose\": -19,"));
+    CHECK_THAT(document, ContainsSubstring("\"detune_cents\": 12.5,"));
+    CHECK_THAT(document, ContainsSubstring("\"preserve_formants\": true,"));
+    save_project(full.project);
+    TempFolder cache;
+    const Project opened = open_project(full.folder.path(), services_in(cache));
+    const AudioClip& pad = *opened.tracks()[0].slots[3].clip;
+    CHECK(pad.transpose == -19);
+    CHECK(pad.detune_cents == 12.5);
+    CHECK(pad.preserve_formants);
+    const AudioClip& untouched = *opened.tracks()[1].slots[0].clip;
+    CHECK(untouched.transpose == 0);
+    CHECK(untouched.detune_cents == 0.0);
+    CHECK_FALSE(untouched.preserve_formants);
+
+    // A document from before these keys: every key of the three removed.
+    std::string older = document;
+    for (const std::string key : {"transpose", "detune_cents", "preserve_formants"}) {
+        for (std::size_t at = older.find("\"" + key + "\":"); at != std::string::npos;
+             at = older.find("\"" + key + "\":")) {
+            older.erase(older.rfind('\n', at) + 1, older.find('\n', at) - older.rfind('\n', at));
+        }
+    }
+    REQUIRE_THAT(older, !ContainsSubstring("detune_cents"));
+    const Project from_older = read_project_document(older, full.folder.path(), services_in(cache));
+    CHECK(from_older.tracks()[0].slots[3].clip->transpose == 0);
+    CHECK(from_older.tracks()[0].slots[3].clip->detune_cents == 0.0);
+
+    // Out of range or fractional values are refused, saying which.
+    for (const auto& [from, to] : {std::pair<std::string, std::string>{"\"transpose\": -19", "\"transpose\": 49"},
+                                   {"\"transpose\": -19", "\"transpose\": 1.5"},
+                                   {"\"detune_cents\": 12.5", "\"detune_cents\": 51"}}) {
+        std::string bad = document;
+        bad.replace(bad.find(from), from.size(), to);
+        try {
+            (void)read_project_document(bad, full.folder.path(), services_in(cache));
+            FAIL("read " << to);
+        } catch (const ProjectFileError& error) {
+            CHECK_THAT(std::string(error.what()), ContainsSubstring(to.substr(1, to.find('"', 1) - 1)));
+        }
     }
 }
 
@@ -861,7 +919,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "time_signature", "numerator", "denominator", "launch_quantization", "grid",
         "triplet", "main", "volume_db", "scenes", "id", "name", "colour", "tracks",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",
-        "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "source_tempo",
+        "end", "gain_db", "declick", "active", "stretch", "stretch_mode", "transpose", "detune_cents", "preserve_formants", "source_tempo",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
         "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin",

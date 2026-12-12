@@ -490,6 +490,14 @@ Tick AudioClip::region_end_tick() const
     return static_cast<Tick>(std::llround(map.tick_at(static_cast<double>(audio->frames()))));
 }
 
+double AudioClip::pitch_scale() const
+{
+    if (transpose == 0 && detune_cents == 0.0) {
+        return 1.0;
+    }
+    return std::exp2((static_cast<double>(transpose) + detune_cents / 100.0) / 12.0);
+}
+
 Tempo AudioClip::implied_tempo() const
 {
     if (!audio || anchors.size() < 2) {
@@ -597,6 +605,38 @@ void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
 void Project::set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode)
 {
     clip_in(track, scene).stretch_mode = mode;
+}
+
+void Project::set_clip_transpose(TrackId track, std::size_t scene, int semitones)
+{
+    AudioClip& clip = clip_in(track, scene);
+    if (semitones < -AudioClip::max_transpose || semitones > AudioClip::max_transpose) {
+        throw std::invalid_argument("Project: a clip is transposed by at most 48 semitones");
+    }
+    if (semitones != 0 && !(clip.stretch && clip.stretch_mode == StretchMode::high_quality)) {
+        throw std::invalid_argument("Project: only a stretched clip in High quality can be "
+                                    "transposed");
+    }
+    clip.transpose = semitones;
+}
+
+void Project::set_clip_detune_cents(TrackId track, std::size_t scene, double cents)
+{
+    AudioClip& clip = clip_in(track, scene);
+    // NaN fails both tests.
+    if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
+        throw std::invalid_argument("Project: a clip is detuned by at most 50 cents");
+    }
+    if (cents != 0.0 && !(clip.stretch && clip.stretch_mode == StretchMode::high_quality)) {
+        throw std::invalid_argument("Project: only a stretched clip in High quality can be "
+                                    "detuned");
+    }
+    clip.detune_cents = cents;
+}
+
+void Project::set_clip_preserve_formants(TrackId track, std::size_t scene, bool preserve)
+{
+    clip_in(track, scene).preserve_formants = preserve;
 }
 
 void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors)
