@@ -17,7 +17,9 @@
 #include "host/scoped_log.hpp"
 #include "plugin_state_support.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -32,19 +34,28 @@ using evenflow::test::TempFolder;
 using namespace evenflow::test::plugin_state;
 
 TEST_CASE("A plugin's state file is loaded into it before it plays",
-          "[engine][PLG-50][PRJ-13][test_plugins][TEST-5]")
+          "[engine][PLG-50][PRJ-13][PLG-4][test_plugins][TEST-5]")
 {
+    // Gains in each format's terms: dB for CLAP; for VST3, the part of the
+    // range from -60 to +12 dB, so 0 dB is 5/6.
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(vst3);
+    const double saved = vst3 ? 0.5 : -9.0;
+    const double other_saved = vst3 ? 0.75 : 3.0;
+    const auto defaults = Catch::Approx(vst3 ? 5.0 / 6.0 : 0.0);
+
     tp::ScopedLog log;
     TempFolder folder;
     Project project{folder.path(), 1};
     const TrackId track = project.add_audio_track("Audio");
-    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect(format));
 
     std::string state;
     {
         Rig rig(project);
         rig.engine.update(project);
-        REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, saved));
         rig.run_block();
         state = rig.engine.plugin_state(device).value_or("");
         REQUIRE_FALSE(state.empty());
@@ -55,7 +66,7 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
         write_state_file(folder.path(), device, state);
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(gain_of(rig.engine, device) == -9.0);
+        CHECK(gain_of(rig.engine, device) == saved);
         CHECK(rig.engine.plugins_with_refused_state().empty());
         CHECK(rig.engine.missing_plugins().empty());
     }
@@ -63,7 +74,7 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
     {
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(gain_of(rig.engine, device) == 0.0);
+        CHECK(gain_of(rig.engine, device) == defaults);
         CHECK(rig.engine.plugins_with_refused_state().empty());
     }
     SECTION("it is also given in the background, before the graph that plays it")
@@ -72,7 +83,7 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
         Rig rig(project, PluginLoading::background);
         rig.engine.update(project);
         REQUIRE(rig.engine.wait_for_plugin_loads(std::chrono::seconds(30)));
-        CHECK(gain_of(rig.engine, device) == -9.0);
+        CHECK(gain_of(rig.engine, device) == saved);
     }
     SECTION("state folders are tried in order")
     {
@@ -82,18 +93,18 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
         Rig rig(project);
         rig.engine.set_plugin_state_folders({first, second});
         rig.engine.update(project);
-        CHECK(gain_of(rig.engine, device) == -9.0);
+        CHECK(gain_of(rig.engine, device) == saved);
 
         // The first holds a state of its own: that one wins.
         Rig other(project);
         other.engine.update(project);
-        REQUIRE(other.engine.set_plugin_parameter(device, tp::param_gain, 3.0));
+        REQUIRE(other.engine.set_plugin_parameter(device, tp::param_gain, other_saved));
         other.run_block();
         write_state_file(first, device, other.engine.plugin_state(device).value_or(""), false);
         Rig third(project);
         third.engine.set_plugin_state_folders({first, second});
         third.engine.update(project);
-        CHECK(gain_of(third.engine, device) == 3.0);
+        CHECK(gain_of(third.engine, device) == other_saved);
     }
 }
 

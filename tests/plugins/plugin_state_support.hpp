@@ -26,15 +26,18 @@
 
 namespace evenflow::test::plugin_state {
 
-inline engine::PluginInfo recorder_effect()
+inline engine::PluginInfo recorder_effect(test_plugins::Format format = test_plugins::Format::clap)
 {
     const test_plugins::PluginSpec spec = test_plugins::spec_for(test_plugins::Kind::recorder_effect);
+    const bool clap = format == test_plugins::Format::clap;
     engine::PluginInfo info;
-    info.format = engine::PluginFormat::clap;
-    info.file = test_plugins::plugin_bundle(test_plugins::Format::clap, spec.slug);
-    info.id = std::string{spec.clap_id};
+    info.format = clap ? engine::PluginFormat::clap : engine::PluginFormat::vst3;
+    info.file = test_plugins::plugin_bundle(format, spec.slug);
+    info.id = test_plugins::plugin_id(format, test_plugins::Kind::recorder_effect);
     info.name = std::string{spec.name};
-    info.features = {"audio-effect", "utility", "stereo"};
+    // The scan's words: CLAP's features, or VST3's subcategories.
+    info.features = clap ? std::vector<std::string>{"audio-effect", "utility", "stereo"}
+                         : std::vector<std::string>{"Fx", "Tools"};
     return info;
 }
 
@@ -49,7 +52,9 @@ struct Rig {
                  engine::PluginLoading loading = engine::PluginLoading::blocking)
     {
         engine.set_plugin_hosting(engine::PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                        .plugins = {recorder_effect()},
+                                                        .plugins = {recorder_effect(),
+                                                                    recorder_effect(
+                                                                        test_plugins::Format::vst3)},
                                                         .wait = std::chrono::seconds(10),
                                                         .loading = loading});
         engine.prepare(engine::AudioFormat{.sample_rate = 48000.0,
