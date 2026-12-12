@@ -13,6 +13,7 @@ add_library(evenflow_app_ui
     ui/src/control_model.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
+    ui/src/history_model.cpp
     ui/src/meter_model.cpp
     ui/src/mixer_model.cpp
     ui/src/note_editor_model.cpp
