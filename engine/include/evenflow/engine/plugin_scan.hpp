@@ -267,7 +267,7 @@ struct ScanReport
     bool cancelled = false;
 };
 
-// Finds the CLAP plugins in `folders`. A file whose stamp matches the cache is
+// Finds the CLAP and VST3 plugins in `folders`. A file whose stamp matches the cache is
 // answered from it, and a disabled file that has not changed is skipped; any
 // other file is scanned in its own process and the cache updated. A file that
 // fails is reported and left out of the cache, so it is tried again next
