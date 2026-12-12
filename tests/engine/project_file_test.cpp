@@ -33,6 +33,7 @@
 using evenflow::engine::AudioClip;
 using evenflow::engine::Colour;
 using evenflow::engine::DecodeCache;
+using evenflow::engine::DeviceId;
 using evenflow::engine::DurableStep;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
@@ -42,6 +43,7 @@ using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::open_project;
 using evenflow::engine::open_project_migrating;
+using evenflow::engine::PitchGateOutput;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::project_schema_version;
@@ -155,6 +157,19 @@ struct FullProject {
         (void)project.add_plugin_effect(keys, effect_plugin("org.example.chorus", "Chorus"));
 
         (void)project.set_instrument(keys, instrument_plugin("org.example.synth", "Synth \"ü\""));
+
+        // The pitch and gate device on a MIDI Track of its own (CV-10).
+        const TrackId bass = project.add_midi_track("Bass");
+        (void)project.set_pitch_gate_device(bass);
+        project.set_pitch_gate_output(bass, 0, PitchGateOutput::pitch, "Pitch \"A\" ü");
+        project.set_pitch_gate_output(bass, 0, PitchGateOutput::gate, "Gate");
+        project.set_pitch_gate_reference_note(bass, 36);
+        project.set_pitch_gate_transpose(bass, -7);
+        project.set_pitch_gate_fine_tune(bass, 12.5);
+        project.set_pitch_gate_bend_range(bass, 12.0);
+        project.set_pitch_gate_gate_volts(bass, 8.0);
+        project.set_pitch_gate_retrigger(bass, 0.0);
+        project.set_pitch_gate_velocity_max(bass, 1.0 / 3.0);
 
         // MIDI clips on the MIDI Track, and where it sends them (TRK-12).
         project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth \"A\" ü", .channel = 10});
@@ -303,6 +318,7 @@ void check_same(const Project& a, const Project& b)
             CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
             CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
         }
+        CHECK(x.pitch_gate == y.pitch_gate);
         REQUIRE(x.instrument.has_value() == y.instrument.has_value());
         if (x.instrument) {
             CHECK(x.instrument->id == y.instrument->id);
@@ -603,6 +619,104 @@ TEST_CASE("CV level devices are saved with their track, one per line (CV-20, PRJ
     // Ids carry on past the devices'.
     Project again = read_project_document(document, folder.path());
     CHECK(again.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+}
+
+TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10, PRJ-3)",
+          "[engine][CV-10][CV-11][CV-12][CV-13][CV-14][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId midi = project.add_midi_track("Notes");
+    const DeviceId device = project.set_pitch_gate_device(midi);
+    project.set_pitch_gate_output(midi, 0, PitchGateOutput::pitch, "Pitch");
+    project.set_pitch_gate_output(midi, 0, PitchGateOutput::velocity, "Vel");
+    project.set_pitch_gate_transpose(midi, -12);
+    const std::string document = project_document(project);
+
+    CHECK_THAT(document,
+               ContainsSubstring(R"(      "pitch_gate": {"id": 3, "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]},
+)"));
+    CHECK(document.find("pitch_gate") == document.rfind("pitch_gate"));
+
+    Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK_FALSE(opened.track(audio).pitch_gate.has_value());
+    REQUIRE(opened.track(midi).pitch_gate.has_value());
+    CHECK(opened.track(midi).pitch_gate->id == device);
+    CHECK(opened.track(midi).pitch_gate->transpose == -12);
+    CHECK(project_document(opened) == document);
+    // Ids carry on past the device's.
+    CHECK(opened.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+}
+
+TEST_CASE("A document without a pitch and gate device, or with its settings left out, opens",
+          "[engine][CV-10][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    CHECK(project_document(project).find("pitch_gate") == std::string::npos);
+    CHECK_FALSE(read_project_document(project_document(project), folder.path())
+                    .track(midi)
+                    .pitch_gate.has_value());
+
+    // Only the id: every setting is its default, with one voice and no outputs.
+    (void)project.set_pitch_gate_device(midi);
+    std::string document = project_document(project);
+    const auto from = document.find("\"pitch_gate\": {");
+    REQUIRE(from != std::string::npos);
+    const auto to = document.find("}]},", from);
+    REQUIRE(to != std::string::npos);
+    document.replace(from, to + 4 - from, "\"pitch_gate\": {\"id\": 2},");
+    const Project opened = read_project_document(document, folder.path());
+    REQUIRE(opened.track(midi).pitch_gate.has_value());
+    CHECK(opened.track(midi).pitch_gate == project.track(midi).pitch_gate);
+}
+
+TEST_CASE("A broken pitch and gate device is refused, saying where", "[engine][CV-10][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    (void)project.set_pitch_gate_device(midi);
+    project.set_pitch_gate_output(midi, 0, PitchGateOutput::pitch, "Pitch");
+    const std::string good = project_document(project);
+    CHECK_NOTHROW((void)read_project_document(good, folder.path()));
+
+    const auto refused = [&](std::string_view from, std::string_view to) {
+        std::string text = good;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return read_project_document(text, folder.path());
+    };
+    CHECK_THROWS_AS(refused("\"reference_note\": 60", "\"reference_note\": 128"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"reference_note\": 60", "\"reference_note\": \"C4\""), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"transpose\": 0", "\"transpose\": 49"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"transpose\": 0", "\"transpose\": 1.5"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"fine_tune_cents\": 0", "\"fine_tune_cents\": -101"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"bend_range\": 2", "\"bend_range\": 49"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"gate_volts\": 5", "\"gate_volts\": 0.5"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"gate_volts\": 5", "\"gate_volts\": 11"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"retrigger_ms\": 2", "\"retrigger_ms\": -1"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"velocity_max_volts\": 5", "\"velocity_max_volts\": 0"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"pitch\": \"Pitch\"", "\"pitch\": \"\""), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"pitch\": \"Pitch\"", "\"pitch\": 7"), ProjectFileError);
+    // One voice, not none or two.
+    CHECK_THROWS_AS(refused("\"voices\": [{", "\"voices\": [{\"pitch\": null}, {"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"voices\": [{\"pitch\": \"Pitch\", \"gate\": null, \"velocity\": null}]",
+                            "\"voices\": []"),
+                    ProjectFileError);
+    // An id of its own.
+    CHECK_THROWS_AS(refused("{\"id\": 2, \"reference_note\"", "{\"id\": 1, \"reference_note\""),
+                    ProjectFileError);
+    // Not on an Audio Track, and not beside an Instrument.
+    CHECK_THROWS_AS(refused("\"kind\": \"midi\"", "\"kind\": \"audio\""), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"pitch_gate\": {",
+                            "\"instrument\": {\"id\": 1, \"format\": \"clap\", \"plugin\": \"a\", "
+                            "\"name\": \"A\"}, \"pitch_gate\": {"),
+                    ProjectFileError);
 }
 
 TEST_CASE("Plugin effects are saved with their track, one per line (PLG-11, PRJ-3)",
@@ -991,7 +1105,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "anchors", "sample", "tick", "start_tick", "end_tick", "loop", "loop_start",
         "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin",
-        "instrument"};
+        "instrument", "pitch_gate", "reference_note", "fine_tune_cents", "bend_range",
+        "gate_volts", "retrigger_ms", "velocity_max_volts", "voices", "gate"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);
