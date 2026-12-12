@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <string>
+#include <utility>
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86) || defined(_M_ARM64))
 #include <intrin.h>
@@ -40,11 +42,12 @@ inline void spin_pause() noexcept EVENFLOW_REALTIME
 // How long a sleeping worker waits before it looks at the stop flag again.
 constexpr auto idle_wait = std::chrono::milliseconds(100);
 
-std::string wake_name(const void* pool)
+std::string wake_name(const void* pool, std::size_t worker)
 {
     // Only Windows uses the name; it must be unique in the session.
-    return "Local\\evenflow-workers-" + std::to_string(ipc::current_process_id()) + "-"
-           + std::to_string(reinterpret_cast<std::uintptr_t>(pool));
+    return "Local\\evenflow-worker-" + std::to_string(ipc::current_process_id()) + "-"
+           + std::to_string(reinterpret_cast<std::uintptr_t>(pool)) + "-"
+           + std::to_string(worker);
 }
 
 } // namespace
@@ -61,11 +64,15 @@ WorkerPool::WorkerPool(std::size_t threads)
     if (wanted == 1) {
         return;
     }
+    auto sleepers = std::make_unique<Sleeper[]>(wanted - 1);
     try {
-        wake_ = ipc::CrossProcessSignal::create(wake_storage_, wake_name(this));
+        for (std::size_t n = 0; n + 1 < wanted; ++n) {
+            sleepers[n].wake = ipc::CrossProcessSignal::create(sleepers[n].storage, wake_name(this, n));
+        }
     } catch (const ipc::IpcError&) {
         return; // no wake-up for workers: everything runs on the calling thread
     }
+    sleepers_ = std::move(sleepers);
     workers_.reserve(wanted - 1);
     for (std::size_t n = 0; n + 1 < wanted; ++n) {
         workers_.emplace_back([this, n] { work(n); });
@@ -77,7 +84,7 @@ WorkerPool::~WorkerPool()
 {
     stopping_.store(true, std::memory_order_release);
     for (std::size_t n = 0; n < workers_.size(); ++n) {
-        wake_.post();
+        sleepers_[n].wake.post();
     }
     for (std::thread& worker : workers_) {
         worker.join();
@@ -114,11 +121,12 @@ void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void
     job_ = Job{.task = task, .context = context, .offset = offset};
     done_.store(0, std::memory_order_relaxed);
     claim_.store(pack(++runs_, count, 0), std::memory_order_seq_cst);
-    // Only workers that sleep need waking; one awake finds the job by itself
-    // (see work()).
-    const std::size_t wake = std::min(helpers, sleeping_.load(std::memory_order_seq_cst));
-    for (std::size_t n = 0; n < wake; ++n) {
-        wake_.post();
+    // The first `helpers` workers are the ones the limit lets in. Only those
+    // asleep need waking; one awake finds the job by itself (see work()).
+    for (std::size_t n = 0; n < helpers; ++n) {
+        if (sleepers_[n].sleeping.load(std::memory_order_seq_cst)) {
+            sleepers_[n].wake.post();
+        }
     }
     while (take_one()) {
     }
@@ -172,14 +180,15 @@ void WorkerPool::work(std::size_t index) noexcept
             while (take_one()) {
             }
         }
-        // Counted as sleeping before it looks for a job one last time, and
-        // run_part() publishes a job before it counts the sleepers: so either
+        // Marked asleep before it looks for a job one last time, and
+        // run_part() publishes a job before it looks for sleepers: so either
         // this sees the job or the run wakes it (both seq_cst).
-        sleeping_.fetch_add(1, std::memory_order_seq_cst);
+        Sleeper& sleeper = sleepers_[index];
+        sleeper.sleeping.store(true, std::memory_order_seq_cst);
         if (!taking || !work_left()) {
-            (void)wake_.wait_for(idle_wait);
+            (void)sleeper.wake.wait_for(idle_wait);
         }
-        sleeping_.fetch_sub(1, std::memory_order_seq_cst);
+        sleeper.sleeping.store(false, std::memory_order_seq_cst);
     }
 }
 

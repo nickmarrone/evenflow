@@ -12,8 +12,9 @@
 // system call (RT-1). A worker that wakes late finds nothing left and goes
 // back to sleep, so a run never depends on a worker being woken in time.
 //
-// Between runs the workers sleep on one counting wake-up, the kind the audio
-// thread already posts to the Sandbox (ADR 0014): posting it never blocks.
+// Between runs each worker sleeps on a counting wake-up of its own, the kind
+// the audio thread already posts to the Sandbox (ADR 0014): posting it never
+// blocks. A run wakes only workers the thread limit lets in.
 // No task outlives its run, so a render graph can be swapped or freed, and
 // the engine stopped, between any two runs.
 
@@ -23,6 +24,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -111,10 +113,14 @@ private:
     Job job_;
     std::uint32_t runs_ = 0; // audio thread
     alignas(64) std::atomic<std::size_t> active_{1};
-    std::atomic<std::size_t> sleeping_{0};
     std::atomic<bool> stopping_{false};
-    ipc::SignalStorage wake_storage_{};
-    ipc::CrossProcessSignal wake_;
+    // A worker's wake-up, and whether it is asleep (or about to be) on it.
+    struct Sleeper {
+        ipc::SignalStorage storage{};
+        ipc::CrossProcessSignal wake;
+        std::atomic<bool> sleeping{false};
+    };
+    std::unique_ptr<Sleeper[]> sleepers_; // one per worker
     std::vector<std::thread> workers_; // last: everything above exists before they start
 };
 
