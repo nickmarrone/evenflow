@@ -53,6 +53,36 @@ Samples sine(double frequency, std::size_t frames)
     return samples;
 }
 
+// A 110 Hz tone whose harmonics are loudest around 1 kHz, as if sung through
+// one resonance: its formant.
+Samples voiced(std::size_t frames)
+{
+    Samples samples(frames);
+    for (int harmonic = 1; harmonic * 110.0 < 4000.0; ++harmonic) {
+        const double frequency = harmonic * 110.0;
+        const double level = 0.12 * std::exp(-std::pow((frequency - 1000.0) / 300.0, 2.0));
+        for (std::size_t n = 0; n < frames; ++n) {
+            samples[n] += static_cast<float>(
+                level * std::sin(2.0 * std::numbers::pi * frequency * static_cast<double>(n)
+                                 / static_cast<double>(rate)));
+        }
+    }
+    return samples;
+}
+
+// The amplitude of `samples` at `frequency` over [from, to) (Goertzel).
+double level_at(const Samples& samples, double frequency, std::size_t from, std::size_t to)
+{
+    const double step = 2.0 * std::numbers::pi * frequency / static_cast<double>(rate);
+    double re = 0.0;
+    double im = 0.0;
+    for (std::size_t n = from; n < to; ++n) {
+        re += static_cast<double>(samples[n]) * std::cos(step * static_cast<double>(n));
+        im -= static_cast<double>(samples[n]) * std::sin(step * static_cast<double>(n));
+    }
+    return 2.0 * std::hypot(re, im) / static_cast<double>(to - from);
+}
+
 // The frequency of `samples` over [from, to), in Hz, from the first and last
 // upward zero crossing there, each placed by linear interpolation.
 double measured_hz(const Samples& samples, std::size_t from, std::size_t to)
@@ -95,13 +125,13 @@ struct Transposed {
     OfflineRenderer renderer;
     Samples heard;
 
-    Transposed()
+    explicit Transposed(const Samples& source = sine(source_hz, clip_frames))
         : renderer(engine, AudioFormat{.sample_rate = rate,
                                        .max_block_frames = 512,
                                        .output_channels = 2})
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        const auto file = sources.write("tone.wav", float_wav_file(rate, {sine(source_hz, clip_frames)}));
+        const auto file = sources.write("tone.wav", float_wav_file(rate, {source}));
         clip = project.import_audio_clip(track, 0, file, true).id;
         project.set_clip_stretch_mode(track, 0, StretchMode::high_quality);
         engine.transport().set_tempo(Tempo::from_bpm(120.0));
@@ -182,6 +212,30 @@ TEST_CASE("Preserving formants leaves the transposed pitch where it was",
     grid.edited();
     const double expected = Transposed::source_hz * std::pow(2.0, 5.0 / 12.0);
     CHECK(std::abs(cents_between(grid.measure(), expected)) < 1.0);
+}
+
+TEST_CASE("Preserving formants keeps a transposed voice's resonance where it was",
+          "[engine][AUD-30][AUD-43]")
+{
+    // An octave up, the harmonics are at 220 Hz apart. Shifted with the
+    // pitch, the resonance moves to 2 kHz, so the harmonic at 2.2 kHz is far
+    // louder than the one at 1.1 kHz; kept, it stays at 1 kHz and the other
+    // way round.
+    const auto low_over_high = [](bool preserve) {
+        Transposed grid(voiced(clip_frames));
+        grid.project.set_clip_transpose(grid.track, 0, 12);
+        grid.project.set_clip_preserve_formants(grid.track, 0, preserve);
+        grid.edited();
+        REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
+        grid.take(4 * rate);
+        return level_at(grid.heard, 1100.0, 2 * rate, 4 * rate)
+               / level_at(grid.heard, 2200.0, 2 * rate, 4 * rate);
+    };
+    const double shifted = low_over_high(false);
+    const double kept = low_over_high(true);
+    CAPTURE(shifted, kept);
+    CHECK(shifted < 0.5);
+    CHECK(kept > 2.0);
 }
 
 TEST_CASE("A clip at its own speed plays its source directly only without transpose or detune",
