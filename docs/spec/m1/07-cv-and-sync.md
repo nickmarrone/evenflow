@@ -36,7 +36,7 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 ## Clock and reset output device
 
 - **CV-30** A device on any track that sends clock pulses to one CV output while the transport runs, aligned so a pulse lands on every beat subdivision, starting on the downbeat when the transport starts.
-- **CV-31** Rate: 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note, default 4 *(proposed)*. Pulse width: a percentage of the pulse period (default 50 %) or a fixed time in milliseconds (default 5 ms when chosen).
+- **CV-31** Rate: 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note, default 4 *(proposed)*. Pulse width: a percentage of the pulse period (default 50 %) or a fixed time in milliseconds (default 5 ms when chosen). A pulse is +5 V high, 0 V low *(proposed)*; the percentage is 1 to 99 and the time 0.1 to 1000 ms *(proposed)*, and whatever the width, the output is low for at least the last frame before the next pulse.
 - **CV-32** An optional reset output sends one pulse (default 10 ms) when the transport starts and when the song position is moved while playing. An optional run output is high while the transport runs.
 - **CV-33** No pulses are sent while the transport is stopped.
 

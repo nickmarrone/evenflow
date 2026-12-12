@@ -236,6 +236,45 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
              CHECK(rig.chain.set_cv_output(target, rig.chain.view().cv_devices.at(0).id, std::nullopt)
                        .empty());
          }},
+        {"Add Clock Device", [&] { CHECK(rig.chain.add_clock_device(rig.select_track(midi)).empty()); }},
+        {"Change Clock Rate",
+         [&] {
+             const auto target = rig.select_track(midi);
+             CHECK(rig.chain.set_clock_rate(target, rig.chain.view().clock_devices.at(0).id, 24)
+                       .empty());
+         }},
+        {"Change Clock Pulse Width Mode",
+         [&] {
+             const auto target = rig.select_track(midi);
+             CHECK(rig.chain
+                       .set_clock_width_mode(target, rig.chain.view().clock_devices.at(0).id,
+                                             ClockWidthMode::milliseconds)
+                       .empty());
+         }},
+        {"Change Clock Pulse Width",
+         [&] {
+             const auto target = rig.select_track(midi);
+             const DeviceId device = rig.chain.view().clock_devices.at(0).id;
+             gesture_drag([&](Gesture drag) {
+                 for (double ms = 2.0; ms <= 6.0; ms += 1.0) {
+                     CHECK(rig.chain.set_clock_width(target, device, ms, drag).empty());
+                 }
+             });
+         }},
+        {"Change Clock Output",
+         [&] {
+             const auto target = rig.select_track(midi);
+             CHECK(rig.chain
+                       .set_clock_output(target, rig.chain.view().clock_devices.at(0).id,
+                                         std::nullopt)
+                       .empty());
+         }},
+        {"Remove Clock Device",
+         [&] {
+             const auto target = rig.select_track(midi);
+             CHECK(rig.chain.remove_clock_device(target, rig.chain.view().clock_devices.at(0).id)
+                       .empty());
+         }},
         {"Change MIDI Port", [&] { CHECK(rig.chain.set_midi_port(rig.select_track(midi), "Synth").empty()); }},
         {"Change MIDI Channel", [&] { CHECK(rig.chain.set_midi_channel(rig.select_track(midi), 5).empty()); }},
         {"Choose Instrument",

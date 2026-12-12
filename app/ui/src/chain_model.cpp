@@ -192,6 +192,26 @@ ChainModel::View ChainModel::view() const
         shown.control = cv_level_control(shown.span_volts);
         view.cv_devices.push_back(std::move(shown));
     }
+    for (const engine::ClockDevice& device : track.clock_devices) {
+        ClockView shown;
+        shown.id = device.id;
+        shown.output = device.output;
+        shown.pulses_per_quarter = device.pulses_per_quarter;
+        shown.width_mode = device.width_mode;
+        shown.width_percent = device.width_percent;
+        shown.width_ms = device.width_ms;
+        if (device.output) {
+            const auto output = std::ranges::find(available.cv, *device.output,
+                                                  &CvOutputChoice::name);
+            shown.output_found = output != available.cv.end();
+            if (shown.output_found) {
+                shown.span_volts = output->span_volts;
+            }
+        }
+        shown.clipping = engine::ClockDevice::high_volts > shown.span_volts;
+        shown.width_control = clock_width_control(device.width_mode);
+        view.clock_devices.push_back(std::move(shown));
+    }
     return view;
 }
 
@@ -636,6 +656,145 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
             hand_over();
         }
         session_.history().record("Change CV Level", gesture);
+    } catch (const std::exception&) {
+        return could_not;
+    }
+    return {};
+}
+
+// ---- Clock output devices -----------------------------------------------------
+
+ControlSpec ChainModel::clock_width_control(engine::ClockWidthMode mode)
+{
+    if (mode == engine::ClockWidthMode::percent) {
+        return ControlSpec{.min = engine::ClockDevice::min_width_percent,
+                           .max = engine::ClockDevice::max_width_percent,
+                           .default_value = engine::ClockDevice::default_width_percent,
+                           .unit = "%",
+                           .decimals = 0};
+    }
+    return ControlSpec{.min = engine::ClockDevice::min_width_ms,
+                       .max = engine::ClockDevice::max_width_ms,
+                       .default_value = engine::ClockDevice::default_width_ms,
+                       .unit = "ms",
+                       .decimals = 1};
+}
+
+std::string ChainModel::add_clock_device(const Target& target)
+{
+    return edit(target, "Add Clock Device", [&](const engine::Track&, bool&) -> std::string {
+        const DeviceOutputs available = outputs();
+        std::optional<std::string> output;
+        if (!available.cv.empty()) {
+            output = available.cv.front().name;
+        }
+        (void)session_.project().add_clock_device(target.track, std::move(output));
+        return {};
+    });
+}
+
+std::string ChainModel::remove_clock_device(const Target& target, engine::DeviceId device)
+{
+    return edit(target, "Remove Clock Device", [&](const engine::Track& track, bool&) -> std::string {
+        if (device_in(track.clock_devices, device) == nullptr) {
+            return device_gone;
+        }
+        session_.project().remove_clock_device(target.track, device);
+        return {};
+    });
+}
+
+std::string ChainModel::set_clock_output(const Target& target, engine::DeviceId device,
+                                         const std::optional<std::string>& output)
+{
+    return edit(target, "Change Clock Output", [&](const engine::Track& track, bool& changed) -> std::string {
+        const auto* found = device_in(track.clock_devices, device);
+        if (found == nullptr) {
+            return device_gone;
+        }
+        if (output) {
+            const DeviceOutputs available = outputs();
+            if (std::ranges::find(available.cv, *output, &CvOutputChoice::name)
+                == available.cv.end()) {
+                return quoted(*output) + " is not a CV output of the audio device.";
+            }
+        }
+        if (found->output == output) {
+            changed = false;
+            return {};
+        }
+        session_.project().set_clock_output(target.track, device, output);
+        return {};
+    });
+}
+
+std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId device,
+                                       int pulses_per_quarter)
+{
+    return edit(target, "Change Clock Rate", [&](const engine::Track& track, bool& changed) -> std::string {
+        const auto* found = device_in(track.clock_devices, device);
+        if (found == nullptr) {
+            return device_gone;
+        }
+        if (!engine::ClockDevice::is_rate(pulses_per_quarter)) {
+            return "A clock rate is 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note.";
+        }
+        if (found->pulses_per_quarter == pulses_per_quarter) {
+            changed = false;
+            return {};
+        }
+        session_.project().set_clock_rate(target.track, device, pulses_per_quarter);
+        return {};
+    });
+}
+
+std::string ChainModel::set_clock_width_mode(const Target& target, engine::DeviceId device,
+                                             engine::ClockWidthMode mode)
+{
+    return edit(target, "Change Clock Pulse Width Mode",
+                [&](const engine::Track& track, bool& changed) -> std::string {
+        const auto* found = device_in(track.clock_devices, device);
+        if (found == nullptr) {
+            return device_gone;
+        }
+        if (found->width_mode == mode) {
+            changed = false;
+            return {};
+        }
+        session_.project().set_clock_width_mode(target.track, device, mode);
+        return {};
+    });
+}
+
+std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId device,
+                                        double value, Gesture gesture)
+{
+    const engine::Track* track = find(target);
+    if (track == nullptr) {
+        return track_gone;
+    }
+    const auto* found = device_in(track->clock_devices, device);
+    if (found == nullptr) {
+        return device_gone;
+    }
+    if (!std::isfinite(value)) {
+        return "That is not a number.";
+    }
+    const engine::ClockWidthMode mode = found->width_mode;
+    const ControlSpec spec = clock_width_control(mode);
+    value = std::clamp(value, spec.min, spec.max);
+    try {
+        if (mode == engine::ClockWidthMode::percent) {
+            session_.project().set_clock_width_percent(target.track, device, std::round(value));
+        } else {
+            session_.project().set_clock_width_ms(target.track, device, value);
+        }
+        if (handed_over_ && clock_() - *handed_over_ < level_interval) {
+            held_back_ = true;
+        } else {
+            hand_over();
+        }
+        session_.history().record("Change Clock Pulse Width", gesture);
     } catch (const std::exception&) {
         return could_not;
     }

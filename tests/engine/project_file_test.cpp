@@ -47,6 +47,8 @@ using evenflow::engine::PitchGateOutput;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::project_schema_version;
+using evenflow::engine::ClockDevice;
+using evenflow::engine::ClockWidthMode;
 using evenflow::engine::ProjectFileError;
 using evenflow::engine::QuantizationGrid;
 using evenflow::engine::read_project_document;
@@ -149,6 +151,16 @@ struct FullProject {
         (void)project.add_cv_level_device(drums, "Pitch \"A\"", 2.5);
         (void)project.add_cv_level_device(drums, "Mod ü", -10.0);
         (void)project.add_cv_level_device(keys, std::nullopt, 1.0 / 3.0);
+
+        // Clock output devices (CV-30), with each setting away from its default.
+        {
+            const DeviceId clock = project.add_clock_device(drums, "Clock \"ü\"");
+            project.set_clock_rate(drums, clock, 24);
+            project.set_clock_width_mode(drums, clock, ClockWidthMode::milliseconds);
+            project.set_clock_width_percent(drums, clock, 1.0 / 3.0 * 100.0);
+            project.set_clock_width_ms(drums, clock, 7.25);
+            (void)project.add_clock_device(keys);
+        }
 
         // Plugin effects in chain order (TRK-1), named by format and id; where
         // their files are is the user's settings' (PRJ-5).
@@ -318,6 +330,7 @@ void check_same(const Project& a, const Project& b)
             CHECK(x.cv_level_devices[d].output == y.cv_level_devices[d].output);
             CHECK(x.cv_level_devices[d].level_volts == y.cv_level_devices[d].level_volts);
         }
+        CHECK(x.clock_devices == y.clock_devices);
         CHECK(x.pitch_gate == y.pitch_gate);
         REQUIRE(x.instrument.has_value() == y.instrument.has_value());
         if (x.instrument) {
@@ -619,6 +632,57 @@ TEST_CASE("CV level devices are saved with their track, one per line (CV-20, PRJ
     // Ids carry on past the devices'.
     Project again = read_project_document(document, folder.path());
     CHECK(again.add_cv_level_device(midi) == project.add_cv_level_device(midi));
+}
+
+TEST_CASE("Clock output devices are saved with their track, and a document without them opens",
+          "[engine][CV-30][CV-31][PRJ-3][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId midi = project.add_midi_track("Notes");
+    CHECK(project_document(project).find("clocks") == std::string::npos);
+    const DeviceId device = project.add_clock_device(midi, "Clock");
+    project.set_clock_rate(midi, device, 12);
+    project.set_clock_width_mode(midi, device, ClockWidthMode::milliseconds);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("clocks": [
+        {"id": 3, "output": "Clock", "pulses_per_quarter": 12, "width_mode": "milliseconds", "width_percent": 50, "width_ms": 5}
+      ],)"));
+    CHECK(document.find("\"clocks\"") == document.rfind("\"clocks\""));
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(opened.track(audio).clock_devices.empty());
+    REQUIRE(opened.track(midi).clock_devices.size() == 1);
+    CHECK(opened.track(midi).clock_devices[0].id == device);
+    CHECK(project_document(opened) == document);
+
+    // Every setting but the id may be left out: the defaults.
+    std::string sparse = document;
+    const auto from = sparse.find("{\"id\": 3, \"output\"");
+    const auto to = sparse.find("}", from);
+    REQUIRE(from != std::string::npos);
+    sparse.replace(from, to + 1 - from, "{\"id\": 3}");
+    const Project defaults = read_project_document(sparse, folder.path());
+    ClockDevice expected;
+    expected.id = device;
+    CHECK(defaults.track(midi).clock_devices.at(0) == expected);
+
+    const auto refused = [&](std::string_view what, std::string_view to_what) {
+        std::string text = document;
+        const auto at = text.find(what);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, what.size(), to_what);
+        return read_project_document(text, folder.path());
+    };
+    CHECK_THROWS_AS(refused("\"pulses_per_quarter\": 12", "\"pulses_per_quarter\": 5"),
+                    ProjectFileError);
+    CHECK_THROWS_AS(refused("\"width_mode\": \"milliseconds\"", "\"width_mode\": \"fast\""),
+                    ProjectFileError);
+    CHECK_THROWS_AS(refused("\"width_percent\": 50", "\"width_percent\": 100"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"width_ms\": 5", "\"width_ms\": 0"), ProjectFileError);
+    CHECK_THROWS_AS(refused("\"output\": \"Clock\"", "\"output\": \"\""), ProjectFileError);
 }
 
 TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10, PRJ-3)",
@@ -1106,7 +1170,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "loop_length", "cv_levels", "output", "level_volts", "midi_output", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin_effects", "plugin",
         "instrument", "pitch_gate", "reference_note", "fine_tune_cents", "bend_range",
-        "gate_volts", "retrigger_ms", "velocity_max_volts", "voices", "gate"};
+        "gate_volts", "retrigger_ms", "velocity_max_volts", "voices", "gate", "clocks",
+        "pulses_per_quarter", "width_mode", "width_percent", "width_ms"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

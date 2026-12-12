@@ -224,6 +224,21 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
             entry.add("level_volts", Value::number(device.level_volts));
         }
     }
+    // The clock output devices (CV-30), likewise only when there are some.
+    if (!track.clock_devices.empty()) {
+        Value& clocks = value.add("clocks", Value::array());
+        for (const ClockDevice& device : track.clock_devices) {
+            Value& entry = clocks.push(Value::object(true));
+            entry.add("id", id_value(device.id));
+            entry.add("output", device.output ? Value::string(*device.output) : Value{});
+            entry.add("pulses_per_quarter", Value::integer(device.pulses_per_quarter));
+            entry.add("width_mode", Value::string(device.width_mode == ClockWidthMode::percent
+                                                      ? "percent"
+                                                      : "milliseconds"));
+            entry.add("width_percent", Value::number(device.width_percent));
+            entry.add("width_ms", Value::number(device.width_ms));
+        }
+    }
     // The plugins in chain order (TRK-1), likewise only when there are some:
     // a MIDI Track's Instrument, then the effects.
     if (track.instrument) {
@@ -734,6 +749,12 @@ private:
             }
         }
 
+        if (value.find("clocks") != nullptr) {
+            for (const Value& device : array(value, "clocks")) {
+                track.clock_devices.push_back(read_clock_device(device, ids));
+            }
+        }
+
         if (value.find("instrument") != nullptr) {
             const Value& instrument = member(value, "instrument");
             if (track.kind != TrackKind::midi) {
@@ -944,6 +965,41 @@ private:
                                          .velocity = output_name(voice, "velocity")});
             }
         }
+        return device;
+    }
+
+    static ClockDevice read_clock_device(const Value& value, Ids& ids)
+    {
+        ClockDevice device;
+        device.id = DeviceId{ids.take(value)};
+        if (value.find("output") != nullptr && !member(value, "output").is_null()) {
+            device.output = text(value, "output");
+            if (device.output->empty()) {
+                invalid(member(value, "output"), "\"output\" must name a CV output, or be null");
+            }
+        }
+        if (value.find("pulses_per_quarter") != nullptr) {
+            const std::uint64_t rate = whole_number(value, "pulses_per_quarter");
+            if (rate > 255 || !ClockDevice::is_rate(static_cast<int>(rate))) {
+                invalid(member(value, "pulses_per_quarter"),
+                        "\"pulses_per_quarter\" must be 1, 2, 4, 8, 12, 24 or 48");
+            }
+            device.pulses_per_quarter = static_cast<std::uint8_t>(rate);
+        }
+        if (value.find("width_mode") != nullptr) {
+            const std::string& mode = text(value, "width_mode");
+            if (mode == "milliseconds") {
+                device.width_mode = ClockWidthMode::milliseconds;
+            } else if (mode != "percent") {
+                invalid(member(value, "width_mode"),
+                        "\"width_mode\" must be \"percent\" or \"milliseconds\"");
+            }
+        }
+        device.width_percent = setting(value, "width_percent", ClockDevice::default_width_percent,
+                                       ClockDevice::min_width_percent,
+                                       ClockDevice::max_width_percent);
+        device.width_ms = setting(value, "width_ms", ClockDevice::default_width_ms,
+                                  ClockDevice::min_width_ms, ClockDevice::max_width_ms);
         return device;
     }
 

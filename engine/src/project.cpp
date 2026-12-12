@@ -183,6 +183,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .slots = std::vector<Slot>(scenes_.size()),
                             .mixer = {},
                             .cv_level_devices = {},
+                            .clock_devices = {},
                             .instrument = std::nullopt,
                             .pitch_gate = std::nullopt,
                             .plugin_effects = {},
@@ -236,6 +237,9 @@ TrackId Project::duplicate_track(TrackId track)
         }
     }
     for (CvLevelDevice& device : copy.cv_level_devices) {
+        device.id = DeviceId{new_id()};
+    }
+    for (ClockDevice& device : copy.clock_devices) {
         device.id = DeviceId{new_id()};
     }
     if (copy.instrument) {
@@ -435,6 +439,75 @@ void Project::set_cv_level(TrackId track, DeviceId device, double level_volts)
         throw std::invalid_argument("Project: a CV level is a finite number of volts");
     }
     found.level_volts = level_volts;
+}
+
+ClockDevice& Project::clock_device(TrackId track, DeviceId device)
+{
+    for (ClockDevice& found : find_track(tracks_, track).clock_devices) {
+        if (found.id == device) {
+            return found;
+        }
+    }
+    throw std::out_of_range("Project: no such device");
+}
+
+DeviceId Project::add_clock_device(TrackId track, std::optional<std::string> output)
+{
+    Track& target = find_track(tracks_, track);
+    if (output && output->empty()) {
+        throw std::invalid_argument("Project: a CV output has a name");
+    }
+    const DeviceId id{new_id()};
+    target.clock_devices.push_back(ClockDevice{.id = id, .output = std::move(output)});
+    return id;
+}
+
+void Project::remove_clock_device(TrackId track, DeviceId device)
+{
+    ClockDevice& found = clock_device(track, device);
+    auto& devices = find_track(tracks_, track).clock_devices;
+    devices.erase(devices.begin() + (&found - devices.data()));
+}
+
+void Project::set_clock_output(TrackId track, DeviceId device, std::optional<std::string> output)
+{
+    ClockDevice& found = clock_device(track, device);
+    if (output && output->empty()) {
+        throw std::invalid_argument("Project: a CV output has a name");
+    }
+    found.output = std::move(output);
+}
+
+void Project::set_clock_rate(TrackId track, DeviceId device, int pulses_per_quarter)
+{
+    ClockDevice& found = clock_device(track, device);
+    if (!ClockDevice::is_rate(pulses_per_quarter)) {
+        throw std::invalid_argument("Project: a clock rate is 1, 2, 4, 8, 12, 24 or 48 per quarter note");
+    }
+    found.pulses_per_quarter = static_cast<std::uint8_t>(pulses_per_quarter);
+}
+
+void Project::set_clock_width_mode(TrackId track, DeviceId device, ClockWidthMode mode)
+{
+    clock_device(track, device).width_mode = mode;
+}
+
+void Project::set_clock_width_percent(TrackId track, DeviceId device, double percent)
+{
+    ClockDevice& found = clock_device(track, device);
+    if (!(percent >= ClockDevice::min_width_percent && percent <= ClockDevice::max_width_percent)) {
+        throw std::invalid_argument("Project: a pulse width is 1 to 99 per cent of the period");
+    }
+    found.width_percent = percent;
+}
+
+void Project::set_clock_width_ms(TrackId track, DeviceId device, double milliseconds)
+{
+    ClockDevice& found = clock_device(track, device);
+    if (!(milliseconds >= ClockDevice::min_width_ms && milliseconds <= ClockDevice::max_width_ms)) {
+        throw std::invalid_argument("Project: a pulse width is 0.1 to 1000 milliseconds");
+    }
+    found.width_ms = milliseconds;
 }
 
 DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
@@ -1322,7 +1395,8 @@ namespace {
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, instrument, pitch_gate,
+    const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, clock_devices, instrument,
+                 pitch_gate,
                  plugin_effects, midi_output, modulators] = track;
     (void)slots;
     return Track{.id = id,
@@ -1332,6 +1406,7 @@ Track head_of(const Track& track)
                  .slots = {},
                  .mixer = mixer,
                  .cv_level_devices = cv_level_devices,
+                 .clock_devices = clock_devices,
                  .instrument = instrument,
                  .pitch_gate = pitch_gate,
                  .plugin_effects = plugin_effects,
@@ -1505,6 +1580,7 @@ std::size_t bytes_of(const Track& head) noexcept
 {
     std::size_t bytes = sizeof(Track) + bytes_of(head.name);
     bytes += head.cv_level_devices.capacity() * sizeof(CvLevelDevice);
+    bytes += head.clock_devices.capacity() * sizeof(ClockDevice);
     bytes += head.plugin_effects.capacity() * sizeof(PluginDevice);
     if (head.pitch_gate) {
         bytes += head.pitch_gate->voices.capacity() * sizeof(PitchGateVoiceOutputs);
