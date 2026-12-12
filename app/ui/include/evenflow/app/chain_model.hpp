@@ -111,6 +111,25 @@ public:
         ControlSpec control;
     };
 
+    // A clock output device on the track (CV-30).
+    struct ClockView {
+        engine::DeviceId id{};
+        // The CV output it sends to, as the Project names it; none sends nothing.
+        std::optional<std::string> output;
+        // False if the device has no such CV output now: the device keeps the name.
+        bool output_found = true;
+        int pulses_per_quarter = engine::ClockDevice::default_rate;
+        engine::ClockWidthMode width_mode = engine::ClockWidthMode::percent;
+        double width_percent = engine::ClockDevice::default_width_percent;
+        double width_ms = engine::ClockDevice::default_width_ms;
+        // The span of the output it sends to, or the default one if it has none.
+        double span_volts = engine::default_cv_span_volts;
+        // The pulse is beyond what the output can produce (CV-4).
+        bool clipping = false;
+        // The control of the width in the mode it is in.
+        ControlSpec width_control;
+    };
+
     // One output of the pitch and gate device: the CV output it is sent to, as
     // the Project names it (none sends nothing, CV-10).
     struct PitchGateOutputView {
@@ -184,6 +203,7 @@ public:
         bool takes_effects = false;
         std::vector<EffectView> effects;
         std::vector<CvDeviceView> cv_devices;
+        std::vector<ClockView> clock_devices;
 
         // What the device offers, for the menus.
         std::vector<CvOutputChoice> cv_outputs;
@@ -264,6 +284,29 @@ public:
     // The level control of a device sending to an output with this span: from
     // minus to plus the span, in volts, 0 V by default (UI-21).
     [[nodiscard]] static ControlSpec cv_level_control(double span_volts);
+
+    // ---- Clock output devices (CV-30, CV-31) --------------------------------
+
+    // Adds a device after the others, 4 pulses per quarter note at 50 % width,
+    // to the first CV output there is, or to none if the device has none.
+    std::string add_clock_device(const Target& target);
+    std::string remove_clock_device(const Target& target, engine::DeviceId device);
+    // Sends the device to the CV output `output`, or to none.
+    std::string set_clock_output(const Target& target, engine::DeviceId device,
+                                 const std::optional<std::string>& output);
+    // One of engine::ClockDevice::rates; anything else is refused.
+    std::string set_clock_rate(const Target& target, engine::DeviceId device,
+                               int pulses_per_quarter);
+    // Switches the width between a share of the period and a fixed time; each
+    // keeps its own value.
+    std::string set_clock_width_mode(const Target& target, engine::DeviceId device,
+                                     engine::ClockWidthMode mode);
+    // The width in the mode the device is in, as its slider moves: a value
+    // beyond the control's range is held to it. Handed over as set_cv_level().
+    std::string set_clock_width(const Target& target, engine::DeviceId device, double value,
+                                Gesture gesture = {});
+    // The width control of a mode: its range, default and unit (UI-21).
+    [[nodiscard]] static ControlSpec clock_width_control(engine::ClockWidthMode mode);
 
     // ---- MIDI output (TRK-12) -----------------------------------------------
 

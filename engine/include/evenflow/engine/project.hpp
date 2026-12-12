@@ -14,6 +14,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -267,6 +268,58 @@ struct CvLevelDevice {
     friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;
 };
 
+// How a clock pulse's width is given (CV-31).
+enum class ClockWidthMode : std::uint8_t {
+    percent,      // a share of the pulse period
+    milliseconds, // a fixed time
+};
+
+// The clock output device (CV-30, CV-31, CV-33): a device on any track that
+// sends clock pulses to one CV output while the transport runs, and passes the
+// track's audio and notes through unchanged. The output is named, as for the CV
+// level device. The reset and run outputs (CV-32) join it later as further
+// optional output names.
+struct ClockDevice {
+    // The rates, in pulses per quarter note (CV-31). Every one divides the
+    // tick base (ticks_per_quarter_note) into whole ticks.
+    static constexpr std::array<std::uint8_t, 7> rates{1, 2, 4, 8, 12, 24, 48};
+    static constexpr std::uint8_t default_rate = 4;
+    // A pulse's high level, in volts across the output's span: +5 V, as the
+    // pitch and gate device's gate (proposed; the spec leaves it open).
+    static constexpr double high_volts = 5.0;
+    // The width as a share of the pulse period, in per cent (CV-31). The output
+    // always falls at least one frame before the next pulse, whatever the share.
+    static constexpr double default_width_percent = 50.0;
+    static constexpr double min_width_percent = 1.0;
+    static constexpr double max_width_percent = 99.0;
+    // The width as a fixed time, in milliseconds (CV-31; the limits are proposed).
+    static constexpr double default_width_ms = 5.0;
+    static constexpr double min_width_ms = 0.1;
+    static constexpr double max_width_ms = 1000.0;
+
+    DeviceId id{};
+    // The CV output it sends to; none means it sends nothing.
+    std::optional<std::string> output;
+    std::uint8_t pulses_per_quarter = default_rate;
+    ClockWidthMode width_mode = ClockWidthMode::percent;
+    // Both widths are kept, so switching the mode back finds the other as it was.
+    double width_percent = default_width_percent;
+    double width_ms = default_width_ms;
+
+    // Whether `rate` is one of the rates.
+    [[nodiscard]] static constexpr bool is_rate(int rate) noexcept
+    {
+        for (const std::uint8_t allowed : rates) {
+            if (allowed == rate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    friend bool operator==(const ClockDevice&, const ClockDevice&) = default;
+};
+
 // The CV outputs one voice of the pitch and gate device sends to (CV-10), by
 // name as Projects refer to CV outputs (CV-3). An unassigned output (none) is
 // simply not sent.
@@ -369,6 +422,9 @@ struct Track {
     // alike. They are the only devices there are for now; a chain of devices
     // in order (TRK-1) will hold them.
     std::vector<CvLevelDevice> cv_level_devices;
+    // The clock output devices on the track, on an Audio Track or a MIDI Track
+    // alike (CV-30).
+    std::vector<ClockDevice> clock_devices;
     // The plugin in a MIDI Track's Instrument position, if any (TRK-1, PLG-4):
     // the track's notes play it, and its sound is the track's. Always empty on
     // an Audio Track.
@@ -690,6 +746,21 @@ public:
     void set_cv_level_output(TrackId track, DeviceId device, std::optional<std::string> output);
     void set_cv_level(TrackId track, DeviceId device, double level_volts);
 
+    // ---- Clock output devices (CV-30, CV-31) ----------------------------------
+    //
+    // As the CV level devices: they change the Project only. Each throws
+    // std::out_of_range if there is no such track or device, and
+    // std::invalid_argument, changing nothing, for an empty output name, a rate
+    // that is not one of ClockDevice::rates or a width outside its limits.
+
+    DeviceId add_clock_device(TrackId track, std::optional<std::string> output = std::nullopt);
+    void remove_clock_device(TrackId track, DeviceId device);
+    void set_clock_output(TrackId track, DeviceId device, std::optional<std::string> output);
+    void set_clock_rate(TrackId track, DeviceId device, int pulses_per_quarter);
+    void set_clock_width_mode(TrackId track, DeviceId device, ClockWidthMode mode);
+    void set_clock_width_percent(TrackId track, DeviceId device, double percent);
+    void set_clock_width_ms(TrackId track, DeviceId device, double milliseconds);
+
     // ---- Plugins (TRK-1, PLG-4, PLG-11) ---------------------------------------
     //
     // These change the Project only; the engine loads and plays them once
@@ -874,6 +945,7 @@ private:
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
     CvLevelDevice& cv_level_device(TrackId track, DeviceId device);
+    ClockDevice& clock_device(TrackId track, DeviceId device);
     Lfo& lfo_in(ModulatorId lfo);
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);

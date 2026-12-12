@@ -64,6 +64,7 @@ void fill(Fixture& f)
     }
     (void)p.set_instrument(midi, plugin("org.test.synth", {"instrument"}));
     (void)p.add_cv_level_device(midi, std::string("CV 1"), 2.5);
+    (void)p.add_clock_device(midi, std::string("Clock 1"));
 
     p.rename_scene(2, "Chorus");
     p.set_tempo(Tempo::from_bpm(97.0));

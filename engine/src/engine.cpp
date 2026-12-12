@@ -228,7 +228,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 }
             }
             if (capacity != 0) {
-                current_->render_cv(block.outputs, done, count, seconds_per_frame_);
+                current_->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
             }
         }
         done += count;

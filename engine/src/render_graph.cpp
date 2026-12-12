@@ -1243,8 +1243,63 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVEN
     }
 }
 
-void RenderGraph::render_cv(std::span<float* const> outputs, std::size_t first,
-                            std::size_t count, double seconds_per_frame) noexcept EVENFLOW_REALTIME
+std::uint32_t ClockNode::width_frames(double period_frames, double seconds_per_frame) const
+    noexcept EVENFLOW_REALTIME
+{
+    const double wanted = settings.width_mode == ClockWidthMode::percent
+                              ? period_frames * settings.width_percent / 100.0
+                              : settings.width_ms * 1.0e-3 / seconds_per_frame;
+    // Low for at least the last frame of the period.
+    const double most = std::max(1.0, std::floor(period_frames) - 1.0);
+    return static_cast<std::uint32_t>(std::clamp(std::round(wanted), 1.0, most));
+}
+
+void ClockNode::render(const TransportBlock& transport, std::size_t first, std::size_t count,
+                       double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME
+{
+    if (!transport.playing()) {
+        high_left = 0; // 0 V at once (CV-33)
+        return;
+    }
+    const Tick per_pulse = ticks_per_quarter_note / settings.pulses_per_quarter;
+    const double period_frames = static_cast<double>(per_pulse) / transport.rate().ticks_per_sample();
+    // The high frames [from, to) of the chunk, which `volts` gets.
+    const auto raise = [&](std::size_t from, std::size_t to) {
+        if (volts != nullptr) {
+            for (std::size_t n = from; n < to; ++n) {
+                volts[n - first] += ClockDevice::high_volts;
+            }
+        }
+    };
+    // The pulse in progress runs up to frame `until`, leaving the frame before
+    // the next pulse low.
+    std::size_t at = first;
+    const auto run_to = [&](std::size_t until, bool before_pulse) {
+        const std::size_t room = until - at;
+        const std::size_t high = std::min<std::size_t>(
+            high_left, before_pulse && room > 0 ? room - 1 : room);
+        raise(at, at + high);
+        high_left -= static_cast<std::uint32_t>(std::min<std::size_t>(high_left, room));
+        at = until;
+    };
+    const Tick first_pulse = (transport.first_tick() + per_pulse - 1) / per_pulse;
+    for (Tick pulse = first_pulse; pulse * per_pulse < transport.end_tick(); ++pulse) {
+        const std::size_t start = transport.sample_offset(pulse * per_pulse);
+        if (start < first) {
+            continue; // in an earlier chunk of this block
+        }
+        if (start >= first + count) {
+            break;
+        }
+        run_to(start, true);
+        high_left = width_frames(period_frames, seconds_per_frame);
+    }
+    run_to(first + count, false);
+}
+
+void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* const> outputs,
+                            std::size_t first, std::size_t count,
+                            double seconds_per_frame) noexcept EVENFLOW_REALTIME
 {
     // The static part of every line a device sends to, which the devices' voltages add to.
     for (CvLine& line : cv_lines_) {
@@ -1253,6 +1308,12 @@ void RenderGraph::render_cv(std::span<float* const> outputs, std::size_t first,
         }
     }
     for (TrackNode& track : tracks_) {
+        for (ClockNode& clock : track.clocks) {
+            clock.render(transport, first, count, seconds_per_frame,
+                         clock.line == ClockNode::no_line
+                             ? nullptr
+                             : cv_lines_[static_cast<std::size_t>(clock.line)].scratch.data());
+        }
         if (track.pitch_gate == nullptr) {
             continue;
         }
@@ -1340,6 +1401,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             node.pitch_gate = std::make_unique<PitchGateNode>();
             node.pitch_gate->settings = *track.pitch_gate;
             node.midi_destination = MidiDestination{.pitch_gate = true};
+        }
+        for (const ClockDevice& device : track.clock_devices) {
+            node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
         }
         // A MIDI Track without an Instrument has no audio to put through them.
         if (track.kind == TrackKind::audio || track.instrument) {
@@ -1509,6 +1573,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         return static_cast<std::ptrdiff_t>(index);
     };
     for (TrackNode& node : tracks_) {
+        for (ClockNode& clock : node.clocks) {
+            clock.line = line_of(clock.settings.output);
+        }
         if (node.pitch_gate == nullptr) {
             continue;
         }
@@ -1648,6 +1715,14 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             // an edit does not cut a note that is held (RT-2).
             if (track.pitch_gate && old->pitch_gate) {
                 track.pitch_gate->voice = old->pitch_gate->voice;
+            }
+            // A pulse in progress goes on to its end (RT-2).
+            for (ClockNode& clock : track.clocks) {
+                for (const ClockNode& before : old->clocks) {
+                    if (before.id == clock.id) {
+                        clock.high_left = before.high_left;
+                    }
+                }
             }
             // The instances are this graph's to run now. If none of them is,
             // and an Instrument was playing, that fades out in the old graph.
