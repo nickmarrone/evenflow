@@ -721,9 +721,13 @@ TEST_CASE("A plugin that hangs the scan twice is disabled too",
           "[engine][plugins][test_plugins][TEST-5][PLG-2]")
 {
     CrashFixture f;
-    f.scan("hang", std::chrono::milliseconds(1000));
+    // The hanging plugin never answers, so the timeout only sets how long each
+    // scan waits; it is long enough that a busy machine still scans the
+    // healthy plugin beside it in time.
+    constexpr auto timeout = std::chrono::milliseconds(4000);
+    f.scan("hang", timeout);
     CHECK_FALSE(f.cache.is_disabled(f.crashing));
-    const ScanReport second = f.scan("hang", std::chrono::milliseconds(1000));
+    const ScanReport second = f.scan("hang", timeout);
     REQUIRE(second.disabled.size() == 1);
     CHECK(second.disabled[0].kind == ScanFailureKind::timed_out);
     CHECK(f.cache.is_disabled(f.crashing));

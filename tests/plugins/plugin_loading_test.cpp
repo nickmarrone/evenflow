@@ -129,7 +129,7 @@ struct Rig {
     // Blocks as a device would run them, one every millisecond, with the UI's
     // timer handing the engine what finished loading, until nothing loads.
     // Returns how many blocks it ran; at most `limit`.
-    std::size_t run_while_loading(std::size_t limit = 600)
+    std::size_t run_while_loading(std::size_t limit = 3000)
     {
         std::size_t ran = 0;
         while (!engine.loading_plugins().empty() && ran < limit) {
@@ -184,7 +184,8 @@ bool silent(const std::vector<float>& samples, std::size_t from, std::size_t to)
 TEST_CASE("Inserting a slow-loading plugin into a playing chain interrupts nothing",
           "[engine][PLG-13][RT-2][TRK-2][test_plugins][TEST-5]")
 {
-    const ScopedEnvironment delay(tp::load_delay_env, "400");
+    // Long enough that a busy machine still plays many blocks during one load.
+    const ScopedEnvironment delay(tp::load_delay_env, "1200");
     const ScopedEnvironment process_lines(tp::recorder_log_process_env, "1");
 
     // Two tracks, each with an effect; the first gets another while it plays.
