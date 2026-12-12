@@ -9,6 +9,7 @@
 #include "chain_view.hpp"
 #include "clip_view.hpp"
 #include "grid_view.hpp"
+#include "history_window.hpp"
 #include "mixer_view.hpp"
 #include "plugin_settings_page.hpp"
 #include "settings_folder.hpp"
@@ -19,6 +20,7 @@
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/history_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
@@ -186,6 +188,7 @@ enum CommandId : juce::CommandID {
     plugin_settings_command,
     undo_command,
     redo_command,
+    history_command,
 };
 
 // The menu bar: File, with Open, Save, Save As and Quit; and Edit, with the
@@ -208,6 +211,7 @@ public:
         if (index == 1) {
             menu.addCommandItem(&commands_, undo_command);
             menu.addCommandItem(&commands_, redo_command);
+            menu.addCommandItem(&commands_, history_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
@@ -437,6 +441,8 @@ public:
         }
         chooser_.reset();
         save_chooser_.reset();
+        history_window_.reset();
+        history_model_.reset();
         plugin_window_.reset();
         plugin_settings_.reset();
         window_.reset();
@@ -474,7 +480,8 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({open_command, save_command, save_as_command, play_stop_command,
                            launch_command, duplicate_command, delete_command,
-                           plugin_settings_command, undo_command, redo_command});
+                           plugin_settings_command, undo_command, redo_command,
+                           history_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -524,6 +531,11 @@ public:
             info.setActive(session_ && session_->history().can_redo());
             break;
         }
+        case history_command:
+            info.setInfo("History...", "Lists the steps of the undo history, to jump to any of them",
+                         "Edit", 0);
+            info.setActive(session_ != nullptr);
+            break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
@@ -571,6 +583,9 @@ public:
         case undo_command:
         case redo_command:
             return undo_or_redo(info.commandID == undo_command);
+        case history_command:
+            show_history();
+            return true;
         case launch_command:
         case duplicate_command:
         case delete_command:
@@ -649,6 +664,27 @@ private:
             plugin_window_->toFront(true);
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
+        }
+    }
+
+    // The history list (PRJ-32), in a window of its own, made on first use. A
+    // jump changes what Undo and Redo are called, so the menu is told.
+    void show_history()
+    {
+        try {
+            if (!session_) {
+                return;
+            }
+            if (history_window_ == nullptr) {
+                history_model_ = std::make_unique<HistoryModel>(*session_);
+                history_window_ = std::make_unique<HistoryWindow>(
+                    *history_model_, commands_.getKeyMappings(),
+                    [this] { commands_.commandStatusChanged(); });
+            }
+            history_window_->setVisible(true);
+            history_window_->toFront(true);
+        } catch (const std::exception& problem) {
+            juce::Logger::writeToLog(juce::String("History: ") + problem.what());
         }
     }
 
@@ -933,6 +969,8 @@ private:
     std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
     std::unique_ptr<PluginSettingsWindow> plugin_window_;
+    std::unique_ptr<HistoryModel> history_model_;
+    std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
     // Who waits for save_chooser_'s folder; empty when nobody does.

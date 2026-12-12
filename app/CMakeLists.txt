@@ -95,6 +95,7 @@ if(EVENFLOW_WITH_JACK)
         src/plugin_settings_page.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
+        src/history_window.cpp
         src/main.cpp
         src/meter_bar.cpp
         src/mixer_view.cpp
