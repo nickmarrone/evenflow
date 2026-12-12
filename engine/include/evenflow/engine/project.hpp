@@ -421,6 +421,9 @@ public:
     // Replaces the Anchors (AUD-21, AUD-26): see valid_anchors(). The clip's
     // region and loop stay where they are in ticks.
     void set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors);
+    // The speed of a clip with one Anchor (AUD-23); with more, the Anchors
+    // give the speed and this is only kept in step with them.
+    void set_clip_source_tempo(TrackId track, std::size_t scene, Tempo tempo);
     // The region of a stretched clip in ticks (AUD-11, AUD-40): `start` must
     // be before `end`; an empty `end` is where the audio ends.
     void set_clip_tick_region(TrackId track, std::size_t scene, Tick start,

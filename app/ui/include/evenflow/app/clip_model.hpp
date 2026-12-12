@@ -100,6 +100,18 @@ public:
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
         std::shared_ptr<const engine::WaveformOverview> overview;
         Markers markers;
+
+        // A stretched clip's Anchors (AUD-22), in order, and the tempo they
+        // imply, as "120.00" (AUD-23). Empty and blank for any other clip.
+        struct Anchor {
+            engine::Tick tick = 0;
+            std::size_t sample = 0;
+            double position = 0.0; // of the file's waveform, 0 to 1
+            std::string text;      // where it lands, as "3.2"
+            friend bool operator==(const Anchor&, const Anchor&) noexcept = default;
+        };
+        std::vector<Anchor> anchors;
+        std::string source_tempo;
     };
 
     // The selected clip.
@@ -132,7 +144,40 @@ public:
     std::string set_gain_db(const Target& target, double gain_db, Gesture gesture = {});
     static constexpr std::chrono::milliseconds gain_interval{50};
 
-    // Call regularly. Hands the engine what set_gain_db() held back.
+    // Anchors of a stretched audio clip (AUD-22 to AUD-25). `tick` is a
+    // position in the clip, `index` an Anchor's place in View::anchors, and
+    // `sample` a frame of the file. Each is one undo step; a move or a slide
+    // made with a gesture, as a drag makes them, is one step for the whole
+    // drag, and reaches the engine at most every gain_interval.
+    //
+    // Adds an Anchor at `tick` that pins the audio playing there, so nothing
+    // is heard to change.
+    std::string add_anchor(const Target& target, engine::Tick tick);
+    // Moves an Anchor to another musical position, keeping its audio. It
+    // stops short of its neighbours. Moving the last Anchor re-times the clip.
+    std::string move_anchor(const Target& target, std::size_t index, engine::Tick tick,
+                            Gesture gesture = {});
+    // Slides the audio under an Anchor: it pins another sample and stays at
+    // its position. It stops short of its neighbours and the file's ends.
+    std::string slide_anchor(const Target& target, std::size_t index, std::size_t sample,
+                             Gesture gesture = {});
+    // A clip keeps at least one Anchor.
+    std::string delete_anchor(const Target& target, std::size_t index);
+    // Re-stretches the clip to a source tempo, in BPM from 20 to 999: the
+    // Anchors' positions, and the region, scale with it. The text may end in
+    // "BPM". Halve and double are for a tempo read an octave out.
+    std::string set_source_tempo(const Target& target, const std::string& text);
+    std::string halve_source_tempo(const Target& target);
+    std::string double_source_tempo(const Target& target);
+    // Makes `tick` the clip's start: what is before it is no longer part of
+    // the clip, and the region moves with the audio (AUD-24).
+    std::string set_downbeat(const Target& target, engine::Tick tick);
+    // Replaces the Anchors with one at the clip's start and one `bars` bars
+    // later, at the file's end (AUD-25).
+    std::string fit_to_bars(const Target& target, int bars);
+
+    // Call regularly. Hands the engine what set_gain_db() and a drag of an
+    // Anchor held back.
     void poll();
 
     // The gain slider: from gain_floor_db, which reads "-inf dB" and is
@@ -161,7 +206,13 @@ private:
     // the message, if any, and may throw what a Project's setters throw.
     // The edit is recorded as an undo step called `name`.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make);
+    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {});
+    // The edit of a stretched audio clip's Anchors.
+    template <class Make>
+    std::string edit_anchors(const Target& target, std::string name, Make&& make,
+                             Gesture gesture = {});
+    // Re-stretches to `bpm`, which the edit has checked is a tempo.
+    std::string restretch(const Place& place, double bpm);
     void hand_over();
 
     ProjectSession& session_;

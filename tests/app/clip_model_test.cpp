@@ -486,3 +486,309 @@ TEST_CASE("The file chooser lists every format Evenflow imports", "[app][AUD-1]"
         CHECK(patterns.find(";*." + std::string(extension) + ";") != std::string::npos);
     }
 }
+
+// ---- Anchors (AUD-22 to AUD-25) -------------------------------------------------
+
+namespace {
+
+// The Anchors of the rig's clip are (0, 0) and (the file's end, two bars).
+constexpr Tick q = ticks_per_quarter_note;
+constexpr Tick two_bars = 8 * q;
+
+// Makes one edit and checks that it is one named undo step, which one undo
+// takes back and one redo does again.
+template <class Edit>
+void check_one_undo_step(Rig& rig, const std::string& name, Edit&& edit)
+{
+    const std::vector<Anchor> before = rig.audio().anchors;
+    const Tempo tempo_before = rig.audio().source_tempo;
+    const std::size_t steps = rig.session.history().position();
+    CHECK(edit().empty());
+    const std::vector<Anchor> after = rig.audio().anchors;
+    REQUIRE(rig.session.history().position() == steps + 1);
+    CHECK(rig.session.history().undo_name() == name);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.audio().anchors == before);
+    CHECK(rig.audio().source_tempo == tempo_before);
+    CHECK(rig.session.history().position() == steps);
+    REQUIRE(rig.session.redo());
+    CHECK(rig.audio().anchors == after);
+}
+
+} // namespace
+
+TEST_CASE("The clip view shows the Anchors and the source tempo they imply",
+          "[app][AUD-22][AUD-23]")
+{
+    Rig rig;
+    (void)rig.select_audio();
+    const auto view = rig.clips.view();
+    REQUIRE(view.anchors.size() == 2);
+    CHECK(view.anchors[0].position == Approx(0.0));
+    CHECK(view.anchors[0].text == "1.1");
+    CHECK(view.anchors[1].position == Approx(1.0));
+    CHECK(view.anchors[1].text == "3.1");
+    CHECK(view.source_tempo == "120.00");
+    (void)rig.clips.set_stretch(view.target, false);
+    CHECK(rig.clips.view().anchors.empty());
+}
+
+TEST_CASE("An Anchor can be added where the audio is, moved, slid and deleted",
+          "[app][AUD-22]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+    REQUIRE(clip().anchors == std::vector<Anchor>{{0, 0}, {file_frames, two_bars}});
+
+    SECTION("add")
+    {
+        check_one_undo_step(rig, "Add Anchor", [&] { return rig.clips.add_anchor(target, 4 * q); });
+        // It pins the audio that was there, so nothing is heard to change.
+        CHECK(clip().anchors == std::vector<Anchor>{{0, 0}, {96000, 4 * q}, {file_frames, two_bars}});
+        CHECK(rig.clips.view().anchors.size() == 3);
+        CHECK(rig.clips.view().anchors[1].position == Approx(0.5));
+    }
+    SECTION("an Anchor where there is one, or outside the audio, is refused")
+    {
+        CHECK_FALSE(rig.clips.add_anchor(target, 0).empty());
+        CHECK_FALSE(rig.clips.add_anchor(target, two_bars).empty());
+        CHECK_FALSE(rig.clips.add_anchor(target, 2 * two_bars).empty());
+        CHECK_FALSE(rig.clips.add_anchor(target, -5).empty());
+        CHECK(clip().anchors.size() == 2);
+        CHECK_FALSE((rig.session.history().undo_name() == "Add Anchor"));
+    }
+    SECTION("move changes where the audio lands, not which audio")
+    {
+        REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+        check_one_undo_step(rig, "Move Anchor", [&] { return rig.clips.move_anchor(target, 1, 2 * q); });
+        CHECK(clip().anchors[1] == Anchor{96000, 2 * q});
+        // It cannot pass its neighbours.
+        CHECK(rig.clips.move_anchor(target, 1, 100 * two_bars).empty());
+        CHECK(clip().anchors[1].tick == two_bars - 1);
+        CHECK(rig.clips.move_anchor(target, 1, -40).empty());
+        CHECK(clip().anchors[1].tick == 1);
+        CHECK(clip().anchors[1].sample == 96000);
+    }
+    SECTION("slide changes which audio, not where it lands")
+    {
+        REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+        check_one_undo_step(rig, "Slide Audio Under Anchor",
+                            [&] { return rig.clips.slide_anchor(target, 1, 100000); });
+        CHECK(clip().anchors[1] == Anchor{100000, 4 * q});
+        CHECK(rig.clips.slide_anchor(target, 1, file_frames * 2).empty());
+        CHECK(clip().anchors[1].sample == file_frames - 1);
+    }
+    SECTION("delete")
+    {
+        REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+        check_one_undo_step(rig, "Delete Anchor", [&] { return rig.clips.delete_anchor(target, 1); });
+        CHECK(clip().anchors.size() == 2);
+    }
+    SECTION("the last Anchor stays, and keeps the speed the clip had")
+    {
+        check_one_undo_step(rig, "Delete Anchor", [&] { return rig.clips.delete_anchor(target, 1); });
+        CHECK(clip().anchors == std::vector<Anchor>{{0, 0}});
+        CHECK(clip().source_tempo == Tempo::from_bpm(120.0));
+        CHECK_FALSE(rig.clips.delete_anchor(target, 0).empty());
+        CHECK(clip().anchors.size() == 1);
+        CHECK_FALSE(rig.clips.delete_anchor(target, 7).empty());
+    }
+    SECTION("an Anchor that is not there")
+    {
+        CHECK_FALSE(rig.clips.move_anchor(target, 5, 10).empty());
+        CHECK_FALSE(rig.clips.slide_anchor(target, 5, 10).empty());
+    }
+}
+
+TEST_CASE("Moving the last Anchor re-times the whole clip", "[app][AUD-22]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+    REQUIRE(rig.clips.move_anchor(target, 1, 2 * two_bars).empty());
+    CHECK(clip().anchors == std::vector<Anchor>{{0, 0}, {file_frames, 2 * two_bars}});
+    CHECK(clip().region_end_tick() == 2 * two_bars);
+    CHECK(clip().implied_tempo() == Tempo::from_bpm(240.0));
+    CHECK(rig.clips.view().end == "5.1");
+    CHECK(rig.clips.view().source_tempo == "240.00");
+}
+
+TEST_CASE("A drag of an Anchor is one undo step", "[app][AUD-22]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+    const std::size_t steps = rig.session.history().position();
+    const Gesture drag = Gesture::start();
+    for (Tick tick = 4 * q - 1000; tick > 4 * q - 4000; tick -= 1000) {
+        REQUIRE(rig.clips.move_anchor(target, 1, tick, drag).empty());
+    }
+    CHECK(rig.session.history().position() == steps + 1);
+    CHECK(rig.audio().anchors[1].tick == 4 * q - 3000);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.audio().anchors[1].tick == 4 * q);
+    // The engine has the last of the drag once it is polled.
+    rig.now += std::chrono::seconds(1);
+    rig.clips.poll();
+}
+
+TEST_CASE("Typing a source tempo re-stretches the clip", "[app][AUD-23]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+
+    SECTION("with two Anchors, the ticks they are at follow the tempo")
+    {
+        check_one_undo_step(rig, "Change Source Tempo",
+                            [&] { return rig.clips.set_source_tempo(target, "60"); });
+        CHECK(clip().anchors == std::vector<Anchor>{{0, 0}, {file_frames, two_bars / 2}});
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(60.0));
+        CHECK(rig.clips.view().source_tempo == "60.00");
+        CHECK(rig.clips.view().end == "2.1");
+        // The region follows the audio.
+        CHECK_FALSE(clip().end_tick.has_value());
+    }
+    SECTION("a region that was set follows the audio too")
+    {
+        REQUIRE(rig.clips.set_position(target, Field::end, "2.1").empty());
+        REQUIRE(rig.clips.set_source_tempo(target, "240").empty());
+        CHECK(clip().end_tick == 8 * q);
+    }
+    SECTION("with one Anchor, the clip's own tempo is set")
+    {
+        REQUIRE(rig.clips.delete_anchor(target, 1).empty());
+        check_one_undo_step(rig, "Change Source Tempo",
+                            [&] { return rig.clips.set_source_tempo(target, "90.5 BPM"); });
+        CHECK(clip().source_tempo == Tempo::from_bpm(90.5));
+        CHECK(rig.clips.view().source_tempo == "90.50");
+    }
+    SECTION("what is not a tempo changes nothing")
+    {
+        const std::size_t steps = rig.session.history().position();
+        for (const char* text : {"", "fast", "-3", "19.99", "1000", "12 13", "nan"}) {
+            INFO(text);
+            CHECK_FALSE(rig.clips.set_source_tempo(target, text).empty());
+        }
+        CHECK(rig.session.history().position() == steps);
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(120.0));
+    }
+    SECTION("halve and double")
+    {
+        check_one_undo_step(rig, "Halve Source Tempo", [&] { return rig.clips.halve_source_tempo(target); });
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(60.0));
+        REQUIRE(rig.session.undo());
+        check_one_undo_step(rig, "Double Source Tempo", [&] { return rig.clips.double_source_tempo(target); });
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(240.0));
+        // Out of what a tempo can be: refused.
+        REQUIRE(rig.clips.set_source_tempo(target, "600").empty());
+        CHECK_FALSE(rig.clips.double_source_tempo(target).empty());
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(600.0));
+    }
+}
+
+TEST_CASE("Set downbeat here makes a point the clip's musical start", "[app][AUD-24]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+
+    SECTION("between Anchors")
+    {
+        check_one_undo_step(rig, "Set Downbeat", [&] { return rig.clips.set_downbeat(target, 2 * q); });
+        // The audio that was at tick 2 * q is now at 0; the tempo is unchanged.
+        CHECK(clip().anchors == std::vector<Anchor>{{48000, 0}, {file_frames, two_bars - 2 * q}});
+        CHECK(clip().implied_tempo() == Tempo::from_bpm(120.0));
+        CHECK(clip().start_tick == 0);
+    }
+    SECTION("on an Anchor")
+    {
+        REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+        REQUIRE(rig.clips.set_downbeat(target, 4 * q).empty());
+        CHECK(clip().anchors == std::vector<Anchor>{{96000, 0}, {file_frames, two_bars - 4 * q}});
+    }
+    SECTION("past the last Anchor, one Anchor is left at the speed there")
+    {
+        REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+        REQUIRE(rig.clips.delete_anchor(target, 2).empty());
+        REQUIRE(rig.clips.move_anchor(target, 1, 2 * q).empty()); // 60 BPM
+        REQUIRE(rig.clips.set_downbeat(target, 3 * q).empty());
+        REQUIRE(clip().anchors.size() == 1);
+        CHECK(clip().anchors[0] == Anchor{144000, 0});
+        CHECK(clip().source_tempo == Tempo::from_bpm(60.0));
+    }
+    SECTION("the region moves with it")
+    {
+        REQUIRE(rig.clips.set_position(target, Field::start, "1.2").empty());
+        REQUIRE(rig.clips.set_position(target, Field::end, "2.1").empty());
+        REQUIRE(rig.clips.set_downbeat(target, 2 * q).empty());
+        CHECK(clip().start_tick == 0); // it was one beat in, and two have gone
+        CHECK(clip().end_tick == 4 * q - 2 * q);
+        CHECK(clip().loop_start.value_or(0) >= 0);
+    }
+    SECTION("not outside the audio, nor past the end of the clip")
+    {
+        CHECK_FALSE(rig.clips.set_downbeat(target, -1).empty());
+        CHECK_FALSE(rig.clips.set_downbeat(target, two_bars + q).empty());
+        REQUIRE(rig.clips.set_position(target, Field::end, "2.1").empty());
+        CHECK_FALSE(rig.clips.set_downbeat(target, 6 * q).empty());
+        CHECK(clip().anchors.size() == 2);
+        CHECK(clip().anchors[0] == Anchor{0, 0});
+    }
+}
+
+TEST_CASE("Fit to N bars replaces the Anchors with one at the start and one N bars later",
+          "[app][AUD-25]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Undo puts the Project back, so the clip is looked up each time.
+    const auto clip = [&rig]() -> const AudioClip& { return rig.audio(); };
+    REQUIRE(rig.clips.add_anchor(target, 2 * q).empty());
+    REQUIRE(rig.clips.move_anchor(target, 1, q).empty());
+
+    check_one_undo_step(rig, "Fit to Bars", [&] { return rig.clips.fit_to_bars(target, 1); });
+    CHECK(clip().anchors == std::vector<Anchor>{{0, 0}, {file_frames, 4 * q}});
+    CHECK(clip().implied_tempo() == Tempo::from_bpm(60.0));
+    CHECK(rig.clips.view().end == "2.1");
+
+    REQUIRE(rig.clips.fit_to_bars(target, 4).empty());
+    CHECK(clip().anchors.back().tick == 4 * 4 * q);
+    CHECK(clip().implied_tempo() == Tempo::from_bpm(240.0));
+    // Bars of the clip's time signature.
+    REQUIRE(rig.clips.set_time_signature(target, TimeSignature{3, 4}).empty());
+    REQUIRE(rig.clips.fit_to_bars(target, 2).empty());
+    CHECK(clip().anchors.back().tick == 6 * q);
+
+    CHECK_FALSE(rig.clips.fit_to_bars(target, 0).empty());
+    CHECK_FALSE(rig.clips.fit_to_bars(target, 100000).empty()); // a tempo that cannot be
+    CHECK(clip().anchors.back().tick == 6 * q);
+}
+
+TEST_CASE("Anchors are edited only on a stretched clip, and only while it is there",
+          "[app][AUD-22][AUD-23][AUD-24][AUD-25]")
+{
+    Rig rig;
+    const auto audio = rig.select_audio();
+    const auto midi = rig.select_midi();
+    CHECK_FALSE(rig.clips.add_anchor(midi, 480).empty());
+    CHECK_FALSE(rig.clips.set_source_tempo(midi, "100").empty());
+    CHECK_FALSE(rig.clips.fit_to_bars(midi, 2).empty());
+
+    REQUIRE(rig.clips.set_stretch(audio, false).empty());
+    const std::size_t steps = rig.session.history().position();
+    CHECK_FALSE(rig.clips.add_anchor(audio, 480).empty());
+    CHECK_FALSE(rig.clips.set_source_tempo(audio, "100").empty());
+    CHECK_FALSE(rig.clips.set_downbeat(audio, 480).empty());
+    CHECK(rig.session.history().position() == steps);
+
+    REQUIRE(rig.clips.set_stretch(audio, true).empty());
+    rig.session.grid().remove_clip(0, 0);
+    CHECK_FALSE(rig.clips.add_anchor(audio, 480).empty());
+    CHECK_FALSE(rig.clips.delete_anchor(audio, 0).empty());
+}

@@ -609,6 +609,11 @@ void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anc
     clip.anchors = std::move(anchors);
 }
 
+void Project::set_clip_source_tempo(TrackId track, std::size_t scene, Tempo tempo)
+{
+    clip_in(track, scene).source_tempo = tempo;
+}
+
 void Project::set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
                                    std::optional<Tick> end)
 {
