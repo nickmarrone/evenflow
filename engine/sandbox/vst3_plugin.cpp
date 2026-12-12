@@ -58,7 +58,7 @@ public:
     ValueQueue() = default;
     ValueQueue(const ValueQueue&) = delete;
     ValueQueue& operator=(const ValueQueue&) = delete;
-    virtual ~ValueQueue() = default;
+    ~ValueQueue() = default;
 
     struct Point {
         int32 offset;
@@ -130,7 +130,7 @@ public:
     }
     ParameterChanges(const ParameterChanges&) = delete;
     ParameterChanges& operator=(const ParameterChanges&) = delete;
-    virtual ~ParameterChanges() = default;
+    ~ParameterChanges() = default;
 
     void clear() noexcept
     {
