@@ -167,8 +167,12 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     // A Scene added above the others moves every Slot down, but no clip changes.
     (void)p.add_scene("Intro", 0);
     const ProjectSnapshot moved = p.snapshot(&renamed);
-    // (Each track's head is copied, and holds its devices: a bit over 8 KB.)
-    CHECK(moved.bytes_beyond(renamed) < 10'000);
+    // Each track's head and list of Slots are copied, so the cost grows with
+    // what a Track holds (and with the standard library's sizes); one clip of
+    // 500 notes copied would be far more than the slack.
+    const std::size_t heads = p.tracks().size() * (sizeof(Track) + 1'000);
+    INFO("track heads allowed: " << heads);
+    CHECK(moved.bytes_beyond(renamed) < heads);
 
     // Each restores its own document.
     const std::string now = project_document(p);
