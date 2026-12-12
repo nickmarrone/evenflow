@@ -1363,6 +1363,20 @@ void RenderGraph::apply_main_volume(double* left, double* right, std::size_t fra
     }
 }
 
+namespace {
+
+// What clips with no media play (AUD-50): about a second of silence. Every
+// graph shares the one buffer, because a playing clip goes on through an edit
+// only if the new graph holds the same audio for it (keep_only()).
+const std::shared_ptr<const AudioData>& offline_silence()
+{
+    static const auto silence = std::make_shared<const AudioData>(
+        48'000, std::vector<std::vector<float>>(1, std::vector<float>(48'000)));
+    return silence;
+}
+
+} // namespace
+
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const std::string> midi_ports,
@@ -1471,6 +1485,25 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 const LaunchQuantization quantization =
                     slot.clip->launch_quantization.value_or(project.launch_quantization());
                 const AudioClip& clip = *slot.clip;
+                if (clip.offline()) {
+                    // A clip whose media is away plays silence (AUD-50): a
+                    // clip like any other, so it launches, stops and is
+                    // replaced as one, over a shared buffer of silence made
+                    // here, not on the audio thread (RT-1).
+                    const std::shared_ptr<const AudioData>& silence = offline_silence();
+                    node.clips.push_back(ClipNode{
+                        .id = clip.id,
+                        .audio = silence,
+                        .settings = {.start = 0,
+                                     .end = silence->frames(),
+                                     .gain = 1.0,
+                                     .declick = false,
+                                     .stretch = nullptr},
+                        .plan = nullptr,
+                        .active = clip.active,
+                        .launch_step = quantization.step(ticks_per_bar)});
+                    continue;
+                }
                 // The clip's region is in frames of its file; the audio the
                 // graph plays may be at another rate.
                 const auto audio = select(clip.audio);

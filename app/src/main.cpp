@@ -10,6 +10,7 @@
 #include "clip_view.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
+#include "media_link_actions.hpp"
 #include "midi_port_settings_page.hpp"
 #include "mixer_view.hpp"
 #include "modulation_view.hpp"
@@ -24,6 +25,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/history_model.hpp>
+#include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
@@ -111,13 +113,15 @@ public:
     static constexpr int min_grid_height = 180;
 
     MainView(engine::Engine& engine, ProjectSession& session, GridModel& grid,
-             MixerModel& mixer, ChainModel& chain, ClipModel& clips,
+             MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
              std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           modulation_model_(session, engine), chain_(chain, plugins), modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
-          problems_(engine)
+          problems_(engine),
+          media_(relink, [this](const std::string& message) { grid_.show_message(message); },
+                 [this] { repaint(); })
     {
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
@@ -132,6 +136,18 @@ public:
         status_.midi_ports_button().onClick = std::move(show_midi_ports);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
         audio.set_status_area(&problems_);
+        // Missing media (AUD-50, UI-22): the same actions from the Grid's
+        // menus, the clip area and the status area.
+        grid_.add_media_items = [this](juce::PopupMenu& menu) { media_.add_menu_items(menu); };
+        grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
+        clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
+        clip_.on_search_folder = [this] { media_.search_folder(); };
+        problems_.media_project = [&session] { return &session.project(); };
+        problems_.on_media_clicked = [this] {
+            juce::PopupMenu menu;
+            media_.add_menu_items(menu);
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&problems_));
+        };
         // The detail area is taller for a MIDI clip's note editor.
         clip_.on_wanted_height_changed = [this] { resized(); };
         // Space plays and stops from wherever the user last clicked, so a click
@@ -191,6 +207,7 @@ private:
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
+    MediaLinkActions media_;
 };
 
 // The commands of the File menu (PRJ-1, PRJ-11).
@@ -300,14 +317,14 @@ private:
 class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(engine::Engine& engine, ProjectSession& session, ChainModel& chain,
-               ClipModel& clips, NoteEditorModel& notes, const PluginCatalog& plugins,
+               ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), session_(session), chain_(chain), clips_(clips), notes_(notes), plugins_(plugins), audio_(audio),
+          engine_(engine), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
           show_plugin_settings_(std::move(show_plugin_settings)),
           show_midi_ports_(std::move(show_midi_ports))
     {
@@ -344,7 +361,7 @@ public:
         clearContentComponent();
         autosave_error_.reset(); // the new view has no problems yet
         setContentOwned(new MainView(engine_, session_, session_.grid(),
-                                     session_.mixer(), chain_, clips_, notes_, plugins_, audio_,
+                                     session_.mixer(), chain_, clips_, relink_, notes_, plugins_, audio_,
                                      show_plugin_settings_, show_midi_ports_),
                         false);
         show_scan_problems_in_view();
@@ -432,6 +449,7 @@ private:
     ProjectSession& session_;
     ChainModel& chain_;
     ClipModel& clips_;
+    MediaRelinkModel& relink_;
     NoteEditorModel& notes_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
@@ -487,7 +505,7 @@ public:
         [this] { return preferences_.reference_media_in_place; },
         [this](bool reference) { choose_reference_media_in_place(reference); });
         start_plugin_scan();
-        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *notes_,
+        window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *relink_, *notes_,
                                                plugins_->catalog(),
                                                audio_, commands_, *menu_,
                                                [this] { show_plugin_settings(); },
@@ -520,6 +538,7 @@ public:
         menu_.reset();
         chain_.reset();
         notes_.reset();
+        relink_.reset();
         clips_.reset();
         plugins_.reset();
         audio_.stop();
@@ -738,6 +757,7 @@ private:
             *session_, engine_, plugins_->catalog(),
             [this] { return device_outputs_of(audio_.settings()); });
         clips_ = std::make_unique<ClipModel>(*session_, engine_);
+        relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
         plugins_->start();
     }
@@ -1124,6 +1144,7 @@ private:
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
     std::unique_ptr<ChainModel> chain_;
     std::unique_ptr<ClipModel> clips_;
+    std::unique_ptr<MediaRelinkModel> relink_;
     std::unique_ptr<NoteEditorModel> notes_;
     PollTimer scan_timer_;
     AudioController audio_{engine_, application_name.toStdString()};

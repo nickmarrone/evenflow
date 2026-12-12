@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/finish_tasks.hpp"
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/project_session.hpp>
@@ -16,12 +17,11 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include <thread>
 #include <vector>
 
 using evenflow::app::ProjectSession;
 using evenflow::engine::AudioFormat;
+using evenflow::engine::BackgroundWorker;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::Engine;
 using evenflow::engine::MediaServices;
@@ -42,29 +42,12 @@ struct App {
     TempFolder cache;
     TempFolder sources;
     TempFolder elsewhere;
+    std::shared_ptr<BackgroundWorker> worker = std::make_shared<BackgroundWorker>();
     Engine engine;
     ProjectSession session{engine, scratch.path() / "Untitled",
                            MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
-                                         .worker = nullptr}};
+                                         .worker = worker}};
 };
-
-// Deletes `folder` as the app's quit does. On Windows another process, such as
-// a virus scan, may still hold a file just written there for a moment, so a
-// refusal is tried again for up to five seconds before it fails the test.
-void remove_folder(const fs::path& folder)
-{
-    for (int attempt = 0;; ++attempt) {
-        std::error_code error;
-        fs::remove_all(folder, error);
-        if (!error) {
-            return;
-        }
-        if (attempt == 50) {
-            throw fs::filesystem_error("remove_all", folder, error);
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-}
 
 } // namespace
 
@@ -262,8 +245,10 @@ TEST_CASE("Save As from a never-saved Project brings its imported media along",
 
     const fs::path folder = app.elsewhere.path() / "Song";
     app.session.save_as(folder);
-    // What the app does when it quits: the scratch folder goes.
-    remove_folder(app.scratch.path());
+    // What the app does when it quits: the overviews are finished or dropped,
+    // then the scratch folder goes.
+    evenflow::test::finish_tasks(*app.worker);
+    fs::remove_all(app.scratch.path());
 
     CHECK_FALSE(app.session.has_unsaved_changes());
     const auto reopened = evenflow::engine::open_project(folder, {});

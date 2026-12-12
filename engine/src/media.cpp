@@ -16,7 +16,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Whether two files hold the same bytes.
-bool same_bytes(const fs::path& a, const fs::path& b)
+bool same_bytes(const fs::path& a, const fs::path& b, const std::atomic<bool>* cancel = nullptr)
 {
     std::error_code ignored;
     if (fs::equivalent(a, b, ignored)) {
@@ -34,6 +34,9 @@ bool same_bytes(const fs::path& a, const fs::path& b)
     std::vector<char> block_a(1 << 16);
     std::vector<char> block_b(block_a.size());
     for (;;) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return false;
+        }
         in_a.read(block_a.data(), static_cast<std::streamsize>(block_a.size()));
         in_b.read(block_b.data(), static_cast<std::streamsize>(block_b.size()));
         const std::streamsize count = in_a.gcount();
@@ -86,6 +89,11 @@ fs::path find_same_bytes(const fs::path& file, const fs::path& media)
 }
 
 } // namespace
+
+bool files_have_same_bytes(const fs::path& a, const fs::path& b, const std::atomic<bool>* cancel)
+{
+    return same_bytes(a, b, cancel);
+}
 
 fs::path reference_in_place(const fs::path& file)
 {

@@ -14,7 +14,9 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 
 - **PRJ-10** Save writes each changed file to a temporary name, flushes it to disk, then renames it over the old one, so a crash during save leaves either the old or the new Project, never a mixture.
 - **PRJ-11** *Save As* creates a new Project folder holding one document, and copies the media into it, using hard links where the file system allows.
+  - *Clarification (proposed): Save As with offline media (AUD-50).* A clip that is offline never fails Save As and never loses its reference. Its file is copied (or hard-linked) like any other if it exists, even if it cannot be decoded; if it does not exist, or cannot be copied, nothing is made up and the reference is written as it was, so the clip is still offline in the new folder and is found again if a file is put at that path. A file referenced in place by an absolute path stays where it is.
 - **PRJ-12** *Collect* copies every file referenced in place into `media/` and updates the references.
+  - *Clarification (proposed): Collect with offline media (AUD-50).* Collect leaves a clip that is offline as it is, its reference included, and does not fail because of it; only the clips that changed are counted.
 - **PRJ-13** Plugin state is written to `state/<id>.bin` when the Project is saved and when autosaved. A plugin whose state cannot be read is loaded with its defaults and flagged.
   - *Clarification (proposed).* "When autosaved" means into the recovery copy, `autosave/state/<id>.bin`, never over `state/`, which holds what the user saved (PRJ-22); restoring the copy reads it first. A plugin that is missing, or whose state was refused, has its file left exactly as it is by every save and autosave.
 

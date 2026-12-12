@@ -18,6 +18,13 @@ namespace {
 using engine::LaunchQuantization;
 using engine::QuantizationGrid;
 
+// A path as UTF-8 text, for messages.
+std::string path_text(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
 constexpr QuantizationGrid quantization_grids[] = {
     QuantizationGrid::eight_bars,   QuantizationGrid::four_bars,
     QuantizationGrid::two_bars,     QuantizationGrid::one_bar,
@@ -123,6 +130,15 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
                   .colour = clip->colour ? clip->colour : column.colour};
     const engine::TrackPlayback playback = engine_.playback(column.id);
     view.pending = playback.pending == clip->id;
+    if (clip->offline()) {
+        view.offline = true;
+        view.offline_file = clip->file;
+        view.offline_reason = clip->fault ? clip->fault->message
+                                          : "\"" + path_text(clip->file) + "\" is offline";
+        // It plays silence: playing, at the start, until the engine stops it.
+        view.playing = playback.clip == clip->id;
+        return view;
+    }
     if (playback.clip == clip->id) {
         view.playing = true;
         const auto frames = clip->audio->frames();
@@ -203,6 +219,42 @@ std::string GridModel::collect_media(std::size_t* collected)
         commit("Collect Media");
     }
     return {};
+}
+
+std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::size_t* relinked)
+{
+    if (relinked != nullptr) {
+        *relinked = 0;
+    }
+    std::string messages;
+    std::size_t count = 0;
+    const auto refuse = [&messages](const std::filesystem::path& file, const std::string& why) {
+        if (!messages.empty()) {
+            messages += '\n';
+        }
+        messages += "Could not link \"" + path_text(file.filename()) + "\": " + why;
+    };
+    for (const MediaLink& link : links) {
+        try {
+            count += project_.relink_media(link.missing, link.file,
+                                           reference_media_in_place_
+                                               ? engine::MediaStorage::reference
+                                               : engine::MediaStorage::copy);
+        } catch (const engine::AudioFileError& error) {
+            refuse(link.missing, error.what());
+        } catch (const std::filesystem::filesystem_error& error) {
+            refuse(link.missing, error.code().message());
+        } catch (const std::exception& error) {
+            refuse(link.missing, error.what());
+        }
+    }
+    if (relinked != nullptr) {
+        *relinked = count;
+    }
+    if (count > 0) {
+        commit("Relink Media");
+    }
+    return messages;
 }
 
 std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)

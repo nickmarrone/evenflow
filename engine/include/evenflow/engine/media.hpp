@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 
 namespace evenflow::engine {
@@ -30,5 +31,13 @@ enum class MediaStorage { copy, reference };
 // absolute path. Nothing is copied or written. Throws
 // std::filesystem::filesystem_error if it is not a file that exists.
 [[nodiscard]] std::filesystem::path reference_in_place(const std::filesystem::path& file);
+
+// Whether two files hold the same bytes, or are one file (the same path, or
+// two names for it); false at once if their sizes differ. Throws
+// std::filesystem::filesystem_error if either cannot be read. Returns false
+// promptly, without an answer, once `cancel` becomes true. Does I/O.
+[[nodiscard]] bool files_have_same_bytes(const std::filesystem::path& a,
+                                         const std::filesystem::path& b,
+                                         const std::atomic<bool>* cancel = nullptr);
 
 } // namespace evenflow::engine

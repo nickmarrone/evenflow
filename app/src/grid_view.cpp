@@ -184,9 +184,25 @@ public:
                     g.setColour(juce::Colours::grey.withAlpha(0.5f));
                     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
                 } else {
-                    g.setColour(colour_or(slot.colour, juce::Colours::steelblue)
+                    // A clip whose file is missing is drained of colour and
+                    // outlined in red, so it is not taken for one that plays
+                    // (AUD-50, UI-22).
+                    const auto base = colour_or(slot.colour, juce::Colours::steelblue);
+                    g.setColour((slot.offline ? base.withSaturation(0.1f).darker(0.4f) : base)
                                     .withMultipliedBrightness(slot.playing ? 1.25f : 0.9f));
                     g.fillRoundedRectangle(bounds, 3.0f);
+                    if (slot.offline) {
+                        g.setColour(juce::Colours::indianred);
+                        const juce::Path outline = [&bounds] {
+                            juce::Path path;
+                            path.addRoundedRectangle(bounds.reduced(1.0f), 3.0f);
+                            return path;
+                        }();
+                        const float dashes[] = {4.0f, 3.0f};
+                        juce::Path dashed;
+                        juce::PathStrokeType(1.5f).createDashedStroke(dashed, outline, dashes, 2);
+                        g.fillPath(dashed);
+                    }
                     if (slot.pending) {
                         g.setColour(blink_on ? juce::Colours::darkorange : juce::Colours::transparentBlack);
                         g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
@@ -204,8 +220,9 @@ public:
                     const juce::String marker = slot.playing
                                                     ? juce::String::fromUTF8("\xe2\x96\xb6 ")
                                                     : juce::String::fromUTF8("\xe2\x96\xb7 ");
-                    g.drawText(marker + text_of(slot.name), bounds.reduced(8.0f, 0.0f),
-                               juce::Justification::centredLeft, true);
+                    g.drawText(marker + text_of(slot.name)
+                                   + (slot.offline ? juce::String(" (offline)") : juce::String()),
+                               bounds.reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
                 }
                 if (selected) {
                     g.setColour(juce::Colours::white);
@@ -791,6 +808,10 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
             self->reveal_scene(position);
         }
     });
+    // Missing media (AUD-50): link it, or search for it.
+    if (add_media_items) {
+        add_media_items(menu);
+    }
 }
 
 void GridView::add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colour> current,
@@ -974,6 +995,15 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                                      }));
             }
             menu.addSubMenu("Launch quantization", quantization);
+            if (const auto slot = model_.slot(selected.track, selected.scene);
+                slot.offline && link_file) {
+                const std::filesystem::path file = slot.offline_file;
+                menu.addItem("Link the missing file...", [self, file] {
+                    if (self != nullptr && self->link_file) {
+                        self->link_file(file);
+                    }
+                });
+            }
             menu.addItem("Duplicate clip", with_slot(track, scene, [](GridView& view, Cell) {
                              view.duplicate_selected();
                          }));

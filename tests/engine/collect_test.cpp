@@ -2,6 +2,7 @@
 
 // Referencing media in place, and Collect (AUD-2, PRJ-4, PRJ-12).
 
+#include "finish_tasks.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/media.hpp>
@@ -13,8 +14,10 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+using evenflow::engine::BackgroundWorker;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::MediaServices;
 using evenflow::engine::MediaStorage;
@@ -29,10 +32,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-MediaServices services_in(const TempFolder& cache)
+MediaServices services_in(const TempFolder& cache,
+                          std::shared_ptr<BackgroundWorker> worker = nullptr)
 {
     return MediaServices{.cache = std::make_shared<DecodeCache>(cache.path() / "cache"),
-                         .worker = nullptr};
+                         .worker = std::move(worker)};
 }
 
 std::size_t media_count(const TempFolder& folder)
@@ -92,7 +96,8 @@ TEST_CASE("Collect copies referenced files in, and the Project opens without the
     TempFolder cache;
     const auto kick = sources.write("kick.wav", float_wav_file(44100, {{0.5f, -0.25f}}));
     const auto pad = sources.write("pad.wav", float_wav_file(44100, {{0.1f, 0.2f, 0.3f}}));
-    Project project(folder.path(), 3, services_in(cache));
+    const auto worker = std::make_shared<BackgroundWorker>();
+    Project project(folder.path(), 3, services_in(cache, worker));
     const TrackId track = project.add_audio_track("Audio 1");
     (void)project.import_audio_clip(track, 0, kick, false, MediaStorage::reference);
     (void)project.import_audio_clip(track, 1, kick, false, MediaStorage::reference);
@@ -109,6 +114,7 @@ TEST_CASE("Collect copies referenced files in, and the Project opens without the
     CHECK(project.collect_media() == 0);
 
     save_project(project);
+    evenflow::test::finish_tasks(*worker);
     fs::remove(kick);
     fs::remove(pad);
     const Project opened = open_project(folder.path(), services_in(cache));
@@ -123,12 +129,14 @@ TEST_CASE("Collect that cannot copy a file leaves the Project unchanged", "[engi
     TempFolder cache;
     const auto kick = sources.write("kick.wav", float_wav_file(44100, {{0.5f}}));
     const auto pad = sources.write("pad.wav", float_wav_file(44100, {{0.25f}}));
-    Project project(folder.path(), 2, services_in(cache));
+    const auto worker = std::make_shared<BackgroundWorker>();
+    Project project(folder.path(), 2, services_in(cache, worker));
     const TrackId track = project.add_audio_track("Audio 1");
     (void)project.import_audio_clip(track, 0, kick, false, MediaStorage::reference);
     (void)project.import_audio_clip(track, 1, pad, false, MediaStorage::reference);
     const std::string before = project_document(project);
 
+    evenflow::test::finish_tasks(*worker);
     fs::remove(pad);
 
     CHECK_THROWS_AS(project.collect_media(), fs::filesystem_error);

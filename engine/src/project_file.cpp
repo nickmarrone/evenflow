@@ -1149,26 +1149,40 @@ private:
         return clip;
     }
 
+    // Gives the clip its audio, or, if its file cannot be used, leaves it
+    // offline with the reason (AUD-50). Only a document that is wrong in
+    // itself is refused: a missing, unreadable or unfitting file never stops a
+    // Project from opening, and nothing here changes a setting of the clip.
     static void load(Project& project, AudioClip& clip)
     {
+        // What the document alone can say.
+        if ((clip.end && clip.start >= *clip.end) ||
+            (clip.stretch && clip.end_tick && clip.start_tick >= *clip.end_tick) ||
+            (clip.stretch && clip.loop && clip.loop_length.value_or(1) <= 0)) {
+            throw ProjectFileError("the clip \"" + clip.name + "\" has a start after its end");
+        }
+        const std::string file = "\"" + std::string(path_value(clip.file).text()) + "\"";
         try {
             project.load_media(clip);
         } catch (const std::exception& error) {
-            throw ProjectFileError("the media file \"" + utf8(clip.file) +
-                                   "\" of the clip \"" + clip.name +
-                                   "\" could not be read: " + error.what());
+            std::error_code ignored;
+            const fs::path where = clip.file.is_absolute() ? clip.file : project.folder_ / clip.file;
+            const bool there = fs::exists(where, ignored);
+            clip.audio.reset();
+            clip.overview.reset();
+            clip.fault = there
+                             ? MediaFault{.kind = MediaFault::Kind::unreadable,
+                                          .message = file + " could not be read: " + error.what()}
+                             : MediaFault{.kind = MediaFault::Kind::missing,
+                                          .message = file + " is missing"};
+            return;
         }
-        if (clip.start >= clip.region_end() || clip.region_end() > clip.audio->frames()) {
-            throw ProjectFileError("the clip \"" + clip.name + "\" plays a part of \"" +
-                                   utf8(clip.file) + "\" that is not in the file");
-        }
-        if (!clip.anchors.empty() && !valid_anchors(clip.anchors, clip.audio->frames())) {
-            throw ProjectFileError("the clip \"" + clip.name + "\" has Anchors outside \"" +
-                                   utf8(clip.file) + "\"");
-        }
-        if (clip.stretch && (clip.start_tick >= clip.region_end_tick() ||
-                             (clip.loop && clip.loop_length.value_or(1) <= 0))) {
-            throw ProjectFileError("the clip \"" + clip.name + "\" has a start after its end");
+        if (const auto reason = media_mismatch(clip, clip.audio)) {
+            clip.audio.reset();
+            clip.overview.reset();
+            clip.fault = MediaFault{.kind = MediaFault::Kind::mismatched,
+                                    .message = file + " is not the file this clip was made from: "
+                                               + *reason};
         }
     }
 };
@@ -1320,6 +1334,16 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
         // written, so the folder is a Project only once it is whole (PRJ-10).
         std::set<fs::path> copied;
         std::set<fs::path> media_folders;
+        // The files that a clip has loaded. They must be copied, even if a
+        // clip that is offline names them too (AUD-50).
+        std::set<fs::path> needed;
+        for (const Track& track : project.tracks()) {
+            for (const Slot& slot : track.slots) {
+                if (slot.clip && !slot.clip->offline()) {
+                    needed.insert(slot.clip->file);
+                }
+            }
+        }
         for (const Track& track : project.tracks()) {
             for (const Slot& slot : track.slots) {
                 if (!slot.clip || slot.clip->file.is_absolute() ||
@@ -1328,20 +1352,41 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 }
                 const fs::path from = project.folder() / slot.clip->file;
                 const fs::path to = folder / slot.clip->file;
-                make_folders_durably(to.parent_path(), observer);
-                media_folders.insert(to.parent_path());
-                std::error_code link_error;
-                fs::create_hard_link(from, to, link_error);
-                if (!link_error) {
-                    notify(observer, DurableStep::media_linked, to);
-                    continue;
+                // A clip that is offline keeps its reference whether or not
+                // there is anything to copy (AUD-50): a file that is not
+                // there, or that cannot be copied, is left, and the clip is
+                // still offline in the new folder.
+                const bool optional = !needed.contains(slot.clip->file);
+                if (optional) {
+                    std::error_code absent;
+                    if (!fs::is_regular_file(from, absent)) {
+                        continue;
+                    }
                 }
-                fs::copy_file(from, to);
-                // Writable, so that it can be flushed on every platform.
-                fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
-                notify(observer, DurableStep::media_copied, to);
-                flush_file(to);
-                notify(observer, DurableStep::file_flushed, to);
+                try {
+                    make_folders_durably(to.parent_path(), observer);
+                    media_folders.insert(to.parent_path());
+                    std::error_code link_error;
+                    fs::create_hard_link(from, to, link_error);
+                    if (!link_error) {
+                        notify(observer, DurableStep::media_linked, to);
+                        continue;
+                    }
+                    fs::copy_file(from, to);
+                    // Writable, so that it can be flushed on every platform.
+                    fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
+                    notify(observer, DurableStep::media_copied, to);
+                    flush_file(to);
+                    notify(observer, DurableStep::file_flushed, to);
+                } catch (const fs::filesystem_error&) {
+                    if (!optional) {
+                        throw;
+                    }
+                    // A file that is offline and cannot be copied stays
+                    // where it is; nothing partial is left in the new folder.
+                    std::error_code ignored_error;
+                    fs::remove(to, ignored_error);
+                }
             }
         }
         for (const fs::path& media_folder : media_folders) {

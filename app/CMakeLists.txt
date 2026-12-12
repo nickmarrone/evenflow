@@ -15,6 +15,8 @@ add_library(evenflow_app_ui
     ui/src/cv_calibration_flow.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
+    ui/src/media_relink_model.cpp
+    ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
     ui/src/midi_port_settings.cpp
     ui/src/midi_port_settings_model.cpp
@@ -104,6 +106,7 @@ if(EVENFLOW_WITH_JACK)
         src/grid_view.cpp
         src/history_window.cpp
         src/main.cpp
+        src/media_link_actions.cpp
         src/meter_bar.cpp
         src/mixer_view.cpp
         src/modulation_view.cpp

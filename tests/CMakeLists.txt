@@ -17,6 +17,7 @@ add_executable(evenflow_tests
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/history_model_test.cpp
+    app/media_relink_test.cpp
     app/meter_model_test.cpp
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
@@ -63,8 +64,10 @@ add_executable(evenflow_tests
     engine/loopback_device_test.cpp
     engine/collect_test.cpp
     engine/plugin_state_files_test.cpp
+    engine/media_search_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/missing_media_test.cpp
     engine/midi_playback_test.cpp
     engine/meter_test.cpp
     engine/mixer_playback_test.cpp

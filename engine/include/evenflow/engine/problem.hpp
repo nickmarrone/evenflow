@@ -8,7 +8,8 @@ namespace evenflow::engine {
 // What went wrong, as far as the user is concerned (UI-22).
 enum class ProblemKind : std::uint32_t {
     test,           // posted on request, to check the path to the status area
-    missing_media,  // a clip's file cannot be found
+    missing_media,  // a clip's file cannot be found or used (AUD-50): subject is the id of a
+                    // clip that names it, detail the MediaFault::Kind; the UI finds it
     missing_plugin, // a plugin is not installed
     sandbox_crash,  // a Sandbox died
     sandbox_late,   // a Sandbox missed a block's deadline: its plugins played silence

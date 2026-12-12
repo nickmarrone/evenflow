@@ -4,6 +4,7 @@
 
 #include "midi_bytes.hpp"
 #include "../../engine/src/json.hpp" // a test migration edits the parsed document
+#include "finish_tasks.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
@@ -576,8 +577,8 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
     }
 }
 
-TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched clip, is "
-          "refused",
+TEST_CASE("A document with Anchors outside the file opens offline, and one with a loop on "
+          "an unstretched clip or Anchors out of order is refused",
           "[engine][PRJ-2][AUD-12][AUD-21]")
 {
     FullProject full;
@@ -590,10 +591,21 @@ TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched
         return copy.replace(at, from.size(), to);
     };
     TempFolder cache;
-    CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
-                                                  "{\"sample\": 4, \"tick\": 200000}"),
-                                          full.folder.path(), services_in(cache)),
-                    ProjectFileError);
+    // An Anchor past the end of the file is not a wrong document but another
+    // file: the clip opens offline, not matching (AUD-50).
+    {
+        const Project opened = read_project_document(
+            changed("{\"sample\": 3, \"tick\": 200000}", "{\"sample\": 4, \"tick\": 200000}"),
+            full.folder.path(), services_in(cache));
+        std::size_t mismatched = 0;
+        for (const auto& track : opened.tracks()) {
+            for (const auto& slot : track.slots) {
+                mismatched += slot.clip && slot.clip->fault
+                              && slot.clip->fault->kind == evenflow::engine::MediaFault::Kind::mismatched;
+            }
+        }
+        CHECK(mismatched > 0);
+    }
     CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
                                                   "{\"sample\": 3, \"tick\": 20000}"),
                                           full.folder.path(), services_in(cache)),
@@ -1357,9 +1369,10 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
         CHECK_THROWS_AS(read_project_document(changed("\"clips\": []", clip), folder.path()),
                         ProjectFileError);
     }
-    SECTION("a clip in a Scene that does not exist, or media that cannot be read")
+    SECTION("a clip in a Scene that does not exist; media that is missing opens offline")
     {
-        Project with_audio(folder.path(), 1);
+        const auto worker = std::make_shared<evenflow::engine::BackgroundWorker>();
+        Project with_audio(folder.path(), 1, {.cache = nullptr, .worker = worker});
         const TrackId audio = with_audio.add_audio_track("A");
         TempFolder sources;
         (void)with_audio.import_audio_clip(
@@ -1372,13 +1385,16 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
                                               folder.path()),
                         ProjectFileError);
 
+        // Media that is not there no longer refuses the document: the clip
+        // opens offline, naming the file (AUD-50).
+        evenflow::test::finish_tasks(*worker);
         fs::remove(folder.path() / "media" / "gone.wav");
-        try {
-            (void)read_project_document(project_document(with_audio), folder.path());
-            FAIL("read");
-        } catch (const ProjectFileError& error) {
-            CHECK_THAT(std::string(error.what()), ContainsSubstring("gone.wav"));
-        }
+        const Project opened = read_project_document(project_document(with_audio), folder.path());
+        const auto& clip = opened.tracks()[0].slots[0].clip;
+        REQUIRE(clip.has_value());
+        CHECK(clip->offline());
+        REQUIRE(clip->fault.has_value());
+        CHECK_THAT(clip->fault->message, ContainsSubstring("gone.wav"));
     }
 }
 

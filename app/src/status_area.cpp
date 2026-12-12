@@ -70,7 +70,14 @@ void StatusArea::mouseDown(const juce::MouseEvent& event)
     const int row = (event.y - 4) / row_height;
     if (row >= 0 && static_cast<std::size_t>(row) < model_.entries().size()
         && event.x < test_problem_.getX()) {
-        model_.dismiss(model_.entries()[static_cast<std::size_t>(row)].id);
+        const auto& entry = model_.entries()[static_cast<std::size_t>(row)];
+        if (entry.problem.kind == engine::ProblemKind::missing_media && on_media_clicked
+            && !event.mods.isPopupMenu()) {
+            on_media_clicked();
+            return;
+        }
+        // A right-click dismisses a missing-media message too.
+        model_.dismiss(entry.id);
         repaint();
     }
 }
@@ -80,7 +87,13 @@ void StatusArea::timerCallback()
     const bool posted = model_.drain(engine_) > 0;
     const bool dropped = model_.drop_found_plugins(engine_);
     const bool state = model_.sync_plugin_state(engine_);
-    if (posted || dropped || state) {
+    bool media = false;
+    if (media_project) {
+        if (const engine::Project* project = media_project()) {
+            media = model_.sync_media(*project);
+        }
+    }
+    if (posted || dropped || state || media) {
         repaint();
     }
 }
