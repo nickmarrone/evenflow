@@ -25,6 +25,16 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
     return curve == Curve::volume ? volume_gain_at(travel) : min + travel * (max - min);
 }
 
+double DestinationRange::travel_of_setting(double setting) const noexcept
+{
+    return curve == Curve::volume ? volume_travel(setting) : (setting - min) / (max - min);
+}
+
+double DestinationRange::setting_at(double travel) const noexcept
+{
+    return curve == Curve::volume ? volume_db_at(travel) : value_at(travel);
+}
+
 namespace {
 
 // Where the item of `items` with this id is, or items.size(). Two graphs hold
@@ -63,11 +73,21 @@ DestinationValues::Index DestinationValues::add(const ModulationDestination& des
 void DestinationValues::connect(const ModulationAmount& amount)
 {
     const std::size_t source = find_from(lfos_, amount.source, 0);
-    const std::size_t destination = find_from(destinations_, amount.destination, 0);
-    if (source < lfos_.size() && destination < destinations_.size()) {
-        destinations_[destination].offsets.push_back(
-            {.id = amount.id, .source = source, .strength = amount.strength});
+    const std::size_t place = find_from(destinations_, amount.destination, 0);
+    if (source >= lfos_.size() || place >= destinations_.size()) {
+        return;
     }
+    Destination& destination = destinations_[place];
+    if (amount.mode == ModulationMode::offset) {
+        destination.offsets.push_back(
+            {.id = amount.id, .source = source, .strength = amount.strength});
+        return;
+    }
+    const DestinationRange& range = destination.range;
+    destination.mapping = RangeMapping{.id = amount.id,
+                                       .source = source,
+                                       .low = range.travel_of_setting(amount.minimum),
+                                       .high = range.travel_of_setting(amount.maximum)};
 }
 
 void DestinationValues::reserve_block(std::size_t frames)
@@ -122,7 +142,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     base.set_target(destination.base, range.smoothed ? ramp_frames : 0);
     leaving.set_target(0.0, ramp_frames);
 
-    if (destination.offsets.empty() && leaving.settled()) {
+    if (destination.offsets.empty() && !destination.mapping && leaving.settled()) {
         destination.shown.publish(std::numeric_limits<double>::quiet_NaN());
         if (base.settled()) {
             destination.block = {.value = base.value()};
@@ -135,13 +155,30 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         return;
     }
 
-    // On the travel: the Base Value, then each Offset added to it.
+    // On the travel: the Base Value, from the control or the Range mapping, then
+    // each Offset added to it.
     if (base.settled()) {
         std::fill_n(values, frames, range.travel_of(base.value()));
     } else {
         for (std::size_t n = 0; n < frames; ++n) {
             values[n] = range.travel_of(base.next());
         }
+    }
+    if (destination.mapping) {
+        RangeMapping& mapping = *destination.mapping;
+        const double* const source = lfos_[mapping.source].output.data();
+        mapping.low_ramp.set_target(mapping.low, ramp_frames);
+        mapping.high_ramp.set_target(mapping.high, ramp_frames);
+        mapping.share.set_target(1.0, ramp_frames);
+        const double control = range.travel_of(base.value());
+        for (std::size_t n = 0; n < frames; ++n) {
+            const double low = mapping.low_ramp.next();
+            const double high = mapping.high_ramp.next();
+            const double part = 0.5 * (source[n] + 1.0); // a bipolar Source's, 0 to 1
+            const double share = mapping.share.next();
+            values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
+        }
+        mapping.added = values[frames - 1] - control;
     }
     for (Offset& offset : destination.offsets) {
         const double* const source = lfos_[offset.source].output.data();
@@ -168,7 +205,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
 {
     const Destination& asked = destinations_[destination];
-    return asked.offsets.empty() && asked.leaving.settled() && asked.leaving.value() == 0.0;
+    return asked.offsets.empty() && !asked.mapping && asked.leaving.settled()
+           && asked.leaving.value() == 0.0;
 }
 
 DestinationBlock DestinationValues::at(Index destination) const noexcept EVENFLOW_REALTIME
@@ -204,7 +242,7 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
 {
     base_ramp = previous.base_ramp;
     shown = previous.shown;
-    // Its Offsets that are here go on, the others' part is left to fade out, and
+    // Its Amounts that are here go on, the others' part is left to fade out, and
     // those that are only here start from nothing.
     for (Offset& offset : offsets) {
         offset.ramp.set_target(0.0, 0);
@@ -217,6 +255,20 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             offsets[place].ramp = old.ramp;
             offsets[place].added = old.added;
             next = place + 1;
+        } else {
+            left += old.added;
+        }
+    }
+    if (mapping) {
+        mapping->share.set_target(0.0, 0);
+    }
+    if (previous.mapping) {
+        const RangeMapping& old = *previous.mapping;
+        if (mapping && mapping->id == old.id) {
+            mapping->low_ramp = old.low_ramp;
+            mapping->high_ramp = old.high_ramp;
+            mapping->share = old.share;
+            mapping->added = old.added;
         } else {
             left += old.added;
         }

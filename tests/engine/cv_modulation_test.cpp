@@ -297,3 +297,20 @@ TEST_CASE("A test level is held raw while an LFO drives the output", "[engine][C
     }
     CHECK_FALSE(rig.engine.cv_clipping(3));
 }
+
+TEST_CASE("A Range mapping sets a CV level in volts, and another device still adds to it",
+          "[engine][MOD-3][CV-20]")
+{
+    Rig rig(50.0);
+    const DeviceId device = rig.level(-12.0); // beyond the span, and set aside
+    (void)rig.level(1.0);
+    rig.project.set_amount_range(rig.map(device, 0.5), 0.0, 5.0);
+    rig.engine.update(rig.project);
+    rig.run(4800);
+    for (std::size_t n = 0; n < 4800; ++n) {
+        INFO("frame " << n);
+        REQUIRE(rig.volts(n) == Approx(1.0 + 2.5 * (sine(50.0, n) + 1.0)).margin(1e-5));
+    }
+    CHECK_FALSE(rig.engine.pop_problem());
+    CHECK_FALSE(rig.engine.cv_level_clipping(device));
+}

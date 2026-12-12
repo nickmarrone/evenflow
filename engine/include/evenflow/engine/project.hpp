@@ -852,8 +852,16 @@ public:
     // Maps the LFO to `destination`, on any track (MOD-11), with an Offset of
     // `strength` (MOD-2, MOD-10).
     AmountId add_offset(ModulatorId source, ModulationDestination destination, double strength);
-    // From -1 to +1 (MOD-2).
+    // Makes the Amount an Offset of this strength, from -1 to +1 (MOD-2).
     void set_amount_strength(AmountId amount, double strength);
+    // Makes the Amount a Range mapping between these, in the Destination's own
+    // units (MOD-3, see ModulationAmount::minimum). A volume above +6 dB is
+    // taken as +6 dB. Throws std::invalid_argument also if another Amount is
+    // the Destination's Range mapping already: it has at most one (MOD-5).
+    void set_amount_range(AmountId amount, double minimum, double maximum);
+    // What reaches the Destination; nothing if it is not in the Project.
+    [[nodiscard]] DestinationAmounts amounts_to(
+        const ModulationDestination& destination) const noexcept;
     void remove_amount(AmountId amount);
 
     // ---- Undo (PRJ-30) ------------------------------------------------------

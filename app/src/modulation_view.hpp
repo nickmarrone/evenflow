@@ -60,12 +60,15 @@ private:
         juce::TextButton remove{"x"};
     };
     struct AmountRow {
-        AmountRow();
+        explicit AmountRow(const ModulationModel::AmountView& amount);
         engine::AmountId id{};
         juce::Label destination;
-        ValueSlider strength;
+        // An Offset's strength, or a Range mapping's two ends.
+        std::unique_ptr<ValueSlider> strength;
+        std::unique_ptr<ValueSlider> minimum;
+        std::unique_ptr<ValueSlider> maximum;
         juce::Label curve;
-        juce::Label mode;
+        juce::TextButton mode;
         juce::TextButton remove{"x"};
     };
 

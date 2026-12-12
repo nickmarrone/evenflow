@@ -358,6 +358,103 @@ TEST_CASE("An Amount between two tracks is saved and opened", "[engine][MOD-11][
     CHECK(project_document(opened) == document);
 }
 
+TEST_CASE("An Amount becomes a Range mapping and an Offset again", "[engine][MOD-3][MOD-10]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Mod"});
+    const ModulatorId lfo = project.add_lfo(track);
+    const ModulationDestination volume = TrackVolumeDestination{track};
+    const AmountId amount = project.add_offset(lfo, volume, 0.5);
+    CHECK(project.amounts_to(volume).offsets);
+    CHECK_FALSE(project.amounts_to(volume).range);
+    const ModulationAmount as_offset = project.amounts()[0];
+
+    // In dB, and up to +6; the minimum may be above the maximum.
+    project.set_amount_range(amount, 9.0, -std::numeric_limits<double>::infinity());
+    CHECK(project.amounts()[0].id == amount);
+    CHECK(project.amounts()[0].mode == ModulationMode::range);
+    CHECK(project.amounts()[0].minimum == MixerStrip::max_volume_db);
+    CHECK(project.amounts()[0].maximum == -std::numeric_limits<double>::infinity());
+    CHECK(project.amounts_to(volume).range);
+    CHECK_FALSE(project.amounts_to(volume).offsets);
+    project.set_amount_range(amount, -12.0, -3.0); // its own ends can be moved
+    CHECK(project.amounts()[0].maximum == -3.0);
+    CHECK_THROWS_AS(project.set_amount_range(amount, not_a_number, 0.0), std::invalid_argument);
+
+    project.set_amount_strength(amount, 0.5);
+    CHECK(project.amounts()[0] == as_offset); // nothing of the Range mapping is left
+
+    const AmountId volts = project.add_offset(lfo, CvLevelDestination{level}, 0.5);
+    project.set_amount_range(volts, -20.0, 20.0);
+    CHECK(project.amounts()[1].minimum == -20.0);
+    CHECK_THROWS_AS(
+        project.set_amount_range(volts, 0.0, std::numeric_limits<double>::infinity()),
+        std::invalid_argument);
+    CHECK_THROWS_AS(project.set_amount_range(AmountId{99}, 0.0, 1.0), std::out_of_range);
+}
+
+TEST_CASE("A Destination takes one Range mapping, and a second is refused", "[engine][MOD-5]")
+{
+    Project project("modulation-test", 1);
+    const TrackId drums = project.add_audio_track("Drums");
+    const TrackId bass = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(drums);
+    const ModulatorId other = project.add_lfo(bass);
+    const AmountId first = project.add_offset(lfo, TrackVolumeDestination{drums}, 0.5);
+    const AmountId second = project.add_offset(other, TrackVolumeDestination{drums}, 0.5);
+    const AmountId elsewhere = project.add_offset(lfo, TrackVolumeDestination{bass}, 0.5);
+    project.set_amount_range(first, -12.0, 0.0);
+
+    const ProjectSnapshot before = project.snapshot();
+    CHECK_THROWS_AS(project.set_amount_range(second, -6.0, 0.0), std::invalid_argument);
+    CHECK(project.snapshot() == before);
+    CHECK(project.amounts_to(TrackVolumeDestination{drums}).offsets);
+    CHECK(project.amounts_to(TrackVolumeDestination{drums}).range);
+
+    project.set_amount_range(elsewhere, -6.0, 0.0); // each Destination may have one
+    const TrackId copy = project.duplicate_track(drums);
+    CHECK(project.amounts_to(TrackVolumeDestination{copy}).range);
+
+    project.remove_amount(first);
+    project.set_amount_range(second, -6.0, 0.0);
+    CHECK(project.amounts_to(TrackVolumeDestination{drums}).range);
+}
+
+TEST_CASE("Range mappings are saved and opened, in the Destination's units",
+          "[engine][MOD-3][MOD-5][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Mod"});
+    project.set_amount_range(project.add_offset(lfo, TrackVolumeDestination{track}, 0.5),
+                             -std::numeric_limits<double>::infinity(), -6.0);
+    project.set_amount_range(project.add_offset(lfo, CvLevelDestination{level}, 0.5), 2.5, -5.0);
+    (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("mode": "range", "minimum": "-inf", "maximum": -6})"));
+    CHECK_THAT(document, ContainsSubstring(R"("mode": "range", "minimum": 2.5, "maximum": -5})"));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.amounts() == project.amounts());
+    CHECK(project_document(opened) == document);
+
+    const auto refused = [&](std::string_view from, std::string_view to) {
+        std::string broken = document;
+        const auto at = broken.find(from);
+        REQUIRE(at != std::string::npos);
+        broken.replace(at, from.size(), to);
+        CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+    };
+    refused(R"("maximum": -6)", R"("maximum": 7)");
+    refused(R"("maximum": -6)", R"("strength": 1)");
+    refused(R"("minimum": 2.5)", R"("minimum": "-inf")");
+    // Two on one Destination.
+    refused(R"("mode": "offset", "strength": 0.5)", R"("mode": "range", "minimum": 0, "maximum": 1)");
+}
+
 TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
 {
     Project project("modulation-test", 1);
@@ -376,6 +473,9 @@ TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
     project.set_amount_strength(amount, 0.75);
     const ProjectSnapshot stronger = project.snapshot(&mapped);
     CHECK_FALSE(stronger == mapped);
+
+    project.set_amount_range(amount, -12.0, 0.0);
+    CHECK_FALSE(project.snapshot(&stronger) == stronger);
 
     project.restore(mapped);
     REQUIRE(project.amounts().size() == 1);

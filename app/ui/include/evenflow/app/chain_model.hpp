@@ -114,9 +114,11 @@ public:
         // asked for more than that with what moves the level and what else
         // goes there (CV-4).
         bool clipping = false;
-        // Something is mapped to the level (MOD-6), and the level it gives now,
+        // Offsets move the level, or a Range mapping sets it in place of the
+        // control, which then cannot be moved (MOD-5, MOD-6); and the level now,
         // once the engine has it and the device sends to a CV output there is.
         bool modulated = false;
+        bool driven = false;
         std::optional<double> modulated_level_volts;
         // The control of its level.
         ControlSpec control;
@@ -302,10 +304,17 @@ public:
                               const std::optional<std::string>& output);
     // The level, in volts, as its slider moves. The Project has it at once; the
     // engine is given it at most every level_interval, because each change
-    // compiles the Project.
+    // compiles the Project. Refused while a Range mapping drives it (MOD-5).
     std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
                              Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};
+
+    // How far the CV output reaches, as the device has it now: the default span
+    // without it.
+    [[nodiscard]] double cv_span_volts(const std::optional<std::string>& output) const
+    {
+        return output_among(ports(), output).span_volts;
+    }
 
     // The level control of a device sending to an output with this span: from
     // minus to plus the span, in volts, 0 V by default (UI-21).
@@ -364,6 +373,9 @@ private:
     [[nodiscard]] const engine::Track* find(const Target& target) const;
     // What a menu offers now.
     [[nodiscard]] DevicePorts ports() const;
+    // The output of that name, whether it is there and how far it reaches.
+    [[nodiscard]] static CvOutputView output_among(const DevicePorts& available,
+                                                   const std::optional<std::string>& name);
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device,
                                              const std::vector<engine::DeviceId>& missing,
                                              const std::vector<engine::DeviceId>& loading) const;

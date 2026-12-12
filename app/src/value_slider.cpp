@@ -32,4 +32,20 @@ double ValueSlider::getValueFromText(const juce::String& text)
     return parsed.value();
 }
 
+void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, bool driven)
+{
+    value.setVisible(modulated || driven);
+    value.setColour(juce::Label::textColourId,
+                    driven ? juce::Colours::violet : juce::Colours::cyan);
+    value.setTooltip(driven ? "The value now, as a Range mapping sets it in place of the control"
+                            : "The value now, as its modulation moves it");
+    control.setEnabled(!driven);
+    control.setAlpha(driven ? 0.55f : 1.0f);
+    control.setColour(juce::Slider::trackColourId,
+                      driven      ? juce::Colours::darkviolet
+                      : modulated ? juce::Colours::darkcyan
+                                  : control.getLookAndFeel().findColour(
+                                        juce::Slider::trackColourId));
+}
+
 } // namespace evenflow::app

@@ -46,4 +46,10 @@ private:
     Gesture gesture_;
 };
 
+// Marks a control that has Amounts (MOD-6), and the label beside it that shows
+// its value moving: one colour for a value that Offsets move, and another, with
+// the control disabled, for one that a Range mapping drives (MOD-5). Without
+// either, the label is hidden.
+void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, bool driven);
+
 } // namespace evenflow::app

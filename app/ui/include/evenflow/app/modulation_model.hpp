@@ -5,12 +5,13 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/undo_history.hpp>
-#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,14 +32,18 @@ namespace evenflow::app {
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
 // at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
-// with its Gesture, is one. Strength and rate changes reach the engine at most
+// with its Gesture, is one. Strength, range and rate changes reach the engine at most
 // every drag_interval, as each compiles the Project. Each edit returns an empty
 // string, or a message for the user saying why it did nothing; none throws.
 //
 // UI thread only. The session must outlive it.
 class ModulationModel {
 public:
-    explicit ModulationModel(ProjectSession& session);
+    // How far the CV output of that name reaches (ChainModel::cv_span_volts()).
+    using CvSpanSource = std::function<double(const std::optional<std::string>&)>;
+
+    // Without `cv_span`, every CV output has the default span.
+    explicit ModulationModel(ProjectSession& session, CvSpanSource cv_span = {});
 
     // What holds Modulators: a track, by identity, or, without one, the
     // Project itself; in the Project that was open when it was made.
@@ -64,10 +69,17 @@ public:
         engine::AmountId id{};
         // Where it goes, such as "Bass: Volume".
         std::string destination;
-        // -1 to +1 (MOD-2).
-        double strength = 0.0;
         std::string curve;
-        std::string mode;
+        engine::ModulationMode mode = engine::ModulationMode::offset;
+        // An Offset's: -1 to +1 (MOD-2).
+        double strength = 0.0;
+        // A Range mapping's (MOD-3): where the Source's lowest and highest
+        // output put the Destination, as values of their controls, which are the
+        // Destination's own but for what they reset to.
+        double minimum = 0.0;
+        double maximum = 0.0;
+        ControlSpec minimum_control{};
+        ControlSpec maximum_control{};
     };
 
     struct View {
@@ -118,8 +130,17 @@ public:
 
     // ---- The panel (UI-5) ---------------------------------------------------
 
-    // Clamped to -1 to +1.
+    // Makes the mapping an Offset or a Range mapping (MOD-10). One that becomes a
+    // Range mapping covers what it covered as an Offset, around the control's
+    // value; one that becomes an Offset moves the Destination as far as before.
+    // Refused if the Destination has another Range mapping (MOD-5).
+    std::string set_mode(engine::AmountId amount, engine::ModulationMode mode);
+    // An Offset's strength, clamped to -1 to +1.
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
+    // A Range mapping's ends, as values of their controls, held to what those
+    // reach.
+    std::string set_minimum(engine::AmountId amount, double value, Gesture gesture = {});
+    std::string set_maximum(engine::AmountId amount, double value, Gesture gesture = {});
     std::string remove_amount(engine::AmountId amount);
     static constexpr std::chrono::milliseconds drag_interval{50};
 
@@ -143,6 +164,19 @@ private:
     [[nodiscard]] const std::vector<engine::Lfo>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.
     [[nodiscard]] std::string missing(const Target& target, engine::ModulatorId lfo) const;
+    // The Amount; null if it is gone.
+    [[nodiscard]] const engine::ModulationAmount* find(engine::AmountId amount) const;
+    // Changes one end of a Range mapping.
+    std::string set_end(engine::AmountId amount, double engine::ModulationAmount::*end,
+                        double value, Gesture gesture);
+    // How far a Destination goes, its control, and where that is now. One that
+    // is in the Project.
+    struct Reach {
+        engine::DestinationRange range;
+        ControlSpec control;
+        double setting = 0.0; // in the units of the document
+    };
+    [[nodiscard]] Reach reach_of(const engine::ModulationDestination& destination) const;
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
     // What every click does: ends the workflow, and adds an Offset from the
@@ -153,6 +187,7 @@ private:
     std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
 
     ProjectSession& session_;
+    CvSpanSource cv_span_;
     std::optional<Picked> selected_;
     std::optional<Picked> mapping_;
 };

@@ -67,8 +67,6 @@ MixerView::Strip::Strip()
     solo.setMouseClickGrabsKeyboardFocus(false);
     name.setJustificationType(juce::Justification::centred);
     modulated.setJustificationType(juce::Justification::centredRight);
-    modulated.setColour(juce::Label::textColourId, juce::Colours::cyan);
-    modulated.setTooltip("The volume now, as its modulation moves it");
     map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
     map.setTooltip("Modulates this volume with the LFO picked");
     map.setMouseClickGrabsKeyboardFocus(false);
@@ -287,8 +285,8 @@ void MixerView::show_state()
         strip.mute.setToggleState(view.mute, juce::dontSendNotification);
         strip.solo.setToggleState(view.solo, juce::dontSendNotification);
         // MOD-6: the mark, and the value moving.
-        strip.modulated.setVisible(view.modulated);
-        if (view.modulated) {
+        show_modulation(strip.volume, strip.modulated, view.modulated, view.driven);
+        if (strip.modulated.isVisible()) {
             strip.modulated.setText(
                 view.modulated_volume_db
                     ? strip.volume.getTextFromValue(
@@ -296,9 +294,6 @@ void MixerView::show_state()
                     : juce::String("~"),
                 juce::dontSendNotification);
         }
-        strip.volume.setColour(juce::Slider::trackColourId,
-                               view.modulated ? juce::Colours::darkcyan
-                                              : getLookAndFeel().findColour(juce::Slider::trackColourId));
         strip.map.setVisible(modulation_.mapping());
     }
     main_->volume.setValue(MixerModel::control_from_volume(model_.main_volume_db()),
