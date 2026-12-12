@@ -308,6 +308,8 @@ TEST_CASE("The engine lists a plugin's parameters and sends a changed value as a
     const DeviceId stranger{static_cast<std::uint64_t>(device) + 1000};
     CHECK(session.engine.plugin_parameters(stranger).empty());
     CHECK_FALSE(session.engine.set_plugin_parameter(stranger, tp::param_gain, -6.0));
+    // Nor is a value that is not a number sent.
+    CHECK_FALSE(session.engine.set_plugin_parameter(device, tp::param_gain, std::nan("")));
 
     // The change reaches the plugin as a parameter event, and takes effect
     // from the next block on.
@@ -365,6 +367,42 @@ TEST_CASE("Several changes before a block reach the plugin as its latest value, 
     CHECK(values[0].real("value") == -9.0);
     CHECK(values[1].integer("param") == tp::param_tone);
     CHECK(values[1].real("value") == 0.75);
+}
+
+TEST_CASE("A value set while its plugin's chain is silent reaches the plugin once the chain plays",
+          "[engine][PLG-20][RT-1][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    Session session;
+    const TrackId held = session.add_track();
+    const TrackId playing = session.add_track();
+    const DeviceId device = session.project.add_plugin_effect(held, recorder_effect());
+    PluginInfo absent = recorder_effect();
+    absent.id = "evenflow.test.not-installed";
+    absent.name = "Not installed";
+    const DeviceId missing = session.project.add_plugin_effect(held, absent);
+    // Another track keeps the Sandbox running every block.
+    (void)session.project.add_plugin_effect(playing, recorder_effect());
+    session.engine.set_plugin_hosting(hosting());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    (void)renderer.render(block);
+
+    // The chain with a missing plugin plays silence, so the value waits.
+    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_gain, -6.0));
+    (void)renderer.render(2 * block);
+    CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value").empty());
+
+    // Without the missing plugin the chain plays, and the value goes with it.
+    session.project.remove_plugin_effect(held, missing);
+    session.engine.update(session.project);
+    (void)renderer.render(2 * block);
+    session.engine.reclaim();
+    const auto values = tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value");
+    REQUIRE(values.size() == 1);
+    CHECK(values[0].integer("param") == tp::param_gain);
+    CHECK(values[0].real("value") == -6.0);
 }
 
 TEST_CASE("A plugin effect that is not installed plays silence and is reported",
