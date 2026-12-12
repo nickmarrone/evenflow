@@ -12,6 +12,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <array>
 #include <atomic>
@@ -147,6 +148,15 @@ public:
     void prepare(const AudioFormat& format) override;
     void process(const AudioBlock& block) noexcept EVENFLOW_REALTIME override;
     void release() noexcept override;
+
+    // How many threads render the tracks, the audio thread included (RT-3):
+    // 0, the default, is default_render_threads(), one per core less one.
+    // Fewer than the threads started take effect from the next block, more
+    // at the next prepare(), which starts them. The mix is the same sample
+    // for sample with any number. UI thread.
+    void set_render_threads(std::size_t threads);
+    // The threads that render now (1 before prepare()). UI thread.
+    [[nodiscard]] std::size_t render_threads() const noexcept;
 
     // Dropouts and CPU load (RT-4); a device reports its own xruns here too.
     [[nodiscard]] PerformanceMonitor& performance() noexcept { return performance_; }
@@ -396,10 +406,12 @@ private:
     double ticks_per_frame_ = 0.0;
     std::vector<double> left_;
     std::vector<double> right_;
-    std::vector<double> track_left_;  // one track's output, before its strip
-    std::vector<double> track_right_;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
+    // The threads the tracks render on (RT-3), started by prepare(); the
+    // count asked for by set_render_threads() (0: the default).
+    std::unique_ptr<WorkerPool> pool_;
+    std::size_t render_threads_ = 0;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;

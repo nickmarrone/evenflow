@@ -23,6 +23,13 @@
 // with a chain of plugins hands it its audio, or its Instrument its notes
 // (PLG-24), first (send_plugins()); the engine waits for the Sandbox once, and
 // the mix then takes those tracks' sound from the Sandbox's output.
+//
+// The tracks render in parallel on the engine's WorkerPool (RT-3), one task
+// per track: each renders its clips, its strip's gains and its meter into
+// buffers of its own, touching nothing another track uses. The audio thread
+// then adds the tracks into Main in track order, so the mix is the same sample
+// for sample however many threads rendered it (SIG-4). Everything that touches
+// the Sandbox, the MIDI ports or the graph as a whole stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -36,6 +43,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
 #include "stretch_engine.hpp"
@@ -421,14 +429,14 @@ struct MixerSettings {
     static_assert(std::atomic<bool>::is_always_lock_free);
 };
 
-// Where a mix is built: Main's 64-bit accumulators, and room for one track's
-// output at a time. Each holds at least `frames` samples. `meter_slot_frames`
-// is the RMS window's slot length for the device's rate (LevelMeter).
+// Where a mix is built: Main's 64-bit accumulators, each holding at least
+// `frames` samples, and the threads that render the tracks (RT-3).
+// `meter_slot_frames` is the RMS window's slot length for the device's rate
+// (LevelMeter).
 struct MixBus {
     double* left = nullptr;
     double* right = nullptr;
-    double* track_left = nullptr;
-    double* track_right = nullptr;
+    WorkerPool* pool = nullptr;
     std::size_t meter_slot_frames = 1;
 };
 
@@ -472,6 +480,20 @@ struct TrackNode {
     // the track out (RT-2).
     bool leaving = false;
     PluginChain chain = PluginChain::none;
+    // The block being rendered, each buffer at least as long as the longest
+    // block (RenderGraph::reserve_block()): the track's sound before its
+    // strip, and the strip's gains for its first `mixed` frames, the rest
+    // being silenced. The gains are `ramp_*` sample by sample for the first
+    // `ramped` frames, then `settled_*`. Only the thread rendering the track
+    // writes them; the audio thread adds them into Main afterwards.
+    std::vector<double> out_left;
+    std::vector<double> out_right;
+    std::vector<double> ramp_left;
+    std::vector<double> ramp_right;
+    double settled_left = 0.0;
+    double settled_right = 0.0;
+    std::size_t ramped = 0;
+    std::size_t mixed = 0;
     MixerSettings mixer;
     // The gains actually applied to the track's left and right output.
     GainRamp left_gain;
@@ -572,12 +594,19 @@ public:
     // Audio thread: whether any track is soloed (MIX-4).
     [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
 
-    // Audio thread: renders `frames` frames of every track and adds them to
-    // `bus.left` and `bus.right`, each through its strip's volume, pan, mute
-    // and solo (`any_solo` is the answer for the graph in play). The tracks are
-    // added in order, each product and sum in 64 bits (SIG-4); nothing is
-    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's
-    // level, as it adds to the sum, is measured and published (MIX-5).
+    // UI thread, while the graph is not played or before it is handed over:
+    // makes room in every track for blocks of up to `frames` frames.
+    // Allocates.
+    void reserve_block(std::size_t frames);
+
+    // Audio thread: renders `frames` frames of every track, in parallel on
+    // `bus.pool` (none: on this thread), and adds them to `bus.left` and
+    // `bus.right`, each through its strip's volume, pan, mute and solo
+    // (`any_solo` is the answer for the graph in play). The tracks are added
+    // in order, each product and sum in 64 bits (SIG-4); nothing is limited
+    // (SIG-2). Gains change over `ramp_frames` frames. Each track's level, as
+    // it adds to the sum, is measured and published (MIX-5). `frames` is at
+    // most what reserve_block() made room for.
     void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
@@ -588,7 +617,9 @@ public:
     // `frames` frames of each track with plugins, which begin at frame `first`
     // of the device block, into the Sandbox, adding its chain to the block
     // begun there; with no block begun (`sandbox` null), or a missing plugin,
-    // the track plays silence. Returns whether any chain was added.
+    // the track plays silence. Returns whether any chain was added. The
+    // tracks' clips render in parallel on `bus.pool`; the Sandbox is handed
+    // them on this thread.
     bool send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t first,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;

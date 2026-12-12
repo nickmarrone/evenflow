@@ -54,14 +54,44 @@ void Engine::prepare(const AudioFormat& format)
     const bool capacity_changed = capacity != left_.size();
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
-    track_left_.assign(capacity, 0.0);
-    track_right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    // No block runs now, so the graphs can make room for the new capacity.
+    if (current_ != nullptr) {
+        current_->reserve_block(capacity);
+    }
+    for (Retiring& retiring : retiring_) {
+        if (retiring.graph != nullptr) {
+            retiring.graph->reserve_block(capacity);
+        }
+    }
+    if (RenderGraph* pending = pending_.load(std::memory_order_acquire); pending != nullptr) {
+        pending->reserve_block(capacity);
+    }
+    // The render threads start, or more of them, if more are asked for.
+    const std::size_t threads = render_threads_ != 0 ? render_threads_ : default_render_threads();
+    if (pool_ == nullptr || pool_->threads() < threads) {
+        pool_.reset();
+        pool_ = std::make_unique<WorkerPool>(threads);
+    }
+    pool_->limit(threads);
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+void Engine::set_render_threads(std::size_t threads)
+{
+    render_threads_ = std::min(threads, WorkerPool::max_threads);
+    if (pool_ != nullptr) {
+        pool_->limit(render_threads_ != 0 ? render_threads_ : default_render_threads());
+    }
+}
+
+std::size_t Engine::render_threads() const noexcept
+{
+    return pool_ != nullptr ? pool_->active_threads() : 1;
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -398,6 +428,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track) { return stretchers_for(track); });
+    graph->reserve_block(left_.size());
     // Instances of plugins no longer in the Project unload once the graphs
     // still playing them are freed.
     plugins_.end_compile();
@@ -663,8 +694,7 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
 
     const MixBus bus{.left = left_.data(),
                      .right = right_.data(),
-                     .track_left = track_left_.data(),
-                     .track_right = track_right_.data(),
+                     .pool = pool_.get(),
                      .meter_slot_frames = meter_slot_frames_};
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.

@@ -784,11 +784,49 @@ bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
     });
 }
 
+void RenderGraph::reserve_block(std::size_t frames)
+{
+    for (TrackNode& track : tracks_) {
+        if (track.out_left.size() < frames) {
+            track.out_left.assign(frames, 0.0);
+            track.out_right.assign(frames, 0.0);
+            track.ramp_left.assign(frames, 0.0);
+            track.ramp_right.assign(frames, 0.0);
+        }
+    }
+}
+
+namespace {
+
+// Runs `body(track)` for every track of `tracks`, in parallel on `pool` when
+// there is one.
+template <typename Body>
+void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body) noexcept
+    EVENFLOW_REALTIME
+{
+    auto task = [&tracks, &body](std::size_t index) noexcept EVENFLOW_REALTIME {
+        body(tracks[index]);
+    };
+    if (pool != nullptr) {
+        pool->run(tracks.size(), task);
+    } else {
+        for (std::size_t n = 0; n < tracks.size(); ++n) {
+            task(n);
+        }
+    }
+}
+
+} // namespace
+
 void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
                              std::size_t fade_frames, std::size_t ramp_frames,
                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
-    for (TrackNode& track : tracks_) {
+    // Each track on a thread of its own: its clips, its strip, its meter, into
+    // its own buffers (RT-3).
+    auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        track.mixed = 0;
+        track.ramped = 0;
         // What the strip asks for, this block.
         const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
                                      track.mixer.solo.load(std::memory_order_relaxed), any_solo);
@@ -803,16 +841,18 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         }
 
         track.meter.configure(bus.meter_slot_frames);
+        double* const out_left = track.out_left.data();
+        double* const out_right = track.out_right.data();
         if (track.chain == PluginChain::sent) {
             // The chain's output (PLG-11), exact in 64 bits.
             const HostedPlugin& last = *track.plugins.back().plugin;
             const float* left = last.sandbox().output(last.slot(), 0);
             const float* right = last.sandbox().output(last.slot(), 1);
-            std::copy_n(left, frames, bus.track_left);
-            std::copy_n(right, frames, bus.track_right);
+            std::copy_n(left, frames, out_left);
+            std::copy_n(right, frames, out_right);
         } else if (track.chain == PluginChain::silent) {
-            std::fill_n(bus.track_left, frames, 0.0);
-            std::fill_n(bus.track_right, frames, 0.0);
+            std::fill_n(out_left, frames, 0.0);
+            std::fill_n(out_right, frames, 0.0);
         } else if (track.player.idle()) {
             // A track with nothing to play adds nothing (SIG-3); its gains
             // still move on with the clock, and its meter falls silent.
@@ -820,15 +860,15 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             track.right_gain.advance(frames);
             track.meter.add_silence(frames);
             track.level.publish(track.meter.take());
-            continue;
+            return;
         } else {
-            std::fill_n(bus.track_left, frames, 0.0);
-            std::fill_n(bus.track_right, frames, 0.0);
-            track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
-                                ticks_per_frame);
+            std::fill_n(out_left, frames, 0.0);
+            std::fill_n(out_right, frames, 0.0);
+            track.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
         }
 
-        // Track by track, sample by sample, in 64-bit accumulators (SIG-4).
+        // The strip's gains, sample by sample while they move, and the level
+        // the track adds, in 64 bits (SIG-4). The sum below applies them.
         std::size_t n = 0;
         while (n < frames) {
             if (track.left_gain.settled() && track.right_gain.settled()) {
@@ -839,21 +879,39 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                     track.meter.add_silence(frames - n);
                     break;
                 }
+                track.settled_left = left_gain;
+                track.settled_right = right_gain;
                 for (; n < frames; ++n) {
-                    bus.left[n] += left_gain * bus.track_left[n];
-                    bus.right[n] += right_gain * bus.track_right[n];
-                    track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
+                    track.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
                 }
                 break;
             }
             const double left_gain = track.left_gain.next();
             const double right_gain = track.right_gain.next();
-            bus.left[n] += left_gain * bus.track_left[n];
-            bus.right[n] += right_gain * bus.track_right[n];
-            track.meter.add(left_gain * bus.track_left[n], right_gain * bus.track_right[n]);
-            ++n;
+            track.ramp_left[n] = left_gain;
+            track.ramp_right[n] = right_gain;
+            track.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
+            track.ramped = ++n;
         }
+        track.mixed = n;
         track.level.publish(track.meter.take());
+    };
+    for_each_track(bus.pool, tracks_, render_track);
+
+    // Then the sum, track by track in order, in 64-bit accumulators (SIG-4):
+    // the same however many threads rendered the tracks.
+    for (const TrackNode& track : tracks_) {
+        const double* const left = track.out_left.data();
+        const double* const right = track.out_right.data();
+        std::size_t n = 0;
+        for (; n < track.ramped; ++n) {
+            bus.left[n] += track.ramp_left[n] * left[n];
+            bus.right[n] += track.ramp_right[n] * right[n];
+        }
+        for (; n < track.mixed; ++n) {
+            bus.left[n] += track.settled_left * left[n];
+            bus.right[n] += track.settled_right * right[n];
+        }
     }
 }
 
@@ -871,19 +929,35 @@ bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t 
                                std::size_t frames, std::size_t fade_frames,
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
-    bool sent = false;
+    // The clips of every track with plugins render first, in parallel (RT-3).
+    // They play on whatever becomes of their sound, so the track is where it
+    // should be when its chain plays again. A MIDI Track's play nothing here:
+    // its Instrument gets silence.
+    bool any = false;
     for (TrackNode& track : tracks_) {
         track.chain = PluginChain::none;
+        any = any || (track.plugins_live && !track.plugins.empty());
+    }
+    if (!any) {
+        return false;
+    }
+    auto render_clips = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        if (!track.plugins_live || track.plugins.empty()) {
+            return;
+        }
+        std::fill_n(track.out_left.data(), frames, 0.0);
+        std::fill_n(track.out_right.data(), frames, 0.0);
+        track.player.render(track.out_left.data(), track.out_right.data(), frames, fade_frames,
+                            ticks_per_frame);
+    };
+    for_each_track(bus.pool, tracks_, render_clips);
+
+    // Then, on this thread, the Sandbox gets them.
+    bool sent = false;
+    for (TrackNode& track : tracks_) {
         if (!track.plugins_live || track.plugins.empty()) {
             continue;
         }
-        // The clips play on whatever becomes of their sound, so the track is
-        // where it should be when its chain plays again. A MIDI Track's play
-        // nothing here: its Instrument gets silence.
-        std::fill_n(bus.track_left, frames, 0.0);
-        std::fill_n(bus.track_right, frames, 0.0);
-        track.player.render(bus.track_left, bus.track_right, frames, fade_frames,
-                            ticks_per_frame);
         InstrumentNotes* const notes = track.instrument_notes.get();
         const auto first_frame = static_cast<std::uint32_t>(first);
         const auto frame_count = static_cast<std::uint32_t>(frames);
@@ -907,8 +981,8 @@ bool RenderGraph::send_plugins(Sandbox* sandbox, const MixBus& bus, std::size_t 
         float* left = sandbox->input(head, 0);
         float* right = sandbox->input(head, 1);
         for (std::size_t n = 0; n < frames; ++n) {
-            left[n] = static_cast<float>(bus.track_left[n]);
-            right[n] = static_cast<float>(bus.track_right[n]);
+            left[n] = static_cast<float>(track.out_left[n]);
+            right[n] = static_cast<float>(track.out_right[n]);
         }
         for (std::size_t n = 1; n < track.plugins.size(); ++n) {
             sandbox->add_to_block(track.plugins[n].plugin->slot(), true);
