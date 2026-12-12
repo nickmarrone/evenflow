@@ -965,6 +965,24 @@ ControlSpec ClipModel::gain_control()
             .min_text = "-inf"};
 }
 
+ControlSpec ClipModel::transpose_control()
+{
+    return {.min = -engine::AudioClip::max_transpose,
+            .max = engine::AudioClip::max_transpose,
+            .default_value = 0.0,
+            .unit = "st",
+            .decimals = 0};
+}
+
+ControlSpec ClipModel::detune_control()
+{
+    return {.min = -engine::AudioClip::max_detune_cents,
+            .max = engine::AudioClip::max_detune_cents,
+            .default_value = 0.0,
+            .unit = "ct",
+            .decimals = 0};
+}
+
 double ClipModel::gain_from_control(double value) noexcept
 {
     return value <= gain_floor_db ? -std::numeric_limits<double>::infinity() : value;

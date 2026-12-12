@@ -209,6 +209,10 @@ public:
     // silence, to +24 dB (AUD-42).
     static constexpr double gain_floor_db = -60.0;
     [[nodiscard]] static ControlSpec gain_control();
+    // The transpose slider, -48 to +48 semitones in whole steps, and the detune
+    // slider, -50 to +50 cents (AUD-43).
+    [[nodiscard]] static ControlSpec transpose_control();
+    [[nodiscard]] static ControlSpec detune_control();
     [[nodiscard]] static double gain_from_control(double value) noexcept;
     [[nodiscard]] static double control_from_gain(double gain_db) noexcept;
 

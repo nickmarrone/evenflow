@@ -893,3 +893,24 @@ TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[ap
     // Back to zero is always allowed.
     CHECK(rig.clips.set_transpose(target, 0).empty());
 }
+
+TEST_CASE("The transpose and detune sliders cover the ranges, in whole steps", "[app][AUD-43][UI-21]")
+{
+    ControlModel transpose(ClipModel::transpose_control());
+    transpose.set_value(100.0);
+    CHECK(transpose.value() == 48.0);
+    CHECK(transpose.display() == "48 st");
+    CHECK(transpose.set_text("-12 st"));
+    CHECK(transpose.value() == -12.0);
+    transpose.set_value(-100.0);
+    CHECK(transpose.value() == -48.0);
+    transpose.reset();
+    CHECK(transpose.value() == 0.0);
+
+    ControlModel detune(ClipModel::detune_control());
+    detune.set_value(75.0);
+    CHECK(detune.value() == 50.0);
+    CHECK(detune.display() == "50 ct");
+    detune.set_value(-75.0);
+    CHECK(detune.value() == -50.0);
+}
