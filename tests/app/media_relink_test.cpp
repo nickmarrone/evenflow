@@ -94,11 +94,11 @@ struct Rig {
         for (int n = 0; n < 5000; ++n) {
             changed = relink.poll() || changed;
             if (!relink.searching()) {
-                return changed;
+                break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        FAIL("the search did not finish");
+        REQUIRE_FALSE(relink.searching());
         return changed;
     }
     // Plays the first track's Scene `scene` and says whether it is heard.
