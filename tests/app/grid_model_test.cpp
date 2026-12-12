@@ -5,6 +5,7 @@
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -571,4 +572,67 @@ TEST_CASE("A clip imported into the Grid starts in the default Stretch mode",
     grid.set_default_stretch_mode(StretchMode::high_quality);
     REQUIRE(grid.import_file(0, 2, file).empty());
     CHECK(app.project.tracks()[0].slots[2].clip->stretch_mode == StretchMode::high_quality);
+}
+
+TEST_CASE("Files are copied into the Project, or referenced in place when chosen",
+          "[app][AUD-2][PRJ-4]")
+{
+    App app;
+    GridModel grid(app.project, app.engine);
+    const auto file =
+        app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
+
+    CHECK_FALSE(grid.reference_media_in_place());
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+
+    grid.set_reference_media_in_place(true);
+    REQUIRE(grid.import_file(0, 1, file).empty());
+    CHECK(app.project.tracks()[0].slots[1].clip->file.is_absolute());
+}
+
+TEST_CASE("Collect copies referenced files in as one undoable step, and says so when there is "
+          "nothing to do",
+          "[app][PRJ-12][PRJ-30]")
+{
+    App app;
+    evenflow::app::UndoHistory history(app.project);
+    GridModel grid(app.project, app.engine, &history);
+    const auto file =
+        app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
+    grid.set_reference_media_in_place(true);
+    REQUIRE(grid.import_file(0, 0, file).empty());
+
+    std::size_t collected = 0;
+    CHECK(grid.collect_media(&collected).empty());
+    CHECK(collected == 1);
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+    CHECK(history.undo_name() == "Collect Media");
+
+    REQUIRE(history.undo());
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
+    REQUIRE(history.redo());
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+
+    // Nothing left to collect: no step.
+    CHECK(grid.collect_media(&collected).empty());
+    CHECK(collected == 0);
+    CHECK(history.undo_name() == "Collect Media");
+    CHECK(history.undo());
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
+}
+
+TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-12]")
+{
+    App app;
+    evenflow::app::UndoHistory history(app.project);
+    GridModel grid(app.project, app.engine, &history);
+    const auto file =
+        app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
+    grid.set_reference_media_in_place(true);
+    REQUIRE(grid.import_file(0, 0, file).empty());
+    std::filesystem::remove(file);
+
+    CHECK_FALSE(grid.collect_media().empty());
+    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
 }

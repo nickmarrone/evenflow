@@ -94,6 +94,13 @@ public:
         return default_stretch_mode_;
     }
     void set_default_stretch_mode(engine::StretchMode mode);
+    // Whether imported files are referenced in place rather than copied
+    // (AUD-2); kept across opening and replacing Projects.
+    [[nodiscard]] bool reference_media_in_place() const noexcept
+    {
+        return reference_media_in_place_;
+    }
+    void set_reference_media_in_place(bool reference);
 
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }
@@ -154,6 +161,7 @@ private:
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
+    bool reference_media_in_place_ = false;
     std::uint64_t generation_ = 0;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.

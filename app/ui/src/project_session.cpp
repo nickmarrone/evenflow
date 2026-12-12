@@ -115,6 +115,12 @@ void ProjectSession::set_default_stretch_mode(engine::StretchMode mode)
     grid_->set_default_stretch_mode(mode);
 }
 
+void ProjectSession::set_reference_media_in_place(bool reference)
+{
+    reference_media_in_place_ = reference;
+    grid_->set_reference_media_in_place(reference);
+}
+
 void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
     // The models and the history refer to the Project: gone before it is
@@ -129,6 +135,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     history_ = std::make_unique<UndoHistory>(*project_);
     grid_ = std::make_unique<GridModel>(*project_, engine_, history_.get());
     grid_->set_default_stretch_mode(default_stretch_mode_);
+    grid_->set_reference_media_in_place(reference_media_in_place_);
     mixer_ = std::make_unique<MixerModel>(*project_, engine_, history_.get());
 }
 

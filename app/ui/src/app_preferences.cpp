@@ -49,6 +49,8 @@ std::string to_text(const AppPreferences& preferences)
         << (preferences.default_stretch_mode == engine::StretchMode::high_quality ? "high_quality"
                                                                                   : "repitch")
         << '\n';
+    out << "reference_media_in_place\t" << (preferences.reference_media_in_place ? "true" : "false")
+        << '\n';
     return out.str();
 }
 
@@ -96,6 +98,13 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
                 preferences.default_stretch_mode = engine::StretchMode::repitch;
             } else {
                 return fail("default_stretch_mode must be \"high_quality\" or \"repitch\"");
+            }
+        }
+        if (key == "reference_media_in_place") {
+            if (fields.size() == 2 && (fields[1] == "true" || fields[1] == "false")) {
+                preferences.reference_media_in_place = fields[1] == "true";
+            } else {
+                return fail("reference_media_in_place must be \"true\" or \"false\"");
             }
         }
         // Anything else is from a newer version: ignored.

@@ -182,6 +182,7 @@ enum CommandId : juce::CommandID {
     open_command = 0x2001,
     save_command,
     save_as_command,
+    collect_command,
     play_stop_command,
     launch_command,
     duplicate_command,
@@ -201,11 +202,14 @@ public:
     // The Stretch mode new clips start in (AUD-31) is chosen in the File menu:
     // `mode` says which it is now, `choose` is told the user's choice.
     MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items,
-            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose)
+            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose,
+            std::function<bool()> reference_in_place, std::function<void(bool)> choose_reference)
         : commands_(commands),
           grid_items_(std::move(grid_items)),
           mode_(std::move(mode)),
-          choose_(std::move(choose))
+          choose_(std::move(choose)),
+          reference_in_place_(std::move(reference_in_place)),
+          choose_reference_(std::move(choose_reference))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
@@ -233,6 +237,7 @@ public:
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
+        menu.addCommandItem(&commands_, collect_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, plugin_settings_command);
         juce::PopupMenu modes;
@@ -240,6 +245,11 @@ public:
                       mode_() == engine::StretchMode::high_quality);
         modes.addItem(repitch_item, "Repitch", true, mode_() == engine::StretchMode::repitch);
         menu.addSubMenu("New Clips Start In", modes);
+        // Where imported files are kept (AUD-2).
+        juce::PopupMenu storage;
+        storage.addItem(copy_item, "Copy Into the Project", true, !reference_in_place_());
+        storage.addItem(reference_item, "Reference In Place", true, reference_in_place_());
+        menu.addSubMenu("Imported Files", storage);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
@@ -251,6 +261,10 @@ public:
             choose_(engine::StretchMode::high_quality);
         } else if (item == repitch_item) {
             choose_(engine::StretchMode::repitch);
+        } else if (item == copy_item) {
+            choose_reference_(false);
+        } else if (item == reference_item) {
+            choose_reference_(true);
         }
     }
 
@@ -259,6 +273,10 @@ private:
     std::function<void(juce::PopupMenu&)> grid_items_;
     std::function<engine::StretchMode()> mode_;
     std::function<void(engine::StretchMode)> choose_;
+    std::function<bool()> reference_in_place_;
+    std::function<void(bool)> choose_reference_;
+    static constexpr int copy_item = 0x2103;
+    static constexpr int reference_item = 0x2104;
     static constexpr int high_quality_item = 0x2101;
     static constexpr int repitch_item = 0x2102;
 };
@@ -438,6 +456,7 @@ public:
         preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())))
                            .value_or(AppPreferences{});
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
+        session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
@@ -446,7 +465,9 @@ public:
                 window_->grid()->populate_menu(menu);
             }
         }, [this] { return preferences_.default_stretch_mode; },
-        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); });
+        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); },
+        [this] { return preferences_.reference_media_in_place; },
+        [this](bool reference) { choose_reference_media_in_place(reference); });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, *session_, *chain_, *clips_, *notes_,
                                                plugins_->catalog(),
@@ -507,7 +528,8 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({open_command, save_command, save_as_command, play_stop_command,
+        commands.addArray({open_command, save_command, save_as_command, collect_command,
+                           play_stop_command,
                            launch_command, duplicate_command, delete_command,
                            plugin_settings_command, undo_command, redo_command,
                            history_command});
@@ -531,6 +553,10 @@ public:
         case save_as_command:
             info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
             info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        case collect_command:
+            info.setInfo("Collect Files Into Project", "Copies the files referenced in place into "
+                         "the Project folder", "File", 0);
             break;
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
@@ -599,6 +625,9 @@ public:
         case save_as_command:
             choose_folder_to_save_as();
             return true;
+        case collect_command:
+            collect_media();
+            return true;
         case play_stop_command:
             if (engine_.transport().state().playing) {
                 (void)engine_.transport().stop();
@@ -636,6 +665,25 @@ private:
                                   &trouble)) {
             juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
         }
+    }
+
+    // The user's choice to keep imported files where they are (AUD-2): kept in
+    // the preferences at once.
+    void choose_reference_media_in_place(bool reference)
+    {
+        preferences_.reference_media_in_place = reference;
+        session_->set_reference_media_in_place(reference);
+        std::string trouble;
+        if (!save_app_preferences(app_preferences_file(path_of(settings_folder())), preferences_,
+                                  &trouble)) {
+            juce::Logger::writeToLog(juce::String("Preferences: ") + trouble);
+        }
+    }
+
+    // Collect (PRJ-12): the Project takes in the files it references in place.
+    void collect_media()
+    {
+        report_project_error(session_->grid().collect_media());
     }
 
     // Starts looking for plugins in the background (PLG-1): the standard
