@@ -8,12 +8,14 @@
 #include <evenflow/app/midi_port_settings_model.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <filesystem>
 #include <fstream>
 
 using namespace evenflow::app;
 using evenflow::test::TempFolder;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -72,6 +74,8 @@ TEST_CASE("An offset outside +-100 ms is refused and changes nothing", "[app][mi
     CHECK_FALSE(model.set_offset_ms(0, 100.1).empty());
     CHECK_FALSE(model.set_offset_ms(0, -100.06).empty());
     CHECK_FALSE(model.set_offset_ms(0, 1.0 / 0.0).empty());
+    // Far out of range: refused with the range, before any conversion.
+    CHECK_THAT(model.set_offset_ms(0, 1e12), ContainsSubstring("-100 ms and +100 ms"));
     CHECK(model.rows()[0].choice.offset_tenths_ms == 0);
     CHECK(model.set_offset_ms(0, -100.04).empty()); // rounds to -100.0
     CHECK(model.rows()[0].choice.offset_tenths_ms == -1000);

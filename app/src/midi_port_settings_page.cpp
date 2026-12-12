@@ -117,6 +117,8 @@ private:
         offset.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 60, row_height - 6);
         offset.setRange(-100.0, 100.0, 0.1);
         offset.setDoubleClickReturnValue(true, 0.0);
+        // Each change is written to the settings file: once per drag, not per step.
+        offset.setChangeNotificationOnlyOnRelease(true);
         offset.setTextValueSuffix(" ms");
         offset.setNumDecimalPlacesToDisplay(1);
         offset.setValue(port.choice.offset_tenths_ms / 10.0, juce::dontSendNotification);

@@ -61,6 +61,11 @@ TEST_CASE("A choice equal to the default is not kept", "[app][midi][SYNC-4]")
 
     settings.set_choice(PortDirection::input, "Keys", default_midi_port_choice(PortDirection::input));
     CHECK(settings == MidiPortSettings{});
+
+    // Choosing the default for a port never set keeps nothing either.
+    CHECK(settings.set_choice(PortDirection::output, "Synth",
+                              default_midi_port_choice(PortDirection::output)));
+    CHECK(settings.entries().empty());
 }
 
 TEST_CASE("A port needs a name without line breaks", "[app][midi][SYNC-4]")
