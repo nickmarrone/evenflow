@@ -56,6 +56,7 @@
 // purpose: these plugins exist only for tests.
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -66,7 +67,6 @@
 
 #ifdef _WIN32
 #include <process.h>
-#include <share.h>
 #else
 #include <unistd.h>
 #endif
@@ -132,6 +132,15 @@ inline char state_padding_byte(std::size_t index)
     return static_cast<char>((index * 31 + 7) & 0xff);
 }
 
+// The log file, opened shared and for appending (recorder_log_file.cpp). Each
+// write lands at the end in one step, so lines from instances writing at once
+// never overwrite each other: Windows' C library cannot promise that, as its
+// append mode seeks to the end and then writes.
+struct LogFile;
+LogFile* open_log_file(const char* path);           // nullptr if it cannot be opened
+void write_log_file(LogFile* file, const char* data, std::size_t size);
+void close_log_file(LogFile* file);
+
 class RecorderLog
 {
 public:
@@ -149,18 +158,11 @@ public:
         if (path.empty()) {
             return;
         }
-#ifdef _WIN32
-        // Not fopen_s: it opens the file exclusively, so a second instance
-        // (or the test reading the log) could not open it.
-        file_ = _fsopen(path.c_str(), "ab", _SH_DENYNO);
-#else
-        file_ = std::fopen(path.c_str(), "ab");
-#endif
+        file_ = open_log_file(path.c_str());
         log_process_ = !environment(recorder_log_process_env).empty();
         if (file_ == nullptr) {
             return;
         }
-        std::setvbuf(file_, nullptr, _IONBF, 0);  // each fwrite is one write call
 #ifdef _WIN32
         const auto pid = static_cast<std::int64_t>(_getpid());
 #else
@@ -175,7 +177,7 @@ public:
         if (file_ != nullptr) {
             event("close", {});
             flush();
-            std::fclose(file_);
+            close_log_file(file_);
         }
     }
 
@@ -229,7 +231,7 @@ public:
     void flush()
     {
         if (file_ != nullptr && !pending_.empty()) {
-            std::fwrite(pending_.data(), 1, pending_.size(), file_);
+            write_log_file(file_, pending_.data(), pending_.size());
             pending_.clear();
         }
     }
@@ -267,7 +269,7 @@ private:
 
     std::string plugin_;
     std::int64_t instance_;
-    std::FILE* file_ = nullptr;
+    LogFile* file_ = nullptr;
     bool log_process_ = false;
     std::string pending_;
     std::int64_t block_ = -1;
