@@ -27,6 +27,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -35,7 +36,11 @@ namespace evenflow::engine {
 
 // The version of the document this Evenflow writes (PRJ-2). It goes up by one
 // with every change to the layout an older Evenflow could not read.
-inline constexpr int project_schema_version = 1;
+//
+// Version 2 made a clip's pitch keys (`transpose`, `detune_cents`,
+// `preserve_formants`, AUD-43) always present; version 1 documents lack them,
+// and are migrated by giving each Audio clip the unchanged values.
+inline constexpr int project_schema_version = 2;
 
 // The document's name inside a Project folder (PRJ-1).
 inline constexpr std::string_view project_document_name = "project.json";
@@ -49,7 +54,8 @@ public:
 };
 
 // A document written by a newer Evenflow, with a schema version this one does
-// not know (PRJ-2). It is refused, never half read.
+// not know (PRJ-2). It is refused, never half read. what() names both the
+// document's version and the newest this Evenflow opens.
 class NewerProjectError : public ProjectFileError {
 public:
     explicit NewerProjectError(int version);
@@ -71,6 +77,20 @@ private:
 [[nodiscard]] Project read_project_document(std::string_view document,
                                             std::filesystem::path folder,
                                             MediaServices services = {});
+
+// A Project read from a document, and the schema version the document had if
+// it was older than project_schema_version and so was migrated in memory
+// (PRJ-2). Nothing on disk changed: the older document stays as it is until
+// the user saves over it, which the app asks about first.
+struct OpenedProject {
+    Project project;
+    std::optional<int> migrated_from;
+};
+
+// As read_project_document(), also saying whether the document was migrated.
+[[nodiscard]] OpenedProject read_project_document_migrating(std::string_view document,
+                                                            std::filesystem::path folder,
+                                                            MediaServices services = {});
 
 // Writes the Project's document into its folder, making the folder and its
 // `media/`, `state/` and `autosave/` folders if they are missing (PRJ-1). The
@@ -101,5 +121,9 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
 // it cannot, including when `folder` holds no document.
 [[nodiscard]] Project open_project(const std::filesystem::path& folder,
                                    MediaServices services = {});
+
+// As open_project(), also saying whether the document was migrated (PRJ-2).
+[[nodiscard]] OpenedProject open_project_migrating(const std::filesystem::path& folder,
+                                                   MediaServices services = {});
 
 } // namespace evenflow::engine

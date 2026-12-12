@@ -504,6 +504,58 @@ void save_into(const Project& project, const fs::path& folder, const DurableObse
     write_if_changed(folder / project_document_name, document, observer);
 }
 
+// ---- Migration (PRJ-2) --------------------------------------------------------
+//
+// One function for each step from a version to the next, run in order on the
+// parsed document before it is read, so the reader only knows the newest
+// layout. A step that meets a shape it does not expect leaves it, for the
+// reader to refuse with its line.
+
+// Version 1 to 2: a clip's pitch keys (AUD-43) become always present. A
+// version 1 clip is not transposed, detuned or formant preserving.
+void migrate_1_to_2(Value& root)
+{
+    Value* tracks = root.find("tracks");
+    if (tracks == nullptr || tracks->kind() != Value::Kind::array) {
+        return;
+    }
+    for (Value& track : tracks->items()) {
+        const Value* kind = track.kind() == Value::Kind::object ? track.find("kind") : nullptr;
+        Value* clips = track.kind() == Value::Kind::object ? track.find("clips") : nullptr;
+        if (kind == nullptr || kind->kind() != Value::Kind::string || kind->text() != "audio" ||
+            clips == nullptr || clips->kind() != Value::Kind::array) {
+            continue;
+        }
+        for (Value& clip : clips->items()) {
+            if (clip.kind() != Value::Kind::object) {
+                continue;
+            }
+            if (clip.find("transpose") == nullptr) {
+                clip.add("transpose", Value::number(0));
+            }
+            if (clip.find("detune_cents") == nullptr) {
+                clip.add("detune_cents", Value::number(0));
+            }
+            if (clip.find("preserve_formants") == nullptr) {
+                clip.add("preserve_formants", Value::boolean(false));
+            }
+        }
+    }
+}
+
+// Step n takes a document of version n + 1 to n + 2: the entry at index 0 is
+// from version 1.
+constexpr void (*migrations[])(Value&) = {migrate_1_to_2};
+static_assert(std::size(migrations) == static_cast<std::size_t>(project_schema_version - 1),
+              "every schema version needs a migration from the one before");
+
+void migrate(Value& root, int from)
+{
+    for (int version = from; version < project_schema_version; ++version) {
+        migrations[static_cast<std::size_t>(version - 1)](root);
+    }
+}
+
 } // namespace
 
 namespace detail {
@@ -514,7 +566,8 @@ struct ProjectFileAccess {
 
     static void move_to(Project& project, fs::path folder) { project.folder_ = std::move(folder); }
 
-    static Project read(const Value& root, fs::path folder, MediaServices services)
+    static Project read(Value& root, fs::path folder, MediaServices services,
+                        std::optional<int>& migrated_from)
     {
         if (root.kind() != Value::Kind::object) {
             invalid(root, "the document must be an object in { }");
@@ -533,6 +586,10 @@ struct ProjectFileAccess {
         // version at a time (PRJ-2); version 1 is the first.
         if (version < 1) {
             invalid(member(root, "schema_version"), "unknown schema version " + std::to_string(version));
+        }
+        if (version < static_cast<std::uint64_t>(project_schema_version)) {
+            migrated_from = static_cast<int>(version);
+            migrate(root, static_cast<int>(version));
         }
         if (whole_number(root, "ticks_per_quarter_note") !=
             static_cast<std::uint64_t>(ticks_per_quarter_note)) {
@@ -776,9 +833,9 @@ private:
             invalid(member(value, "stretch_mode"),
                     "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
         }
-        // Pitch (AUD-43) came after the first documents: without these keys, a
-        // clip is not transposed.
-        if (value.find("transpose") != nullptr) {
+        // Pitch (AUD-43): version 1 documents lack these keys, and migration
+        // adds them.
+        {
             const double semitones = number(value, "transpose");
             if (!(semitones >= -AudioClip::max_transpose && semitones <= AudioClip::max_transpose)
                 || semitones != std::floor(semitones)) {
@@ -787,7 +844,7 @@ private:
             }
             clip.transpose = static_cast<int>(semitones);
         }
-        if (value.find("detune_cents") != nullptr) {
+        {
             const double cents = number(value, "detune_cents");
             if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
                 invalid(member(value, "detune_cents"),
@@ -795,9 +852,7 @@ private:
             }
             clip.detune_cents = cents;
         }
-        if (value.find("preserve_formants") != nullptr) {
-            clip.preserve_formants = boolean(value, "preserve_formants");
-        }
+        clip.preserve_formants = boolean(value, "preserve_formants");
         const double bpm = number(value, "source_tempo");
         if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
               bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
@@ -888,8 +943,9 @@ std::string project_document(const Project& project)
     return json::write(root);
 }
 
-Project read_project_document(std::string_view document, std::filesystem::path folder,
-                              MediaServices services)
+OpenedProject read_project_document_migrating(std::string_view document,
+                                              std::filesystem::path folder,
+                                              MediaServices services)
 {
     Value root;
     try {
@@ -897,7 +953,17 @@ Project read_project_document(std::string_view document, std::filesystem::path f
     } catch (const json::ParseError& error) {
         throw ProjectFileError(std::string("the document is not valid JSON: ") + error.what());
     }
-    return detail::ProjectFileAccess::read(root, std::move(folder), std::move(services));
+    std::optional<int> migrated_from;
+    Project project =
+        detail::ProjectFileAccess::read(root, std::move(folder), std::move(services), migrated_from);
+    return OpenedProject{.project = std::move(project), .migrated_from = migrated_from};
+}
+
+Project read_project_document(std::string_view document, std::filesystem::path folder,
+                              MediaServices services)
+{
+    return read_project_document_migrating(document, std::move(folder), std::move(services))
+        .project;
 }
 
 void save_project(const Project& project, const DurableObserver& observer)
@@ -962,7 +1028,7 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
     detail::ProjectFileAccess::move_to(project, folder);
 }
 
-Project open_project(const std::filesystem::path& folder, MediaServices services)
+OpenedProject open_project_migrating(const std::filesystem::path& folder, MediaServices services)
 {
     const fs::path file = folder / project_document_name;
     std::string document;
@@ -973,7 +1039,12 @@ Project open_project(const std::filesystem::path& folder, MediaServices services
                                std::string(project_document_name) + ") in \"" + utf8(folder) +
                                "\"");
     }
-    return read_project_document(document, folder, std::move(services));
+    return read_project_document_migrating(document, folder, std::move(services));
+}
+
+Project open_project(const std::filesystem::path& folder, MediaServices services)
+{
+    return open_project_migrating(folder, std::move(services)).project;
 }
 
 } // namespace evenflow::engine

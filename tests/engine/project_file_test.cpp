@@ -39,12 +39,14 @@ using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::open_project;
+using evenflow::engine::open_project_migrating;
 using evenflow::engine::Project;
 using evenflow::engine::project_document;
 using evenflow::engine::project_schema_version;
 using evenflow::engine::ProjectFileError;
 using evenflow::engine::QuantizationGrid;
 using evenflow::engine::read_project_document;
+using evenflow::engine::read_project_document_migrating;
 using evenflow::engine::save_project;
 using evenflow::engine::save_project_as;
 using evenflow::engine::StretchMode;
@@ -385,7 +387,7 @@ TEST_CASE("The document has one fixed layout: stable keys, one Scene per line",
 
     CHECK(project_document(project) == R"({
   "format": "evenflow-project",
-  "schema_version": 1,
+  "schema_version": 2,
   "ticks_per_quarter_note": 80640,
   "next_id": 6,
   "tempo": 120,
@@ -517,6 +519,7 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
 
     // A document from before these keys: every key of the three removed.
     std::string older = document;
+    older.replace(older.find("\"schema_version\": 2"), 20, "\"schema_version\": 1");
     for (const std::string key : {"transpose", "detune_cents", "preserve_formants"}) {
         for (std::size_t at = older.find("\"" + key + "\":"); at != std::string::npos;
              at = older.find("\"" + key + "\":")) {
@@ -978,15 +981,19 @@ TEST_CASE("A document from a newer Evenflow is refused with a clear message", "[
                                            std::to_string(project_schema_version) + ",\n"));
 
     const std::string newer = std::to_string(project_schema_version + 1);
-    document.replace(document.find("\"schema_version\": 1"),
-                     std::string_view("\"schema_version\": 1").size(),
-                     "\"schema_version\": " + newer);
+    const std::string current = "\"schema_version\": " + std::to_string(project_schema_version);
+    document.replace(document.find(current), current.size(), "\"schema_version\": " + newer);
     try {
         (void)read_project_document(document, folder.path());
         FAIL("a newer document was read");
     } catch (const NewerProjectError& error) {
         CHECK(error.version() == project_schema_version + 1);
         CHECK_THAT(std::string(error.what()), ContainsSubstring("newer"));
+        // Both versions are named, so the user can tell what to update to.
+        CHECK_THAT(std::string(error.what()),
+                   ContainsSubstring("document version " + newer));
+        CHECK_THAT(std::string(error.what()),
+                   ContainsSubstring("up to version " + std::to_string(project_schema_version)));
     }
 }
 
@@ -1035,12 +1042,14 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
     }
     SECTION("an older or broken schema version")
     {
+        const std::string current_version =
+            "\"schema_version\": " + std::to_string(project_schema_version);
         CHECK_THROWS_AS(
-            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 0"),
+            read_project_document(changed(current_version, "\"schema_version\": 0"),
                                   folder.path()),
             ProjectFileError);
         CHECK_THROWS_AS(
-            read_project_document(changed("\"schema_version\": 1", "\"schema_version\": 1.5"),
+            read_project_document(changed(current_version, "\"schema_version\": 1.5"),
                                   folder.path()),
             ProjectFileError);
     }
@@ -1456,4 +1465,88 @@ TEST_CASE("The reader takes any JSON escape and refuses text that is not UTF-8",
     // Nesting deep enough to exhaust the stack is refused, not followed.
     const std::string deep = std::string(100'000, '[') + std::string(100'000, ']');
     CHECK_THROWS_AS(read_project_document(deep, folder.path()), ProjectFileError);
+}
+
+// ---- Migration (PRJ-2) --------------------------------------------------------
+
+namespace {
+
+// A folder holding the committed version 1 document and the media it names.
+struct OlderProject {
+    TempFolder folder;
+    TempFolder cache;
+    std::string document;
+
+    OlderProject()
+    {
+        const std::filesystem::path fixtures{EVENFLOW_TEST_FIXTURES};
+        std::filesystem::create_directories(folder.path() / "media");
+        std::filesystem::copy_file(fixtures / "tone.flac", folder.path() / "media" / "tone.flac");
+        std::filesystem::copy_file(fixtures / "project_v1.json",
+                                   folder.path() / "project.json");
+        document = text_of(folder.path() / "project.json");
+    }
+};
+
+} // namespace
+
+TEST_CASE("A document from an earlier schema version opens, migrated in memory",
+          "[engine][PRJ-2]")
+{
+    OlderProject older;
+    REQUIRE_THAT(older.document, ContainsSubstring("\"schema_version\": 1,"));
+
+    const auto opened = open_project_migrating(older.folder.path(), services_in(older.cache));
+    REQUIRE(opened.migrated_from.has_value());
+    CHECK(*opened.migrated_from == 1);
+    CHECK(opened.project.tempo() == Tempo::from_bpm(96));
+    REQUIRE(opened.project.tracks().size() == 2);
+    const AudioClip& clip = *opened.project.tracks()[0].slots[0].clip;
+    CHECK(clip.name == "tone");
+    CHECK(clip.transpose == 0);
+    CHECK(clip.detune_cents == 0.0);
+    CHECK_FALSE(clip.preserve_formants);
+
+    // The document it would now write is the current version.
+    CHECK_THAT(project_document(opened.project),
+               ContainsSubstring("\"schema_version\": " +
+                                 std::to_string(project_schema_version) + ","));
+    // Nothing was written: the older document is as it was.
+    CHECK(text_of(older.folder.path() / "project.json") == older.document);
+}
+
+TEST_CASE("An earlier document's own pitch settings survive migration", "[engine][PRJ-2]")
+{
+    OlderProject older;
+    const auto at = older.document.find("\"source_tempo\"");
+    REQUIRE(at != std::string::npos);
+    older.document.insert(at, "\"transpose\": 5, \"detune_cents\": -7, "
+                              "\"preserve_formants\": true, ");
+    const auto opened =
+        read_project_document_migrating(older.document, older.folder.path(),
+                                        services_in(older.cache));
+    CHECK(opened.migrated_from == 1);
+    const AudioClip& clip = *opened.project.tracks()[0].slots[0].clip;
+    CHECK(clip.transpose == 5);
+    CHECK(clip.detune_cents == -7.0);
+    CHECK(clip.preserve_formants);
+}
+
+TEST_CASE("A current document is not reported as migrated", "[engine][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const auto opened = read_project_document_migrating(project_document(project), folder.path());
+    CHECK_FALSE(opened.migrated_from.has_value());
+}
+
+TEST_CASE("A migrated document is still checked, saying where it is wrong", "[engine][PRJ-2]")
+{
+    OlderProject older;
+    const auto at = older.document.find("\"tempo\": 96");
+    REQUIRE(at != std::string::npos);
+    older.document.replace(at, 11, "\"tempo\": 5");
+    CHECK_THROWS_AS(read_project_document_migrating(older.document, older.folder.path(),
+                                                    services_in(older.cache)),
+                    ProjectFileError);
 }
