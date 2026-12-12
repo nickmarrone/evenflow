@@ -13,6 +13,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -303,6 +304,40 @@ TEST_CASE("Taking a volume's last Amount away puts the fader's level back withou
         INFO("frame " << n);
         REQUIRE(static_cast<double>(all[n]) == Approx(fader).margin(1e-6));
     }
+}
+
+TEST_CASE("An Amount taken away at the top of its swing does not step the sound",
+          "[engine][MOD-12][MIX-1][RT-2]")
+{
+    // With its LFO, or without.
+    const bool with_lfo = GENERATE(false, true);
+    Modulated mix;
+    const TrackId track = mix.add(-12.0);
+    const ModulatorId lfo = mix.lfo(track, 20.0);
+    const AmountId amount = mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.4);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    std::vector<float> all = renderer.render(640)[0];
+    CHECK(sine(20.0, 640) > 0.99);
+    if (with_lfo) {
+        mix.project.remove_lfo(lfo);
+    } else {
+        mix.project.remove_amount(amount);
+    }
+    mix.engine.update(mix.project);
+    const auto after = renderer.render(4800)[0];
+    all.insert(all.end(), after.begin(), after.end());
+
+    double largest = 0.0;
+    for (std::size_t n = 1; n < all.size(); ++n) {
+        largest = std::max(largest, std::abs(static_cast<double>(all[n] - all[n - 1])));
+    }
+    CHECK(largest < 0.01);
+    // And it ends on exactly what the fader gives.
+    const double fader = static_cast<double>(level) * (db_to_gain(-12.0) * centre);
+    CHECK(all.back() == static_cast<float>(fader));
+    CHECK(mix.engine.modulated_volume_db(track) == std::nullopt);
 }
 
 TEST_CASE("A volume modulated again starts from where its fader is now",

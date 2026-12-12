@@ -13,6 +13,11 @@ double db_to_gain(double db) noexcept
     return std::pow(10.0, db / 20.0);
 }
 
+double gain_to_db(double gain) noexcept
+{
+    return 20.0 * std::log10(gain);
+}
+
 double volume_travel(double volume_db) noexcept
 {
     if (std::isnan(volume_db)) {
@@ -26,7 +31,7 @@ double volume_travel(double volume_db) noexcept
 
 double volume_db_at(double travel) noexcept
 {
-    return 20.0 * std::log10(volume_gain_at(travel));
+    return gain_to_db(volume_gain_at(travel));
 }
 
 PanGains pan_gains(double pan) noexcept

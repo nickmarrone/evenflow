@@ -37,6 +37,8 @@ struct MixerStrip {
 // The linear gain of a volume in decibels: exactly 1 at 0 dB, exactly 0 at
 // -infinity. Volumes above max_volume_db are not limited here; callers clamp.
 [[nodiscard]] double db_to_gain(double db) noexcept;
+// The volume in decibels of a linear gain: -infinity at 0.
+[[nodiscard]] double gain_to_db(double gain) noexcept;
 
 // The volume's travel: its range as a Destination (MOD-2), from 0, silent
 // (-inf dB), to 1, the top of the range (+6 dB). Offsets add to the Base
@@ -141,16 +143,6 @@ public:
             left_ -= frames;
             current_ += step_ * static_cast<double>(frames);
         }
-    }
-
-    // Multiplies where it is, where it is going and how fast by `factor`, as
-    // when a gain it held is split off into another (a factor of 0 holds it
-    // at silence).
-    void scale(double factor) noexcept EVENFLOW_REALTIME
-    {
-        current_ *= factor;
-        target_ *= factor;
-        step_ *= factor;
     }
 
     // Not moving: next() keeps returning value().

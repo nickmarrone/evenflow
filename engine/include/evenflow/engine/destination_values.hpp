@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What every Destination's value is, frame by frame, over the block being
+// rendered (ADR 0010, MOD-1, MOD-2, MOD-13).
+//
+// The render graph holds one of these. It is compiled with the graph: every
+// Modulation Source, every parameter that is a Destination, and the Amounts
+// that connect them. Then, at the start of each block and before anything uses a
+// value, run() runs the Sources and works out the values; the mixer, the CV
+// outputs and the plugins only read them, each in its own units (a gain, a
+// voltage). How modulation adds up, ramps, comes in, fades out and goes on
+// across an edit is known here alone:
+//
+//  - The value is the Base Value plus the sum of the Offsets, added on the
+//    Destination's travel and clamped to it. Without Amounts it is the Base
+//    Value itself, exactly.
+//  - A Base Value moves to a new one in a straight line over the ramp, or at
+//    once where the Destination asks for that (DestinationRange::smoothed).
+//  - An Offset's strength ramps too. One that an edit adds comes in from 0, and
+//    one that an edit takes away, whatever became of its Source, fades out.
+
+#include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/published.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <vector>
+
+namespace evenflow::engine {
+
+// The values a Destination can have, and how its travel, from 0 to 1, runs
+// through them.
+struct DestinationRange {
+    enum class Curve : std::uint8_t {
+        linear,
+        volume, // a gain, along the fader's curve (MIX-8)
+    };
+
+    double min = 0.0;
+    double max = 1.0;
+    Curve curve = Curve::linear;
+    // Whether a new Base Value is reached over the ramp rather than at once.
+    bool smoothed = true;
+
+    // A volume, as a linear gain.
+    [[nodiscard]] static constexpr DestinationRange volume() noexcept
+    {
+        return {.min = 0.0, .max = max_volume_gain, .curve = Curve::volume, .smoothed = true};
+    }
+
+    // The travel of a value, clamped to [0, 1], and the value at a travel in
+    // [0, 1].
+    [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
+};
+
+// A Destination's value over the block.
+struct DestinationBlock {
+    // One value for the whole block, `value`; or else one for each frame, `values`.
+    bool steady = true;
+    double value = 0.0;
+    const double* values = nullptr;
+    // The Offsets asked for more than the range holds, so it was clamped.
+    bool clamped = false;
+
+    [[nodiscard]] double at(std::size_t frame) const noexcept EVENFLOW_REALTIME
+    {
+        return steady ? value : values[frame];
+    }
+};
+
+class DestinationValues {
+public:
+    // Which Destination, in the order they were added.
+    using Index = std::size_t;
+
+    // UI thread, when compiling; these allocate. The Sources and the
+    // Destinations first: an Amount is left out if either end of it is not here.
+    void add_lfo(const Lfo& lfo);
+    Index add(const ModulationDestination& destination, const DestinationRange& range);
+    void connect(const ModulationAmount& amount);
+    // Makes room for blocks of up to `frames` frames.
+    void reserve_block(std::size_t frames);
+
+    // Audio thread.
+
+    // The Base Value from the next run() on, in the Destination's units.
+    void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
+    // Works out every value for the next `frames` frames. What moves gets to
+    // where it is going in `ramp_frames` frames.
+    void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
+        EVENFLOW_REALTIME;
+    // The value over the frames last run; good until the next run().
+    [[nodiscard]] DestinationBlock at(Index destination) const noexcept EVENFLOW_REALTIME;
+    // Goes on from where `previous`, which an edit replaces, is: the Sources
+    // from their place in their cycles, and each Destination that was there
+    // from its value.
+    void take_over_from(const DestinationValues& previous) noexcept EVENFLOW_REALTIME;
+
+    // Any thread: the value at the last frame run, for what shows it (MOD-6), or
+    // nothing if no modulation moves it.
+    [[nodiscard]] std::optional<double>
+    modulated(const ModulationDestination& destination) const noexcept;
+
+private:
+    // An LFO (LFO-1, LFO-2), running freely from phase 0.
+    struct LfoSource {
+        ModulatorId id{};
+        double rate_hz = 0.0;
+        // Where it is in its cycle, from 0 to 1.
+        double phase = 0.0;
+        // The block's output, -1 to +1.
+        std::vector<double> output;
+
+        void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+    };
+
+    // An Offset Amount (MOD-2): the Source's output times the strength, added on
+    // the travel.
+    struct Offset {
+        AmountId id{};
+        std::size_t source = 0;
+        double strength = 0.0;
+        // The strength as it is now.
+        GainRamp ramp{};
+        // What it added at the last frame run.
+        double added = 0.0;
+    };
+
+    struct Destination {
+        ModulationDestination id;
+        DestinationRange range;
+        std::vector<Offset> offsets{};
+        double base = 0.0;
+        // The Base Value as it is now, in the Destination's units.
+        GainRamp base_ramp{};
+        // What is left of Offsets that an edit took away, on the travel, on its
+        // way to 0.
+        GainRamp leaving{};
+        DestinationBlock block{};
+        std::vector<double> values{};
+        // For modulated(): NaN while nothing modulates it.
+        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
+
+        void take_over_from(const Destination& previous) noexcept EVENFLOW_REALTIME;
+    };
+
+    void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
+        EVENFLOW_REALTIME;
+
+    std::vector<LfoSource> lfos_;
+    std::vector<Destination> destinations_;
+};
+
+} // namespace evenflow::engine

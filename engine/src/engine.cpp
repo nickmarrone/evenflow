@@ -619,16 +619,10 @@ LevelReading Engine::track_level(TrackId track) noexcept
 
 std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
 {
-    RenderGraph* graph = graphs_.seen_playing();
-    const TrackNode* node = graph != nullptr ? graph->find(track) : nullptr;
-    if (node == nullptr) {
-        return std::nullopt;
-    }
-    const double value = node->playing.volume_db.read();
-    if (std::isnan(value)) {
-        return std::nullopt;
-    }
-    return value;
+    const RenderGraph* const graph = graphs_.seen_playing();
+    const std::optional<double> gain =
+        graph != nullptr ? graph->modulated(TrackVolumeDestination{track}) : std::nullopt;
+    return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
 }
 
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
@@ -831,8 +825,11 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
     const MixBus bus{.left = left_.data(),
                      .right = right_.data(),
                      .pool = pool_.get(),
-                     .meter_slot_frames = meter_slot_frames_,
-                     .seconds_per_frame = seconds_per_frame_};
+                     .meter_slot_frames = meter_slot_frames_};
+    // What modulates, and every value it moves, before anything uses one.
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.run_modulation(frames, seconds_per_frame_, ramp_frames_);
+    });
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     const RenderGraph* const current = graphs_.playing();

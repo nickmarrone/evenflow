@@ -19,7 +19,7 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 
 - **MOD-10** To map, the user picks a Source and then clicks a parameter, the touched parameter of a plugin ([PLG-21](06-plugins.md)), or a CV output device's level. A new mapping from a Macro is a Range mapping; from any other Source, an Offset. Either can be switched afterwards.
 - **MOD-11** A Source on one track may drive Destinations on any track; a Source on the Project may drive anything.
-- **MOD-12** Removing a Source removes its Amounts; removing a Destination removes the Amounts that reach it. Both are undoable.
+- **MOD-12** Removing a Source removes its Amounts; removing a Destination removes the Amounts that reach it. Both are undoable. While playing, an Amount that comes or goes fades in or out over a few milliseconds rather than making the value jump *(proposed)*.
 
 ## Timing
 
