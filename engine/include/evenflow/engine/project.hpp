@@ -276,7 +276,8 @@ struct CvLevelDevice {
 struct PluginDevice {
     DeviceId id{};
     PluginFormat format = PluginFormat::clap;
-    // The format's id for the plugin (reverse-domain for CLAP).
+    // The format's id for the plugin (reverse-domain for CLAP, the class id
+    // as 32 hex digits for VST3).
     std::string plugin_id;
     // The plugin's name, kept to show if the plugin goes missing (PLG-50).
     std::string name;

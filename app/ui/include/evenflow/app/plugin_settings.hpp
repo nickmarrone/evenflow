@@ -18,7 +18,7 @@ namespace evenflow::app {
 // are switched off, and the folders the user added, each with its own switch.
 //
 // The standard folders themselves are not stored: they come from the platform
-// and the environment each run (engine::standard_clap_folders()), so only the
+// and the environment each run (engine::standard_plugin_folders()), so only the
 // switches the user flipped are kept, by folder.
 class PluginSettings {
 public:

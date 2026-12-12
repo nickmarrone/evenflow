@@ -375,7 +375,7 @@ private:
     // State: every parameter slot as a raw double.
     static bool state_save(const clap_plugin_t* plugin, const clap_ostream_t* stream)
     {
-        const auto& values = self(plugin)->core_.values();
+        const std::array<double, param_slots> values = self(plugin)->core_.values();
         const char* bytes = reinterpret_cast<const char*>(values.data());
         std::size_t remaining = sizeof values;
         while (remaining > 0) {
@@ -417,7 +417,7 @@ private:
         }
         // Like many plugins, it takes the values as it reads them, before it
         // knows the rest is sound: a state it refuses may leave it changed.
-        self(plugin)->core_.values() = values;
+        self(plugin)->core_.set_values(values);
         // The padding must be there whole, and as it was made.
         const std::size_t padding = state_padding();
         std::vector<char> piece(4096);

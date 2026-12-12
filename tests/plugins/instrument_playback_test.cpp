@@ -82,18 +82,26 @@ MidiNote note(int pitch, Tick start, Tick length, int velocity = 100)
 }
 
 // What the scan would have found for a test plugin (PLG-1).
-PluginInfo test_plugin(tp::Kind kind)
+PluginInfo test_plugin(tp::Kind kind, tp::Format format = tp::Format::clap)
 {
     const tp::PluginSpec spec = tp::spec_for(kind);
     PluginInfo info;
-    info.format = PluginFormat::clap;
-    info.file = tp::plugin_bundle(tp::Format::clap, spec.slug);
-    info.id = std::string{spec.clap_id};
+    info.format = format == tp::Format::clap ? PluginFormat::clap : PluginFormat::vst3;
+    info.file = tp::plugin_bundle(format, spec.slug);
+    info.id = tp::plugin_id(format, kind);
     info.name = std::string{spec.name};
-    info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
+    // The scan's words: CLAP's features, or VST3's subcategories.
+    if (format == tp::Format::clap) {
+        info.features = {spec.takes_audio_input ? "audio-effect" : "instrument"};
+    } else {
+        info.features = {spec.takes_audio_input ? "Fx" : "Instrument"};
+    }
     return info;
 }
-PluginInfo recorder() { return test_plugin(tp::Kind::recorder_instrument); }
+PluginInfo recorder(tp::Format format = tp::Format::clap)
+{
+    return test_plugin(tp::Kind::recorder_instrument, format);
+}
 PluginInfo other_instrument() { return test_plugin(tp::Kind::crash); }
 PluginInfo recorder_effect() { return test_plugin(tp::Kind::recorder_effect); }
 
@@ -101,7 +109,8 @@ PluginInfo recorder_effect() { return test_plugin(tp::Kind::recorder_effect); }
 PluginHosting hosting(std::chrono::nanoseconds wait = 10s)
 {
     return PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                         .plugins = {recorder(), other_instrument(), recorder_effect()},
+                         .plugins = {recorder(), other_instrument(), recorder_effect(),
+                                     recorder(tp::Format::vst3)},
                          .wait = wait,
                          .loading = PluginLoading::blocking};
 }
@@ -155,7 +164,8 @@ struct Rig {
     std::vector<float> left;
     std::vector<float> right;
 
-    explicit Rig(std::vector<std::uint32_t> block_sizes = {64}, std::int32_t hundredths = 24'000)
+    explicit Rig(std::vector<std::uint32_t> block_sizes = {64}, std::int32_t hundredths = 24'000,
+                 tp::Format format = tp::Format::clap)
         : sizes(std::move(block_sizes)), largest(*std::ranges::max_element(sizes)),
           storage(2, std::vector<float>(largest))
     {
@@ -163,7 +173,7 @@ struct Rig {
             outputs.push_back(channel.data());
         }
         project.set_launch_quantization(LaunchQuantization::none());
-        (void)project.set_instrument(track, recorder());
+        (void)project.set_instrument(track, recorder(format));
         engine.set_midi_outputs({"Synth"});
         engine.set_plugin_hosting(hosting());
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
@@ -340,8 +350,10 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
                                 std::vector<std::uint32_t>{10'000},
                                 std::vector<std::uint32_t>{1, 480, 37, 1024, 100, 7, 512});
     const std::int32_t hundredths = GENERATE(24'000, 27'337);
-    CAPTURE(sizes, hundredths);
-    Rig rig(sizes, hundredths);
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(sizes, hundredths, vst3);
+    Rig rig(sizes, hundredths, format);
 
     // A bar that loops: a chord from the first frame, triplets that follow
     // each other without a gap, a note that starts where another of its pitch
@@ -391,6 +403,7 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
     // It ran in the Sandbox, once, and nothing was reported.
     const auto opened = tp::events_of_kind(rig.logged(), "open");
     REQUIRE(opened.size() == 1);
+    CHECK(opened[0].text("format") == (vst3 ? "vst3" : "clap"));
     CHECK(opened[0].integer("pid") != ipc::current_process_id());
     CHECK(problems_of(rig.engine).empty());
 }

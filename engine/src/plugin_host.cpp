@@ -143,7 +143,8 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         return {}; // the graph is compiled again once the device is known
     }
     for (Entry& entry : entries_) {
-        if (entry.id != device.id || entry.plugin_id != device.plugin_id) {
+        if (entry.id != device.id || entry.format != device.format
+            || entry.plugin_id != device.plugin_id) {
             continue;
         }
         entry.used = true;
@@ -163,8 +164,8 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         }
         return {.plugin = entry.plugin, .loading = false};
     }
-    Entry entry{.id = device.id, .plugin_id = device.plugin_id, .plugin = nullptr, .job = nullptr,
-                .used = true};
+    Entry entry{.id = device.id, .format = device.format, .plugin_id = device.plugin_id,
+                .plugin = nullptr, .job = nullptr, .used = true};
     entry.job = start_load(device);
     if (entry.job != nullptr && hosting_.loading == PluginLoading::blocking) {
         // Waits for it here, on this thread.
@@ -241,8 +242,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
     const auto installed = std::ranges::find_if(hosting_.plugins, [&](const PluginInfo& plugin) {
         return plugin.format == device.format && plugin.id == device.plugin_id;
     });
-    if (installed == hosting_.plugins.end() || device.format != PluginFormat::clap
-        || hosting_.sandbox.empty()) {
+    if (installed == hosting_.plugins.end() || hosting_.sandbox.empty()) {
         return nullptr;
     }
     if (loader_ == nullptr) {
@@ -250,7 +250,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
     }
     auto job = std::make_shared<LoadJob>();
     loader_->post([job, cell = sandbox_, executable = hosting_.sandbox, file = installed->file,
-                   id = installed->id, rate = sample_rate_, frames = max_frames_,
+                   format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
                    folders = state_folders_, device_id = device.id] {
         try {
             std::shared_ptr<Sandbox> sandbox;
@@ -270,7 +270,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
             }
             if (sandbox != nullptr) {
                 const StateFile state = read_state_file(folders, device_id);
-                SandboxSlot slot = sandbox->load_clap(file, id, rate, frames);
+                SandboxSlot slot = sandbox->load(format, file, id, rate, frames);
                 // Its state goes in before it plays: the job is done only after.
                 if (state.unreadable) {
                     job->state_refused = true;
@@ -282,7 +282,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(const PluginDevice& 
                         // instance is certain to hold its defaults.
                         job->state_refused = true;
                         sandbox->unload(slot);
-                        slot = sandbox->load_clap(file, id, rate, frames);
+                        slot = sandbox->load(format, file, id, rate, frames);
                     }
                 }
                 job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames);

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// One plugin instance in the Sandbox process, whatever its format (PLG-24). A
+// slot (sandbox_main.cpp) owns one and drives it: it keeps the audio thread off
+// the plugin while the main thread activates, deactivates or destroys it, so a
+// format only says how each of those is done. clap_plugin.cpp and
+// vst3_plugin.cpp make them.
+
+#include "sandbox_protocol.hpp"
+
+#include <evenflow/engine/sandbox.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace evenflow::sandbox {
+
+class PluginInstance {
+public:
+    PluginInstance() = default;
+    PluginInstance(const PluginInstance&) = delete;
+    PluginInstance& operator=(const PluginInstance&) = delete;
+    // Destroys the plugin, which the slot has deactivated.
+    virtual ~PluginInstance() = default;
+
+    // ---- Main thread ----
+
+    // Activates it for blocks of up to `max_frames` at `sample_rate`, with
+    // processing stopped. Throws std::runtime_error.
+    virtual void activate(double sample_rate, std::uint32_t max_frames) = 0;
+    // Deactivates it, with processing stopped.
+    virtual void deactivate() noexcept = 0;
+    // Fills `records` with the parameters from `first` on, as many as fit, and
+    // returns how many there are in all. Throws std::runtime_error.
+    virtual std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
+                                          engine::sandbox_protocol::ParameterRecord* records,
+                                          std::size_t capacity) = 0;
+    // Saves its state into `bytes`; false if it has none. Throws
+    // std::runtime_error if it fails or the state is larger than
+    // Sandbox::max_state_bytes.
+    virtual bool save_state(std::vector<char>& bytes) = 0;
+    // Gives it a saved state. Throws std::runtime_error if it refuses it.
+    virtual void load_state(const std::vector<char>& bytes) = 0;
+    // Runs any work the plugin asked to have done on the main thread.
+    virtual void run_callback() {}
+
+    // ---- Audio thread ----
+
+    // Before the first block after activating; false if it refuses.
+    virtual bool start_processing() noexcept = 0;
+    // Before the main thread deactivates it.
+    virtual void stop_processing() noexcept = 0;
+    // Runs one block from `in` into `out` (two channels each, `frames` long,
+    // at most the activated maximum) with `events`; `out` is silent on entry.
+    virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
+                         const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
+};
+
+// ---- Shared by the formats ----------------------------------------------------
+
+inline std::string utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+// Copies `text` into a fixed field, cutting it to fit with its ending 0.
+inline void copy_text(char* field, std::size_t capacity, std::string_view text)
+{
+    if (capacity == 0) {
+        return;
+    }
+    const std::size_t length = std::min(text.size(), capacity - 1);
+    if (length != 0) { // an empty view may point nowhere, which memcpy must not get
+        std::memcpy(field, text.data(), length);
+    }
+    field[length] = '\0';
+}
+
+// The order to hand `count` events to a plugin in: by time, keeping the given
+// order among equal times, with a time past the block taken as its last frame.
+// `order` has room for `count`. Allocates nothing.
+inline void order_by_time(const engine::PluginEvent* events, std::uint32_t count,
+                          std::uint32_t frames, std::uint32_t* order) noexcept
+{
+    const auto time = [&](std::uint32_t n) { return std::min(events[n].offset, frames - 1); };
+    for (std::uint32_t n = 0; n < count; ++n) {
+        std::uint32_t at = n;
+        while (at > 0 && time(order[at - 1]) > time(n)) {
+            order[at] = order[at - 1];
+            --at;
+        }
+        order[at] = n;
+    }
+}
+
+} // namespace evenflow::sandbox

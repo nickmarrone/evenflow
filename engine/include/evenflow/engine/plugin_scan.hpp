@@ -10,7 +10,8 @@
 // hangs the scan twice is disabled, and skipped, until it changes or the user
 // re-enables it (PLG-2).
 //
-// Only CLAP is scanned so far; the types here are not CLAP-specific.
+// CLAP plugins are files (bundles on macOS) named `*.clap`; VST3 plugins are
+// bundles named `*.vst3`. Both are looked for in every folder.
 
 #include <atomic>
 #include <chrono>
@@ -29,31 +30,39 @@ namespace evenflow::engine {
 enum class PluginFormat
 {
     clap,
+    vst3,
 };
+
+// The word a format is stored as ("clap", "vst3"), and back. A plugin's format
+// is part of its identity: the CLAP and VST3 builds of a plugin are two plugins.
+[[nodiscard]] std::string_view plugin_format_word(PluginFormat format) noexcept;
+[[nodiscard]] std::optional<PluginFormat> plugin_format_from_word(std::string_view word) noexcept;
 
 // One Plugin a file offers. A file can offer several.
 struct PluginInfo
 {
     PluginFormat format = PluginFormat::clap;
     std::filesystem::path file;  // the file or bundle it came from
-    std::string id;              // stable, unique per plugin (reverse-domain for CLAP)
+    std::string id;              // stable, unique per plugin and format (CLAP: reverse-domain;
+                                 // VST3: the class id, 32 hex digits)
     std::string name;
     std::string vendor;
     std::string version;
     std::string description;
-    std::vector<std::string> features;  // the format's feature tags, e.g. "instrument"
+    std::vector<std::string> features;  // the format's feature tags, e.g. "instrument" (CLAP)
+                                        // or the subcategories, e.g. "Fx" (VST3)
 
     friend bool operator==(const PluginInfo&, const PluginInfo&) = default;
 };
 
 // Whether `plugin` is an instrument: the format's feature tags say so (for
-// CLAP, "instrument"). It goes only in a MIDI Track's Instrument position
-// (PLG-4).
+// CLAP, "instrument"; for VST3, the subcategory "Instrument"). It goes only
+// in a MIDI Track's Instrument position (PLG-4).
 [[nodiscard]] bool is_instrument(const PluginInfo& plugin) noexcept;
 
 // Whether `plugin` is an audio effect: the format's feature tags say so (for
-// CLAP, "audio-effect") and do not make it an Instrument, which goes only in
-// a MIDI Track's Instrument position (PLG-4).
+// CLAP, "audio-effect"; for VST3, the subcategory "Fx") and do not make it an
+// Instrument, which goes only in a MIDI Track's Instrument position (PLG-4).
 [[nodiscard]] bool is_audio_effect(const PluginInfo& plugin) noexcept;
 
 // ---- Where to look ----------------------------------------------------------
@@ -83,10 +92,25 @@ ScanEnvironment scan_environment_from_process();
 // the folders in CLAP_PATH. A user's own folders are appended by the caller.
 std::vector<ScanFolder> standard_clap_folders(const ScanEnvironment& environment);
 
-// Every CLAP plugin file in the enabled folders, searched recursively and
-// without repeats, in a stable order. A folder that does not exist is skipped.
-// Plugins are files named `*.clap` (on macOS, bundles named `*.clap`).
-std::vector<std::filesystem::path> find_clap_files(std::span<const ScanFolder> folders);
+// The folders VST3 plugins are looked for in by default, each enabled: on
+// Linux `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`; on Windows
+// `%COMMONPROGRAMFILES%\VST3` and `%LOCALAPPDATA%\Programs\Common\VST3`; on
+// macOS `/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3`.
+std::vector<ScanFolder> standard_vst3_folders(const ScanEnvironment& environment);
+
+// The CLAP folders, then the VST3 ones, each once. Every format's plugins
+// are looked for in every folder.
+std::vector<ScanFolder> standard_plugin_folders(const ScanEnvironment& environment);
+
+// Every plugin in the enabled folders, searched recursively and without
+// repeats, in a stable order. A folder that does not exist is skipped.
+// Plugins are files named `*.clap` (on macOS, bundles named `*.clap`) and
+// bundles named `*.vst3` (on Windows, also single files so named). Nothing
+// inside a bundle is looked at.
+std::vector<std::filesystem::path> find_plugin_files(std::span<const ScanFolder> folders);
+
+// The format of a plugin file found by find_plugin_files(), from its name.
+PluginFormat plugin_format_of(const std::filesystem::path& file);
 
 // The file inside a CLAP plugin that is loaded: the file itself, or on macOS
 // the executable inside the bundle.
@@ -97,7 +121,7 @@ std::filesystem::path clap_module_path(const std::filesystem::path& file);
 enum class ScanFailureKind
 {
     scanner_unavailable,  // the scanner process could not be started
-    load_failed,          // the file is not a loadable CLAP plugin
+    load_failed,          // the file is not a loadable plugin of its format
     crashed,              // the scanner process died or exited abnormally
     timed_out,            // the scanner process did not finish in time and was killed
     bad_output,           // the scanner finished but its answer could not be read
@@ -118,7 +142,7 @@ struct ScanOptions
     // A scan that takes longer is killed and reported as timed out.
     std::chrono::milliseconds timeout{30'000};
     // Set to true from any thread to end the scan: a scanner process that is
-    // running is killed at once, and scan_clap_plugins() returns without
+    // running is killed at once, and scan_plugins() returns without
     // scanning the files left. A scan stopped so is no fault of the plugin's:
     // it is never counted as a crash (PLG-2). Must outlive the scan.
     const std::atomic<bool>* cancel = nullptr;
@@ -132,7 +156,7 @@ struct FileScan
 
 // Scans one file in a new process. Never throws and never crashes the caller,
 // whatever the plugin does.
-FileScan scan_clap_file(const std::filesystem::path& file, const ScanOptions& options);
+FileScan scan_plugin_file(const std::filesystem::path& file, const ScanOptions& options);
 
 // ---- The cache --------------------------------------------------------------
 
@@ -243,13 +267,13 @@ struct ScanReport
     bool cancelled = false;
 };
 
-// Finds the CLAP plugins in `folders`. A file whose stamp matches the cache is
+// Finds the CLAP and VST3 plugins in `folders`. A file whose stamp matches the cache is
 // answered from it, and a disabled file that has not changed is skipped; any
 // other file is scanned in its own process and the cache updated. A file that
 // fails is reported and left out of the cache, so it is tried again next
 // time, unless it crashed or hung: the second such scan of the same version
 // disables it (PLG-2).
-ScanReport scan_clap_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
+ScanReport scan_plugins(std::span<const ScanFolder> folders, ScanCache& cache,
                              const ScanOptions& options);
 
 // ---- The scanner's wire format ---------------------------------------------
