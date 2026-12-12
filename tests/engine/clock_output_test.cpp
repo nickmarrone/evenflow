@@ -48,11 +48,12 @@ namespace {
 constexpr std::uint32_t block_frames = 64;
 constexpr std::size_t clock_channel = 2;
 constexpr std::size_t other_channel = 3;
+constexpr std::size_t run_channel = 4;
 constexpr std::size_t quarter_frames = 24000;
 const AudioFormat format{.sample_rate = 48000.0,
                          .max_block_frames = block_frames,
-                         .input_channels = 4,
-                         .output_channels = 4,
+                         .input_channels = 5,
+                         .output_channels = 5,
                          .midi_output_ports = 0};
 
 // A volts value as the sample a 10 V span gives for it.
@@ -69,7 +70,8 @@ struct Rig {
     {
         project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
         device_id = project.add_device(track, ClockDevice{.output = "Clock"});
-        engine.set_cv_outputs({{"Clock", clock_channel, 10.0}, {"Other", other_channel, 10.0}});
+        engine.set_cv_outputs({{"Clock", clock_channel, 10.0}, {"Other", other_channel, 10.0},
+                               {"Run", run_channel, 10.0}});
     }
     ~Rig() { device.stop(); }
 
@@ -456,4 +458,145 @@ TEST_CASE("A graph swap in the middle of a pulse neither cuts it nor repeats it"
     CHECK(rig.all(clock_channel, 0, 3000, high));
     CHECK(rig.all(clock_channel, 3000, 6000, 0.0f));
     CHECK(rig.all(clock_channel, 6000, 6000 + 1000, high));
+}
+
+// ---- The reset and run outputs (CV-32) ---------------------------------------
+
+namespace {
+
+constexpr std::size_t reset_channel = other_channel;
+// 10 ms, the default width.
+constexpr std::size_t reset_frames = 480;
+
+void use_reset_and_run(Rig& rig)
+{
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::reset_output, "Other");
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::run_output, "Run");
+}
+
+} // namespace
+
+TEST_CASE("The reset output sends one pulse of 10 ms when the transport starts", "[engine][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.update();
+    rig.run(1024); // stopped: nothing
+    CHECK(rig.all(reset_channel, 0, 1024, 0.0f));
+    constexpr std::size_t start = 1024 + block_frames;
+    REQUIRE(rig.engine.transport().play());
+    rig.run(48000);
+    // On the frame of the first clock pulse, and never again.
+    CHECK(rig.tap.output(clock_channel, start) == high);
+    CHECK(rig.all(reset_channel, start, start + reset_frames, high));
+    CHECK(rig.all(reset_channel, start + reset_frames, start + 48000, 0.0f));
+}
+
+TEST_CASE("The reset pulse's width follows its setting", "[engine][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::reset_width_ms, 2.5);
+    rig.play();
+    rig.run(4096);
+    CHECK(rig.all(reset_channel, 0, 120, high));
+    CHECK(rig.all(reset_channel, 120, 4096, 0.0f));
+}
+
+TEST_CASE("The run output is high while the transport runs", "[engine][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.update();
+    rig.device.step(1024);
+    REQUIRE(rig.engine.transport().play());
+    rig.device.step(30016);
+    REQUIRE(rig.engine.transport().stop());
+    rig.device.step(1024);
+    REQUIRE(rig.engine.transport().play());
+    rig.run(1024);
+    CHECK(rig.all(run_channel, 0, 1024, 0.0f));
+    CHECK(rig.all(run_channel, 1024, 31040, high));
+    CHECK(rig.all(run_channel, 31040, 32064, 0.0f));
+    CHECK(rig.all(run_channel, 32064, 33088, high));
+}
+
+TEST_CASE("Stopping ends a reset pulse at once, and playing on sends a new one",
+          "[engine][CV-32][CV-33]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.play();
+    rig.device.step(256);
+    REQUIRE(rig.engine.transport().stop());
+    rig.device.step(256);
+    REQUIRE(rig.engine.transport().play());
+    rig.run(4096);
+    CHECK(rig.all(reset_channel, 0, 256, high));
+    CHECK(rig.all(reset_channel, 256, 512, 0.0f));
+    CHECK(rig.all(reset_channel, 512, 512 + reset_frames, high));
+    CHECK(rig.all(reset_channel, 512 + reset_frames, 512 + 4096, 0.0f));
+}
+
+TEST_CASE("Moving the song position while playing sends a reset pulse", "[engine][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    // The first reset pulse is over when the position moves, or still high.
+    const std::size_t moved = GENERATE(std::size_t{4096}, std::size_t{256});
+    CAPTURE(moved);
+    rig.play();
+    rig.device.step(moved);
+    // Back to the start without a block in between: the transport is never heard
+    // to stop.
+    REQUIRE(rig.engine.transport().stop());
+    REQUIRE(rig.engine.transport().stop());
+    REQUIRE(rig.engine.transport().play());
+    rig.run(4096);
+    CHECK(rig.all(run_channel, 0, moved + 4096, high));
+    // A pulse still high drops for a frame, so that this one rises too.
+    const std::size_t rise = moved < reset_frames ? moved + 1 : moved;
+    CHECK(rig.tap.output(reset_channel, rise - 1) == 0.0f);
+    CHECK(rig.all(reset_channel, rise, moved + reset_frames, high));
+    CHECK(rig.all(reset_channel, moved + reset_frames, moved + 4096, 0.0f));
+}
+
+TEST_CASE("Reset and run work without a clock output, and alone", "[engine][CV-32]")
+{
+    Rig rig;
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::output, std::nullopt);
+    SECTION("reset only")
+    {
+        rig.project.set_device(rig.track, rig.device_id, &ClockDevice::reset_output, "Other");
+        rig.play();
+        rig.run(4096);
+        CHECK(rig.all(reset_channel, 0, reset_frames, high));
+        CHECK(rig.all(run_channel, 0, 4096, 0.0f));
+    }
+    SECTION("run only")
+    {
+        rig.project.set_device(rig.track, rig.device_id, &ClockDevice::run_output, "Run");
+        rig.play();
+        rig.run(4096);
+        CHECK(rig.all(reset_channel, 0, 4096, 0.0f));
+        CHECK(rig.all(run_channel, 0, 4096, high));
+    }
+    CHECK(rig.all(clock_channel, 0, 4096, 0.0f));
+}
+
+TEST_CASE("An edit neither cuts a reset pulse short nor sends another", "[engine][CV-32][RT-2]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.play();
+    rig.device.step(256);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::pulses_per_quarter, 8);
+    rig.update();
+    rig.device.step(2048);
+    rig.project.set_device(rig.track, rig.device_id, &ClockDevice::pulses_per_quarter, 24);
+    rig.update();
+    rig.run(4096);
+    CHECK(rig.all(reset_channel, 0, reset_frames, high));
+    CHECK(rig.all(reset_channel, reset_frames, 6400, 0.0f));
+    CHECK(rig.all(run_channel, 0, 6400, high));
 }

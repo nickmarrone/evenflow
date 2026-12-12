@@ -199,6 +199,12 @@ ChainModel::View ChainModel::view() const
         shown.output = output_of(device.output);
         shown.clipping = engine::ClockDevice::high_volts > shown.output.span_volts;
         shown.width_control = clock_width_control(device.width_mode);
+        shown.reset = output_of(device.reset_output);
+        shown.run = output_of(device.run_output);
+        shown.reset_width_ms = device.reset_width_ms;
+        shown.reset_or_run_clipping =
+            engine::ClockDevice::high_volts
+            > std::min(shown.reset.span_volts, shown.run.span_volts);
         view.clock_devices.push_back(std::move(shown));
     }
     return view;
@@ -657,11 +663,12 @@ std::string ChainModel::remove_clock_device(const Target& target, engine::Device
 }
 
 std::string ChainModel::set_clock_output(const Target& target, engine::DeviceId device,
+                                         ClockOutput which,
                                          const std::optional<std::string>& output)
 {
     return change_device<engine::ClockDevice>(
         target, device, "Change Clock Output",
-        [&](engine::ClockDevice& clock) { return send_to(clock.output, output); });
+        [&](engine::ClockDevice& clock) { return send_to(clock.*which, output); });
 }
 
 std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId device,
@@ -703,6 +710,29 @@ std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId d
             } else {
                 clock.width_ms = value;
             }
+            return {};
+        },
+        device_gone, gesture, Delivery::every(level_interval));
+}
+
+ControlSpec ChainModel::clock_reset_width_control()
+{
+    ControlSpec spec = clock_width_control(engine::ClockWidthMode::milliseconds);
+    spec.default_value = engine::ClockDevice::default_reset_width_ms;
+    return spec;
+}
+
+std::string ChainModel::set_clock_reset_width(const Target& target, engine::DeviceId device,
+                                              double value, Gesture gesture)
+{
+    return change_device<engine::ClockDevice>(
+        target, device, "Change Clock Reset Width",
+        [&](engine::ClockDevice& clock) -> std::string {
+            if (!std::isfinite(value)) {
+                return "That is not a number.";
+            }
+            const ControlSpec spec = clock_reset_width_control();
+            clock.reset_width_ms = std::clamp(value, spec.min, spec.max);
             return {};
         },
         device_gone, gesture, Delivery::every(level_interval));

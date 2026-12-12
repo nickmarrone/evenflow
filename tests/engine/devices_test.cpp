@@ -63,7 +63,10 @@ ClockDevice example(std::type_identity<ClockDevice>)
             .pulses_per_quarter = 24,
             .width_mode = ClockWidthMode::milliseconds,
             .width_percent = 25.0,
-            .width_ms = 12.5};
+            .width_ms = 12.5,
+            .reset_output = "Reset",
+            .reset_width_ms = 2.5,
+            .run_output = "Run"};
 }
 
 template <std::size_t... Index>

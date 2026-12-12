@@ -83,8 +83,9 @@ inline constexpr std::array<SettingWord<ClockWidthMode>, 2> clock_width_mode_wor
 // The clock output device (CV-30, CV-31, CV-33): a device on any track that
 // sends clock pulses to one CV output while the transport runs, and passes the
 // track's audio and notes through unchanged. The output is named, as for the CV
-// level device. The reset and run outputs (CV-32) join it later as further
-// optional output names.
+// level device. It can also send a reset pulse, when the transport starts or the
+// song position is moved while playing, and a run output that is high while the
+// transport runs (CV-32); both are optional, and at the pulses' high level.
 struct ClockDevice {
     // The rates, in pulses per quarter note (CV-31). Every one divides the
     // tick base (ticks_per_quarter_note) into whole ticks.
@@ -102,6 +103,8 @@ struct ClockDevice {
     static constexpr double default_width_ms = 5.0;
     static constexpr double min_width_ms = 0.1;
     static constexpr double max_width_ms = 1000.0;
+    // The width of a reset pulse, within the same limits (CV-32).
+    static constexpr double default_reset_width_ms = 10.0;
 
     DeviceId id{};
     // The CV output it sends to; none means it sends nothing.
@@ -111,6 +114,10 @@ struct ClockDevice {
     // Both widths are kept, so switching the mode back finds the other as it was.
     double width_percent = default_width_percent;
     double width_ms = default_width_ms;
+    // The reset and run outputs (CV-32); none, the default, sends nothing.
+    std::optional<std::string> reset_output{};
+    double reset_width_ms = default_reset_width_ms;
+    std::optional<std::string> run_output{};
 
     static constexpr std::string_view kind = "clock";
     template <typename Self, typename Settings>
@@ -122,6 +129,9 @@ struct ClockDevice {
         settings.number("width_percent", device.width_percent, min_width_percent,
                         max_width_percent);
         settings.number("width_ms", device.width_ms, min_width_ms, max_width_ms);
+        settings.output("reset_output", device.reset_output);
+        settings.number("reset_width_ms", device.reset_width_ms, min_width_ms, max_width_ms);
+        settings.output("run_output", device.run_output);
     }
 
     // Whether `rate` is one of the rates.

@@ -1243,32 +1243,75 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVEN
     }
 }
 
+namespace {
+// At least one frame, so that a pulse is never lost.
+std::uint32_t frames_of(double milliseconds, double seconds_per_frame) noexcept EVENFLOW_REALTIME
+{
+    return static_cast<std::uint32_t>(
+        std::max(1.0, std::round(milliseconds * 1.0e-3 / seconds_per_frame)));
+}
+
+// Adds the clock device's high level to the frames [from, to) of `volts`.
+void raise(double* volts, std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME
+{
+    if (volts != nullptr) {
+        for (std::size_t n = from; n < to; ++n) {
+            volts[n] += ClockDevice::high_volts;
+        }
+    }
+}
+} // namespace
+
+void ClockNode::take_over_from(const ClockNode& before) noexcept EVENFLOW_REALTIME
+{
+    high_left = before.high_left;
+    reset_left = before.reset_left;
+}
+
 std::uint32_t ClockNode::width_frames(double period_frames, double seconds_per_frame) const
     noexcept EVENFLOW_REALTIME
 {
-    const double wanted = settings.width_mode == ClockWidthMode::percent
-                              ? period_frames * settings.width_percent / 100.0
-                              : settings.width_ms * 1.0e-3 / seconds_per_frame;
-    return static_cast<std::uint32_t>(std::max(1.0, std::round(wanted)));
+    if (settings.width_mode == ClockWidthMode::milliseconds) {
+        return frames_of(settings.width_ms, seconds_per_frame);
+    }
+    return static_cast<std::uint32_t>(
+        std::max(1.0, std::round(period_frames * settings.width_percent / 100.0)));
 }
 
 void ClockNode::render(const TransportBlock& transport, std::size_t first, std::size_t count,
-                       double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME
+                       double seconds_per_frame, double* clock, double* reset,
+                       double* run) noexcept EVENFLOW_REALTIME
 {
     if (!transport.playing()) {
         high_left = 0; // 0 V at once (CV-33)
+        reset_left = 0;
         return;
     }
+    render_pulses(transport, first, count, seconds_per_frame, clock);
+    render_reset(transport.starts() && first == 0, count, seconds_per_frame, reset);
+    raise(run, 0, count);
+}
+
+void ClockNode::render_reset(bool starts, std::size_t count, double seconds_per_frame,
+                             double* volts) noexcept EVENFLOW_REALTIME
+{
+    std::size_t from = 0;
+    if (starts) {
+        // One still high drops for a frame first, so that this one rises too.
+        from = reset_left > 0 ? 1 : 0;
+        reset_left = frames_of(settings.reset_width_ms, seconds_per_frame);
+    }
+    const std::size_t to = std::min<std::size_t>(reset_left, count);
+    raise(volts, from, to);
+    reset_left -= static_cast<std::uint32_t>(to);
+}
+
+void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first,
+                              std::size_t count, double seconds_per_frame,
+                              double* volts) noexcept EVENFLOW_REALTIME
+{
     const Tick per_pulse = ticks_per_quarter_note / settings.pulses_per_quarter;
     const double period_frames = static_cast<double>(per_pulse) / transport.rate().ticks_per_sample();
-    // The high frames [from, to) of the chunk, which `volts` gets.
-    const auto raise = [&](std::size_t from, std::size_t to) {
-        if (volts != nullptr) {
-            for (std::size_t n = from; n < to; ++n) {
-                volts[n - first] += ClockDevice::high_volts;
-            }
-        }
-    };
     // The pulse in progress runs up to frame `until`, leaving the frame before
     // the next pulse low.
     std::size_t at = first;
@@ -1276,7 +1319,7 @@ void ClockNode::render(const TransportBlock& transport, std::size_t first, std::
         const std::size_t room = until - at;
         const std::size_t high = std::min<std::size_t>(
             high_left, before_pulse && room > 0 ? room - 1 : room);
-        raise(at, at + high);
+        raise(volts, at - first, at - first + high);
         high_left -= static_cast<std::uint32_t>(std::min<std::size_t>(high_left, room));
         at = until;
     };
@@ -1309,12 +1352,15 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
             std::fill_n(line.scratch.data(), count, line.volts);
         }
     }
+    const auto scratch = [this](std::ptrdiff_t line) -> double* {
+        return line == PitchGateNode::no_line
+                   ? nullptr
+                   : cv_lines_[static_cast<std::size_t>(line)].scratch.data();
+    };
     for (TrackNode& track : tracks_) {
         for (ClockNode& clock : track.clocks) {
-            clock.render(transport, first, count, seconds_per_frame,
-                         clock.line == ClockNode::no_line
-                             ? nullptr
-                             : cv_lines_[static_cast<std::size_t>(clock.line)].scratch.data());
+            clock.render(transport, first, count, seconds_per_frame, scratch(clock.line),
+                         scratch(clock.reset_line), scratch(clock.run_line));
         }
         if (track.pitch_gate == nullptr) {
             continue;
@@ -1322,11 +1368,6 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
         PitchGateNode& node = *track.pitch_gate;
         const auto frames = static_cast<std::uint32_t>(
             std::llround(node.settings.retrigger_ms * 1.0e-3 / seconds_per_frame));
-        const auto scratch = [this](std::ptrdiff_t line) -> double* {
-            return line == PitchGateNode::no_line
-                       ? nullptr
-                       : cv_lines_[static_cast<std::size_t>(line)].scratch.data();
-        };
         const std::span<PitchGateVoice> voices = node.voices.voices();
         for (std::size_t v = 0; v < voices.size(); ++v) {
             const PitchGateNode::VoiceLines& lines = node.lines[v];
@@ -1472,7 +1513,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         };
         const auto add_clock = [&](const ClockDevice& device) {
             node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
-            node.clocks.back().line = dynamic_line_of(device.output);
+            ClockNode& clock = node.clocks.back();
+            clock.line = dynamic_line_of(device.output);
+            clock.reset_line = dynamic_line_of(device.reset_output);
+            clock.run_line = dynamic_line_of(device.run_output);
         };
         for (const Device& device : track.devices) {
             std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock}, device);
@@ -1765,7 +1809,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             for (ClockNode& clock : track.clocks) {
                 for (const ClockNode& before : old->clocks) {
                     if (before.id == clock.id) {
-                        clock.high_left = before.high_left;
+                        clock.take_over_from(before);
                     }
                 }
             }

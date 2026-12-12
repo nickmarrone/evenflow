@@ -126,6 +126,12 @@ public:
         bool clipping = false;
         // The control of the width in the mode it is in.
         ControlSpec width_control;
+        // The optional reset and run outputs (CV-32).
+        CvOutputView reset;
+        CvOutputView run;
+        double reset_width_ms = engine::ClockDevice::default_reset_width_ms;
+        // One of the two is beyond what its output can produce (CV-4).
+        bool reset_or_run_clipping = false;
     };
 
     // One voice of the pitch and gate device: where its outputs go.
@@ -286,14 +292,16 @@ public:
     // minus to plus the span, in volts, 0 V by default (UI-21).
     [[nodiscard]] static ControlSpec cv_level_control(double span_volts);
 
-    // ---- Clock output devices (CV-30, CV-31) --------------------------------
+    // ---- Clock output devices (CV-30..CV-32) --------------------------------
 
     // Adds a device after the others, 4 pulses per quarter note at 50 % width,
     // to the first CV output there is, or to none if the device has none.
     std::string add_clock_device(const Target& target);
     std::string remove_clock_device(const Target& target, engine::DeviceId device);
-    // Sends the device to the CV output `output`, or to none.
-    std::string set_clock_output(const Target& target, engine::DeviceId device,
+    // Sends the clock, reset or run output (`which`) to the CV output `output`, or
+    // to none.
+    using ClockOutput = std::optional<std::string> engine::ClockDevice::*;
+    std::string set_clock_output(const Target& target, engine::DeviceId device, ClockOutput which,
                                  const std::optional<std::string>& output);
     // One of engine::ClockDevice::rates; anything else is refused.
     std::string set_clock_rate(const Target& target, engine::DeviceId device,
@@ -308,6 +316,10 @@ public:
                                 Gesture gesture = {});
     // The width control of a mode: its range, default and unit (UI-21).
     [[nodiscard]] static ControlSpec clock_width_control(engine::ClockWidthMode mode);
+    // The width of the reset pulse in milliseconds, as its slider moves (CV-32).
+    std::string set_clock_reset_width(const Target& target, engine::DeviceId device, double value,
+                                      Gesture gesture = {});
+    [[nodiscard]] static ControlSpec clock_reset_width_control();
 
     // ---- MIDI output (TRK-12) -----------------------------------------------
 

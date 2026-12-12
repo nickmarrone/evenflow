@@ -29,6 +29,7 @@ constexpr int midi_out_width = 220;
 constexpr int effect_width = 360;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
+constexpr int clock_reset_run_width = 360;
 constexpr int pitch_gate_outputs_width = 420;
 constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
@@ -707,7 +708,8 @@ public:
         add_output_button(output_, "this device sends its clock pulses to",
                           [chain = &model(), target,
                            id = device.id](const std::optional<std::string>& output) {
-                              return chain->set_clock_output(target, id, output);
+                              return chain->set_clock_output(target, id,
+                                                             &engine::ClockDevice::output, output);
                           });
         add_button(remove_, "Takes this device off the track");
         remove_.onClick = [this] { done(model().remove_clock_device(target_, device_)); };
@@ -816,6 +818,88 @@ private:
     bool updating_ = false;
 };
 
+// The optional reset and run outputs of a clock output device (CV-32), beside its
+// ClockCard.
+class ClockResetRunCard final : public Card {
+public:
+    ClockResetRunCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device), width_(ChainModel::clock_reset_width_control())
+    {
+        set_up(reset_, &engine::ClockDevice::reset_output,
+               "a pulse is sent to when the transport starts, and when the song position is moved "
+               "while playing");
+        set_up(run_, &engine::ClockDevice::run_output, "that is high while the transport runs");
+
+        width_.setSliderStyle(juce::Slider::LinearHorizontal);
+        width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
+        width_.setTextValueSuffix(" ms");
+        keep_focus_away(width_);
+        width_.setTooltip("The width of the reset pulse; double-click for the default");
+        width_.onValueChange = [this] {
+            const std::string message =
+                model().set_clock_reset_width(target_, device_, width_.getValue(),
+                                              width_.gesture());
+            if (message != said_) {
+                said_ = message;
+                done(message);
+            }
+        };
+        addAndMakeVisible(width_);
+    }
+
+    int width() const override { return clock_reset_run_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found =
+            std::ranges::find(view.clock_devices, device_, &ChainModel::ClockView::id);
+        if (found == view.clock_devices.end()) {
+            return;
+        }
+        set_caption("Clock: reset and run", found->reset_or_run_clipping);
+        reset_.update(found->reset, view.cv_outputs);
+        run_.update(found->run, view.cv_outputs);
+        // Follows the Project unless the user is moving it.
+        if (!width_.isMouseButtonDown()
+            && std::abs(width_.getValue() - found->reset_width_ms) > 1e-9) {
+            width_.setValue(found->reset_width_ms, juce::dontSendNotification);
+        }
+    }
+
+    void resized() override
+    {
+        width_.setBounds(first_row().withTrimmedLeft(caption_width + gap));
+        auto row = second_row();
+        reset_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
+        row.removeFromLeft(gap);
+        run_.setBounds(row);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withWidth(caption_width);
+    }
+
+private:
+    static constexpr int caption_width = 130;
+
+    void set_up(CvOutputButton& button, ChainModel::ClockOutput which, const juce::String& what)
+    {
+        add_output_button(button, what,
+                          [chain = &model(), target = target_, device = device_,
+                           which](const std::optional<std::string>& output) {
+                              return chain->set_clock_output(target, device, which, output);
+                          });
+    }
+
+    engine::DeviceId device_;
+    CvOutputButton reset_{"Reset"};
+    CvOutputButton run_{"Run"};
+    ValueSlider width_;
+    std::string said_;
+};
+
 } // namespace
 
 // The cards side by side, as wide as they need, in a viewport.
@@ -866,6 +950,8 @@ public:
             }
             for (const auto& device : view.clock_devices) {
                 cards_.push_back(std::make_unique<ClockCard>(owner, view.target, device));
+                cards_.push_back(
+                    std::make_unique<ClockResetRunCard>(owner, view.target, device.id));
             }
         }
         for (auto& card : cards_) {

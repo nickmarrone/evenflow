@@ -1339,9 +1339,9 @@ TEST_CASE("A clock device is added, sent to an output, set and removed on any tr
     CHECK(rig.audio_track().devices_of<ClockDevice>()[0]->width_ms == ClockDevice::max_width_ms);
 
     // Output "Mod" has a 1 V span: the 5 V pulse clips there (CV-4).
-    CHECK(rig.chain.set_clock_output(target, id, "Mod").empty());
+    CHECK(rig.chain.set_clock_output(target, id, &ClockDevice::output, "Mod").empty());
     CHECK(rig.chain.view().clock_devices[0].clipping);
-    CHECK(rig.chain.set_clock_output(target, id, std::nullopt).empty());
+    CHECK(rig.chain.set_clock_output(target, id, &ClockDevice::output, std::nullopt).empty());
     CHECK_FALSE(rig.audio_track().devices_of<ClockDevice>()[0]->output.has_value());
 
     CHECK(rig.chain.remove_clock_device(target, id).empty());
@@ -1362,7 +1362,7 @@ TEST_CASE("The clock device's edits refuse what it cannot do, saying why",
     const DeviceId id = rig.chain.view().clock_devices.at(0).id;
 
     CHECK_FALSE(rig.chain.set_clock_rate(target, id, 5).empty());
-    CHECK_FALSE(rig.chain.set_clock_output(target, id, "Nowhere").empty());
+    CHECK_FALSE(rig.chain.set_clock_output(target, id, &ClockDevice::output, "Nowhere").empty());
     CHECK_FALSE(rig.chain.set_clock_width(target, id, std::nan("")).empty());
     CHECK_FALSE(rig.chain.set_clock_rate(target, DeviceId{999}, 4).empty());
     CHECK_FALSE(rig.chain.remove_clock_device(target, DeviceId{999}).empty());
@@ -1384,6 +1384,47 @@ TEST_CASE("The clock width controls run over the limits of each mode", "[app][CV
     CHECK(ms.min == ClockDevice::min_width_ms);
     CHECK(ms.max == ClockDevice::max_width_ms);
     CHECK(ms.default_value == 5.0);
+}
+
+TEST_CASE("A clock device's reset and run outputs are chosen and the reset width set",
+          "[app][CV-32]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    REQUIRE(rig.chain.add_clock_device(target).empty());
+    const ClockDevice& device = *rig.audio_track().devices_of<ClockDevice>()[0];
+    const DeviceId id = device.id;
+
+    // Both are optional: a new device sends neither.
+    auto view = rig.chain.view();
+    CHECK_FALSE(view.clock_devices[0].reset.name.has_value());
+    CHECK_FALSE(view.clock_devices[0].run.name.has_value());
+    CHECK(view.clock_devices[0].reset_width_ms == 10.0);
+    CHECK_FALSE(view.clock_devices[0].reset_or_run_clipping);
+
+    REQUIRE(rig.chain.set_clock_output(target, id, &ClockDevice::output, std::nullopt).empty());
+    CHECK(rig.chain.set_clock_output(target, id, &ClockDevice::reset_output, "Pitch").empty());
+    CHECK(rig.chain.set_clock_output(target, id, &ClockDevice::run_output, "Mod").empty());
+    CHECK(rig.chain.set_clock_reset_width(target, id, 2.5).empty());
+    CHECK_FALSE(device.output.has_value());
+    view = rig.chain.view();
+    CHECK(view.clock_devices[0].reset.name == "Pitch");
+    CHECK(view.clock_devices[0].run.name == "Mod");
+    CHECK(view.clock_devices[0].reset_width_ms == 2.5);
+    // "Mod" has a 1 V span: the run output's 5 V clips there (CV-4), the clock's not.
+    CHECK(view.clock_devices[0].reset_or_run_clipping);
+    CHECK_FALSE(view.clock_devices[0].clipping);
+
+    // A width beyond the control is held to its range; an output that is not there
+    // is refused.
+    CHECK(rig.chain.set_clock_reset_width(target, id, 5000.0).empty());
+    CHECK(device.reset_width_ms == ChainModel::clock_reset_width_control().max);
+    CHECK_FALSE(rig.chain.set_clock_reset_width(target, id, std::nan("")).empty());
+    CHECK_FALSE(
+        rig.chain.set_clock_output(target, id, &ClockDevice::run_output, "Nowhere").empty());
+    CHECK(device.run_output == "Mod");
+    CHECK(rig.chain.set_clock_output(target, id, &ClockDevice::run_output, std::nullopt).empty());
+    CHECK_FALSE(device.run_output.has_value());
 }
 
 TEST_CASE("A clock device edit reaches the engine as pulses", "[app][CV-30]")

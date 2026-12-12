@@ -691,23 +691,38 @@ struct PitchGateNode {
 //
 // A pulse starts on the first frame at or after the tick of each subdivision of
 // the quarter note, from the transport's tick range, so it stays on the music
-// through tempo changes (CV-30). Only the frames left of the pulse are state.
+// through tempo changes (CV-30). A reset pulse starts on the first frame of a
+// block that playing starts with (CV-32). Only the frames left of the two pulses
+// are state.
 struct ClockNode {
     static constexpr std::ptrdiff_t no_line = PitchGateNode::no_line;
 
     DeviceId id{};
     ClockDevice settings;
-    // The index in RenderGraph::cv_lines() of the CV output it sends to, or none.
+    // The index in RenderGraph::cv_lines() of each CV output it sends to, or none.
     std::ptrdiff_t line = no_line;
+    std::ptrdiff_t reset_line = no_line;
+    std::ptrdiff_t run_line = no_line;
     // Frames of the pulse in progress still to go, counted from the next frame.
     std::uint32_t high_left = 0;
+    std::uint32_t reset_left = 0; // the same of the reset pulse
 
-    // Audio thread: adds the pulses of the `count` frames of the device block
-    // from frame `first` on to `volts`, one voltage a frame (volts[0] is frame
-    // `first`); null adds nothing but still advances the pulse. Nothing is
-    // added while the transport is stopped (CV-33).
+    // Takes the pulses in progress over from the same device in the last graph.
+    void take_over_from(const ClockNode& before) noexcept EVENFLOW_REALTIME;
+
+    // Audio thread: adds the voltages of the `count` frames of the device block
+    // from frame `first` on to the clock, reset and run outputs, one voltage a
+    // frame (clock[0] is frame `first`); null adds nothing but still advances the
+    // pulse. Nothing is added while the transport is stopped (CV-32, CV-33).
     void render(const TransportBlock& transport, std::size_t first, std::size_t count,
-                double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME;
+                double seconds_per_frame, double* clock, double* reset,
+                double* run) noexcept EVENFLOW_REALTIME;
+
+private:
+    void render_pulses(const TransportBlock& transport, std::size_t first, std::size_t count,
+                       double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME;
+    void render_reset(bool starts, std::size_t count, double seconds_per_frame,
+                      double* volts) noexcept EVENFLOW_REALTIME;
     // How many frames a pulse stays high when the pulse period is `period_frames`
     // long (CV-31): its width, at least one frame. render() cuts it short where
     // the next pulse comes first, so that the output is low in between.
