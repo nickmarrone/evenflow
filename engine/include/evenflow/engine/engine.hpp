@@ -342,6 +342,9 @@ public:
     // problem of kind cv_clipping, its subject the channel, is posted when an
     // output starts to clip.
     [[nodiscard]] bool cv_clipping(std::uint32_t channel) const noexcept;
+    // The same for the CV output a CV level device sends to, with everything
+    // else that goes there. False for a device that sends to none there is.
+    [[nodiscard]] bool cv_level_clipping(DeviceId device) const noexcept;
 
     // Hands the mixer's settings in `project` (each track's volume, pan, mute
     // and solo, and Main's volume) to the audio thread without compiling a

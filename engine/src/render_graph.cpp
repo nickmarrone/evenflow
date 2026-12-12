@@ -1376,7 +1376,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                                                   .max = line.span_volts,
                                                                   .smoothed = false});
             destinations_.set_base(level, device.level_volts);
-            cv_levels_.push_back({.line = index, .level = level});
+            cv_levels_.push_back({.id = device.id, .line = index, .level = level});
         };
         const auto add_clock = [&](const ClockDevice& device) {
             node.clocks.push_back(ClockNode{.id = device.id, .settings = device});

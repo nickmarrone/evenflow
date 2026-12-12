@@ -359,6 +359,17 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
     return false;
 }
 
+bool Engine::cv_level_clipping(DeviceId device) const noexcept
+{
+    const RenderGraph* graph = graphs_.seen_playing();
+    if (graph == nullptr) {
+        return false;
+    }
+    const auto& levels = graph->cv_levels();
+    const auto found = std::ranges::find(levels, device, &CvLevelNode::id);
+    return found != levels.end() && graph->cv_lines()[found->line].is_clipping();
+}
+
 std::vector<PluginParameter> Engine::plugin_parameters(DeviceId device)
 {
     const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);

@@ -181,7 +181,9 @@ TEST_CASE("An LFO that asks a CV output for too much is clamped, and the output 
     }
     CHECK(at_top > 1000);
     CHECK(rig.engine.cv_clipping(3));
+    CHECK(rig.engine.cv_level_clipping(device));
     CHECK_FALSE(rig.engine.cv_clipping(2));
+    CHECK_FALSE(rig.engine.cv_level_clipping(DeviceId{999}));
     const std::optional<Problem> problem = rig.engine.pop_problem();
     REQUIRE(problem);
     CHECK(problem->kind == ProblemKind::cv_clipping);
@@ -193,6 +195,7 @@ TEST_CASE("An LFO that asks a CV output for too much is clamped, and the output 
     rig.engine.update(rig.project);
     rig.run(24000);
     CHECK_FALSE(rig.engine.cv_clipping(3));
+    CHECK_FALSE(rig.engine.cv_level_clipping(device));
 }
 
 TEST_CASE("A modulated level adds to another device's on the same output",

@@ -857,6 +857,7 @@ struct CvLine {
 // A CV level device that sends to a CV output (CV-20). Its level is a
 // Destination, in volts across the output's span.
 struct CvLevelNode {
+    DeviceId id{};
     std::size_t line = 0; // the index in RenderGraph::cv_lines()
     DestinationValues::Index level = 0;
 };
@@ -883,6 +884,8 @@ public:
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
+    // The CV level devices that send to one of them.
+    [[nodiscard]] std::span<const CvLevelNode> cv_levels() const noexcept { return cv_levels_; }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     // Ticks between the boundaries a track's stop control waits for: the
