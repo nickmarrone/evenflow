@@ -54,11 +54,12 @@ inline constexpr std::uint32_t format_vst3 = 1;
 inline constexpr std::uint32_t parameter_stepped = 1;
 inline constexpr std::uint32_t parameter_hidden = 2;
 inline constexpr std::uint32_t parameter_read_only = 4;
+inline constexpr std::uint32_t parameter_modulatable = 8;
 
 // One parameter in a reply.
 struct ParameterRecord {
     std::uint32_t id;
-    std::uint32_t flags; // parameter_stepped | parameter_hidden | parameter_read_only
+    std::uint32_t flags; // parameter_stepped and the others above, or'ed
     double min;
     double max;
     double default_value;

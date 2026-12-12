@@ -19,12 +19,6 @@ namespace evenflow::engine {
 
 namespace {
 
-std::uint64_t next_serial() noexcept
-{
-    static std::atomic<std::uint64_t> last{0};
-    return last.fetch_add(1, std::memory_order_relaxed) + 1;
-}
-
 // Reads the state file of device `id`: the first that exists in `folders`.
 // `found` says whether there is one; false (with no bytes) if it exists but
 // cannot be read, which is `unreadable`.
@@ -88,12 +82,13 @@ std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcep
 }
 
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
-                           std::uint32_t max_frames) noexcept
+                           std::uint32_t max_frames,
+                           const std::vector<PluginParameter>& parameters)
     : sandbox_(std::move(sandbox)),
       slot_(slot),
-      serial_(next_serial()),
       sample_rate_(sample_rate),
-      max_frames_(max_frames)
+      max_frames_(max_frames),
+      parameters_(parameters)
 {
 }
 
@@ -183,6 +178,7 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
                 plugin->sandbox_->activate(plugin->slot_, sample_rate_, max_frames_);
                 plugin->sample_rate_ = sample_rate_;
                 plugin->max_frames_ = max_frames_;
+                plugin->parameters_.send_again();
             } catch (const SandboxError&) {
                 entry.plugin = nullptr;
                 entry.cell = nullptr;
@@ -370,7 +366,15 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                         slot = sandbox->load(format, file, id, rate, frames);
                     }
                 }
-                job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames);
+                // Without them it still plays, with no parameters to set.
+                std::vector<PluginParameter> parameters;
+                try {
+                    parameters = sandbox->parameters(slot);
+                } catch (const SandboxError&) {
+                    parameters.clear();
+                }
+                job->result =
+                    std::make_shared<HostedPlugin>(sandbox, slot, rate, frames, parameters);
             }
         } catch (const SandboxError&) {
             job->result = nullptr;

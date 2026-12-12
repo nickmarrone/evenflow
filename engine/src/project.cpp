@@ -267,6 +267,12 @@ TrackId Project::duplicate_track(TrackId track)
             return device ? std::optional<ModulationDestination>(CvLevelDestination{*device})
                           : std::nullopt;
         }
+        if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
+            const auto device = copy_among(devices, moved->device);
+            return device ? std::optional<ModulationDestination>(
+                                PluginParameterDestination{*device, moved->parameter})
+                          : std::nullopt;
+        }
         const auto amount = copy_among(copied, std::get<AmountDestination>(destination).amount);
         return amount ? std::optional<ModulationDestination>(AmountDestination{*amount})
                       : std::nullopt;
@@ -391,6 +397,13 @@ bool Project::has(const ModulationDestination& destination) const noexcept
             return device != nullptr && std::holds_alternative<CvLevelDevice>(*device);
         });
     }
+    // The plugin alone knows its parameters, and it may not be installed here.
+    if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
+        return std::ranges::any_of(tracks_, [moved](const Track& track) {
+            const Device* const device = track.device(moved->device);
+            return device != nullptr && std::holds_alternative<PluginDevice>(*device);
+        });
+    }
     const auto* const amount = std::get_if<AmountDestination>(&destination);
     return amount != nullptr
            && std::ranges::count(amounts_, amount->amount, &ModulationAmount::id) > 0;
@@ -468,7 +481,7 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
             return checked_strength(value);
         }
         if (!std::isfinite(value)) {
-            throw std::invalid_argument("Project: a CV level is a number of volts");
+            throw std::invalid_argument("Project: a Range mapping's ends are numbers");
         }
         return value;
     };
@@ -582,6 +595,7 @@ DeviceId Project::add_device(TrackId track, Device device)
         target.devices.push_back(std::move(device));
     } else if (instrument_position_taken(target.devices)) {
         target.devices.front() = std::move(device);
+        drop_loose_amounts();
     } else {
         target.devices.insert(target.devices.begin(), std::move(device));
     }
@@ -622,6 +636,7 @@ void Project::remove_instrument(TrackId track)
     auto& devices = find_track(tracks_, track).devices;
     if (instrument_position_taken(devices)) {
         devices.erase(devices.begin());
+        drop_loose_amounts();
     }
 }
 

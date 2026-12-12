@@ -715,6 +715,81 @@ TEST_CASE("An Amount on a CV level is saved and opened by its device",
     }
 }
 
+TEST_CASE("An Amount reaches a plugin's parameter, and goes with the plugin",
+          "[engine][PLG-20][MOD-12][PLG-4]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_midi_track("Bass");
+    const ModulatorId lfo = project.add_lfo(track);
+    const PluginDevice synth{.role = PluginRole::instrument, .plugin_id = "synth", .name = "Synth"};
+    const PluginDevice delay{.role = PluginRole::effect, .plugin_id = "delay", .name = "Delay"};
+    const DeviceId effect = project.add_device(track, delay);
+    const DeviceId clock = project.add_device(track, ClockDevice{});
+    const DeviceId instrument = project.add_device(track, synth);
+
+    // The Project does not know which parameters a plugin has.
+    const AmountId amount =
+        project.add_offset(lfo, PluginParameterDestination{effect, 7}, 0.5);
+    CHECK(project.has(PluginParameterDestination{effect, 8}));
+    CHECK_FALSE(project.has(PluginParameterDestination{clock, 7}));
+    CHECK_THROWS_AS(project.add_offset(lfo, PluginParameterDestination{clock, 7}, 0.5),
+                    std::out_of_range);
+    project.set_amount_range(amount, 20.0, 12000.0); // in the plugin's own units
+    CHECK(project.amounts_to(PluginParameterDestination{effect, 7}).range);
+    CHECK_FALSE(project.amounts_to(PluginParameterDestination{effect, 8}).any());
+    CHECK_FALSE(project.amounts_to(PluginParameterDestination{instrument, 7}).any());
+
+    // A copy of the track modulates its own plugins.
+    const TrackId copy = project.duplicate_track(track);
+    REQUIRE(project.amounts().size() == 2);
+    CHECK(project.amounts()[1].destination
+          == ModulationDestination{
+              PluginParameterDestination{project.track(copy).effects().at(0)->id, 7}});
+    project.remove_track(copy);
+    project.remove_device(track, effect);
+    CHECK(project.amounts().empty());
+
+    // Replacing an Instrument, or taking it away, is the end of it too.
+    (void)project.add_offset(lfo, PluginParameterDestination{instrument, 1}, 0.5);
+    const DeviceId next = project.add_device(track, synth);
+    CHECK(project.amounts().empty());
+    (void)project.add_offset(lfo, PluginParameterDestination{next, 1}, 0.5);
+    project.remove_instrument(track);
+    CHECK(project.amounts().empty());
+}
+
+TEST_CASE("An Amount on a plugin's parameter is saved and opened by its device and the id",
+          "[engine][PLG-20][MOD-10][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const DeviceId delay = project.add_device(
+        track, PluginDevice{.role = PluginRole::effect, .plugin_id = "delay", .name = "Delay"});
+    (void)project.add_device(track, ClockDevice{});
+    (void)project.add_offset(lfo, PluginParameterDestination{delay, 4294967295U}, 0.5);
+    const std::string document = project_document(project);
+    const std::string destination =
+        R"("destination": {"kind": "plugin_parameter", "device": 3, "parameter": 4294967295})";
+    CHECK_THAT(document, ContainsSubstring(destination));
+
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.amounts() == project.amounts());
+    CHECK(project_document(opened) == document);
+
+    // A device that is not there, one that is no plugin, and an id no plugin has.
+    for (const std::string_view which :
+         {R"("device": 99, "parameter": 1)", R"("device": 4, "parameter": 1)",
+          R"("device": 3, "parameter": 4294967296)", R"("device": 3)"}) {
+        std::string broken = document;
+        broken.replace(broken.find(destination), destination.size(),
+                       R"("destination": {"kind": "plugin_parameter", )" + std::string(which)
+                           + "}");
+        CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+    }
+}
+
 TEST_CASE("A document without modulation opens as it always did", "[engine][LFO-1][PRJ-2]")
 {
     TempFolder folder;

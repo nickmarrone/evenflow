@@ -222,9 +222,13 @@ public:
             protocol::ParameterRecord& record = records[filled++];
             record = {};
             record.id = info.id;
-            record.flags = ((info.flags & CLAP_PARAM_IS_STEPPED) != 0 ? protocol::parameter_stepped : 0u) |
-                           ((info.flags & CLAP_PARAM_IS_HIDDEN) != 0 ? protocol::parameter_hidden : 0u) |
-                           ((info.flags & CLAP_PARAM_IS_READONLY) != 0 ? protocol::parameter_read_only : 0u);
+            const auto flag = [&info](std::uint32_t clap, std::uint32_t ours) {
+                return (info.flags & clap) != 0 ? ours : 0U;
+            };
+            record.flags = flag(CLAP_PARAM_IS_STEPPED, protocol::parameter_stepped)
+                           | flag(CLAP_PARAM_IS_HIDDEN, protocol::parameter_hidden)
+                           | flag(CLAP_PARAM_IS_READONLY, protocol::parameter_read_only)
+                           | flag(CLAP_PARAM_IS_MODULATABLE, protocol::parameter_modulatable);
             record.min = info.min_value;
             record.max = info.max_value;
             record.default_value = info.default_value;

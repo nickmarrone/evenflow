@@ -771,6 +771,11 @@ void RenderGraph::run_modulation(std::size_t frames, double seconds_per_frame,
 {
     for (const TrackNode& track : tracks_) {
         destinations_.set_base(track.volume, track.mixer.gain.load(std::memory_order_relaxed));
+        for (const PluginNode& node : track.plugins) {
+            if (node.plugin != nullptr) {
+                node.plugin->parameters().set_bases(node.modulated, destinations_);
+            }
+        }
     }
     destinations_.run(frames, seconds_per_frame, ramp_frames);
 }
@@ -986,35 +991,12 @@ bool RenderGraph::send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, s
                 }
                 head = false;
             }
+            node.plugin->parameters().send(*sandbox, slot, node.modulated, destinations_, frames);
             track.block.chain_tail = node.plugin.get();
         }
         more = more || round + 1 < track.plugin_runs;
     }
     return more;
-}
-
-bool RenderGraph::send_parameter(std::uint32_t round, std::uint64_t serial,
-                                 std::uint32_t parameter, double value) noexcept EVENFLOW_REALTIME
-{
-    for (const TrackNode& track : tracks_) {
-        if (track.block.chain != PluginChain::sent) {
-            continue;
-        }
-        for (const PluginNode& node : track.plugins) {
-            // One that is off or loading takes no block, so a value for it waits;
-            // so does one whose run is in another round.
-            if (!node.runs() || node.run != round || node.plugin->serial() != serial) {
-                continue;
-            }
-            PluginEvent event;
-            event.kind = PluginEvent::Kind::param_value;
-            event.offset = 0;
-            event.id = parameter;
-            event.value = value;
-            return node.plugin->sandbox().add_event(node.plugin->slot(), event);
-        }
-    }
-    return false;
 }
 
 void RenderGraph::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept
@@ -1344,7 +1326,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                               .is_instrument = is_instrument,
                                               .enabled = device.enabled,
                                               .loading = resolved.loading});
-            const HostedPlugin* const plugin = node.plugins.back().plugin.get();
+            HostedPlugin* const plugin = node.plugins.back().plugin.get();
+            if (plugin != nullptr) {
+                node.plugins.back().modulated = plugin->parameters().add_destinations(
+                    device.id, project.amounts(), destinations_);
+            }
             if (is_instrument && plugin != nullptr) {
                 node.instrument_notes = std::make_unique<InstrumentNotes>(*plugin);
                 node.midi_destination = MidiDestination{.instrument = plugin};

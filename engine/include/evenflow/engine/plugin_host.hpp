@@ -12,6 +12,7 @@
 // again, handing over a graph that runs it, once it is.
 
 #include <evenflow/engine/background_worker.hpp>
+#include <evenflow/engine/plugin_parameters.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -90,8 +91,9 @@ struct PluginHosting {
 // the last of them lets go, which is always on the UI thread.
 class HostedPlugin {
 public:
+    // `parameters` is what the plugin publishes, with the values it has.
     HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
-                 std::uint32_t max_frames) noexcept;
+                 std::uint32_t max_frames, const std::vector<PluginParameter>& parameters);
     ~HostedPlugin();
     HostedPlugin(const HostedPlugin&) = delete;
     HostedPlugin& operator=(const HostedPlugin&) = delete;
@@ -100,19 +102,18 @@ public:
 
     [[nodiscard]] Sandbox& sandbox() const noexcept { return *sandbox_; }
     [[nodiscard]] SandboxSlot slot() const noexcept { return slot_; }
-    // Tells this instance from every other the process has made, including one
-    // that took the slot of an unloaded plugin.
-    [[nodiscard]] std::uint64_t serial() const noexcept { return serial_; }
+    [[nodiscard]] PluginParameters& parameters() noexcept { return parameters_; }
+    [[nodiscard]] const PluginParameters& parameters() const noexcept { return parameters_; }
 
 private:
     friend class PluginHost;
 
     std::shared_ptr<Sandbox> sandbox_;
     SandboxSlot slot_;
-    std::uint64_t serial_;
     // What it is activated for.
     double sample_rate_;
     std::uint32_t max_frames_;
+    PluginParameters parameters_;
 };
 
 // What a graph finds for a plugin of a chain: its instance, or none if it

@@ -306,7 +306,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         clamped = clamped || values[n] < 0.0 || values[n] > 1.0;
         values[n] = range.value_at(std::clamp(values[n], 0.0, 1.0));
     }
-    destination.block = {.steady = false, .values = values, .clamped = clamped};
+    destination.block = {
+        .steady = false, .values = values, .clamped = clamped, .modulated = true};
     destination.shown.publish(values[frames - 1]);
 }
 
