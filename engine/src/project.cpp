@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace evenflow::engine {
@@ -184,7 +185,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                             .cv_level_devices = {},
                             .instrument = std::nullopt,
                             .plugin_effects = {},
-                            .midi_output = std::nullopt});
+                            .midi_output = std::nullopt,
+                            .modulators = {}});
     return id;
 }
 
@@ -205,6 +207,14 @@ MidiClip Project::copy_of(const MidiClip& clip)
 void Project::remove_track(TrackId track)
 {
     const auto& found = find_track(tracks_, track);
+    // Its Modulators' Amounts and those that reach it go with it (MOD-12).
+    std::erase_if(amounts_, [&found](const ModulationAmount& amount) {
+        const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination);
+        return (volume != nullptr && volume->track == found.id)
+               || std::ranges::any_of(found.modulators, [&amount](const Lfo& lfo) {
+                      return lfo.id == amount.source;
+                  });
+    });
     tracks_.erase(tracks_.begin() + (&found - tracks_.data()));
 }
 
@@ -233,10 +243,145 @@ TrackId Project::duplicate_track(TrackId track)
     for (PluginDevice& effect : copy.plugin_effects) {
         effect.id = DeviceId{new_id()};
     }
+    // The copy's LFOs drive the copy as the original's drive the original.
+    std::vector<ModulationAmount> amounts;
+    for (Lfo& lfo : copy.modulators) {
+        const ModulatorId original = lfo.id;
+        lfo.id = ModulatorId{new_id()};
+        for (const ModulationAmount& amount : amounts_) {
+            if (amount.source != original) {
+                continue;
+            }
+            ModulationAmount copied = amount;
+            copied.id = AmountId{new_id()};
+            copied.source = lfo.id;
+            if (auto* volume = std::get_if<TrackVolumeDestination>(&copied.destination);
+                volume != nullptr && volume->track == track) {
+                volume->track = copy.id;
+            }
+            amounts.push_back(copied);
+        }
+    }
+    amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
     const TrackId id = copy.id;
     const auto position = &find_track(tracks_, track) - tracks_.data();
     tracks_.insert(tracks_.begin() + position + 1, std::move(copy));
     return id;
+}
+
+// ---- Modulation ---------------------------------------------------------------
+
+namespace {
+
+double checked_strength(double strength)
+{
+    if (!(strength >= ModulationAmount::min_strength && strength <= ModulationAmount::max_strength)) {
+        throw std::invalid_argument("Project: an Amount's strength is from -100 % to +100 %");
+    }
+    return strength;
+}
+
+} // namespace
+
+ModulatorId Project::add_lfo(TrackId track)
+{
+    Track& target = find_track(tracks_, track);
+    const ModulatorId id{new_id()};
+    target.modulators.push_back(Lfo{.id = id});
+    return id;
+}
+
+namespace {
+
+// The LFO with this id in `tracks`, const or not.
+template <typename Tracks>
+auto& find_lfo(Tracks& tracks, ModulatorId id)
+{
+    for (auto& track : tracks) {
+        for (auto& lfo : track.modulators) {
+            if (lfo.id == id) {
+                return lfo;
+            }
+        }
+    }
+    throw std::out_of_range("Project: no such LFO");
+}
+
+} // namespace
+
+Lfo& Project::lfo_in(ModulatorId lfo)
+{
+    return find_lfo(tracks_, lfo);
+}
+
+const Lfo& Project::lfo(ModulatorId lfo) const
+{
+    return find_lfo(tracks_, lfo);
+}
+
+TrackId Project::lfo_track(ModulatorId lfo) const
+{
+    for (const Track& track : tracks_) {
+        if (std::ranges::any_of(track.modulators, [lfo](const Lfo& found) { return found.id == lfo; })) {
+            return track.id;
+        }
+    }
+    throw std::out_of_range("Project: no such LFO");
+}
+
+void Project::remove_lfo(ModulatorId lfo)
+{
+    Track& track = find_track(tracks_, lfo_track(lfo));
+    std::erase_if(track.modulators, [lfo](const Lfo& found) { return found.id == lfo; });
+    std::erase_if(amounts_, [lfo](const ModulationAmount& amount) { return amount.source == lfo; });
+}
+
+void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
+{
+    Lfo& target = lfo_in(lfo);
+    if (!(rate_hz >= Lfo::min_rate_hz && rate_hz <= Lfo::max_rate_hz)) {
+        throw std::invalid_argument("Project: an LFO's rate is from 0.01 to 400 Hz");
+    }
+    target.rate_hz = rate_hz;
+}
+
+ModulationAmount& Project::amount(AmountId amount)
+{
+    for (ModulationAmount& found : amounts_) {
+        if (found.id == amount) {
+            return found;
+        }
+    }
+    throw std::out_of_range("Project: no such Amount");
+}
+
+AmountId Project::add_offset(ModulatorId source, ModulationDestination destination, double strength)
+{
+    const TrackId home = lfo_track(source);
+    const auto& volume = std::get<TrackVolumeDestination>(destination);
+    (void)find_track(tracks_, volume.track);
+    if (volume.track != home) {
+        throw std::invalid_argument("Project: an LFO drives Destinations on its own track");
+    }
+    const AmountId id{new_id()};
+    amounts_.push_back(ModulationAmount{.id = id,
+                                        .source = source,
+                                        .destination = destination,
+                                        .mode = ModulationMode::offset,
+                                        .strength = checked_strength(strength)});
+    return id;
+}
+
+void Project::set_amount_strength(AmountId amount, double strength)
+{
+    ModulationAmount& target = this->amount(amount);
+    target.strength = checked_strength(strength);
+}
+
+void Project::remove_amount(AmountId amount)
+{
+    const ModulationAmount& target = this->amount(amount);
+    amounts_.erase(amounts_.begin() + (&target - amounts_.data()));
 }
 
 CvLevelDevice& Project::cv_level_device(TrackId track, DeviceId device)
@@ -1057,7 +1202,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, name, colour, slots, mixer, cv_level_devices, instrument,
-                 plugin_effects, midi_output] = track;
+                 plugin_effects, midi_output, modulators] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -1068,7 +1213,8 @@ Track head_of(const Track& track)
                  .cv_level_devices = cv_level_devices,
                  .instrument = instrument,
                  .plugin_effects = plugin_effects,
-                 .midi_output = midi_output};
+                 .midi_output = midi_output,
+                 .modulators = modulators};
 }
 
 // The id of the clip in the Slot, if it holds one.
@@ -1120,6 +1266,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.time_signature_ = time_signature_;
     shot.launch_quantization_ = launch_quantization_;
     shot.main_volume_db_ = main_volume_db_;
+    shot.amounts_ = amounts_;
     shot.next_id_ = next_id_;
 
     // Every empty Slot is the same one, the previous snapshot's if it has one.
@@ -1194,6 +1341,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     time_signature_ = snapshot.time_signature_;
     launch_quantization_ = snapshot.launch_quantization_;
     main_volume_db_ = snapshot.main_volume_db_;
+    amounts_ = snapshot.amounts_;
     unmade_id_ = std::max(unmade_id_, next_id_);
     next_id_ = snapshot.next_id_;
 }
@@ -1202,7 +1350,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
         || a.launch_quantization_ != b.launch_quantization_
-        || a.main_volume_db_ != b.main_volume_db_
+        || a.main_volume_db_ != b.main_volume_db_ || a.amounts_ != b.amounts_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
     }
@@ -1236,6 +1384,7 @@ std::size_t bytes_of(const Track& head) noexcept
     std::size_t bytes = sizeof(Track) + bytes_of(head.name);
     bytes += head.cv_level_devices.capacity() * sizeof(CvLevelDevice);
     bytes += head.plugin_effects.capacity() * sizeof(PluginDevice);
+    bytes += head.modulators.capacity() * sizeof(Lfo);
     return bytes;
 }
 
@@ -1258,7 +1407,8 @@ std::size_t bytes_of(const Slot& slot) noexcept
 std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
 {
     std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
-                        + tracks_.capacity() * sizeof(tracks_.front());
+                        + tracks_.capacity() * sizeof(tracks_.front())
+                        + amounts_.capacity() * sizeof(ModulationAmount);
     for (const Scene& scene : scenes_) {
         bytes += bytes_of(scene.name);
     }

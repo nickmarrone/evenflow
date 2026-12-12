@@ -21,6 +21,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace evenflow::engine {
@@ -239,6 +240,17 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
         Value& output = value.add("midi_output", Value::object(true));
         output.add("port", Value::string(track.midi_output->port));
         output.add("channel", Value::integer(track.midi_output->channel));
+    }
+    // The track's Modulators (LFO-1), only when it has some.
+    if (!track.modulators.empty()) {
+        Value& modulators = value.add("modulators", Value::array());
+        for (const Lfo& lfo : track.modulators) {
+            Value& entry = modulators.push(Value::object(true));
+            entry.add("id", id_value(lfo.id));
+            entry.add("kind", Value::string("lfo"));
+            entry.add("waveform", Value::string("sine"));
+            entry.add("rate_hz", Value::number(lfo.rate_hz));
+        }
     }
     // Clips name their Scene by id, so moving a Scene changes only the
     // Scenes' order, not every track. The clips of an Audio Track are audio
@@ -649,6 +661,11 @@ struct ProjectFileAccess {
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
         }
+        if (root.find("modulation") != nullptr) {
+            for (const Value& amount : array(root, "modulation")) {
+                project.amounts_.push_back(read_amount(amount, project, ids));
+            }
+        }
 
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
@@ -724,6 +741,12 @@ private:
             track.midi_output = std::move(target);
         }
 
+        if (value.find("modulators") != nullptr) {
+            for (const Value& modulator : array(value, "modulators")) {
+                track.modulators.push_back(read_lfo(modulator, ids));
+            }
+        }
+
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
             const std::uint64_t scene = whole_number(clip, "scene");
@@ -744,6 +767,55 @@ private:
             }
         }
         return track;
+    }
+
+    static Lfo read_lfo(const Value& value, Ids& ids)
+    {
+        Lfo lfo;
+        lfo.id = ModulatorId{ids.take(value)};
+        if (text(value, "kind") != "lfo") {
+            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\"");
+        }
+        if (text(value, "waveform") != "sine") {
+            invalid(member(value, "waveform"), "an LFO's waveform is \"sine\"");
+        }
+        lfo.rate_hz = number(value, "rate_hz");
+        if (!(lfo.rate_hz >= Lfo::min_rate_hz && lfo.rate_hz <= Lfo::max_rate_hz)) {
+            invalid(member(value, "rate_hz"), "an LFO's rate is from 0.01 to 400 Hz");
+        }
+        return lfo;
+    }
+
+    static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
+    {
+        ModulationAmount amount;
+        amount.id = AmountId{ids.take(value)};
+        amount.source = ModulatorId{whole_number(value, "source")};
+        TrackId home{};
+        try {
+            home = project.lfo_track(amount.source);
+        } catch (const std::out_of_range&) {
+            invalid(member(value, "source"), "there is no Modulator " +
+                                                 std::to_string(whole_number(value, "source")));
+        }
+        const Value& destination = member(value, "destination");
+        if (text(destination, "kind") != "track_volume") {
+            invalid(member(destination, "kind"), "a Destination's kind is \"track_volume\"");
+        }
+        const TrackId track{whole_number(destination, "track")};
+        if (track != home) {
+            invalid(member(destination, "track"), "an LFO drives Destinations on its own track");
+        }
+        amount.destination = TrackVolumeDestination{track};
+        if (text(value, "mode") != "offset") {
+            invalid(member(value, "mode"), "an Amount's mode is \"offset\"");
+        }
+        amount.strength = number(value, "strength");
+        if (!(amount.strength >= ModulationAmount::min_strength &&
+              amount.strength <= ModulationAmount::max_strength)) {
+            invalid(member(value, "strength"), "an Amount's strength is from -1 to 1");
+        }
+        return amount;
     }
 
     static PluginDevice read_plugin(const Value& value, Ids& ids)
@@ -967,6 +1039,21 @@ std::string project_document(const Project& project)
     Value& tracks = root.add("tracks", Value::array());
     for (const Track& track : project.tracks()) {
         tracks.push(track_value(track, project.scenes()));
+    }
+    // The Amounts (ADR 0010), one to a line, only when there are some.
+    if (!project.amounts().empty()) {
+        Value& modulation = root.add("modulation", Value::array());
+        for (const ModulationAmount& amount : project.amounts()) {
+            Value& entry = modulation.push(Value::object(true));
+            entry.add("id", id_value(amount.id));
+            entry.add("source", id_value(amount.source));
+            Value& destination = entry.add("destination", Value::object(true));
+            const auto& volume = std::get<TrackVolumeDestination>(amount.destination);
+            destination.add("kind", Value::string("track_volume"));
+            destination.add("track", id_value(volume.track));
+            entry.add("mode", Value::string("offset"));
+            entry.add("strength", Value::number(amount.strength));
+        }
     }
     return json::write(root);
 }
