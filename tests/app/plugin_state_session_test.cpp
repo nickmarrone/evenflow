@@ -84,6 +84,13 @@ struct SessionRig {
     }
 };
 
+// Compared to a bool, as Catch2 cannot print every clock's count (libc++ keeps
+// file times in a 128-bit integer).
+bool same_time(fs::file_time_type a, fs::file_time_type b)
+{
+    return a == b;
+}
+
 fs::file_time_type long_ago()
 {
     return fs::file_time_type::clock::now() - 24h * 365;
@@ -169,7 +176,7 @@ TEST_CASE("Opening without the plugin keeps its state file untouched, through Sa
 
     const auto untouched = [&] {
         CHECK(read_file(file) == state);
-        CHECK(fs::last_write_time(file) == before);
+        CHECK(same_time(fs::last_write_time(file), before));
     };
     rig.session.save();
     untouched();
@@ -263,7 +270,7 @@ TEST_CASE("A recovery copy keeps its plugins' state apart from the saved one, an
 
         // Autosave never replaces what the user saved (PRJ-22).
         CHECK(read_file(state_file(song, device)) == saved);
-        CHECK(fs::last_write_time(state_file(song, device)) == saved_time);
+        CHECK(same_time(fs::last_write_time(state_file(song, device)), saved_time));
         CHECK(fs::is_regular_file(autosave_state_folder(song)
                                   / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin")));
         REQUIRE(ProjectSession::has_recovery(song));
