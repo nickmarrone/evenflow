@@ -246,6 +246,35 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Add Effect",
          [&] { CHECK(rig.chain.add_effect(rig.select_track(audio), choice_of(Kind::recorder_effect)).empty()); }},
         {"Remove Instrument", [&] { CHECK(rig.chain.remove_instrument(rig.select_track(midi)).empty()); }},
+        {"Choose Pitch and Gate Device",
+         [&] { CHECK(rig.chain.choose_pitch_gate_device(rig.select_track(midi)).empty()); }},
+        {"Change Pitch Gate Output",
+         [&] {
+             CHECK(rig.chain.set_pitch_gate_output(rig.select_track(midi),
+                                                   PitchGateOutput::velocity, "Pitch")
+                       .empty());
+         }},
+        {"Change Transpose",
+         [&] {
+             const auto target = rig.select_track(midi);
+             gesture_drag([&](Gesture drag) {
+                 for (double semitones = 1.0; semitones <= 5.0; semitones += 1.0) {
+                     CHECK(rig.chain
+                               .set_pitch_gate_setting(target, PitchGateSetting::transpose,
+                                                       semitones, drag)
+                               .empty());
+                 }
+             });
+         }},
+        {"Change Gate Level",
+         [&] {
+             CHECK(rig.chain
+                       .set_pitch_gate_setting(rig.select_track(midi), PitchGateSetting::gate_volts,
+                                               7.0)
+                       .empty());
+         }},
+        {"Remove Pitch and Gate Device",
+         [&] { CHECK(rig.chain.remove_pitch_gate_device(rig.select_track(midi)).empty()); }},
         // The Project's own settings.
         {"Change Tempo",
          [&] {

@@ -5,6 +5,7 @@
 #include "value_slider.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -26,6 +27,9 @@ constexpr int instrument_width = 410;
 constexpr int midi_out_width = 220;
 constexpr int effect_width = 360;
 constexpr int cv_width = 300;
+constexpr int pitch_gate_outputs_width = 420;
+constexpr int setting_label_width = 62;
+constexpr int setting_width = 214;
 
 juce::String text_of(const std::string& text)
 {
@@ -56,6 +60,9 @@ std::string structure_of(const ChainModel::View& view)
     std::string key = std::to_string(view.target.project) + ":"
                       + std::to_string(static_cast<std::uint64_t>(view.target.track))
                       + (view.takes_instrument ? "m" : "a");
+    if (view.pitch_gate) {
+        key += " p" + std::to_string(static_cast<std::uint64_t>(view.pitch_gate->id));
+    }
     for (const auto& effect : view.effects) {
         key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id));
     }
@@ -156,7 +163,10 @@ public:
         add_button(pick_, "Picks the Instrument this MIDI Track plays through");
         pick_.onClick = [this] { show_instruments(pick_); };
         add_button(remove_, "Takes the Instrument off this MIDI Track");
-        remove_.onClick = [this] { done(model().remove_instrument(target_)); };
+        remove_.onClick = [this] {
+            done(pitch_gate_ ? model().remove_pitch_gate_device(target_)
+                             : model().remove_instrument(target_));
+        };
         add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
         parameters_.onClick = [this] { show_parameters(device_, plugin_); };
         add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
@@ -167,9 +177,21 @@ public:
 
     void update(const ChainModel::View& view) override
     {
+        pitch_gate_ = view.pitch_gate.has_value();
         enabled_ = view.instrument_enabled;
         power_.setButtonText(enabled_ ? "On" : "Off");
         power_.setEnabled(view.instrument.has_value());
+        if (pitch_gate_) {
+            // The device makes CV, not sound: it has no parameters to list and
+            // nothing to switch off.
+            set_caption("Instrument: pitch and gate device (CV)", false);
+            pick_.setButtonText("Replace...");
+            remove_.setEnabled(true);
+            device_ = view.pitch_gate->id;
+            plugin_.clear();
+            parameters_.setEnabled(false);
+            return;
+        }
         if (view.instrument) {
             set_caption("Instrument: " + text_of(view.instrument->text)
                             + (enabled_ ? "" : " (off)"),
@@ -204,6 +226,7 @@ private:
     juce::TextButton power_{"On"};
     engine::DeviceId device_{};
     bool enabled_ = true;
+    bool pitch_gate_ = false;
     std::string plugin_;
 };
 
@@ -268,6 +291,176 @@ private:
     std::vector<std::string> ports_;
     std::optional<std::string> current_port_;
     int current_channel_ = 1;
+};
+
+// Where the pitch and gate device sends its pitch, gate and velocity (CV-10): a
+// CV output each, or nowhere.
+class PitchGateOutputsCard final : public Card {
+public:
+    PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    {
+        set_up(pitch_, engine::PitchGateOutput::pitch,
+               "The CV output the pitch (1 V per octave) is sent to");
+        set_up(gate_, engine::PitchGateOutput::gate,
+               "The CV output the gate is sent to: high while a note is held");
+        set_up(velocity_, engine::PitchGateOutput::velocity,
+               "The CV output the velocity is sent to; none sends no velocity");
+    }
+
+    int width() const override { return pitch_gate_outputs_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.pitch_gate) {
+            return;
+        }
+        outputs_ = view.cv_outputs;
+        show(pitch_, "Pitch", view.pitch_gate->pitch, current_[0]);
+        show(gate_, "Gate", view.pitch_gate->gate, current_[1]);
+        show(velocity_, "Velocity", view.pitch_gate->velocity, current_[2]);
+        set_caption("Pitch and gate: CV outputs",
+                    !view.pitch_gate->pitch.found || !view.pitch_gate->gate.found
+                        || !view.pitch_gate->velocity.found);
+    }
+
+    void resized() override
+    {
+        auto row = second_row();
+        const int each = (row.getWidth() - 2 * gap) / 3;
+        pitch_.setBounds(row.removeFromLeft(each));
+        row.removeFromLeft(gap);
+        gate_.setBounds(row.removeFromLeft(each));
+        row.removeFromLeft(gap);
+        velocity_.setBounds(row);
+    }
+
+private:
+    void set_up(juce::TextButton& button, engine::PitchGateOutput which, const juce::String& tip)
+    {
+        add_button(button, tip + "; mark outputs as CV in the audio settings");
+        button.onClick = [this, &button, which] {
+            std::vector<std::string> names;
+            for (const CvOutputChoice& output : outputs_) {
+                names.push_back(output.name);
+            }
+            const auto index = static_cast<std::size_t>(which);
+            show_names(button, names, current_[index], "None: send nothing",
+                       [chain = &model(), target = target_,
+                        which](const std::optional<std::string>& output) {
+                           return chain->set_pitch_gate_output(target, which, output);
+                       });
+        };
+    }
+
+    void show(juce::TextButton& button, const juce::String& what,
+              const ChainModel::PitchGateOutputView& output, std::optional<std::string>& current)
+    {
+        current = output.name;
+        button.setButtonText(what + ": "
+                             + (!output.name     ? juce::String("none")
+                                : !output.found ? text_of(*output.name) + " (missing)"
+                                                : text_of(*output.name)));
+        button.setColour(juce::TextButton::textColourOffId,
+                         output.found ? getLookAndFeel().findColour(
+                                            juce::TextButton::textColourOffId)
+                                      : juce::Colours::orange);
+    }
+
+    juce::TextButton pitch_{"Pitch: none"};
+    juce::TextButton gate_{"Gate: none"};
+    juce::TextButton velocity_{"Velocity: none"};
+    std::vector<CvOutputChoice> outputs_;
+    std::array<std::optional<std::string>, 3> current_;
+};
+
+// A card of labelled sliders for settings of the pitch and gate device, two
+// to a row (CV-11..CV-14, UI-21).
+class PitchGateSettingsCard final : public Card {
+public:
+    struct Entry {
+        PitchGateSetting setting;
+        const char* label;
+        const char* tip;
+    };
+
+    PitchGateSettingsCard(ChainView& owner, const ChainModel::Target& target,
+                          const std::vector<Entry>& entries)
+        : Card(owner, target)
+    {
+        for (const Entry& entry : entries) {
+            auto control = std::make_unique<Control>(entry);
+            Control& added = *control;
+            added.label.setText(entry.label, juce::dontSendNotification);
+            added.label.setTooltip(entry.tip);
+            added.label.setInterceptsMouseClicks(false, false);
+            addAndMakeVisible(added.label);
+            added.slider.setSliderStyle(juce::Slider::LinearHorizontal);
+            added.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
+            keep_focus_away(added.slider);
+            added.slider.setTooltip(juce::String(entry.tip) + "; double-click for the default");
+            const ControlSpec spec = ChainModel::pitch_gate_control(entry.setting);
+            if (spec.decimals == 0) {
+                added.slider.setRange(spec.min, spec.max, 1.0);
+            }
+            added.slider.onValueChange = [this, &added] {
+                const std::string message = model().set_pitch_gate_setting(
+                    target_, added.setting, added.slider.getValue(), added.slider.gesture());
+                if (message != said_) {
+                    said_ = message;
+                    done(message);
+                }
+            };
+            addAndMakeVisible(added.slider);
+            controls_.push_back(std::move(control));
+        }
+    }
+
+    int width() const override { return 2 * setting_width + gap + 2 * 6; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.pitch_gate) {
+            return;
+        }
+        for (auto& control : controls_) {
+            const double value = view.pitch_gate->value(control->setting);
+            // Follows the Project unless the user is moving it.
+            if (!control->slider.isMouseButtonDown()
+                && std::abs(control->slider.getValue() - value) > 1e-9) {
+                control->slider.setValue(value, juce::dontSendNotification);
+            }
+        }
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(6, 3);
+        auto top = area.removeFromTop(row_height);
+        auto bottom = area.removeFromBottom(row_height);
+        for (std::size_t n = 0; n < controls_.size(); ++n) {
+            auto& row = n < 2 ? top : bottom;
+            auto cell = (n % 2 == 0) ? row.removeFromLeft(setting_width) : row.removeFromRight(setting_width);
+            controls_[n]->label.setBounds(cell.removeFromLeft(setting_label_width));
+            controls_[n]->slider.setBounds(cell);
+        }
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
+
+private:
+    struct Control {
+        explicit Control(const Entry& entry)
+            : setting(entry.setting), slider(ChainModel::pitch_gate_control(entry.setting))
+        {
+        }
+        PitchGateSetting setting;
+        juce::Label label;
+        ValueSlider slider;
+    };
+
+    std::vector<std::unique_ptr<Control>> controls_;
+    std::string said_;
 };
 
 // An audio effect (PLG-4).
@@ -433,6 +626,30 @@ public:
             if (view.takes_instrument) {
                 cards_.push_back(std::make_unique<InstrumentCard>(owner, view.target));
                 cards_.push_back(std::make_unique<MidiOutCard>(owner, view.target));
+            }
+            if (view.pitch_gate) {
+                cards_.push_back(std::make_unique<PitchGateOutputsCard>(owner, view.target));
+                using Entry = PitchGateSettingsCard::Entry;
+                cards_.push_back(std::make_unique<PitchGateSettingsCard>(
+                    owner, view.target,
+                    std::vector<Entry>{
+                        {PitchGateSetting::reference_note, "Ref note",
+                         "The MIDI note that sends 0 V"},
+                        {PitchGateSetting::transpose, "Transpose",
+                         "Moves the pitch by semitones, up to 48 either way"},
+                        {PitchGateSetting::fine_tune, "Fine tune",
+                         "Moves the pitch by cents, up to 100 either way"},
+                        {PitchGateSetting::bend_range, "Bend range",
+                         "How far pitch bend moves the pitch, in semitones either way"}}));
+                cards_.push_back(std::make_unique<PitchGateSettingsCard>(
+                    owner, view.target,
+                    std::vector<Entry>{
+                        {PitchGateSetting::gate_volts, "Gate level",
+                         "The voltage of the gate while a note is held, 1 to 10 V"},
+                        {PitchGateSetting::velocity_max_volts, "Vel max",
+                         "The voltage velocity 127 sends; velocity 1 sends 0 V"},
+                        {PitchGateSetting::retrigger_ms, "Retrigger",
+                         "How long the gate drops when a note follows another; 0 turns it off"}}));
             }
             for (const auto& effect : view.effects) {
                 cards_.push_back(std::make_unique<EffectCard>(owner, view.target, effect.id));
@@ -613,7 +830,7 @@ void ChainView::paint(juce::Graphics& g)
 void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& target,
                              const std::vector<PluginChoice>& plugins,
                              const std::vector<PluginGroup>& groups, const std::string& current_id,
-                             Chosen chosen)
+                             Chosen chosen, const std::function<void(juce::PopupMenu&)>& first)
 {
     juce::Component::SafePointer<ChainView> self(this);
     const auto item = [&](juce::PopupMenu& menu, const PluginChoice& choice) {
@@ -626,6 +843,9 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
     };
 
     juce::PopupMenu menu;
+    if (first) {
+        first(menu);
+    }
     if (!catalog_.scanned()) {
         menu.addItem("Looking for plugins...", false, false, [] {});
     } else if (plugins.empty()) {
@@ -651,11 +871,24 @@ void ChainView::show_instruments(juce::Component& under)
     if (!view_.shown || !view_.takes_instrument) {
         return;
     }
+    // The pitch and gate device (CV-10) is an Instrument too, so it is offered
+    // first, ahead of the plugins.
+    juce::Component::SafePointer<ChainView> self(this);
+    const auto device = [self, target = view_.target,
+                         chosen = view_.pitch_gate.has_value()](juce::PopupMenu& menu) {
+        menu.addItem("Pitch and gate device (CV)", true, chosen, [self, target] {
+            if (self != nullptr) {
+                self->done(self->model_.choose_pitch_gate_device(target));
+            }
+        });
+        menu.addSeparator();
+    };
     show_plugins(under, view_.target, catalog_.instruments(), catalog_.instrument_groups(),
                  view_.instrument ? view_.instrument_id : std::string{},
                  [model = &model_](const ChainModel::Target& target, const PluginChoice& choice) {
                      return model->choose_instrument(target, choice);
-                 });
+                 },
+                 device);
 }
 
 void ChainView::show_parameters(engine::DeviceId device, const std::string& title)

@@ -38,6 +38,27 @@ DeviceOutputs device_outputs_of(const AudioSettings& settings)
     return outputs;
 }
 
+double ChainModel::PitchGateView::value(PitchGateSetting setting) const noexcept
+{
+    switch (setting) {
+    case PitchGateSetting::reference_note:
+        return reference_note;
+    case PitchGateSetting::transpose:
+        return transpose;
+    case PitchGateSetting::fine_tune:
+        return fine_tune_cents;
+    case PitchGateSetting::bend_range:
+        return bend_range;
+    case PitchGateSetting::gate_volts:
+        return gate_volts;
+    case PitchGateSetting::retrigger_ms:
+        return retrigger_ms;
+    case PitchGateSetting::velocity_max_volts:
+        return velocity_max_volts;
+    }
+    return 0.0;
+}
+
 ChainModel::ChainModel(ProjectSession& session, engine::Engine& engine,
                        const PluginCatalog& catalog, OutputsSource outputs, Clock clock)
     : session_(session),
@@ -114,8 +135,33 @@ ChainModel::View ChainModel::view() const
         view.instrument_device = track.instrument->id;
     }
 
+    if (track.pitch_gate) {
+        const engine::PitchGateDevice& device = *track.pitch_gate;
+        PitchGateView shown;
+        shown.id = device.id;
+        const auto output_of = [&](const std::optional<std::string>& name) {
+            PitchGateOutputView output{.name = name};
+            output.found = !name
+                           || std::ranges::find(available.cv, *name, &CvOutputChoice::name)
+                                  != available.cv.end();
+            return output;
+        };
+        const engine::PitchGateVoiceOutputs& voice = device.voices.front();
+        shown.pitch = output_of(voice.pitch);
+        shown.gate = output_of(voice.gate);
+        shown.velocity = output_of(voice.velocity);
+        shown.reference_note = device.reference_note;
+        shown.transpose = device.transpose;
+        shown.fine_tune_cents = device.fine_tune_cents;
+        shown.bend_range = device.bend_range;
+        shown.gate_volts = device.gate_volts;
+        shown.retrigger_ms = device.retrigger_ms;
+        shown.velocity_max_volts = device.velocity_max_volts;
+        view.pitch_gate = std::move(shown);
+    }
+
     view.midi_output.shown = midi;
-    view.midi_output.in_use = midi && !track.instrument;
+    view.midi_output.in_use = midi && !track.instrument && !track.pitch_gate;
     view.midi_output.target = track.midi_output;
     view.midi_output.port_found =
         !track.midi_output
@@ -227,6 +273,209 @@ std::string ChainModel::remove_instrument(const Target& target)
     });
 }
 
+// ---- Pitch and gate device ----------------------------------------------------
+
+ControlSpec ChainModel::pitch_gate_control(PitchGateSetting setting)
+{
+    using Device = engine::PitchGateDevice;
+    switch (setting) {
+    case PitchGateSetting::reference_note:
+        return {.min = 0.0,
+                .max = Device::max_reference_note,
+                .default_value = Device::default_reference_note,
+                .unit = {},
+                .decimals = 0};
+    case PitchGateSetting::transpose:
+        return {.min = -Device::max_transpose,
+                .max = Device::max_transpose,
+                .default_value = 0.0,
+                .unit = "st",
+                .decimals = 0};
+    case PitchGateSetting::fine_tune:
+        return {.min = -Device::max_fine_tune_cents,
+                .max = Device::max_fine_tune_cents,
+                .default_value = 0.0,
+                .unit = "ct",
+                .decimals = 1};
+    case PitchGateSetting::bend_range:
+        return {.min = 0.0,
+                .max = Device::max_bend_range,
+                .default_value = Device::default_bend_range,
+                .unit = "st",
+                .decimals = 1};
+    case PitchGateSetting::gate_volts:
+        return {.min = Device::min_gate_volts,
+                .max = Device::max_gate_volts,
+                .default_value = Device::default_gate_volts,
+                .unit = "V",
+                .decimals = 2};
+    case PitchGateSetting::retrigger_ms:
+        return {.min = 0.0,
+                .max = Device::max_retrigger_ms,
+                .default_value = Device::default_retrigger_ms,
+                .unit = "ms",
+                .decimals = 1};
+    case PitchGateSetting::velocity_max_volts:
+        return {.min = Device::min_velocity_max_volts,
+                .max = Device::max_velocity_max_volts,
+                .default_value = Device::default_velocity_max_volts,
+                .unit = "V",
+                .decimals = 2};
+    }
+    return {};
+}
+
+std::string ChainModel::choose_pitch_gate_device(const Target& target)
+{
+    return edit(target, "Choose Pitch and Gate Device",
+                [&](const engine::Track& track, bool& changed) -> std::string {
+        if (track.kind != engine::TrackKind::midi) {
+            return "Only a MIDI Track has an Instrument.";
+        }
+        if (track.pitch_gate) {
+            changed = false; // already there
+            return {};
+        }
+        const DeviceOutputs available = outputs();
+        (void)session_.project().set_pitch_gate_device(target.track);
+        // A first device is worth hearing at once: pitch and gate on the first
+        // two CV outputs.
+        if (available.cv.size() > 0) {
+            session_.project().set_pitch_gate_output(target.track, 0, engine::PitchGateOutput::pitch,
+                                                     available.cv[0].name);
+        }
+        if (available.cv.size() > 1) {
+            session_.project().set_pitch_gate_output(target.track, 0, engine::PitchGateOutput::gate,
+                                                     available.cv[1].name);
+        }
+        return {};
+    });
+}
+
+std::string ChainModel::remove_pitch_gate_device(const Target& target)
+{
+    return edit(target, "Remove Pitch and Gate Device",
+                [&](const engine::Track& track, bool& changed) -> std::string {
+        if (!track.pitch_gate) {
+            changed = false;
+            return {};
+        }
+        session_.project().remove_pitch_gate_device(target.track);
+        return {};
+    });
+}
+
+namespace {
+const char* const no_pitch_gate = "That track has no pitch and gate device.";
+
+const char* name_of(PitchGateSetting setting)
+{
+    switch (setting) {
+    case PitchGateSetting::reference_note:
+        return "Change Reference Note";
+    case PitchGateSetting::transpose:
+        return "Change Transpose";
+    case PitchGateSetting::fine_tune:
+        return "Change Fine Tune";
+    case PitchGateSetting::bend_range:
+        return "Change Bend Range";
+    case PitchGateSetting::gate_volts:
+        return "Change Gate Level";
+    case PitchGateSetting::retrigger_ms:
+        return "Change Retrigger Gap";
+    case PitchGateSetting::velocity_max_volts:
+        return "Change Velocity Maximum";
+    }
+    return "Change Pitch and Gate Device";
+}
+} // namespace
+
+std::string ChainModel::set_pitch_gate_output(const Target& target, engine::PitchGateOutput which,
+                                              const std::optional<std::string>& output)
+{
+    return edit(target, "Change Pitch Gate Output",
+                [&](const engine::Track& track, bool& changed) -> std::string {
+        if (!track.pitch_gate) {
+            return no_pitch_gate;
+        }
+        if (output) {
+            const DeviceOutputs available = outputs();
+            if (std::ranges::find(available.cv, *output, &CvOutputChoice::name)
+                == available.cv.end()) {
+                return quoted(*output) + " is not a CV output of the audio device.";
+            }
+        }
+        const engine::PitchGateVoiceOutputs& voice = track.pitch_gate->voices.front();
+        const std::optional<std::string>& now =
+            which == engine::PitchGateOutput::pitch  ? voice.pitch
+            : which == engine::PitchGateOutput::gate ? voice.gate
+                                                     : voice.velocity;
+        if (now == output) {
+            changed = false;
+            return {};
+        }
+        session_.project().set_pitch_gate_output(target.track, 0, which, output);
+        return {};
+    });
+}
+
+std::string ChainModel::set_pitch_gate_setting(const Target& target, PitchGateSetting setting,
+                                               double value, Gesture gesture)
+{
+    const engine::Track* track = find(target);
+    if (track == nullptr) {
+        return track_gone;
+    }
+    if (!track->pitch_gate) {
+        return no_pitch_gate;
+    }
+    if (!std::isfinite(value)) {
+        return "That is not a number.";
+    }
+    // As the slider holds it: within the range, and whole where it counts whole
+    // numbers.
+    const ControlSpec spec = pitch_gate_control(setting);
+    value = std::clamp(value, spec.min, spec.max);
+    if (spec.decimals == 0) {
+        value = std::round(value);
+    }
+    try {
+        engine::Project& project = session_.project();
+        switch (setting) {
+        case PitchGateSetting::reference_note:
+            project.set_pitch_gate_reference_note(target.track, static_cast<int>(value));
+            break;
+        case PitchGateSetting::transpose:
+            project.set_pitch_gate_transpose(target.track, static_cast<int>(value));
+            break;
+        case PitchGateSetting::fine_tune:
+            project.set_pitch_gate_fine_tune(target.track, value);
+            break;
+        case PitchGateSetting::bend_range:
+            project.set_pitch_gate_bend_range(target.track, value);
+            break;
+        case PitchGateSetting::gate_volts:
+            project.set_pitch_gate_gate_volts(target.track, value);
+            break;
+        case PitchGateSetting::retrigger_ms:
+            project.set_pitch_gate_retrigger(target.track, value);
+            break;
+        case PitchGateSetting::velocity_max_volts:
+            project.set_pitch_gate_velocity_max(target.track, value);
+            break;
+        }
+        if (handed_over_ && clock_() - *handed_over_ < level_interval) {
+            held_back_ = true;
+        } else {
+            hand_over();
+        }
+        session_.history().record(name_of(setting), gesture);
+    } catch (const std::exception&) {
+        return could_not;
+    }
+    return {};
+}
+
 // ---- Audio effects ------------------------------------------------------------
 
 std::string ChainModel::add_effect(const Target& target, const EffectChoice& choice)
@@ -238,6 +487,9 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
         }
         if (!engine::is_audio_effect(*plugin)) {
             return quoted(choice.name) + " is not an audio effect.";
+        }
+        if (track.kind == engine::TrackKind::midi && track.pitch_gate) {
+            return "The pitch and gate device makes no audio for an effect to change.";
         }
         if (track.kind == engine::TrackKind::midi && !track.instrument) {
             return "Audio effects follow the Instrument: give this MIDI Track one first.";
