@@ -576,8 +576,8 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
     }
 }
 
-TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched clip, is "
-          "refused",
+TEST_CASE("A document with Anchors outside the file opens offline, and one with a loop on "
+          "an unstretched clip or Anchors out of order is refused",
           "[engine][PRJ-2][AUD-12][AUD-21]")
 {
     FullProject full;
@@ -590,10 +590,21 @@ TEST_CASE("A document with Anchors outside the file, or a loop on an unstretched
         return copy.replace(at, from.size(), to);
     };
     TempFolder cache;
-    CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
-                                                  "{\"sample\": 4, \"tick\": 200000}"),
-                                          full.folder.path(), services_in(cache)),
-                    ProjectFileError);
+    // An Anchor past the end of the file is not a wrong document but another
+    // file: the clip opens offline, not matching (AUD-50).
+    {
+        const Project opened = read_project_document(
+            changed("{\"sample\": 3, \"tick\": 200000}", "{\"sample\": 4, \"tick\": 200000}"),
+            full.folder.path(), services_in(cache));
+        std::size_t mismatched = 0;
+        for (const auto& track : opened.tracks()) {
+            for (const auto& slot : track.slots) {
+                mismatched += slot.clip && slot.clip->fault
+                              && slot.clip->fault->kind == evenflow::engine::MediaFault::Kind::mismatched;
+            }
+        }
+        CHECK(mismatched > 0);
+    }
     CHECK_THROWS_AS(read_project_document(changed("{\"sample\": 3, \"tick\": 200000}",
                                                   "{\"sample\": 3, \"tick\": 20000}"),
                                           full.folder.path(), services_in(cache)),

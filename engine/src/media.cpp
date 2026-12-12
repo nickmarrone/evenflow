@@ -87,6 +87,11 @@ fs::path find_same_bytes(const fs::path& file, const fs::path& media)
 
 } // namespace
 
+bool files_have_same_bytes(const fs::path& a, const fs::path& b)
+{
+    return same_bytes(a, b);
+}
+
 fs::path reference_in_place(const fs::path& file)
 {
     if (!fs::is_regular_file(file)) {
