@@ -31,7 +31,7 @@ engine::AnchorMap anchor_map(const engine::AudioClip& clip)
 
 std::string utf8_text(const std::filesystem::path& path)
 {
-    const std::u8string text = path.u8string();
+    const std::u8string text = path.generic_u8string();
     return {reinterpret_cast<const char*>(text.data()), text.size()};
 }
 

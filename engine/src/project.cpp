@@ -870,10 +870,22 @@ double AudioClip::pitch_scale() const
     return std::exp2((static_cast<double>(transpose) + detune_cents / 100.0) / 12.0);
 }
 
+namespace {
+
+// A media reference in words for the user, with '/' between names on every
+// platform, as the document writes it.
+std::string reference_text(const std::filesystem::path& file)
+{
+    const std::u8string text = file.generic_u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+} // namespace
+
 std::optional<std::string> media_mismatch(const AudioClip& clip,
                                           const std::shared_ptr<const AudioData>& audio)
 {
-    const std::string quoted = "\"" + utf8(clip.file) + "\"";
+    const std::string quoted = "\"" + reference_text(clip.file) + "\"";
     const std::size_t frames = audio->frames();
     const std::size_t end = clip.end.value_or(frames);
     if (end > frames || clip.start >= end) {
@@ -1029,7 +1041,7 @@ std::vector<OfflineMedia> Project::offline_media() const
                     .file = clip.file,
                     .fault = clip.fault.value_or(MediaFault{
                         .kind = MediaFault::Kind::missing,
-                        .message = "\"" + utf8(clip.file) + "\" is missing"}),
+                        .message = "\"" + reference_text(clip.file) + "\" is missing"}),
                     .clips = {}});
                 same = found.end() - 1;
             }
