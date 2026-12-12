@@ -98,7 +98,7 @@ public:
         if (offered_.load(std::memory_order_relaxed) == nullptr) {
             return;
         }
-        Replaced* const place =
+        const auto place =
             std::find_if(replaced_.begin(), replaced_.end(),
                          [](const Replaced& replaced) { return replaced.graph == nullptr; });
         if (playing_ != nullptr && place == replaced_.end()) {
