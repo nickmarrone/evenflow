@@ -399,14 +399,15 @@ void ClipModel::hand_over()
 
 void ClipModel::poll()
 {
-    if (held_back_ && clock_() - *handed_over_ >= hold_) {
+    const auto since = settle_ ? last_edit_ : handed_over_.value_or(last_edit_);
+    if (held_back_ && clock_() - since >= hold_) {
         hand_over();
     }
 }
 
 template <class Make>
 std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
-                            std::chrono::milliseconds interval)
+                            std::chrono::milliseconds interval, bool settle)
 {
     const std::optional<Place> place = find(target);
     if (!place) {
@@ -420,9 +421,11 @@ std::string ClipModel::edit(const Target& target, std::string name, Make&& make,
         // was missed, so that it is a message and not the end of the app.
         return "That cannot be done to this clip.";
     }
-    if (gesture && handed_over_ && clock_() - *handed_over_ < interval) {
+    if (gesture && (settle || (handed_over_ && clock_() - *handed_over_ < interval))) {
         held_back_ = true; // a drag: poll() hands over the last of it
         hold_ = interval;
+        settle_ = settle;
+        last_edit_ = clock_();
     } else {
         hand_over();
     }
@@ -624,7 +627,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
             session_.project().set_clip_transpose(place.track, place.scene, semitones);
             return {};
         },
-        gesture, pitch_interval);
+        gesture, pitch_interval, true);
 }
 
 std::string ClipModel::set_detune_cents(const Target& target, double cents, Gesture gesture)
@@ -648,7 +651,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
             session_.project().set_clip_detune_cents(place.track, place.scene, cents);
             return {};
         },
-        gesture, pitch_interval);
+        gesture, pitch_interval, true);
 }
 
 std::string ClipModel::set_preserve_formants(const Target& target, bool preserve)

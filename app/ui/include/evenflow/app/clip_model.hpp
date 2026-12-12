@@ -156,8 +156,8 @@ public:
     // and -50 to 50 (what is beyond is the limit). Only a stretched clip in
     // High quality sounds transposed or detuned; any other is refused, saying
     // so. A drag, made with a gesture, is one undo step; the engine is handed
-    // it at most every pitch_interval, because each new pitch makes
-    // stretchers for it.
+    // it, by poll(), once the drag has been still for pitch_interval, because
+    // each new pitch makes stretchers for it, which takes a moment.
     std::string set_transpose(const Target& target, int semitones, Gesture gesture = {});
     std::string set_detune_cents(const Target& target, double cents, Gesture gesture = {});
     // Keeps a transposed voice's timbre where it was (AUD-30).
@@ -235,8 +235,10 @@ private:
     // the message, if any, and may throw what a Project's setters throw.
     // The edit is recorded as an undo step called `name`.
     template <class Make>
+    // A drag's edit (`gesture`) is handed over at most every `interval`, or,
+    // with `settle`, only once no edit has come for `interval`.
     std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
-                     std::chrono::milliseconds interval = gain_interval);
+                     std::chrono::milliseconds interval = gain_interval, bool settle = false);
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
     std::string edit_anchors(const Target& target, std::string name, Make&& make,
@@ -251,6 +253,8 @@ private:
     std::optional<std::chrono::steady_clock::time_point> handed_over_;
     bool held_back_ = false;
     std::chrono::milliseconds hold_ = gain_interval; // how long the edit held back waits
+    bool settle_ = false;                            // ... for quiet rather than since the last
+    std::chrono::steady_clock::time_point last_edit_{};
 };
 
 } // namespace evenflow::app

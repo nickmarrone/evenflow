@@ -264,3 +264,40 @@ TEST_CASE("A clip switched to Repitch plays untransposed, and transposed again i
     // At the clip's own speed, Repitch changes nothing.
     CHECK(std::abs(cents_between(grid.measure(), 440.0)) < 1.0);
 }
+
+TEST_CASE("A transposed clip survives a relaunch, loop wraps and pitch changes while it plays",
+          "[engine][AUD-30][AUD-41][AUD-43][RT-1]")
+{
+    // Everything here runs on the audio thread, so under RealtimeSanitizer it
+    // proves that a reset after a launch, a wrap of the loop and a new pitch
+    // setting never allocate.
+    Transposed grid;
+    // A one-bar loop, so it wraps several times.
+    grid.project.set_clip_loop(grid.track, 0, true, 0, 4 * evenflow::engine::ticks_per_quarter_note);
+    grid.project.set_clip_transpose(grid.track, 0, 19);
+    grid.project.set_clip_detune_cents(grid.track, 0, -20.0);
+    grid.edited();
+    REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
+    grid.take(5 * rate);
+    // Launched again, the voice starts from a reset stretcher.
+    REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
+    grid.take(3 * rate);
+    const double expected = Transposed::source_hz * std::pow(2.0, (19.0 - 0.2) / 12.0);
+    CHECK(std::abs(cents_between(measured_hz(grid.heard, 6 * rate, 8 * rate), expected)) < 1.0);
+
+    // New pitches, each a new set of stretchers, and back; with formants.
+    for (const int semitones : {-30, 40, 0, -5}) {
+        grid.project.set_clip_transpose(grid.track, 0, semitones);
+        grid.project.set_clip_preserve_formants(grid.track, 0, semitones < 0);
+        grid.edited();
+        grid.take(2 * rate);
+    }
+    // A relaunch after those.
+    REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
+    grid.take(2 * rate);
+    CHECK(std::abs(cents_between(measured_hz(grid.heard, grid.heard.size() - rate,
+                                             grid.heard.size()),
+                                 Transposed::source_hz * std::pow(2.0, -5.0 / 12.0
+                                                                          - 0.2 / 12.0)))
+          < 1.0);
+}
