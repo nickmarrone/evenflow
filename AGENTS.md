@@ -18,6 +18,8 @@ On Linux the tests of plugin editors (PLG-30) open their windows in an Xvfb of t
 
 `ctest --preset debug -j4 -L vcv` runs the VCV Rack tests (TEST-3, Linux, local only): a private PipeWire daemon with a dummy driver (never your session or hardware), a headless Rack with a temporary user folder, and the app's JACK client. They skip where Rack, `pipewire` or `pw-jack` is missing. Rack is found through `EVENFLOW_RACK_DIR`, the CMake option `EVENFLOW_VCV_RACK_DIR`, or `~/bin/Rack2Free`. The harness and its fixed patches are in `tests/vcv/`; acceptance scenarios 5 and 6 are in `tests/vcv/vcv_scenarios_test.cpp`.
 
+`ctest --preset debug -L ui` runs the tests of the window (Linux): they start the app on a desktop of its own (Xvfb) and work it with a mouse and a keyboard, without a screen. They skip where Xvfb, libXtst or, for sound, PipeWire is missing. [docs/testing-the-window.md](docs/testing-the-window.md) says how to write one, and how to work the app from a script and take its picture. A new button, menu item, dialog or shortcut needs a test and a row in `tests/ui/controls.md`, which a test holds to the sources.
+
 Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
 
 ## Benchmarks

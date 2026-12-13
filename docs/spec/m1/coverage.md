@@ -4,7 +4,7 @@ Each requirement of milestone 1 and each [acceptance scenario](11-acceptance.md#
 
 The CTest `spec.coverage` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have.
 
-The models behind the window are tested here; the window itself, clicked and typed into, is [#208](https://github.com/nickmarrone/evenflow/issues/208).
+The files under `tests/ui/` work the app through its real window ([how](../../testing-the-window.md)), and [a list](../../../tests/ui/controls.md) names the test of every control. They run on Linux and skip where a tool they need is missing.
 
 ## Scenarios
 
@@ -68,7 +68,7 @@ The models behind the window are tested here; the window itself, clicked and typ
 | GRID-1 | `app/grid_model_test.cpp`, `engine/clip_playback_test.cpp`, `engine/project_test.cpp` |
 | GRID-2 | `engine/clip_playback_test.cpp`, `engine/midi_playback_test.cpp`, `engine/quantized_launch_test.cpp` |
 | GRID-3 | `engine/clip_playback_test.cpp`, `engine/quantized_launch_test.cpp`, `engine/track_launch_test.cpp` |
-| GRID-4 | By hand so far: a press of the mouse is the window's, whose tests are to come ([#208](https://github.com/nickmarrone/evenflow/issues/208)). |
+| GRID-4 | `ui/grid_view_test.cpp` |
 | GRID-5 | `app/grid_model_test.cpp`, `engine/quantized_launch_test.cpp`, `engine/track_launch_test.cpp` |
 | GRID-6 | `app/grid_model_test.cpp`, `engine/grid_editing_test.cpp`, `engine/modulation_document_test.cpp` |
 | GRID-10 | `app/grid_model_test.cpp`, `engine/midi_playback_test.cpp`, `engine/scene_launch_test.cpp` |
@@ -274,7 +274,7 @@ The models behind the window are tested here; the window itself, clicked and typ
 | UI-20 | `app/chain_model_test.cpp`, `app/grid_model_test.cpp`, `app/unsaved_changes_guard_test.cpp` |
 | UI-21 | `app/chain_devices_test.cpp`, `app/clip_region_test.cpp`, `app/control_model_test.cpp` |
 | UI-22 | `app/plugin_catalog_test.cpp`, `app/plugin_manager_test.cpp`, `app/status_model_test.cpp` |
-| UI-23 | By hand so far: the window's tests are to come ([#208](https://github.com/nickmarrone/evenflow/issues/208)). |
+| UI-23 | `ui/main_window_test.cpp` |
 
 ## [Milestone 1 acceptance](11-acceptance.md)
 
