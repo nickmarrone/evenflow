@@ -6,6 +6,7 @@
 // sound is the track's. The recorder instrument records what it gets in the
 // Sandbox process (TEST-5).
 
+#include "../engine/midi_bytes.hpp"
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
@@ -44,6 +45,8 @@ using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
+using evenflow::test::midi_file_bytes;
+using evenflow::test::MidiTrackBytes;
 using evenflow::test::problems_of;
 using evenflow::test::TempFolder;
 using namespace std::chrono_literals;
@@ -354,6 +357,41 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
     CHECK(opened[0].text("format") == (vst3 ? "vst3" : "clap"));
     CHECK(opened[0].integer("pid") != ipc::current_process_id());
     CHECK(problems_of(rig.engine).empty());
+}
+
+TEST_CASE("A clip imported from a MIDI file plays an instrument, each note at its offset",
+          "[engine][MID-2][PLG-24][PLG-4][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(vst3);
+    // 96 ticks to the quarter note: three triplets and a half note.
+    MidiTrackBytes file_track;
+    file_track.note_on(0, 0, 60, 100)
+        .note_off(32, 0, 60)
+        .note_on(0, 0, 62, 90)
+        .note_off(32, 0, 62)
+        .note_on(0, 0, 64, 80)
+        .note_off(32, 0, 64)
+        .note_on(0, 0, 67, 70)
+        .note_off(192, 0, 67)
+        .end();
+    TempFolder sources;
+    const auto file = sources.write("tune.mid", midi_file_bytes(0, 96, {file_track}));
+    constexpr std::int32_t hundredths = 13'337;
+    Rig rig({480}, hundredths, format);
+    const ClipId clip = rig.project.import_midi_file(rig.track, 0, file).at(0);
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run_to(frame_of(bar, hundredths) - 1);
+
+    const Tick third = quarter / 3;
+    const auto at = [](Tick tick) { return frame_of(tick, hundredths); };
+    CHECK(without_ids(rig.heard())
+          == std::vector<Ev>{on(at(0), 60, 100), off(at(third), 60), on(at(third), 62, 90),
+                             off(at(2 * third), 62), on(at(2 * third), 64, 80),
+                             off(at(quarter), 64), on(at(quarter), 67, 70),
+                             off(at(3 * quarter), 67)});
 }
 
 TEST_CASE("An instrument that takes notes only as MIDI gets them so",
