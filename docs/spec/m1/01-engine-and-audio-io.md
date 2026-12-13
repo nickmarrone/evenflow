@@ -36,8 +36,11 @@
 ## Performance targets *(proposed)*
 
 - **PERF-1** On the development machine (16 cores) at 48 kHz and 128-frame buffers, 64 stereo Audio Tracks each playing a Rubber Band–stretched clip play without dropouts.
+  - *Detail (proposed).* Measured as no dropout ([RT-4](#real-time-rules)) in 60 seconds of 64 loops, each at a tempo of its own and half of them at 44.1 kHz, all launched at once.
 - **PERF-2** An LFO driving 256 Destinations at audio rate costs less than 5 % of one core.
+  - *Detail (proposed).* Measured as the time a block of a 256-track Project takes with an LFO on every track's volume, less the time it takes without the LFO, on one thread.
 - **PERF-3** Opening a Project with 64 tracks takes under 3 seconds, excluding plugin loading.
+  - *Detail (proposed).* Measured from asking for the Project until it can play, its 256 loops (four a track, half at 44.1 kHz) read from the disk. Waveform overviews may follow.
 
 ## Platforms
 

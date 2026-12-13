@@ -20,6 +20,16 @@ On Linux the tests of plugin editors (PLG-30) open their windows in an Xvfb of t
 
 Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
 
+## Benchmarks
+
+```sh
+cmake --build --preset release --target evenflow_benchmarks
+build/release/benchmarks/evenflow-benchmarks                    # all three, about two minutes
+build/release/benchmarks/evenflow-benchmarks stretched-tracks   # one by name
+```
+
+Each prints PASS or FAIL against its target, and the program returns 1 when one is missed. Run them from a Release build on an otherwise idle machine. A run shows its progress in the job-progress pane (`~/.claude/progress/`) where there is one. CTest's `benchmarks.run` runs short versions that judge nothing.
+
 ## Sanitizers
 
 Each sanitizer is a Debug build of everything, run with the same tests (`cmake --workflow --preset <name>`; or `cmake --preset <name>`, then `cmake --build --preset <name> && ctest --preset <name>`):
@@ -38,6 +48,7 @@ Each sanitizer is a Debug build of everything, run with the same tests (`cmake -
 - `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
 - `app/`: the application. The only place JUCE may be used. `app/jack/` is the JACK client (`evenflow::app_jack`, Linux): it talks to libjack directly ([ADR 0011](docs/adr/0011-jack-through-libjack.md)) and stays JUCE-free so the test runner can link it.
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
+- `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-3).
 - `tests/test_plugins/`: test-only CLAP and VST3 plugins (recorder instrument, recorder effect, latent effect, crash-on-command), written against the CLAP headers and VST3 SDK and built only with the tests, plus the glue that loads them. A plugin writes what it receives to the file named by `EVENFLOW_TEST_PLUGIN_LOG`; the format is documented in `tests/test_plugins/common/recorder_log.hpp`. Plugin tests carry the tags `[test_plugins]` and `[TEST-5]`.
 - `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's pinned version and licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (the CTest `third-party.notices` fails if a submodule is missing there); wire it up in `cmake/ThirdParty.cmake`.
 - `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.

@@ -71,4 +71,5 @@ evenflow_write_link_closure(evenflow_engine "${EVENFLOW_ENGINE_LINK_CLOSURE_FILE
 if(EVENFLOW_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+    add_subdirectory(benchmarks)
 endif()
