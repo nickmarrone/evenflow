@@ -2,7 +2,8 @@
 
 // Latency compensation of the audio paths (LAT-1, LAT-2, PLG-40): tracks stay
 // aligned at Main, and the metronome with them, whatever latency their plugins
-// report. The latent effect's output is its input, as late as it says.
+// report, and so do the Modulators (MOD-14). The latent effect's output is its
+// input, as late as it says.
 
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
@@ -343,4 +344,67 @@ TEST_CASE("The metronome stays aligned with the tracks at its output",
     const RenderedChannels late = clicks(true);
     REQUIRE(onset(on_time[channel]) < frames);
     CHECK(same_bits(late[channel], delayed(on_time[channel], latency)));
+}
+
+TEST_CASE("An LFO on a parameter after a latent plugin moves it in time with the audio there",
+          "[engine][MOD-14][LAT-1][PLG-23][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(vst3);
+    constexpr std::size_t frames = 8 * block;
+    // With `before` latent effects ahead of the one that the LFO moves, the last
+    // of them switched off.
+    const auto play = [&](std::size_t before, bool last_enabled) {
+        Session session(constant(frames, 0.5f));
+        const TrackId track = session.add_track();
+        DeviceId last{};
+        for (std::size_t n = 0; n < before; ++n) {
+            last = session.project.add_plugin_effect(track, latent_effect());
+        }
+        if (before != 0) {
+            session.project.set_device(track, last, &PluginDevice::enabled, last_enabled);
+        }
+        const DeviceId moved = session.project.add_plugin_effect(track, latent_effect(format));
+        const ModulatorId lfo = session.project.add_lfo(track);
+        session.project.set_lfo_rate(lfo, 20.0);
+        (void)session.project.add_offset(lfo, PluginParameterDestination{moved, tp::param_gain},
+                                         0.1);
+        // Blocks as long as the latency, so a parameter's points fall on the same
+        // frames of the sound.
+        OfflineRenderer renderer(session.engine, {.sample_rate = 48000.0,
+                                                  .max_block_frames = latency,
+                                                  .output_channels = 2});
+        session.engine.update(session.project);
+        session.launch_all();
+        return renderer.render(frames);
+    };
+    const RenderedChannels alone = play(0, true);
+    REQUIRE(largest_step({alone[0].begin() + latency, alone[0].end()}) > 0.0f); // it moves
+    CHECK(same_bits(play(1, true)[0], delayed(alone[0], latency)));
+    CHECK(same_bits(play(2, true)[0], delayed(alone[0], 2 * latency)));
+    CHECK(same_bits(play(2, false)[0], delayed(alone[0], 2 * latency)));
+}
+
+TEST_CASE("An LFO on a volume moves it in time with the audio that latency holds back",
+          "[engine][MOD-14][LAT-1][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 8 * block;
+    const auto play = [&](bool latent) {
+        Session session(test_clip(frames));
+        const TrackId first = session.add_track();
+        const TrackId second = session.add_track();
+        if (latent) {
+            (void)session.project.add_plugin_effect(first, latent_effect());
+        }
+        const ModulatorId lfo = session.project.add_lfo(first);
+        session.project.set_lfo_rate(lfo, 20.0);
+        (void)session.project.add_offset(lfo, TrackVolumeDestination{first}, 0.2);
+        (void)session.project.add_offset(lfo, TrackVolumeDestination{second}, -0.3);
+        OfflineRenderer renderer(session.engine, stereo);
+        session.engine.update(session.project);
+        session.launch_all();
+        return renderer.render(frames);
+    };
+    CHECK(same_bits(play(true)[0], delayed(play(false)[0], latency)));
 }

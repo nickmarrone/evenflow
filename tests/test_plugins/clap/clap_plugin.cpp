@@ -173,6 +173,10 @@ private:
                                     {"key", id_of(mod.key)},
                                     {"note_id", id_of(mod.note_id)},
                                     {"amount", mod.amount}});
+            // A voice's own is only recorded.
+            if (mod.param_id < param_slots && mod.note_id < 0 && mod.key < 0) {
+                core_.set_modulation(mod.param_id, mod.amount);
+            }
             break;
         }
         case CLAP_EVENT_MIDI: {

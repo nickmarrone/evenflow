@@ -64,7 +64,7 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
 
 void DestinationValues::add_lfo(const Lfo& lfo)
 {
-    lfos_.push_back({.id = lfo.id, .rate_hz = lfo.rate_hz, .output = {}});
+    lfos_.push_back({.id = lfo.id, .rate_hz = lfo.rate_hz});
 }
 
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
@@ -73,6 +73,11 @@ DestinationValues::Index DestinationValues::add(const ModulationDestination& des
     destinations_.push_back({.id = destination, .range = range});
     order_.push_back(destinations_.size() - 1);
     return order_.back();
+}
+
+void DestinationValues::set_lateness(Index destination, std::size_t frames)
+{
+    destinations_[destination].lateness = frames;
 }
 
 void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
@@ -89,6 +94,7 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
         connect_one(amount);
     }
     put_in_order();
+    spread_lateness();
 }
 
 void DestinationValues::connect_one(const ModulationAmount& amount)
@@ -155,10 +161,37 @@ void DestinationValues::put_in_order()
     }
 }
 
+void DestinationValues::spread_lateness()
+{
+    // Each Destination comes after the strengths it needs, so backwards it comes
+    // before them. The strengths in a loop reach no audio, and stay at 0.
+    for (auto index = order_.rbegin(); index != order_.rend(); ++index) {
+        const Destination& destination = destinations_[*index];
+        for (const Offset& offset : destination.offsets) {
+            destinations_[offset.strength].lateness = destination.lateness;
+            LfoSource& source = lfos_[offset.source];
+            source.lateness = std::max(source.lateness, destination.lateness);
+        }
+        if (destination.mapping) {
+            LfoSource& source = lfos_[destination.mapping->source];
+            source.lateness = std::max(source.lateness, destination.lateness);
+        }
+    }
+}
+
+void DestinationValues::LfoSource::reserve_block(std::size_t frames)
+{
+    if (output.size() < lateness + frames) {
+        output.assign(lateness + frames, 0.0);
+        position = 0;
+        known = 0;
+    }
+}
+
 void DestinationValues::reserve_block(std::size_t frames)
 {
     for (LfoSource& lfo : lfos_) {
-        lfo.output.resize(std::max(frames, lfo.output.size()));
+        lfo.reserve_block(frames);
     }
     for (Destination& destination : destinations_) {
         destination.values.resize(std::max(frames, destination.values.size()));
@@ -177,9 +210,29 @@ void DestinationValues::LfoSource::run(std::size_t frames, double seconds_per_fr
 {
     const double step = rate_hz * seconds_per_frame;
     for (std::size_t n = 0; n < frames; ++n) {
-        output[n] = std::sin(2.0 * std::numbers::pi * phase);
+        output[position] = std::sin(2.0 * std::numbers::pi * phase);
+        position = position + 1 == output.size() ? 0 : position + 1;
         phase += step;
         phase -= std::floor(phase);
+    }
+    known = std::min(known + frames, output.size());
+}
+
+double DestinationValues::LfoSource::ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
+{
+    frames = std::min(frames, known);
+    return output[position >= frames ? position - frames : position + output.size() - frames];
+}
+
+void DestinationValues::LfoSource::take_over_from(const LfoSource& previous) noexcept
+    EVENFLOW_REALTIME
+{
+    phase = previous.phase;
+    // What its Destinations will ask for, which is less than its room.
+    known = std::min(previous.known, lateness);
+    position = known;
+    for (std::size_t n = 0; n < known; ++n) {
+        output[n] = previous.ago(known - n);
     }
 }
 
@@ -256,6 +309,9 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         return;
     }
 
+    // How long ago the Sources were where they are for the block's first frame.
+    const std::size_t first = destination.lateness + frames;
+
     // On the travel: the Base Value, from the control or the Range mapping, then
     // each Offset added to it.
     if (base.settled()) {
@@ -267,7 +323,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     }
     if (destination.mapping) {
         RangeMapping& mapping = *destination.mapping;
-        const double* const source = lfos_[mapping.source].output.data();
+        const LfoSource& source = lfos_[mapping.source];
         mapping.shape.set_targets(ramp_frames);
         mapping.low_ramp.set_target(mapping.low, ramp_frames);
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
@@ -276,14 +332,14 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         for (std::size_t n = 0; n < frames; ++n) {
             const double low = mapping.low_ramp.next();
             const double high = mapping.high_ramp.next();
-            const double part = mapping.shape.next(source[n]);
+            const double part = mapping.shape.next(source.ago(first - n));
             const double share = mapping.share.next();
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
         }
         mapping.added = values[frames - 1] - control;
     }
     for (Offset& offset : destination.offsets) {
-        const double* const source = lfos_[offset.source].output.data();
+        const LfoSource& source = lfos_[offset.source];
         offset.shape.set_targets(ramp_frames);
         offset.share.set_target(1.0, ramp_frames);
         const Destination& strength = destinations_[offset.strength];
@@ -292,7 +348,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         }
         for (std::size_t n = 0; n < frames; ++n) {
             const double by = offset.closes_loop ? offset.follow.next() : strength.block.at(n);
-            offset.added = offset.share.next() * by * offset.shape.next(source[n]);
+            offset.added = offset.share.next() * by * offset.shape.next(source.ago(first - n));
             values[n] += offset.added;
         }
     }
@@ -332,7 +388,7 @@ void DestinationValues::take_over_from(const DestinationValues& previous) noexce
     for (LfoSource& lfo : lfos_) {
         const std::size_t place = find_from(previous.lfos_, lfo.id, next);
         if (place < previous.lfos_.size()) {
-            lfo.phase = previous.lfos_[place].phase;
+            lfo.take_over_from(previous.lfos_[place]);
             next = place + 1;
         }
     }
@@ -353,7 +409,9 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
     last = previous.last;
     shown = previous.shown;
     // Its Amounts that are here go on, the others' part is left to fade out, and
-    // those that are only here start from nothing.
+    // those that are only here start from nothing. Where the audio is now earlier
+    // or later (LAT-2), each is another Amount, in its own time.
+    const bool in_time = lateness == previous.lateness;
     for (Offset& offset : offsets) {
         offset.share.set_target(0.0, 0);
     }
@@ -364,9 +422,11 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
         if (place < offsets.size()) {
             offsets[place].shape.take_over_from(old.shape);
             offsets[place].follow = old.follow;
+            next = place + 1;
+        }
+        if (place < offsets.size() && in_time) {
             offsets[place].share = old.share;
             offsets[place].added = old.added;
-            next = place + 1;
         } else {
             left += old.added;
         }
@@ -380,6 +440,8 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             mapping->shape.take_over_from(old.shape);
             mapping->low_ramp = old.low_ramp;
             mapping->high_ramp = old.high_ramp;
+        }
+        if (mapping && mapping->id == old.id && in_time) {
             mapping->share = old.share;
             mapping->added = old.added;
         } else {

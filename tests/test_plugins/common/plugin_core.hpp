@@ -42,6 +42,9 @@ public:
     {
         values_[id].store(plain, std::memory_order_relaxed);
     }
+    // What modulation adds to the value until told otherwise (CLAP only); the gain
+    // follows it. Audio thread, like the rest of the processing.
+    void set_modulation(std::uint32_t id, double amount) { modulation_[id] = amount; }
     std::array<double, param_slots> values() const
     {
         std::array<double, param_slots> copy{};
@@ -61,6 +64,7 @@ public:
     {
         sample_rate_ = sample_rate;
         voices_.fill({});
+        modulation_.fill(0.0);
         if (kind_ == Kind::latent_effect) {
             // It takes a new latency only here, as a host expects.
             latency_ = static_cast<std::uint32_t>(
@@ -173,7 +177,10 @@ private:
         std::size_t at = 0;
     };
 
-    double gain_linear() const { return std::pow(10.0, value(param_gain) / 20.0); }
+    double gain_linear() const
+    {
+        return std::pow(10.0, (value(param_gain) + modulation_[param_gain]) / 20.0);
+    }
 
     // Writes the reason to the log first, so a test can tell what killed the process.
     [[noreturn]] void crash(std::string_view trigger)
@@ -193,6 +200,7 @@ private:
     PluginSpec spec_;
     RecorderLog log_;
     std::array<std::atomic<double>, param_slots> values_{};
+    std::array<double, param_slots> modulation_{};
     std::array<Voice, 128> voices_{};
     std::array<DelayedChannel, 2> delayed_{};
     std::uint32_t latency_ = 0;
