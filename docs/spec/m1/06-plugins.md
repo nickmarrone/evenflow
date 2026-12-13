@@ -8,6 +8,7 @@ How plugins are hosted is set by [ADR 0005](../../adr/0005-plugins-in-sandboxes-
 - **PLG-2** Scanning runs in separate processes, so a plugin that crashes or hangs while being scanned fails alone. A plugin that crashes the scan twice is disabled until its file changes; the user can re-enable it.
 - **PLG-3** Scan results are cached in the user's settings and refreshed for files whose modification time changed. A *clean rescan* drops the cache and scans everything again.
 - **PLG-4** Instruments can be placed only in the Instrument position of a MIDI Track; effects anywhere effects go.
+  - *Detail (proposed).* The menus that offer plugins give each one's name and format, since a plugin installed in both has the same name in both.
 
 ## Sandboxes
 

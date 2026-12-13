@@ -1432,11 +1432,14 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
     juce::Component::SafePointer<ChainView> self(this);
     const auto item = [&](juce::PopupMenu& menu, const PluginChoice& choice) {
         const bool current = !current_id.empty() && choice.id == current_id;
-        menu.addItem(juce::String(choice.name), true, current, [self, target, choice, chosen] {
-            if (self != nullptr) {
-                self->done(chosen(target, choice));
-            }
-        });
+        // A plugin may be installed in both formats, under one name.
+        const bool clap = choice.format == engine::PluginFormat::clap;
+        menu.addItem(juce::String::fromUTF8(choice.name.c_str()) + (clap ? " (CLAP)" : " (VST3)"),
+                     true, current, [self, target, choice, chosen] {
+                         if (self != nullptr) {
+                             self->done(chosen(target, choice));
+                         }
+                     });
     };
 
     juce::PopupMenu menu;
