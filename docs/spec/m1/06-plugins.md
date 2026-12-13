@@ -24,13 +24,18 @@ How plugins are hosted is set by [ADR 0005](../../adr/0005-plugins-in-sandboxes-
 - **PLG-20** Every parameter a plugin publishes is listed in a generic, searchable panel, and every one is a Destination. Parameters the plugin marks hidden or read-only are not listed.
 - **PLG-21** Touching a control in the plugin's own editor (the format's begin-gesture event) makes that parameter the *touched parameter*, ready to be mapped or modulated.
 - **PLG-22** The generic panel and the plugin's editor stay in step both ways.
+  - *Detail (proposed).* The panel shows the value each parameter has in the plugin now, whoever set it last: the panel, the plugin's editor or the plugin itself; modulation does not move it (PLG-23). A parameter changed in the editor, like one changed in the panel, is saved with the plugin's state (PLG-50) but does not by itself count as an unsaved change of the Project.
 - **PLG-23** Parameter changes and modulation reach a plugin sample-accurately: CLAP plugins receive parameter and modulation events at their sample offsets, and modulation uses the format's non-destructive modulation events where offered: at least one every 32 samples while it moves, each the distance from the value the user set, which stays the plugin's own *(proposed)*. VST3 plugins receive parameter changes as several points per block, at least one every 32 samples while a value moves *(proposed)*. So do CLAP plugins for a parameter that takes no modulation events. Such points take the place of the value the user set, which Evenflow keeps meanwhile: it is what the panel shows as the parameter's value, what the modulation goes around, and what the plugin gets back when the modulation ends *(proposed)*.
 - **PLG-24** Notes reach a plugin at their sample offsets, with note ids where the format has them.
 
 ## Editors
 
 - **PLG-30** A plugin's editor opens in its own floating window titled with the track and plugin names. Several editors can be open at once. A command hides or shows all of them.
+  - *Detail (proposed): opening.* An **Editor** button on the device's card in the chain opens the window, or brings it to the front if it is open. The button is available while the plugin runs; a plugin without an editor says so. The title is "Track – Plugin" and follows a renamed track. The window stays above Evenflow's own window, and is the size the plugin asks for; the user can resize it where the plugin allows that. A plugin that only offers a window of its own making is given the title and the window to stay above.
+  - *Detail (proposed): closing.* Closing the window closes the editor and leaves the plugin playing. The editor also closes with its plugin: when the device is removed or replaced, the Project is closed, or the Sandbox crashes; a plugin reloaded after a crash does not reopen it. Which editors are open is not saved.
+  - *Detail (proposed): the command.* **Hide Plugin Windows** in the View menu (Ctrl+Shift+E, or Cmd+Shift+E on macOS) hides every open editor if any is shown; otherwise it reads **Show Plugin Windows** and shows them all where they were. A hidden editor stays open; opening one from its card shows that one.
 - **PLG-31** On Linux, editors run under X11 or XWayland; a plugin whose editor needs X11 works in a Wayland session through XWayland.
+  - *Detail (proposed).* Every editor's window on Linux is an X11 window, which a Wayland session shows through XWayland. Without an X11 display, opening an editor says so, and the plugin and its generic panel work as before.
 
 ## Latency
 

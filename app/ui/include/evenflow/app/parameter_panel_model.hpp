@@ -23,6 +23,10 @@ struct ParameterSource {
     std::function<std::vector<engine::PluginParameter>(engine::DeviceId)> list;
     // Sends a value to the plugin; false if it could not be sent.
     std::function<bool(engine::DeviceId, std::uint32_t, double)> set;
+    // The value of one now, however it came to it, such as in the plugin's own
+    // editor (PLG-22); nullopt if there is no such parameter. Without this, the
+    // panel has the values it read or sent itself.
+    std::function<std::optional<double>(engine::DeviceId, std::uint32_t)> value = {};
 
     // What mappings do to a parameter (MOD-6): Offsets move it, a Range mapping
     // sets it in place of the control; and where it is now, if the engine has
@@ -50,10 +54,10 @@ struct ParameterSource {
 // A change is sent to the plugin at once, as the value moves, and reaches it as
 // a parameter event (PLG-23); the engine hands it to the audio thread without
 // blocking (RT-1). The values are not part of the Project, so no change is an
-// undo step or an unsaved change (the plugin's state is #49). The panel reads
-// the plugin's values when it is opened and on refresh(); it does not follow the
-// plugin's own editor, which is later work (PLG-22). view() has where modulation
-// has the parameters by now, without a refresh(). A parameter can be mapped if
+// undo step or an unsaved change (the plugin's state is #49). view() has the
+// parameters where the user or the plugin has put them by now, in the plugin's own
+// editor too (PLG-22), and where modulation has them; which parameters there are is
+// read when the panel is opened and on refresh(). A parameter can be mapped if
 // the plugin takes modulation for it; the others are later work (#67).
 //
 // Nothing here throws. UI thread only.
@@ -68,7 +72,7 @@ public:
         std::string name;
         // The group the plugin puts it in; may be empty.
         std::string module;
-        // The value as the panel last knew it, within the range.
+        // The value the user or the plugin set, within the range.
         double value = 0.0;
         bool stepped = false;
         // Offsets move it; a Range mapping sets it, and then its control does
@@ -103,7 +107,7 @@ public:
     void open(engine::DeviceId device, std::string title);
     // Shows nothing.
     void close();
-    // Reads the values of the open plugin's parameters again, keeping the search.
+    // Reads the open plugin's parameters again, keeping the search.
     void refresh();
 
     // The search: words that each have to be in the name or group of a
@@ -130,10 +134,12 @@ public:
 private:
     struct Parameter {
         engine::PluginParameter info;
+        // As the panel last read or sent it.
         double value = 0.0;
     };
     void load();
     [[nodiscard]] Parameter* find(std::uint32_t id);
+    [[nodiscard]] double value_of(const Parameter& parameter) const;
     [[nodiscard]] ParameterSource::Modulation modulation_of(std::uint32_t id) const;
 
     ParameterSource source_;

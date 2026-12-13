@@ -85,6 +85,19 @@ add_executable(evenflow_sandbox
     sandbox/clap_plugin.cpp
     sandbox/vst3_plugin.cpp
 )
+# The windows its plugins' editors open in (PLG-30).
+if(WIN32)
+    target_sources(evenflow_sandbox PRIVATE sandbox/editor_window_win32.cpp)
+elseif(APPLE)
+    target_sources(evenflow_sandbox PRIVATE sandbox/editor_window_cocoa.mm)
+    set_source_files_properties(sandbox/editor_window_cocoa.mm PROPERTIES
+        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+    target_link_libraries(evenflow_sandbox PRIVATE "-framework Cocoa")
+else()
+    find_package(X11 REQUIRED)
+    target_sources(evenflow_sandbox PRIVATE sandbox/editor_window_x11.cpp)
+    target_link_libraries(evenflow_sandbox PRIVATE X11::X11)
+endif()
 evenflow_target_defaults(evenflow_sandbox)
 set_target_properties(evenflow_sandbox PROPERTIES OUTPUT_NAME "evenflow-sandbox")
 target_include_directories(evenflow_sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

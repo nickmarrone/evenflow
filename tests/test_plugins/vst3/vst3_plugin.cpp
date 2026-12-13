@@ -11,9 +11,11 @@
 // the log keeps the exact offsets.
 
 #include "common/plugin_core.hpp"
+#include "common/test_editor.hpp"
 
 #include <base/source/fstreamer.h>
 #include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/gui/iplugview.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
@@ -26,6 +28,13 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
+#include <span>
+#include <utility>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 #ifndef EVENFLOW_TEST_PLUGIN_KIND
 #error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
@@ -280,6 +289,154 @@ private:
     bool active_ = false;
 };
 
+#ifdef __linux__
+// The SDK's interfaces have no virtual destructor: they are released, not deleted.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
+// What a host's run loop calls for its editor. It lives as long as the editor does.
+class LoopHandler final : public Steinberg::Linux::ITimerHandler,
+                          public Steinberg::Linux::IEventHandler
+{
+public:
+    LoopHandler(std::function<void()> on_timer, std::function<void(int)> on_file)
+        : on_timer_(std::move(on_timer)), on_file_(std::move(on_file))
+    {
+    }
+    ~LoopHandler() = default;
+
+    void PLUGIN_API onTimer() override { on_timer_(); }
+    void PLUGIN_API onFDIsSet(Steinberg::Linux::FileDescriptor file) override { on_file_(file); }
+
+    tresult PLUGIN_API queryInterface(const Steinberg::TUID iid, void** object) override
+    {
+        QUERY_INTERFACE(iid, object, Steinberg::FUnknown::iid, Steinberg::Linux::ITimerHandler)
+        QUERY_INTERFACE(iid, object, Steinberg::Linux::ITimerHandler::iid,
+                        Steinberg::Linux::ITimerHandler)
+        QUERY_INTERFACE(iid, object, Steinberg::Linux::IEventHandler::iid,
+                        Steinberg::Linux::IEventHandler)
+        *object = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+
+private:
+    std::function<void()> on_timer_;
+    std::function<void(int)> on_file_;
+};
+#pragma GCC diagnostic pop
+#endif
+
+// Its editor (common/test_editor.hpp). On Linux its host runs its timer and watches a
+// file for it; elsewhere a plugin has the system do that, and this one does all its
+// user does as it opens.
+class View final : public vst::EditorView
+{
+public:
+    View(vst::EditController* owner, std::function<void()> edit)
+        : EditorView(owner), edit_(std::move(edit))
+    {
+        rect = Steinberg::ViewRect(0, 0, static_cast<int32>(editor_size.width),
+                                   static_cast<int32>(editor_size.height));
+    }
+
+    tresult PLUGIN_API isPlatformTypeSupported(Steinberg::FIDString type) SMTG_OVERRIDE
+    {
+#if defined(_WIN32)
+        const char* const wanted = Steinberg::kPlatformTypeHWND;
+#elif defined(__APPLE__)
+        const char* const wanted = Steinberg::kPlatformTypeNSView;
+#else
+        const char* const wanted = Steinberg::kPlatformTypeX11EmbedWindowID;
+#endif
+        return std::strcmp(type, wanted) == 0 ? Steinberg::kResultTrue : Steinberg::kResultFalse;
+    }
+    tresult PLUGIN_API canResize() SMTG_OVERRIDE
+    {
+        return TestEditor::can("resizable") ? Steinberg::kResultTrue : Steinberg::kResultFalse;
+    }
+    tresult PLUGIN_API checkSizeConstraint(Steinberg::ViewRect* size) SMTG_OVERRIDE
+    {
+        const EditorSize fits = TestEditor::fit({static_cast<std::uint32_t>(size->getWidth()),
+                                                 static_cast<std::uint32_t>(size->getHeight())});
+        size->right = size->left + static_cast<int32>(fits.width);
+        size->bottom = size->top + static_cast<int32>(fits.height);
+        return Steinberg::kResultTrue;
+    }
+    tresult PLUGIN_API onSize(Steinberg::ViewRect* size) SMTG_OVERRIDE
+    {
+        editor_.set_size({static_cast<std::uint32_t>(size->getWidth()),
+                          static_cast<std::uint32_t>(size->getHeight())});
+        return EditorView::onSize(size);
+    }
+
+    void attachedToParent() SMTG_OVERRIDE
+    {
+        EditorView::attachedToParent();
+        editor_.record("open", static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(systemWindow)));
+#ifdef __linux__
+        const Steinberg::FUnknownPtr<Steinberg::Linux::IRunLoop> loop(plugFrame);
+        if (loop == nullptr) {
+            return;
+        }
+        (void)loop->registerTimer(&handler_, editor_timer_ms);
+        if (::pipe(pipe_) == 0) {
+            (void)loop->registerEventHandler(&handler_, pipe_[0]);
+            const char byte = 'x';
+            (void)!::write(pipe_[1], &byte, 1);
+        }
+#else
+        for (int n = 0; n < 10; ++n) {
+            step();
+        }
+#endif
+    }
+    void removedFromParent() SMTG_OVERRIDE
+    {
+#ifdef __linux__
+        if (const Steinberg::FUnknownPtr<Steinberg::Linux::IRunLoop> loop(plugFrame); loop != nullptr) {
+            (void)loop->unregisterTimer(&handler_);
+            (void)loop->unregisterEventHandler(&handler_);
+        }
+        ::close(pipe_[0]);
+        ::close(pipe_[1]);
+#endif
+        editor_.record("close");
+        EditorView::removedFromParent();
+    }
+
+private:
+    void step()
+    {
+        switch (editor_.next_step()) {
+        case TestEditor::Step::edits:
+            edit_();
+            break;
+        case TestEditor::Step::grow: {
+            Steinberg::ViewRect size(0, 0, static_cast<int32>(grown_editor_size.width),
+                                     static_cast<int32>(grown_editor_size.height));
+            (void)plugFrame->resizeView(this, &size);
+            break;
+        }
+        case TestEditor::Step::close: // VST3 has no way to ask for it
+        case TestEditor::Step::none:
+            break;
+        }
+    }
+
+    std::function<void()> edit_;
+    TestEditor editor_{plugin_spec.clap_id};
+#ifdef __linux__
+    int pipe_[2] = {-1, -1};
+    LoopHandler handler_{[this] { step(); }, [this](int file) {
+                             char byte = 0;
+                             if (::read(file, &byte, 1) == 1) {
+                                 editor_.record("file");
+                             }
+                         }};
+#endif
+};
+
 class Controller : public vst::EditController
 {
 public:
@@ -324,12 +481,59 @@ public:
     tresult PLUGIN_API setParamNormalized(vst::ParamID id, vst::ParamValue value) SMTG_OVERRIDE
     {
         const bool new_latency = id == param_latency && getParamNormalized(id) != value;
+        const bool new_mode = id == param_mode && getParamNormalized(id) != value
+                              && !environment(edits_env).empty();
         const tresult result = EditController::setParamNormalized(id, value);
+        if (TestEditor::offered()) {
+            editor_log_.event("editor_value", {{"param", id}, {"value", value}});
+            editor_log_.flush();
+        }
         if (new_latency && componentHandler != nullptr) {
             componentHandler->restartComponent(vst::kLatencyChanged);
         }
+        if (new_mode && componentHandler != nullptr) {
+            edit(scripted_edits(plain_from_normalized(param_spec(param_mode), value)));
+        }
         return result;
     }
+
+    Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) SMTG_OVERRIDE
+    {
+        if (!TestEditor::offered() || std::strcmp(name, vst::ViewType::kEditor) != 0) {
+            return nullptr;
+        }
+        return new View(this, [this] { edit(drag_edits); });
+    }
+
+private:
+    void edit(std::span<const ScriptedEdit> edits)
+    {
+        bool silent = false;
+        for (const ScriptedEdit& each : edits) {
+            const double normalized = normalized_from_plain(param_spec(each.param), each.value);
+            switch (each.kind) {
+            case ScriptedEdit::Kind::begin:
+                beginEdit(each.param);
+                break;
+            case ScriptedEdit::Kind::value:
+                setParamNormalized(each.param, normalized);
+                performEdit(each.param, normalized);
+                break;
+            case ScriptedEdit::Kind::end:
+                endEdit(each.param);
+                break;
+            case ScriptedEdit::Kind::silent:
+                setParamNormalized(each.param, normalized);
+                silent = true;
+                break;
+            }
+        }
+        if (silent) {
+            componentHandler->restartComponent(vst::kParamValuesChanged);
+        }
+    }
+
+    RecorderLog editor_log_{plugin_spec.clap_id};
 };
 
 }  // namespace

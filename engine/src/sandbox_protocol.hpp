@@ -22,6 +22,11 @@
 // only once `block_done` equals the last number it handed over, so the two
 // sides never touch a block's memory at once. Signals only wake: each side
 // reads the counters to see what is new, so a late or lost wake-up is harmless.
+//
+// Edits (the Sandbox's main thread -> UI thread): what the plugins did to their
+// own parameters goes through a ring. The Sandbox writes a record, then
+// `edits_written` (release); the engine reads up to that, then says so in
+// `edits_read` (release). The Sandbox keeps what does not fit and tries later.
 
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -37,11 +42,12 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 5;
+inline constexpr std::uint32_t version = 7;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
 inline constexpr std::size_t message_capacity = 1024;
+inline constexpr std::size_t title_capacity = 256;
 // How many parameters one list_parameters reply holds, and how long a name or
 // a module name in it can be (longer ones are cut).
 inline constexpr std::size_t parameter_batch = 32;
@@ -71,13 +77,32 @@ struct ParameterRecord {
 enum class Command : std::uint32_t {
     none = 0,
     hello,     // reply: the Sandbox's process id
-    load,      // format, path, plugin_id, slot, sample_rate, max_frames
+    load,      // format, path, plugin_id, slot, load, sample_rate, max_frames
     activate,  // slot, sample_rate, max_frames
     unload,    // slot
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
     save_state, // slot, state_offset; reply: state_available, state_total, state_count, state
     load_state, // slot, state_offset, state_total, state_count, state
+    open_editor,  // slot, title, owner; one that is open is brought to the front
+    close_editor, // slot
+    title_editor, // slot, title
+    show_editors, // show: all that are open, or hides them
     quit,      // unload everything and end; no reply
+};
+
+// A plugin's editor: there is none, or its window shows or is hidden.
+inline constexpr std::uint32_t editor_none = 0;
+inline constexpr std::uint32_t editor_shown = 1;
+inline constexpr std::uint32_t editor_hidden = 2;
+
+// How many edits wait for the engine at most; a power of two.
+inline constexpr std::uint32_t edit_capacity = 1024;
+
+// Something a plugin did to one of its parameters.
+struct EditRecord {
+    std::uint32_t slot;
+    std::uint32_t load; // the request that filled the slot, see Shared::load
+    PluginEdit edit;
 };
 
 // One plugin instance to run in a block.
@@ -121,11 +146,15 @@ struct Sandbox::Shared {
     sandbox_protocol::Command command;
     std::uint32_t format; // load: sandbox_protocol::format_clap or format_vst3
     std::uint32_t slot;
+    std::uint32_t load; // load: a number no other load had, which its edits carry
     double sample_rate;
     std::uint32_t max_frames;
     char path[sandbox_protocol::path_capacity];         // UTF-8, ends with a 0
     char plugin_id[sandbox_protocol::id_capacity];      // ends with a 0
     std::uint32_t first_parameter;                       // list_parameters: where to begin
+    char title[sandbox_protocol::title_capacity]; // UTF-8, ends with a 0
+    std::uint64_t owner; // open_editor: the application's X11 window, or 0
+    std::uint32_t show;  // show_editors: nonzero to show them
     alignas(64) std::atomic<std::uint64_t> reply_id;
     std::uint32_t ok; // nonzero: the request succeeded
     std::int64_t process_id;
@@ -151,6 +180,18 @@ struct Sandbox::Shared {
     // whenever the plugin changes it (LAT-2). The engine reads it at any time.
     alignas(64) std::atomic<std::uint32_t> latency[Sandbox::slot_capacity];
 
+    // ---- Editors ----
+    // The editor of the plugin in each slot: editor_none or the others. The
+    // Sandbox's main thread writes it before it answers a request that changed
+    // it, and when the user closes the window. The engine reads it at any time.
+    alignas(64) std::atomic<std::uint32_t> editor[Sandbox::slot_capacity];
+
+    // ---- Edits ----
+    // Both only grow, and wrap: record n is at n % edit_capacity.
+    alignas(64) std::atomic<std::uint32_t> edits_written;
+    alignas(64) std::atomic<std::uint32_t> edits_read;
+    sandbox_protocol::EditRecord edits[sandbox_protocol::edit_capacity];
+
     // ---- Blocks ----
     alignas(64) std::atomic<std::uint64_t> block_requested;
     alignas(64) std::atomic<std::uint64_t> block_done;
@@ -165,5 +206,7 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::is_trivially_copyable_v<PluginEvent>);
 static_assert(std::is_trivially_copyable_v<sandbox_protocol::ParameterRecord>);
+static_assert(std::is_trivially_copyable_v<sandbox_protocol::EditRecord>);
+static_assert((sandbox_protocol::edit_capacity & (sandbox_protocol::edit_capacity - 1)) == 0);
 
 } // namespace evenflow::engine

@@ -71,6 +71,13 @@ public:
     // Sets its value. Never waits: the last value set before a block is the one
     // the plugin gets. False, doing nothing, if the plugin has no such parameter.
     bool set(std::uint32_t id, double value) noexcept;
+    // Takes over the value the plugin gave the parameter itself (PLG-22): it is
+    // the Base Value from now on, and the plugin is not sent what it has already.
+    // Returns whether that is news, which a begin and an end always are. Outside
+    // of a gesture a value does not count while one the user set here is on its
+    // way to the plugin, or if modulation may have given it to the plugin: there
+    // are plugins that repeat what they were sent.
+    bool follow(const PluginEdit& edit) noexcept;
     // For a graph being compiled in which this instance plays `device`: adds
     // the parameters that `amounts` move to its Destinations, and also those
     // that Amounts moved in a graph before, so that what an edit took away can
@@ -105,10 +112,14 @@ private:
         bool modulated = false;
         // UI thread: the plugin may have another value than `info` says.
         bool held = false;
+        // UI thread: the user holds its control in the plugin's editor.
+        bool touched = false;
 
-        // UI thread to audio thread: a value set and not yet taken.
+        // UI thread to audio thread: a value set and not yet taken, and whether
+        // the plugin has it already.
+        enum class Change : std::uint8_t { none, set, followed };
         std::atomic<double> set_value{0.0};
-        std::atomic<bool> set{false};
+        std::atomic<Change> change{Change::none};
 
         // Audio thread: the value the user set, and whether it is still to be
         // sent to the plugin.
@@ -120,6 +131,7 @@ private:
     };
 
     [[nodiscard]] Parameter* parameter(std::uint32_t id) noexcept;
+    void hand_over(Parameter& parameter, double value, Parameter::Change change) noexcept;
     void send_values(Sandbox& sandbox, SandboxSlot slot) noexcept EVENFLOW_REALTIME;
     // Sends where modulation has the parameter at `frame`, if the plugin does not
     // have that; `next` is the frame after that for which it will hear of it.
@@ -129,7 +141,7 @@ private:
 
     // In the order of their ids. Never resized: they hold atomics.
     std::vector<Parameter> parameters_;
-    // Whether any parameter is `set`, and whether any is `waiting`.
+    // Whether any parameter has a `change`, and whether any is `waiting`.
     std::atomic<bool> any_set_{false};
     bool any_waiting_ = false;
     std::atomic<bool> send_again_{false};

@@ -7,6 +7,8 @@
 // format only says how each of those is done. clap_plugin.cpp and
 // vst3_plugin.cpp make them.
 
+#include "main_loop_work.hpp"
+#include "plugin_editor.hpp"
 #include "sandbox_protocol.hpp"
 
 #include <evenflow/engine/sandbox.hpp>
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,7 +62,33 @@ public:
         return restart_requested_.load(std::memory_order_acquire);
     }
     // Runs any work the plugin asked to have done on the main thread.
-    virtual void run_callback() {}
+    virtual void run_callback() { work_.run(); }
+    // Whether run_callback() is to be called every few milliseconds.
+    [[nodiscard]] bool has_work() const noexcept { return !work_.empty(); }
+    // Makes its editor (PLG-30), which goes before the plugin does; null if it has
+    // none. One at a time. `owner` is as in WindowSystem::make(). Throws
+    // std::runtime_error.
+    virtual std::unique_ptr<EditorView> make_editor(WindowSystem& /*system*/,
+                                                    std::uint64_t /*owner*/)
+    {
+        return nullptr;
+    }
+    // Its editor is gone: a control the user still held is let go.
+    void release_parameters()
+    {
+        collect_edits();
+        for (const std::uint32_t parameter : std::vector<std::uint32_t>(held_)) {
+            add_edit(engine::PluginEdit::Kind::end, parameter);
+        }
+    }
+    // Adds to `edits` what the plugin did to its parameters since the last call,
+    // in order (PLG-22).
+    void take_edits(std::vector<engine::PluginEdit>& edits)
+    {
+        collect_edits();
+        edits.insert(edits.end(), edits_.begin(), edits_.end());
+        edits_.clear();
+    }
 
     // ---- Audio thread ----
 
@@ -67,12 +96,34 @@ public:
     virtual bool start_processing() noexcept = 0;
     // Before the main thread deactivates it.
     virtual void stop_processing() noexcept = 0;
+    // Now and then between blocks, also when none come, whether it processes or
+    // not.
+    virtual void between_blocks() noexcept {}
     // Runs one block from `in` into `out` (two channels each, `frames` long,
     // at most the activated maximum) with `events`; `out` is silent on entry.
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
 
 protected:
+    // Main thread: calls add_edit() for any edits that wait elsewhere.
+    virtual void collect_edits() {}
+    // Main thread: the plugin did this to one of its parameters.
+    void add_edit(engine::PluginEdit::Kind kind, std::uint32_t parameter, double value = 0.0)
+    {
+        edits_.push_back({.kind = kind, .parameter = parameter, .value = value});
+        if (kind == engine::PluginEdit::Kind::begin && !held(parameter)) {
+            held_.push_back(parameter);
+        } else if (kind == engine::PluginEdit::Kind::end) {
+            std::erase(held_, parameter);
+        }
+    }
+    // Main thread: whether the user holds its control in the editor.
+    [[nodiscard]] bool held(std::uint32_t parameter) const noexcept
+    {
+        return std::ranges::find(held_, parameter) != held_.end();
+    }
+    // Main thread: the timers and files the plugin has asked for.
+    [[nodiscard]] MainLoopWork& work() noexcept { return work_; }
     // Any thread: the plugin asks to be activated again.
     void request_restart() noexcept { restart_requested_.store(true, std::memory_order_release); }
     // As it is activated: whatever it asked for until now has happened.
@@ -80,6 +131,10 @@ protected:
 
 private:
     std::atomic<bool> restart_requested_{false};
+    // Main thread.
+    std::vector<engine::PluginEdit> edits_;
+    std::vector<std::uint32_t> held_;
+    MainLoopWork work_;
 };
 
 // ---- Shared by the formats ----------------------------------------------------

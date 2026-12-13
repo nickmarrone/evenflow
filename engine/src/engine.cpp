@@ -415,6 +415,11 @@ bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, doub
     return plugin->parameters().set(parameter, value);
 }
 
+std::vector<DevicePluginEdit> Engine::take_plugin_edits()
+{
+    return plugins_.take_edits();
+}
+
 std::optional<PluginParameter> Engine::plugin_parameter(DeviceId device,
                                                         std::uint32_t parameter) const
 {
@@ -422,6 +427,48 @@ std::optional<PluginParameter> Engine::plugin_parameter(DeviceId device,
     const PluginParameter* const found =
         plugin != nullptr ? plugin->parameters().find(parameter) : nullptr;
     return found != nullptr ? std::optional(*found) : std::nullopt;
+}
+
+void Engine::open_plugin_editor(DeviceId device, const std::string& title, std::uint64_t owner)
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    if (plugin == nullptr) {
+        throw SandboxError("the plugin is not loaded");
+    }
+    plugin->sandbox().open_editor(plugin->slot(), title, owner);
+}
+
+void Engine::close_plugin_editor(DeviceId device)
+{
+    if (plugin_editor_state(device) != PluginEditorState::closed) {
+        const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+        plugin->sandbox().close_editor(plugin->slot());
+    }
+}
+
+void Engine::title_plugin_editor(DeviceId device, const std::string& title)
+{
+    if (plugin_editor_state(device) != PluginEditorState::closed) {
+        const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+        plugin->sandbox().title_editor(plugin->slot(), title);
+    }
+}
+
+std::vector<DeviceId> Engine::plugin_editors() const
+{
+    return plugins_.editors();
+}
+
+PluginEditorState Engine::plugin_editor_state(DeviceId device) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    return plugin != nullptr ? plugin->sandbox().editor_state(plugin->slot())
+                             : PluginEditorState::closed;
+}
+
+void Engine::show_plugin_editors(bool show)
+{
+    plugins_.show_editors(show);
 }
 
 void Engine::set_plugin_state_folders(std::vector<std::filesystem::path> folders)

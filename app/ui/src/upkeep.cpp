@@ -23,6 +23,11 @@ void Upkeep::tick() noexcept
         // Compiling allocates; if that failed, the next tick tries again.
     }
     try {
+        (void)engine_.take_plugin_edits();
+    } catch (...) {
+        // Listing them allocates; those that follow still come.
+    }
+    try {
         follow_status();
     } catch (...) {
         // Listing a problem allocates too.

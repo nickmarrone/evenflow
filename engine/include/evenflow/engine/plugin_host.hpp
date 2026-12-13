@@ -129,6 +129,14 @@ struct ResolvedPlugin {
     bool crashed = false;
 };
 
+// What the plugin of a device did to one of its own parameters.
+struct DevicePluginEdit {
+    DeviceId device{};
+    PluginEdit edit{};
+
+    friend bool operator==(const DevicePluginEdit&, const DevicePluginEdit&) = default;
+};
+
 // A crashed plugin to load again (PLG-12), and where it finds its state: the
 // first `<folder>/<device id>.bin` that exists. Without folders, where every
 // plugin of the Project does.
@@ -183,6 +191,14 @@ public:
     // ended. True if there was any of it, which is when the Project is to be
     // compiled again.
     [[nodiscard]] bool collect_changes();
+    // What the plugins did to their own parameters since the last call, in order
+    // for each (PLG-22), after taking over the values (PluginParameters::follow()).
+    // Of those, only the news.
+    [[nodiscard]] std::vector<DevicePluginEdit> take_edits();
+    // The devices whose plugin has its editor open, shown or hidden (PLG-30).
+    [[nodiscard]] std::vector<DeviceId> editors() const;
+    // Shows or hides them all. Throws SandboxError.
+    void show_editors(bool show);
     // The devices whose plugin crashed (PLG-12): each lost its instance because
     // its Sandbox failed, its own doing or not, and has none until reloaded.
     [[nodiscard]] std::vector<DeviceId> crashed() const;

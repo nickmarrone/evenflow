@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/plugin_editors_model.hpp>
+
+#include <algorithm>
+#include <exception>
+#include <utility>
+
+namespace evenflow::app {
+
+PluginEditorsModel::PluginEditorsModel(ProjectSession& session, engine::Engine& engine)
+    : session_(session), engine_(engine)
+{
+}
+
+std::string PluginEditorsModel::title_of(engine::DeviceId device) const
+{
+    for (const engine::Track& track : session_.project().tracks()) {
+        if (const auto* const plugin = track.device<engine::PluginDevice>(device)) {
+            return track.name + " – " + plugin->name;
+        }
+    }
+    return {};
+}
+
+std::string PluginEditorsModel::open(engine::DeviceId device)
+{
+    try {
+        std::string title = title_of(device);
+        if (title.empty()) {
+            return "That device is no longer on the track.";
+        }
+        engine_.open_plugin_editor(device, title, owner ? owner() : 0);
+        titles_.insert_or_assign(device, std::move(title));
+        return {};
+    } catch (const std::exception& error) {
+        return std::string("Could not open the plugin's window: ") + error.what();
+    }
+}
+
+bool PluginEditorsModel::any_open() const
+{
+    return !engine_.plugin_editors().empty();
+}
+
+bool PluginEditorsModel::any_shown() const
+{
+    return std::ranges::any_of(engine_.plugin_editors(), [this](engine::DeviceId device) {
+        return engine_.plugin_editor_state(device) == engine::PluginEditorState::shown;
+    });
+}
+
+std::string PluginEditorsModel::hide_or_show()
+{
+    const bool show = !any_shown();
+    try {
+        engine_.show_plugin_editors(show);
+        return {};
+    } catch (const std::exception& error) {
+        return std::string(show ? "Could not show the plugin windows: "
+                                : "Could not hide the plugin windows: ")
+               + error.what();
+    }
+}
+
+void PluginEditorsModel::follow() noexcept
+{
+    try {
+        for (const engine::DeviceId device : engine_.plugin_editors()) {
+            std::string title = title_of(device);
+            std::string& last = titles_[device];
+            if (title.empty() || title == last) {
+                continue;
+            }
+            // Remembered first: a plugin that does not answer is not asked again.
+            last = std::move(title);
+            engine_.title_plugin_editor(device, last);
+        }
+    } catch (...) {
+        // The window keeps its old title.
+    }
+}
+
+} // namespace evenflow::app

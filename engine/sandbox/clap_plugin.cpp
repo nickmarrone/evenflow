@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/version.hpp>
 
 #include <clap/clap.h>
@@ -14,6 +15,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -32,6 +35,7 @@ namespace evenflow::sandbox {
 
 namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
+using engine::PluginEdit;
 using engine::PluginEvent;
 using engine::Sandbox;
 using engine::utf8;
@@ -141,6 +145,146 @@ PluginEvent as_midi(const PluginEvent& event) noexcept
     return message;
 }
 
+// What its editors go into here.
+#if defined(_WIN32)
+constexpr const char* window_api = CLAP_WINDOW_API_WIN32;
+#elif defined(__APPLE__)
+constexpr const char* window_api = CLAP_WINDOW_API_COCOA;
+#else
+constexpr const char* window_api = CLAP_WINDOW_API_X11;
+#endif
+
+clap_window_t window_for(std::uintptr_t handle)
+{
+    clap_window_t window{};
+    window.api = window_api;
+#if defined(_WIN32) || defined(__APPLE__)
+    window.ptr = reinterpret_cast<void*>(handle);
+#else
+    window.x11 = static_cast<clap_xwnd>(handle);
+#endif
+    return window;
+}
+
+// What a plugin asks of its editor's window, from whatever thread.
+struct EditorRequests {
+    std::atomic<bool> close{false};
+    // Width and height in one, 0 being none.
+    std::atomic<std::uint64_t> size{0};
+
+    static std::uint64_t packed(WindowSize size)
+    {
+        return (std::uint64_t{size.width} << 32) | size.height;
+    }
+};
+
+// A plugin's editor through CLAP's gui extension.
+class ClapEditor final : public EditorView {
+public:
+    ClapEditor(const clap_plugin_t& plugin, const clap_plugin_gui_t& gui, EditorRequests& requests,
+               EditorWindow*& window, WindowSystem& system, std::uint64_t owner)
+        : plugin_(plugin), gui_(gui), requests_(requests), window_(window)
+    {
+        requests_.close = false;
+        requests_.size = 0;
+        const bool embeds = gui_.is_api_supported(&plugin_, window_api, false);
+        if (!embeds && !gui_.is_api_supported(&plugin_, window_api, true)) {
+            throw std::runtime_error("the plugin's editor cannot open on this system");
+        }
+        own_window_ = !embeds;
+        // Asks for a display, so the plugin does not have to fail for want of one.
+        const double scale = system.scale();
+        if (!gui_.create(&plugin_, window_api, own_window_)) {
+            throw std::runtime_error("the plugin could not make its editor");
+        }
+#ifndef __APPLE__
+        if (gui_.set_scale != nullptr) {
+            (void)gui_.set_scale(&plugin_, scale);
+        }
+#else
+        (void)scale;
+#endif
+        if (own_window_ && owner != 0 && gui_.set_transient != nullptr) {
+            const clap_window_t above = window_for(static_cast<std::uintptr_t>(owner));
+            (void)gui_.set_transient(&plugin_, &above);
+        }
+    }
+    ~ClapEditor() override
+    {
+        gui_.destroy(&plugin_);
+        window_ = nullptr;
+    }
+
+    WindowSize size() override
+    {
+        WindowSize size;
+        if (!gui_.get_size(&plugin_, &size.width, &size.height)) {
+            throw std::runtime_error("the plugin's editor has no size");
+        }
+        return size;
+    }
+
+    bool resizable() override
+    {
+        return gui_.can_resize != nullptr && gui_.can_resize(&plugin_);
+    }
+
+    void attach(EditorWindow& window) override
+    {
+        window_ = &window;
+        const clap_window_t parent = window_for(window.handle());
+        if (!gui_.set_parent(&plugin_, &parent)) {
+            throw std::runtime_error("the plugin's editor would not go into its window");
+        }
+    }
+
+    WindowSize fit(WindowSize wanted) override
+    {
+        WindowSize size = wanted;
+        return gui_.adjust_size != nullptr
+                       && gui_.adjust_size(&plugin_, &size.width, &size.height)
+                   ? size
+                   : wanted;
+    }
+
+    void resized(WindowSize size) override
+    {
+        (void)gui_.set_size(&plugin_, size.width, size.height);
+    }
+
+    void shown(bool visible) override
+    {
+        (void)(visible ? gui_.show(&plugin_) : gui_.hide(&plugin_));
+    }
+
+    void follow() override
+    {
+        const std::uint64_t size = requests_.size.exchange(0);
+        if (size != 0 && window_ != nullptr) {
+            window_->resize({static_cast<std::uint32_t>(size >> 32),
+                             static_cast<std::uint32_t>(size & 0xffffffffu)});
+        }
+    }
+
+    bool has_own_window() const override { return own_window_; }
+
+    void set_title(const std::string& title) override
+    {
+        if (gui_.suggest_title != nullptr) {
+            gui_.suggest_title(&plugin_, title.c_str());
+        }
+    }
+
+    bool closed() const override { return requests_.close; }
+
+private:
+    const clap_plugin_t& plugin_;
+    const clap_plugin_gui_t& gui_;
+    EditorRequests& requests_;
+    EditorWindow*& window_; // the plugin's, while it has one
+    bool own_window_ = false;
+};
+
 class ClapPlugin final : public PluginInstance {
 public:
     ClapPlugin()
@@ -155,7 +299,27 @@ public:
             static constexpr clap_host_latency_t latency{[](const clap_host_t* host) {
                 static_cast<ClapPlugin*>(host->host_data)->request_restart();
             }};
-            return std::strcmp(id, CLAP_EXT_LATENCY) == 0 ? &latency : nullptr;
+            static constexpr clap_host_params_t params{
+                // The plugin changed values by itself, as a preset picked in its
+                // editor does. A new list of parameters is not followed yet.
+                [](const clap_host_t* host, clap_param_rescan_flags flags) {
+                    if ((flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL)) != 0) {
+                        static_cast<ClapPlugin*>(host->host_data)
+                            ->values_changed_.store(true, std::memory_order_release);
+                    }
+                },
+                [](const clap_host_t*, clap_id, clap_param_clear_flags) {},
+                [](const clap_host_t* host) {
+                    static_cast<ClapPlugin*>(host->host_data)
+                        ->flush_requested_.store(true, std::memory_order_release);
+                }};
+            if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
+                return &latency;
+            }
+            if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
+                return &params;
+            }
+            return editor_extension(id);
         };
         host_.request_restart = [](const clap_host_t* host) {
             static_cast<ClapPlugin*>(host->host_data)->request_restart();
@@ -193,6 +357,8 @@ public:
             throw std::runtime_error("the plugin " + id + " failed to initialise");
         }
         plugin_ = plugin;
+        params_ = static_cast<const clap_plugin_params_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
     }
 
     // ---- Main thread ----
@@ -224,8 +390,7 @@ public:
                                   std::size_t capacity) override
     {
         filled = 0;
-        const auto* params =
-            static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
+        const clap_plugin_params_t* const params = params_;
         if (params == nullptr || params->count == nullptr || params->get_info == nullptr) {
             return 0;
         }
@@ -316,9 +481,35 @@ public:
         if (callback_requested_.exchange(false, std::memory_order_acq_rel)) {
             plugin_->on_main_thread(plugin_);
         }
+        PluginInstance::run_callback();
+    }
+
+    std::unique_ptr<EditorView> make_editor(WindowSystem& system, std::uint64_t owner) override
+    {
+        const auto* gui = static_cast<const clap_plugin_gui_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_GUI));
+        if (gui == nullptr) {
+            return nullptr;
+        }
+        return std::make_unique<ClapEditor>(*plugin_, *gui, editor_requests_, editor_window_,
+                                            system, owner);
     }
 
     // ---- Audio thread ----
+
+    // With no block to process, this is how a plugin says what its user did in its
+    // editor.
+    void between_blocks() noexcept override
+    {
+        if (!flush_requested_.exchange(false, std::memory_order_acq_rel) || params_ == nullptr
+            || params_->flush == nullptr) {
+            return;
+        }
+        event_count_ = 0;
+        const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
+        const clap_output_events_t out_events{this, &ClapPlugin::take_event};
+        params_->flush(plugin_, &in_events, &out_events);
+    }
 
     bool start_processing() noexcept override { return plugin_->start_processing(plugin_); }
 
@@ -348,8 +539,7 @@ public:
                                  std::min(events[n].offset, frames - 1));
         }
         const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
-        const clap_output_events_t out_events{
-            nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
+        const clap_output_events_t out_events{this, &ClapPlugin::take_event};
 
         clap_process_t data{};
         data.steady_time = -1;
@@ -373,6 +563,118 @@ public:
     }
 
 private:
+    static ClapPlugin& of(const clap_host_t* host)
+    {
+        return *static_cast<ClapPlugin*>(host->host_data);
+    }
+
+    // What an editor needs of its host.
+    static const void* editor_extension(const char* id)
+    {
+        static constexpr clap_host_gui_t gui{
+            [](const clap_host_t*) {}, // the hints are asked for when they are needed
+            [](const clap_host_t* host, std::uint32_t width, std::uint32_t height) {
+                ClapPlugin& self = of(host);
+                if (width == 0 || height == 0) {
+                    return false;
+                }
+                const WindowSize size{width, height};
+                if (std::this_thread::get_id() != self.main_thread_) {
+                    self.editor_requests_.size = EditorRequests::packed(size);
+                } else if (self.editor_window_ != nullptr) {
+                    self.editor_window_->resize(size);
+                }
+                return true; // if it has no window yet, it will be asked for its size
+            },
+            [](const clap_host_t*) { return false; }, // that is for the user to ask for
+            [](const clap_host_t* host) {
+                of(host).editor_requests_.close = true;
+                return true;
+            },
+            [](const clap_host_t* host, bool) { of(host).editor_requests_.close = true; }};
+        static constexpr clap_host_timer_support_t timers{
+            [](const clap_host_t* host, std::uint32_t period, clap_id* timer) {
+                ClapPlugin& self = of(host);
+                // The plugin learns the number before the timer first runs.
+                const auto number = std::make_shared<clap_id>(CLAP_INVALID_ID);
+                *number = self.work().add_timer(std::chrono::milliseconds(period), [&self, number] {
+                    const auto* ext = static_cast<const clap_plugin_timer_support_t*>(
+                        self.plugin_->get_extension(self.plugin_, CLAP_EXT_TIMER_SUPPORT));
+                    if (ext != nullptr) {
+                        ext->on_timer(self.plugin_, *number);
+                    }
+                });
+                *timer = *number;
+                return true;
+            },
+            [](const clap_host_t* host, clap_id timer) {
+                return of(host).work().remove_timer(timer);
+            }};
+        if (std::strcmp(id, CLAP_EXT_GUI) == 0) {
+            return &gui;
+        }
+        if (std::strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0) {
+            return &timers;
+        }
+#ifndef _WIN32
+        static constexpr clap_host_posix_fd_support_t files{
+            [](const clap_host_t* host, int file, clap_posix_fd_flags_t flags) {
+                of(host).add_file(file, flags);
+                return true;
+            },
+            [](const clap_host_t* host, int file, clap_posix_fd_flags_t flags) {
+                ClapPlugin& self = of(host);
+                if (!self.remove_file(file)) {
+                    return false;
+                }
+                self.add_file(file, flags);
+                return true;
+            },
+            [](const clap_host_t* host, int file) { return of(host).remove_file(file); }};
+        if (std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT) == 0) {
+            return &files;
+        }
+#endif
+        return nullptr;
+    }
+
+#ifndef _WIN32
+    void add_file(int file, clap_posix_fd_flags_t flags)
+    {
+        const auto events = static_cast<short>(((flags & CLAP_POSIX_FD_READ) != 0 ? POLLIN : 0)
+                                               | ((flags & CLAP_POSIX_FD_WRITE) != 0 ? POLLOUT : 0));
+        const MainLoopWork::Id id = work().add_file(file, events, [this, file](short ready) {
+            const auto* ext = static_cast<const clap_plugin_posix_fd_support_t*>(
+                plugin_->get_extension(plugin_, CLAP_EXT_POSIX_FD_SUPPORT));
+            clap_posix_fd_flags_t what = 0;
+            if ((ready & (POLLIN | POLLHUP)) != 0) {
+                what |= CLAP_POSIX_FD_READ;
+            }
+            if ((ready & POLLOUT) != 0) {
+                what |= CLAP_POSIX_FD_WRITE;
+            }
+            if ((ready & (POLLERR | POLLNVAL)) != 0) {
+                what |= CLAP_POSIX_FD_ERROR;
+            }
+            if (ext != nullptr) {
+                ext->on_fd(plugin_, file, what);
+            }
+        });
+        files_.emplace_back(file, id);
+    }
+
+    bool remove_file(int file)
+    {
+        const auto found = std::ranges::find(files_, file, &std::pair<int, MainLoopWork::Id>::first);
+        if (found == files_.end()) {
+            return false;
+        }
+        (void)work().remove_file(found->second);
+        files_.erase(found);
+        return true;
+    }
+#endif
+
     // One audio port as the plugin declared it, with room for every channel
     // it has; the main ports' first two channels point into the shared memory
     // instead, block by block.
@@ -391,6 +693,59 @@ private:
     {
         const auto* self = static_cast<const ClapPlugin*>(list->ctx);
         return &self->events_[self->order_[index]].header;
+    }
+
+    // Audio thread: an event from the plugin. Only what it does to a parameter as a
+    // whole matters here.
+    static bool take_event(const clap_output_events_t* list, const clap_event_header_t* event)
+    {
+        auto* const self = static_cast<ClapPlugin*>(list->ctx);
+        if (event->space_id != CLAP_CORE_EVENT_SPACE_ID) {
+            return true;
+        }
+        PluginEdit edit;
+        if (event->type == CLAP_EVENT_PARAM_VALUE) {
+            const auto& value = *reinterpret_cast<const clap_event_param_value_t*>(event);
+            if (value.note_id >= 0 || value.key >= 0) {
+                return true;
+            }
+            edit = {.parameter = value.param_id, .value = value.value};
+        } else if (event->type == CLAP_EVENT_PARAM_GESTURE_BEGIN
+                   || event->type == CLAP_EVENT_PARAM_GESTURE_END) {
+            const auto& gesture = *reinterpret_cast<const clap_event_param_gesture_t*>(event);
+            edit = {.kind = event->type == CLAP_EVENT_PARAM_GESTURE_BEGIN ? PluginEdit::Kind::begin
+                                                                          : PluginEdit::Kind::end,
+                    .parameter = gesture.param_id};
+        } else {
+            return true;
+        }
+        if (!self->audio_edits_.try_push(edit)) {
+            // The main thread is far behind: it asks for the values instead.
+            self->values_changed_.store(true, std::memory_order_release);
+        }
+        return true;
+    }
+
+    void collect_edits() override
+    {
+        // Before the edits are taken, so one that did not fit is not missed.
+        const bool ask = values_changed_.exchange(false, std::memory_order_acq_rel);
+        while (const auto edit = audio_edits_.try_pop()) {
+            add_edit(edit->kind, edit->parameter, edit->value);
+        }
+        if (!ask || params_ == nullptr || params_->count == nullptr || params_->get_info == nullptr
+            || params_->get_value == nullptr) {
+            return;
+        }
+        const std::uint32_t total = params_->count(plugin_);
+        for (std::uint32_t index = 0; index < total; ++index) {
+            clap_param_info_t info{};
+            double value = 0.0;
+            if (params_->get_info(plugin_, index, &info)
+                && params_->get_value(plugin_, info.id, &value)) {
+                add_edit(PluginEdit::Kind::reported, info.id, value);
+            }
+        }
     }
 
     // Whether the plugin's first note port, where its notes go, takes them as
@@ -449,7 +804,19 @@ private:
     std::string version_{engine::version()};
     clap_host_t host_{};
     const clap_plugin_t* plugin_ = nullptr;
+    const clap_plugin_params_t* params_ = nullptr; // null if it has none
+    const std::thread::id main_thread_ = std::this_thread::get_id();
+    EditorRequests editor_requests_;
+    EditorWindow* editor_window_ = nullptr; // what its editor is in
+#ifndef _WIN32
+    std::vector<std::pair<int, MainLoopWork::Id>> files_;
+#endif
     std::atomic<bool> callback_requested_{false};
+    std::atomic<bool> flush_requested_{false};
+    // Its values are to be asked for, as they changed in a way not told.
+    std::atomic<bool> values_changed_{false};
+    // From the audio thread to the main thread.
+    engine::SpscQueue<PluginEdit, 1024> audio_edits_;
 
     std::vector<Port> inputs_;
     std::vector<Port> outputs_;

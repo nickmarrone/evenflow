@@ -40,6 +40,9 @@ jobs:
           libxcomposite-dev libxrender-dev libxi-dev
           libasound2-dev libgl-dev
 
+      - name: Install the desktop of the plugin editors' tests
+        run: sudo apt-get install -y xvfb
+
       # Headers and libjack only: CI has no JACK server, so the JACK client's
       # tests skip.
       - name: Install JACK development files

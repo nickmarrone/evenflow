@@ -6,6 +6,7 @@
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
+#include <evenflow/app/plugin_editors_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -31,7 +32,8 @@ namespace evenflow::app {
 // (CV-30) has a CV output, a rate and a pulse width (CV-31). The add buttons
 // stay in view at the right; the cards scroll sideways when they do not fit.
 // An Instrument and each effect have a Parameters button, which opens the
-// generic parameter panel for that plugin in a window of its own (PLG-20).
+// generic parameter panel for that plugin in a window of its own (PLG-20), and an
+// Editor button, which opens the plugin's own window (PLG-30).
 //
 // A picker or menu stays open while the Grid changes under it: the choice is
 // made on the track it was opened for, found by id when it is made, and does
@@ -56,8 +58,8 @@ public:
 
     // The parameter window passes the keys it does not use to `keys`.
     // A CV level's card maps to it through `modulation` (MOD-10).
-    ChainView(ChainModel& model, ModulationModel& modulation, const PluginCatalog& catalog,
-              juce::KeyListener& keys);
+    ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors,
+              const PluginCatalog& catalog, juce::KeyListener& keys);
     ~ChainView() override;
 
     ChainView(const ChainView&) = delete;
@@ -102,6 +104,7 @@ private:
 
     ChainModel& model_;
     ModulationModel& modulation_;
+    PluginEditorsModel& editors_;
     const PluginCatalog& catalog_;
     juce::KeyListener& keys_;
     ChainModel::View view_;

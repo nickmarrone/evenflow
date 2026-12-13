@@ -115,6 +115,26 @@ TEST_CASE("The panel lists every parameter except hidden and read-only ones, in 
     CHECK(view.rows[2].control.decimals == 0);
 }
 
+TEST_CASE("The panel follows a value that changes in the plugin, within its range",
+          "[app][PLG-22]")
+{
+    FakePlugin plugin = synth();
+    ParameterSource source = plugin.source();
+    std::optional<double> resonance = 0.75;
+    source.value = [&resonance](DeviceId which, std::uint32_t id) {
+        return which == device && id == 1 ? resonance : std::nullopt;
+    };
+    ParameterPanelModel model(source);
+    model.open(device, "Synth");
+    CHECK(model.view().rows[0].value == 1000.0); // not known: as it was read
+    CHECK(model.view().rows[1].value == 0.75);
+    resonance = 7.0;
+    CHECK(model.view().rows[1].value == 1.0);
+    resonance = std::nullopt; // the plugin is gone
+    CHECK(model.view().rows[1].value == 0.25);
+    CHECK(plugin.lists == 1);
+}
+
 TEST_CASE("The search keeps the parameters whose name or group has every word typed, in any case",
           "[app][PLG-20]")
 {

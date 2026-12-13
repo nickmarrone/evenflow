@@ -13,6 +13,8 @@ namespace evenflow::app {
 //
 // - frees what the audio thread has finished with, and puts plugins that have
 //   loaded in the background in play (PLG-13);
+// - takes what plugins did to their own parameters, such as when the user moves a
+//   control in a plugin's editor, so that the app has their values (PLG-22);
 // - keeps the status up to date (UI-22): the problems the engine posts, and
 //   the ones that hold in the open Project (missing media and plugins,
 //   refused plugin state, a failing autosave). When another Project is

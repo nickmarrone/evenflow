@@ -347,11 +347,32 @@ public:
     // last. False, doing nothing, if the device has no plugin loaded, or the
     // plugin no such parameter.
     bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
-    // One of them as the engine knows it, its value the one last set; none if
-    // the device has no plugin loaded, or the plugin no such parameter. Does not
-    // ask the Sandbox.
+    // Takes over the values the plugins gave their own parameters, as when the
+    // user moves a control in a plugin's editor (PLG-22), and returns what the
+    // plugins did since the last call, in the order each did it: gestures and the
+    // values that were news. Call it regularly; it does not wait for a Sandbox.
+    [[nodiscard]] std::vector<DevicePluginEdit> take_plugin_edits();
+    // One of them as the engine knows it, its value the one last set, here or (as
+    // of take_plugin_edits()) in the plugin's editor; none if the device has no
+    // plugin loaded, or the plugin no such parameter. Does not ask the Sandbox.
     [[nodiscard]] std::optional<PluginParameter>
     plugin_parameter(DeviceId device, std::uint32_t parameter) const;
+
+    // Opens the editor of the plugin of `device` in a floating window titled
+    // `title`, or brings the one it has to the front (PLG-30). `owner` is as in
+    // Sandbox::open_editor(). It waits for the plugin, so UI thread only. Throws
+    // SandboxError, saying why: the plugin has no editor, or none is loaded.
+    void open_plugin_editor(DeviceId device, const std::string& title, std::uint64_t owner = 0);
+    // Closes it, or gives it another title; nothing without one. Throw SandboxError
+    // if the Sandbox does not answer.
+    void close_plugin_editor(DeviceId device);
+    void title_plugin_editor(DeviceId device, const std::string& title);
+    // The plugins with their editor open, shown or hidden, and which it is. The user
+    // may close one at any time. Neither waits for a Sandbox.
+    [[nodiscard]] std::vector<DeviceId> plugin_editors() const;
+    [[nodiscard]] PluginEditorState plugin_editor_state(DeviceId device) const;
+    // Shows all of those, or hides them for later. Throws SandboxError as above.
+    void show_plugin_editors(bool show);
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A

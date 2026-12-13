@@ -29,6 +29,7 @@ add_executable(evenflow_tests
     app/output_latency_test.cpp
     app/parameter_panel_model_test.cpp
     app/plugin_catalog_test.cpp
+    app/plugin_editors_model_test.cpp
     app/plugin_locations_test.cpp
     app/plugin_manager_test.cpp
     app/plugin_scan_service_test.cpp
@@ -119,6 +120,8 @@ add_executable(evenflow_tests
     plugins/recorder_log_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
+    plugins/plugin_editor_test.cpp
+    plugins/plugin_edits_test.cpp
     plugins/latency_compensation_test.cpp
     plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp
@@ -128,6 +131,7 @@ add_executable(evenflow_tests
     plugins/sandbox_crash_test.cpp
     plugins/sandbox_modes_test.cpp
     plugins/sandbox_test.cpp
+    plugins/test_desktop.cpp
     plugins/vst3_plugins_test.cpp
     third_party/clap_test.cpp
     third_party/rubberband_test.cpp
@@ -153,6 +157,12 @@ target_link_libraries(evenflow_tests PRIVATE
     evenflow::third_party::vst3
     evenflow_test_plugin_host
 )
+
+# The tests of the plugins' editors look at their windows.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(X11 REQUIRED)
+    target_link_libraries(evenflow_tests PRIVATE X11::X11)
+endif()
 
 # The JACK client's tests need libjack's headers, and a running JACK server to
 # do more than skip.

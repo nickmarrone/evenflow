@@ -75,6 +75,54 @@ inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_
                                                               param_crash_mode};
 inline constexpr std::array<std::uint32_t, 2> latent_param_ids{param_gain, param_latency};
 
+// What a plugin does to its own parameters when its Mode becomes `mode`, if a test
+// asked for that (recorder_log.hpp).
+struct ScriptedEdit
+{
+    enum class Kind
+    {
+        begin,
+        value,
+        end,
+        // The parameter gets the value without the host being told which: only that
+        // values changed.
+        silent,
+    };
+    Kind kind;
+    std::uint32_t param;
+    double value;  // plain
+};
+inline constexpr std::array<ScriptedEdit, 4> drag_edits{{
+    // A drag of the Gain control.
+    {ScriptedEdit::Kind::begin, param_gain, 0.0},
+    {ScriptedEdit::Kind::value, param_gain, -6.0},
+    {ScriptedEdit::Kind::value, param_gain, -24.0},
+    {ScriptedEdit::Kind::end, param_gain, 0.0},
+}};
+inline constexpr std::array<ScriptedEdit, 2> preset_edits{{
+    // A preset picked from a menu.
+    {ScriptedEdit::Kind::silent, param_gain, -12.0},
+    {ScriptedEdit::Kind::silent, param_tone, 0.75},
+}};
+inline constexpr std::array<ScriptedEdit, 2> hold_edits{{
+    // Gain taken hold of, moved and not let go.
+    {ScriptedEdit::Kind::begin, param_gain, 0.0},
+    {ScriptedEdit::Kind::value, param_gain, -36.0},
+}};
+constexpr std::span<const ScriptedEdit> scripted_edits(double mode)
+{
+    if (mode == 1.0) {
+        return drag_edits;
+    }
+    if (mode == 2.0) {
+        return preset_edits;
+    }
+    if (mode == 3.0) {
+        return hold_edits;
+    }
+    return {};
+}
+
 struct PluginSpec
 {
     std::string_view slug;  // names the bundle: evenflow-test-<slug>
