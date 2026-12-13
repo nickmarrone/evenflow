@@ -16,7 +16,7 @@ Tests that need a JACK server skip without one (as in CI); under PipeWire, run t
 
 On Linux the tests of plugin editors (PLG-30) open their windows in an Xvfb of their own (package `xvfb`), never in your session, and skip without one. Set `EVENFLOW_XVFB` to use one that is not on the `PATH`.
 
-`ctest --preset debug -j4 -L vcv` runs the VCV Rack tests (TEST-3, Linux, local only): a private PipeWire daemon with a dummy driver (never your session or hardware), a headless Rack with a temporary user folder, and the app's JACK client. They skip where Rack, `pipewire` or `pw-jack` is missing. Rack is found through `EVENFLOW_RACK_DIR`, the CMake option `EVENFLOW_VCV_RACK_DIR`, or `~/bin/Rack2Free`. The harness is in `tests/vcv/`; the fixed patch is `tests/vcv/dc_loopback.json`.
+`ctest --preset debug -j4 -L vcv` runs the VCV Rack tests (TEST-3, Linux, local only): a private PipeWire daemon with a dummy driver (never your session or hardware), a headless Rack with a temporary user folder, and the app's JACK client. They skip where Rack, `pipewire` or `pw-jack` is missing. Rack is found through `EVENFLOW_RACK_DIR`, the CMake option `EVENFLOW_VCV_RACK_DIR`, or `~/bin/Rack2Free`. The harness and its fixed patches are in `tests/vcv/`; acceptance scenarios 5 and 6 are in `tests/vcv/vcv_scenarios_test.cpp`.
 
 Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
 

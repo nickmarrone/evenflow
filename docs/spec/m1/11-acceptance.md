@@ -17,7 +17,9 @@ Milestone 1 is done when every *must* in the milestone 1 files holds, each is co
 3. **MIDI to plugin.** A MIDI clip imported from `.mid` plays a CLAP instrument and a VST3 instrument; the test plugin receives every note at the right sample offset.
 4. **LFO everywhere.** One LFO drives, at once, a track's volume (Offset), a CLAP plugin parameter (Range), a VST3 plugin parameter and a CV output. The CV output measured through the loopback matches the LFO shape within 0.1 % of the span.
 5. **Poly CV in VCV Rack.** A 4-voice pitch/gate device plays a chord into VCV Rack; Rack's oscillators measure the expected frequencies within 1 cent after calibration, and gates line up with the audio click within one sample.
+   - *Detail (proposed).* Rack's voltages are exact, so the patch puts each pitch output off by a gain and an offset of its own, and the test calibrates them from what comes back, as a user with a meter would ([CV-3](07-cv-and-sync.md)).
 6. **Clock out.** Clock and reset out drive VCV Rack's clocked sequencer for 10 minutes at 120 BPM without losing or gaining a step.
+   - *Detail (proposed).* Evenflow and Rack render the ten minutes together as fast as they can, frame for frame as in real time, so that the test takes seconds and no busy moment of the computer can spoil it.
 7. **MIDI clock round trip.** Evenflow sends MIDI clock through a loopback MIDI port to a second Evenflow instance following it; after a tempo change from 120 to 90 BPM, the follower settles within two beats.
 8. **Crashing plugin.** The crash-on-command plugin crashes during playback: audio continues on every other track, the plugin shows as crashed, and reloading it restores its state.
 9. **Save, quit, reopen.** A Project using all of the above saves, reopens identically (the document compares equal), and a forced kill during playback loses at most the last autosave interval.

@@ -19,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <string_view>
 #include <thread>
 
 extern char** environ;
@@ -295,8 +296,8 @@ std::set<std::string> GraphProbe::clients() const
 
 namespace {
 
-// Everything PipeWire's daemon gets: a dummy driver, and only the modules that
-// clients need to connect and make ports. No ALSA, no device, no session
+// Everything PipeWire's daemon gets: a dummy driver (DRIVER_PACE is replaced by
+// its pace), and only the modules that clients need to connect and make ports. No ALSA, no device, no session
 // manager, nothing that could reach hardware.
 constexpr const char* private_config = R"(context.properties = {
     core.daemon = true
@@ -331,6 +332,7 @@ context.objects = [
         node.name = Dummy-Driver
         node.group = pipewire.dummy
         priority.driver = 20000
+        DRIVER_PACE
       }
     }
 ]
@@ -359,6 +361,15 @@ std::vector<std::string> base_environment()
     return result;
 }
 
+std::string config_for(Pace pace)
+{
+    static constexpr std::string_view place = "DRIVER_PACE";
+    std::string config = private_config;
+    config.replace(config.find(place), place.size(),
+                   pace == Pace::unbounded ? "node.freewheel = true" : "");
+    return config;
+}
+
 bool libjack_is_pipewires()
 {
     Dl_info info{};
@@ -370,7 +381,7 @@ bool libjack_is_pipewires()
 
 } // namespace
 
-PrivatePipeWire::PrivatePipeWire() : runtime_("pw")
+PrivatePipeWire::PrivatePipeWire(Pace pace) : runtime_("pw")
 {
     const auto pipewire = find_in_path("pipewire");
     const auto pw_jack = find_in_path("pw-jack");
@@ -389,7 +400,7 @@ PrivatePipeWire::PrivatePipeWire() : runtime_("pw")
     const fs::path socket = runtime_.path() / "pipewire-0";
     const fs::path config_home = runtime_.path() / "config";
     fs::create_directories(config_home);
-    write_file(runtime_.path() / "pipewire.conf", private_config);
+    write_file(runtime_.path() / "pipewire.conf", config_for(pace));
 
     environment_ = base_environment();
     environment_.push_back("XDG_RUNTIME_DIR=" + runtime_.path().string());
@@ -609,45 +620,114 @@ std::string RackProcess::log_tail() const
 
 // ---- AppSide ------------------------------------------------------------------
 
+namespace {
+
+double volts_of(float sample)
+{
+    return static_cast<double>(sample) * engine::default_cv_span_volts;
+}
+
+} // namespace
+
+// Between the client and the engine. What the audio thread keeps is in memory
+// given beforehand, and counted by an atomic the test reads first.
 class AppSide::Tap final : public engine::AudioCallback {
 public:
-    explicit Tap(engine::Engine& engine) : engine_(engine) {}
+    Tap(engine::Engine& engine, std::uint32_t channels, const Watched& watched)
+        : latest(channels), recorded(channels), engine_(engine)
+    {
+        for (const std::uint32_t c : watched.inputs) {
+            inputs.push_back(std::make_unique<Watch>(c));
+        }
+        for (const std::uint32_t c : watched.outputs) {
+            outputs.push_back(std::make_unique<Watch>(c));
+        }
+    }
+
+    struct Watch {
+        explicit Watch(std::uint32_t channel_) : channel(channel_), kept(max_changes) {}
+
+        void follow(const float* samples, std::uint32_t count, std::uint64_t first) noexcept
+        {
+            for (std::uint32_t n = 0; n < count; ++n) {
+                const std::size_t used = changes.load(std::memory_order_relaxed);
+                if (samples[n] != last && used < kept.size()) {
+                    kept[used] = {first + n, volts_of(samples[n])};
+                    changes.store(used + 1, std::memory_order_release);
+                    last = samples[n];
+                }
+            }
+        }
+        [[nodiscard]] std::vector<Change> so_far() const
+        {
+            const auto used = static_cast<std::ptrdiff_t>(changes.load(std::memory_order_acquire));
+            return {kept.begin(), kept.begin() + used};
+        }
+
+        std::uint32_t channel;
+        std::vector<Change> kept;
+        std::atomic<std::size_t> changes{0};
+        float last = 0.0f;
+    };
 
     void prepare(const engine::AudioFormat& format) override { engine_.prepare(format); }
     void process(const engine::AudioBlock& block) noexcept override
     {
-        for (std::size_t c = 0; c < block.inputs.size() && c < latest.size(); ++c) {
-            if (block.frames > 0) {
+        const std::uint64_t first = frames.load(std::memory_order_relaxed);
+        if (block.frames > 0) {
+            for (std::size_t c = 0; c < latest.size(); ++c) {
                 latest[c].store(block.inputs[c][block.frames - 1], std::memory_order_relaxed);
             }
         }
+        for (const auto& watch : inputs) {
+            watch->follow(block.inputs[watch->channel], block.frames, first);
+        }
+        if (recording.load(std::memory_order_acquire)) {
+            const std::size_t done = recorded_frames.load(std::memory_order_relaxed);
+            const std::size_t count =
+                std::min<std::size_t>(block.frames, recorded.front().size() - done);
+            for (std::size_t c = 0; c < recorded.size(); ++c) {
+                std::copy_n(block.inputs[c], count, recorded[c].data() + done);
+            }
+            recorded_frames.store(done + count, std::memory_order_release);
+        }
         engine_.process(block);
-        blocks.fetch_add(1, std::memory_order_relaxed);
+        for (const auto& watch : outputs) {
+            watch->follow(block.outputs[watch->channel], block.frames, first);
+        }
+        frames.store(first + block.frames, std::memory_order_release);
     }
     void release() noexcept override { engine_.release(); }
 
-    std::array<std::atomic<float>, AppSide::channels> latest{};
-    std::atomic<std::uint64_t> blocks{0};
+    std::vector<std::atomic<float>> latest;
+    std::atomic<std::uint64_t> frames{0};
+    std::vector<std::vector<float>> recorded;
+    std::atomic<bool> recording{false};
+    std::atomic<std::size_t> recorded_frames{0};
+    std::vector<std::unique_ptr<Watch>> inputs;
+    std::vector<std::unique_ptr<Watch>> outputs;
+
+    static std::vector<Change> changes_of(const std::vector<std::unique_ptr<Watch>>& watches,
+                                          std::uint32_t channel)
+    {
+        for (const auto& watch : watches) {
+            if (watch->channel == channel) {
+                return watch->so_far();
+            }
+        }
+        throw HarnessError("channel " + std::to_string(channel) + " is not watched");
+    }
 
 private:
     engine::Engine& engine_;
 };
 
-AppSide::AppSide()
-    : project_name_((fs::temp_directory_path() / "evenflow-vcv-project").string()),
-      project_(project_name_, 1),
-      track_(project_.add_audio_track("Audio")),
-      pitch_device_(
-          project_.add_device(track_, engine::CvLevelDevice{.output = "Pitch", .level_volts = 0.0})),
-      mod_device_(project_.add_device(track_,
-                                      engine::CvLevelDevice{.output = "Mod", .level_volts = 0.0}))
+AppSide::AppSide(std::uint32_t channels, Watched watched)
+    : channels_(channels), tap_(std::make_unique<Tap>(engine_, channels, watched))
 {
-    engine_.set_cv_outputs({{"Pitch", 2, engine::default_cv_span_volts},
-                            {"Mod", 3, engine::default_cv_span_volts}});
-    engine_.update(project_);
-    tap_ = std::make_unique<Tap>(engine_);
     app::JackClientOptions options;
     options.client_name = client_name;
+    options.output_names.clear();
     for (std::uint32_t c = 1; c <= channels; ++c) {
         options.input_names.push_back("In " + std::to_string(c));
         options.output_names.push_back("Out " + std::to_string(c));
@@ -661,17 +741,9 @@ AppSide::~AppSide()
     tap_.reset();
 }
 
-void AppSide::send(double pitch_volts, double mod_volts)
-{
-    project_.set_device(track_, pitch_device_, &engine::CvLevelDevice::level_volts, pitch_volts);
-    project_.set_device(track_, mod_device_, &engine::CvLevelDevice::level_volts, mod_volts);
-    engine_.update(project_);
-}
-
 double AppSide::read_volts(std::uint32_t channel) const
 {
-    return static_cast<double>(tap_->latest.at(channel).load(std::memory_order_relaxed))
-           * engine::default_cv_span_volts;
+    return volts_of(tap_->latest.at(channel).load(std::memory_order_relaxed));
 }
 
 bool AppSide::wait_for_volts(std::uint32_t channel, double volts, double tolerance,
@@ -680,9 +752,48 @@ bool AppSide::wait_for_volts(std::uint32_t channel, double volts, double toleran
     return wait_until([&] { return std::fabs(read_volts(channel) - volts) <= tolerance; }, timeout);
 }
 
-std::uint64_t AppSide::blocks() const noexcept
+std::uint64_t AppSide::frames() const noexcept
 {
-    return tap_->blocks.load(std::memory_order_relaxed);
+    return tap_->frames.load(std::memory_order_acquire);
+}
+
+bool AppSide::wait_frames(std::uint64_t count, milliseconds timeout) const
+{
+    const std::uint64_t until = frames() + count;
+    return wait_until([&] { return frames() >= until; }, timeout);
+}
+
+void AppSide::record(std::size_t count)
+{
+    if (tap_->recording.load(std::memory_order_relaxed)) {
+        throw HarnessError("record() is for once only");
+    }
+    for (auto& channel : tap_->recorded) {
+        channel.assign(count, 0.0f);
+    }
+    tap_->recording.store(true, std::memory_order_release);
+}
+
+bool AppSide::wait_recorded(milliseconds timeout) const
+{
+    const std::size_t count = tap_->recorded.front().size();
+    return wait_until(
+        [&] { return tap_->recorded_frames.load(std::memory_order_acquire) == count; }, timeout);
+}
+
+const std::vector<float>& AppSide::recorded(std::uint32_t channel) const
+{
+    return tap_->recorded.at(channel);
+}
+
+std::vector<AppSide::Change> AppSide::input_changes(std::uint32_t channel) const
+{
+    return Tap::changes_of(tap_->inputs, channel);
+}
+
+std::vector<AppSide::Change> AppSide::output_changes(std::uint32_t channel) const
+{
+    return Tap::changes_of(tap_->outputs, channel);
 }
 
 } // namespace evenflow::test::vcv
