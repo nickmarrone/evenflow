@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The properties of the selected clip, and an audio clip's waveform with its
+// Anchors (AUD, UI-4). The note editor has tests of its own.
+
+#include "material.hpp"
+#include "steps.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+using namespace evenflow::test::ui;
+
+namespace {
+
+Path in_clip(const std::string& part)
+{
+    return {"component:Clip", part};
+}
+
+// Two bars of a tone at 120 BPM in the first Slot, its clip selected.
+void import_tone(AppWindow& app)
+{
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    app.wait_value(in_clip("editor:Name"), "tone");
+    app.wait_value({"component:Clip", "Waveform", "wave:Peaks"},
+                   "596 of 596"); // the whole file is drawn
+}
+
+void enter_and_wait(AppWindow& app, const std::string& field, const std::string& typed,
+                    const std::string& shown)
+{
+    INFO(field);
+    app.enter(in_clip("editor:" + field), typed);
+    app.wait_value(in_clip("editor:" + field), shown);
+}
+
+void pick_for(AppWindow& app, const std::string& button, const std::string& item,
+              const std::string& shown)
+{
+    INFO(button);
+    app.click(in_clip("button:" + button));
+    app.pick({item});
+    app.wait_value(in_clip("button:" + button), shown);
+}
+
+bool is_enabled(const Part& part)
+{
+    return part.enabled;
+}
+
+bool is_disabled(const Part& part)
+{
+    return !part.enabled;
+}
+
+const Path waveform{"component:Clip", "Waveform"};
+
+Path anchor(int number)
+{
+    return {"component:Clip", "Waveform", "anchor:Anchor " + std::to_string(number)};
+}
+
+} // namespace
+
+TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD-45][AUD-47][UI-4]")
+{
+    AppWindow app;
+    app.click({"Show the clip"});
+    CHECK(app.value(in_clip("Hint")) == "Select a clip to see its properties.");
+    import_tone(app);
+
+    enter_and_wait(app, "Name", "Drone", "Drone");
+    app.wait_value({"Grid", "slot:Audio 1, 1"}, "Drone");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("editor:Name"), "tone");
+
+    pick_for(app, "Colour", "Teal", "Teal");
+    pick_for(app, "Colour", "Track's colour", "Colour");
+    pick_for(app, "Launch quantization", "1/4", "Launch: 1/4");
+    pick_for(app, "Launch quantization", "Global", "Launch: Global");
+    pick_for(app, "Time signature", "3/4", "3/4");
+    pick_for(app, "Time signature", "Project's", "Project's");
+
+    app.click(in_clip("Active"));
+    wait_off(app, in_clip("Active"));
+    app.press("ctrl+z");
+    wait_on(app, in_clip("Active"));
+    app.click(in_clip("Declick"));
+    wait_off(app, in_clip("Declick"));
+}
+
+TEST_CASE("A clip's region and loop are typed", "[ui][AUD-11][AUD-12][AUD-41][AUD-42]")
+{
+    AppWindow app;
+    import_tone(app);
+    CHECK(app.value(in_clip("editor:Start")) == "1.1");
+    CHECK(app.value(in_clip("editor:End")) == "3.1");
+    enter_and_wait(app, "Start", "1.3", "1.3");
+    app.wait_value({"component:Clip", "Waveform", "marker:Start"}, "25.0 %");
+
+    enter_and_wait(app, "Loop length", "1 bar", "1 bar");
+    enter_and_wait(app, "Loop start", "2.1", "2.1");
+    app.wait_value({"component:Clip", "Waveform", "marker:Loop"}, "50.0 % to 100.0 %");
+    app.click(in_clip("toggle:Loop"));
+    wait_off(app, in_clip("toggle:Loop"));
+    app.wait_gone({"component:Clip", "Waveform", "marker:Loop"});
+    enter_and_wait(app, "End", "2.1", "2.1");
+    app.wait_value({"component:Clip", "Waveform", "marker:End"}, "50.0 %");
+
+    // Nonsense is refused in words, and the field says what still holds.
+    app.enter(in_clip("editor:Start"), "soon");
+    app.wait_until(in_clip("Message"), "says why", says_something);
+    app.wait_value(in_clip("editor:Start"), "1.3");
+    app.enter(in_clip("editor:Start"), "1.2");
+    app.wait_gone(in_clip("Message"));
+
+    // Escape leaves the field as it was.
+    app.click(in_clip("editor:End"));
+    app.type("9");
+    app.press("escape");
+    app.wait_value(in_clip("editor:End"), "2.1");
+
+    // Without Stretch the positions are times in the file, and there is no loop.
+    app.click(in_clip("Stretch"));
+    wait_off(app, in_clip("Stretch"));
+    app.wait_value(in_clip("editor:Start"), "0.000 s");
+    enter_and_wait(app, "Start", "0.5", "0.500 s");
+    enter_and_wait(app, "End", "3", "3.000 s");
+    CHECK_FALSE(app.part(in_clip("toggle:Loop")).enabled);
+    CHECK_FALSE(app.part(in_clip("editor:Loop start")).enabled);
+}
+
+TEST_CASE("A clip's gain, pitch and Stretch mode are set",
+          "[ui][AUD-10][AUD-30][AUD-31][AUD-43][AUD-44][UI-21]")
+{
+    AppWindow app;
+    import_tone(app);
+    struct Setting {
+        const char* name;
+        const char* typed;
+        const char* shown;
+        const char* start;
+    };
+    for (const Setting& setting : std::vector<Setting>{{"Gain", "-9", "-9.0 dB", "0.0 dB"},
+                                                       {"Transpose", "7", "7 st", "0 st"},
+                                                       {"Detune", "-25", "-25 ct", "0 ct"}}) {
+        INFO(setting.name);
+        const Path slider = in_clip(std::string{"slider:"} + setting.name);
+        CHECK(app.value(slider) == setting.start);
+        app.set(slider, setting.typed);
+        app.wait_value(slider, setting.shown);
+        app.double_click_at(slider, {20, 13});
+        app.wait_value(slider, setting.start);
+    }
+    app.click(in_clip("Keep formants"));
+    wait_on(app, in_clip("Keep formants"));
+
+    // Repitch has the tempo move the pitch, so there is no other way to.
+    pick_for(app, "Stretch mode", "Repitch", "Repitch");
+    for (const char* part : {"slider:Transpose", "slider:Detune", "Keep formants"}) {
+        app.wait_until(in_clip(part), "is off", is_disabled);
+    }
+    pick_for(app, "Stretch mode", "High quality", "High quality");
+    app.wait_until(in_clip("slider:Transpose"), "is on", is_enabled);
+    app.click(in_clip("Stretch"));
+    app.wait_until(in_clip("button:Stretch mode"), "is off", is_disabled);
+    app.wait_until(in_clip("slider:Transpose"), "is off", is_disabled);
+}
+
+TEST_CASE("The source tempo is typed, halved, doubled and fitted to bars",
+          "[ui][AUD-23][AUD-25][AUD-26]")
+{
+    AppWindow app;
+    import_tone(app);
+    enter_and_wait(app, "Source tempo", "100", "100.00");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("editor:Source tempo"), "120.00");
+    app.click(in_clip("Halve the tempo"));
+    app.wait_value(in_clip("editor:Source tempo"), "60.00");
+    app.click(in_clip("Double the tempo"));
+    app.wait_value(in_clip("editor:Source tempo"), "120.00");
+    app.click(in_clip("Fit to bars"));
+    app.pick({"4 bars"});
+    app.wait_value(in_clip("editor:Source tempo"), "240.00");
+    app.right_click_at(waveform, {300, 150});
+    app.pick({"Fit to", "1 bar"});
+    app.wait_value(in_clip("editor:Source tempo"), "60.00");
+}
+
+TEST_CASE("Anchors are added, slid, moved and deleted on the waveform",
+          "[ui][AUD-21][AUD-22][AUD-24]")
+{
+    AppWindow app;
+    import_tone(app);
+    app.double_click_at(waveform, {150, 150});
+    app.wait_for(anchor(3));
+    app.wait_value(anchor(2), "25.2 %");
+
+    // Slid, it is at another place in the file; the music stays.
+    app.drag_at(waveform, {150, 100}, {180, 100});
+    app.wait_until(anchor(2), "has slid", [](const Part& part) { return part.value == "30.2 %"; });
+    app.press("ctrl+z");
+    app.wait_value(anchor(2), "25.2 %");
+
+    // Moved, the music is at another place; the Anchor keeps its own.
+    enter_and_wait(app, "Start", "1.3", "1.3");
+    const Path start{"component:Clip", "Waveform", "marker:Start"};
+    app.wait_value(start, "25.0 %");
+    app.drag_at(waveform, {150, 100}, {300, 100}, "shift");
+    app.wait_value(start, "12.6 %");
+    CHECK(app.value(anchor(2)) == "25.2 %");
+    app.press("ctrl+z");
+    app.wait_value(start, "25.0 %");
+
+    // The last one moved re-times the whole clip.
+    CHECK(app.value(in_clip("editor:Source tempo")) == "120.00");
+    app.drag_at(waveform, {595, 100}, {297, 100}, "shift");
+    app.wait_value(in_clip("editor:Source tempo"), "60.00");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("editor:Source tempo"), "120.00");
+    enter_and_wait(app, "Start", "1.1", "1.1");
+
+    app.right_click_at(waveform, {150, 100});
+    app.pick({"Delete Anchor"});
+    app.wait_gone(anchor(3));
+    app.right_click_at(waveform, {300, 100});
+    app.pick({"Add Anchor here"});
+    app.wait_for(anchor(3));
+    app.right_click_at(waveform, {75, 100});
+    app.pick({"Set downbeat here"});
+    // What was before it goes: the file plays from there, and the Anchor is the first.
+    app.wait_value(anchor(1), "12.6 %");
+    app.wait_value(start, "12.6 %");
+    CHECK(app.value(in_clip("editor:Start")) == "1.1");
+}

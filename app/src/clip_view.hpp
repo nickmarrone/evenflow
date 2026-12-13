@@ -123,6 +123,8 @@ private:
     // What an edit said.
     void done(std::string message);
 
+    // On the button: the clip's colour, and its name.
+    void show_colour();
     void show_colours();
     void show_signatures();
     void show_quantizations();

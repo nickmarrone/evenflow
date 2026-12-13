@@ -200,12 +200,14 @@ if(EVENFLOW_WITH_JACK)
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
+        ui/chain_view_test.cpp
+        ui/clip_view_test.cpp
+        ui/desktop.cpp
         ui/explore.cpp
         ui/grid_view_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
-        ui/chain_view_test.cpp
-        ui/desktop.cpp
+        ui/modulation_view_test.cpp
         ui/png_writer.cpp
         ui/transport_bar_test.cpp
     )

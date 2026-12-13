@@ -49,6 +49,8 @@ inline void import_file(AppWindow& app, const std::filesystem::path& file, const
 {
     app.drop_file(file, {"Grid", "slot:" + slot});
     app.wait_value({"Grid", "slot:" + slot}, file.stem().string());
+    app.wait_until({"Grid", "slot:" + slot}, "is selected",
+                   [](const Part& part) { return part.selected; });
 }
 
 // Presses the launch edge of a Slot or a Scene.

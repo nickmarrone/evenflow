@@ -308,6 +308,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     waveform_.setTitle("Waveform");
     editor_.setTitle("Notes");
     add_button(colour_, "The clip's colour");
+    colour_.setTitle("Colour");
     colour_.onClick = [this] { show_colours(); };
     add_button(signature_, "The clip's time signature, for display");
     signature_.onClick = [this] { show_signatures(); };
@@ -516,11 +517,7 @@ void ClipView::refresh()
     }
     active_.setToggleState(view_.active, juce::dontSendNotification);
     loop_.setToggleState(view_.loop, juce::dontSendNotification);
-    const auto look = getLookAndFeel().findColour(juce::TextButton::buttonColourId);
-    colour_.setColour(juce::TextButton::buttonColourId,
-                      view_.colour ? juce::Colour(view_.colour->red, view_.colour->green,
-                                                  view_.colour->blue)
-                                   : look);
+    show_colour();
     signature_.setButtonText(view_.time_signature
                                  ? juce::String(time_signature_name(*view_.time_signature))
                                  : juce::String("Project's"));
@@ -550,6 +547,22 @@ void ClipView::refresh()
             component->setEnabled(!view_.anchors.empty());
         }
     }
+}
+
+void ClipView::show_colour()
+{
+    juce::String name = "Colour";
+    juce::Colour back = getLookAndFeel().findColour(juce::TextButton::buttonColourId);
+    juce::Colour text = getLookAndFeel().findColour(juce::TextButton::textColourOffId);
+    if (view_.colour) {
+        const auto named = std::ranges::find(colour_choices(), *view_.colour, &NamedColour::colour);
+        name = named != colour_choices().end() ? juce::String(named->name) : name;
+        back = juce::Colour(view_.colour->red, view_.colour->green, view_.colour->blue);
+        text = back.contrasting();
+    }
+    colour_.setButtonText(name);
+    colour_.setColour(juce::TextButton::buttonColourId, back);
+    colour_.setColour(juce::TextButton::textColourOffId, text);
 }
 
 void ClipView::resized()

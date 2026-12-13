@@ -1327,7 +1327,11 @@ void GridView::choose_file(Cell cell)
 
 void GridView::import(Cell cell, const juce::File& file)
 {
-    show_message(model_.import_file(cell.track, cell.scene, path_of(file)));
+    const std::string problem = model_.import_file(cell.track, cell.scene, path_of(file));
+    show_message(problem);
+    if (problem.empty()) {
+        model_.select_slot(cell.track, cell.scene);
+    }
     edited();
 }
 

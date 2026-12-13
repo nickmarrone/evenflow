@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Modulation: the LFOs, what they and a voice's outputs are mapped to, and the
+// mappings' settings (MOD, LFO, UI-5, UI-22).
+
+#include "material.hpp"
+#include "steps.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+using namespace evenflow::test::ui;
+
+namespace {
+
+Path in_view(const std::string& part)
+{
+    return {"Modulation", part};
+}
+
+// Adds an LFO to the selected track and waits until it is the Source whose
+// mappings show.
+void add_track_lfo(AppWindow& app, const std::string& name = "LFO 1")
+{
+    app.click(in_view("+ Track LFO"));
+    app.wait_value(in_view("Mappings title"), name + " mappings: none (press Map)");
+}
+
+// Picks a Source to map.
+void pick_source(AppWindow& app, const std::string& source)
+{
+    app.click(in_view("button:Map " + source));
+    app.wait_value(in_view("button:Map " + source), "Cancel");
+}
+
+// Maps a Source to what a click on the target says.
+void map(AppWindow& app, const std::string& source, const Path& target,
+         const std::string& destination, int number = 1)
+{
+    pick_source(app, source);
+    app.click(target);
+    app.wait_value(in_view("Destination " + std::to_string(number)), destination);
+    app.wait_value(in_view("button:Map " + source), "Map");
+}
+
+} // namespace
+
+TEST_CASE("LFOs are added to a track and to the Project, and removed", "[ui][LFO-1][UI-5]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+    app.click(in_view("+ Project LFO"));
+    app.wait_value(in_view("Mappings title"), "Project LFO 1 mappings: none (press Map)");
+    // A click on a Source shows its mappings.
+    app.click(in_view("button:LFO 1"));
+    app.wait_value(in_view("Mappings title"), "LFO 1 mappings: none (press Map)");
+
+    // Another track shows the Project's LFO, and not this track's.
+    add_midi_track(app);
+    app.wait_gone(in_view("button:LFO 1"));
+    CHECK(app.shows(in_view("button:Project LFO 1")));
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_for(in_view("button:LFO 1"));
+
+    app.click(in_view("Remove LFO 1"));
+    app.wait_gone(in_view("button:LFO 1"));
+    app.click(in_view("Remove Project LFO 1"));
+    app.wait_gone(in_view("button:Project LFO 1"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("button:Project LFO 1"));
+}
+
+TEST_CASE("An LFO's settings are set from its row and its panel",
+          "[ui][LFO-2][LFO-3][LFO-4][LFO-5][LFO-6][LFO-7][LFO-8][UI-21]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+
+    for (const char* waveform : {"Triangle", "Ramp up", "Ramp down", "Square", "Random", "Sine"}) {
+        app.choose(in_view("choice:Waveform"), waveform);
+        app.wait_value(in_view("choice:Waveform"), waveform);
+    }
+
+    struct Setting {
+        const char* name;
+        const char* typed;
+        const char* shown;
+        const char* start;
+    };
+    for (const Setting& setting : std::vector<Setting>{{"Shape", "-40", "-40%", "0%"},
+                                                       {"Steps", "5", "5", "Off"},
+                                                       {"Jitter", "30", "30%", "0%"},
+                                                       {"Smooth", "20", "20%", "0%"},
+                                                       {"Level", "50", "50%", "100%"},
+                                                       {"Bias", "-10", "-10%", "0%"},
+                                                       {"Phase", "90", "90°", "0°"}}) {
+        INFO(setting.name);
+        const Path slider = in_view(std::string{"slider:"} + setting.name);
+        CHECK(app.value(slider) == setting.start);
+        app.set(slider, setting.typed);
+        app.wait_value(slider, setting.shown);
+        app.double_click_at(slider, {20, 11});
+        app.wait_value(slider, setting.start);
+    }
+    // Shape and Steps do nothing to a random waveform.
+    app.choose(in_view("choice:Waveform"), "Random");
+    app.wait_until(in_view("slider:Shape"), "is off", [](const Part& part) { return !part.enabled; });
+    CHECK_FALSE(app.part(in_view("slider:Steps")).enabled);
+
+    app.click(in_view("Hold"));
+    wait_on(app, in_view("Hold"));
+    app.click(in_view("Hold"));
+    wait_off(app, in_view("Hold"));
+
+    // In step with the transport, or at a rate of its own.
+    const Path cycle = in_view("choice:LFO 1 rate");
+    for (const char* length : {"1/4 triplet", "8 bars", "1/16"}) {
+        app.choose(cycle, length);
+        app.wait_value(cycle, length);
+    }
+    CHECK_FALSE(app.part(in_view("Retrigger")).enabled);
+    CHECK_FALSE(app.part(in_view("x10")).enabled);
+    app.click(in_view("Sync"));
+    wait_off(app, in_view("Sync"));
+    const Path rate = in_view("slider:LFO 1 rate");
+    app.set(rate, "3.5");
+    app.wait_value(rate, "3.50 Hz");
+    app.click(in_view("x10"));
+    wait_on(app, in_view("x10"));
+    app.wait_value(rate, "35.00 Hz");
+    app.click(in_view("x10"));
+    app.wait_value(rate, "3.50 Hz");
+    app.click(in_view("Retrigger"));
+    CHECK_FALSE(app.shows(in_view("Message")));
+    app.click(in_view("Sync"));
+    wait_on(app, in_view("Sync"));
+    app.wait_value(cycle, "1/16");
+}
+
+TEST_CASE("An LFO is mapped to the mixer, and the mappings are set",
+          "[ui][MOD-1][MOD-2][MOD-3][MOD-4][MOD-5][MOD-6][MOD-10][MIX-6]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+
+    // Picked and let go again.
+    CHECK_FALSE(app.shows({"Mixer", "Map Audio 1 volume"}));
+    pick_source(app, "LFO 1");
+    app.wait_for({"Mixer", "Map Audio 1 volume"});
+    app.click(in_view("button:Map LFO 1"));
+    app.wait_gone({"Mixer", "Map Audio 1 volume"});
+
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    app.wait_for({"Mixer", "Audio 1 volume now"});
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 pan"}, "Audio 1: Pan", 2);
+    app.wait_for({"Mixer", "Audio 1 pan now"});
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 mute"}, "Audio 1: Mute", 3);
+
+    const Path strength = in_view("slider:Audio 1: Volume strength");
+    app.wait_value(strength, "25.0%");
+    app.set(strength, "-60");
+    app.wait_value(strength, "-60.0%");
+    app.double_click_at(strength, {100, 11});
+    app.wait_value(strength, "25.0%");
+    const Path curve = in_view("slider:Audio 1: Volume curve");
+    app.set(curve, "40");
+    app.wait_value(curve, "40%");
+    const Path polarity = in_view("button:Audio 1: Volume polarity");
+    app.click(polarity);
+    app.wait_value(polarity, "Unipolar");
+    app.click(polarity);
+    app.wait_value(polarity, "Bipolar");
+
+    // A Range sets the value, so the control is off.
+    const Path mode = in_view("button:Audio 1: Volume mode");
+    app.click(mode);
+    app.wait_value(mode, "Range");
+    app.wait_until({"Mixer", "slider:Audio 1 volume"}, "is off",
+                   [](const Part& part) { return !part.enabled; });
+    const Path minimum = in_view("slider:Audio 1: Volume minimum");
+    const Path maximum = in_view("slider:Audio 1: Volume maximum");
+    app.set(minimum, "-30");
+    app.wait_value(minimum, "-30.0 dB");
+    app.set(maximum, "-3");
+    app.wait_value(maximum, "-3.0 dB");
+    app.click(mode);
+    app.wait_value(mode, "Offset");
+    app.wait_until({"Mixer", "slider:Audio 1 volume"}, "is on",
+                   [](const Part& part) { return part.enabled; });
+
+    app.click(in_view("Remove Audio 1: Pan"));
+    app.wait_value(in_view("Destination 2"), "Audio 1: Mute");
+    app.wait_gone({"Mixer", "Audio 1 pan now"});
+    app.press("ctrl+z");
+    app.wait_value(in_view("Destination 3"), "Audio 1: Mute");
+}
+
+TEST_CASE("A mapping's strength is mapped to another LFO", "[ui][MOD-7]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    add_track_lfo(app, "LFO 2");
+    pick_source(app, "LFO 2");
+    app.click(in_view("button:LFO 1"));
+    const Path target = in_view("Map Audio 1: Volume strength");
+    app.wait_for(target);
+    app.click(target);
+    app.wait_value(in_view("button:Map LFO 2"), "Map");
+    app.click(in_view("button:LFO 1"));
+    app.wait_for(in_view("Audio 1: Volume strength now"));
+    app.click(in_view("button:LFO 2"));
+    app.wait_value(in_view("Destination 1"), "Strength on Audio 1: Volume (Audio 1: LFO 1)");
+}
+
+TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
+          "[ui][MOD-1][MOD-8][CV-14][CV-20]")
+{
+    AppWindow app{{.prepare = offer_cv_outputs}};
+    add_midi_track(app);
+    widen(app);
+    choose_instrument(app, pitch_and_gate);
+    app.wait_for({"Chain", "component:Voice 1"});
+    app.click({"Chain", "+ CV level"});
+    app.wait_for({"Chain", "component:CV level 1"});
+
+    // The voice's own outputs are Sources.
+    for (const char* source : {"Voice 1 pitch", "Voice 1 gate", "Voice 1 velocity"}) {
+        app.click(in_view(std::string{"button:"} + source));
+        app.wait_value(in_view("Mappings title"),
+                       std::string{source} + " mappings: none (press Map)");
+    }
+    map(app, "Voice 1 velocity", {"Chain", "component:CV level 1", "Map level"},
+        "MIDI 1: CV level (CV 1)");
+    app.wait_for({"Chain", "component:CV level 1", "Level now"});
+
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Chain", "component:Voice 1", "Map pitch"}, "MIDI 1: Voice 1 pitch");
+    app.wait_for({"Chain", "component:Voice 1", "Added to the pitch"});
+}
+
+TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
+          "[ui][PLG-20][PLG-21][MOD-9][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
+    add_midi_track(app);
+    choose_instrument(app, test_instrument + " (CLAP)");
+    app.click({"Chain", "component:Instrument", "Parameters..."});
+    const std::string title = "MIDI 1: " + test_instrument;
+    const Path window{"window:Parameters"};
+    app.wait_for(window);
+    const auto in_window = [&](const std::string& row, const std::string& part) {
+        return Path{"window:Parameters", "component:" + row, part};
+    };
+    app.wait_for(in_window("Gain", "slider:Value"));
+    app.move_window(title, {50, 50}); // beside the main window
+
+    const Path gain = in_window("Gain", "slider:Value");
+    app.set(gain, "0.25");
+    app.wait_value(gain, "0.25");
+    app.click({"window:Parameters", "Refresh"});
+    app.wait_value(gain, "0.25");
+
+    app.enter({"window:Parameters", "Search"}, "gai");
+    app.wait_gone(in_window("Tone", "Name"));
+    CHECK(app.shows(gain));
+    app.enter({"window:Parameters", "Search"}, "nothing like it");
+    app.wait_gone(in_window("Gain", "Name"));
+    app.enter({"window:Parameters", "Search"}, "");
+    app.wait_for(in_window("Tone", "Name"));
+
+    add_track_lfo(app);
+    map(app, "LFO 1", in_window("Gain", "Map"), "MIDI 1: Gain (" + test_instrument + ")");
+    app.wait_for(in_window("Gain", "Value now"));
+    app.close_window(title);
+    app.wait_gone(window);
+}
+
+TEST_CASE("The parameter touched in a plugin's window is mapped", "[ui][PLG-21][MOD-9][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
+    add_midi_track(app);
+    choose_instrument(app, test_instrument + " (CLAP)");
+    add_track_lfo(app);
+    CHECK_FALSE(app.shows(in_view("Touched parameter")));
+    app.click({"Chain", "component:Instrument", "Editor"});
+    const std::string gain = "MIDI 1: Gain (" + test_instrument + ")";
+    const Path touched = in_view("Touched parameter");
+    app.wait_value(touched, "Touched: " + gain);
+    CHECK_FALSE(app.part(touched).enabled);
+    map(app, "LFO 1", touched, gain);
+}
