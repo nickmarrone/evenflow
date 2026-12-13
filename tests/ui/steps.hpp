@@ -5,6 +5,7 @@
 
 #include "app_window.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
@@ -57,6 +58,18 @@ inline void import_file(AppWindow& app, const std::filesystem::path& file, const
 inline void launch(AppWindow& app, const Path& path)
 {
     app.click_at(path, {10, 15});
+}
+
+// Waits for a line of the status area that holds the text.
+inline void wait_problem(const AppWindow& app, const std::string& text)
+{
+    app.wait_until("the status area says " + text, [&] {
+        const Look look = app.look();
+        const auto lines = look.find({"Problems", "line:"});
+        return std::any_of(lines.begin(), lines.end(), [&text](const Part& line) {
+            return line.name.find(text) != std::string::npos;
+        });
+    });
 }
 
 // Makes the main window wide enough to show a long chain whole.

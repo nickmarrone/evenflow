@@ -53,6 +53,18 @@ juce::Rectangle<int> StatusArea::row(std::size_t n) const
     return area.withHeight(row_height).translated(0, static_cast<int>(n) * row_height);
 }
 
+juce::String StatusArea::place_text() const
+{
+    const std::size_t count = model_.entries().size();
+    return juce::String(first() + 1) + " to " + juce::String(std::min(count, first() + rows()))
+           + " of " + juce::String(count);
+}
+
+juce::Rectangle<int> StatusArea::place_bounds() const
+{
+    return row(0).withX(getWidth() - margin_x - place_width).withWidth(place_width);
+}
+
 void StatusArea::paint(juce::Graphics& g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.3f));
@@ -72,10 +84,7 @@ void StatusArea::paint(juce::Graphics& g)
     }
     if (entries.size() > rows()) {
         g.setColour(juce::Colours::lightgrey);
-        g.drawText(juce::String(from + 1) + " to " + juce::String(to) + " of "
-                       + juce::String(entries.size()),
-                   row(0).withX(getWidth() - margin_x - place_width).withWidth(place_width),
-                   juce::Justification::centredRight);
+        g.drawText(place_text(), place_bounds(), juce::Justification::centredRight);
     }
 }
 
@@ -90,6 +99,14 @@ std::vector<PaintedPart> StatusArea::painted_parts() const
         line.value = line.name;
         line.bounds = row(n - first());
         parts.push_back(line);
+    }
+    if (entries.size() > rows()) {
+        PaintedPart place;
+        place.role = "text";
+        place.name = "Place";
+        place.value = place_text();
+        place.bounds = place_bounds();
+        parts.push_back(place);
     }
     return parts;
 }
@@ -134,6 +151,13 @@ void StatusArea::timerCallback()
 {
     if (model_.revision() != drawn_revision_) {
         drawn_revision_ = model_.revision();
+        // Ids only rise, and the newest message is the last.
+        const auto& entries = model_.entries();
+        if (!entries.empty() && entries.back().id > newest_seen_) {
+            newest_seen_ = entries.back().id;
+            scrolled_ = entries.size();
+            scrolled_ = first();
+        }
         repaint();
     }
 }

@@ -212,6 +212,7 @@ if(EVENFLOW_WITH_JACK)
         ui/png_writer.cpp
         ui/project_files_test.cpp
         ui/settings_window_test.cpp
+        ui/status_area_test.cpp
         ui/transport_bar_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE

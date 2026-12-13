@@ -18,7 +18,8 @@ namespace evenflow::app {
 // in the strip at the bottom of the window. It only draws them: Upkeep and
 // whoever else finds a problem list it in the model. It never opens a dialog;
 // click a message to dismiss it. With more messages than it has room for, it
-// says which it shows, and the wheel moves through them.
+// says which it shows, and the wheel moves through them; a new one is brought into
+// sight.
 //
 // The model must outlive the area.
 class StatusArea final : public juce::Component, public PaintsParts, private juce::Timer {
@@ -53,11 +54,15 @@ private:
     [[nodiscard]] std::size_t rows() const;
     // The first message shown.
     [[nodiscard]] std::size_t first() const;
+    // Which messages are shown, when that is not all: "3 to 4 of 9", and where.
+    [[nodiscard]] juce::String place_text() const;
+    [[nodiscard]] juce::Rectangle<int> place_bounds() const;
 
     static constexpr int row_height = 22;
 
     StatusModel& model_;
     std::uint64_t drawn_revision_ = 0; // of the model
+    int newest_seen_ = 0;              // the id of the last message so far
     std::size_t scrolled_ = 0;
 };
 

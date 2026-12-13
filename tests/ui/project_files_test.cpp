@@ -154,14 +154,8 @@ TEST_CASE("What cannot be opened is refused with a message", "[ui][PRJ-2][UI-22]
     std::ofstream(bad / "project.json") << document;
     open(app, bad);
     answer(app, save_question, "Don't save");
-    app.wait_until("the message", [&] {
-        const Look look = app.look();
-        const auto lines = look.find({"Problems", "line:"});
-        return std::any_of(lines.begin(), lines.end(), [&](const Part& line) {
-            return line.name.find("Could not open the Project") != std::string::npos
-                   && line.name.find(says) != std::string::npos;
-        });
-    });
+    wait_problem(app, "Could not open the Project");
+    wait_problem(app, says);
     // The one before stays open.
     wait_title(app, "Song");
     CHECK(app.value(tempo) == "97.00 BPM");
