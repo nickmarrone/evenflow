@@ -66,6 +66,12 @@ Autosaver::Autosaver(BackgroundWorker& worker, Time now, std::chrono::seconds in
 {
 }
 
+void Autosaver::set_interval(std::chrono::seconds interval)
+{
+    next_ += interval - interval_;
+    interval_ = interval;
+}
+
 Autosaver::~Autosaver()
 {
     wait_idle();

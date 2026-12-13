@@ -14,7 +14,8 @@
 namespace evenflow::app {
 
 ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
-                               engine::MediaServices services, Clock clock)
+                               engine::MediaServices services, Clock clock,
+                               engine::LaunchQuantization launch_quantization)
     : engine_(engine),
       services_(std::move(services)),
       clock_(clock ? std::move(clock) : Clock([] { return engine::Autosaver::Time::clock::now(); })),
@@ -24,6 +25,7 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
                                                      engine::Project::default_scene_count,
                                                      services_);
     (void)project->add_audio_track("Audio 1");
+    project->set_launch_quantization(launch_quantization);
     show(std::move(project));
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();

@@ -46,8 +46,11 @@ public:
     // to the engine; tests pass their own.
     using Clock = std::function<engine::Autosaver::Time()>;
 
+    // `launch_quantization` is the global one the new Project starts with
+    // (TR-10, UI-10).
     ProjectSession(engine::Engine& engine, std::filesystem::path scratch_folder,
-                   engine::MediaServices services = {}, Clock clock = {});
+                   engine::MediaServices services = {}, Clock clock = {},
+                   engine::LaunchQuantization launch_quantization = {});
     ~ProjectSession();
 
     ProjectSession(const ProjectSession&) = delete;
@@ -117,6 +120,12 @@ public:
         return reference_media_in_place_;
     }
     void set_reference_media_in_place(bool reference);
+    // How often the Project is autosaved (PRJ-20), from now on and for every
+    // Project the session shows; a minute until set.
+    void set_autosave_interval(std::chrono::seconds interval)
+    {
+        autosaver_.set_interval(interval);
+    }
 
     // True until the Project has a folder of its own: Save then needs one.
     [[nodiscard]] bool untitled() const noexcept { return untitled_; }

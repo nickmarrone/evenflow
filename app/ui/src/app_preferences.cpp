@@ -4,6 +4,9 @@
 
 #include "settings_text.hpp"
 
+#include <evenflow/app/grid_model.hpp>
+
+#include <algorithm>
 #include <sstream>
 
 namespace evenflow::app {
@@ -29,6 +32,9 @@ std::string to_text(const AppPreferences& preferences)
         << '\n';
     out << "reference_media_in_place\t" << (preferences.reference_media_in_place ? "true" : "false")
         << '\n';
+    out << "autosave_seconds\t" << preferences.autosave_interval.count() << '\n';
+    out << "default_launch_quantization\t"
+        << launch_quantization_name(preferences.default_launch_quantization) << '\n';
     return out.str();
 }
 
@@ -53,6 +59,19 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
         } else if (key == "reference_media_in_place") {
             if (word == "true" || word == "false") {
                 preferences.reference_media_in_place = word == "true";
+            }
+        } else if (key == "autosave_seconds") {
+            const auto chosen = std::ranges::find(
+                autosave_interval_choices, word,
+                [](std::chrono::seconds interval) { return std::to_string(interval.count()); });
+            if (chosen != autosave_interval_choices.end()) {
+                preferences.autosave_interval = *chosen;
+            }
+        } else if (key == "default_launch_quantization") {
+            const auto choices = launch_quantization_choices();
+            const auto chosen = std::ranges::find(choices, word, launch_quantization_name);
+            if (chosen != choices.end()) {
+                preferences.default_launch_quantization = *chosen;
             }
         }
         // Anything else is from a newer version: ignored.
