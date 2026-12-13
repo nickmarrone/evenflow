@@ -122,6 +122,8 @@ public:
         return AudioEffect::setActive(state);
     }
 
+    Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE { return core_.latency(); }
+
     tresult PLUGIN_API process(vst::ProcessData& data) SMTG_OVERRIDE
     {
         core_.log().begin_block(static_cast<std::uint32_t>(std::max(data.numSamples, 0)));
@@ -262,8 +264,8 @@ private:
                 return;
             }
             float** in = data.inputs[0].channelBuffers32;
-            for (int channel = 0; channel < 2; ++channel) {
-                core_.render_effect(in[channel], out[channel], frames);
+            for (std::size_t channel = 0; channel < 2; ++channel) {
+                core_.render_effect(channel, in[channel], out[channel], frames);
             }
         } else {
             std::fill_n(out[0], frames, 0.0f);
@@ -315,6 +317,18 @@ public:
             setParamNormalized(id, normalized_from_plain(param_spec(id), values[id]));
         }
         return Steinberg::kResultOk;
+    }
+
+    // The processor takes a new latency when the host activates it again,
+    // which only the controller can ask for.
+    tresult PLUGIN_API setParamNormalized(vst::ParamID id, vst::ParamValue value) SMTG_OVERRIDE
+    {
+        const bool new_latency = id == param_latency && getParamNormalized(id) != value;
+        const tresult result = EditController::setParamNormalized(id, value);
+        if (new_latency && componentHandler != nullptr) {
+            componentHandler->restartComponent(vst::kLatencyChanged);
+        }
+        return result;
     }
 };
 

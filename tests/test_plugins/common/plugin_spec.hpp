@@ -19,6 +19,7 @@ enum class Kind
     recorder_instrument,  // takes notes, makes sound, records everything it receives
     recorder_effect,      // passes audio through a gain, records everything it receives
     crash,                // an instrument that crashes on command
+    latent_effect,        // passes audio through a gain, late by the latency it reports
 };
 
 // Parameter ids are the same in every plugin and format. A plugin publishes the
@@ -30,7 +31,11 @@ inline constexpr std::uint32_t param_crash = 3;       // stepped, 2 choices: >= 
 inline constexpr std::uint32_t param_crash_mode = 4;  // stepped, 2 choices: how it crashes
 inline constexpr std::uint32_t param_hidden = 5;      // continuous, marked hidden (PLG-20)
 inline constexpr std::uint32_t param_meter = 6;       // continuous, marked read-only (PLG-20)
-inline constexpr std::size_t param_slots = 7;
+inline constexpr std::uint32_t param_latency = 7;     // stepped, frames: what the latent effect delays by
+inline constexpr std::size_t param_slots = 8;
+
+// The longest latency the latent effect takes, in frames.
+inline constexpr std::int32_t max_test_latency = 8192;
 
 // The note that makes the crash plugin crash.
 inline constexpr std::int16_t crash_note_key = 127;
@@ -56,6 +61,8 @@ inline constexpr std::array<ParamSpec, param_slots> all_params{{
     {param_crash_mode, "Crash mode", "", 0.0, 1.0, 0.0, 1, false, false},
     {param_hidden, "Hidden", "", 0.0, 1.0, 0.25, 0, true, false},
     {param_meter, "Meter", "", 0.0, 1.0, 0.75, 0, false, true},
+    {param_latency, "Latency", "samples", 0.0, max_test_latency, 256.0, max_test_latency, false,
+     false},
 }};
 
 inline constexpr std::array<std::uint32_t, 3> recorder_param_ids{param_gain, param_tone,
@@ -66,6 +73,7 @@ inline constexpr std::array<std::uint32_t, 5> effect_param_ids{param_gain, param
                                                                param_hidden, param_meter};
 inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_crash,
                                                               param_crash_mode};
+inline constexpr std::array<std::uint32_t, 2> latent_param_ids{param_gain, param_latency};
 
 struct PluginSpec
 {
@@ -101,6 +109,15 @@ constexpr PluginSpec spec_for(Kind kind)
                 effect_param_ids,
                 {0x45564E46, 0x54455354, 0x52454345, 0x00000001},
                 {0x45564E46, 0x54455354, 0x52454345, 0x00000002}};
+    case Kind::latent_effect:
+        return {"latent-effect",
+                "org.evenflow.test.latent-effect",
+                "Evenflow Test Latent Effect",
+                "Applies a gain and delays the sound by the latency it reports",
+                true,
+                latent_param_ids,
+                {0x45564E46, 0x54455354, 0x4C41544E, 0x00000001},
+                {0x45564E46, 0x54455354, 0x4C41544E, 0x00000002}};
     case Kind::crash:
     default:
         return {"crash",

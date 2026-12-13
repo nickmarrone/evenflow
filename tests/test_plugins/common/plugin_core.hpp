@@ -8,12 +8,15 @@
 #include "common/plugin_spec.hpp"
 #include "common/recorder_log.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <numbers>
+#include <utility>
+#include <vector>
 
 namespace evenflow::test_plugins {
 
@@ -58,6 +61,15 @@ public:
     {
         sample_rate_ = sample_rate;
         voices_.fill({});
+        if (kind_ == Kind::latent_effect) {
+            // It takes a new latency only here, as a host expects.
+            latency_ = static_cast<std::uint32_t>(
+                std::clamp(value(param_latency), 0.0, static_cast<double>(max_test_latency)));
+            for (DelayedChannel& channel : delayed_) {
+                channel.sound.assign(latency_, 0.0f);
+                channel.at = 0;
+            }
+        }
         log_.event("activate", {{"sample_rate", sample_rate},
                                 {"max_frames", static_cast<std::int64_t>(max_frames)}});
         log_.flush();
@@ -66,6 +78,16 @@ public:
     {
         log_.event("deactivate", {});
         log_.flush();
+    }
+
+    // What the latent effect reports: the latency it has worked with since it
+    // was activated. The others have none.
+    std::uint32_t latency() const { return latency_; }
+    // Whether it must be activated again to take the latency it is set to.
+    bool latency_is_stale() const
+    {
+        return kind_ == Kind::latent_effect
+               && static_cast<std::uint32_t>(value(param_latency)) != latency_;
     }
 
     // Notes that make sound (the instruments); the effect ignores them.
@@ -106,12 +128,19 @@ public:
         }
     }
 
-    // out = in * gain, for `count` frames; in and out may be the same buffer.
-    void render_effect(const float* in, float* out, std::uint32_t count) const
+    // out = in * gain, for `count` frames of channel 0 or 1, late by latency();
+    // in and out may be the same buffer.
+    void render_effect(std::size_t channel, const float* in, float* out, std::uint32_t count)
     {
         const auto gain = static_cast<float>(gain_linear());
+        DelayedChannel& delayed = delayed_[channel];
         for (std::uint32_t i = 0; i < count; ++i) {
-            out[i] = in[i] * gain;
+            float sample = in[i] * gain;
+            if (latency_ > 0) {
+                std::swap(sample, delayed.sound[delayed.at]);
+                delayed.at = (delayed.at + 1) % latency_;
+            }
+            out[i] = sample;
         }
     }
 
@@ -137,6 +166,13 @@ private:
         double velocity = 0.0;
     };
 
+    // The last latency() frames of a channel, oldest at `at`.
+    struct DelayedChannel
+    {
+        std::vector<float> sound;
+        std::size_t at = 0;
+    };
+
     double gain_linear() const { return std::pow(10.0, value(param_gain) / 20.0); }
 
     // Writes the reason to the log first, so a test can tell what killed the process.
@@ -158,6 +194,8 @@ private:
     RecorderLog log_;
     std::array<std::atomic<double>, param_slots> values_{};
     std::array<Voice, 128> voices_{};
+    std::array<DelayedChannel, 2> delayed_{};
+    std::uint32_t latency_ = 0;
     double sample_rate_ = 44100.0;
 };
 

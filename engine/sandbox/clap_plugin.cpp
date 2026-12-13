@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -150,8 +151,15 @@ public:
         host_.vendor = "Evenflow";
         host_.url = "https://github.com/nickmarrone/evenflow";
         host_.version = version_.c_str();
-        host_.get_extension = [](const clap_host_t*, const char*) -> const void* { return nullptr; };
-        host_.request_restart = [](const clap_host_t*) {};
+        host_.get_extension = [](const clap_host_t*, const char* id) -> const void* {
+            static constexpr clap_host_latency_t latency{[](const clap_host_t* host) {
+                static_cast<ClapPlugin*>(host->host_data)->request_restart();
+            }};
+            return std::strcmp(id, CLAP_EXT_LATENCY) == 0 ? &latency : nullptr;
+        };
+        host_.request_restart = [](const clap_host_t* host) {
+            static_cast<ClapPlugin*>(host->host_data)->request_restart();
+        };
         host_.request_process = [](const clap_host_t*) {};
         host_.request_callback = [](const clap_host_t* host) {
             static_cast<ClapPlugin*>(host->host_data)
@@ -199,9 +207,17 @@ public:
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
             throw std::runtime_error("the plugin refused to activate");
         }
+        restarted(); // a plugin may say its latency changed as it is activated
     }
 
     void deactivate() noexcept override { plugin_->deactivate(plugin_); }
+
+    std::uint32_t latency() override
+    {
+        const auto* ext = static_cast<const clap_plugin_latency_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_LATENCY));
+        return ext != nullptr && ext->get != nullptr ? ext->get(plugin_) : 0;
+    }
 
     std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
                                   protocol::ParameterRecord* records,

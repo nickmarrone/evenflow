@@ -375,6 +375,14 @@ void Sandbox::unload_deferred_locked() noexcept
     }
 }
 
+std::uint32_t Sandbox::latency(SandboxSlot slot) const noexcept
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity
+               ? std::min(shared_->latency[index].load(std::memory_order_acquire), max_latency)
+               : 0;
+}
+
 bool Sandbox::running() noexcept
 {
     return process_running();

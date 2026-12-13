@@ -65,7 +65,7 @@ void copy_text(char* destination, std::size_t capacity, std::string_view text)
 class ClapInstance
 {
 public:
-    explicit ClapInstance(const clap_host_t*) : core_(plugin_kind, "clap")
+    explicit ClapInstance(const clap_host_t* host) : core_(plugin_kind, "clap"), host_(host)
     {
         plugin_.desc = &descriptor;
         plugin_.plugin_data = this;
@@ -160,6 +160,7 @@ private:
             if (param.param_id < param_slots) {
                 core_.set_value(param.param_id, param.value);
                 core_.crash_if_commanded_by_param(param.param_id);
+                ask_for_latency();
             }
             break;
         }
@@ -185,6 +186,14 @@ private:
         }
         default:
             break;
+        }
+    }
+
+    // A new latency waits until the host activates the plugin again.
+    void ask_for_latency()
+    {
+        if (core_.latency_is_stale()) {
+            host_->request_restart(host_);
         }
     }
 
@@ -233,7 +242,7 @@ private:
         if (plugin_spec.takes_audio_input) {
             for (std::uint32_t channel = 0; channel < 2; ++channel) {
                 if (in != nullptr) {
-                    core_.render_effect(in[channel] + start, out[channel] + start, count);
+                    core_.render_effect(channel, in[channel] + start, out[channel] + start, count);
                 }
             }
         } else {
@@ -418,6 +427,7 @@ private:
         // Like many plugins, it takes the values as it reads them, before it
         // knows the rest is sound: a state it refuses may leave it changed.
         self(plugin)->core_.set_values(values);
+        self(plugin)->ask_for_latency();
         // The padding must be there whole, and as it was made.
         const std::size_t padding = state_padding();
         std::vector<char> piece(4096);
@@ -443,8 +453,13 @@ private:
         static const clap_plugin_audio_ports_t audio_ports = {audio_port_count, audio_port_get};
         static const clap_plugin_note_ports_t note_ports = {note_port_count, note_port_get};
         static const clap_plugin_state_t state = {state_save, state_load};
+        static const clap_plugin_latency_t latency = {
+            [](const clap_plugin_t* plugin) { return self(plugin)->core_.latency(); }};
         if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
             return &params;
+        }
+        if (plugin_kind == Kind::latent_effect && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
+            return &latency;
         }
         if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) {
             return &audio_ports;
@@ -460,6 +475,7 @@ private:
 
     clap_plugin_t plugin_{};
     PluginCore core_;
+    const clap_host_t* host_;
 };
 
 // ---- entry point ---------------------------------------------------------

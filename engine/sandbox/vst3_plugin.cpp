@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -48,7 +49,7 @@ namespace {
 // ---- Parameter changes, with no allocation in a block --------------------------
 
 // The SDK's interfaces have no virtual destructors: objects are released
-// through them, never deleted. These two are only ever owned by value.
+// through them, never deleted. These are only ever owned by value.
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
@@ -233,6 +234,44 @@ private:
     std::size_t used_ = 0;
 };
 
+// What a controller tells its host. Only a new latency matters here: the
+// plugin's own window (PLG-30) is to come.
+class ComponentHandler final : public vst::IComponentHandler {
+public:
+    explicit ComponentHandler(std::function<void()> latency_changed)
+        : latency_changed_(std::move(latency_changed))
+    {
+    }
+    ComponentHandler(const ComponentHandler&) = delete;
+    ComponentHandler& operator=(const ComponentHandler&) = delete;
+    ~ComponentHandler() = default;
+
+    tresult PLUGIN_API beginEdit(vst::ParamID) override { return kResultOk; }
+    tresult PLUGIN_API performEdit(vst::ParamID, vst::ParamValue) override { return kResultOk; }
+    tresult PLUGIN_API endEdit(vst::ParamID) override { return kResultOk; }
+    tresult PLUGIN_API restartComponent(int32 flags) override
+    {
+        if ((flags & vst::kLatencyChanged) == 0) {
+            return Steinberg::kNotImplemented;
+        }
+        latency_changed_();
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API queryInterface(const Steinberg::TUID wanted, void** obj) override
+    {
+        QUERY_INTERFACE(wanted, obj, Steinberg::FUnknown::iid, vst::IComponentHandler)
+        QUERY_INTERFACE(wanted, obj, vst::IComponentHandler::iid, vst::IComponentHandler)
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+
+private:
+    std::function<void()> latency_changed_;
+};
+
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
@@ -304,9 +343,21 @@ public:
         if (component_->setActive(true) != kResultOk) {
             throw std::runtime_error("the plugin refused to activate");
         }
+        restarted();
     }
 
     void deactivate() noexcept override { (void)component_->setActive(false); }
+
+    std::uint32_t latency() override { return processor_->getLatencySamples(); }
+
+    // The controller follows the plugin's parameters, for it is the one that
+    // says when they change the latency.
+    void run_callback() override
+    {
+        if (controller_ != nullptr) {
+            tell_controller();
+        }
+    }
 
     std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
                                   protocol::ParameterRecord* records,
@@ -462,6 +513,7 @@ private:
             }
         }
         if (controller_ != nullptr) {
+            (void)controller_->setComponentHandler(&handler_);
             Steinberg::MemoryStream state;
             if (component_->getState(&state) == kResultOk) {
                 state.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
@@ -677,6 +729,9 @@ private:
         }
         component_link_ = nullptr;
         controller_link_ = nullptr;
+        if (controller_ != nullptr) {
+            (void)controller_->setComponentHandler(nullptr);
+        }
         if (separate_controller_ && controller_ != nullptr) {
             (void)controller_->terminate();
         }
@@ -689,6 +744,7 @@ private:
     }
 
     vst::HostApplication& host_;
+    ComponentHandler handler_{[this] { request_restart(); }};
     IPtr<vst::IComponent> component_;
     IPtr<vst::IAudioProcessor> processor_;
     IPtr<vst::IEditController> controller_;

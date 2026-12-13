@@ -537,6 +537,122 @@ TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh
     CHECK(tp::events_of_kind(events, "close").size() == 1);
 }
 
+TEST_CASE("A Sandbox tells the latency a plugin reports, with no request",
+          "[engine][LAT-1][PLG-24][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot plain = load_effect(sandbox, format);
+    const SandboxSlot late = load_plugin(sandbox, format, tp::Kind::latent_effect);
+    CHECK(sandbox.latency(plain) == 0);
+    CHECK(sandbox.latency(late) == 256);
+
+    // It is as late as it says.
+    REQUIRE(sandbox.begin_block(512));
+    sandbox.add_to_block(late, false);
+    for (const std::size_t channel : {0u, 1u}) {
+        std::fill_n(sandbox.input(late, channel), 512, 0.0f);
+        sandbox.input(late, channel)[10] = 1.0f;
+    }
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+    for (std::size_t n = 0; n < 512; ++n) {
+        REQUIRE(sandbox.output(late, 1)[n] == (n == 266 ? 1.0f : 0.0f));
+    }
+
+    sandbox.unload(late);
+    CHECK(sandbox.latency(late) == 0);
+}
+
+TEST_CASE("A plugin that changes its latency is activated again, and misses nothing meanwhile",
+          "[engine][LAT-2][PLG-24][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
+    const tp::ScopedLog log;
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_plugin(sandbox, format, tp::Kind::latent_effect);
+
+    // One block after the other, each with a note and a new gain, through the
+    // moment the plugin is activated again.
+    const auto run_block = [&](std::int32_t note, std::optional<double> latency) {
+        REQUIRE(sandbox.begin_block(64));
+        sandbox.add_to_block(slot, false);
+        for (const std::size_t channel : {0u, 1u}) {
+            std::fill_n(sandbox.input(slot, channel), 64, 1.0f);
+        }
+        PluginEvent on = event(PluginEvent::Kind::note_on, 3);
+        on.note_id = note;
+        on.port = 0;
+        on.channel = 0;
+        on.key = 60;
+        on.value = 1.0;
+        REQUIRE(sandbox.add_event(slot, on));
+        PluginEvent value = event(PluginEvent::Kind::param_value, 5);
+        value.id = tp::param_gain;
+        value.value = engine_value(format, tp::param_gain, note % 2 == 0 ? -24.0 : 0.0);
+        REQUIRE(sandbox.add_event(slot, value));
+        if (latency) {
+            value.id = tp::param_latency;
+            value.value = engine_value(format, tp::param_latency, *latency);
+            REQUIRE(sandbox.add_event(slot, value));
+        }
+        sandbox.submit();
+        REQUIRE(sandbox.wait(patient));
+    };
+    std::int32_t notes = 0;
+    run_block(notes++, 100.0);
+    const auto deadline = std::chrono::steady_clock::now() + patient;
+    while (sandbox.latency(slot) != 100 && std::chrono::steady_clock::now() < deadline) {
+        run_block(notes++, std::nullopt);
+    }
+    CHECK(sandbox.latency(slot) == 100);
+    for (int n = 0; n < 5; ++n) {
+        run_block(notes++, std::nullopt);
+    }
+    // The last gain is the one it plays with.
+    const float expected = (notes - 1) % 2 == 0 ? static_cast<float>(std::pow(10.0, -24.0 / 20.0)) : 1.0f;
+    run_block(notes + 1, std::nullopt); // the same gain again
+    run_block(notes + 1, std::nullopt);
+    run_block(notes + 1, std::nullopt);
+    CHECK(sandbox.output(slot, 0)[63] == expected);
+
+    const auto heard = tp::events_of_kind(tp::read_recorder_log(log.path()), "note_on");
+    REQUIRE(heard.size() == static_cast<std::size_t>(notes) + 3);
+    for (std::int32_t n = 0; n < notes; ++n) {
+        REQUIRE(heard[static_cast<std::size_t>(n)].integer("note_id") == n);
+    }
+    CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "activate").size() == 2);
+}
+
+TEST_CASE("A state that changes a plugin's latency has done so once it is loaded",
+          "[engine][LAT-2][PRJ-13][PLG-24][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO(format_name(format));
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot first = load_plugin(sandbox, format, tp::Kind::latent_effect);
+    REQUIRE(sandbox.begin_block(8));
+    sandbox.add_to_block(first, false);
+    PluginEvent value = event(PluginEvent::Kind::param_value, 0);
+    value.id = tp::param_latency;
+    value.value = engine_value(format, tp::param_latency, 1000.0);
+    REQUIRE(sandbox.add_event(first, value));
+    sandbox.submit();
+    REQUIRE(sandbox.wait(patient));
+    const std::optional<std::string> state = sandbox.save_state(first);
+    REQUIRE(state.has_value());
+
+    const SandboxSlot second = load_plugin(sandbox, format, tp::Kind::latent_effect);
+    CHECK(sandbox.latency(second) == 256);
+    sandbox.load_state(second, *state);
+    CHECK(sandbox.latency(second) == 1000);
+    // A new rate or block size keeps it.
+    sandbox.activate(second, 96000.0, 256);
+    CHECK(sandbox.latency(second) == 1000);
+}
+
 TEST_CASE("A Sandbox whose plugin crashes never holds the caller past its wait",
           "[engine][PLG-11][PLG-12][PLG-24][test_plugins][TEST-5]")
 {
