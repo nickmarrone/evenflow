@@ -847,12 +847,15 @@ public:
 
     // Whether the Destination is in the Project, so that an Amount can reach it.
     [[nodiscard]] bool has(const ModulationDestination& destination) const noexcept;
+    // The same for a Source: a Modulator, or a voice of a pitch and gate device.
+    [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
 
     // Every Amount, in the order they were made (MOD-9: no limit).
     [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
-    // Maps the LFO to `destination`, on any track (MOD-11) or another Amount
+    // Maps the Source to `destination`, on any track (MOD-11) or another Amount
     // (MOD-7), with an Offset of `strength` (MOD-2, MOD-10).
-    AmountId add_offset(ModulatorId source, ModulationDestination destination, double strength);
+    AmountId add_offset(const ModulationSource& source, const ModulationDestination& destination,
+                        double strength);
     // Makes the Amount an Offset of this strength, from -1 to +1 (MOD-2).
     void set_amount_strength(AmountId amount, double strength);
     // Makes the Amount a Range mapping between these, in the Destination's own

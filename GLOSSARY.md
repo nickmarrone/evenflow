@@ -98,7 +98,7 @@ A separate process that runs plugins, so a crashing plugin cannot take the app d
 ### Modulation
 
 **Modulation Source**:
-Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input.
+Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV.
 
 **Modulator**:
 A Modulation Source that generates its own signal: LFO, envelope, follower or step sequencer. It belongs to a Track, a Stack or the Project.
@@ -107,7 +107,7 @@ A Modulation Source that generates its own signal: LFO, envelope, follower or st
 A control on a Stack that is a Modulation Source for many parameters at once.
 
 **Destination**:
-A parameter, plugin parameter, CV output or Modulation Amount that a Modulation Source drives.
+A parameter, plugin parameter, CV output, the pitch of a voice sent as CV or Modulation Amount that a Modulation Source drives.
 
 **Modulation Amount**:
 The signed strength, curve and mode (Offset or Range) of one Source's effect on one Destination. A negative amount inverts the Source.

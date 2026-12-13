@@ -26,7 +26,11 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
   - *Reuse*: a note goes to the voice that last played the same pitch, if free, so repeated notes land on the same oscillator; otherwise it takes the next free voice, as in *Rotate* *(proposed)*.
   - *Lowest*: each new note takes the lowest-numbered free voice.
 - **CV-16** When all voices are busy, a new note steals the voice held longest; the stolen note does not come back *(proposed)*. With one voice, the device is monophonic with last-note priority: releasing a note returns to the most recent still-held note without a gate gap.
-- **CV-17** Each voice's pitch, gate and velocity are Modulation Sources, and each voice's pitch is also a Destination, so a Modulator can add vibrato to the voltage (the per-voice model of [ADR 0010](../../adr/0010-modulation-offset-and-range.md)).
+- **CV-17** Each voice's pitch, gate and velocity are Modulation Sources, and each voice's pitch is also a Destination, so a Modulator can add vibrato to the voltage (the per-voice model of [ADR 0010](../../adr/0010-modulation-offset-and-range.md)). *(proposed)*, all of what follows:
+  - The gate is a unipolar Source: 1 while the gate is high, 0 while it is low, retrigger gap included. The velocity is unipolar too: from 0 for velocity 1 to 1 for velocity 127. The pitch is bipolar: 0 at 0 V, −1 five octaves below and +1 five octaves above it, where it stays beyond. It is the pitch played, with transpose, fine tune and bend but without what modulation adds to it.
+  - They are Sources whether or not the voice's output goes to a CV output.
+  - The pitch as a Destination is what is added to the pitch played, from −12 to +12 semitones; the voltage moves with it at once, as all CV does (CV-5).
+  - Removing a voice, or the device, removes the Amounts from and to it (MOD-12).
 
 ## CV modulation output device
 

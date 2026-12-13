@@ -56,6 +56,7 @@ add_executable(evenflow_tests
     engine/pitch_gate_device_test.cpp
     engine/pitch_gate_output_test.cpp
     engine/voice_allocation_test.cpp
+    engine/voice_modulation_document_test.cpp
     engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp

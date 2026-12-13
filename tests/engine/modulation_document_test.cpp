@@ -77,7 +77,7 @@ TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wan
     CHECK(a != b);
     REQUIRE(project.amounts().size() == 2);
     CHECK(project.amounts()[0].id == a);
-    CHECK(project.amounts()[0].source == lfo);
+    CHECK(project.amounts()[0].source == ModulationSource{lfo});
     CHECK(volume_track(project.amounts()[0]) == track);
     CHECK(project.amounts()[0].mode == ModulationMode::offset);
     CHECK(project.amounts()[0].strength == 0.25);
@@ -190,7 +190,7 @@ TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GR
     REQUIRE(project.amounts().size() == 2);
     const ModulationAmount& amount = project.amounts()[1];
     CHECK(amount.id != project.amounts()[0].id);
-    CHECK(amount.source == copied.id);
+    CHECK(amount.source == ModulationSource{copied.id});
     CHECK(volume_track(amount) == copy);
     CHECK(amount.strength == 0.25);
 }
@@ -298,7 +298,7 @@ TEST_CASE("A duplicated track is modulated as the original is, and the others st
     for (std::size_t n = 0; n < sources.size(); ++n) {
         INFO("copied Amount " << n);
         const ModulationAmount& amount = project.amounts()[4 + n];
-        CHECK(amount.source == sources[n]);
+        CHECK(amount.source == ModulationSource{sources[n]});
         CHECK(volume_track(amount) == copy);
         CHECK(amount.strength == project.amounts()[n].strength);
     }
@@ -572,11 +572,11 @@ TEST_CASE("A duplicated track's Amounts are modulated as the original's are",
     REQUIRE(project.amounts().size() == 8);
     const auto& amounts = project.amounts();
     CHECK(volume_track(amounts[5]) == copy);
-    CHECK(amounts[5].source == projects);
+    CHECK(amounts[5].source == ModulationSource{projects});
     CHECK(amounts[6].destination == ModulationDestination{AmountDestination{amounts[5].id}});
-    CHECK(amounts[6].source == copied);
+    CHECK(amounts[6].source == ModulationSource{copied});
     CHECK(amounts[7].destination == ModulationDestination{AmountDestination{amounts[6].id}});
-    CHECK(amounts[7].source == projects);
+    CHECK(amounts[7].source == ModulationSource{projects});
     CHECK(amounts[7].strength == 0.4);
 }
 

@@ -29,6 +29,7 @@ using evenflow::engine::Engine;
 using evenflow::engine::ModulationAmount;
 using evenflow::engine::ModulationDestination;
 using evenflow::engine::ModulationMode;
+using evenflow::engine::ModulationSource;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::TrackVolumeDestination;
 using evenflow::test::TempFolder;
@@ -124,7 +125,7 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
 
     REQUIRE(rig.amounts().size() == 1);
     const ModulationAmount& amount = rig.amounts()[0];
-    CHECK(amount.source == lfo);
+    CHECK(amount.source == ModulationSource{lfo});
     CHECK(std::get<TrackVolumeDestination>(amount.destination).track == rig.id(rig.first));
     CHECK(amount.mode == ModulationMode::offset);
     CHECK(amount.strength == ModulationAmount::default_strength);
@@ -205,7 +206,7 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     CHECK(view.lfos.empty());
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
     REQUIRE(rig.amounts().size() == 1);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
 
     rig.session.grid().select_track(rig.first);
     view = rig.modulation.view();
@@ -217,7 +218,7 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     CHECK(rig.amounts().empty());
     REQUIRE(rig.session.undo());
     REQUIRE(rig.amounts().size() == 1);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
 
     // A Project LFO names itself.
     REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
@@ -265,7 +266,7 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
         CHECK_FALSE(rig.modulation.mapping());
     }
     REQUIRE(rig.amounts().size() == 2);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
     CHECK(rig.amounts()[0].destination == ModulationDestination{CvLevelDestination{device}});
     CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
     const auto view = rig.modulation.view();
@@ -667,7 +668,7 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     CHECK_FALSE(rig.modulation.mapping());
     CHECK(rig.session.history().undo_name() == "Map Modulation");
     REQUIRE(rig.amounts().size() == 2);
-    CHECK(rig.amounts()[1].source == other);
+    CHECK(rig.amounts()[1].source == ModulationSource{other});
     CHECK(rig.amounts()[1].destination
           == ModulationDestination{evenflow::engine::AmountDestination{moved}});
     CHECK(rig.modulation.view().amounts.at(0).modulated);

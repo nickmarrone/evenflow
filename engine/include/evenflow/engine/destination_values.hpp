@@ -12,6 +12,8 @@
 // voltage). How modulation adds up, ramps, comes in, fades out and goes on
 // across an edit is known here alone:
 //
+//  - A Source is a Modulator, which runs here, or a signal that something else in
+//    the graph makes, such as a voice's gate (CV-17), handed over block by block.
 //  - The value is the Base Value plus the sum of the Offsets, added on the
 //    Destination's travel and clamped to it. Without Amounts it is the Base
 //    Value itself, exactly.
@@ -75,6 +77,14 @@ struct DestinationRange {
         return {.min = -span_volts, .max = span_volts, .smoothed = false};
     }
 
+    // What is added to a voice's pitch, in semitones (CV-17). It is CV too.
+    [[nodiscard]] static constexpr DestinationRange voice_pitch() noexcept
+    {
+        return {.min = -VoicePitchDestination::max_semitones,
+                .max = VoicePitchDestination::max_semitones,
+                .smoothed = false};
+    }
+
     // An Amount's strength (MOD-7).
     [[nodiscard]] static constexpr DestinationRange strength() noexcept
     {
@@ -120,13 +130,16 @@ struct DestinationBlock {
 
 class DestinationValues {
 public:
-    // Which Destination, in the order they were added.
+    // Which Destination, and which Source, in the order they were added.
     using Index = std::size_t;
+    using SourceIndex = std::size_t;
 
     // UI thread, when compiling; these allocate. The Sources and the
     // Destinations first, then all the Amounts at once: one is left out if either
     // end of it is not here. The Offsets' strengths join the Destinations.
     void add_lfo(const Lfo& lfo);
+    // A Source whose output set_output() hands over.
+    SourceIndex add_source(const ModulationSource& source);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
     // How many frames after its musical time the audio gets to the Destination; 0
     // until set. Before connect().
@@ -140,6 +153,9 @@ public:
     // The control's value, which is the Base Value without a Range mapping, from
     // the next run() on, in the Destination's units.
     void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
+    // What the Source puts out in the frames of the next run(), one value each;
+    // read by then. Without it, the Source stays where it last was.
+    void set_output(SourceIndex source, const double* output) noexcept EVENFLOW_REALTIME;
     // Works out every value for the next `frames` frames. What moves gets to
     // where it is going in `ramp_frames` frames.
     void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
@@ -161,15 +177,21 @@ public:
     modulated(const ModulationDestination& destination) const noexcept;
 
 private:
-    // An LFO (LFO-1, LFO-2), running freely from phase 0.
-    struct LfoSource {
-        ModulatorId id{};
+    // A Source: an LFO (LFO-1, LFO-2), running freely from phase 0, or one whose
+    // output is handed over.
+    struct Source {
+        ModulationSource id{};
+        bool is_lfo = false;
+        // Its output is from 0 to 1, rather than from -1 to +1.
+        bool unipolar = false;
         double rate_hz = 0.0;
-        // Where it is in its cycle, from 0 to 1.
+        // Where an LFO is in its cycle, from 0 to 1.
         double phase = 0.0;
+        // What was handed over for the next run(), if anything.
+        const double* given = nullptr;
         // How late the latest of the Destinations it moves is, in frames.
         std::size_t lateness = 0;
-        // The last of its output, -1 to +1, in a ring: the block's, and what came
+        // The last of its output, in a ring: the block's, and what came
         // before it for as long as a Destination is late.
         std::vector<double> output{};
         std::size_t position = 0; // where the next frame goes
@@ -180,7 +202,7 @@ private:
         // The output `frames` frames before the next one to go in. Before the first
         // known, it is at that one: it rests there until its time comes.
         [[nodiscard]] double ago(std::size_t frames) const noexcept EVENFLOW_REALTIME;
-        void take_over_from(const LfoSource& previous) noexcept EVENFLOW_REALTIME;
+        void take_over_from(const Source& previous) noexcept EVENFLOW_REALTIME;
     };
 
     // What an Amount makes of its Source's output before it is scaled.
@@ -188,12 +210,14 @@ private:
         double curve = 0.0;
         // From 0 to 1 (MOD-16), as a Range mapping always takes it.
         bool unipolar = false;
-        // Both as they are now.
+        // The Source's output is from 0 to 1 as it is.
+        bool source_unipolar = false;
+        // The curve and the switch as they are now.
         GainRamp curve_ramp{};
         GainRamp unipolar_ramp{};
 
         void set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
-        // For the next frame, in which the Source is at `output`, -1 to +1.
+        // For the next frame, in which the Source is at `output`.
         [[nodiscard]] double next(double output) noexcept EVENFLOW_REALTIME;
         void take_over_from(const Shape& previous) noexcept EVENFLOW_REALTIME;
     };
@@ -269,7 +293,7 @@ private:
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
 
-    std::vector<LfoSource> lfos_;
+    std::vector<Source> sources_;
     std::vector<Destination> destinations_;
     // The order to work them out in.
     std::vector<Index> order_;

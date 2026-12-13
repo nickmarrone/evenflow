@@ -180,6 +180,8 @@ public:
     {
         return strength * 100.0;
     }
+    // What a mapping adds to a voice's pitch, in semitones (CV-17).
+    [[nodiscard]] static ControlSpec added_pitch_control();
     [[nodiscard]] static ControlSpec curve_control();
     [[nodiscard]] static double curve_from_control(double value) noexcept { return value / 100.0; }
     [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }

@@ -4,6 +4,7 @@
 // Modulation in the document (ADR 0010): Modulators, and the Amounts that
 // connect a Modulation Source to a Destination.
 
+#include <cstddef>
 #include <cstdint>
 #include <variant>
 
@@ -36,6 +37,34 @@ struct Lfo {
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };
 
+// What a voice of a pitch and gate device puts out (CV-10).
+enum class VoiceOutput : std::uint8_t { pitch, gate, velocity };
+
+// One of them as a Modulation Source (CV-17), whether or not it goes to a CV
+// output. The gate is unipolar: 1 while its output is high, else 0. So is the
+// velocity: from 0 for velocity 1 to 1 for velocity 127. The pitch is bipolar: 0
+// at 0 V, and -1 and +1 `pitch_octaves` below and above it, where it stays beyond;
+// it is the pitch played, without what modulation adds to it.
+struct VoiceSource {
+    static constexpr double pitch_octaves = 5.0;
+
+    DeviceId device{};
+    std::size_t voice = 0; // from 0
+    VoiceOutput output = VoiceOutput::pitch;
+
+    friend bool operator==(const VoiceSource&, const VoiceSource&) = default;
+};
+
+// A Modulation Source: a Modulator, by its id, or what a voice puts out.
+using ModulationSource = std::variant<ModulatorId, VoiceSource>;
+
+// Whether the Source puts out 0 to 1, rather than -1 to +1 as every Modulator does.
+[[nodiscard]] constexpr bool is_unipolar(const ModulationSource& source) noexcept
+{
+    const auto* const voice = std::get_if<VoiceSource>(&source);
+    return voice != nullptr && voice->output != VoiceOutput::pitch;
+}
+
 // A Destination: what Modulation Amounts move. Main's volume joins these later.
 
 // A track's volume (MIX-6).
@@ -67,8 +96,19 @@ struct PluginParameterDestination {
     friend bool operator==(const PluginParameterDestination&,
                            const PluginParameterDestination&) = default;
 };
-using ModulationDestination = std::variant<TrackVolumeDestination, CvLevelDestination,
-                                           AmountDestination, PluginParameterDestination>;
+// The pitch of a voice of a pitch and gate device (CV-17): what modulation adds to
+// the pitch played, in semitones, so the Base Value is always 0.
+struct VoicePitchDestination {
+    static constexpr double max_semitones = 12.0;
+
+    DeviceId device{};
+    std::size_t voice = 0; // from 0
+
+    friend bool operator==(const VoicePitchDestination&, const VoicePitchDestination&) = default;
+};
+using ModulationDestination =
+    std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
+                 PluginParameterDestination, VoicePitchDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
@@ -87,8 +127,7 @@ struct ModulationAmount {
     static constexpr double max_curve = 1.0;
 
     AmountId id{};
-    // The Modulator that is its Source.
-    ModulatorId source{};
+    ModulationSource source;
     ModulationDestination destination;
     ModulationMode mode = ModulationMode::offset;
     // An Offset's: a fraction of the Destination's full range, applied to the
@@ -96,7 +135,8 @@ struct ModulationAmount {
     double strength = default_strength;
     // A Range mapping's (MOD-3): where the Source's lowest and highest output put
     // the Destination, in its own units: a volume in dB, -infinity for silence, a
-    // CV level in volts, an Amount's strength, or a plugin parameter's plain value.
+    // CV level in volts, an Amount's strength, a plugin parameter's plain value, or
+    // the semitones added to a voice's pitch.
     // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;

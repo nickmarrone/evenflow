@@ -772,6 +772,121 @@ TEST_CASE("Modulation goes over to a new lateness without a step", "[engine][MOD
     }
 }
 
+namespace {
+
+const VoiceSource gate{.device = DeviceId{7}, .voice = 1, .output = VoiceOutput::gate};
+const VoiceSource pitch{.device = DeviceId{7}, .voice = 1, .output = VoiceOutput::pitch};
+
+ModulationAmount from(const VoiceSource& source, ModulationAmount amount)
+{
+    amount.source = source;
+    return amount;
+}
+
+// One Destination and one Source that is handed its output.
+struct Given {
+    DestinationValues values;
+    DestinationValues::SourceIndex source;
+    DestinationValues::Index index;
+
+    explicit Given(const ModulationAmount& amount, std::size_t lateness = 0)
+        : source(values.add_source(amount.source)), index(values.add(volume, ten))
+    {
+        values.set_lateness(index, lateness);
+        values.connect({amount});
+        values.reserve_block(longest);
+    }
+
+    // The values of as many frames as `output` has; or of `frames` with none given.
+    std::vector<double> run(const std::vector<double>& output)
+    {
+        values.set_output(source, output.data());
+        return run(output.size());
+    }
+    std::vector<double> run(std::size_t frames)
+    {
+        values.run(frames, frame_seconds, ramp);
+        std::vector<double> all;
+        for (std::size_t n = 0; n < frames; ++n) {
+            all.push_back(values.at(index).at(n));
+        }
+        return all;
+    }
+};
+
+} // namespace
+
+TEST_CASE("A Source can be handed its output, and stays where it was without any",
+          "[engine][CV-17][MOD-13]")
+{
+    Given one(from(pitch, offset(1, 0, 0.5)));
+    (void)one.run(std::vector<double>(longest, 0.0)); // the Amount comes in
+    const std::vector<double> moved = one.run({0.0, 1.0, -1.0, 0.25});
+    CHECK(moved[0] == Approx(0.0).margin(1e-12));
+    CHECK(moved[1] == Approx(5.0));
+    CHECK(moved[2] == Approx(-5.0));
+    CHECK(moved[3] == Approx(1.25));
+    for (const double value : one.run(std::size_t{10})) {
+        CHECK(value == Approx(1.25));
+    }
+
+    // Also when an edit came in between, even two with no block run.
+    Given once(from(pitch, offset(1, 0, 0.5)));
+    once.values.take_over_from(one.values);
+    Given twice(from(pitch, offset(1, 0, 0.5)));
+    twice.values.take_over_from(once.values);
+    for (const double value : twice.run(std::size_t{10})) {
+        CHECK(value == Approx(1.25));
+    }
+}
+
+TEST_CASE("A unipolar Source goes one way as it is", "[engine][CV-17][MOD-2][MOD-3][MOD-16]")
+{
+    // The switch does nothing to it, and a Range mapping takes it from end to end.
+    ModulationAmount amount = from(gate, offset(1, 0, 0.5));
+    double low = 0.0;
+    double high = 5.0;
+    SECTION("an Offset") {}
+    SECTION("an Offset with the switch on")
+    {
+        amount.unipolar = true;
+    }
+    SECTION("a Range mapping")
+    {
+        amount = from(gate, range(1, 0, -4.0, 3.0));
+        low = -4.0;
+        high = 3.0;
+    }
+    Given one(amount);
+    (void)one.run(std::vector<double>(longest, 0.0));
+    const std::vector<double> moved = one.run({0.0, 1.0, 0.5, 0.0});
+    CHECK(moved[0] == Approx(low).margin(1e-12));
+    CHECK(moved[1] == Approx(high));
+    CHECK(moved[2] == Approx(0.5 * (low + high)));
+    CHECK(moved[3] == Approx(low).margin(1e-12));
+}
+
+TEST_CASE("A Source that is handed its output reaches a Destination as late as the audio",
+          "[engine][CV-17][MOD-14][RT-2]")
+{
+    constexpr std::size_t late = 30;
+    Given one(from(gate, offset(1, 0, 0.5)), late);
+    (void)one.run(std::vector<double>(longest, 0.0));
+    std::vector<double> step(20, 1.0);
+    step[0] = 0.0; // it goes up on the second frame
+    for (const double value : one.run(step)) {
+        CHECK(value == Approx(0.0).margin(1e-12));
+    }
+    // Across an edit too.
+    Given next(from(gate, offset(1, 0, 0.5)), late);
+    next.values.take_over_from(one.values);
+    const std::vector<double> after = next.run(std::vector<double>(20, 1.0));
+    for (std::size_t n = 0; n < after.size(); ++n) {
+        INFO("frame " << n);
+        CHECK(after[n] == Approx(n < 11 ? 0.0 : 5.0).margin(1e-12));
+    }
+}
+
 TEST_CASE("A setting of the document is found on the travel and back", "[engine][MOD-3][MIX-8]")
 {
     const DestinationRange fader = DestinationRange::volume();

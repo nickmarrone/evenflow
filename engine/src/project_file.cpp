@@ -45,6 +45,13 @@ constexpr std::array<std::string_view, 10> grid_names = {
 static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1 ==
               grid_names.size());
 
+// What a voice puts out, as a Source (CV-17).
+constexpr std::array<std::pair<std::string_view, VoiceOutput>, 3> voice_source_kinds = {{
+    {"voice_pitch", VoiceOutput::pitch},
+    {"voice_gate", VoiceOutput::gate},
+    {"voice_velocity", VoiceOutput::velocity},
+}};
+
 // ---- Writing --------------------------------------------------------------
 
 Value decibels_value(double db)
@@ -285,6 +292,30 @@ void add_modulators(Value& value, const std::vector<Lfo>& lfos)
         entry.add("waveform", Value::string("sine"));
         entry.add("rate_hz", Value::number(lfo.rate_hz));
     }
+}
+
+// Says which voice: they count from 1 in the document, as they do on screen.
+void add_voice(Value& value, DeviceId device, std::size_t voice)
+{
+    value.add("device", id_value(device));
+    value.add("voice", Value::integer(static_cast<std::uint64_t>(voice + 1)));
+}
+
+// Adds an Amount's Source: a Modulator's id, or what a voice puts out (CV-17).
+void add_source(Value& amount, const ModulationSource& source)
+{
+    if (const auto* const modulator = std::get_if<ModulatorId>(&source)) {
+        amount.add("source", id_value(*modulator));
+        return;
+    }
+    const VoiceSource& voice = std::get<VoiceSource>(source);
+    Value& value = amount.add("source", Value::object(true));
+    for (const auto& [name, output] : voice_source_kinds) {
+        if (output == voice.output) {
+            value.add("kind", Value::string(std::string(name)));
+        }
+    }
+    add_voice(value, voice.device, voice.voice);
 }
 
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
@@ -1066,16 +1097,54 @@ private:
         return strength;
     }
 
+    // An end of a Range mapping of a voice's pitch.
+    static double added_semitones(const Value& value, const char* key)
+    {
+        const double semitones = number(value, key);
+        if (!(std::abs(semitones) <= VoicePitchDestination::max_semitones)) {
+            invalid(member(value, key),
+                    "modulation moves a voice's pitch by up to 12 semitones");
+        }
+        return semitones;
+    }
+
+    // A voice of the pitch and gate device that `value` names, from 0; in the
+    // document they count from 1, as they do on screen.
+    static std::size_t read_voice(const Value& value)
+    {
+        const std::uint64_t voice = whole_number(value, "voice");
+        if (voice < 1 || voice > PitchGateDevice::max_voices) {
+            invalid(member(value, "voice"), "a voice is from 1 to 16");
+        }
+        return static_cast<std::size_t>(voice - 1);
+    }
+
+    // A Source (CV-17): a Modulator's id, or an object for what a voice puts out.
+    static ModulationSource read_source(const Value& value)
+    {
+        const Value& source = member(value, "source");
+        if (source.kind() != Value::Kind::object) {
+            return ModulatorId{whole_number(value, "source")};
+        }
+        const std::string kind = text(source, "kind");
+        for (const auto& [name, output] : voice_source_kinds) {
+            if (kind == name) {
+                return VoiceSource{.device = DeviceId{whole_number(source, "device")},
+                                   .voice = read_voice(source),
+                                   .output = output};
+            }
+        }
+        invalid(member(source, "kind"),
+                "a Source's kind is \"voice_pitch\", \"voice_gate\" or \"voice_velocity\"");
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
         amount.id = AmountId{ids.take(value)};
-        amount.source = ModulatorId{whole_number(value, "source")};
-        try {
-            (void)project.lfo(amount.source);
-        } catch (const std::out_of_range&) {
-            invalid(member(value, "source"), "there is no Modulator " +
-                                                 std::to_string(whole_number(value, "source")));
+        amount.source = read_source(value);
+        if (!project.has(amount.source)) {
+            invalid(member(value, "source"), "there is no such Modulation Source");
         }
         const Value& destination = member(value, "destination");
         const std::string kind = text(destination, "kind");
@@ -1095,10 +1164,13 @@ private:
             amount.destination =
                 PluginParameterDestination{DeviceId{whole_number(destination, "device")},
                                            static_cast<std::uint32_t>(parameter)};
+        } else if (kind == "voice_pitch") {
+            amount.destination = VoicePitchDestination{
+                DeviceId{whole_number(destination, "device")}, read_voice(destination)};
         } else {
             invalid(member(destination, "kind"),
-                    "a Destination's kind is \"track_volume\", \"cv_level\", \"amount\" or "
-                    "\"plugin_parameter\"");
+                    "a Destination's kind is \"track_volume\", \"cv_level\", \"amount\", "
+                    "\"plugin_parameter\" or \"voice_pitch\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1118,6 +1190,9 @@ private:
             const auto end = [&](const char* key) {
                 if (std::holds_alternative<AmountDestination>(amount.destination)) {
                     return strength(value, key);
+                }
+                if (std::holds_alternative<VoicePitchDestination>(amount.destination)) {
+                    return added_semitones(value, key);
                 }
                 return std::holds_alternative<TrackVolumeDestination>(amount.destination)
                            ? decibels(value, key, MixerStrip::max_volume_db)
@@ -1343,7 +1418,7 @@ std::string project_document(const Project& project)
         for (const ModulationAmount& amount : project.amounts()) {
             Value& entry = modulation.push(Value::object(true));
             entry.add("id", id_value(amount.id));
-            entry.add("source", id_value(amount.source));
+            add_source(entry, amount.source);
             Value& destination = entry.add("destination", Value::object(true));
             if (const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("track_volume"));
@@ -1359,6 +1434,10 @@ std::string project_document(const Project& project)
                 destination.add("kind", Value::string("plugin_parameter"));
                 destination.add("device", id_value(parameter->device));
                 destination.add("parameter", Value::integer(parameter->parameter));
+            } else if (const auto* pitch =
+                           std::get_if<VoicePitchDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("voice_pitch"));
+                add_voice(destination, pitch->device, pitch->voice);
             }
             // Only where they are not as an Amount starts (MOD-4, MOD-16).
             if (amount.curve != 0.0) {
