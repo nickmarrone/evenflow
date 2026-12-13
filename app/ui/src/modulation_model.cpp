@@ -400,7 +400,7 @@ std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
         const auto found = engine_.plugin_parameter(device, parameter);
         if (!found || !engine::is_destination(*found)) {
             mapping_.reset();
-            return found ? "The plugin takes no modulation for that parameter."
+            return found ? "That parameter cannot be modulated."
                          : "The plugin has no such parameter, or is not loaded.";
         }
     }

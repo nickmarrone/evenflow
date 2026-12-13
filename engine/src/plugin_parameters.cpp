@@ -11,9 +11,8 @@ namespace evenflow::engine {
 
 bool is_destination(const PluginParameter& parameter) noexcept
 {
-    return parameter.modulatable && !parameter.hidden && !parameter.read_only
-           && std::isfinite(parameter.min) && std::isfinite(parameter.max)
-           && parameter.min < parameter.max;
+    return !parameter.hidden && !parameter.read_only && std::isfinite(parameter.min)
+           && std::isfinite(parameter.max) && parameter.min < parameter.max;
 }
 
 DestinationRange destination_range(const PluginParameter& parameter) noexcept
@@ -41,6 +40,7 @@ PluginParameters::PluginParameters(const std::vector<PluginParameter>& parameter
     std::ranges::stable_sort(sorted, {}, &PluginParameter::id);
     for (std::size_t n = 0; n < sorted.size(); ++n) {
         parameters_[n].info = *sorted[n];
+        parameters_[n].base = sorted[n]->value;
         parameters_[n].value = sorted[n]->value;
     }
 }
@@ -72,6 +72,26 @@ bool PluginParameters::set(std::uint32_t id, double value) noexcept
     return true;
 }
 
+std::vector<ParameterValue> PluginParameters::held_values() const
+{
+    std::vector<ParameterValue> values;
+    for (const Parameter& each : parameters_) {
+        if (each.held) {
+            values.push_back({.parameter = each.info.id, .value = each.info.value});
+        }
+    }
+    return values;
+}
+
+void PluginParameters::hold(const std::vector<ParameterValue>& values) noexcept
+{
+    for (const ParameterValue& each : values) {
+        if (set(each.parameter, each.value)) {
+            parameter(each.parameter)->held = true;
+        }
+    }
+}
+
 std::vector<PluginParameters::Modulated>
 PluginParameters::add_destinations(DeviceId device, const std::vector<ModulationAmount>& amounts,
                                    DestinationValues& values)
@@ -82,6 +102,7 @@ PluginParameters::add_destinations(DeviceId device, const std::vector<Modulation
             to != nullptr && to->device == device ? parameter(to->parameter) : nullptr;
         if (found != nullptr && is_destination(found->info)) {
             found->modulated = true;
+            found->held = found->held || !found->info.modulatable;
         }
     }
     std::vector<Modulated> added;
@@ -102,15 +123,14 @@ void PluginParameters::set_bases(std::span<const Modulated> modulated,
     if (any_set_.exchange(false, std::memory_order_acq_rel)) {
         for (Parameter& each : parameters_) {
             if (each.set.exchange(false, std::memory_order_acq_rel)) {
-                each.next = each.set_value.load(std::memory_order_relaxed);
+                each.base = each.set_value.load(std::memory_order_relaxed);
                 each.waiting = true;
                 any_waiting_ = true;
             }
         }
     }
     for (const Modulated& each : modulated) {
-        const Parameter& moved = parameters_[each.parameter];
-        values.set_base(each.destination, moved.waiting ? moved.next : moved.value);
+        values.set_base(each.destination, parameters_[each.parameter].base);
     }
 }
 
@@ -127,12 +147,39 @@ void PluginParameters::send_values(Sandbox& sandbox, SandboxSlot slot) noexcept 
         PluginEvent event;
         event.kind = PluginEvent::Kind::param_value;
         event.id = each.info.id;
-        event.value = each.next;
+        event.value = each.base;
         if (sandbox.add_event(slot, event)) {
-            each.value = each.next;
+            each.value = each.base;
             each.waiting = false;
         } else {
             any_waiting_ = true;
+        }
+    }
+}
+
+void PluginParameters::send_point(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
+                                  const DestinationBlock& block, std::size_t frame,
+                                  std::size_t next) noexcept EVENFLOW_REALTIME
+{
+    PluginEvent event;
+    event.offset = static_cast<std::uint32_t>(frame);
+    event.id = moved.info.id;
+    if (moved.info.modulatable) {
+        // From the value the plugin has, so that the two together are where the
+        // parameter is to be, even if a value just set did not get through.
+        event.kind = PluginEvent::Kind::param_mod;
+        event.value = block.modulated ? block.at(frame) - moved.value : 0.0;
+        if (event.value != moved.modulation && sandbox.add_event(slot, event)) {
+            moved.modulation = event.value;
+        }
+    } else if (block.modulated) {
+        // A VST3 plugin goes from one value to the next in a straight line, so
+        // it also hears of the last frame at which the parameter stood still.
+        event.kind = PluginEvent::Kind::param_value;
+        event.value = block.at(frame);
+        if ((event.value != moved.value || block.at(next) != event.value)
+            && sandbox.add_event(slot, event)) {
+            moved.value = event.value;
         }
     }
 }
@@ -141,6 +188,16 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
                             std::span<const Modulated> modulated, const DestinationValues& values,
                             std::size_t frames) noexcept EVENFLOW_REALTIME
 {
+    for (const Modulated& each : modulated) {
+        Parameter& moved = parameters_[each.parameter];
+        if (!moved.info.modulatable) {
+            // The user's value goes only where no modulation sets another, and
+            // again once that has ended.
+            moved.waiting = !values.at(each.destination).modulated
+                            && (moved.waiting || moved.value != moved.base);
+            any_waiting_ = any_waiting_ || moved.waiting;
+        }
+    }
     send_values(sandbox, slot);
     if (send_again_.exchange(false, std::memory_order_acq_rel)) {
         for (Parameter& each : parameters_) {
@@ -148,34 +205,28 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
             each.modulation = std::numeric_limits<double>::quiet_NaN();
         }
     }
-    if (modulated.empty()) {
+    if (modulated.empty() || frames == 0) {
         return;
     }
     // Fewer points for each, further apart, where there is no room for them all.
     const std::size_t room = sandbox.event_room(slot) / modulated.size();
     std::size_t spacing = point_spacing;
-    while (spacing < frames && (frames + spacing - 1) / spacing > room) {
+    while (spacing < frames && (frames + spacing - 1) / spacing + 1 > room) {
         spacing *= 2;
     }
-    for (std::size_t frame = 0; frame < frames; frame += spacing) {
+    // The last frame too, or a parameter sent as values would stand still from
+    // the last point to the next block.
+    const std::size_t last = frames - 1;
+    for (std::size_t frame = 0;;) {
+        const std::size_t next = std::min(frame + spacing, last);
         for (const Modulated& each : modulated) {
-            Parameter& moved = parameters_[each.parameter];
-            // From the value the plugin has, so that the two together are where
-            // the parameter is to be, even if a value just set did not get through.
-            const DestinationBlock block = values.at(each.destination);
-            const double modulation = block.modulated ? block.at(frame) - moved.value : 0.0;
-            if (modulation == moved.modulation) {
-                continue;
-            }
-            PluginEvent event;
-            event.kind = PluginEvent::Kind::param_mod;
-            event.offset = static_cast<std::uint32_t>(frame);
-            event.id = moved.info.id;
-            event.value = modulation;
-            if (sandbox.add_event(slot, event)) {
-                moved.modulation = modulation;
-            }
+            send_point(sandbox, slot, parameters_[each.parameter], values.at(each.destination),
+                       frame, next);
         }
+        if (frame == last) {
+            break;
+        }
+        frame = next;
     }
 }
 

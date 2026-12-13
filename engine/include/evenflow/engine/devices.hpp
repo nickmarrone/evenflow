@@ -257,7 +257,7 @@ inline constexpr std::array<SettingWord<PluginRole>, 2> plugin_role_words{
 // runs in the shared Sandbox (ADR 0005, PLG-11). The Project names it by format
 // and id; where its file is belongs to the user's settings, with the scan
 // (PRJ-5).
-// Its state is the plugin's own opaque bytes, kept in `state/<id>.bin` in the
+// Its state is mostly the plugin's own opaque bytes, kept in `state/<id>.bin` in the
 // Project folder, not in the document (PRJ-13, PLG-50): the device id names the
 // file.
 struct PluginDevice {

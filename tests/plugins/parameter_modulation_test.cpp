@@ -6,6 +6,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
+#include "plugin_state_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -262,11 +263,177 @@ TEST_CASE("A switched-off effect is sent no modulation, and is where it should b
     }
 }
 
-TEST_CASE("An Amount on a parameter that takes no modulation does nothing",
+TEST_CASE("An LFO on a VST3 parameter reaches the plugin as points that follow it",
+          "[engine][PLG-20][PLG-23][MOD-2][MOD-13][test_plugins][TEST-5]")
+{
+    Session session(100.0, tp::Format::vst3);
+    (void)session.map(tp::param_tone, 0.25);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    (void)renderer.render(4 * block);
+
+    const auto sent = session.events("param_value");
+    REQUIRE(sent.size() >= 4 * block / PluginParameters::point_spacing);
+    std::size_t before = 0;
+    for (const auto& event : sent) {
+        CHECK(event.integer("param") == tp::param_tone);
+        CHECK(event.real("value") == Approx(0.5 + 0.25 * sine(100.0, frame_of(event))));
+        CHECK(frame_of(event) - before <= PluginParameters::point_spacing);
+        before = frame_of(event);
+    }
+    // To the last frame: after its last point a block's value stands still.
+    CHECK(before == 4 * block - 1);
+    CHECK(session.events("param_mod").empty());
+}
+
+TEST_CASE("A parameter that moves in steps is sent steps, each close after the one before it",
+          "[engine][PLG-23][MOD-8][test_plugins][TEST-5]")
+{
+    // It takes no modulation events in either format.
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    Session session(50.0, format);
+    session.project.set_amount_range(session.map(tp::param_mode, 0.25), 0.0, 3.0);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    (void)renderer.render(4 * block);
+
+    const double step = format == tp::Format::vst3 ? 1.0 / 3.0 : 1.0;
+    const auto sent = session.events("param_value");
+    REQUIRE(sent.size() > 4);
+    CHECK(session.events("param_mod").empty());
+    std::vector<int> seen;
+    for (std::size_t n = 0; n < sent.size(); ++n) {
+        const double value = sent[n].real("value") / step;
+        CHECK(value == Approx(std::round(value)).margin(1e-9));
+        seen.push_back(static_cast<int>(std::lround(value)));
+        if (n > 0 && seen[n] != seen[n - 1]) {
+            // VST3 draws a line between two points, which is to be no longer.
+            CHECK(frame_of(sent[n]) - frame_of(sent[n - 1]) <= PluginParameters::point_spacing);
+        }
+    }
+    CHECK(*std::ranges::min_element(seen) == 0);
+    CHECK(*std::ranges::max_element(seen) == 3);
+    CHECK(sent.size() < 4 * block / PluginParameters::point_spacing); // only where it changes
+}
+
+TEST_CASE("The value the user set is held while points move a parameter, and comes back after",
+          "[engine][PLG-20][PLG-23][MOD-2][MOD-12][test_plugins][TEST-5]")
+{
+    Session session(100.0, tp::Format::vst3);
+    const AmountId amount = session.map(tp::param_tone, 0.25);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    (void)renderer.render(2 * block);
+    REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_tone, 0.625));
+    (void)renderer.render(2 * block);
+
+    // Not sent by itself: the points are around it from then on.
+    for (const auto& event : session.events("param_value")) {
+        const double base = frame_of(event) < 2 * block ? 0.5 : 0.625;
+        CHECK(event.real("value") == Approx(base + 0.25 * sine(100.0, frame_of(event))));
+    }
+    // What the plugin has is not what the user set, but that is what is shown.
+    const auto shown = session.engine.plugin_parameters(session.device);
+    const auto tone = std::ranges::find(shown, tp::param_tone, &PluginParameter::id);
+    REQUIRE(tone != shown.end());
+    CHECK(tone->value == 0.625);
+
+    session.project.remove_amount(amount);
+    session.engine.update(session.project);
+    (void)renderer.render(4 * block);
+    const auto sent = session.events("param_value");
+    CHECK(sent.back().real("value") == 0.625);
+    CHECK(frame_of(sent.back()) < 8 * block);
+    const auto after = std::ranges::count_if(
+        sent, [](const auto& event) { return frame_of(event) >= 4 * block; });
+    CHECK(after > 2); // it fades rather than jumps
+}
+
+TEST_CASE("The value the user set is what is saved of a parameter that points move",
+          "[engine][PRJ-13][PLG-23][PLG-50][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    // As the engine has it: VST3's own values go from 0 to 1.
+    const double gain = format == tp::Format::vst3 ? 0.25 : -18.0;
+    const TempFolder folder;
+    const DeviceId device = [&] {
+        Session session(100.0, format);
+        session.project.set_amount_range(session.map(tp::param_mode, 0.25), 3.0, 3.0);
+        session.project.set_amount_range(session.map(tp::param_tone, 0.25), 0.9, 0.9);
+        OfflineRenderer renderer(session.engine, stereo);
+        session.engine.update(session.project);
+        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_mode, 1.0));
+        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_tone, 0.25));
+        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_gain, gain));
+        (void)renderer.render(2 * block);
+        const auto state = session.engine.plugin_state(session.device);
+        REQUIRE(state);
+        evenflow::test::plugin_state::write_state_file(folder.path(), session.device, *state);
+        return session.device;
+    }();
+
+    Session session(100.0, format);
+    REQUIRE(session.device == device);
+    session.engine.set_plugin_state_folders({folder.path() / "state"});
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    CHECK(session.engine.plugins_with_refused_state().empty());
+    const auto check_values = [&] {
+        for (const PluginParameter& each : session.engine.plugin_parameters(device)) {
+            if (each.id == tp::param_mode) {
+                CHECK(each.value == 1.0);
+            } else if (each.id == tp::param_tone) {
+                CHECK(each.value == Approx(0.25));
+            } else if (each.id == tp::param_gain) {
+                CHECK(each.value == Approx(gain));
+            }
+        }
+    };
+    check_values();
+    (void)renderer.render(block);
+    check_values();
+    // The plugin has them too.
+    const auto sent = session.events("param_value");
+    CHECK(std::ranges::any_of(sent, [&](const auto& event) {
+        return event.integer("param") == tp::param_mode
+               && std::abs(event.real("value") - (format == tp::Format::vst3 ? 1.0 / 3.0 : 1.0))
+                      < 1e-9;
+    }));
+}
+
+TEST_CASE("A state file whose values are cut short is refused, and the plugin has its defaults",
+          "[engine][PRJ-13][PLG-50][test_plugins]")
+{
+    const TempFolder folder;
+    Session session(100.0, tp::Format::vst3);
+    (void)session.map(tp::param_tone, 0.25);
+    std::string state;
+    {
+        OfflineRenderer renderer(session.engine, stereo);
+        session.engine.update(session.project);
+        (void)renderer.render(block);
+        state = session.engine.plugin_state(session.device).value_or("");
+    }
+    // The mark is 16 bytes, the count 4, and the one value 12.
+    REQUIRE(state.size() > 32);
+    const std::size_t length = GENERATE(std::size_t{16}, std::size_t{19}, std::size_t{31});
+    evenflow::test::plugin_state::write_state_file(folder.path(), session.device,
+                                                   state.substr(0, length));
+    Session other(100.0, tp::Format::vst3);
+    other.engine.set_plugin_state_folders({folder.path() / "state"});
+    OfflineRenderer renderer(other.engine, stereo);
+    other.engine.update(other.project);
+    CHECK(other.engine.plugins_with_refused_state() == std::vector<DeviceId>{other.device});
+    CHECK_FALSE(other.engine.missing_plugins().size() > 0);
+    CHECK(other.engine.plugin_parameter(other.device, tp::param_tone)->value == 0.5);
+}
+
+TEST_CASE("An Amount on a parameter that is hidden, read-only or not there does nothing",
           "[engine][PLG-20][PLG-23][test_plugins][TEST-5]")
 {
     Session session(100.0, GENERATE(tp::Format::clap, tp::Format::vst3));
-    (void)session.map(tp::param_mode, 0.25);
+    (void)session.map(tp::param_hidden, 0.25);
+    (void)session.map(tp::param_meter, 0.25);
     (void)session.map(12345, 0.25);
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
@@ -274,7 +441,7 @@ TEST_CASE("An Amount on a parameter that takes no modulation does nothing",
 
     CHECK(session.events("param_mod").empty());
     CHECK(session.events("param_value").empty());
-    CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_mode));
+    CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_hidden));
     CHECK_FALSE(session.engine.plugin_parameter(session.device, 12345));
     CHECK_FALSE(session.engine.set_plugin_parameter(session.device, 12345, 1.0));
 }

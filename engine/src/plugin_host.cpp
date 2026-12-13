@@ -4,6 +4,8 @@
 
 #include <evenflow/engine/ipc.hpp>
 
+#include "plugin_state.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -11,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -350,18 +353,20 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                 sandbox = cell->sandbox;
             }
             if (sandbox != nullptr) {
-                const StateFile state = read_state_file(folders, device_id);
+                const StateFile file_read = read_state_file(folders, device_id);
+                std::optional<PluginState> state = read_plugin_state(file_read.bytes);
                 SandboxSlot slot = sandbox->load(format, file, id, rate, frames);
                 // Its state goes in before it plays: the job is done only after.
-                if (state.unreadable) {
+                if (file_read.unreadable || !state) {
                     job->state_refused = true;
-                } else if (state.found) {
+                } else if (file_read.found) {
                     try {
-                        sandbox->load_state(slot, state.bytes);
+                        sandbox->load_state(slot, state->bytes);
                     } catch (const SandboxError&) {
                         // A plugin that refused it may be half changed: a new
                         // instance is certain to hold its defaults.
                         job->state_refused = true;
+                        state = std::nullopt;
                         sandbox->unload(slot);
                         slot = sandbox->load(format, file, id, rate, frames);
                     }
@@ -375,6 +380,9 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                 }
                 job->result =
                     std::make_shared<HostedPlugin>(sandbox, slot, rate, frames, parameters);
+                if (state) {
+                    job->result->parameters().hold(state->values);
+                }
             }
         } catch (const SandboxError&) {
             job->result = nullptr;

@@ -38,6 +38,7 @@ add_library(evenflow_engine
     src/rubber_band_engine.cpp
     src/plugin_host.cpp
     src/plugin_parameters.cpp
+    src/plugin_state.cpp
     src/sandbox.cpp
     src/stretch.cpp
     src/sha256.cpp

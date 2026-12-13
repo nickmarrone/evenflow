@@ -6,11 +6,16 @@
 //
 // A value the user sets is the parameter's Base Value. It goes to the plugin as
 // a parameter value, on the first frame of the next block the plugin runs, and
-// waits for that as long as the plugin runs none. Modulation goes as the plugin
-// format's own modulation events, each the distance from the value the plugin
-// has: the plugin adds it on and never loses the value itself, so nothing is to
-// be put back when the modulation ends (MOD-13). While the modulation moves, a
-// block carries several, at frames evenly apart.
+// waits for that as long as the plugin runs none. Modulation goes in one of two
+// ways, at several frames of a block while it moves (MOD-13):
+//
+//  - Where the plugin takes the format's own modulation events, each is the
+//    distance from the value the plugin has: the plugin adds it on and never
+//    loses the value itself, so nothing is to be put back when it ends.
+//  - Elsewhere, which is everywhere in VST3, as a series of parameter values.
+//    These take the place of the user's, which is *held* here meanwhile: the
+//    plugin gets it once the modulation has ended, and whoever asks for the
+//    parameter's value or saves the plugin's state needs held_values().
 //
 // What the plugin was last sent is kept here, with the instance, and not in a
 // render graph: an edit that replaces the graph sends nothing that the plugin
@@ -29,11 +34,18 @@
 
 namespace evenflow::engine {
 
-// Whether Amounts can move the parameter: the plugin takes modulation for it,
-// it is listed for the user, and it has a range to move in.
+// Whether Amounts can move the parameter: it is listed for the user, and it has a
+// range to move in.
 [[nodiscard]] bool is_destination(const PluginParameter& parameter) noexcept;
 // The range it moves in, for one that is.
 [[nodiscard]] DestinationRange destination_range(const PluginParameter& parameter) noexcept;
+
+struct ParameterValue {
+    std::uint32_t parameter = 0;
+    double value = 0.0;
+
+    friend bool operator==(const ParameterValue&, const ParameterValue&) = default;
+};
 
 class PluginParameters {
 public:
@@ -65,6 +77,11 @@ public:
     // fade out. Allocates.
     [[nodiscard]] std::vector<Modulated> add_destinations(
         DeviceId device, const std::vector<ModulationAmount>& amounts, DestinationValues& values);
+    // The values the user set of the parameters that have been modulated by
+    // their value: what the plugin has may be wherever that moved them.
+    [[nodiscard]] std::vector<ParameterValue> held_values() const;
+    // Before the instance plays: the values held when its state was saved.
+    void hold(const std::vector<ParameterValue>& values) noexcept;
     // The plugin may have lost the modulation it was sent: it is sent again.
     void send_again() noexcept { send_again_.store(true, std::memory_order_release); }
 
@@ -86,13 +103,16 @@ private:
         PluginParameter info;
         // UI thread: it was a Destination in a graph of this instance.
         bool modulated = false;
+        // UI thread: the plugin may have another value than `info` says.
+        bool held = false;
 
         // UI thread to audio thread: a value set and not yet taken.
         std::atomic<double> set_value{0.0};
         std::atomic<bool> set{false};
 
-        // Audio thread: a value taken and not yet sent to the plugin.
-        double next = 0.0;
+        // Audio thread: the value the user set, and whether it is still to be
+        // sent to the plugin.
+        double base = 0.0;
         bool waiting = false;
         // What the plugin has: its value, and the modulation on it.
         double value = 0.0;
@@ -101,6 +121,11 @@ private:
 
     [[nodiscard]] Parameter* parameter(std::uint32_t id) noexcept;
     void send_values(Sandbox& sandbox, SandboxSlot slot) noexcept EVENFLOW_REALTIME;
+    // Sends where modulation has the parameter at `frame`, if the plugin does not
+    // have that; `next` is the frame after that for which it will hear of it.
+    static void send_point(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
+                           const DestinationBlock& block, std::size_t frame,
+                           std::size_t next) noexcept EVENFLOW_REALTIME;
 
     // In the order of their ids. Never resized: they hold atomics.
     std::vector<Parameter> parameters_;
