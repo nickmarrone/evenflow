@@ -74,6 +74,7 @@ add_executable(evenflow_tests
     engine/graphs_in_play_test.cpp
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
+    engine/launch_preparation_test.cpp
     engine/launch_quantization_test.cpp
     engine/live_midi_input_test.cpp
     engine/live_tempo_test.cpp
@@ -95,6 +96,7 @@ add_executable(evenflow_tests
     engine/kernels/median_test.cpp
     engine/kernels/peaks_test.cpp
     engine/kernels/phase_test.cpp
+    engine/kernels/rate_filter_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp
@@ -117,6 +119,7 @@ add_executable(evenflow_tests
     engine/quantized_launch_test.cpp
     engine/track_launch_test.cpp
     engine/scene_launch_test.cpp
+    engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/spsc_queue_test.cpp
@@ -164,6 +167,7 @@ target_link_libraries(evenflow_tests PRIVATE
     Catch2::Catch2WithMain
     evenflow::third_party::clap
     evenflow::third_party::rubberband
+    evenflow::third_party::samplerate
     evenflow::third_party::vst3
     evenflow_test_plugin_host
 )

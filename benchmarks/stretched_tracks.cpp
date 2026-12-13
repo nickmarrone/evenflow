@@ -8,8 +8,8 @@
 #include "benchmark.hpp"
 
 #include <evenflow/engine/engine.hpp>
-#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/stretch.hpp>
 
 #include <algorithm>
@@ -43,7 +43,8 @@ public:
     {
         engine_.prepare({.sample_rate = sample_rate,
                          .max_block_frames = block_frames,
-                         .output_channels = 2});
+                         .output_channels = 2,
+                         .realtime = true});
         thread_ = std::thread([this] { run(); });
     }
     ~PacedDevice()
@@ -63,6 +64,9 @@ public:
 private:
     void run()
     {
+        const auto block_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<double>(block_frames / sample_rate));
+        (void)engine::request_realtime_priority(block_time);
         std::vector<float> left(block_frames);
         std::vector<float> right(block_frames);
         float* outputs[] = {left.data(), right.data()};
@@ -70,7 +74,11 @@ private:
         for (std::uint64_t block = 0; !stop_; ++block) {
             const std::chrono::duration<double> due(static_cast<double>(block * block_frames)
                                                     / sample_rate);
-            std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(due));
+            // A block that is late follows at once, but for the rest a thread with
+            // real-time priority must take.
+            std::this_thread::sleep_until(
+                std::max(start + std::chrono::duration_cast<Clock::duration>(due),
+                         Clock::now() + engine::realtime_rest.rest));
             const auto begin = Clock::now();
             engine_.process({.inputs = {}, .outputs = outputs, .frames = block_frames});
             slowest_ms_ = std::max(slowest_ms_.load(), milliseconds(Clock::now() - begin));
@@ -95,7 +103,6 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     engine::Project project(
         folder.path() / "project", engine::Project::default_scene_count,
         {.cache = std::make_shared<engine::DecodeCache>(folder.path() / "cache")});
-    project.set_launch_quantization(engine::LaunchQuantization::none());
     const engine::SceneId scene = project.scenes().front().id;
     const std::size_t tracks = options.brief ? 4 : track_count;
     for (std::size_t t = 0; t < tracks; ++t) {
@@ -117,9 +124,17 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     engine.transport().set_tempo(project.tempo());
     const PacedDevice device(engine);
     const std::size_t threads = engine.render_threads();
-    // Every clip at once, as a Scene launches them.
+    // Every clip at the next bar, as a Scene launched on stage starts them.
+    if (!engine.transport().play()) {
+        throw std::runtime_error("the engine did not start the transport");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     if (!engine.launch_scene(scene)) {
         throw std::runtime_error("the engine took no launch");
+    }
+    // A Debug build can take far longer than the bar lasts to render it.
+    for (int wait = 0; wait < 6000 && !device.heard(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     const double seconds = options.brief ? 0.5 : 60.0;
     double load = 0.0;

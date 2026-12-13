@@ -14,6 +14,7 @@
 - **RT-1** The audio thread never allocates or frees memory, takes a lock, waits on another thread, performs I/O, or calls into code that might. Debug and CI builds check this with RealtimeSanitizer.
 - **RT-2** Edits reach the audio thread as a newly compiled render graph swapped in atomically ([ADR 0007](../../adr/0007-one-process-immutable-render-graph.md)). An edit never causes a click: removed parts fade out over a few milliseconds, added parts fade in.
 - **RT-3** The render graph runs on a worker pool, by default one thread per core less one left for the UI *(proposed)*; the user can lower it. Tracks with no dependency on each other process in parallel.
+  - *Detail (proposed).* While a device plays, the pool's threads ask the system for real-time priority, below the device's own audio thread, so that other programs do not make a block late. On Linux, where the user may not raise priorities, they ask RealtimeKit. Without it they run at ordinary priority.
 - **RT-4** A buffer that misses its deadline is counted and shown to the user (dropout counter); the engine never stops itself because of one.
 - **RT-5** Every parameter accepts a new value at any sample within a block; internal devices apply modulation at audio rate.
 
@@ -36,7 +37,8 @@
 ## Performance targets *(proposed)*
 
 - **PERF-1** On the development machine (16 cores) at 48 kHz and 128-frame buffers, 64 stereo Audio Tracks each playing a Rubber Band–stretched clip play without dropouts.
-  - *Detail (proposed).* Measured as no dropout ([RT-4](#real-time-rules)) in 60 seconds of 64 loops, each at a tempo of its own and half of them at 44.1 kHz, all launched at once.
+  - *Detail (proposed).* Measured as no dropout ([RT-4](#real-time-rules)) in 60 seconds of 64 loops, each at a tempo of its own and half of them at 44.1 kHz, all launched together on the next bar.
+  - *Detail (proposed).* A stretched clip must hear a tenth of a second of its audio before it can sound. A clip that waits for its launch quantization ([TR-10](02-transport-and-grid.md#launch-quantization)) does that little by little in the half second before it starts. One launched without quantization, or with the Transport stopped, does it all in the block it starts in, so many of those at once can still cost a dropout at their start.
 - **PERF-2** An LFO driving 256 Destinations at audio rate costs less than 5 % of one core.
   - *Detail (proposed).* Measured as the time a block of a 256-track Project takes with an LFO on every track's volume, less the time it takes without the LFO, on one thread.
 - **PERF-3** Opening a Project with 64 tracks takes under 3 seconds, excluding plugin loading.

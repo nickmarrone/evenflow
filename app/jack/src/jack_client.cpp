@@ -116,6 +116,7 @@ JackClient::Impl::Impl(engine::AudioCallback& callback_, const JackClientOptions
         .output_channels = static_cast<std::uint32_t>(output_ports.size()),
         .midi_output_ports = static_cast<std::uint32_t>(midi_output_ports.size()),
         .midi_input_ports = static_cast<std::uint32_t>(midi_input_ports.size()),
+        .realtime = true,
     };
 
     if (jack_set_process_callback(client.get(), &Impl::process, this) != 0) {

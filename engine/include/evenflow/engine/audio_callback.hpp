@@ -22,6 +22,10 @@ struct AudioFormat {
     // How many MIDI input ports the device has: AudioBlock::midi_inputs holds
     // one buffer for each.
     std::uint32_t midi_input_ports = 0;
+    // Whether blocks come at a pace of their own and are heard as they come, as
+    // with a sound card: what renders them then asks the system to go ahead of
+    // everything else on the machine (RT-3). Not so for a render to a file.
+    bool realtime = false;
 };
 
 // One block of audio as a device hands it to AudioCallback::process(). It owns
