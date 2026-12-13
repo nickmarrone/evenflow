@@ -29,6 +29,9 @@
 //  - An Amount's strength or ends, its curve and its unipolar switch ramp too. An Amount that an
 //    edit adds comes in from nothing, and one that an edit takes away, whatever
 //    became of its Source, fades out; also where one mode takes the other's place.
+//  - A Source's output is read as late as the audio is at the Destination, so the
+//    two line up whatever latency is compensated (MOD-14). The control is not
+//    late. What moves an Amount's strength is as late as what that Amount moves.
 
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
@@ -125,8 +128,11 @@ public:
     // end of it is not here. The Offsets' strengths join the Destinations.
     void add_lfo(const Lfo& lfo);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
+    // How many frames after its musical time the audio gets to the Destination; 0
+    // until set. Before connect().
+    void set_lateness(Index destination, std::size_t frames);
     void connect(const std::vector<ModulationAmount>& amounts);
-    // Makes room for blocks of up to `frames` frames.
+    // Makes room for blocks of up to `frames` frames. After connect().
     void reserve_block(std::size_t frames);
 
     // Audio thread.
@@ -161,10 +167,20 @@ private:
         double rate_hz = 0.0;
         // Where it is in its cycle, from 0 to 1.
         double phase = 0.0;
-        // The block's output, -1 to +1.
-        std::vector<double> output;
+        // How late the latest of the Destinations it moves is, in frames.
+        std::size_t lateness = 0;
+        // The last of its output, -1 to +1, in a ring: the block's, and what came
+        // before it for as long as a Destination is late.
+        std::vector<double> output{};
+        std::size_t position = 0; // where the next frame goes
+        std::size_t known = 0;    // how many went in, at most all of them
 
+        void reserve_block(std::size_t frames);
         void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+        // The output `frames` frames before the next one to go in. Before the first
+        // known, it is at that one: it rests there until its time comes.
+        [[nodiscard]] double ago(std::size_t frames) const noexcept EVENFLOW_REALTIME;
+        void take_over_from(const LfoSource& previous) noexcept EVENFLOW_REALTIME;
     };
 
     // What an Amount makes of its Source's output before it is scaled.
@@ -224,6 +240,7 @@ private:
     struct Destination {
         ModulationDestination id;
         DestinationRange range;
+        std::size_t lateness = 0; // of the audio there, in frames
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         double base = 0.0;
@@ -246,6 +263,9 @@ private:
     // Puts each Destination after the strengths that it needs, but where a loop
     // closes.
     void put_in_order();
+    // Makes each strength as late as what its Amount moves, and has the Sources
+    // remember enough.
+    void spread_lateness();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
 

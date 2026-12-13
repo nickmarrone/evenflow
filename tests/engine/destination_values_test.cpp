@@ -61,18 +61,19 @@ ModulationAmount range(std::uint64_t id, std::uint64_t source, double minimum, d
             .maximum = maximum};
 }
 
-// One Destination, with the LFOs and Amounts given.
+// One Destination, with the LFOs and Amounts given, and how late the audio is there.
 struct One {
     DestinationValues values;
     DestinationValues::Index index = 0;
 
     One(const DestinationRange& range, double base, const std::vector<Lfo>& lfos,
-        const std::vector<ModulationAmount>& amounts)
+        const std::vector<ModulationAmount>& amounts, std::size_t lateness = 0)
     {
         for (const Lfo& lfo : lfos) {
             values.add_lfo(lfo);
         }
         index = values.add(volume, range);
+        values.set_lateness(index, lateness);
         values.connect(amounts);
         values.reserve_block(longest);
         values.set_base(index, base);
@@ -660,6 +661,114 @@ TEST_CASE("A loop goes on across an edit as if there had been none", "[engine][M
         REQUIRE(after.values.modulated(strength_of(id)));
         CHECK(*after.values.modulated(strength_of(id))
               == Approx(*whole.values.modulated(strength_of(id))).margin(1e-12));
+    }
+}
+
+TEST_CASE("A Source reaches a Destination as late as the audio does", "[engine][MOD-14]")
+{
+    const std::size_t late = GENERATE(std::size_t{1}, std::size_t{100}, std::size_t{1000});
+    const bool ranged = GENERATE(false, true);
+    CAPTURE(late, ranged);
+    One one(ten, 1.0, {lfo(1, 50.0)}, {ranged ? range(1, 1, -1.0, 3.0) : offset(1, 1, 0.2)}, late);
+    const std::vector<double> values = one.run(4000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        // Until then it rests where it starts.
+        const double source = n < late ? 0.0 : sine(50.0, n - late);
+        REQUIRE(values[n] == Approx(1.0 + 2.0 * source).margin(1e-9));
+    }
+}
+
+TEST_CASE("One LFO reaches each Destination in its own time, and the control all at once",
+          "[engine][MOD-14][MOD-13]")
+{
+    DestinationValues values;
+    values.add_lfo(lfo(1, 50.0));
+    const DestinationValues::Index first = values.add(volume, ten);
+    const DestinationValues::Index second = values.add(other_volume, ten);
+    values.set_lateness(second, 300);
+    values.connect({offset(1, 1, 0.2), offset(2, 1, 0.2, other_volume)});
+    values.reserve_block(longest);
+    for (std::size_t start = 0; start < 10 * longest; start += longest) {
+        const double base = start < 4 * longest ? 0.0 : 1.0;
+        values.set_base(first, base);
+        values.set_base(second, base);
+        values.run(longest, frame_seconds, 0);
+        for (std::size_t n = 0; n < longest; ++n) {
+            const std::size_t frame = start + n;
+            INFO("frame " << frame);
+            REQUIRE(values.at(first).at(n) == Approx(base + 2.0 * sine(50.0, frame)).margin(1e-9));
+            REQUIRE(values.at(second).at(n)
+                    == Approx(base + (frame < 300 ? 0.0 : 2.0 * sine(50.0, frame - 300)))
+                           .margin(1e-9));
+        }
+    }
+}
+
+TEST_CASE("What moves an Amount's strength is as late as what the Amount moves",
+          "[engine][MOD-14][MOD-7]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
+    // A chain of three.
+    const std::vector<ModulationAmount> amounts{offset(3, 3, 0.1, strength_of(2)),
+                                                offset(1, 1, 0.2),
+                                                offset(2, 2, 0.1, strength_of(1))};
+    One early(ten, 0.0, lfos, amounts);
+    One late(ten, 0.0, lfos, amounts, 500);
+    const std::vector<double> expected = early.run(8000);
+    const std::vector<double> values = late.run(8500);
+    for (std::size_t n = 0; n < expected.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n + 500] == Approx(expected[n]).margin(1e-9));
+    }
+}
+
+TEST_CASE("An LFO's new rate is heard once the audio of that time is there", "[engine][MOD-14][RT-2]")
+{
+    const std::vector<ModulationAmount> amounts{offset(1, 1, 0.2)};
+    const std::size_t late = 400;
+    One early(ten, 0.0, {lfo(1, 50.0)}, amounts);
+    One behind(ten, 0.0, {lfo(1, 50.0)}, amounts, late);
+    std::vector<double> expected = early.run(1000);
+    std::vector<double> values = behind.run(1000);
+    One early_after(ten, 0.0, {lfo(1, 130.0)}, amounts);
+    One behind_after(ten, 0.0, {lfo(1, 130.0)}, amounts, late);
+    early_after.values.take_over_from(early.values);
+    behind_after.values.take_over_from(behind.values);
+    const std::vector<double> more = early_after.run(1000);
+    const std::vector<double> more_late = behind_after.run(1000);
+    expected.insert(expected.end(), more.begin(), more.end());
+    values.insert(values.end(), more_late.begin(), more_late.end());
+    for (std::size_t n = late; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(expected[n - late]).margin(1e-9));
+    }
+}
+
+TEST_CASE("Modulation goes over to a new lateness without a step", "[engine][MOD-14][LAT-2][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    const bool ranged = GENERATE(false, true);
+    // Earlier, later than what is remembered of the LFO, or not late at all.
+    const std::size_t to = GENERATE(std::size_t{0}, std::size_t{100}, std::size_t{740},
+                                    std::size_t{3000});
+    CAPTURE(ranged, to);
+    const std::vector<ModulationAmount> amounts{ranged ? range(1, 1, -2.0, 2.0)
+                                                       : offset(1, 1, 0.2),
+                                                offset(2, 2, 0.1, strength_of(1))};
+    One before(ten, 0.0, lfos, amounts, 500);
+    std::vector<double> values = before.run(1000);
+    One after(ten, 0.0, lfos, amounts, to);
+    after.values.take_over_from(before.values);
+    const std::vector<double> rest = after.run(8000);
+    values.insert(values.end(), rest.begin(), rest.end());
+    CHECK(largest_step(values) < 0.08); // 4 over 100 frames, and the LFO's own pace
+
+    One whole(ten, 0.0, lfos, amounts, to);
+    const std::vector<double> expected = whole.run(values.size());
+    for (std::size_t n = 1000 + ramp + to; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(expected[n]).margin(1e-9));
     }
 }
 
