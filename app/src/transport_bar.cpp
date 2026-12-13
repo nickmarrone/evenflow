@@ -208,7 +208,6 @@ void TransportBar::show_state()
     if (engine_.follows_clock() != follows_clock_) {
         follows_clock_ = !follows_clock_;
         tempo_.setEnabled(!follows_clock_);
-        tempo_.setAlpha(follows_clock_ ? 0.55f : 1.0f);
         tempo_caption_.setText(follows_clock_ ? "Clock" : "Tempo", juce::dontSendNotification);
         tempo_.setTooltip(follows_clock_
                               ? "The tempo of the MIDI input with Sync on. Turn that off in the "

@@ -63,6 +63,6 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 - **SYNC-10** The user may choose one MIDI input port as the clock source. While following it, Evenflow's tempo is derived from the incoming clock and the tempo control is shown read-only.
   - *Detail (proposed).* An input's Sync switch makes it the clock source. Until enough clocks have come to tell the tempo, a quarter of a beat or so, the Project's tempo plays on. The tempo followed is not saved with the Project: it has its own again when the source is turned off.
 - **SYNC-11** The derived tempo is smoothed so small timing jitter does not move it, while a real tempo change is followed within about one beat *(proposed)*. Stretched clips follow the smoothed tempo.
-  - *Detail (proposed).* A jump of the tempo, by however much, is followed exactly within two beats, a large one within a few clocks. While the clock pauses the last tempo stays.
+  - *Detail (proposed).* A jump of the tempo is followed within two beats, a large one within a few clocks; what jitter leaves unsure, a few hundredths of a BPM, does not move the tempo about. While the clock pauses the last tempo stays.
 - **SYNC-12** Start, Stop, Continue and Song Position from the source control Evenflow's transport. Song Position sets the musical position used for launch quantization.
 - **SYNC-13** If the clock stops arriving for more than one second while playing, Evenflow keeps playing at the last tempo and shows that sync is lost; clock resuming re-locks without restarting.
