@@ -286,9 +286,36 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
                 const double right_gain = track.playing.right_gain.value() * volume.value;
                 track.block.settled_left = left_gain;
                 track.block.settled_right = right_gain;
-                for (; n < frames; ++n) {
-                    track.playing.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
+                track.playing.meter.add_each(
+                    frames - n,
+                    [=, left = out_left + n](std::size_t at) noexcept EVENFLOW_REALTIME {
+                        return left_gain * left[at];
+                    },
+                    [=, right = out_right + n](std::size_t at) noexcept EVENFLOW_REALTIME {
+                        return right_gain * right[at];
+                    });
+                n = frames;
+                break;
+            }
+            if (settled) {
+                // Only the volume moves, as while an LFO modulates it.
+                const double left_pan = track.playing.left_gain.value();
+                const double right_pan = track.playing.right_gain.value();
+                double* const left_gains = track.block.ramp_left.data();
+                double* const right_gains = track.block.ramp_right.data();
+                for (std::size_t at = n; at < frames; ++at) {
+                    left_gains[at] = left_pan * volume.values[at];
+                    right_gains[at] = right_pan * volume.values[at];
                 }
+                track.playing.meter.add_each(
+                    frames - n,
+                    [=](std::size_t at) noexcept EVENFLOW_REALTIME {
+                        return left_gains[n + at] * out_left[n + at];
+                    },
+                    [=](std::size_t at) noexcept EVENFLOW_REALTIME {
+                        return right_gains[n + at] * out_right[n + at];
+                    });
+                track.block.ramped = n = frames;
                 break;
             }
             const double left_gain = track.playing.left_gain.next() * volume.at(n);

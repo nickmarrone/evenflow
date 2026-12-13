@@ -67,29 +67,47 @@ public:
     }
 
     // Measures one frame.
-    void add(double left, double right) noexcept EVENFLOW_REALTIME
-    {
-        const double left_magnitude = std::fabs(left);
-        const double right_magnitude = std::fabs(right);
-        if (left_magnitude > peak_left_) {
-            peak_left_ = left_magnitude;
-        }
-        if (right_magnitude > peak_right_) {
-            peak_right_ = right_magnitude;
-        }
-        sum_left_[slot_] += left * left;
-        sum_right_[slot_] += right * right;
-        if (++filled_ >= slot_frames_) {
-            next_slot();
-        }
-    }
+    void add(double left, double right) noexcept EVENFLOW_REALTIME { add(&left, &right, 1); }
 
     // Measures `frames` frames.
     void add(const double* left, const double* right, std::size_t frames) noexcept
         EVENFLOW_REALTIME
     {
-        for (std::size_t n = 0; n < frames; ++n) {
-            add(left[n], right[n]);
+        add_each(
+            frames, [left](std::size_t n) noexcept EVENFLOW_REALTIME { return left[n]; },
+            [right](std::size_t n) noexcept EVENFLOW_REALTIME { return right[n]; });
+    }
+
+    // Measures `frames` frames, of which frame n is left(n) and right(n).
+    template <typename Left, typename Right>
+    void add_each(std::size_t frames, Left left, Right right) noexcept EVENFLOW_REALTIME
+    {
+        for (std::size_t n = 0; n < frames;) {
+            const std::size_t room = slot_frames_ > filled_ ? slot_frames_ - filled_ : 1;
+            const std::size_t end = n + (frames - n < room ? frames - n : room);
+            filled_ += end - n;
+            // Here rather than in the meter, so that they stay in registers.
+            double peak_left = peak_left_;
+            double peak_right = peak_right_;
+            double sum_left = sum_left_[slot_];
+            double sum_right = sum_right_[slot_];
+            for (; n < end; ++n) {
+                const double left_now = left(n);
+                const double right_now = right(n);
+                const double left_magnitude = std::fabs(left_now);
+                const double right_magnitude = std::fabs(right_now);
+                peak_left = left_magnitude > peak_left ? left_magnitude : peak_left;
+                peak_right = right_magnitude > peak_right ? right_magnitude : peak_right;
+                sum_left += left_now * left_now;
+                sum_right += right_now * right_now;
+            }
+            peak_left_ = peak_left;
+            peak_right_ = peak_right;
+            sum_left_[slot_] = sum_left;
+            sum_right_[slot_] = sum_right;
+            if (filled_ >= slot_frames_) {
+                next_slot();
+            }
         }
     }
 
