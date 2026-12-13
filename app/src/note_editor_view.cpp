@@ -44,6 +44,8 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
                "Shift+Alt-drag a note, to change velocity. The wheel scrolls pitch, Shift and "
                "the wheel scroll time, Ctrl and the wheel zoom.");
 
+    grid_button_.setTitle("Grid step");
+    velocity_field_.setTitle("Velocity");
     grid_button_.setTooltip("The grid step: follow the zoom, or 1/1 to 1/64, straight or triplet.");
     grid_button_.onClick = [this] { show_grid_menu(); };
     addAndMakeVisible(grid_button_);
@@ -337,6 +339,62 @@ void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
                        juce::Justification::centredLeft);
         }
     }
+}
+
+std::vector<PaintedPart> NoteEditorView::painted_parts() const
+{
+    if (!model_.view().shown) {
+        return {};
+    }
+    std::vector<PaintedPart> parts;
+    const auto notes = notes_area();
+    const auto lane = lane_area();
+    const juce::Rectangle<int> keys(0, notes.getY(), keyboard_width, notes.getHeight());
+    for (const auto& row : model_.key_rows()) {
+        const auto key = juce::Rectangle<int>(0, notes.getY() + row.y, keyboard_width,
+                                              NoteEditorModel::row_height);
+        parts.push_back({.role = "key",
+                         .name = juce::String(NoteEditorModel::pitch_name(row.pitch)),
+                         .value = juce::String(row.label),
+                         .bounds = key.getIntersection(keys)});
+    }
+    for (const auto& line : model_.grid_lines()) {
+        if (!line.label.empty()) {
+            parts.push_back({.role = "time",
+                             .name = juce::String(line.label),
+                             .value = {},
+                             .bounds = {notes.getX() + line.x, toolbar_height, 1, ruler_height}});
+        }
+    }
+    parts.push_back({.role = "notes", .name = "Notes", .value = {}, .bounds = notes});
+    parts.push_back({.role = "lane", .name = "Velocities", .value = {}, .bounds = lane});
+    const auto beats = [](engine::Tick ticks) {
+        return juce::String(static_cast<double>(ticks)
+                                / static_cast<double>(engine::ticks_per_quarter_note),
+                            2);
+    };
+    for (const auto& note : model_.visible_notes()) {
+        // What it plays, and where: "C4 at 1.00", in beats.
+        const auto name =
+            juce::String(NoteEditorModel::pitch_name(note.pitch)) + " at " + beats(note.start);
+        const juce::String velocity(int{note.velocity});
+        const int height = NoteEditorModel::velocity_bar_height(note.velocity, lane.getHeight() - 2);
+        const int width = std::max(2, std::min(note.rect.width, 6));
+        parts.push_back(
+            {.role = "note",
+             .name = name,
+             .value = velocity + " for " + beats(note.length),
+             .bounds = to_juce(note.rect).translated(notes.getX(), notes.getY()).getIntersection(notes),
+             .selected = note.selected});
+        parts.push_back({.role = "velocity",
+                         .name = name,
+                         .value = velocity,
+                         .bounds = juce::Rectangle<int>(notes.getX() + note.rect.x,
+                                                        lane.getBottom() - height, width, height)
+                                       .getIntersection(lane),
+                         .selected = note.selected});
+    }
+    return parts;
 }
 
 // ---- The mouse ----------------------------------------------------------------------

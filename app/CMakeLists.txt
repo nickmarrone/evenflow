@@ -129,6 +129,11 @@ if(EVENFLOW_WITH_JACK)
         evenflow::app_jack
     )
     evenflow_target_defaults(evenflow_app)
+    # The tests of the window ask the app what it shows (docs/testing-the-window.md).
+    if(EVENFLOW_BUILD_TESTS)
+        target_sources(evenflow_app PRIVATE src/window_probe.cpp)
+        target_compile_definitions(evenflow_app PRIVATE EVENFLOW_HAS_WINDOW_PROBE=1)
+    endif()
 
     # The app finds the plugin scanner and the Sandbox beside its own
     # executable (app/ui/.../plugin_locations.hpp): on macOS that is inside the

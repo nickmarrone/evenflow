@@ -98,6 +98,7 @@ private:
         for (int n = min_count; n <= max_channel_count; ++n) {
             count.addItem(juce::String(n) + (n == 1 ? " channel" : " channels"), n + 1);
         }
+        count.setTitle(title + " count");
         count.setSelectedId(static_cast<int>(layout.count()) + 1, juce::dontSendNotification);
         count.setBounds(130, y, 120, row_height);
         count.onChange = [this, &layout, &count, prefix] {
@@ -111,6 +112,8 @@ private:
 
         for (std::size_t i = 0; i < layout.count(); ++i) {
             auto& name = make<juce::TextEditor>(0, y, 200);
+            const auto channel = prefix + " " + juce::String(i + 1);
+            name.setTitle(channel + " name");
             name.setText(layout.names()[i], false);
             name.setTooltip("The channel's name; tracks choose from names");
             const auto commit = [this, &layout, &name, i] {
@@ -130,7 +133,7 @@ private:
             name.onFocusLost = commit;
 
             if (i % 2 == 0 && i + 1 < layout.count() && !layout.is_cv(i) && !layout.is_cv(i + 1)) {
-                pair_row(layout, i, y);
+                pair_row(layout, prefix, i, y);
             }
             // Main's outputs carry audio (TRK-13).
             if (&layout == &draft_.outputs && !layout.is_paired(i)
@@ -147,7 +150,7 @@ private:
         return y;
     }
 
-    void pair_row(ChannelLayout& layout, std::size_t left, int y)
+    void pair_row(ChannelLayout& layout, const juce::String& prefix, std::size_t left, int y)
     {
         const auto existing = std::ranges::find_if(layout.pairs(), [left](const StereoPair& pair) {
             return pair.left == left && pair.right == left + 1;
@@ -155,6 +158,8 @@ private:
         const bool paired = existing != layout.pairs().end();
         auto& toggle = make<juce::ToggleButton>(
             220, y, 190, "Stereo pair " + juce::String(left + 1) + "+" + juce::String(left + 2));
+        toggle.setTitle(prefix + " " + juce::String(left + 1) + "+" + juce::String(left + 2)
+                        + " stereo");
         toggle.setToggleState(paired, juce::dontSendNotification);
         toggle.onClick = [this, &layout, &toggle, left] {
             if (toggle.getToggleState()) {
@@ -178,6 +183,8 @@ private:
         }
         const auto index = static_cast<std::size_t>(existing - layout.pairs().begin());
         auto& name = make<juce::TextEditor>(420, y, 180);
+        name.setTitle(prefix + " " + juce::String(left + 1) + "+" + juce::String(left + 2)
+                      + " name");
         name.setText(existing->name, false);
         name.setTooltip("The stereo channel's name");
         const auto commit = [this, &layout, &name, index] {
@@ -201,7 +208,9 @@ private:
     // that calibrates it (CV-1 to CV-3).
     void cv_row(ChannelLayout& layout, std::size_t channel, int y)
     {
+        const auto output_title = "Out " + juce::String(channel + 1);
         auto& toggle = make<juce::ToggleButton>(620, y, 60, "CV");
+        toggle.setTitle(output_title + " CV");
         toggle.setTooltip("Sends control voltage instead of audio");
         toggle.setToggleState(layout.is_cv(channel), juce::dontSendNotification);
         toggle.onClick = [this, &layout, &toggle, channel] {
@@ -222,6 +231,7 @@ private:
         };
         make<juce::Label>(220, y, 50, juce::String(), "Span");
         auto& span = make<juce::TextEditor>(270, y, 60);
+        span.setTitle(output_title + " span");
         span.setText(juce::String(span_of()), false);
         span.setTooltip("The voltage the output gives at digital full scale");
         const auto commit = [this, &layout, &span, span_of, channel] {
@@ -244,6 +254,7 @@ private:
 
         const std::string output = layout.names()[channel];
         auto& calibrate = make<juce::TextButton>(360, y, 110, "Calibrate...");
+        calibrate.setTitle("Calibrate " + output_title);
         calibrate.setTooltip("Measure the output with a voltmeter and correct it; apply first");
         calibrate.onClick = [this, output, span_of] {
             if (!is_applied(output)) {
@@ -265,6 +276,7 @@ private:
         const bool calibrated = calibration != engine::CvCalibration{};
         auto& state = make<juce::Label>(475, y, 140, juce::String(),
                                         calibrated ? "Calibrated" : "Not calibrated");
+        state.setTitle(output_title + " calibration");
         if (calibrated) {
             state.setTooltip("Offset " + juce::String(calibration.offset_volts, 4) + " V, gain "
                              + juce::String(calibration.gain, 4));
@@ -280,6 +292,7 @@ private:
                           "Output held at " + volts_text(flow_->held_volts())
                               + ". The meter reads");
         auto& reading = make<juce::TextEditor>(310, y, 70);
+        reading.setTitle("Meter reading");
         make<juce::Label>(380, y, 25, juce::String(), "V");
         auto& next = make<juce::TextButton>(410, y, 80, low ? "Next" : "Finish");
         auto& cancel = make<juce::TextButton>(496, y, 80, "Cancel");
@@ -407,7 +420,17 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     addAndMakeVisible(apply_);
     addAndMakeVisible(reset_);
     note_.setFont(juce::FontOptions(14.0f));
+    note_.setTitle("Note");
     addAndMakeVisible(note_);
+    device_.setTitle(device_caption_.getText());
+    rate_.setTitle(rate_caption_.getText());
+    buffer_.setTitle(buffer_caption_.getText());
+    latency_.setTitle(latency_caption_.getText());
+    midi_outputs_.setTitle(midi_outputs_caption_.getText());
+    midi_inputs_.setTitle(midi_inputs_caption_.getText());
+    threads_.setTitle(threads_caption_.getText());
+    main_output_.setTitle(main_output_caption_.getText());
+    metronome_output_.setTitle(metronome_output_caption_.getText());
 
     device_.onChange = [this] {
         const int id = device_.getSelectedId();

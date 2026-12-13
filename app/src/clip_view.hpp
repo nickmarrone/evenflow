@@ -2,6 +2,7 @@
 #pragma once
 
 #include "note_editor_view.hpp"
+#include "painted_parts.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -31,7 +32,7 @@ namespace evenflow::app {
 // (UI-22).
 //
 // The model must outlive the view.
-class ClipView final : public juce::Component, private juce::Timer {
+class ClipView final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
     // The least height that shows every property.
     static constexpr int preferred_height = 194;
@@ -51,6 +52,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::vector<PaintedPart> painted_parts() const override;
 
     // How tall the detail area would like to be for what is selected. When it
     // changes, on_wanted_height_changed is called, for the window to lay out.
@@ -73,12 +75,13 @@ private:
     // beat; Ctrl-Shift-drag is free); double-click between them to add one;
     // right-click for a menu to add or delete one, set the downbeat or fit
     // to bars.
-    class Waveform final : public juce::Component {
+    class Waveform final : public juce::Component, public PaintsParts {
     public:
         explicit Waveform(ClipView& owner) : owner_(owner) {}
         // Shows the clip's, repainting only what differs from before.
         void show(const ClipModel::View& view);
         void paint(juce::Graphics& g) override;
+        std::vector<PaintedPart> painted_parts() const override;
         void mouseDown(const juce::MouseEvent& event) override;
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
@@ -124,7 +127,9 @@ private:
 
     void timerCallback() override;
     void refresh();
-    void add_field(TextField& field, const juce::String& caption, const juce::String& tooltip,
+    // `title` is what a screen reader calls the field.
+    void add_field(TextField& field, const juce::String& caption, const juce::String& title,
+                   const juce::String& tooltip,
                    std::function<std::string(const ClipModel::Target&, const std::string&)> set);
     void add_button(juce::Button& button, const juce::String& tooltip);
     void show_text(TextField& field, const std::string& text);

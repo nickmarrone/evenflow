@@ -19,6 +19,9 @@
 #include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+#include "window_probe.hpp"
+#endif
 
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/chain_model.hpp>
@@ -123,6 +126,15 @@ public:
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
+        // What a screen reader calls the parts of the window.
+        transport_bar_.setTitle("Transport");
+        grid_.setTitle("Grid");
+        mixer_.setTitle("Mixer");
+        chain_.setTitle("Chain");
+        modulation_.setTitle("Modulation");
+        clip_.setTitle("Clip");
+        status_.setTitle("Audio status");
+        problems_.setTitle("Problems");
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(chain_);
@@ -424,6 +436,9 @@ public:
             editors_->follow();
         });
         edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+        probe_ = std::make_unique<WindowProbe>();
+#endif
     }
 
     void shutdown() override
@@ -431,6 +446,9 @@ public:
         // Stops the audio thread and releases the engine before anything else
         // goes away.
         stopTimer();
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+        probe_.reset();
+#endif
         edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
         upkeep_.reset();
@@ -1102,6 +1120,9 @@ private:
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+    std::unique_ptr<WindowProbe> probe_;
+#endif
     // Who waits for save_chooser_'s folder; empty when nobody does.
     std::function<void(std::optional<std::filesystem::path>)> folder_reply_;
 };

@@ -62,13 +62,16 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
                                         juce::Font::plain));
     position_.setJustificationType(juce::Justification::centred);
     position_.setTooltip("Position: bar.beat.tick");
+    position_.setTitle("Position");
     addAndMakeVisible(position_);
 
     dropouts_.setJustificationType(juce::Justification::centredRight);
     dropouts_.setTooltip("Buffers that missed their deadline");
+    dropouts_.setTitle("Dropouts");
     addAndMakeVisible(dropouts_);
     cpu_.setJustificationType(juce::Justification::centredRight);
     cpu_.setTooltip("CPU load: time used over time available per buffer");
+    cpu_.setTitle("CPU load");
     addAndMakeVisible(cpu_);
 
     tempo_caption_.setText("Tempo", juce::dontSendNotification);
@@ -89,6 +92,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         // one undo step.
         session_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()), tempo_.gesture());
     };
+    tempo_.setTitle("Tempo");
     addAndMakeVisible(tempo_);
 
     // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
@@ -102,6 +106,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     numerator_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 28);
     numerator_.setValue(project_.time_signature().numerator, juce::dontSendNotification);
     numerator_.onValueChange = [this] { change_time_signature(); };
+    numerator_.setTitle("Beats in a bar");
     addAndMakeVisible(numerator_);
     over_.setText("/", juce::dontSendNotification);
     over_.setJustificationType(juce::Justification::centred);
@@ -111,6 +116,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     }
     denominator_.setSelectedId(project_.time_signature().denominator, juce::dontSendNotification);
     denominator_.onChange = [this] { change_time_signature(); };
+    denominator_.setTitle("Beat length");
     addAndMakeVisible(denominator_);
 
     // Metronome (TR-7): on or off, and its own volume.
@@ -125,6 +131,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     metronome_volume_.onValueChange = [this] {
         engine_.metronome().set_volume(metronome_volume_.getValue() / 100.0);
     };
+    metronome_volume_.setTitle("Metronome volume");
     addAndMakeVisible(metronome_volume_);
 
     // The global launch quantization (TR-10); clips follow it unless given
@@ -148,6 +155,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
             grid.set_launch_quantization(choices[static_cast<std::size_t>(id) - 1]);
         }
     };
+    quantization_.setTitle("Launch quantization");
     addAndMakeVisible(quantization_);
 
     show_state();

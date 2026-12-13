@@ -2,7 +2,9 @@
 
 #include "meter_bar.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace evenflow::app {
 
@@ -47,6 +49,17 @@ void MeterBar::mouseDown(const juce::MouseEvent&)
     if (on_clear_clip) {
         on_clear_clip();
     }
+}
+
+std::vector<PaintedPart> MeterBar::painted_parts() const
+{
+    const double peak = std::max(view_.left.peak_db, view_.right.peak_db);
+    return {{.role = "meter",
+             .name = "Peak",
+             .value = std::isfinite(peak) ? juce::String(peak, 1) + " dB" : juce::String("silent"),
+             .bounds = getLocalBounds(),
+             .colour = std::nullopt,
+             .on = view_.clipped}};
 }
 
 void MeterBar::paint(juce::Graphics& g)

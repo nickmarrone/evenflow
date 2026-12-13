@@ -82,6 +82,7 @@ private:
             y, row_height,
             text_of(folder.path) + (folder.exists ? "" : "   (not found on this computer)"));
         use.setBounds(0, y, width_ - button_width - gap, row_height);
+        use.setTitle(text_of(folder.path));
         use.setToggleState(folder.enabled, juce::dontSendNotification);
         if (!folder.exists) {
             use.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);
@@ -96,6 +97,7 @@ private:
             tag.setColour(juce::Label::textColourId, juce::Colours::grey);
         } else {
             auto& remove = make<juce::TextButton>(y, row_height, "Remove");
+            remove.setTitle("Remove " + text_of(folder.path));
             remove.setBounds(width_ - button_width, y, button_width, row_height);
             remove.onClick = [this, row] {
                 page_.act([this, row] { return page_.model_.remove_folder(row); });
@@ -119,6 +121,7 @@ private:
         auto& label = make<juce::Label>(y, row_height, juce::String(), "Run plugins in");
         label.setBounds(0, y, 120, row_height);
         auto& mode = make<juce::ComboBox>(y, row_height);
+        mode.setTitle("Run plugins in");
         mode.setBounds(130, y, 220, row_height);
         mode.addItem("One shared process", 1);
         mode.addItem("A process for each vendor", 2);
@@ -149,6 +152,7 @@ private:
                 text += "   (not found by the last scan)";
             }
             auto& alone = make<juce::ToggleButton>(y, row_height, text + "  -  run alone");
+            alone.setTitle(juce::String::fromUTF8(plugin.name.c_str()) + " alone");
             alone.setToggleState(plugin.alone, juce::dontSendNotification);
             if (!plugin.found) {
                 alone.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);
@@ -186,6 +190,7 @@ private:
         why.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         auto& enable = make<juce::TextButton>(y, row_height, "Enable");
         enable.setBounds(width_ - button_width, y, button_width, row_height);
+        enable.setTitle("Enable " + text_of(plugin.file));
         enable.setEnabled(!page_.model_.scanning());
         enable.onClick = [this, row] {
             page_.act([this, row] { return page_.model_.enable(row); });
@@ -217,6 +222,9 @@ PluginSettingsPage::PluginSettingsPage(PluginSettingsModel& model)
     for (auto* label : {&help_, &status_, &note_}) {
         addAndMakeVisible(*label);
     }
+    status_.setTitle("Scan");
+    note_.setTitle("Note");
+    bar_.setTitle("Scanning");
     addChildComponent(bar_);
     keep_focus_away(view_);
     view_.setViewedComponent(content_.get(), false);

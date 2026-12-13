@@ -3,6 +3,7 @@
 #include "grid_view.hpp"
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
+#include "painted_parts.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -32,6 +33,17 @@ constexpr int drag_threshold = 6;
 // A pending Slot blinks, on and off this many times a second.
 constexpr juce::uint32 pending_blink_ms = 250;
 
+std::optional<juce::Colour> colour_of_part(const std::optional<engine::Colour>& colour)
+{
+    return colour ? std::optional(juce::Colour(colour->red, colour->green, colour->blue))
+                  : std::nullopt;
+}
+
+juce::String text_of(const std::string& text)
+{
+    return juce::String::fromUTF8(text.c_str());
+}
+
 const juce::String midi_files = "*.mid;*.midi";
 
 juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour otherwise)
@@ -44,7 +56,7 @@ juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour
 // ---- The three scrolled parts ----------------------------------------------
 
 // The track names and Stop controls.
-class GridView::Header final : public juce::Component {
+class GridView::Header final : public juce::Component, public PaintsParts {
 public:
     explicit Header(GridView& owner) : owner_(owner) {}
 
@@ -94,6 +106,25 @@ public:
         const int x = to < *from ? layout::column_x(to) : layout::column_x(to) + layout::column_width;
         g.setColour(juce::Colours::yellow);
         g.fillRect(x - 1, header_top, 3, header_height - header_top);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        const GridModel& model = owner_.model_;
+        const auto selection = model.selection();
+        std::vector<PaintedPart> parts;
+        for (std::size_t track = 0; track < owner_.tracks_.size(); ++track) {
+            PaintedPart part;
+            part.role = "track";
+            part.name = text_of(model.track_name(track));
+            part.value = model.is_midi_track(track) ? "MIDI" : "Audio";
+            part.bounds = {layout::column_x(track), header_top, layout::column_width, name_height};
+            part.colour = colour_of_part(model.track_colour(track));
+            part.selected = selection.kind == GridModel::Selection::Kind::track
+                            && selection.track == track;
+            parts.push_back(part);
+        }
+        return parts;
     }
 
     void mouseDown(const juce::MouseEvent& event) override
@@ -150,7 +181,7 @@ private:
 };
 
 // The Slots.
-class GridView::Body final : public juce::Component {
+class GridView::Body final : public juce::Component, public PaintsParts {
 public:
     explicit Body(GridView& owner) : owner_(owner) {}
 
@@ -258,6 +289,37 @@ public:
                    juce::Justification::centredLeft, true);
     }
 
+    // Each is named by its track and Scene, and shows its clip.
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        using Kind = GridModel::Selection::Kind;
+        const GridModel& model = owner_.model_;
+        const auto selection = model.selection();
+        const bool slot_selected =
+            selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
+        std::vector<PaintedPart> parts;
+        for (std::size_t track = 0; track < owner_.tracks_.size(); ++track) {
+            for (std::size_t scene = 0; scene < owner_.scenes_.size(); ++scene) {
+                const auto slot = model.slot(track, scene);
+                PaintedPart part;
+                part.role = "slot";
+                part.name = text_of(model.track_name(track)) + ", "
+                            + text_of(model.scene_label(scene));
+                if (slot.filled) {
+                    part.value = text_of(slot.name) + (slot.offline ? " (offline)" : "");
+                    part.colour = colour_of_part(slot.colour);
+                }
+                part.bounds = owner_.slot_bounds({track, scene});
+                part.on = slot.playing;
+                part.pending = slot.pending;
+                part.selected =
+                    slot_selected && selection.track == track && selection.scene == scene;
+                parts.push_back(part);
+            }
+        }
+        return parts;
+    }
+
     void mouseDown(const juce::MouseEvent& event) override
     {
         owner_.grabKeyboardFocus();
@@ -330,7 +392,7 @@ private:
 };
 
 // The Scene launch controls.
-class GridView::Scenes final : public juce::Component {
+class GridView::Scenes final : public juce::Component, public PaintsParts {
 public:
     explicit Scenes(GridView& owner) : owner_(owner) {}
 
@@ -373,6 +435,25 @@ public:
         const int y = to < *from ? layout::row_y(to) : layout::row_y(to) + layout::slot_height;
         g.setColour(juce::Colours::yellow);
         g.fillRect(0, y - 1, layout::column_width, 3);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        const GridModel& model = owner_.model_;
+        const auto selection = model.selection();
+        std::vector<PaintedPart> parts;
+        for (std::size_t scene = 0; scene < owner_.scenes_.size(); ++scene) {
+            PaintedPart part;
+            part.role = "scene";
+            part.name = text_of(model.scene_label(scene));
+            part.value = text_of(model.scene_name(scene));
+            part.bounds = {0, layout::row_y(scene), layout::column_width, layout::slot_height};
+            part.colour = colour_of_part(model.scene_colour(scene));
+            part.selected = selection.kind == GridModel::Selection::Kind::scene
+                            && selection.scene == scene;
+            parts.push_back(part);
+        }
+        return parts;
     }
 
     void mouseDown(const juce::MouseEvent& event) override
@@ -455,6 +536,8 @@ GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shar
     };
     addAndMakeVisible(add_);
 
+    hbar_.setTitle("Tracks");
+    vbar_.setTitle("Scenes");
     hbar_.setAutoHide(false);
     hbar_.addListener(this);
     vbar_.setAutoHide(false);
@@ -463,6 +546,7 @@ GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shar
     addChildComponent(vbar_);
 
     message_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    message_.setTitle("Message");
     addAndMakeVisible(message_);
 
     setWantsKeyboardFocus(true);
@@ -693,6 +777,10 @@ void GridView::edited()
 void GridView::timerCallback()
 {
     sync_structure();
+    // What a screen reader says of a Stop button follows the track's name.
+    for (std::size_t track = 0; track < stop_buttons_.size(); ++track) {
+        stop_buttons_[track].second->setTitle("Stop " + text_of(model_.track_name(track)));
+    }
     drag_scroll();
     repaint();
 }
@@ -1149,6 +1237,7 @@ void GridView::begin_rename(RenameTarget target)
     }
     }
     editor_ = std::make_unique<juce::TextEditor>();
+    editor_->setTitle("Name");
     editor_->setMultiLine(false);
     editor_->setText(juce::String(current), false);
     editor_->selectAll();

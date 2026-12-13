@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
 #include "parameter_panel.hpp"
 
 #include <evenflow/app/chain_model.hpp>
@@ -13,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -46,6 +48,7 @@ namespace evenflow::app {
 //
 // The models, the catalog and the key listener must outlive the view.
 class ChainView final : public juce::Component,
+                        public PaintsParts,
                         private juce::Timer,
                         private juce::AsyncUpdater {
 public:
@@ -69,6 +72,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::vector<PaintedPart> painted_parts() const override;
 
     // Brings the cards up to date with the model now (they follow it five
     // times a second on their own, and after an edit).

@@ -139,6 +139,10 @@ ModulationView::ModulationView(ModulationModel& model)
     : model_(model)
 {
     title_.setText("Modulation", juce::dontSendNotification);
+    title_.setTitle("Title");
+    panel_title_.setTitle("Mappings title");
+    touched_.setTitle("Touched parameter");
+    waveform_.setTitle("Waveform");
     add_project_lfo_.setTooltip("Adds an LFO to the Project, whichever track is selected");
     add_project_lfo_.onClick = [this] { done(model_.add_lfo(view_.project)); };
     add_track_lfo_.setTooltip("Adds an LFO to the selected track");
@@ -216,6 +220,7 @@ ModulationView::ModulationView(ModulationModel& model)
         control.label.setText(ModulationModel::lfo_setting_name(setting),
                               juce::dontSendNotification);
         ValueSlider& slider = control.slider;
+        slider.setTitle(ModulationModel::lfo_setting_name(setting));
         slider.setSliderStyle(juce::Slider::LinearHorizontal);
         slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
         slider.setTooltip(tooltip(setting));
@@ -459,7 +464,15 @@ bool ModulationView::maps_from_elsewhere() const
 
 void ModulationView::show_source(SourceRow& row, const std::string& name)
 {
-    row.name.setButtonText(juce::String(name));
+    const juce::String title(name);
+    row.name.setButtonText(title);
+    row.name.setTitle(title);
+    row.map.setTitle("Map " + title);
+    if (row.remove) {
+        row.remove->setTitle("Remove " + title);
+        (row.rate ? static_cast<juce::Component&>(*row.rate) : *row.cycle)
+            .setTitle(title + " rate");
+    }
     row.name.setToggleState(view_.selected == row.source, juce::dontSendNotification);
     const bool picked = view_.mapping == row.source;
     row.map.setButtonText(picked ? "Cancel" : "Map");
@@ -511,8 +524,19 @@ void ModulationView::show_values()
         // A track's name can be in any script.
         const auto destination = juce::String::fromUTF8(amount.destination.c_str());
         row.destination.setText(destination, juce::dontSendNotification);
+        row.destination.setTitle("Destination " + juce::String(n + 1));
+        const auto name_control = [&destination](juce::Component& control, const char* what) {
+            control.setTitle(destination + " " + what);
+        };
+        name_control(row.curve, "curve");
+        name_control(row.polarity, "polarity");
+        name_control(row.mode, "mode");
+        row.remove.setTitle("Remove " + destination);
         row.destination.setTooltip(destination); // the row may be too narrow for it
         if (row.strength) {
+            name_control(*row.strength, "strength");
+            name_control(row.modulated, "strength now");
+            row.map->setTitle("Map " + destination + " strength");
             row.strength->follow(ModulationModel::control_from_strength(amount.strength));
             // MOD-6: the mark, and the value moving.
             const bool was_visible = row.modulated.isVisible();
@@ -528,6 +552,8 @@ void ModulationView::show_values()
             }
             row.map->setVisible(view_.mapping.has_value());
         } else {
+            name_control(*row.minimum, "minimum");
+            name_control(*row.maximum, "maximum");
             row.minimum->follow(amount.minimum);
             row.maximum->follow(amount.maximum);
         }
@@ -568,6 +594,17 @@ void ModulationView::paint(juce::Graphics& g)
                          getLocalBounds().removeFromBottom(row_height).reduced(4, 0),
                          juce::Justification::centredLeft, 1, 1.0f);
     }
+}
+
+std::vector<PaintedPart> ModulationView::painted_parts() const
+{
+    if (message_.empty()) {
+        return {};
+    }
+    return {{.role = "text",
+             .name = "Message",
+             .value = juce::String(message_),
+             .bounds = getLocalBounds().removeFromBottom(row_height).reduced(4, 0)}};
 }
 
 void ModulationView::resized()

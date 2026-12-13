@@ -88,6 +88,7 @@ MixerView::MixerView(MixerModel& model, ModulationModel& modulation, SharedScrol
     main_ = std::make_unique<Strip>();
     main_->name.setText("Main", juce::dontSendNotification);
     main_->volume.setTooltip("Main volume (double-click to reset to 0 dB)");
+    name_controls(*main_, "Main");
     main_->volume.onValueChange = [this] {
         model_.set_main_volume_db(MixerModel::volume_from_control(main_->volume.getValue()),
                                   main_->volume.gesture());
@@ -112,6 +113,23 @@ MixerView::~MixerView()
 int MixerView::view_width() const
 {
     return std::max(0, getWidth() - layout::side_width);
+}
+
+void MixerView::name_controls(Strip& strip, const juce::String& track)
+{
+    // The strips stand side by side with the same controls: what a screen
+    // reader says of one must name its track.
+    strip.name.setTitle(track + " name");
+    strip.meter.setTitle(track + " level");
+    strip.volume.setTitle(track + " volume");
+    strip.pan.setTitle(track + " pan");
+    strip.mute.setTitle(track + " mute");
+    strip.solo.setTitle(track + " solo");
+    strip.modulated.setTitle(track + " volume now");
+    strip.modulated_pan.setTitle(track + " pan now");
+    strip.map_volume.setTitle("Map " + track + " volume");
+    strip.map_pan.setTitle("Map " + track + " pan");
+    strip.map_mute.setTitle("Map " + track + " mute");
 }
 
 void MixerView::make_strip(Strip& s, engine::TrackId track)
@@ -318,7 +336,9 @@ void MixerView::show_state()
     for (std::size_t track = 0; track < strips_.size(); ++track) {
         const auto view = model_.strip(track);
         Strip& strip = *strips_[track];
-        strip.name.setText(juce::String::fromUTF8(view.name.c_str()), juce::dontSendNotification);
+        const auto name = juce::String::fromUTF8(view.name.c_str());
+        strip.name.setText(name, juce::dontSendNotification);
+        name_controls(strip, name);
         strip.volume.setValue(MixerModel::control_from_volume(view.volume_db),
                               juce::dontSendNotification);
         strip.pan.setValue(MixerModel::control_from_pan(view.pan), juce::dontSendNotification);

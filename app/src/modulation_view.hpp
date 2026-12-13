@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
@@ -38,6 +39,7 @@ namespace evenflow::app {
 //
 // The model must outlive the view.
 class ModulationView final : public juce::Component,
+                             public PaintsParts,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
@@ -53,6 +55,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::vector<PaintedPart> painted_parts() const override;
 
     // Brings the rows up to date with the model now.
     void refresh();

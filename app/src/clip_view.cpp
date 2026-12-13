@@ -124,6 +124,48 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     }
 }
 
+std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
+{
+    if (!offline_.empty()) {
+        return {{.role = "text",
+                 .name = "Offline",
+                 .value = juce::String(offline_),
+                 .bounds = getLocalBounds().withTrimmedBottom(row_height + 8)}};
+    }
+    const auto line = [this](int x) {
+        return juce::Rectangle<int>(std::clamp(x, 0, std::max(0, getWidth() - 1)), 0, 1,
+                                    getHeight());
+    };
+    const auto percent = [](double position) { return juce::String(100.0 * position, 1) + " %"; };
+    std::vector<PaintedPart> parts;
+    parts.push_back({.role = "wave",
+                     .name = "Peaks",
+                     .value = juce::String(trace_.drawn()) + " of " + juce::String(trace_.width()),
+                     .bounds = getLocalBounds()});
+    parts.push_back({.role = "marker",
+                     .name = "Start",
+                     .value = percent(markers_.start),
+                     .bounds = line(x_of(markers_.start))});
+    parts.push_back({.role = "marker",
+                     .name = "End",
+                     .value = percent(markers_.end),
+                     .bounds = line(x_of(markers_.end) - 1)});
+    if (loop_) {
+        const int from = x_of(markers_.loop_start);
+        parts.push_back({.role = "marker",
+                         .name = "Loop",
+                         .value = percent(markers_.loop_start) + " to " + percent(markers_.loop_end),
+                         .bounds = {from, 0, std::max(1, x_of(markers_.loop_end) - from), 4}});
+    }
+    for (std::size_t n = 0; n < anchors_.size(); ++n) {
+        parts.push_back({.role = "anchor",
+                         .name = "Anchor " + juce::String(n + 1),
+                         .value = percent(anchors_[n].position),
+                         .bounds = line(x_of(anchors_[n].position))});
+    }
+    return parts;
+}
+
 double ClipView::Waveform::position_of(int x) const
 {
     return getWidth() > 0 ? std::clamp(static_cast<double>(x) / getWidth(), 0.0, 1.0) : 0.0;
@@ -231,16 +273,20 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
             return model_.set_position(target, field, text);
         };
     };
-    add_field(name_, "Name", "The clip's name; the file keeps its own",
+    add_field(name_, "Name", "Name", "The clip's name; the file keeps its own",
               [this](const ClipModel::Target& target, const std::string& text) {
                   return model_.set_name(target, text);
               });
-    add_field(start_, "Start", "Where the clip starts playing", position(ClipModel::Field::start));
-    add_field(end_, "End", "Where the clip stops playing", position(ClipModel::Field::end));
-    add_field(loop_start_, "from", "Where the loop starts", position(ClipModel::Field::loop_start));
-    add_field(loop_length_, "for", "How long the loop is", position(ClipModel::Field::loop_length));
+    add_field(start_, "Start", "Start", "Where the clip starts playing",
+              position(ClipModel::Field::start));
+    add_field(end_, "End", "End", "Where the clip stops playing", position(ClipModel::Field::end));
+    add_field(loop_start_, "from", "Loop start", "Where the loop starts",
+              position(ClipModel::Field::loop_start));
+    add_field(loop_length_, "for", "Loop length", "How long the loop is",
+              position(ClipModel::Field::loop_length));
 
-    add_field(tempo_, "Tempo", "The tempo the clip's Anchors imply, in BPM; type one to re-stretch",
+    add_field(tempo_, "Tempo", "Source tempo",
+              "The tempo the clip's Anchors imply, in BPM; type one to re-stretch",
               [this](const ClipModel::Target& target, const std::string& text) {
                   return model_.set_source_tempo(target, text);
               });
@@ -251,6 +297,16 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     add_button(fit_, "Replace the Anchors with one at the start and one a number of bars later");
     fit_.onClick = [this] { show_fits(); };
 
+    halve_.setTitle("Halve the tempo");
+    double_.setTitle("Double the tempo");
+    signature_.setTitle("Time signature");
+    quantization_.setTitle("Launch quantization");
+    mode_.setTitle("Stretch mode");
+    gain_.setTitle("Gain");
+    transpose_.setTitle("Transpose");
+    detune_.setTitle("Detune");
+    waveform_.setTitle("Waveform");
+    editor_.setTitle("Notes");
     add_button(colour_, "The clip's colour");
     colour_.onClick = [this] { show_colours(); };
     add_button(signature_, "The clip's time signature, for display");
@@ -363,12 +419,14 @@ ClipView::~ClipView()
 }
 
 void ClipView::add_field(
-    TextField& field, const juce::String& caption, const juce::String& tooltip,
+    TextField& field, const juce::String& caption, const juce::String& title,
+    const juce::String& tooltip,
     std::function<std::string(const ClipModel::Target&, const std::string&)> set)
 {
     field.caption.setText(caption, juce::dontSendNotification);
     field.caption.setJustificationType(juce::Justification::centredRight);
     field.caption.setInterceptsMouseClicks(false, false);
+    field.text.setTitle(title);
     field.text.setTooltip(tooltip);
     // Click to type; Return or a click elsewhere keeps what was typed, Escape
     // does not.
@@ -583,6 +641,23 @@ void ClipView::paint(juce::Graphics& g)
                          getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height),
                          juce::Justification::centredLeft, 1);
     }
+}
+
+std::vector<PaintedPart> ClipView::painted_parts() const
+{
+    if (!view_.shown) {
+        return {{.role = "text",
+                 .name = "Hint",
+                 .value = "Select a clip to see its properties.",
+                 .bounds = getLocalBounds()}};
+    }
+    if (message_.empty()) {
+        return {};
+    }
+    return {{.role = "text",
+             .name = "Message",
+             .value = juce::String(message_),
+             .bounds = getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height)}};
 }
 
 // ---- Menus ---------------------------------------------------------------------

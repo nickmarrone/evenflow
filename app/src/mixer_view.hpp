@@ -86,6 +86,7 @@ private:
     void sync_strips();
     void show_state();
     void make_strip(Strip& strip, engine::TrackId track);
+    static void name_controls(Strip& strip, const juce::String& track);
     void layout(Strip& strip, int column);
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);

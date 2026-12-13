@@ -47,6 +47,7 @@ public:
 
 private:
     int getNumRows() override;
+    juce::String getNameForRow(int row) override;
     void paintListBoxItem(int, juce::Graphics&, int, int, bool) override {}
     juce::Component* refreshComponentForRow(int row, bool selected,
                                             juce::Component* existing) override;

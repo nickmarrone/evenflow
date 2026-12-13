@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
+
 #include <evenflow/app/note_editor_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -41,7 +44,9 @@ namespace evenflow::app {
 // not used here, such as Space, go on to the window's key mappings.
 //
 // The model must outlive the view.
-class NoteEditorView final : public juce::Component, public juce::SettableTooltipClient {
+class NoteEditorView final : public juce::Component,
+                             public juce::SettableTooltipClient,
+                             public PaintsParts {
 public:
     static constexpr int keyboard_width = 52;
     static constexpr int toolbar_height = 24;
@@ -60,6 +65,7 @@ public:
 
     void resized() override;
     void paint(juce::Graphics& g) override;
+    std::vector<PaintedPart> painted_parts() const override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;

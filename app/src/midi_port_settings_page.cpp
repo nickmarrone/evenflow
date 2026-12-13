@@ -87,6 +87,7 @@ private:
 
     void port_row(std::size_t index, const MidiPortSettingsModel::Row& port, int& y)
     {
+        const auto title = juce::String::fromUTF8(port.port.c_str());
         const int name_width = width_ - offset_width - 2 * switch_width;
         auto& name = make<juce::Label>(
             0, y, name_width, juce::String(),
@@ -96,6 +97,7 @@ private:
             name.setColour(juce::Label::textColourId, juce::Colours::grey);
         }
         auto& track = make<juce::ToggleButton>(name_width, y, switch_width, juce::String());
+        track.setTitle(title + " track");
         track.setToggleState(port.choice.track, juce::dontSendNotification);
         track.onClick = [this, index, &track] {
             const bool on = track.getToggleState();
@@ -103,12 +105,14 @@ private:
         };
         auto& sync = make<juce::ToggleButton>(name_width + switch_width, y, switch_width,
                                               juce::String());
+        sync.setTitle(title + " sync");
         sync.setToggleState(port.choice.sync, juce::dontSendNotification);
         sync.onClick = [this, index, &sync] {
             const bool on = sync.getToggleState();
             page_.act([this, index, on] { return page_.model_.set_sync(index, on); });
         };
         auto& offset = make<juce::Slider>(name_width + 2 * switch_width, y, offset_width);
+        offset.setTitle(title + " offset");
         offset.setSliderStyle(juce::Slider::LinearBar);
         offset.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 60, row_height - 6);
         offset.setRange(-100.0, 100.0, 0.1);
@@ -144,6 +148,7 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     help_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     note_.setColour(juce::Label::textColourId, juce::Colours::orange);
     addAndMakeVisible(help_);
+    note_.setTitle("Note");
     addAndMakeVisible(note_);
     keep_focus_away(view_);
     view_.setViewedComponent(content_.get(), false);

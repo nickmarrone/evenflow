@@ -90,6 +90,10 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
           });
     imports_.setTooltip("Where the audio files you import from now on are kept");
 
+    autosave_.setTitle(autosave_caption_.getText());
+    quantization_.setTitle(quantization_caption_.getText());
+    stretch_.setTitle(stretch_caption_.getText());
+    imports_.setTitle(imports_caption_.getText());
     for (auto* child : std::initializer_list<juce::Component*>{
              &autosave_caption_, &autosave_, &quantization_caption_, &quantization_,
              &stretch_caption_, &stretch_, &imports_caption_, &imports_}) {
