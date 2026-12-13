@@ -2,7 +2,7 @@
 
 #include <evenflow/engine/devices.hpp>
 
-#include "device_limits.hpp"
+#include "setting_limits.hpp"
 
 #include <stdexcept>
 #include <type_traits>
@@ -69,7 +69,7 @@ bool takes_instrument_position(const Device& device) noexcept
 
 void check_settings(const Device& device)
 {
-    const detail::DeviceLimits limits([](std::string_view, const std::string& message) {
+    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
         throw std::invalid_argument("Project: " + message);
     });
     std::visit(
