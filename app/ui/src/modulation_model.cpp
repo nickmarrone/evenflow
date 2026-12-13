@@ -78,12 +78,16 @@ const engine::CvLevelDevice* level_device(const engine::Project& project, engine
     return nullptr;
 }
 
-// A volume's control has a lowest value that stands for silence, and a
-// strength's is in percent; a level's value is the voltage itself.
+// A volume's control has a lowest value that stands for silence, a pan's and a
+// strength's are in percent, and a mute's is 0 or 1; a level's value is the
+// voltage itself.
 double control_from_setting(const engine::ModulationDestination& destination, double setting)
 {
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
         return MixerModel::control_from_volume(setting);
+    }
+    if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
+        return MixerModel::control_from_pan(setting);
     }
     if (std::holds_alternative<engine::AmountDestination>(destination)) {
         return ModulationModel::control_from_strength(setting);
@@ -96,10 +100,23 @@ double setting_from_control(const engine::ModulationDestination& destination, do
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
         return MixerModel::volume_from_control(value);
     }
+    if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
+        return MixerModel::pan_from_control(value);
+    }
+    if (std::holds_alternative<engine::TrackMuteDestination>(destination)) {
+        return std::round(value);
+    }
     if (std::holds_alternative<engine::AmountDestination>(destination)) {
         return ModulationModel::strength_from_control(value);
     }
     return value;
+}
+
+// It has two values, so an Offset of the default strength would never move it
+// from one to the other.
+bool is_switch(const engine::DestinationRange& range)
+{
+    return range.steps == 2;
 }
 
 // A control that holds these two values and what is between them.
@@ -183,6 +200,10 @@ std::string ModulationModel::destination_name(
     const engine::ModulationDestination& destination) const
 {
     const engine::Project& project = session_.project();
+    const auto of_track = [&project](engine::TrackId id, const char* parameter) {
+        const engine::Track* const track = track_of(project, id);
+        return (track != nullptr ? track->name : std::string("?")) + ": " + parameter;
+    };
     if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
         const engine::ModulationAmount* const amount = amount_of(project, strength->amount);
         if (amount == nullptr) {
@@ -196,8 +217,13 @@ std::string ModulationModel::destination_name(
                + " (" + full_name(project, amount->source) + ")";
     }
     if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
-        const engine::Track* track = track_of(project, volume->track);
-        return (track != nullptr ? track->name : std::string("?")) + ": Volume";
+        return of_track(volume->track, "Volume");
+    }
+    if (const auto* pan = std::get_if<engine::TrackPanDestination>(&destination)) {
+        return of_track(pan->track, "Pan");
+    }
+    if (const auto* mute = std::get_if<engine::TrackMuteDestination>(&destination)) {
+        return of_track(mute->track, "Mute");
     }
     if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
         for (const engine::Track& track : project.tracks()) {
@@ -236,6 +262,16 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
         const engine::Track* const track = track_of(session_.project(), volume->track);
         return Reach{engine::DestinationRange::volume(), MixerModel::volume_control(),
                      track != nullptr ? track->mixer.volume_db : 0.0};
+    }
+    if (const auto* pan = std::get_if<engine::TrackPanDestination>(&destination)) {
+        const engine::Track* const track = track_of(session_.project(), pan->track);
+        return Reach{engine::DestinationRange::pan(), MixerModel::pan_control(),
+                     track != nullptr ? track->mixer.pan : 0.0};
+    }
+    if (const auto* mute = std::get_if<engine::TrackMuteDestination>(&destination)) {
+        const engine::Track* const track = track_of(session_.project(), mute->track);
+        return Reach{engine::DestinationRange::mute(), MixerModel::mute_control(),
+                     track != nullptr && track->mixer.mute ? 1.0 : 0.0};
     }
     if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
         const engine::ModulationAmount* const amount = find(strength->amount);
@@ -565,6 +601,16 @@ std::string ModulationModel::click_track_volume(engine::TrackId track)
     return map_to(engine::TrackVolumeDestination{track}, track_gone);
 }
 
+std::string ModulationModel::click_track_pan(engine::TrackId track)
+{
+    return map_to(engine::TrackPanDestination{track}, track_gone);
+}
+
+std::string ModulationModel::click_track_mute(engine::TrackId track)
+{
+    return map_to(engine::TrackMuteDestination{track}, track_gone);
+}
+
 std::string ModulationModel::click_cv_level(engine::DeviceId device)
 {
     return map_to(engine::CvLevelDestination{device}, device_gone);
@@ -633,9 +679,12 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     if (!session_.project().has(destination)) {
         return gone;
     }
+    const std::optional<Reach> reach = reach_of(destination);
+    const double strength = reach && is_switch(reach->range)
+                                ? engine::ModulationAmount::max_strength
+                                : engine::ModulationAmount::default_strength;
     return edit("Map Modulation", [&]() -> std::string {
-        (void)session_.project().add_offset(picked.source, destination,
-                                            engine::ModulationAmount::default_strength);
+        (void)session_.project().add_offset(picked.source, destination, strength);
         return {};
     });
 }
@@ -657,8 +706,9 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     }
     const bool one_way = amount->unipolar || engine::is_unipolar(amount->source);
     if (mode == engine::ModulationMode::offset) {
-        // A bipolar Source moves it that far either way, a unipolar one once.
-        const double strength = (one_way ? 1.0 : 0.5)
+        // A bipolar Source moves it that far either way, a unipolar one once. A
+        // switch is only moved by more than half of its travel.
+        const double strength = (one_way || is_switch(reach->range) ? 1.0 : 0.5)
                                 * (reach->range.travel_of_setting(amount->maximum)
                                    - reach->range.travel_of_setting(amount->minimum));
         return edit("Change Mapping to Offset", [&]() -> std::string {

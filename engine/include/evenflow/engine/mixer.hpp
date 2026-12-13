@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <numbers>
 
 namespace evenflow::engine {
 
@@ -76,13 +77,61 @@ struct PanGains {
     double right = 1.0;
 };
 
+namespace detail {
+
+// The sine and the cosine of an angle from -pi/4 to +pi/4, to the last digits of a
+// double: their Taylor series, which a compiler can work out for several at once.
+[[nodiscard]] constexpr double small_sine(double x) noexcept EVENFLOW_REALTIME
+{
+    const double y = x * x;
+    double sum = -1.0 / 1307674368000.0; // 15!
+    sum = sum * y + 1.0 / 6227020800.0;
+    sum = sum * y - 1.0 / 39916800.0;
+    sum = sum * y + 1.0 / 362880.0;
+    sum = sum * y - 1.0 / 5040.0;
+    sum = sum * y + 1.0 / 120.0;
+    sum = sum * y - 1.0 / 6.0;
+    return x + x * y * sum;
+}
+[[nodiscard]] constexpr double small_cosine(double x) noexcept EVENFLOW_REALTIME
+{
+    const double y = x * x;
+    double sum = 1.0 / 20922789888000.0; // 16!
+    sum = sum * y - 1.0 / 87178291200.0;
+    sum = sum * y + 1.0 / 479001600.0;
+    sum = sum * y - 1.0 / 3628800.0;
+    sum = sum * y + 1.0 / 40320.0;
+    sum = sum * y - 1.0 / 720.0;
+    sum = sum * y + 1.0 / 24.0;
+    sum = sum * y - 0.5;
+    return 1.0 + y * sum;
+}
+
+} // namespace detail
+
 // The pan law (MIX-2): constant power. With the pan position p from -1 to +1,
 // the angle is a = (p + 1) * pi / 4, and the gains are cos(a) on the left and
 // sin(a) on the right. Hard left is (1, 0) and hard right (0, 1), so a
 // hard-panned side passes at unity; the centre is (1/sqrt(2), 1/sqrt(2)), 3 dB
 // below either side. The power left^2 + right^2 is 1 everywhere, so a sweep
 // keeps its loudness. `pan` is clamped to [-1, 1]; NaN is taken as the centre.
-[[nodiscard]] PanGains pan_gains(double pan) noexcept;
+//
+// Modulation can move the pan in every frame (MOD-13), so this is quick: worked out
+// from the angle's distance from the centre's, where both series above are short.
+[[nodiscard]] constexpr PanGains pan_gains(double pan) noexcept EVENFLOW_REALTIME
+{
+    const double position = pan == pan ? pan : 0.0;
+    const double off_centre = position * (std::numbers::pi / 4.0);
+    const double sine = detail::small_sine(off_centre);
+    const double cosine = detail::small_cosine(off_centre);
+    const double left = (cosine - sine) * (std::numbers::sqrt2 / 2.0);
+    const double right = (cosine + sine) * (std::numbers::sqrt2 / 2.0);
+    // The ends are exact, so a hard-panned track is silent on the far side.
+    const bool at_left = position <= MixerStrip::min_pan;
+    const bool at_right = position >= MixerStrip::max_pan;
+    return {.left = at_left ? 1.0 : at_right ? 0.0 : left,
+            .right = at_left ? 0.0 : at_right ? 1.0 : right};
+}
 
 // Whether a track is silent: muted (MIX-3), or not soloed while some track is
 // (MIX-4). Mute wins over solo.

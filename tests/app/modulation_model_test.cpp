@@ -853,6 +853,116 @@ TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved"
     CHECK(mixer.strip(rig.first).volume_db == 0.0);
 }
 
+TEST_CASE("An LFO is mapped to a track's pan and to its mute", "[app][MIX-6][MOD-10][UI-5]")
+{
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_pan(rig.id(rig.first)).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_mute(rig.id(rig.second)).empty());
+
+    auto shown = rig.modulation.view().amounts;
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[0].destination == "Drums: Pan");
+    CHECK(shown[0].strength == ModulationAmount::default_strength);
+    CHECK(shown[1].destination == "Bass: Mute");
+    // A weaker one would hardly ever mute it.
+    CHECK(shown[1].strength == ModulationAmount::max_strength);
+
+    // As Range mappings the pan is in percent, and the mute has two values.
+    const auto pan = rig.amounts()[0].id;
+    const auto mute = rig.amounts()[1].id;
+    REQUIRE(rig.modulation.set_mode(pan, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_mode(mute, ModulationMode::range).empty());
+    shown = rig.modulation.view().amounts;
+    CHECK(shown[0].minimum == Approx(-50.0));
+    CHECK(shown[0].maximum == Approx(50.0));
+    CHECK(shown[0].minimum_control.unit == "%");
+    CHECK(shown[1].minimum == 0.0);
+    CHECK(shown[1].maximum == 1.0);
+    REQUIRE(rig.modulation.set_maximum(pan, 100.0).empty());
+    CHECK(rig.amounts()[0].maximum == 1.0);
+    REQUIRE(rig.modulation.set_minimum(mute, 0.7).empty());
+    CHECK(rig.amounts()[1].minimum == 1.0);
+    REQUIRE(rig.modulation.set_minimum(mute, 0.2).empty());
+    CHECK(rig.amounts()[1].minimum == 0.0);
+
+    // Back to an Offset, the mute is still moved from one to the other.
+    REQUIRE(rig.modulation.set_mode(mute, ModulationMode::offset).empty());
+    CHECK(rig.amounts()[1].strength == ModulationAmount::max_strength);
+
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_track_pan({}).empty());
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_track_mute({}).empty());
+}
+
+TEST_CASE("A modulated pan and mute show what they are now, and stay while driven",
+          "[app][MIX-6][MOD-5][MOD-6]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel& mixer = rig.session.mixer();
+    OfflineRenderer renderer(rig.engine, stereo);
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
+    mixer.set_pan(rig.first, 0.5);
+    auto strip = mixer.strip(rig.first);
+    CHECK_FALSE(strip.pan_modulated);
+    CHECK_FALSE(strip.modulated_pan);
+    CHECK_FALSE(strip.mute_modulated);
+    CHECK_FALSE(strip.modulated_mute);
+
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_pan(rig.id(rig.first)).empty());
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_mute(rig.id(rig.first)).empty());
+    strip = mixer.strip(rig.first);
+    CHECK(strip.pan_modulated);
+    CHECK_FALSE(strip.pan_driven);
+    CHECK(strip.mute_modulated);
+    CHECK_FALSE(strip.mute_driven);
+    CHECK_FALSE(strip.modulated);
+
+    // An eighth of a second is a quarter of the cycle: the LFO is at its top.
+    (void)renderer.render(6000);
+    strip = mixer.strip(rig.first);
+    CHECK(strip.modulated_pan.value() == Approx(1.0));
+    CHECK(strip.modulated_mute == true);
+    CHECK(strip.pan == 0.5); // the Base Values, which the controls set
+    CHECK_FALSE(strip.mute);
+    (void)renderer.render(12000);
+    strip = mixer.strip(rig.first);
+    CHECK(strip.modulated_pan.value() == Approx(0.0).margin(0.001));
+    CHECK(strip.modulated_mute == false);
+
+    // Offsets leave the controls to the user, and Range mappings take them.
+    mixer.set_pan(rig.first, 0.0);
+    mixer.set_mute(rig.first, true);
+    CHECK(mixer.strip(rig.first).pan == 0.0);
+    CHECK(mixer.strip(rig.first).mute);
+    REQUIRE(rig.modulation.set_mode(rig.amounts()[0].id, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_mode(rig.amounts()[1].id, ModulationMode::range).empty());
+    mixer.set_pan(rig.first, -1.0);
+    mixer.set_mute(rig.first, false);
+    strip = mixer.strip(rig.first);
+    CHECK(strip.pan == 0.0);
+    CHECK(strip.mute);
+    CHECK(strip.pan_driven);
+    CHECK(strip.mute_driven);
+    CHECK_FALSE(strip.pan_modulated);
+    CHECK_FALSE(strip.mute_modulated);
+    mixer.set_pan(rig.second, -1.0); // the others move
+    mixer.set_mute(rig.second, true);
+    CHECK(mixer.strip(rig.second).pan == -1.0);
+    CHECK(mixer.strip(rig.second).mute);
+}
+
 TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7][MOD-10][UI-5]")
 {
     Rig rig;

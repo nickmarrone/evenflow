@@ -113,6 +113,9 @@ TEST_CASE("Pan is constant power and symmetric", "[engine][MIX-2]")
         CAPTURE(pan);
         const auto gains = pan_gains(pan);
         CHECK(gains.left * gains.left + gains.right * gains.right == Approx(1.0).epsilon(1e-12));
+        const double angle = (pan + 1.0) * std::numbers::pi / 4.0;
+        CHECK(gains.left == Approx(std::cos(angle)).margin(1e-15));
+        CHECK(gains.right == Approx(std::sin(angle)).margin(1e-15));
         const auto mirrored = pan_gains(-pan);
         CHECK(mirrored.left == Approx(gains.right).margin(1e-12));
         CHECK(mirrored.right == Approx(gains.left).margin(1e-12));

@@ -556,6 +556,57 @@ TEST_CASE("Range mappings are saved and opened, in the Destination's units",
     refused(R"("mode": "offset", "strength": 0.5)", R"("mode": "range", "minimum": 0, "maximum": 1)");
 }
 
+TEST_CASE("A track's pan and mute take Amounts, which are saved and opened",
+          "[engine][MIX-6][MOD-3][MOD-12][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo();
+    const AmountId pan = project.add_offset(lfo, TrackPanDestination{track}, 0.5);
+    const AmountId mute = project.add_offset(lfo, TrackMuteDestination{track}, 1.0);
+    CHECK(project.amounts_to(TrackPanDestination{track}).offsets);
+    CHECK(project.amounts_to(TrackMuteDestination{track}).offsets);
+    CHECK_FALSE(project.amounts_to(TrackVolumeDestination{track}).any());
+    const TrackPanDestination nowhere{TrackId{99}};
+    CHECK_THROWS_AS(project.add_offset(lfo, nowhere, 0.5), std::out_of_range);
+
+    // A Range mapping's ends are within the control's own.
+    for (const double beyond : {-1.5, 1.5, not_a_number}) {
+        CHECK_THROWS_AS(project.set_amount_range(pan, beyond, 0.0), std::invalid_argument);
+        CHECK_THROWS_AS(project.set_amount_range(mute, 0.0, beyond), std::invalid_argument);
+    }
+    CHECK_THROWS_AS(project.set_amount_range(mute, -0.5, 1.0), std::invalid_argument);
+    project.set_amount_range(pan, -0.5, 1.0);
+    project.set_amount_range(mute, 1.0, 0.0);
+
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("destination": {"kind": "track_pan", "track": 1})"));
+    CHECK_THAT(document, ContainsSubstring(R"("destination": {"kind": "track_mute", "track": 1})"));
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.amounts() == project.amounts());
+    CHECK(project_document(opened) == document);
+    const auto refused = [&](std::string_view from, std::string_view to) {
+        std::string broken = document;
+        const auto at = broken.find(from);
+        REQUIRE(at != std::string::npos);
+        broken.replace(at, from.size(), to);
+        CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+    };
+    refused(R"("minimum": -0.5)", R"("minimum": -1.5)");
+    refused(R"("minimum": 1, "maximum": 0)", R"("minimum": 1, "maximum": -0.5)");
+    refused(R"("track_mute", "track": 1)", R"("track_mute", "track": 99)");
+
+    // The copy of a track is moved as the track is, and both go with it.
+    const TrackId copy = project.duplicate_track(track);
+    CHECK(project.amounts_to(TrackPanDestination{copy}).range);
+    CHECK(project.amounts_to(TrackMuteDestination{copy}).range);
+    project.remove_track(track);
+    REQUIRE(project.amounts().size() == 2);
+    CHECK(project.amounts()[0].destination == ModulationDestination{TrackPanDestination{copy}});
+    CHECK(project.amounts()[1].destination == ModulationDestination{TrackMuteDestination{copy}});
+}
+
 TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
           "[engine][MOD-4][MOD-16][PRJ-3]")
 {

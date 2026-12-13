@@ -842,6 +842,20 @@ std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
     return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
 }
 
+std::optional<double> Engine::modulated_pan(TrackId track) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated(TrackPanDestination{track}) : std::nullopt;
+}
+
+std::optional<bool> Engine::modulated_mute(TrackId track) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    const std::optional<double> mute =
+        graph != nullptr ? graph->modulated(TrackMuteDestination{track}) : std::nullopt;
+    return mute ? std::optional<bool>(*mute >= 0.5) : std::nullopt;
+}
+
 std::optional<double> Engine::modulated_cv_level(DeviceId device) noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
