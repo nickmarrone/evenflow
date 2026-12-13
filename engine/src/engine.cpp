@@ -45,6 +45,7 @@ void Engine::prepare(const AudioFormat& format)
     transport_.prepare(static_cast<std::uint32_t>(rate));
     midi_silenced_ = false;
     live_midi_->prepare(format.midi_input_ports);
+    midi_delays_.assign(format.midi_output_ports, MidiDelay{});
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -110,9 +111,13 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // once (MID-11).
         if (!midi_silenced_) {
             midi_silenced_ = true;
+            const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
                 graph.silence_midi(block.midi_outputs);
             });
+            for (std::size_t port = 0; port < ports; ++port) {
+                midi_delays_[port].finish(*block.midi_outputs[port]);
+            }
         }
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
@@ -155,6 +160,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs);
     });
+    // They leave with the audio of the same time (LAT-1).
+    const std::size_t latency = current != nullptr ? current->latency() : 0;
+    const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
+    for (std::size_t port = 0; port < ports; ++port) {
+        midi_delays_[port].process(*block.midi_outputs[port], block.frames, latency);
+    }
 
     const std::size_t capacity = left_.size();
     main_meter_.configure(meter_slot_frames_);
@@ -583,6 +594,7 @@ void Engine::compile(const Project& project)
     // still play them keep them alive until the audio thread is done).
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
+    compensated_latency_ = graph->latency();
     graphs_.offer(std::move(graph));
 }
 

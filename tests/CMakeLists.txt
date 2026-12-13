@@ -81,6 +81,7 @@ add_executable(evenflow_tests
     engine/media_test.cpp
     engine/midi_clip_test.cpp
     engine/missing_media_test.cpp
+    engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
@@ -109,6 +110,7 @@ add_executable(evenflow_tests
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
+    engine/voltage_delay_test.cpp
     engine/worker_pool_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
@@ -116,6 +118,7 @@ add_executable(evenflow_tests
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
     plugins/latency_compensation_test.cpp
+    plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp
     plugins/plugin_state_test.cpp

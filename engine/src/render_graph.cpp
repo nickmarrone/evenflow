@@ -73,6 +73,15 @@ void RenderGraph::compensate_latency()
         }
     }
     click_delay_.prepare(latency_);
+    for (const CvLevelNode& node : cv_levels_) {
+        destinations_.set_lateness(node.level, latency_);
+    }
+    // The lines that are dynamic by now are those that devices send to.
+    for (CvLine& line : cv_lines_) {
+        if (line.dynamic) {
+            line.delay.prepare(latency_);
+        }
+    }
 }
 
 void RenderGraph::clear_delays() noexcept
@@ -81,6 +90,9 @@ void RenderGraph::clear_delays() noexcept
         track.delay.clear();
     }
     click_delay_.clear();
+    for (CvLine& line : cv_lines_) {
+        line.delay.clear();
+    }
 }
 
 void RenderGraph::delay_click(double* click, std::size_t frames, std::size_t fade_frames) noexcept
@@ -592,21 +604,10 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                             std::size_t first, std::size_t count,
                             double seconds_per_frame) noexcept EVENFLOW_REALTIME
 {
-    // The CV levels, as modulation moves them, which the devices' voltages add to.
     for (CvLine& line : cv_lines_) {
         if (line.dynamic) {
             std::fill_n(line.scratch.data(), count, 0.0);
             line.level_clipped = false;
-        }
-    }
-    for (const CvLevelNode& node : cv_levels_) {
-        CvLine& line = cv_lines_[node.line];
-        if (line.dynamic) {
-            const DestinationBlock level = destinations_.at(node.level);
-            for (std::size_t n = 0; n < count; ++n) {
-                line.scratch[n] += level.at(n);
-            }
-            line.level_clipped = line.level_clipped || level.clamped;
         }
     }
     const auto scratch = [this](std::ptrdiff_t line) -> double* {
@@ -642,6 +643,23 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                     volts[n] += voice.velocity[n] * node.settings.velocity_max_volts;
                 }
             }
+        }
+    }
+    // The devices' voltages leave with the audio of their musical time (CV-6).
+    for (CvLine& line : cv_lines_) {
+        if (line.dynamic) {
+            line.delay.process(line.scratch.data(), count);
+        }
+    }
+    // The CV levels, whose modulation is already as late, add to them.
+    for (const CvLevelNode& node : cv_levels_) {
+        CvLine& line = cv_lines_[node.line];
+        if (line.dynamic) {
+            const DestinationBlock level = destinations_.at(node.level);
+            for (std::size_t n = 0; n < count; ++n) {
+                line.scratch[n] += level.at(n);
+            }
+            line.level_clipped = line.level_clipped || level.clamped;
         }
     }
     // Then through each line's calibration, span and clamp (CV-3, CV-4, CV-5).
@@ -1123,6 +1141,9 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             // A line that no longer clips is reported again when it next does.
             if (old.channel == line.channel && (line.clipping || line.dynamic)) {
                 line.playing = std::move(old.playing);
+            }
+            if (old.channel == line.channel) {
+                line.delay.take_over_from(old.delay);
             }
         }
     }

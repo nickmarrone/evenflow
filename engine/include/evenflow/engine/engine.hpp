@@ -6,6 +6,7 @@
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_input_port.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
@@ -259,6 +260,11 @@ public:
     // reclaim() is (a timer): it costs next to nothing while neither happened.
     // Returns whether it handed over a graph. (update() takes both in too.)
     bool poll_plugins();
+
+    // How late everything leaves the engine so that it leaves together, in
+    // frames: what the chain of plugins with the most latency reports (LAT-1), in
+    // the graph handed over last. The device's own latency comes on top (LAT-3).
+    [[nodiscard]] std::size_t compensated_latency() const noexcept { return compensated_latency_; }
 
     // Waits, up to `timeout`, for every plugin still loading to finish, and
     // hands over the graph that runs them (poll_plugins()). Returns whether
@@ -549,6 +555,8 @@ private:
     // the block (PluginHosting::wait).
     std::atomic<std::int64_t> plugin_wait_{-1};
 
+    std::size_t compensated_latency_ = 0; // UI thread
+
     // What update() compiled, on its way to the audio thread, playing, and on its
     // way back.
     GraphsInPlay<RenderGraph> graphs_;
@@ -566,6 +574,9 @@ private:
     // Audio thread: the Sandboxes with work in the device block being rendered.
     // Audio thread only once prepared: what came in on the MIDI input ports.
     std::unique_ptr<LiveMidi> live_midi_;
+    // Audio thread only once prepared: what each MIDI output port is still to
+    // send, held back until the audio of the same time leaves (LAT-1).
+    std::vector<MidiDelay> midi_delays_;
     std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.
