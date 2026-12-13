@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
@@ -98,6 +99,14 @@ void WorkerPool::limit(std::size_t threads) noexcept
                   std::memory_order_relaxed);
 }
 
+void WorkerPool::make_realtime(std::chrono::nanoseconds block) noexcept
+{
+    realtime_block_.store(block.count(), std::memory_order_relaxed);
+    for (std::size_t n = 0; n < workers_.size(); ++n) {
+        sleepers_[n].wake.post();
+    }
+}
+
 void WorkerPool::run(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t offset = 0; offset < count; offset += job_capacity) {
@@ -170,9 +179,20 @@ bool WorkerPool::work_left() const noexcept
 
 void WorkerPool::work(std::size_t index) noexcept
 {
+    using Clock = std::chrono::steady_clock;
+    std::chrono::nanoseconds::rep realtime_block = 0;
+    bool realtime = false;
+    Clock::time_point rested = Clock::now();
     for (;;) {
         if (stopping_.load(std::memory_order_acquire)) {
             return;
+        }
+        // Nothing waits for a worker that is not at a task, so it may take its
+        // time over this.
+        const auto wanted = realtime_block_.load(std::memory_order_relaxed);
+        if (wanted != realtime_block) {
+            realtime_block = wanted;
+            realtime = request_realtime_priority(std::chrono::nanoseconds(wanted));
         }
         // Worker `index` is render thread index + 1; beyond the limit it
         // stays out.
@@ -186,10 +206,20 @@ void WorkerPool::work(std::size_t index) noexcept
         // this sees the job or the run wakes it (both seq_cst).
         Sleeper& sleeper = sleepers_[index];
         sleeper.sleeping.store(true, std::memory_order_seq_cst);
+        const Clock::time_point idle = Clock::now();
         if (!taking || !work_left()) {
             (void)sleeper.wake.wait_for(idle_wait);
         }
         sleeper.sleeping.store(false, std::memory_order_seq_cst);
+        // A thread with real-time priority may not run on and on. On an engine
+        // that keeps up, the wait above is a real one in every block; on one that
+        // does not, it returns at once, and this is the rest.
+        if (const Clock::time_point now = Clock::now(); now - idle >= realtime_rest.rest) {
+            rested = now;
+        } else if (realtime && now - rested >= realtime_rest.after) {
+            std::this_thread::sleep_for(realtime_rest.rest);
+            rested = Clock::now();
+        }
     }
 }
 

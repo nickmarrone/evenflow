@@ -74,6 +74,7 @@ add_executable(evenflow_tests
     engine/graphs_in_play_test.cpp
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
+    engine/launch_preparation_test.cpp
     engine/launch_quantization_test.cpp
     engine/live_midi_input_test.cpp
     engine/live_tempo_test.cpp
@@ -117,6 +118,7 @@ add_executable(evenflow_tests
     engine/quantized_launch_test.cpp
     engine/track_launch_test.cpp
     engine/scene_launch_test.cpp
+    engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/spsc_queue_test.cpp

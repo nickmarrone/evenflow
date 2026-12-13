@@ -70,6 +70,10 @@ struct PitchSetting {
 [[nodiscard]] std::unique_ptr<StretchEngine> make_rubber_band_engine(std::uint32_t sample_rate,
                                                                      PitchSetting pitch = {});
 
+// How a StretcherPool makes its engines.
+using MakeStretchEngine = std::unique_ptr<StretchEngine> (*)(std::uint32_t sample_rate,
+                                                             PitchSetting pitch);
+
 class StretcherPool;
 
 // A StretchEngine and room for one voice to feed it and fetch from it.
@@ -92,7 +96,8 @@ class StretcherPool {
 public:
     static constexpr std::size_t size = 4;
 
-    explicit StretcherPool(std::uint32_t sample_rate, PitchSetting pitch = {});
+    explicit StretcherPool(std::uint32_t sample_rate, PitchSetting pitch = {},
+                           MakeStretchEngine make_engine = make_rubber_band_engine);
     // Each stretcher points back to its pool, which therefore stays put.
     StretcherPool(const StretcherPool&) = delete;
     StretcherPool& operator=(const StretcherPool&) = delete;

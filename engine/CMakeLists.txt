@@ -43,6 +43,7 @@ add_library(evenflow_engine
     src/performance_monitor.cpp
     src/plugin_scan.cpp
     src/process.cpp
+    src/realtime_priority.cpp
     src/render_graph.cpp
     src/resample.cpp
     src/rubber_band_engine.cpp
@@ -79,6 +80,7 @@ target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
     evenflow::third_party::rubberband
     evenflow::third_party::samplerate
+    ${CMAKE_DL_LIBS}
 )
 
 # The Sandbox: the process plugins run in (ADR 0005, ADR 0014, PLG-11). Like

@@ -9,6 +9,7 @@
 #include "stretch_engine.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -81,6 +82,10 @@ void Engine::prepare(const AudioFormat& format)
         pool_ = std::make_unique<WorkerPool>(threads);
     }
     pool_->limit(threads);
+    if (format.realtime) {
+        pool_->make_realtime(std::chrono::nanoseconds(std::llround(
+            1.0e9 * static_cast<double>(std::max(format.max_block_frames, 1U)) / rate)));
+    }
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {
