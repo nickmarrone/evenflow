@@ -725,6 +725,31 @@ bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
     });
 }
 
+void RenderGraph::compensate_latency()
+{
+    for (const TrackNode& track : tracks_) {
+        latency_ = std::max(latency_, track.reported_latency());
+    }
+    for (TrackNode& track : tracks_) {
+        track.delay.prepare(latency_ - track.running_latency());
+    }
+    click_delay_.prepare(latency_);
+}
+
+void RenderGraph::clear_delays() noexcept
+{
+    for (TrackNode& track : tracks_) {
+        track.delay.clear();
+    }
+    click_delay_.clear();
+}
+
+void RenderGraph::delay_click(double* click, std::size_t frames, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    click_delay_.process({click}, frames, fade_frames);
+}
+
 void RenderGraph::reserve_block(std::size_t frames)
 {
     for (TrackNode& track : tracks_) {
@@ -813,9 +838,11 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         } else if (track.block.chain == PluginChain::silent) {
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
-        } else if (track.playing.player.idle()) {
-            // A track with nothing to play adds nothing (SIG-3); its gains
-            // still move on with the clock, and its meter falls silent.
+        } else if (track.playing.player.idle() && track.delay.drained()) {
+            // A track with nothing to play, and nothing held back, adds nothing
+            // (SIG-3); its gains still move on with the clock, and its meter falls
+            // silent.
+            track.delay.skip(frames);
             track.playing.left_gain.advance(frames);
             track.playing.right_gain.advance(frames);
             track.playing.meter.add_silence(frames);
@@ -826,6 +853,7 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             std::fill_n(out_right, frames, 0.0);
             track.playing.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
         }
+        track.delay.process({out_left, out_right}, frames, fade_frames);
 
         // The strip's gains, the volume's times the pan's, sample by sample while
         // any of them moves (MOD-13), and the level the track adds, in 64 bits
@@ -1325,7 +1353,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                               .plugin = std::move(resolved.plugin),
                                               .is_instrument = is_instrument,
                                               .enabled = device.enabled,
-                                              .loading = resolved.loading});
+                                              .loading = resolved.loading,
+                                              .latency = resolved.latency});
             HostedPlugin* const plugin = node.plugins.back().plugin.get();
             if (plugin != nullptr) {
                 node.plugins.back().modulated = plugin->parameters().add_destinations(
@@ -1506,6 +1535,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
+    compensate_latency();
     // Every Destination is known by now; the Amounts come last.
     for (const Lfo& lfo : project.modulators()) {
         destinations_.add_lfo(lfo);
@@ -1653,6 +1683,10 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     }
     old.leaving = old.instrument_notes && !shared;
     old.plugins_live = old.leaving;
+    // What was held back still sounds: here, or where the track fades out.
+    if (!old.leaving) {
+        delay.take_over_from(old.delay);
+    }
 }
 
 void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
@@ -1683,6 +1717,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             track.take_over_from(*old, fade_frames);
         }
     }
+    click_delay_.take_over_from(previous.click_delay_);
     main_ramp_ = previous.main_ramp_;
     destinations_.take_over_from(previous.destinations_);
     follow_modulated_levels(); // what an edit took away fades out
@@ -1694,9 +1729,10 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             }
         }
     }
-    // Tracks the edit removed fade out in the old graph.
+    // Tracks the edit removed fade out in the old graph: their clips do, and at
+    // the strip what comes after them, an Instrument or sound that is late.
     for (TrackNode& old : previous.tracks()) {
-        if (old.instrument_notes && find(old.id) == nullptr) {
+        if ((old.instrument_notes || previous.latency_ != 0) && find(old.id) == nullptr) {
             old.leaving = true;
         }
         old.playing.player.stop(fade_frames);
