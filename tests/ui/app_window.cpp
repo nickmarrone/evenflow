@@ -364,6 +364,9 @@ void AppWindow::start()
     if (!options_.plugin_editor.empty()) {
         environment.push_back("EVENFLOW_TEST_PLUGIN_EDITOR=" + options_.plugin_editor);
     }
+    if (!options_.plugin_scan.empty()) {
+        environment.push_back("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR=" + options_.plugin_scan);
+    }
     if (!sound_) {
         // No server is started, nor any of the user's found.
         environment.push_back("JACK_NO_START_SERVER=1");

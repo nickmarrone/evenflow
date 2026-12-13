@@ -66,15 +66,19 @@ const juce::String application_name = "Evenflow";
 // One line saying whether audio is running, and the button for the settings.
 class StatusView final : public juce::Component {
 public:
-    explicit StatusView(juce::String status) : status_(std::move(status))
+    explicit StatusView(const juce::String& status)
     {
+        line_.setTitle("State");
+        line_.setFont(juce::FontOptions(14.0f));
+        line_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        set_status(status);
+        addAndMakeVisible(line_);
         addAndMakeVisible(settings_);
     }
 
-    void set_status(juce::String status)
+    void set_status(const juce::String& status)
     {
-        status_ = std::move(status);
-        repaint();
+        line_.setText(status, juce::dontSendNotification);
     }
 
     juce::TextButton& settings_button() { return settings_; }
@@ -83,19 +87,16 @@ public:
     {
         auto area = getLocalBounds();
         settings_.setBounds(area.removeFromRight(160).reduced(2));
+        line_.setBounds(area);
     }
 
     void paint(juce::Graphics& g) override
     {
         g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
-        g.setColour(juce::Colours::lightgrey);
-        g.setFont(juce::FontOptions(14.0f));
-        g.drawFittedText(status_, getLocalBounds().reduced(8, 2),
-                         juce::Justification::centredLeft, 1);
     }
 
 private:
-    juce::String status_;
+    juce::Label line_;
     juce::TextButton settings_{"Settings..."};
 };
 

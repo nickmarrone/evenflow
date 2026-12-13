@@ -143,8 +143,10 @@ private:
         }
         for (std::size_t row = 0; row < rows.size(); ++row) {
             const auto& plugin = rows[row];
-            juce::String text = juce::String::fromUTF8(plugin.name.c_str());
-            text += plugin.key.format == engine::PluginFormat::clap ? "  (CLAP)" : "  (VST3)";
+            const juce::String format =
+                plugin.key.format == engine::PluginFormat::clap ? "(CLAP)" : "(VST3)";
+            const auto name = juce::String::fromUTF8(plugin.name.c_str());
+            juce::String text = name + "  " + format;
             if (!plugin.vendor.empty()) {
                 text += "  by " + juce::String::fromUTF8(plugin.vendor.c_str());
             }
@@ -152,7 +154,7 @@ private:
                 text += "   (not found by the last scan)";
             }
             auto& alone = make<juce::ToggleButton>(y, row_height, text + "  -  run alone");
-            alone.setTitle(juce::String::fromUTF8(plugin.name.c_str()) + " alone");
+            alone.setTitle(name + " " + format + " alone");
             alone.setToggleState(plugin.alone, juce::dontSendNotification);
             if (!plugin.found) {
                 alone.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);

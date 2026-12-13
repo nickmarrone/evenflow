@@ -87,6 +87,8 @@ public:
         // What the test plugins' own windows do, if they have any
         // (EVENFLOW_TEST_PLUGIN_EDITOR, recorder_log.hpp).
         std::string plugin_editor{};
+        // What the crash plugin does when it is scanned: "crash" or "hang".
+        std::string plugin_scan{};
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };

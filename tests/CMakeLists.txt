@@ -210,6 +210,7 @@ if(EVENFLOW_WITH_JACK)
         ui/modulation_view_test.cpp
         ui/note_editor_test.cpp
         ui/png_writer.cpp
+        ui/settings_window_test.cpp
         ui/transport_bar_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE
