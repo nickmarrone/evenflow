@@ -4,12 +4,18 @@
 // Files for the window's tests to work with.
 
 #include "../engine/wav_writer.hpp"
+#include "app_window.hpp"
+
+#include <evenflow/app/audio_settings.hpp>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <numbers>
+#include <string>
 #include <vector>
 
 namespace evenflow::test::ui {
@@ -41,6 +47,19 @@ inline void write_midi(const std::filesystem::path& file)
                    static_cast<std::uint8_t>(track.size())};
     bytes.insert(bytes.end(), track.begin(), track.end());
     write_file(file, bytes);
+}
+
+// Settings with CV outputs "CV 1" to "CV 4" after Main's two outputs, to give the
+// app before it starts (AppWindow::Options::prepare).
+inline void offer_cv_outputs(const AppWindow& app)
+{
+    app::AudioSettings settings;
+    settings.outputs.set_count(6, "Out");
+    for (std::size_t n = 0; n < 4; ++n) {
+        REQUIRE(settings.outputs.rename_channel(2 + n, "CV " + std::to_string(n + 1)));
+        REQUIRE(settings.outputs.mark_cv(2 + n));
+    }
+    REQUIRE(app::save_audio_settings(app.settings() / "audio.conf", settings));
 }
 
 } // namespace evenflow::test::ui

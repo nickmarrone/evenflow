@@ -6,6 +6,8 @@
 #include "painted_parts.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/grid_layout.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -62,6 +64,30 @@ void show_parameters_or_reload(juce::TextButton& button, const InstrumentStatus&
                                 "autosave"
                               : "Lists the plugin's parameters, to search and change them");
     button.setEnabled(crashed || runs(status));
+}
+
+// What a screen reader calls a device: its kind, and which of them it is.
+juce::String numbered(const juce::String& kind, std::size_t index)
+{
+    return kind + " " + juce::String(index + 1);
+}
+
+// The card of the device that one view of a track has more than the one before.
+juce::String added_card(const ChainModel::View& before, const ChainModel::View& after)
+{
+    if (after.pitch_gate && !before.pitch_gate) {
+        return "Pitch and gate";
+    }
+    if (after.effects.size() > before.effects.size()) {
+        return numbered("Effect", after.effects.size() - 1);
+    }
+    if (after.cv_devices.size() > before.cv_devices.size()) {
+        return numbered("CV level", after.cv_devices.size() - 1);
+    }
+    if (after.clock_devices.size() > before.clock_devices.size()) {
+        return numbered("Clock", after.clock_devices.size() - 1);
+    }
+    return {};
 }
 
 // What the cards are built for: the track and its devices, not their values.
@@ -1220,6 +1246,20 @@ public:
         setSize(std::max(at_least, x), card_height + 2);
     }
 
+    // Where a device's cards are: the one with this title, and those that say more
+    // after it. Empty if there is none.
+    [[nodiscard]] juce::Rectangle<int> bounds_of(const juce::String& title) const
+    {
+        juce::Rectangle<int> bounds;
+        for (const auto& card : cards_) {
+            if (title.isNotEmpty()
+                && (card->getTitle() == title || card->getTitle().startsWith(title + " "))) {
+                bounds = bounds.getUnion(card->getBounds());
+            }
+        }
+        return bounds;
+    }
+
     void paint(juce::Graphics& g) override
     {
         if (empty_) {
@@ -1247,12 +1287,6 @@ public:
     }
 
 private:
-    // What a screen reader calls a device: its kind, and which of them it is.
-    static juce::String numbered(const juce::String& kind, std::size_t index)
-    {
-        return kind + " " + juce::String(index + 1);
-    }
-
     template <class Kind, class... Arguments>
     void add(const juce::String& title, Arguments&&... arguments)
     {
@@ -1336,8 +1370,11 @@ void ChainView::done(std::string message)
 void ChainView::refresh()
 {
     ChainModel::View view = model_.view();
+    juce::String added;
     if (view.shown != view_.shown || view.target != view_.target) {
         message_.clear(); // what was said was about another track
+    } else {
+        added = added_card(view_, view);
     }
     view_ = std::move(view);
     add_effect_.setEnabled(view_.shown && view_.takes_effects);
@@ -1352,10 +1389,23 @@ void ChainView::refresh()
     if (structure != structure_) {
         structure_ = structure;
         strip_->rebuild(*this, view_);
+        show_card(added);
     } else {
         strip_->update(view_);
     }
     repaint();
+}
+
+void ChainView::show_card(const juce::String& title)
+{
+    const auto card = strip_->bounds_of(title);
+    if (card.isEmpty()) {
+        return;
+    }
+    viewport_.setViewPosition(grid_layout::scroll_to_reveal(viewport_.getViewPositionX(),
+                                                            viewport_.getMaximumVisibleWidth(),
+                                                            card.getX(), card.getRight()),
+                              0);
 }
 
 void ChainView::resized()

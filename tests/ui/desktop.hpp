@@ -24,7 +24,7 @@ enum class Button { left = 1, middle = 2, right = 3 };
 class Desktop {
 public:
     // The size of the screen.
-    static constexpr int width = 1500;
+    static constexpr int width = 3000; // room for a whole chain
     static constexpr int height = 1100;
 
     // Throws support::Unavailable without Xvfb or libXtst.

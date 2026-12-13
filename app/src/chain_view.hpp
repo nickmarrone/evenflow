@@ -101,6 +101,8 @@ private:
     // Opens the parameter panel for the plugin of `device`, under `title`.
     void show_parameters(engine::DeviceId device, const std::string& title);
     void show_effects(juce::Component& under);
+    // Scrolls the cards of the device with this title into sight, if there is one.
+    void show_card(const juce::String& title);
     // A menu of `names`, "None" first when `none` says so, with `current` ticked.
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,

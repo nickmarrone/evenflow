@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Steps and conditions that the window's tests share.
+
+#include "app_window.hpp"
+
+#include <filesystem>
+#include <string>
+
+namespace evenflow::test::ui {
+
+inline bool is_on(const Part& part)
+{
+    return part.on;
+}
+
+inline bool is_off(const Part& part)
+{
+    return !part.on;
+}
+
+inline bool says_something(const Part& part)
+{
+    return !part.value.empty();
+}
+
+inline void wait_on(const AppWindow& app, const Path& path)
+{
+    app.wait_until(path, "is on", is_on);
+}
+
+inline void wait_off(const AppWindow& app, const Path& path)
+{
+    app.wait_until(path, "is off", is_off);
+}
+
+// Adds one, which is then selected.
+inline void add_midi_track(AppWindow& app, const std::string& name = "MIDI 1")
+{
+    app.click({"Grid", "Add..."});
+    app.pick({"Add MIDI Track"});
+    app.wait_until({"Grid", "track:" + name}, "is selected",
+                   [](const Part& part) { return part.selected; });
+}
+
+// Puts a file in a Slot and waits for its clip, which is then selected.
+inline void import_file(AppWindow& app, const std::filesystem::path& file, const std::string& slot)
+{
+    app.drop_file(file, {"Grid", "slot:" + slot});
+    app.wait_value({"Grid", "slot:" + slot}, file.stem().string());
+}
+
+// Presses the launch edge of a Slot or a Scene.
+inline void launch(AppWindow& app, const Path& path)
+{
+    app.click_at(path, {10, 15});
+}
+
+} // namespace evenflow::test::ui

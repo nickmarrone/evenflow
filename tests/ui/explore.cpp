@@ -7,6 +7,7 @@
 //   EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 
 #include "app_window.hpp"
+#include "material.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -126,7 +128,9 @@ TEST_CASE("A script works the window", "[.explore]")
     REQUIRE(script.good());
     AppWindow app({.sound = std::getenv("EVENFLOW_UI_SOUND") != nullptr,
                    .test_plugins = std::getenv("EVENFLOW_UI_PLUGINS") != nullptr,
-                   .prepare = {}});
+                   .prepare = std::getenv("EVENFLOW_UI_CV") != nullptr
+                                  ? std::function<void(const AppWindow&)>(offer_cv_outputs)
+                                  : nullptr});
     for (std::string step; std::getline(script, step);) {
         if (!trimmed(step).empty() && step.front() != '#') {
             INFO(step);

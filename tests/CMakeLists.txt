@@ -203,8 +203,10 @@ if(EVENFLOW_WITH_JACK)
         ui/explore.cpp
         ui/grid_view_test.cpp
         ui/main_window_test.cpp
+        ui/mixer_view_test.cpp
         ui/desktop.cpp
         ui/png_writer.cpp
+        ui/transport_bar_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE
         EVENFLOW_APP="$<TARGET_FILE:evenflow_app>"

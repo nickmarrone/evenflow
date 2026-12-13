@@ -3,8 +3,8 @@
 // The Grid: tracks, Scenes and Slots, worked with the mouse, the menus and the
 // keys (GRID-1 to GRID-10).
 
-#include "app_window.hpp"
 #include "material.hpp"
+#include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -26,13 +26,6 @@ std::vector<std::string> tracks(const AppWindow& app)
 
 using Names = std::vector<std::string>;
 
-void add_midi_track(AppWindow& app)
-{
-    app.click({"Grid", "Add..."});
-    app.pick({"Add MIDI Track"});
-    app.wait_for({"Grid", "track:MIDI 1"});
-}
-
 void wait_tracks(const AppWindow& app, const Names& names)
 {
     std::string wanted;
@@ -45,16 +38,6 @@ void wait_tracks(const AppWindow& app, const Names& names)
 std::string clip_in(const AppWindow& app, const std::string& slot)
 {
     return app.value({"Grid", "slot:" + slot});
-}
-
-bool is_on(const Part& part)
-{
-    return part.on;
-}
-
-bool is_off(const Part& part)
-{
-    return !part.on;
 }
 
 } // namespace

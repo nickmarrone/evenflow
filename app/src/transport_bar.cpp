@@ -4,6 +4,8 @@
 
 #include <evenflow/engine/musical_time.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 
@@ -33,8 +35,8 @@ juce::String format_cpu_load(double load)
 } // namespace
 
 TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid)
-    : engine_(engine), session_(session), project_(session.project()), transport_(engine.transport()),
-      performance_(engine.performance()),
+    : engine_(engine), session_(session), project_(session.project()), grid_(grid),
+      transport_(engine.transport()), performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
@@ -139,20 +141,17 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     quantization_caption_.setText("Launch", juce::dontSendNotification);
     quantization_caption_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(quantization_caption_);
-    const auto choices = launch_quantization_choices();
-    for (std::size_t i = 0; i < choices.size(); ++i) {
-        const std::string name = launch_quantization_name(choices[i]);
+    quantizations_ = launch_quantization_choices();
+    for (std::size_t i = 0; i < quantizations_.size(); ++i) {
+        const std::string name = launch_quantization_name(quantizations_[i]);
         // ComboBox ids start at 1.
         quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
-        if (choices[i] == grid.launch_quantization()) {
-            quantization_.setSelectedId(static_cast<int>(i) + 1, juce::dontSendNotification);
-        }
     }
     quantization_.setTooltip("Global launch quantization");
-    quantization_.onChange = [this, &grid, choices] {
+    quantization_.onChange = [this] {
         const int id = quantization_.getSelectedId();
-        if (id >= 1 && static_cast<std::size_t>(id) <= choices.size()) {
-            grid.set_launch_quantization(choices[static_cast<std::size_t>(id) - 1]);
+        if (id >= 1 && static_cast<std::size_t>(id) <= quantizations_.size()) {
+            grid_.set_launch_quantization(quantizations_[static_cast<std::size_t>(id) - 1]);
         }
     };
     quantization_.setTitle("Launch quantization");
@@ -237,6 +236,11 @@ void TransportBar::show_state()
     numerator_.follow(signature.numerator);
     if (denominator_.getSelectedId() != signature.denominator && !denominator_.isPopupActive()) {
         denominator_.setSelectedId(signature.denominator, juce::dontSendNotification);
+    }
+    const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
+    const int id = static_cast<int>(chosen - quantizations_.begin()) + 1;
+    if (quantization_.getSelectedId() != id && !quantization_.isPopupActive()) {
+        quantization_.setSelectedId(id, juce::dontSendNotification);
     }
 }
 
