@@ -66,8 +66,8 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
               preferences_.default_launch_quantization = quantization;
               on_change_(preferences_);
           });
-    quantization_.setTooltip("What a new Project starts with, from the next start of Evenflow; "
-                             "the open Project's is in the transport bar");
+    quantization_.setTooltip("What a new Project starts with; the open Project's is in the "
+                             "transport bar");
 
     offer(stretch_, std::array{engine::StretchMode::high_quality, engine::StretchMode::repitch},
           preferences_.default_stretch_mode,

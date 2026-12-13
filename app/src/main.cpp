@@ -227,9 +227,10 @@ enum CommandId : juce::CommandID {
     redo_command,
     history_command,
     plugin_windows_command,
+    new_command,
 };
 
-// The menu bar: File, with Open, Save, Save As and Quit; Edit, with the
+// The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
 // the window supplies (they depend on the selection, so the menu is built
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
@@ -265,6 +266,7 @@ public:
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
+        menu.addCommandItem(&commands_, new_command);
         menu.addCommandItem(&commands_, open_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
@@ -391,11 +393,7 @@ public:
 
     void initialise(const juce::String&) override
     {
-        // Until its first Save As, the new Project keeps the media it imports
-        // (AUD-2) in a new folder in the temporary directory.
-        scratch_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                              .getNonexistentChildFile("Evenflow Project", "", false);
-        (void)scratch_folder_.createDirectory();
+        scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
         std::string preferences_trouble;
@@ -497,7 +495,7 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({open_command, save_command, save_as_command, collect_command,
+        commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
                            launch_command, duplicate_command, delete_command,
                            settings_command, undo_command, redo_command,
@@ -511,6 +509,10 @@ public:
                                    : GridModel::Selection::Kind::none;
         using Kind = GridModel::Selection::Kind;
         switch (id) {
+        case new_command:
+            info.setInfo("New", "Starts a new Project", "File", 0);
+            info.addDefaultKeypress('n', command);
+            break;
         case open_command:
             info.setInfo("Open...", "Opens a Project folder", "File", 0);
             info.addDefaultKeypress('o', command);
@@ -594,6 +596,9 @@ public:
     bool perform(const InvocationInfo& info) override
     {
         switch (info.commandID) {
+        case new_command:
+            (void)guard_->request([this] { start_new(); });
+            return true;
         case open_command:
             choose_project_to_open();
             return true;
@@ -928,6 +933,33 @@ private:
         return file_of(session_->project().folder()).getParentDirectory();
     }
 
+    // Until its first Save As, a new Project keeps the media it imports (AUD-2)
+    // in a new folder in the temporary directory.
+    static juce::File make_scratch_folder()
+    {
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getNonexistentChildFile("Evenflow Project", "", false);
+        (void)folder.createDirectory();
+        return folder;
+    }
+
+    // File > New, once nothing of the open Project can be lost.
+    void start_new()
+    {
+        window_->hide_project();
+        std::string error;
+        try {
+            const juce::File folder = make_scratch_folder();
+            session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            // The last one's media are of a Project given up, or saved elsewhere.
+            (void)std::exchange(scratch_folder_, folder).deleteRecursively();
+        } catch (const std::exception& problem) {
+            error = std::string("Could not start a new Project: ") + problem.what();
+        }
+        window_->show_project();
+        report_project_error(error);
+    }
+
     void choose_project_to_open()
     {
         chooser_ = std::make_unique<juce::FileChooser>("Open a Project folder", start_folder(),
@@ -1000,9 +1032,7 @@ private:
         }
         // The opened Project, or, if it could not be opened, the one before.
         window_->show_project();
-        if (!error.empty()) {
-            report_project_error(error);
-        }
+        report_project_error(error);
     }
 
     void save()
