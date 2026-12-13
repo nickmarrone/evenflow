@@ -26,11 +26,13 @@ using namespace evenflow::app;
 using Catch::Approx;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
+using evenflow::engine::LfoCycle;
 using evenflow::engine::LfoWaveform;
 using evenflow::engine::ModulationAmount;
 using evenflow::engine::ModulationDestination;
 using evenflow::engine::ModulationMode;
 using evenflow::engine::ModulationSource;
+using evenflow::engine::NoteFeel;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::PitchGateDevice;
 using evenflow::engine::TrackVolumeDestination;
@@ -97,7 +99,7 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     REQUIRE(view.lfos.size() == 2);
     CHECK(view.lfos[0].name == "LFO 1");
     CHECK(view.lfos[1].name == "LFO 2");
-    CHECK(view.lfos[0].settings.rate_hz == 1.0);
+    CHECK(view.lfos[0].settings.synced);
     CHECK(view.lfos[0].settings.waveform == LfoWaveform::sine);
     // A new LFO is the selected one, whose Amounts the panel lists.
     REQUIRE(view.selected);
@@ -377,7 +379,78 @@ TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
     CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 4.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == evenflow::engine::Lfo::max_rate_hz);
+    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 40.0);
+    CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, std::nan("")).empty());
+}
+
+TEST_CASE("An LFO goes by its rate, on either range, or by its cycle", "[app][LFO-3][UI-5]")
+{
+    Rig rig;
+    const auto target = rig.target(rig.first);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
+    const auto lfo = shown().id;
+
+    // A new one by its cycle; each brings the LFO over.
+    CHECK(shown().synced);
+    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 3.0).empty());
+    CHECK_FALSE(shown().synced);
+    const LfoCycle eighths{.bars = 0, .note = 8, .feel = NoteFeel::triplet};
+    REQUIRE(rig.modulation.set_lfo_cycle(target, lfo, eighths).empty());
+    CHECK(shown().synced);
+    CHECK(shown().cycle == eighths);
+    CHECK(rig.session.history().undo_name() == "Change LFO Rate");
+    CHECK_FALSE(rig.modulation.set_lfo_cycle(target, lfo, {.bars = 5}).empty());
+    CHECK(shown().cycle == eighths);
+    // Each is kept while the other is used.
+    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, false).empty());
+    CHECK(shown().rate_hz == 3.0);
+    CHECK(rig.session.history().undo_name() == "Unsync LFO");
+    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, true).empty());
+    CHECK(shown().cycle == eighths);
+    CHECK(rig.session.history().undo_name() == "Sync LFO");
+    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, false).empty());
+
+    // The x10 range.
+    const auto wide = ModulationModel::rate_control(true);
+    CHECK(wide.min == Approx(0.1));
+    CHECK(wide.max == Approx(400.0));
+    REQUIRE(rig.modulation.set_lfo_times_ten(target, lfo, true).empty());
+    CHECK(shown().rate_hz == Approx(30.0));
+    CHECK(shown().on_times_ten());
+    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 1000.0).empty());
+    CHECK(shown().rate_hz == 400.0);
+    REQUIRE(rig.modulation.set_lfo_times_ten(target, lfo, false).empty());
+    CHECK(shown().rate_hz == Approx(40.0));
+    CHECK_FALSE(shown().on_times_ten());
+    CHECK(rig.session.history().undo_name() == "Change LFO Rate Range");
+}
+
+TEST_CASE("A free LFO is retriggered, and a synced one is not", "[app][LFO-8][UI-5]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel& mixer = rig.session.mixer();
+    OfflineRenderer renderer(rig.engine, stereo);
+    (void)rig.map_volume(rig.first);
+    const auto target = rig.target(rig.first);
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    CHECK_FALSE(rig.modulation.retrigger_lfo(target, lfo).empty());
+
+    rig.now += ModulationModel::drag_interval;
+    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 1.0).empty());
+    (void)renderer.render(64);
+    const double start = mixer.strip(rig.first).modulated_volume_db.value();
+    (void)renderer.render(9600);
+    CHECK(mixer.strip(rig.first).modulated_volume_db.value() > start + 1.0);
+    const std::string last_edit = rig.session.history().undo_name();
+    REQUIRE(rig.modulation.retrigger_lfo(target, lfo).empty());
+    (void)renderer.render(64);
+    CHECK(mixer.strip(rig.first).modulated_volume_db.value() == Approx(start).margin(1e-6));
+    CHECK(rig.session.history().undo_name() == last_edit);
+
+    REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
+    CHECK_FALSE(rig.modulation.retrigger_lfo(target, lfo).empty());
 }
 
 TEST_CASE("An LFO's settings can be changed",
@@ -402,7 +475,8 @@ TEST_CASE("An LFO's settings can be changed",
     CHECK(rig.session.history().undo_name() == "Change LFO Steps");
 
     for (const auto setting :
-         {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level, LfoSetting::bias}) {
+         {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level, LfoSetting::bias,
+          LfoSetting::phase}) {
         REQUIRE(rig.modulation.set_lfo(target, lfo, setting, 25.0).empty());
         CHECK(ModulationModel::lfo_control_value(shown(), setting) == 25.0);
         CHECK(rig.session.history().undo_name()
@@ -412,6 +486,7 @@ TEST_CASE("An LFO's settings can be changed",
     CHECK(shown().smooth == 0.25);
     CHECK(shown().level == 0.25);
     CHECK(shown().bias == 0.25);
+    CHECK(shown().phase_degrees == 25.0);
     REQUIRE(rig.modulation.set_lfo_hold(target, lfo, true).empty());
     CHECK(shown().hold);
     CHECK(rig.session.history().undo_name() == "Hold LFO");
@@ -484,6 +559,12 @@ TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO
     }
     CHECK(control(LfoSetting::smooth).display() == "0%");
     CHECK(control(LfoSetting::level).display() == "100%");
+
+    ControlModel phase = control(LfoSetting::phase);
+    CHECK(phase.display() == "0\u00b0");
+    CHECK(phase.spec().max == 360.0);
+    CHECK(phase.set_text("90\u00b0"));
+    CHECK(phase.value() == 90.0);
 
     const ControlModel steps = control(LfoSetting::steps);
     CHECK(steps.display() == "Off");
@@ -850,6 +931,9 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     CHECK_FALSE(shown().modulated_strength);
 
     REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
+                                        rig.modulation.view().lfos.at(1).id, 1.0)
+                .empty());
     const auto other = *rig.modulation.view().selected;
     rig.modulation.start_mapping(other);
     REQUIRE(rig.modulation.click_amount(moved).empty());

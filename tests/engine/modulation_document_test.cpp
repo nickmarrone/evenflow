@@ -36,11 +36,11 @@ TrackId volume_track(const ModulationAmount& amount)
 
 // What a new LFO's line in the file says after its rate.
 const std::string first_settings =
-    R"(, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0)";
+    R"(, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0)";
 
 } // namespace
 
-TEST_CASE("A track holds sine LFOs at 1 Hz until set", "[engine][LFO-1][LFO-2]")
+TEST_CASE("A track holds sine LFOs, a cycle a bar until set", "[engine][LFO-1][LFO-2][LFO-3]")
 {
     Project project("modulation-test", 1);
     const TrackId track = project.add_audio_track("Drums");
@@ -53,11 +53,15 @@ TEST_CASE("A track holds sine LFOs at 1 Hz until set", "[engine][LFO-1][LFO-2]")
     const Lfo& lfo = project.track(track).modulators[0];
     CHECK(lfo.id == first);
     CHECK(lfo.waveform == LfoWaveform::sine);
-    CHECK(lfo.rate_hz == 1.0);
+    CHECK(lfo.synced);
+    CHECK(lfo.cycle == LfoCycle{.bars = 1});
+    CHECK(lfo.phase_degrees == 0.0);
     CHECK(project.lfo_track(first) == track);
 
     project.set_lfo_rate(first, 4.5);
     CHECK(project.track(track).modulators[0].rate_hz == 4.5);
+    CHECK_FALSE(project.track(track).modulators[0].synced);
+    CHECK_THROWS_AS(project.set_lfo_rate(first, 400.5), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(first, 0.0), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(first, not_a_number), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(ModulatorId{999}, 1.0), std::out_of_range);
@@ -84,13 +88,19 @@ TEST_CASE("An LFO's settings are set together or not at all",
     lfo.steps = 8;
     project.set_lfo(lfo);
     CHECK(project.lfo(own) == lfo);
-    CHECK(project.lfo(projects) == Lfo{.id = projects});
+    CHECK(project.lfo(projects) == Lfo{.id = projects, .synced = true});
 
     Lfo wrong = lfo;
     wrong.rate_hz = 2.0;
     wrong.steps = 25;
     CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
     CHECK(project.lfo(own) == lfo);
+    wrong = lfo;
+    wrong.cycle = {.bars = 3}; // not one of those there are
+    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
+    wrong = lfo;
+    wrong.phase_degrees = 361.0;
+    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
     wrong = lfo;
     wrong.id = ModulatorId{999};
     CHECK_THROWS_AS(project.set_lfo(wrong), std::out_of_range);
@@ -105,6 +115,11 @@ TEST_CASE("An LFO's settings are saved and opened",
         const ModulatorId id = project.add_lfo();
         project.set_lfo({.id = id,
                          .waveform = waveform,
+                         .rate_hz = 250.0,
+                         .times_ten = true,
+                         .synced = true,
+                         .cycle = {.bars = 0, .note = 8, .feel = NoteFeel::dotted},
+                         .phase_degrees = 90.0,
                          .shape = 0.25,
                          .steps = 5,
                          .jitter = 0.125,
@@ -115,24 +130,40 @@ TEST_CASE("An LFO's settings are saved and opened",
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": 3, "kind": "lfo", "waveform": "ramp_up", "rate_hz": 1, )"
+               ContainsSubstring(R"({"id": 3, "kind": "lfo", "waveform": "ramp_up", "rate_hz": 250, )"
+                                 R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
+                                 R"("phase_degrees": 90, )"
                                  R"("shape": 0.25, "steps": 5, "jitter": 0.125, "smooth": 0.75, )"
                                  R"("level": 0.5, "bias": -0.5, "hold": true})"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulators() == project.modulators());
 }
 
-TEST_CASE("An LFO saved with no more than its rate opens as a new one",
-          "[engine][LFO-4][LFO-5][LFO-6][LFO-9][PRJ-2]")
+TEST_CASE("Every cycle a synced LFO can have is saved and opened", "[engine][LFO-3][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    for (const auto& [cycle, word] : lfo_cycle_words) {
+        const ModulatorId id = project.add_lfo();
+        project.set_lfo({.id = id, .synced = true, .cycle = cycle});
+    }
+    const Project opened = read_project_document(project_document(project), folder.path());
+    CHECK(opened.modulators() == project.modulators());
+}
+
+TEST_CASE("An LFO saved with no more than its rate opens as a free one at it",
+          "[engine][LFO-3][LFO-4][LFO-5][LFO-6][LFO-7][LFO-9][PRJ-2]")
 {
     TempFolder folder;
     Project project(folder.path(), 0);
     const ModulatorId lfo = project.add_lfo();
+    project.set_lfo_rate(lfo, 100.0);
     std::string document = project_document(project);
     const auto at = document.find(first_settings);
     REQUIRE(at != std::string::npos);
     document.erase(at, first_settings.size());
-    CHECK(read_project_document(document, folder.path()).lfo(lfo) == Lfo{.id = lfo});
+    CHECK(read_project_document(document, folder.path()).lfo(lfo)
+          == Lfo{.id = lfo, .rate_hz = 100.0});
 }
 
 TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wanted",

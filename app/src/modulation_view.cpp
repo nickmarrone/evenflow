@@ -29,7 +29,8 @@ void keep_focus_away(juce::Button& button)
 
 } // namespace
 
-ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown) : source(shown)
+ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, const engine::Lfo* lfo)
+    : source(shown)
 {
     name.setClickingTogglesState(false);
     map.setTooltip("Then click a volume in the mixer, a CV level, a voice's pitch, a plugin's "
@@ -52,11 +53,23 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown) : so
         return;
     }
     name.setTooltip("Shows this LFO's mappings");
-    rate = std::make_unique<ValueSlider>(ModulationModel::rate_control());
-    rate->setSliderStyle(juce::Slider::LinearHorizontal);
-    rate->setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
-    rate->setSkewFactorFromMidPoint(2.0);
-    rate->setTooltip("Rate (double-click to reset to 1 Hz)");
+    if (lfo != nullptr && lfo->synced) {
+        cycle = std::make_unique<juce::ComboBox>();
+        for (const auto& word : engine::lfo_cycle_words) {
+            cycle->addItem(juce::String(word.word.data(), word.word.size()),
+                           cycle->getNumItems() + 1);
+        }
+        cycle->setTooltip("Rate: how long a cycle takes, in step with the transport");
+        cycle->setMouseClickGrabsKeyboardFocus(false);
+    } else {
+        const ControlSpec control =
+            ModulationModel::rate_control(lfo != nullptr && lfo->on_times_ten());
+        rate = std::make_unique<ValueSlider>(control);
+        rate->setSliderStyle(juce::Slider::LinearHorizontal);
+        rate->setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        rate->setSkewFactorFromMidPoint(2.0 * control.default_value);
+        rate->setTooltip("Rate (double-click to reset)");
+    }
     remove = std::make_unique<juce::TextButton>("x");
     remove->setTooltip("Removes this LFO and its mappings");
     keep_focus_away(*remove);
@@ -115,9 +128,10 @@ static const char* tooltip(ModulationModel::LfoSetting setting)
     case smooth:
         return "Smooth: turns sudden changes into slopes (double-click to turn off)";
     case level: return "Level: how far the LFO goes, for all its mappings (double-click to reset)";
-    case bias: break;
+    case bias: return "Bias: moves the LFO's centre up or down (double-click to reset)";
+    case phase: break;
     }
-    return "Bias: moves the LFO's centre up or down (double-click to reset)";
+    return "Phase: where in the waveform the cycle starts (double-click to reset)";
 }
 
 ModulationView::ModulationView(ModulationModel& model)
@@ -165,6 +179,27 @@ ModulationView::ModulationView(ModulationModel& model)
             return model_.set_lfo_hold(lfo.target, lfo.id, !lfo.settings.hold);
         });
     };
+    retrigger_.setTooltip("Starts the cycle again, at its Phase, of an LFO that is not synced");
+    retrigger_.onClick = [this] {
+        edit_lfo([&](const auto& lfo) { return model_.retrigger_lfo(lfo.target, lfo.id); });
+    };
+    sync_.setTooltip("Keeps the LFO in step with the transport, a cycle in a note value or bars");
+    sync_.onClick = [this] {
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_lfo_synced(lfo.target, lfo.id, !lfo.settings.synced);
+        });
+    };
+    times_ten_.setTooltip("Runs an LFO that is not synced ten times as fast, up to 400 Hz");
+    times_ten_.onClick = [this] {
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_lfo_times_ten(lfo.target, lfo.id, !lfo.settings.on_times_ten());
+        });
+    };
+    for (auto* button : {&retrigger_, &sync_, &times_ten_}) {
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(*button);
+        lfo_settings_.addAndMakeVisible(*button);
+    }
     lfo_settings_.addAndMakeVisible(waveform_);
     lfo_settings_.addAndMakeVisible(hold_);
     for (const auto setting : ModulationModel::lfo_settings) {
@@ -234,6 +269,8 @@ void ModulationView::refresh()
     std::string structure = std::to_string(view_.project.project);
     for (const auto& lfo : view_.lfos) {
         structure += ",l" + std::to_string(static_cast<std::uint64_t>(lfo.id));
+        // Each has another control for the rate.
+        structure += lfo.settings.synced ? "s" : lfo.settings.on_times_ten() ? "t" : "";
     }
     if (!view_.voices.empty()) {
         structure += ",v"
@@ -255,9 +292,10 @@ void ModulationView::refresh()
     show_values();
 }
 
-ModulationView::SourceRow& ModulationView::add_source(const engine::ModulationSource& source)
+ModulationView::SourceRow& ModulationView::add_source(const engine::ModulationSource& source,
+                                                      const engine::Lfo* lfo)
 {
-    SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source));
+    SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source, lfo));
     row.name.onClick = [this, source] {
         model_.select(source);
         triggerAsyncUpdate();
@@ -280,14 +318,23 @@ void ModulationView::rebuild()
     sources_.clear();
     amounts_.clear();
     for (const auto& lfo : view_.lfos) {
-        SourceRow& row = add_source(lfo.id);
-        row.rate->onValueChange = [this, target = lfo.target, id = lfo.id, &slider = *row.rate] {
-            done(model_.set_lfo_rate(target, id, slider.getValue(), slider.gesture()));
-        };
+        SourceRow& row = add_source(lfo.id, &lfo.settings);
+        if (row.rate) {
+            row.rate->onValueChange = [this, target = lfo.target, id = lfo.id,
+                                       &slider = *row.rate] {
+                done(model_.set_lfo_rate(target, id, slider.getValue(), slider.gesture()));
+            };
+            source_list_.addAndMakeVisible(*row.rate);
+        } else {
+            row.cycle->onChange = [this, target = lfo.target, id = lfo.id, &menu = *row.cycle] {
+                const auto index = static_cast<std::size_t>(menu.getSelectedItemIndex());
+                done(model_.set_lfo_cycle(target, id, engine::lfo_cycle_words.at(index).value));
+            };
+            source_list_.addAndMakeVisible(*row.cycle);
+        }
         row.remove->onClick = [this, target = lfo.target, id = lfo.id] {
             done(model_.remove_lfo(target, id));
         };
-        source_list_.addAndMakeVisible(*row.rate);
         source_list_.addAndMakeVisible(*row.remove);
     }
     for (const auto& voice : view_.voices) {
@@ -380,6 +427,10 @@ void ModulationView::show_lfo()
     waveform_.setText(ModulationModel::waveform_name(settings.waveform),
                       juce::dontSendNotification);
     hold_.setToggleState(settings.hold, juce::dontSendNotification);
+    sync_.setToggleState(settings.synced, juce::dontSendNotification);
+    times_ten_.setToggleState(settings.on_times_ten(), juce::dontSendNotification);
+    times_ten_.setEnabled(!settings.synced);
+    retrigger_.setEnabled(!settings.synced && !settings.hold);
     for (const auto& control : lfo_controls_) {
         control->slider.follow(ModulationModel::lfo_control_value(settings, control->setting));
         // LFO-4: not every waveform takes them all.
@@ -414,7 +465,15 @@ void ModulationView::show_values()
     for (std::size_t n = 0; n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
         show_source(*sources_[n], lfo.name);
-        sources_[n]->rate->setValue(lfo.settings.rate_hz, juce::dontSendNotification);
+        if (sources_[n]->rate) {
+            sources_[n]->rate->follow(lfo.settings.rate_hz);
+        } else {
+            const auto cycle = std::ranges::find(engine::lfo_cycle_words, lfo.settings.cycle,
+                                                 &engine::SettingWord<engine::LfoCycle>::value);
+            sources_[n]->cycle->setSelectedItemIndex(
+                static_cast<int>(cycle - engine::lfo_cycle_words.begin()),
+                juce::dontSendNotification);
+        }
     }
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[view_.lfos.size() + n], view_.voices[n].name);
@@ -524,6 +583,12 @@ void ModulationView::resized()
             lfo_controls_[n]->label.setBounds(cell.removeFromLeft(label_width));
             lfo_controls_[n]->slider.setBounds(cell);
         }
+        // Where the next control would be.
+        line.removeFromLeft(row_gap);
+        const int width = line.getWidth();
+        retrigger_.setBounds(line.removeFromLeft(width * 2 / 5).withTrimmedRight(row_gap));
+        sync_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
+        times_ten_.setBounds(line);
     }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its
@@ -546,8 +611,8 @@ void ModulationView::resized()
         line.removeFromRight(4);
         row->name.setBounds(line.removeFromLeft(130));
         line.removeFromLeft(4);
-        if (row->rate) {
-            row->rate->setBounds(line);
+        if (row->remove) {
+            (row->rate ? static_cast<juce::Component&>(*row->rate) : *row->cycle).setBounds(line);
             row->remove->setBounds(end);
         }
     }

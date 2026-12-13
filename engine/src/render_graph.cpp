@@ -163,7 +163,8 @@ void RenderGraph::render_voices(std::size_t first, std::size_t frames,
     }
 }
 
-void RenderGraph::run_modulation(std::size_t first, std::size_t frames, double seconds_per_frame,
+void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t first,
+                                 std::size_t frames, double seconds_per_frame,
                                  std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     // The graph that replaced this one plays the voices on; here they stay where
@@ -179,7 +180,19 @@ void RenderGraph::run_modulation(std::size_t first, std::size_t frames, double s
             }
         }
     }
-    destinations_.run(frames, seconds_per_frame, ramp_frames);
+    const TickRate rate = transport.rate();
+    const TickPosition at =
+        transport.playing() ? rate.advance(transport.start(), static_cast<std::int64_t>(first))
+                            : transport.start();
+    destinations_.run(frames,
+                      {.seconds_per_frame = seconds_per_frame,
+                       .ticks_per_frame = rate.ticks_per_sample(),
+                       .tick = at.tick,
+                       .into_tick = static_cast<double>(at.fraction)
+                                    / static_cast<double>(rate.fraction_denominator()),
+                       .playing = transport.playing(),
+                       .starts = transport.starts() && first == 0},
+                      ramp_frames);
 }
 
 void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
@@ -943,11 +956,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
     for (const Lfo& lfo : project.modulators()) {
-        destinations_.add_lfo(lfo);
+        destinations_.add_lfo(lfo, ticks_per_bar);
     }
     for (const Track& track : project.tracks()) {
         for (const Lfo& lfo : track.modulators) {
-            destinations_.add_lfo(lfo);
+            destinations_.add_lfo(lfo, ticks_per_bar);
         }
     }
     destinations_.connect(project.amounts());

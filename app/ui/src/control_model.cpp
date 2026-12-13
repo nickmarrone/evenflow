@@ -80,6 +80,12 @@ std::optional<std::pair<double, std::size_t>> read_number(std::string_view text)
     return std::pair{number, i};
 }
 
+// Between a number and its unit: these sit against it.
+const char* gap_before(const std::string& unit)
+{
+    return unit.empty() || unit == "%" || unit == "\u00b0" ? "" : " ";
+}
+
 } // namespace
 
 ControlModel::ControlModel(ControlSpec spec) : spec_(std::move(spec)), value_(0.0)
@@ -142,9 +148,7 @@ bool ControlModel::set_text(std::string_view text)
 std::string ControlModel::display(double value) const
 {
     if (!spec_.min_text.empty() && value <= spec_.min) {
-        return spec_.unit.empty() ? spec_.min_text
-               : spec_.unit == "%" ? spec_.min_text + spec_.unit
-                                   : spec_.min_text + ' ' + spec_.unit;
+        return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
     const int decimals = std::clamp(spec_.decimals, 0, 9);
     // snprintf returns the length the text needs, which can exceed any fixed
@@ -160,14 +164,7 @@ std::string ControlModel::display(double value) const
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
     }
-    if (!spec_.unit.empty()) {
-        // A percent sign sits against its number; other units after a space.
-        if (spec_.unit != "%") {
-            text += ' ';
-        }
-        text += spec_.unit;
-    }
-    return text;
+    return text + gap_before(spec_.unit) + spec_.unit;
 }
 
 } // namespace evenflow::app

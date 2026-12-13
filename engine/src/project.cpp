@@ -334,7 +334,7 @@ double checked_strength(double strength)
 ModulatorId Project::add_lfo()
 {
     const ModulatorId id{new_id()};
-    modulators_.push_back(Lfo{.id = id});
+    modulators_.push_back(Lfo{.id = id, .synced = true});
     return id;
 }
 
@@ -342,7 +342,7 @@ ModulatorId Project::add_lfo(TrackId track)
 {
     Track& target = find_track(tracks_, track);
     const ModulatorId id{new_id()};
-    target.modulators.push_back(Lfo{.id = id});
+    target.modulators.push_back(Lfo{.id = id, .synced = true});
     return id;
 }
 
@@ -473,6 +473,7 @@ void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
 {
     Lfo changed = this->lfo(lfo);
     changed.rate_hz = rate_hz;
+    changed.synced = false;
     set_lfo(changed);
 }
 

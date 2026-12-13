@@ -830,8 +830,8 @@ public:
     // std::invalid_argument for a value out of range; the Project is then
     // unchanged.
 
-    // Adds a sine LFO at the default rate to the Project itself or to the
-    // track, after its others.
+    // Adds a sine LFO to the Project itself or to the track, after its others. It is
+    // synced, a cycle a bar (LFO-3).
     ModulatorId add_lfo();
     ModulatorId add_lfo(TrackId track);
     // The Project's own Modulators, in the order they were added; a track's
@@ -842,7 +842,7 @@ public:
     // Gives the LFO with the id of `lfo` its settings, if all are within their
     // limits (check_settings()).
     void set_lfo(const Lfo& lfo);
-    // The same, with its rate changed only.
+    // Lets the LFO run freely, at this rate.
     void set_lfo_rate(ModulatorId lfo, double rate_hz);
     // The track that holds the LFO; nothing if it is the Project's own.
     [[nodiscard]] std::optional<TrackId> lfo_track(ModulatorId lfo) const;

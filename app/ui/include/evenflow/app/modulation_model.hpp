@@ -58,10 +58,11 @@ public:
     };
 
     // What an LFO has besides its rate and waveform, as its controls are laid out.
-    enum class LfoSetting : std::uint8_t { shape, steps, jitter, smooth, level, bias };
+    enum class LfoSetting : std::uint8_t { shape, steps, jitter, smooth, level, bias, phase };
     static constexpr std::array lfo_settings{LfoSetting::shape,  LfoSetting::steps,
                                              LfoSetting::jitter, LfoSetting::smooth,
-                                             LfoSetting::level,  LfoSetting::bias};
+                                             LfoSetting::level,  LfoSetting::bias,
+                                             LfoSetting::phase};
 
     struct LfoView {
         engine::ModulatorId id{};
@@ -136,13 +137,24 @@ public:
 
     // ---- LFOs (LFO-1) -------------------------------------------------------
 
-    // Adds a sine LFO at 1 Hz after the target's others, and selects it.
+    // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
     std::string add_lfo(const Target& target);
     // Removes the LFO and its Amounts, as one step.
     std::string remove_lfo(const Target& target, engine::ModulatorId lfo);
-    // Clamped to what an LFO takes.
+    // Lets the LFO run freely at this rate, clamped to what its control covers
+    // (LFO-3).
     std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,
                              Gesture gesture = {});
+    // Whether the rate's control covers the x10 range. The rate goes up or down
+    // with it, ten times.
+    std::string set_lfo_times_ten(const Target& target, engine::ModulatorId lfo, bool times_ten);
+    // Whether the LFO goes by its cycle, in step with the transport, or by its rate.
+    std::string set_lfo_synced(const Target& target, engine::ModulatorId lfo, bool synced);
+    // Syncs it, with a cycle of this length.
+    std::string set_lfo_cycle(const Target& target, engine::ModulatorId lfo,
+                              engine::LfoCycle cycle);
+    // Starts its cycle again (LFO-8). Refused for a synced one. Not an edit.
+    std::string retrigger_lfo(const Target& target, engine::ModulatorId lfo);
     std::string set_lfo_waveform(const Target& target, engine::ModulatorId lfo,
                                  engine::LfoWaveform waveform);
     // `value` is as its control shows it, and clamped to that. Refused where the
@@ -217,7 +229,8 @@ public:
     [[nodiscard]] static ControlSpec curve_control();
     [[nodiscard]] static double curve_from_control(double value) noexcept { return value / 100.0; }
     [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }
-    [[nodiscard]] static ControlSpec rate_control();
+    // For the x10 range, or the one without.
+    [[nodiscard]] static ControlSpec rate_control(bool times_ten = false);
     // An LFO's other settings: the name of each, its control, the value the control
     // shows, and whether the LFO's waveform takes it.
     [[nodiscard]] static std::string lfo_setting_name(LfoSetting setting);

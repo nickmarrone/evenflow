@@ -300,6 +300,7 @@ TEST_CASE("A modulated level is marked, shows its value moving, and shows when i
     CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulated_level_volts);
 
     const auto lfo = project.add_lfo(rig.audio_track().id);
+    project.set_lfo_rate(lfo, 1.0);
     const auto amount = project.add_offset(lfo, CvLevelDestination{device}, 0.1); // 2 V
     rig.engine.update(project);
     OfflineRenderer renderer(rig.engine, format);

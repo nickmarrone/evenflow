@@ -15,17 +15,19 @@
 namespace evenflow::app {
 
 // The modulation area of the detail area (LFO-1, MOD-10, UI-5): the Project's
-// LFOs and the selected track's at the left, each with its rate, a Map button
+// LFOs and the selected track's at the left, each with its rate, or the length of
+// its cycle if it is synced, a Map button
 // that picks it as the Source of a mapping, and a button that removes it; below
 // them the pitch, gate and velocity of the track's voices (CV-17), each with a Map
 // button; and at the right the modulation panel: the settings of the selected
-// Source if it is an LFO (LFO-2, LFO-4 to LFO-6, LFO-9), then the selected Source's Amounts with
+// Source if it is an LFO (LFO-2 to LFO-9), then the selected Source's Amounts with
 // their Destination, strength, curve, unipolar switch and mode, and a button that removes each.
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
 // the chain its CV levels and voices' pitches, and each Offset listed here its
-// strength, so another Source may be selected to get at its mappings; the Map button reads "Cancel" until one is clicked.
+// strength, so another Source may be selected to get at its mappings; the Map
+// button reads "Cancel" until one is clicked.
 // When another track is selected meanwhile, the panel names the Source and has
 // the Cancel button.
 //
@@ -55,12 +57,15 @@ public:
 
 private:
     struct SourceRow {
-        explicit SourceRow(const engine::ModulationSource& shown);
+        // With the LFO's settings, if it is one.
+        explicit SourceRow(const engine::ModulationSource& shown,
+                           const engine::Lfo* lfo = nullptr);
         engine::ModulationSource source;
         juce::TextButton name;
         juce::TextButton map{"Map"};
-        // An LFO's.
+        // An LFO's: the rate, or if it is synced, the cycle in its place.
         std::unique_ptr<ValueSlider> rate;
+        std::unique_ptr<juce::ComboBox> cycle;
         std::unique_ptr<juce::TextButton> remove;
     };
     struct AmountRow {
@@ -88,7 +93,8 @@ private:
     void done(std::string message);
     void rebuild();
     void show_values();
-    SourceRow& add_source(const engine::ModulationSource& source);
+    SourceRow& add_source(const engine::ModulationSource& source,
+                          const engine::Lfo* lfo = nullptr);
     void show_source(SourceRow& row, const std::string& name);
     // The selected Source, if it is an LFO.
     [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
@@ -115,6 +121,9 @@ private:
     juce::Component lfo_settings_;
     juce::ComboBox waveform_;
     juce::TextButton hold_{"Hold"};
+    juce::TextButton retrigger_{"Retrigger"};
+    juce::TextButton sync_{"Sync"};
+    juce::TextButton times_ten_{"x10"};
     struct LfoControl {
         explicit LfoControl(ModulationModel::LfoSetting shown)
             : setting(shown), slider(ModulationModel::lfo_control(shown))

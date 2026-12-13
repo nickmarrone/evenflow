@@ -408,6 +408,13 @@ public:
     // are already waiting.
     bool set_pitch_bend(TrackId track, double bend) noexcept;
 
+    // Starts the cycle of a free-running LFO again from its Phase (LFO-8), at the
+    // first frame of the next block. Ignored, on the audio thread, for one that is
+    // synced or held, or is not in the Project as last handed over by update(). UI
+    // thread, one thread at a time, like launch_clip(); never allocates. Returns
+    // false, sending nothing, if too many are already waiting.
+    bool retrigger_lfo(ModulatorId lfo) noexcept;
+
     // Frees the graphs the audio thread has finished with, and with them the
     // audio of clips no longer in the Project. update() calls it too; call it
     // regularly, as from a UI timer, so memory is not held after edits.
@@ -477,10 +484,12 @@ private:
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
+    void apply_retriggers() noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     // `first`: where in the device block the frames begin.
-    void render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void render(const TransportBlock& transport, std::size_t first, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
     void run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
 
@@ -488,6 +497,7 @@ private:
     static constexpr std::size_t command_capacity = 256;
     static constexpr std::size_t preview_capacity = 64;
     static constexpr std::size_t bend_capacity = 256;
+    static constexpr std::size_t retrigger_capacity = 64;
 
     Transport transport_;
     Metronome metronome_;
@@ -506,6 +516,7 @@ private:
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
+    SpscQueue<ModulatorId, retrigger_capacity> retriggers_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
