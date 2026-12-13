@@ -28,6 +28,8 @@ namespace evenflow::app {
 // the chain its CV levels and voices' pitches, and each Offset listed here its
 // strength, so another Source may be selected to get at its mappings; the Map
 // button reads "Cancel" until one is clicked.
+// The parameter last touched in a plugin's own editor is named above the panel
+// (PLG-21); while a Source is picked, clicking it there maps it.
 // When another track is selected meanwhile, the panel names the Source and has
 // the Cancel button.
 //
@@ -102,6 +104,7 @@ private:
     template <class Edit>
     void edit_lfo(Edit&& edit);
     void show_lfo();
+    void show_touched();
     // The Source picked has no row here.
     [[nodiscard]] bool maps_from_elsewhere() const;
 
@@ -117,6 +120,7 @@ private:
     juce::TextButton add_track_lfo_{"+ Track LFO"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
+    juce::TextButton touched_;
     // The selected LFO's settings.
     juce::Component lfo_settings_;
     juce::ComboBox waveform_;

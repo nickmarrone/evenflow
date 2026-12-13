@@ -2,12 +2,14 @@
 
 // The app's side of the plugins' own editors (PLG-30): what their windows are
 // called, the command that hides or shows them all, and the generic panel and an
-// editor following each other (PLG-22). The windows themselves are in
+// editor following each other (PLG-22), and the parameter touched in an editor
+// (PLG-21). The windows themselves are in
 // tests/plugins/plugin_editor_test.cpp.
 
 #include "../plugins/test_desktop.hpp"
 #include "plugin_test_support.hpp"
 
+#include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_editors_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -203,4 +205,76 @@ TEST_CASE("The parameter panel and the plugin's editor follow each other",
                && values.back().real("value") == Approx(value_of(-3.0));
     }, std::chrono::seconds(10)));
     CHECK(shown() == Approx(value_of(-3.0)));
+}
+
+TEST_CASE("The parameter touched in an editor is ready to map",
+          "[app][PLG-21][MOD-10][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
+    Rig rig(format, "edits");
+    const std::string name = "Bass: "
+                             + std::string(tp::param_spec(tp::param_gain).name) + " ("
+                             + rig.plugin_name() + ")";
+    ModulationModel modulation(rig.session, rig.engine);
+    const auto touch = [&] {
+        // The test plugin's editor takes hold of its Gain once it is open.
+        REQUIRE(rig.editors.open(rig.second) == "");
+        REQUIRE(wait_until([&] {
+            rig.tick();
+            return rig.session.touched().has_value();
+        }, std::chrono::seconds(10)));
+    };
+
+    // A value the panel sets touches nothing.
+    REQUIRE(rig.engine.set_plugin_parameter(rig.first, tp::param_gain, 0.5));
+    rig.tick();
+    CHECK_FALSE(modulation.view().touched);
+
+    touch();
+    auto touched = modulation.view().touched;
+    REQUIRE(touched);
+    CHECK(touched->destination
+          == PluginParameterDestination{rig.second, tp::param_gain});
+    CHECK(touched->name == name);
+    CHECK_FALSE(touched->mappable); // no Source is picked
+
+    REQUIRE(modulation.add_lfo(modulation.view().project) == "");
+    modulation.start_mapping(*modulation.view().selected);
+    touched = modulation.view().touched;
+    REQUIRE(touched);
+    CHECK(touched->mappable);
+    CHECK(modulation.click_plugin_parameter(touched->destination.device,
+                                            touched->destination.parameter)
+          == "");
+    REQUIRE(modulation.view().amounts.size() == 1);
+    CHECK(modulation.view().amounts[0].destination == name);
+    CHECK_FALSE(modulation.view().mapping);
+
+    // It goes with its device.
+    rig.session.project().remove_device(rig.track, rig.second);
+    CHECK_FALSE(modulation.view().touched);
+}
+
+TEST_CASE("Of several parameters touched, the last one counts, until another Project is opened",
+          "[app][PLG-21]")
+{
+    TempFolder files;
+    Engine engine;
+    ProjectSession session{engine, files.path() / "Untitled"};
+    const TrackId track = session.project().add_audio_track("Bass");
+    const DeviceId device = session.project().add_plugin_effect(
+        track, found_plugin(tp::Kind::recorder_effect, tp::Format::clap));
+    CHECK_FALSE(session.touched());
+    session.touch({device, 1});
+    session.touch({device, 2});
+    CHECK(session.touched() == PluginParameterDestination{device, 2});
+    session.touch({DeviceId{9999}, 1}); // a device that is gone
+    CHECK_FALSE(session.touched());
+
+    session.touch({device, 2});
+    session.save_as(files.path() / "Song");
+    CHECK(session.touched()); // the same Project
+    session.open(files.path() / "Song");
+    CHECK_FALSE(session.touched());
 }

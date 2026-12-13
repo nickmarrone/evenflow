@@ -204,6 +204,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     editor_.reset();
     project_ = std::move(project);
     ++generation_;
+    touched_.reset();
     // A different Project: its plugins load afresh, each with its own state.
     engine_.forget_plugins();
     engine_.set_plugin_state_folders(state_folders());
@@ -214,6 +215,11 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
     mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
+}
+
+std::optional<engine::PluginParameterDestination> ProjectSession::touched() const
+{
+    return touched_ && project_->has(*touched_) ? touched_ : std::nullopt;
 }
 
 void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)

@@ -32,7 +32,9 @@ namespace evenflow::app {
 // (click_track_volume(), click_cv_level(), click_voice_pitch(), click_amount())
 // while mapping() is true, instead of moving it. The click makes an Offset of ModulationAmount::default_strength
 // and ends the workflow, whether or not it mapped. Until then the user may
-// select other tracks, to get at their parameters (MOD-11).
+// select other tracks, to get at their parameters (MOD-11). A parameter can also
+// be touched in its plugin's own editor (PLG-21), before or after the Source is
+// picked: the view then names it, for a click here.
 //
 // Every edit goes to the Project (an unsaved change, UI-20) and to the engine
 // at once, and is a step of the undo history (PRJ-30); a slider's drag, passed
@@ -109,6 +111,14 @@ public:
         ControlSpec maximum_control{};
     };
 
+    // The parameter the user last touched in a plugin's own editor (PLG-21).
+    struct TouchedView {
+        engine::PluginParameterDestination destination;
+        std::string name; // "Bass: Gain (Amp)"
+        // A Source is picked, and this can be modulated.
+        bool mappable = false;
+    };
+
     struct View {
         // The Project, and the selected track if there is one.
         Target project;
@@ -129,6 +139,8 @@ public:
         std::optional<engine::ModulationSource> mapping;
         // Its name, such as "Drums: LFO 1"; empty without one.
         std::string mapping_source;
+        // Click it with click_plugin_parameter().
+        std::optional<TouchedView> touched;
     };
 
     // The LFOs of the Project and of the selected track (the clip's or Slot's

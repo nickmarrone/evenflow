@@ -23,7 +23,11 @@ void Upkeep::tick() noexcept
         // Compiling allocates; if that failed, the next tick tries again.
     }
     try {
-        (void)engine_.take_plugin_edits();
+        for (const engine::DevicePluginEdit& made : engine_.take_plugin_edits()) {
+            if (made.edit.kind == engine::PluginEdit::Kind::begin) {
+                session_.touch({made.device, made.edit.parameter});
+            }
+        }
     } catch (...) {
         // Listing them allocates; those that follow still come.
     }
