@@ -1046,7 +1046,9 @@ public:
         EVENFLOW_REALTIME;
 
 private:
-    // Works out the latency to compensate, and gives every path its delay.
+    // Works out the latency to compensate, gives every path its delay, and tells
+    // the modulation how late the audio is at each Destination (MOD-14). CV is not
+    // compensated yet, so a CV level is not late.
     void compensate_latency();
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;

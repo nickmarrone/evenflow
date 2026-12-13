@@ -732,6 +732,16 @@ void RenderGraph::compensate_latency()
     }
     for (TrackNode& track : tracks_) {
         track.delay.prepare(latency_ - track.running_latency());
+        // Its volume comes after the delay, and a plugin's parameters act on what
+        // goes into it.
+        destinations_.set_lateness(track.volume, latency_);
+        std::size_t late = 0;
+        for (const PluginNode& node : track.plugins) {
+            for (const PluginParameters::Modulated& parameter : node.modulated) {
+                destinations_.set_lateness(parameter.destination, late);
+            }
+            late += node.runs() ? node.latency : 0;
+        }
     }
     click_delay_.prepare(latency_);
 }
