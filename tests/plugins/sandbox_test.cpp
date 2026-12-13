@@ -606,6 +606,10 @@ TEST_CASE("A plugin that changes its latency is activated again, and misses noth
     const auto deadline = std::chrono::steady_clock::now() + patient;
     while (sandbox.latency(slot) != 100 && std::chrono::steady_clock::now() < deadline) {
         run_block(notes++, std::nullopt);
+        // Still far faster than a device asks for blocks of 64 frames. With no
+        // pause at all, a slow computer gets through more notes while the plugin is
+        // away than the Sandbox keeps for it (Sandbox::event_capacity).
+        std::this_thread::sleep_for(100us);
     }
     CHECK(sandbox.latency(slot) == 100);
     for (int n = 0; n < 5; ++n) {
