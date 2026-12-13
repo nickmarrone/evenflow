@@ -490,6 +490,50 @@ TEST_CASE("The voltages go through the output's calibration and span", "[engine]
     CHECK(rig.all(pitch_channel, 3500 + 128, 4500, sample(5.0)));
 }
 
+// Scenario 10 without the hardware, following docs/hardware/ultralite-mk3.md:
+// the calibration, then Transpose with nothing played.
+TEST_CASE("A pitch output calibrated with a meter is within 5 mV across its range",
+          "[engine][CV-3][CV-11][TEST-4]")
+{
+    const double span = GENERATE(1.0, 5.0);
+    // What the interface gives for a sample: off by an offset and a gain.
+    const double offset = GENERATE(-0.012, 0.012);
+    const double gain = GENERATE(0.97, 1.04);
+    CAPTURE(span, offset, gain);
+    Rig rig;
+    const auto set_output = [&](evenflow::engine::CvCalibration calibration) {
+        rig.engine.set_cv_outputs({{"Pitch", 2, span, calibration}});
+    };
+    // Read to the millivolt, once the output has settled.
+    const auto meter = [&] {
+        rig.device.step(4 * block_frames);
+        const auto sent = static_cast<double>(rig.tap.heard[pitch_channel].back());
+        return std::round((offset + gain * span * sent) * 1000.0) / 1000.0;
+    };
+    set_output({});
+    rig.update();
+
+    const auto levels = evenflow::engine::default_cv_test_levels(span);
+    rig.engine.hold_cv_test_level("Pitch", levels.low_volts);
+    const double low = meter();
+    rig.engine.hold_cv_test_level("Pitch", levels.high_volts);
+    const double high = meter();
+    rig.engine.hold_cv_test_level("Pitch", std::nullopt);
+    const auto calibration = evenflow::engine::derive_cv_calibration(
+        {.held_volts = levels.low_volts, .read_volts = low},
+        {.held_volts = levels.high_volts, .read_volts = high});
+    REQUIRE(calibration);
+    set_output(*calibration);
+
+    const int most = span < 5.0 ? 11 : 48;
+    for (int transpose = -most; transpose <= most; ++transpose) {
+        set_pitch_gate(rig.project, rig.track, &PitchGateDevice::transpose, transpose);
+        rig.update();
+        INFO("transpose " << transpose);
+        CHECK(std::abs(meter() - transpose / 12.0) <= 0.005);
+    }
+}
+
 TEST_CASE("The device's voltage adds to the CV level devices sending to the same output",
           "[engine][CV-20][CV-10]")
 {
