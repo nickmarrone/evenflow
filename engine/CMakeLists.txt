@@ -1,6 +1,8 @@
 # The engine: everything that makes sound, with no JUCE and no GUI (ADR 0004).
 # It must stay testable without a window or an audio device.
 
+add_subdirectory(kernels)
+
 add_library(evenflow_engine
     src/audio_data.cpp
     src/autosave.cpp

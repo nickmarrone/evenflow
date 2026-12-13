@@ -91,6 +91,10 @@ add_executable(evenflow_tests
     engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp
     engine/midi_port_offset_test.cpp
+    engine/kernels/fft_test.cpp
+    engine/kernels/median_test.cpp
+    engine/kernels/peaks_test.cpp
+    engine/kernels/phase_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp
@@ -154,6 +158,7 @@ add_dependencies(evenflow_tests evenflow_test_plugin_probe evenflow_plugin_scann
 find_package(Threads REQUIRED)
 target_link_libraries(evenflow_tests PRIVATE
     evenflow::engine
+    evenflow::kernels
     evenflow::app_ui
     Threads::Threads
     Catch2::Catch2WithMain
