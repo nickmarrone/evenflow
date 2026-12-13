@@ -145,7 +145,7 @@ unset(vst3_main_source)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
 # The single-file build with the built-in resampler, and our own Fourier
-# transform (engine/kernels) except on Apple, which has vDSP.
+# transform (engine/kernels).
 #
 # We build a copy of the sources with changes of our own (ADR 0015); the
 # submodule itself stays as released. The changes:
@@ -264,16 +264,22 @@ add_library(evenflow::third_party::rubberband ALIAS evenflow_third_party_rubberb
 target_include_directories(evenflow_third_party_rubberband SYSTEM PUBLIC
     "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
 target_compile_definitions(evenflow_third_party_rubberband PRIVATE PROCESS_SAMPLE_TYPE=float)
+# What the single-file build chooses for itself, except that it would take vDSP
+# on Apple. With vDSP, renders that must be the same sample for sample
+# sometimes were not, on some Macs (ADR 0015).
+target_compile_definitions(evenflow_third_party_rubberband PRIVATE
+    ALREADY_CONFIGURED USE_BQRESAMPLER=1 USE_BUILTIN_FFT=1
+    NO_TIMING=1 NO_THREADING=1 NO_THREAD_CHECKS=1)
+if(APPLE)
+    # Its C library has no sincos().
+    target_compile_definitions(evenflow_third_party_rubberband PRIVATE LACK_SINCOS)
+endif()
 target_link_libraries(evenflow_third_party_rubberband PRIVATE evenflow::kernels)
 # The defines Rubber Band's own build uses on Windows: without NOMINMAX,
 # <windows.h> turns std::min and std::max into macros and MSVC rejects them.
 if(WIN32)
     target_compile_definitions(evenflow_third_party_rubberband PRIVATE
         NOMINMAX _USE_MATH_DEFINES)
-endif()
-# On Apple the single-file build always uses vDSP, from the Accelerate framework.
-if(APPLE)
-    target_link_libraries(evenflow_third_party_rubberband PUBLIC "-framework Accelerate")
 endif()
 
 # ---- Audio decoders (public domain / MIT-0) -------------------------------

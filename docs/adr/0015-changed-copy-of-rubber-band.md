@@ -10,10 +10,11 @@ So we build a copy of its sources with changes of our own:
 
 The submodule stays exactly as released. CMake makes the copy in the build tree: whole files of ours are in `cmake/rubberband/`, small replacements in `cmake/ThirdParty.cmake`. Configuring fails if an original is not the one a change was made for, so an update of Rubber Band cannot silently lose a change. Files made from Rubber Band's stay under its licence.
 
-The algorithm is unchanged, but the output is not the released library's sample for sample: at a ratio of 1 the two agree to -120 dB, while at others a rounding difference grows in the phases of noisy bins. Measured on a chord with drums at ratios from 0.8 to 1.5, our copy is as far from the released library (about -10 dB as a waveform, -25 to -30 dB as spectra) as Rubber Band's own single-precision build is, with levels within 0.03 dB. So the tests check pitch, length and level, not samples. On Apple the Fourier transform stays Accelerate's vDSP, which is fast already.
+The algorithm is unchanged, but the output is not the released library's sample for sample: at a ratio of 1 the two agree to -120 dB, while at others a rounding difference grows in the phases of noisy bins. Measured on a chord with drums at ratios from 0.8 to 1.5, our copy is as far from the released library (about -10 dB as a waveform, -25 to -30 dB as spectra) as Rubber Band's own single-precision build is, with levels within 0.03 dB. So the tests check pitch, length and level, not samples.
 
 ## Rejected
 
+- **Accelerate's vDSP on Apple**, which Rubber Band's single-file build takes there. It is fast, but on some of CI's Macs two renders of the same clip now and then differed in their last bits, which we suspect is vDSP rounding differently by processor or by where a buffer lies in memory. With our loops everywhere, a render depends on our code alone, and every platform runs the same.
 - **FFTW.** A large dependency with its own build system, and the transform is only part of the time.
 - **SLEEF** for the transform and the polar conversion. Another large dependency for a few hundred lines, and Rubber Band's medians and phases would still be slow.
 - **Intel IPP.** Not free software.
