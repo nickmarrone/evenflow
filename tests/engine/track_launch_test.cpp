@@ -12,6 +12,7 @@
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -27,6 +28,8 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::QuantizationGrid;
+using evenflow::engine::StretchMode;
+using evenflow::engine::Tick;
 using evenflow::engine::TrackId;
 using evenflow::engine::TrackKind;
 using evenflow::engine::TrackPlayback;
@@ -129,7 +132,7 @@ TEST_CASE("A launch waits for its boundary, on either kind of Track",
     CHECK(rig.now().clip == rig.second);
 }
 
-TEST_CASE("A clip's own quantization sets its launch, the Project's a stop, on either kind of Track",
+TEST_CASE("A clip's own quantization sets its launch, the Project's a stop, on either kind",
           "[engine][TR-11][GRID-3]")
 {
     Rig rig(either_kind());
@@ -286,4 +289,68 @@ TEST_CASE("A Scene launches, stops and leaves alone either kind of Track",
     CHECK(rig.now().clip == rig.first);
     rig.run_to(2 * bar + 64);
     CHECK_FALSE(rig.now().clip.has_value());
+}
+
+TEST_CASE("Progress runs through the part of a clip that plays, the same for either kind of Track",
+          "[engine][AUD-40][AUD-41][MID-10][UI-3]")
+{
+    Rig rig(either_kind());
+    const Tick bar_ticks = rig.project.time_signature().ticks_per_bar();
+    const bool midi = rig.kind == TrackKind::midi;
+    if (midi) {
+        rig.project.set_midi_clip_length(rig.track, 0, bar_ticks);
+        rig.project.set_midi_clip_loop(rig.track, 0, false);
+    }
+    CHECK(rig.now().progress == 0.0);
+
+    SECTION("the whole clip")
+    {
+        rig.engine.update(rig.project);
+        REQUIRE(rig.engine.launch_clip(rig.track, rig.first));
+        rig.run_to(quarter);
+        CHECK(rig.now().progress == Catch::Approx(0.25).margin(1e-4));
+    }
+    SECTION("from its start marker")
+    {
+        if (midi) {
+            rig.project.set_midi_clip_region(rig.track, 0, bar_ticks / 2, std::nullopt);
+        } else {
+            rig.project.set_clip_region(rig.track, 0, bar / 2, std::nullopt);
+        }
+        rig.engine.update(rig.project);
+        REQUIRE(rig.engine.launch_clip(rig.track, rig.first));
+        rig.run_to(quarter);
+        CHECK(rig.now().progress == Catch::Approx(0.5).margin(1e-4));
+    }
+    SECTION("to the end of its loop, and round it")
+    {
+        // Plays the first three quarter notes, then loops the third.
+        if (midi) {
+            rig.project.set_midi_clip_loop(rig.track, 0, true, bar_ticks / 2, bar_ticks / 4);
+        } else {
+            rig.project.set_clip_stretch(rig.track, 0, true);
+            rig.project.set_clip_stretch_mode(rig.track, 0, StretchMode::repitch);
+            rig.project.set_clip_loop(rig.track, 0, true, bar_ticks / 2, bar_ticks / 4);
+        }
+        rig.engine.update(rig.project);
+        REQUIRE(rig.engine.launch_clip(rig.track, rig.first));
+        rig.run_to(quarter);
+        CHECK(rig.now().progress == Catch::Approx(1.0 / 3).margin(1e-4));
+        rig.run_to(bar - quarter / 2);
+        CHECK(rig.now().progress == Catch::Approx(2.5 / 3).margin(1e-4));
+        rig.run_to(bar - quarter / 4);
+        CHECK(rig.now().progress == Catch::Approx(2.75 / 3).margin(1e-4));
+    }
+}
+
+TEST_CASE("Progress does not depend on the rate of the clip's file", "[engine][AUD-5][UI-3]")
+{
+    Rig rig(TrackKind::audio);
+    const auto file = rig.sources.write(
+        "half rate.wav", float_wav_file(24000, {std::vector<float>(24000, 0.5f)}));
+    const ClipId clip = rig.project.import_audio_clip(rig.track, 2, file).id;
+    rig.engine.update(rig.project);
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run_to(12000); // a quarter of its second
+    CHECK(rig.now().progress == Catch::Approx(0.25).margin(1e-4));
 }

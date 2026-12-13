@@ -635,7 +635,7 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     TrackPlayback playback;
     if (const std::uint64_t clip = node->playing.clip.read()) {
         playback.clip = ClipId{clip};
-        playback.position = node->playing.position.read();
+        playback.progress = node->playing.progress.read();
     }
     if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};

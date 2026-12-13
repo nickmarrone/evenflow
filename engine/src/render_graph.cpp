@@ -670,7 +670,7 @@ namespace {
 
 // What clips with no media play (AUD-50): about a second of silence. Every
 // graph shares the one buffer, because a playing clip goes on through an edit
-// only if the new graph holds the same audio for it (keep_only()).
+// only if the new graph holds the same audio for it (AudioPlayer::follow()).
 const std::shared_ptr<const AudioData>& offline_silence()
 {
     static const auto silence = std::make_shared<const AudioData>(
@@ -1089,7 +1089,7 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
         return clip ? static_cast<std::uint64_t>(*clip) : 0;
     };
     playing.clip.publish(published(playing.player.playing()));
-    playing.position.publish(playing.player.position());
+    playing.progress.publish(playing.player.progress(clips));
     playing.pending.publish(published(playing.player.pending()));
 }
 

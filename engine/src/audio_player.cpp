@@ -401,4 +401,17 @@ void AudioPlayer::render(double* left, double* right, std::size_t frames,
     }
 }
 
+double AudioPlayer::progress(const AudioClipNode& clip) const noexcept EVENFLOW_REALTIME
+{
+    double at = static_cast<double>(playing_.position);
+    double start = static_cast<double>(clip.settings.start);
+    double end = static_cast<double>(clip.settings.end);
+    if (const StretchPlan* const plan = playing_.plan) {
+        at = stretched_tick(playing_);
+        start = plan->start_tick;
+        end = plan->loop ? plan->loop_end_tick : plan->end_tick;
+    }
+    return end > start ? std::clamp((at - start) / (end - start), 0.0, 1.0) : 1.0;
+}
+
 } // namespace evenflow::engine

@@ -119,12 +119,12 @@ TEST_CASE("Changing the clips while a converted clip plays does not restart it",
     engine.update(project);
     REQUIRE(engine.launch_clip(track, clip));
     (void)renderer.render(1000);
-    const auto position = engine.playback(track).position;
+    const double progress = engine.playback(track).progress;
 
     // An edit elsewhere in the Project: the playing clip plays on.
     (void)project.import_audio_clip(track, 1, other);
     engine.update(project);
     (void)renderer.render(256);
     CHECK(engine.playback(track).clip == clip);
-    CHECK(engine.playback(track).position > position);
+    CHECK(engine.playback(track).progress > progress);
 }

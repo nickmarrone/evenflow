@@ -201,6 +201,9 @@ public:
 
     // The clip playing (not fading out); audio is nullptr if none.
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
+    // How far through the part that plays the clip playing, `clip`, is, 0 to 1:
+    // in ticks if it is stretched, else in frames.
+    [[nodiscard]] double progress(const AudioClipNode& clip) const noexcept EVENFLOW_REALTIME;
     // Nothing sounds: rendering adds nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {

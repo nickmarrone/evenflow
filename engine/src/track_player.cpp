@@ -188,10 +188,18 @@ std::optional<ClipId> TrackPlayer::pending() const noexcept EVENFLOW_REALTIME
     return waiting_.kind == Action::Kind::launch ? std::optional(waiting_.clip) : std::nullopt;
 }
 
-std::size_t TrackPlayer::position() const noexcept EVENFLOW_REALTIME
+double TrackPlayer::progress(std::span<const ClipNode> clips) const noexcept EVENFLOW_REALTIME
 {
-    return midi_.is_playing() ? static_cast<std::size_t>(midi_.position())
-                              : audio_.playing().position;
+    const std::optional<ClipId> playing_now = playing();
+    const ClipNode* const clip = playing_now ? find_clip(clips, *playing_now) : nullptr;
+    if (clip == nullptr) {
+        return 0.0;
+    }
+    if (const auto* const audio = std::get_if<AudioClipNode>(&clip->content)) {
+        return audio_.progress(*audio);
+    }
+    const auto* const notes = std::get_if<MidiClipNode>(&clip->content);
+    return notes != nullptr ? midi_.progress(*notes) : 0.0;
 }
 
 } // namespace evenflow::engine

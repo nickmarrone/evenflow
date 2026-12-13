@@ -66,9 +66,9 @@ public:
     // The clip playing, if any.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
     [[nodiscard]] ClipId playing_clip() const noexcept { return clip_; }
-    // Where the playing clip is, in ticks from its start, after the ticks
-    // rendered last.
-    [[nodiscard]] Tick position() const noexcept { return position_; }
+    // How far through the part that plays the clip playing, `clip`, is after the
+    // ticks rendered last, 0 to 1.
+    [[nodiscard]] double progress(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME;
 
 private:
     static constexpr Tick not_sounding = -1;
@@ -85,7 +85,7 @@ private:
     Tick anchor_clip_ = 0;
     Tick anchor_transport_ = 0;
     std::size_t next_note_ = 0;
-    Tick position_ = 0;
+    Tick position_ = 0; // in the clip, after the ticks rendered last
 
     // The notes sounding: the transport tick each ends on, or not_sounding.
     std::array<Tick, MidiNote::max_pitch + 1U> ends_at_ = make_not_sounding();

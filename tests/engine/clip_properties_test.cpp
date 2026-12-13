@@ -249,7 +249,7 @@ TEST_CASE("Gain changes on a playing clip are smooth and take effect at once",
     CHECK(after[0][fade_frames + 64] == Catch::Approx(target).epsilon(1e-6));
     CHECK(after[0].back() == Catch::Approx(target).epsilon(1e-6));
     // The clip played on: its position carried over.
-    CHECK(grid.engine.playback(grid.track).position == 3000);
+    CHECK(grid.engine.playback(grid.track).progress == Catch::Approx(3000.0 / 48000));
 }
 
 TEST_CASE("Declick fades the clip in and out where it starts and ends inside the file",

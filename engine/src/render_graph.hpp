@@ -350,11 +350,11 @@ struct TrackPlaying {
     LevelMeter meter;
 
     // What the UI sees, as of the last block: the level; the id of the clip
-    // playing (0 for none; Project ids start at 1) and its position; and the id of
+    // playing (0 for none; Project ids start at 1) and its progress; and the id of
     // the clip waiting to launch (0 for none).
     PublishedLevel level;
     Published<std::uint64_t> clip;
-    Published<std::size_t> position;
+    Published<double> progress;
     Published<std::uint64_t> pending;
 };
 

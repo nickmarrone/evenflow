@@ -84,8 +84,11 @@ public:
     // The clip playing (not one fading out), and the clip waiting to launch.
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::optional<ClipId> pending() const noexcept EVENFLOW_REALTIME;
-    // Where the clip playing is, in frames of its audio or ticks of its notes.
-    [[nodiscard]] std::size_t position() const noexcept EVENFLOW_REALTIME;
+    // How far the clip playing is through the part that plays (AUD-40, MID-10),
+    // from its start marker to its end, or with a loop to the loop's end: 0 to
+    // 1, and 0 while none plays.
+    [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
+        EVENFLOW_REALTIME;
 
 private:
     struct Action {

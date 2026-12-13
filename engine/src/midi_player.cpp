@@ -122,4 +122,13 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
     position_ = anchor_clip_ + (to - anchor_transport_);
 }
 
+double MidiPlayer::progress(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME
+{
+    const Tick length = clip.segment_end() - clip.start;
+    return length > 0 ? std::clamp(static_cast<double>(position_ - clip.start)
+                                       / static_cast<double>(length),
+                                   0.0, 1.0)
+                      : 1.0;
+}
+
 } // namespace evenflow::engine
