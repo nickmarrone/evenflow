@@ -116,8 +116,8 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     for (const int denominator : {1, 2, 4, 8, 16}) {
         denominator_.addItem(juce::String(denominator), denominator);
     }
-    denominator_.setSelectedId(project_.time_signature().denominator, juce::dontSendNotification);
-    denominator_.onChange = [this] { change_time_signature(); };
+    denominator_.follow(project_.time_signature().denominator);
+    denominator_.on_choice = [this] { change_time_signature(); };
     denominator_.setTitle("Beat length");
     addAndMakeVisible(denominator_);
 
@@ -148,7 +148,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
     }
     quantization_.setTooltip("Global launch quantization");
-    quantization_.onChange = [this] {
+    quantization_.on_choice = [this] {
         const int id = quantization_.getSelectedId();
         if (id >= 1 && static_cast<std::size_t>(id) <= quantizations_.size()) {
             grid_.set_launch_quantization(quantizations_[static_cast<std::size_t>(id) - 1]);
@@ -234,14 +234,9 @@ void TransportBar::show_state()
     tempo_.follow(bpm);
     const engine::TimeSignature signature = project_.time_signature();
     numerator_.follow(signature.numerator);
-    if (denominator_.getSelectedId() != signature.denominator && !denominator_.isPopupActive()) {
-        denominator_.setSelectedId(signature.denominator, juce::dontSendNotification);
-    }
+    denominator_.follow(signature.denominator);
     const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
-    const int id = static_cast<int>(chosen - quantizations_.begin()) + 1;
-    if (quantization_.getSelectedId() != id && !quantization_.isPopupActive()) {
-        quantization_.setSelectedId(id, juce::dontSendNotification);
-    }
+    quantization_.follow(static_cast<int>(chosen - quantizations_.begin()) + 1);
 }
 
 void TransportBar::change_time_signature()

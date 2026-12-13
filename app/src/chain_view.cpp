@@ -2,6 +2,7 @@
 
 #include "chain_view.hpp"
 
+#include "choice_box.hpp"
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
 #include "value_slider.hpp"
@@ -989,7 +990,7 @@ public:
         rate_.setTitle("Rate");
         rate_.setTooltip("Pulses per quarter note");
         keep_focus_away(rate_);
-        rate_.onChange = [this] {
+        rate_.on_choice = [this] {
             if (!updating_) {
                 done(model().set_clock_rate(target_, device_, rate_.getSelectedId()));
             }
@@ -1001,7 +1002,7 @@ public:
         mode_.addItem("ms", 2);
         mode_.setTooltip("Pulse width as a share of the pulse period, or as a fixed time");
         keep_focus_away(mode_);
-        mode_.onChange = [this] {
+        mode_.on_choice = [this] {
             if (!updating_) {
                 done(model().set_clock_width_mode(target_, device_,
                                                   mode_.getSelectedId() == 2
@@ -1042,9 +1043,9 @@ public:
         set_caption("Clock", found->clipping);
         output_.update(found->output, view.cv_outputs);
         updating_ = true;
-        rate_.setSelectedId(found->pulses_per_quarter, juce::dontSendNotification);
+        rate_.follow(found->pulses_per_quarter);
         const bool percent = found->width_mode == engine::ClockWidthMode::percent;
-        mode_.setSelectedId(percent ? 1 : 2, juce::dontSendNotification);
+        mode_.follow(percent ? 1 : 2);
         if (width_.model().spec().unit != found->width_control.unit) {
             width_.set_spec(found->width_control);
         }
@@ -1078,8 +1079,8 @@ private:
     engine::DeviceId device_;
     CvOutputButton output_;
     juce::TextButton remove_{"x"};
-    juce::ComboBox rate_;
-    juce::ComboBox mode_;
+    ChoiceBox rate_;
+    ChoiceBox mode_;
     ValueSlider width_;
     std::string said_;
     bool updating_ = false;

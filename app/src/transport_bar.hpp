@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/project_session.hpp>
@@ -69,11 +70,11 @@ private:
     juce::Label signature_caption_;
     ValueSlider numerator_;
     juce::Label over_;
-    juce::ComboBox denominator_;
+    ChoiceBox denominator_;
     juce::ToggleButton metronome_{"Metronome"};
     ValueSlider metronome_volume_;
     juce::Label quantization_caption_;
-    juce::ComboBox quantization_;
+    ChoiceBox quantization_;
     std::vector<engine::LaunchQuantization> quantizations_; // as the box lists them
 };
 

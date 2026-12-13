@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
 #include "painted_parts.hpp"
 #include "value_slider.hpp"
 
@@ -70,7 +71,7 @@ private:
         juce::TextButton map{"Map"};
         // An LFO's: the rate, or if it is synced, the cycle in its place.
         std::unique_ptr<ValueSlider> rate;
-        std::unique_ptr<juce::ComboBox> cycle;
+        std::unique_ptr<ChoiceBox> cycle;
         std::unique_ptr<juce::TextButton> remove;
     };
     struct AmountRow {
@@ -126,7 +127,7 @@ private:
     juce::TextButton touched_;
     // The selected LFO's settings.
     juce::Component lfo_settings_;
-    juce::ComboBox waveform_;
+    ChoiceBox waveform_;
     juce::TextButton hold_{"Hold"};
     juce::TextButton retrigger_{"Retrigger"};
     juce::TextButton sync_{"Sync"};

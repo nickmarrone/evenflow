@@ -55,7 +55,7 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, cons
     }
     name.setTooltip("Shows this LFO's mappings");
     if (lfo != nullptr && lfo->synced) {
-        cycle = std::make_unique<juce::ComboBox>();
+        cycle = std::make_unique<ChoiceBox>();
         for (const auto& word : engine::lfo_cycle_words) {
             cycle->addItem(juce::String(word.word.data(), word.word.size()),
                            cycle->getNumItems() + 1);
@@ -177,7 +177,7 @@ ModulationView::ModulationView(ModulationModel& model)
     }
     waveform_.setTooltip("Waveform");
     waveform_.setMouseClickGrabsKeyboardFocus(false);
-    waveform_.onChange = [this] {
+    waveform_.on_choice = [this] {
         const auto index = static_cast<std::size_t>(waveform_.getSelectedItemIndex());
         edit_lfo([&](const auto& lfo) {
             return model_.set_lfo_waveform(lfo.target, lfo.id,
@@ -340,7 +340,7 @@ void ModulationView::rebuild()
             };
             source_list_.addAndMakeVisible(*row.rate);
         } else {
-            row.cycle->onChange = [this, target = lfo.target, id = lfo.id, &menu = *row.cycle] {
+            row.cycle->on_choice = [this, target = lfo.target, id = lfo.id, &menu = *row.cycle] {
                 const auto index = static_cast<std::size_t>(menu.getSelectedItemIndex());
                 done(model_.set_lfo_cycle(target, id, engine::lfo_cycle_words.at(index).value));
             };
@@ -438,8 +438,9 @@ void ModulationView::show_lfo()
         return;
     }
     const engine::Lfo& settings = lfo->settings;
-    waveform_.setText(ModulationModel::waveform_name(settings.waveform),
-                      juce::dontSendNotification);
+    const auto waveform = std::ranges::find(engine::lfo_waveform_words, settings.waveform,
+                                            &engine::SettingWord<engine::LfoWaveform>::value);
+    waveform_.follow(static_cast<int>(waveform - engine::lfo_waveform_words.begin()) + 1);
     hold_.setToggleState(settings.hold, juce::dontSendNotification);
     sync_.setToggleState(settings.synced, juce::dontSendNotification);
     times_ten_.setToggleState(settings.on_times_ten(), juce::dontSendNotification);
@@ -508,9 +509,8 @@ void ModulationView::show_values()
         } else {
             const auto cycle = std::ranges::find(engine::lfo_cycle_words, lfo.settings.cycle,
                                                  &engine::SettingWord<engine::LfoCycle>::value);
-            sources_[n]->cycle->setSelectedItemIndex(
-                static_cast<int>(cycle - engine::lfo_cycle_words.begin()),
-                juce::dontSendNotification);
+            sources_[n]->cycle->follow(
+                static_cast<int>(cycle - engine::lfo_cycle_words.begin()) + 1);
         }
     }
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
