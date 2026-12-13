@@ -526,6 +526,9 @@ private:
     void compile(const Project& project);
     // UI thread. The audio a clip holding `audio` plays at the device rate.
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
+    // Converts the audio of every clip that at_device_rate() will be asked for and
+    // has no copy of, several at a time: a Project may open with hundreds.
+    void convert_clips(const Project& project);
     // The stretchers for `track`'s clips in High quality (AUD-30).
     std::shared_ptr<StretcherPool> stretchers_for(TrackId track, const PitchSetting& pitch);
 

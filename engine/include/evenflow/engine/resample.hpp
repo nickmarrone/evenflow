@@ -4,6 +4,9 @@
 #include <evenflow/engine/audio_data.hpp>
 
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -19,5 +22,10 @@ namespace evenflow::engine {
 // the first time for a pair of rates): never on the audio thread;
 // Engine::update() does it on the UI thread, before the audio is handed over.
 [[nodiscard]] AudioData resample(const AudioData& source, std::uint32_t target_rate);
+
+// resample() of each of `sources`, in their order. Shares the work among as many
+// threads as the processor runs at once, and waits for them.
+[[nodiscard]] std::vector<std::shared_ptr<const AudioData>>
+resample_all(std::span<const std::shared_ptr<const AudioData>> sources, std::uint32_t target_rate);
 
 } // namespace evenflow::engine

@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 #include <random>
 #include <span>
@@ -133,6 +134,26 @@ TEST_CASE("The conversion is that of libsamplerate's best filter", "[engine][AUD
     }
     // -120 dB; the filter itself is good for -144 dB.
     CHECK(worst < 1.0e-6);
+}
+
+TEST_CASE("Many conversions at once give what each gives alone", "[engine][AUD-5]")
+{
+    std::vector<std::shared_ptr<const AudioData>> sources;
+    for (std::size_t n = 0; n < 40; ++n) {
+        sources.push_back(std::make_shared<const AudioData>(
+            n % 3 == 0 ? 96000U : 44100U,
+            std::vector<std::vector<float>>{
+                sine(1000 + 100 * n, 300.0 + static_cast<double>(n), 48000.0)}));
+    }
+    const auto converted = evenflow::engine::resample_all(sources, 48000);
+    REQUIRE(converted.size() == sources.size());
+    for (std::size_t n = 0; n < sources.size(); ++n) {
+        const AudioData alone = resample(*sources[n], 48000);
+        CHECK(converted[n]->sample_rate() == 48000);
+        CHECK(std::ranges::equal(converted[n]->channel(0), alone.channel(0)));
+    }
+    CHECK(evenflow::engine::resample_all({}, 48000).empty());
+    CHECK_THROWS_AS(evenflow::engine::resample_all(sources, 0), std::invalid_argument);
 }
 
 TEST_CASE("Tones the new rate cannot hold are rejected, not folded back", "[engine][AUD-5]")

@@ -14,14 +14,17 @@
 #include <samplerate.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -213,6 +216,30 @@ AudioData resample(const AudioData& source, std::uint32_t target_rate)
     return AudioData(target_rate, reads_filter(up, down)
                                       ? convert_with_filter(source, rate_filter(up, down), expected)
                                       : convert_with_library(source, ratio, expected));
+}
+
+std::vector<std::shared_ptr<const AudioData>>
+resample_all(std::span<const std::shared_ptr<const AudioData>> sources, std::uint32_t target_rate)
+{
+    std::vector<std::shared_ptr<const AudioData>> results(sources.size());
+    std::atomic<std::size_t> next{0};
+    const auto convert = [&] {
+        for (std::size_t n = next++; n < sources.size(); n = next++) {
+            results[n] = std::make_shared<const AudioData>(resample(*sources[n], target_rate));
+        }
+    };
+    const std::size_t threads = std::min<std::size_t>(
+        std::max(1U, std::thread::hardware_concurrency()), sources.size());
+    std::vector<std::future<void>> helpers;
+    for (std::size_t n = 1; n < threads; ++n) {
+        helpers.push_back(std::async(std::launch::async, convert));
+    }
+    // A future of std::async waits for its thread when it goes, should this throw.
+    convert();
+    for (std::future<void>& helper : helpers) {
+        helper.get();
+    }
+    return results;
 }
 
 } // namespace evenflow::engine
