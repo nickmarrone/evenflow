@@ -15,12 +15,11 @@ double PitchGateVoice::pitch_volts(int note, const PitchGateDevice& settings,
     return semitones / 12.0;
 }
 
-double PitchGateVoice::velocity_volts(std::uint8_t velocity,
-                                      const PitchGateDevice& settings) noexcept EVENFLOW_REALTIME
+double PitchGateVoice::velocity_level(std::uint8_t velocity) noexcept EVENFLOW_REALTIME
 {
     const int steps = std::clamp<int>(velocity, MidiNote::min_velocity, MidiNote::max_velocity)
                       - MidiNote::min_velocity;
-    return settings.velocity_max_volts * static_cast<double>(steps)
+    return static_cast<double>(steps)
            / static_cast<double>(MidiNote::max_velocity - MidiNote::min_velocity);
 }
 
@@ -151,17 +150,11 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
         if (gap_left_ > 0) {
             --gap_left_;
         }
-        if (pitch != nullptr) {
-            // Before the first note, the pitch is that of the reference note.
-            pitch[n] += pitch_volts(out_has_note_ ? out_note_ : settings.reference_note, settings,
-                                    bend_);
-        }
-        if (gate != nullptr) {
-            gate[n] += high ? settings.gate_volts : 0.0;
-        }
-        if (velocity != nullptr) {
-            velocity[n] += velocity_volts(out_velocity_, settings);
-        }
+        // Before the first note, the pitch is that of the reference note.
+        pitch[n] =
+            pitch_volts(out_has_note_ ? out_note_ : settings.reference_note, settings, bend_);
+        gate[n] = high ? 1.0 : 0.0;
+        velocity[n] = velocity_level(out_velocity_);
     }
 }
 

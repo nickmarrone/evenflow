@@ -683,6 +683,13 @@ std::optional<double> Engine::modulated_parameter(DeviceId device,
                             : std::nullopt;
 }
 
+std::optional<double> Engine::modulated_voice_pitch(DeviceId device, std::size_t voice) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated(VoicePitchDestination{device, voice})
+                            : std::nullopt;
+}
+
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
@@ -847,7 +854,7 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
                      .meter_slot_frames = meter_slot_frames_};
     // What modulates, and every value it moves, before anything uses one.
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.run_modulation(frames, seconds_per_frame_, ramp_frames_);
+        graph.run_modulation(first, frames, seconds_per_frame_, ramp_frames_);
     });
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.

@@ -3,7 +3,7 @@
 
 // The voices of the pitch and gate device (CV-10) and which of them plays each
 // note (CV-15, CV-16). The MIDI player sends a track's notes here, and
-// render_cv() reads each voice's voltages (PitchGateVoice).
+// run_modulation() renders each voice (PitchGateVoice).
 //
 // With one voice, every note goes to it: it is monophonic, with last-note
 // priority. With more, a voice plays one note at a time. A new note goes to a
