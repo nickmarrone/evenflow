@@ -7,7 +7,7 @@ Milestone 1 is done when every *must* in the milestone 1 files holds, each is co
 - **TEST-1** *Engine tests* run without a window or an audio device: the engine renders blocks offline into buffers, and tests compare them with expected audio, notes and CV. They run on all three platforms in CI.
 - **TEST-2** *Loopback tests* run in CI with a fake audio device that feeds outputs back to inputs inside the process, so CV and clock timing can be measured sample by sample.
 - **TEST-3** *VCV Rack tests* run locally on Linux only. Evenflow and a headless VCV Rack run a fixed patch, with VCV Rack's own user folder and its JACK library supplied by PipeWire, so they never touch the user's Rack settings. Rack's audio module maps its full scale to ±10 V, so with Evenflow's default span the voltages compare directly.
-- **TEST-4** *Hardware checks* with the UltraLite mk3 are a written procedure run by a person before the milestone closes.
+- **TEST-4** *Hardware checks* with the UltraLite mk3 are a [written procedure](../../hardware/ultralite-mk3.md) run by a person before the milestone closes.
 - **TEST-5** *Plugin tests* use a small set of freely redistributable VST3 and CLAP plugins built in CI, including a test plugin that reports every parameter event and note it receives, and one that crashes on command.
 
 ## Scenarios
