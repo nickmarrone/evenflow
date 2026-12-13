@@ -2,20 +2,25 @@
 
 // The app's own preferences, kept in the user's settings folder beside the
 // audio settings and never in a Project (PRJ-5): the Stretch mode new clips
-// start in (AUD-31). Folders are the tests' own.
+// start in (AUD-31), and the other general options (UI-10). Folders are the
+// tests' own.
 
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/app_preferences.hpp>
+#include <evenflow/app/grid_model.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
 using namespace evenflow::app;
+using evenflow::engine::LaunchQuantization;
+using evenflow::engine::QuantizationGrid;
 using evenflow::engine::StretchMode;
 using evenflow::test::TempFolder;
 using Catch::Matchers::ContainsSubstring;
@@ -115,4 +120,46 @@ TEST_CASE("Imported files are copied into the Project unless the user chose to r
     const auto older = app_preferences_from_text("evenflow-preferences\t1\n");
     REQUIRE(older.has_value());
     CHECK_FALSE(older->reference_media_in_place);
+}
+
+TEST_CASE("The autosave interval and the default launch quantization are saved and loaded",
+          "[app][UI-10][PRJ-20][TR-10]")
+{
+    using namespace std::chrono_literals;
+    TempFolder folder;
+    const auto file = app_preferences_file(folder.path());
+    CHECK(AppPreferences{}.autosave_interval == 60s);
+    CHECK(AppPreferences{}.default_launch_quantization == LaunchQuantization{});
+
+    for (const std::chrono::seconds interval : autosave_interval_choices) {
+        AppPreferences preferences;
+        preferences.autosave_interval = interval;
+        REQUIRE(save_app_preferences(file, preferences));
+        CHECK(load_app_preferences(file) == preferences);
+    }
+    for (const LaunchQuantization quantization : launch_quantization_choices()) {
+        AppPreferences preferences;
+        preferences.default_launch_quantization = quantization;
+        REQUIRE(save_app_preferences(file, preferences));
+        CHECK(load_app_preferences(file) == preferences);
+    }
+}
+
+TEST_CASE("An autosave interval or launch quantization that is not offered keeps its default",
+          "[app][UI-10]")
+{
+    using namespace std::chrono_literals;
+    const auto read = [](const std::string& lines) {
+        return app_preferences_from_text("evenflow-preferences\t1\n" + lines).value();
+    };
+    // The words of the file stay as they are, whatever the window calls them.
+    CHECK(read("autosave_seconds\t300\n").autosave_interval == 5min);
+    CHECK(read("default_launch_quantization\t1/8 triplet\n").default_launch_quantization
+          == LaunchQuantization{.grid = QuantizationGrid::eighth_note, .triplet = true});
+
+    CHECK(read("autosave_seconds\t0\n") == AppPreferences{});
+    CHECK(read("autosave_seconds\t-60\n") == AppPreferences{});
+    CHECK(read("autosave_seconds\tsoon\n") == AppPreferences{});
+    CHECK(read("autosave_seconds\n") == AppPreferences{});
+    CHECK(read("default_launch_quantization\t3 bars\n") == AppPreferences{});
 }

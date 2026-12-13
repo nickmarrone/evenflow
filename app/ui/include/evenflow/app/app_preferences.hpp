@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/autosave.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/stretch.hpp>
 
+#include <array>
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace evenflow::app {
+
+// How often the user can have a Project autosaved (PRJ-20, UI-10).
+inline constexpr std::array<std::chrono::seconds, 6> autosave_interval_choices{
+    std::chrono::seconds{15},  std::chrono::seconds{30},  engine::autosave_interval,
+    std::chrono::seconds{120}, std::chrono::seconds{300}, std::chrono::seconds{600}};
 
 // What the user chose about how the app behaves, kept in their settings folder
 // between runs, beside the audio and plugin settings and never in a Project
@@ -22,6 +31,13 @@ struct AppPreferences {
     // into the Project folder (AUD-2, PRJ-4); copied unless the user chose
     // otherwise.
     bool reference_media_in_place = false;
+
+    // How often a Project with unsaved changes is autosaved (PRJ-20): one of
+    // autosave_interval_choices.
+    std::chrono::seconds autosave_interval = engine::autosave_interval;
+
+    // The global launch quantization a new Project starts with (TR-10).
+    engine::LaunchQuantization default_launch_quantization{};
 
     friend bool operator==(const AppPreferences&, const AppPreferences&) = default;
 };

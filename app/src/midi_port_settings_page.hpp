@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include "tool_window.hpp"
-
 #include <evenflow/app/midi_port_settings_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -49,7 +47,5 @@ private:
     std::unique_ptr<Content> content_;
     juce::Label note_;
 };
-
-using MidiPortSettingsWindow = ToolWindow<MidiPortSettingsPage>;
 
 } // namespace evenflow::app

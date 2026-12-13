@@ -47,7 +47,8 @@
 
 namespace evenflow::engine {
 
-// How often a Project with unsaved changes is autosaved (PRJ-20).
+// How often a Project with unsaved changes is autosaved, unless the user chose
+// another interval (PRJ-20).
 inline constexpr std::chrono::seconds autosave_interval{60};
 
 // The recovery copy's name inside the Project folder's `autosave/` folder.
@@ -88,6 +89,10 @@ public:
     ~Autosaver();
     Autosaver(const Autosaver&) = delete;
     Autosaver& operator=(const Autosaver&) = delete;
+
+    // Changes the interval, which must be positive. The next autosave is the
+    // new one after the last copy, save or watch().
+    void set_interval(std::chrono::seconds interval);
 
     // Starts watching the Project kept in `folder`, whose document is
     // currently `saved_document` (as just opened or saved); the next

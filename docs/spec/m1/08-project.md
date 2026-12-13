@@ -22,7 +22,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 
 ## Autosave and recovery
 
-- **PRJ-20** While a Project has unsaved changes, Evenflow writes a recovery copy into `autosave/` every 60 seconds *(proposed)*, using the same crash-safe write, without blocking the audio thread or the UI.
+- **PRJ-20** While a Project has unsaved changes, Evenflow writes a recovery copy into `autosave/` every 60 seconds *(proposed)*, or at the interval chosen in the settings ([UI-10](10-ui.md)), using the same crash-safe write, without blocking the audio thread or the UI.
 - **PRJ-21** On opening a Project whose recovery copy is newer than its last save, Evenflow offers to restore it, open the saved version, or show both.
 - **PRJ-22** Autosave never replaces the user's saved document by itself.
 

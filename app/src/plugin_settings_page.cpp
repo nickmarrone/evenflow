@@ -45,6 +45,7 @@ public:
                                            "None. A plugin file that crashes or hangs the scan "
                                            "twice is listed here.");
             none.setColour(juce::Label::textColourId, juce::Colours::grey);
+            y += row_height + gap;
         }
         for (std::size_t row = 0; row < model.disabled().size(); ++row) {
             disabled_row(row, model.disabled()[row], y);

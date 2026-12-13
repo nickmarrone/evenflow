@@ -24,9 +24,11 @@ using evenflow::engine::AudioFormat;
 using evenflow::engine::BackgroundWorker;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::Engine;
+using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::ProjectFileError;
+using evenflow::engine::QuantizationGrid;
 using evenflow::engine::Tempo;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
@@ -178,6 +180,62 @@ TEST_CASE("A session autosaves a titled Project each minute and offers it after 
     next.finish_autosave();
     CHECK_FALSE(ProjectSession::has_recovery(folder));
     CHECK(evenflow::engine::open_project(folder, {}).tempo() == Tempo::from_bpm(111.0));
+}
+
+TEST_CASE("The autosave interval can be changed, also while a Project is open",
+          "[app][PRJ-20][UI-10]")
+{
+    using namespace std::chrono_literals;
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    ProjectSession session(engine, scratch.path() / "Untitled", {}, [&now] { return now; });
+    const fs::path folder = elsewhere.path() / "Song";
+    const auto autosaved = [&] {
+        session.poll_autosave();
+        session.finish_autosave();
+        return fs::exists(folder / "autosave" / "project.json");
+    };
+    session.set_autosave_interval(5min);
+    session.save_as(folder);
+    session.project().set_tempo(Tempo::from_bpm(111.0));
+    now += 4min;
+    CHECK_FALSE(autosaved());
+    // Shorter: counted from the last copy or save, so this one is due.
+    session.set_autosave_interval(2min);
+    CHECK(autosaved());
+
+    // Longer: the next one waits for the whole of it.
+    session.save();
+    session.set_autosave_interval(10min);
+    session.project().set_tempo(Tempo::from_bpm(112.0));
+    now += 9min;
+    CHECK_FALSE(autosaved());
+    now += 1min;
+    CHECK(autosaved());
+}
+
+TEST_CASE("A new Project starts with the default launch quantization, an opened one keeps its own",
+          "[app][UI-10][TR-10]")
+{
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    const fs::path folder = elsewhere.path() / "Song";
+    const auto quarter = LaunchQuantization{.grid = QuantizationGrid::quarter_note};
+    {
+        ProjectSession session(engine, scratch.path() / "Untitled");
+        CHECK(session.grid().launch_quantization() == LaunchQuantization{});
+        session.save_as(folder);
+    }
+    ProjectSession session(engine, scratch.path() / "Untitled2", {}, {}, quarter);
+    CHECK(session.grid().launch_quantization() == quarter);
+    // It is how the Project starts, not a change to it.
+    CHECK_FALSE(session.has_unsaved_changes());
+    CHECK_FALSE(session.undo());
+    session.open(folder);
+    CHECK(session.grid().launch_quantization() == LaunchQuantization{});
 }
 
 TEST_CASE("A Project has unsaved changes once it differs from what was last saved or opened",

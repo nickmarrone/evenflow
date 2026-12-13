@@ -2,7 +2,6 @@
 
 #include "audio_controller.hpp"
 
-#include "audio_settings_page.hpp"
 #include "juce_text.hpp"
 #include "settings_folder.hpp"
 #include "juce_audio_backend.hpp"
@@ -80,7 +79,6 @@ void AudioController::set_midi_port_settings(const MidiPortSettings& settings)
 
 void AudioController::stop() noexcept
 {
-    window_.reset();
     session_.close();
 }
 
@@ -104,17 +102,24 @@ void AudioController::note(const SessionOutcome& outcome)
 
 void AudioController::apply(const AudioSettings& settings)
 {
+    // The threads start when the audio opens again (RT-3). If it stays as it
+    // was, so does their number.
+    if (!settings.problem()) {
+        engine_.set_render_threads(settings.render_threads);
+    }
     const auto outcome = session_.reconfigure(settings);
     note(outcome);
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
         apply_engine_settings(settings_);
         save_settings();
+    } else {
+        engine_.set_render_threads(settings_.render_threads);
     }
-    if (window_ != nullptr) {
-        window_->page().set_applied(settings_);
-        window_->page().set_note(outcome.trouble ? juce::String(*outcome.trouble)
-                                                 : juce::String("Applied"));
+    if (page_ != nullptr) {
+        page_->set_applied(settings_);
+        page_->set_note(outcome.trouble ? juce::String(*outcome.trouble)
+                                        : juce::String("Applied"));
     }
 }
 
@@ -146,24 +151,23 @@ void AudioController::calibrated(const std::string& output,
     }
 }
 
-void AudioController::show_settings(juce::KeyListener& keys)
+std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
 {
-    if (window_ == nullptr) {
-        window_ = std::make_unique<ToolWindow<AudioSettingsPage>>(
-            "Audio settings", keys, list_alsa_devices(), settings_,
-            [this](const AudioSettings& settings) { apply(settings); });
-        window_->on_closed = [this] { window_->page().stop_calibrating(); };
-        window_->page().on_hold_cv = [this](const std::string& output,
-                                            std::optional<double> volts) { hold_cv(output, volts); };
-        window_->page().on_ask_latency = [this] {
-            return session_.output_latency(engine_.compensated_latency());
-        };
-        window_->page().on_calibrated = [this](const std::string& output,
-                                               const engine::CvCalibration& calibration) {
-            calibrated(output, calibration);
-        };
-    }
-    window_->bring_forward();
+    auto page = std::make_unique<AudioSettingsPage>(
+        list_alsa_devices(), settings_,
+        [this](const AudioSettings& settings) { apply(settings); });
+    page->on_hold_cv = [this](const std::string& output, std::optional<double> volts) {
+        hold_cv(output, volts);
+    };
+    page->on_ask_latency = [this] {
+        return session_.output_latency(engine_.compensated_latency());
+    };
+    page->on_calibrated = [this](const std::string& output,
+                                 const engine::CvCalibration& calibration) {
+        calibrated(output, calibration);
+    };
+    page_ = page.get();
+    return page;
 }
 
 juce::String AudioController::status_line() const

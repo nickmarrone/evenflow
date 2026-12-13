@@ -12,11 +12,10 @@
 #include "history_window.hpp"
 #include "juce_text.hpp"
 #include "media_link_actions.hpp"
-#include "midi_port_settings_page.hpp"
 #include "mixer_view.hpp"
 #include "modulation_view.hpp"
-#include "plugin_settings_page.hpp"
 #include "settings_folder.hpp"
+#include "settings_pages.hpp"
 #include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
@@ -60,14 +59,12 @@ namespace {
 
 const juce::String application_name = "Evenflow";
 
-// One line saying whether audio is running.
+// One line saying whether audio is running, and the button for the settings.
 class StatusView final : public juce::Component {
 public:
     explicit StatusView(juce::String status) : status_(std::move(status))
     {
         addAndMakeVisible(settings_);
-        addAndMakeVisible(plugin_settings_);
-        addAndMakeVisible(midi_ports_);
     }
 
     void set_status(juce::String status)
@@ -77,15 +74,11 @@ public:
     }
 
     juce::TextButton& settings_button() { return settings_; }
-    juce::TextButton& plugin_settings_button() { return plugin_settings_; }
-    juce::TextButton& midi_ports_button() { return midi_ports_; }
 
     void resized() override
     {
         auto area = getLocalBounds();
         settings_.setBounds(area.removeFromRight(160).reduced(2));
-        plugin_settings_.setBounds(area.removeFromRight(160).reduced(2));
-        midi_ports_.setBounds(area.removeFromRight(160).reduced(2));
     }
 
     void paint(juce::Graphics& g) override
@@ -99,9 +92,7 @@ public:
 
 private:
     juce::String status_;
-    juce::TextButton settings_{"Audio settings..."};
-    juce::TextButton plugin_settings_{"Plugin settings..."};
-    juce::TextButton midi_ports_{"MIDI ports..."};
+    juce::TextButton settings_{"Settings..."};
 };
 
 // The window's content: the transport bar at the top (UI-1), the Grid in the
@@ -119,8 +110,7 @@ public:
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, PluginEditorsModel& editors, const PluginCatalog& plugins,
              AudioController& audio,
-             juce::KeyListener& keys, std::function<void()> show_plugin_settings,
-             std::function<void()> show_midi_ports)
+             juce::KeyListener& keys, std::function<void()> show_settings)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
@@ -141,9 +131,7 @@ public:
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
-        status_.settings_button().onClick = [&audio, &keys] { audio.show_settings(keys); };
-        status_.plugin_settings_button().onClick = std::move(show_plugin_settings);
-        status_.midi_ports_button().onClick = std::move(show_midi_ports);
+        status_.settings_button().onClick = std::move(show_settings);
         audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
         // Missing media (AUD-50, UI-22): the same actions from the Grid's
         // menus, the clip area and the status area.
@@ -227,7 +215,7 @@ enum CommandId : juce::CommandID {
     launch_command,
     duplicate_command,
     delete_command,
-    plugin_settings_command,
+    settings_command,
     undo_command,
     redo_command,
     history_command,
@@ -240,17 +228,9 @@ enum CommandId : juce::CommandID {
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
 class MenuBar final : public juce::MenuBarModel {
 public:
-    // The Stretch mode new clips start in (AUD-31) is chosen in the File menu:
-    // `mode` says which it is now, `choose` is told the user's choice.
-    MenuBar(juce::ApplicationCommandManager& commands, std::function<void(juce::PopupMenu&)> grid_items,
-            std::function<engine::StretchMode()> mode, std::function<void(engine::StretchMode)> choose,
-            std::function<bool()> reference_in_place, std::function<void(bool)> choose_reference)
-        : commands_(commands),
-          grid_items_(std::move(grid_items)),
-          mode_(std::move(mode)),
-          choose_(std::move(choose)),
-          reference_in_place_(std::move(reference_in_place)),
-          choose_reference_(std::move(choose_reference))
+    MenuBar(juce::ApplicationCommandManager& commands,
+            std::function<void(juce::PopupMenu&)> grid_items)
+        : commands_(commands), grid_items_(std::move(grid_items))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
@@ -284,46 +264,17 @@ public:
         menu.addCommandItem(&commands_, save_as_command);
         menu.addCommandItem(&commands_, collect_command);
         menu.addSeparator();
-        menu.addCommandItem(&commands_, plugin_settings_command);
-        juce::PopupMenu modes;
-        modes.addItem(high_quality_item, "High quality", true,
-                      mode_() == engine::StretchMode::high_quality);
-        modes.addItem(repitch_item, "Repitch", true, mode_() == engine::StretchMode::repitch);
-        menu.addSubMenu("New Clips Start In", modes);
-        // Where imported files are kept (AUD-2).
-        juce::PopupMenu storage;
-        storage.addItem(copy_item, "Copy Into the Project", true, !reference_in_place_());
-        storage.addItem(reference_item, "Reference In Place", true, reference_in_place_());
-        menu.addSubMenu("Imported Files", storage);
+        menu.addCommandItem(&commands_, settings_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
     }
 
-    void menuItemSelected(int item, int) override
-    {
-        if (item == high_quality_item) {
-            choose_(engine::StretchMode::high_quality);
-        } else if (item == repitch_item) {
-            choose_(engine::StretchMode::repitch);
-        } else if (item == copy_item) {
-            choose_reference_(false);
-        } else if (item == reference_item) {
-            choose_reference_(true);
-        }
-    }
+    void menuItemSelected(int, int) override {}
 
 private:
     juce::ApplicationCommandManager& commands_;
     std::function<void(juce::PopupMenu&)> grid_items_;
-    std::function<engine::StretchMode()> mode_;
-    std::function<void(engine::StretchMode)> choose_;
-    std::function<bool()> reference_in_place_;
-    std::function<void(bool)> choose_reference_;
-    static constexpr int copy_item = 0x2103;
-    static constexpr int reference_item = 0x2104;
-    static constexpr int high_quality_item = 0x2101;
-    static constexpr int repitch_item = 0x2102;
 };
 
 class MainWindow final : public juce::DocumentWindow {
@@ -332,15 +283,14 @@ public:
                ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
                PluginEditorsModel& editors, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
-               std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
+               std::function<void()> show_settings)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()),
-          show_plugin_settings_(std::move(show_plugin_settings)),
-          show_midi_ports_(std::move(show_midi_ports))
+          show_settings_(std::move(show_settings))
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
@@ -376,7 +326,7 @@ public:
         setContentOwned(new MainView(engine_, status_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
                                      plugins_, audio_,
-                                     keys_, show_plugin_settings_, show_midi_ports_),
+                                     keys_, show_settings_),
                         false);
         show_title();
     }
@@ -417,8 +367,7 @@ private:
     const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
-    std::function<void()> show_plugin_settings_;
-    std::function<void()> show_midi_ports_;
+    std::function<void()> show_settings_;
 };
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
@@ -437,15 +386,16 @@ public:
         scratch_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
                               .getNonexistentChildFile("Evenflow Project", "", false);
         (void)scratch_folder_.createDirectory();
-        session_ = std::make_unique<ProjectSession>(engine_, path_of(scratch_folder_));
-        // The preferences the user left (AUD-31); a file that cannot be read
+        // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
         std::string preferences_trouble;
         preferences_ = load_app_preferences(app_preferences_file(path_of(settings_folder())),
                                             &preferences_trouble)
                            .value_or(AppPreferences{});
-        session_->set_default_stretch_mode(preferences_.default_stretch_mode);
-        session_->set_reference_media_in_place(preferences_.reference_media_in_place);
+        session_ = std::make_unique<ProjectSession>(
+            engine_, path_of(scratch_folder_), engine::MediaServices{}, ProjectSession::Clock{},
+            preferences_.default_launch_quantization);
+        use_preferences();
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         load_midi_ports();
         audio_.start();
@@ -454,16 +404,12 @@ public:
             if (window_ != nullptr && window_->grid() != nullptr) {
                 window_->grid()->populate_menu(menu);
             }
-        }, [this] { return preferences_.default_stretch_mode; },
-        [this](engine::StretchMode mode) { choose_default_stretch_mode(mode); },
-        [this] { return preferences_.reference_media_in_place; },
-        [this](bool reference) { choose_reference_media_in_place(reference); });
+        });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
                                                *editors_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
-                                               [this] { show_plugin_settings(); },
-                                               [this] { show_midi_ports(); });
+                                               [this] { show_settings(); });
         status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
         if (!preferences_trouble.empty()) {
             status_.report(preferences_problem, "Using the default preferences: "
@@ -497,9 +443,8 @@ public:
         save_chooser_.reset();
         history_window_.reset();
         history_model_.reset();
-        plugin_window_.reset();
+        settings_window_.reset();
         plugin_settings_.reset();
-        midi_ports_window_.reset();
         midi_ports_.reset();
         window_.reset();
         menu_.reset();
@@ -539,7 +484,7 @@ public:
         commands.addArray({open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
                            launch_command, duplicate_command, delete_command,
-                           plugin_settings_command, undo_command, redo_command,
+                           settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command});
     }
 
@@ -570,9 +515,10 @@ public:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::spaceKey, 0);
             break;
-        case plugin_settings_command:
-            info.setInfo("Plugin Settings...", "Opens the plugin folders and scan settings",
+        case settings_command:
+            info.setInfo("Settings...", "Opens the audio, MIDI, plugin and general settings",
                          "File", 0);
+            info.addDefaultKeypress(',', command);
             break;
         case undo_command: {
             // Named by the step it takes back (PRJ-30).
@@ -651,8 +597,8 @@ public:
                 (void)engine_.transport().play();
             }
             return true;
-        case plugin_settings_command:
-            show_plugin_settings();
+        case settings_command:
+            show_settings();
             return true;
         case undo_command:
         case redo_command:
@@ -682,22 +628,22 @@ private:
         }
     }
 
-    // The user's choice of the Stretch mode new clips start in (AUD-31): kept
-    // in the preferences at once, so it holds after a restart.
-    void choose_default_stretch_mode(engine::StretchMode mode)
+    // The choices of the settings window's general page (UI-10): in use and kept
+    // at once, so they hold after a restart.
+    void change_preferences(const AppPreferences& preferences)
     {
-        preferences_.default_stretch_mode = mode;
-        session_->set_default_stretch_mode(mode);
+        preferences_ = preferences;
+        use_preferences();
         save_preferences();
     }
 
-    // The user's choice to keep imported files where they are (AUD-2): kept in
-    // the preferences at once.
-    void choose_reference_media_in_place(bool reference)
+    // Hands the session the preferences that apply to the Project it shows. The
+    // default launch quantization is only for a new Project.
+    void use_preferences()
     {
-        preferences_.reference_media_in_place = reference;
-        session_->set_reference_media_in_place(reference);
-        save_preferences();
+        session_->set_default_stretch_mode(preferences_.default_stretch_mode);
+        session_->set_reference_media_in_place(preferences_.reference_media_in_place);
+        session_->set_autosave_interval(preferences_.autosave_interval);
     }
 
     void save_preferences()
@@ -771,20 +717,34 @@ private:
         }
     }
 
-    // The plugins page of the settings (UI-10), in a window of its own, made
-    // on first use. Space still plays and stops from it: the window passes the
-    // keys it does not use to the same key mappings as the main window.
-    void show_plugin_settings()
+    // The settings window (UI-10), made on first use. Space still plays and
+    // stops from it: the window passes the keys it does not use to the same key
+    // mappings as the main window.
+    void show_settings()
     {
         try {
-            if (plugin_window_ == nullptr) {
-                plugin_window_ = std::make_unique<PluginSettingsWindow>(
-                    "Plugin settings", *commands_.getKeyMappings(), *plugin_settings_);
+            if (settings_window_ == nullptr) {
+                update_midi_ports();
+                settings_window_ = std::make_unique<SettingsWindow>(
+                    "Settings", *commands_.getKeyMappings(), audio_.make_settings_page(),
+                    std::make_unique<MidiPortSettingsPage>(*midi_ports_),
+                    std::make_unique<PluginSettingsPage>(*plugin_settings_),
+                    std::make_unique<GeneralSettingsPage>(
+                        preferences_,
+                        [this](const AppPreferences& chosen) { change_preferences(chosen); }),
+                    [this] { update_midi_ports(); });
+                settings_window_->on_closed = [this] { settings_window_->page().hidden(); };
             }
-            plugin_window_->bring_forward();
+            settings_window_->bring_forward();
         } catch (const std::exception& problem) {
-            juce::Logger::writeToLog(juce::String("Plugin settings: ") + problem.what());
+            juce::Logger::writeToLog(juce::String("Settings: ") + problem.what());
         }
+    }
+
+    // The MIDI page lists the ports the audio settings name (SYNC-3, SYNC-4).
+    void update_midi_ports()
+    {
+        midi_ports_->set_ports(audio_.settings().midi_inputs, audio_.settings().midi_outputs);
     }
 
     // Reads what the user chose for each MIDI port (SYNC-3, SYNC-4) and hands
@@ -801,23 +761,6 @@ private:
             .load_trouble = std::move(trouble),
             .changed = [this] { audio_.set_midi_port_settings(midi_ports_->settings()); }});
         audio_.set_midi_port_settings(midi_ports_->settings());
-    }
-
-    // The MIDI ports page of the settings (SYNC-3, SYNC-4), in a window of its
-    // own, made on first use. It lists the ports the audio settings name.
-    void show_midi_ports()
-    {
-        try {
-            midi_ports_->set_ports(audio_.settings().midi_inputs, audio_.settings().midi_outputs);
-            if (midi_ports_window_ == nullptr) {
-                midi_ports_window_ = std::make_unique<MidiPortSettingsWindow>(
-                    "MIDI ports", *commands_.getKeyMappings(), *midi_ports_);
-            }
-            midi_ports_window_->page().refresh();
-            midi_ports_window_->bring_forward();
-        } catch (const std::exception& problem) {
-            juce::Logger::writeToLog(juce::String("MIDI ports: ") + problem.what());
-        }
     }
 
     // The history list (PRJ-32), in a window of its own, made on first use. A
@@ -1154,8 +1097,7 @@ private:
     juce::ApplicationCommandManager commands_;
     std::unique_ptr<MenuBar> menu_;
     std::unique_ptr<MainWindow> window_;
-    std::unique_ptr<PluginSettingsWindow> plugin_window_;
-    std::unique_ptr<MidiPortSettingsWindow> midi_ports_window_;
+    std::unique_ptr<SettingsWindow> settings_window_;
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
