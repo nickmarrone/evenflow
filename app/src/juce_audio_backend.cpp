@@ -89,6 +89,7 @@ public:
             std::max(1, device_->getCurrentBufferSizeSamples()));
         format_.input_channels = static_cast<std::uint32_t>(in_count);
         format_.output_channels = static_cast<std::uint32_t>(out_count);
+        format_.realtime = true;
         device_name_ = output_name.toStdString();
 
         try {

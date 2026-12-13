@@ -22,6 +22,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -61,6 +62,11 @@ public:
     // Uses at most `threads` of them (at least 1) from the next run on, the
     // others sleeping. Any thread, real-time safe.
     void limit(std::size_t threads) noexcept;
+    // Has the workers ask the system to run them ahead of ordinary threads
+    // (request_realtime_priority()), so that nothing else on the machine makes a
+    // block late; `block` is how long a block lasts. Each asks by itself when it
+    // is next free. A caller that keeps a device's time asks for its own thread.
+    void make_realtime(std::chrono::nanoseconds block) noexcept;
     // The threads runs use now.
     [[nodiscard]] std::size_t active_threads() const noexcept
     {
@@ -116,6 +122,8 @@ private:
     std::uint32_t runs_ = 0; // audio thread
     alignas(64) std::atomic<std::size_t> active_{1};
     std::atomic<bool> stopping_{false};
+    // How long a block lasts, for the priority asked for; 0 for none.
+    std::atomic<std::chrono::nanoseconds::rep> realtime_block_{0};
     // A worker's wake-up, and whether it is asleep (or about to be) on it.
     struct Sleeper {
         ipc::SignalStorage storage{};
