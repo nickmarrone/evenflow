@@ -166,27 +166,27 @@ void TransportBar::paint(juce::Graphics& g)
 
 void TransportBar::resized()
 {
+    // All of it fits the window at its default width.
     auto area = getLocalBounds().reduced(8, 6);
-    play_.setBounds(area.removeFromLeft(70));
+    play_.setBounds(area.removeFromLeft(62));
     area.removeFromLeft(6);
-    stop_.setBounds(area.removeFromLeft(70));
-    area.removeFromLeft(16);
-    position_.setBounds(area.removeFromLeft(160));
-    quantization_caption_.setBounds(area.removeFromLeft(60));
-    quantization_.setBounds(area.removeFromLeft(120).reduced(0, 4));
-    cpu_.setBounds(area.removeFromRight(90));
-    dropouts_.setBounds(area.removeFromRight(120));
-    area.removeFromRight(8);
-    tempo_.setBounds(area.removeFromRight(170));
-    tempo_caption_.setBounds(area.removeFromRight(72));
-    area.removeFromRight(8);
-    metronome_volume_.setBounds(area.removeFromRight(130));
-    metronome_.setBounds(area.removeFromRight(100));
-    area.removeFromRight(8);
-    denominator_.setBounds(area.removeFromRight(56));
-    over_.setBounds(area.removeFromRight(16));
-    numerator_.setBounds(area.removeFromRight(90));
-    signature_caption_.setBounds(area.removeFromRight(64));
+    stop_.setBounds(area.removeFromLeft(62));
+    area.removeFromLeft(6);
+    position_.setBounds(area.removeFromLeft(130));
+    quantization_caption_.setBounds(area.removeFromLeft(54));
+    quantization_.setBounds(area.removeFromLeft(112).reduced(0, 4));
+    cpu_.setBounds(area.removeFromRight(72));
+    dropouts_.setBounds(area.removeFromRight(94));
+    area.removeFromRight(4);
+    tempo_.setBounds(area.removeFromRight(156));
+    tempo_caption_.setBounds(area.removeFromRight(70));
+    metronome_volume_.setBounds(area.removeFromRight(104));
+    metronome_.setBounds(area.removeFromRight(98));
+    area.removeFromRight(4);
+    denominator_.setBounds(area.removeFromRight(54));
+    over_.setBounds(area.removeFromRight(14));
+    numerator_.setBounds(area.removeFromRight(86));
+    signature_caption_.setBounds(area.removeFromRight(72));
 }
 
 void TransportBar::timerCallback()
