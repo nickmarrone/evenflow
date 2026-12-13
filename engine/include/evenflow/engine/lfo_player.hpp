@@ -2,10 +2,11 @@
 #pragma once
 
 // An LFO as it runs: the output of its waveform (lfo.hpp), smoothed, at its Level
-// and Bias, frame by frame (LFO-5, LFO-6, LFO-9).
+// and Bias, frame by frame (LFO-3, LFO-5 to LFO-9).
 
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -13,35 +14,75 @@
 
 namespace evenflow::engine {
 
+// What the LFOs run by over a run of frames: time, and the transport.
+struct ModulationTime {
+    double seconds_per_frame = 0.0;
+    // At the transport's tempo, whether or not it plays.
+    double ticks_per_frame = 0.0;
+    // Where the transport is at the first frame: in whole ticks, and how far into
+    // the next.
+    Tick tick = 0;
+    double into_tick = 0.0;
+    bool playing = false;
+    // Playing starts with the first frame.
+    bool starts = false;
+};
+
 // Used by one thread at a time; trivially copyable.
 class LfoPlayer {
 public:
-    explicit LfoPlayer(const Lfo& lfo) noexcept : lfo_(lfo) {}
+    explicit LfoPlayer(const Lfo& lfo,
+                       Tick ticks_per_bar = TimeSignature{}.ticks_per_bar()) noexcept;
 
-    // Before the frames of a block. What an edit changed takes `ramp_frames` to
-    // come in.
-    void start_block(double seconds_per_frame, std::size_t ramp_frames) noexcept
+    // Before the frames that `time` is for, at least one. What an edit changed
+    // takes `ramp_frames` to come in.
+    void start_block(const ModulationTime& time, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
     // The output for the next frame, from -1 to +1.
     [[nodiscard]] double next() noexcept EVENFLOW_REALTIME;
+
+    // Starts its cycle again, from its Phase (LFO-8). One that is synced stays with
+    // the transport, and one that is held where it is.
+    void retrigger() noexcept EVENFLOW_REALTIME;
 
     // Goes on from where `previous` is, which has the settings from before an edit.
     void take_over_from(const LfoPlayer& previous) noexcept EVENFLOW_REALTIME;
 
 private:
+    // What goes on across an edit. Hold keeps all but the last two as they are.
+    struct Running {
+        // Where it is, its Phase not counted in: in its cycle, from 0 to 1, and how
+        // many cycles it has ended; a synced one, since tick 0.
+        double phase = 0.0;
+        std::int64_t cycle = 0;
+        bool started = false;
+        double smoothed = 0.0;
+        // The output before Level and Bias: smoothed, and on its way there from
+        // `left_at`, of which `leaving` is still there.
+        double output = 0.0;
+        double left_at = 0.0;
+        GainRamp leaving{};
+        GainRamp level{};
+        GainRamp bias{};
+    };
+
+    [[nodiscard]] bool held() const noexcept EVENFLOW_REALTIME
+    {
+        return lfo_.hold && running_.started;
+    }
+    // Goes to where the transport is.
+    void follow(const ModulationTime& time) noexcept EVENFLOW_REALTIME;
+    // Carries whole cycles over from the phase.
+    void wrap() noexcept EVENFLOW_REALTIME;
+    // From the next block on, the output goes over from where it is to where it
+    // should be.
+    void leave() noexcept EVENFLOW_REALTIME;
+
     Lfo lfo_;
-    // Where it is in its cycle, from 0 to 1, and how many it has ended.
-    double phase_ = 0.0;
-    std::uint64_t cycle_ = 0;
-    bool started_ = false;
-    double smoothed_ = 0.0;
-    // Smoothed, and on its way there from `left_at_` after an edit of the waveform:
-    // how much of that is still there. Hold keeps all of this as it is.
-    double place_ = 0.0;
-    double left_at_ = 0.0;
-    GainRamp leaving_;
-    GainRamp level_;
-    GainRamp bias_;
+    double cycle_ticks_;
+    // Its Phase, as a part of a cycle.
+    double offset_;
+    Running running_;
     // For the block: the part of a cycle a frame takes, and the furthest Smooth
     // lets the output go in it.
     double step_ = 0.0;

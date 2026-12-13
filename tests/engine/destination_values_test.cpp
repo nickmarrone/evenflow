@@ -23,6 +23,7 @@ using namespace evenflow::engine;
 namespace {
 
 constexpr double frame_seconds = 1.0 / 48000.0;
+constexpr ModulationTime playing{.seconds_per_frame = frame_seconds};
 constexpr std::size_t ramp = 100;
 constexpr std::size_t longest = 256;
 
@@ -85,7 +86,7 @@ struct One {
         std::vector<double> all;
         while (all.size() < frames) {
             const std::size_t count = std::min(longest, frames - all.size());
-            values.run(count, frame_seconds, ramp);
+            values.run(count, playing, ramp);
             const DestinationBlock block = values.at(index);
             for (std::size_t n = 0; n < count; ++n) {
                 all.push_back(block.at(n));
@@ -116,7 +117,7 @@ TEST_CASE("A Destination nothing modulates has exactly its Base Value", "[engine
     // Values that a trip through the travel and back would not leave the same.
     const double base = GENERATE_COPY(0.1, db_to_gain(-6.0), 1.0, 1.7);
     One one(DestinationRange::volume(), base, {lfo(1, 5.0)}, {});
-    one.values.run(64, frame_seconds, ramp);
+    one.values.run(64, playing, ramp);
     const DestinationBlock block = one.values.at(one.index);
     CHECK(block.steady);
     CHECK(block.value == base);
@@ -190,7 +191,7 @@ TEST_CASE("The value is clamped to the range, and says so", "[engine][MOD-1]")
 TEST_CASE("An Amount from or to something that is not there is left out", "[engine][MOD-12]")
 {
     One one(ten, 1.0, {lfo(1, 50.0)}, {offset(1, 9, 0.5), offset(2, 1, 0.5, other_volume)});
-    one.values.run(64, frame_seconds, ramp);
+    one.values.run(64, playing, ramp);
     CHECK(one.values.at(one.index).steady);
     CHECK(one.values.modulated(other_volume) == std::nullopt);
 }
@@ -259,7 +260,7 @@ TEST_CASE("An Offset that an edit takes away fades out, with its LFO gone or not
     CHECK(rest[ramp / 2 - 2] > 1.0);
     CHECK(rest.back() == Approx(1.0).margin(1e-12));
     // And then the Base Value is exact again.
-    last.values.run(64, frame_seconds, ramp);
+    last.values.run(64, playing, ramp);
     CHECK(last.values.at(last.index).steady);
     CHECK(last.values.at(last.index).value == 1.0);
     CHECK(last.values.modulated(volume) == std::nullopt);
@@ -569,7 +570,7 @@ TEST_CASE("Amounts that modulate each other use the strength of a block before w
             second = std::clamp(0.2 + 2.0 * late * sine(50.0, frame), -1.0, 1.0);
             first = std::clamp(0.3 + 2.0 * second * sine(7.0, frame), -1.0, 1.0);
         }
-        one.values.run(frames, frame_seconds, ramp);
+        one.values.run(frames, playing, ramp);
         INFO("at frame " << frame);
         REQUIRE(one.values.modulated(strength_of(1)));
         REQUIRE(one.values.modulated(strength_of(2)));
@@ -590,7 +591,7 @@ TEST_CASE("An Amount that modulates itself goes by its strength of a block befor
     for (std::size_t block = 0; block < 50; ++block) {
         late = strength; // at the end of this block
         strength = std::clamp(0.4 + 2.0 * late * sine(50.0, (block + 1) * 100 - 1), -1.0, 1.0);
-        one.values.run(100, frame_seconds, ramp);
+        one.values.run(100, playing, ramp);
         REQUIRE(one.values.modulated(strength_of(1)));
         CHECK(*one.values.modulated(strength_of(1)) == Approx(strength).margin(1e-9));
     }
@@ -768,7 +769,7 @@ TEST_CASE("One LFO reaches each Destination in its own time, and the control all
         const double base = start < 4 * longest ? 0.0 : 1.0;
         values.set_base(first, base);
         values.set_base(second, base);
-        values.run(longest, frame_seconds, 0);
+        values.run(longest, playing, 0);
         for (std::size_t n = 0; n < longest; ++n) {
             const std::size_t frame = start + n;
             INFO("frame " << frame);
@@ -880,7 +881,7 @@ struct Given {
     }
     std::vector<double> run(std::size_t frames)
     {
-        values.run(frames, frame_seconds, ramp);
+        values.run(frames, playing, ramp);
         std::vector<double> all;
         for (std::size_t n = 0; n < frames; ++n) {
             all.push_back(values.at(index).at(n));

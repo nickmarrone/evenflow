@@ -61,9 +61,9 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
 
 // ---- Compiling ----------------------------------------------------------------
 
-void DestinationValues::add_lfo(const Lfo& lfo)
+void DestinationValues::add_lfo(const Lfo& lfo, Tick ticks_per_bar)
 {
-    sources_.push_back({.id = lfo.id, .lfo = LfoPlayer(lfo)});
+    sources_.push_back({.id = lfo.id, .lfo = LfoPlayer(lfo, ticks_per_bar)});
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
@@ -221,7 +221,7 @@ void DestinationValues::set_output(SourceIndex source, const double* output) noe
     sources_[source].given = output;
 }
 
-void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame,
+void DestinationValues::Source::run(std::size_t frames, const ModulationTime& time,
                                     std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     const auto put = [this](double value) noexcept EVENFLOW_REALTIME {
@@ -229,7 +229,7 @@ void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame
         position = position + 1 == output.size() ? 0 : position + 1;
     };
     if (lfo) {
-        lfo->start_block(seconds_per_frame, ramp_frames);
+        lfo->start_block(time, ramp_frames);
         for (std::size_t n = 0; n < frames; ++n) {
             put(lfo->next());
         }
@@ -288,14 +288,22 @@ void DestinationValues::Shape::take_over_from(const Shape& previous) noexcept EV
     unipolar_ramp = previous.unipolar_ramp;
 }
 
-void DestinationValues::run(std::size_t frames, double seconds_per_frame,
+void DestinationValues::retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t place = find_from(sources_, ModulationSource{lfo}, 0);
+    if (place < sources_.size() && sources_[place].lfo) {
+        sources_[place].lfo->retrigger();
+    }
+}
+
+void DestinationValues::run(std::size_t frames, const ModulationTime& time,
                             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
     }
     for (Source& source : sources_) {
-        source.run(frames, seconds_per_frame, ramp_frames);
+        source.run(frames, time, ramp_frames);
     }
     for (const Index index : order_) {
         Destination& destination = destinations_[index];

@@ -3,6 +3,7 @@
 
 // The LFO: its settings, as the document holds them, and the output they make.
 
+#include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
@@ -43,14 +44,67 @@ inline constexpr std::array<SettingWord<LfoWaveform>, 6> lfo_waveform_words{
     return waveform != LfoWaveform::square && waveform != LfoWaveform::random;
 }
 
-// An LFO (LFO-1): a bipolar Modulator, its output from -1 to +1, running
-// freely at its rate from phase 0. It lists its settings in `describe`
-// (settings.hpp).
+enum class NoteFeel : std::uint8_t {
+    straight,
+    dotted,  // half as long again
+    triplet, // three in the time of two
+};
+
+// How long a cycle of a synced LFO is (LFO-3): a number of bars of the Project's
+// time signature, or else a 1/`note` note.
+struct LfoCycle {
+    int bars = 1;
+    int note = 0;
+    NoteFeel feel = NoteFeel::straight;
+
+    // Exact: the shortest note is a multiple of 6 ticks (ADR 0006).
+    [[nodiscard]] constexpr Tick ticks(Tick ticks_per_bar) const noexcept
+    {
+        if (bars > 0) {
+            return bars * ticks_per_bar;
+        }
+        const Tick straight = 4 * ticks_per_quarter_note / note;
+        return feel == NoteFeel::dotted    ? straight * 3 / 2
+               : feel == NoteFeel::triplet ? straight * 2 / 3
+                                           : straight;
+    }
+
+    friend constexpr bool operator==(const LfoCycle&, const LfoCycle&) noexcept = default;
+};
+
+// Those an LFO can have, the notes from short to long and then the bars.
+inline constexpr std::array<SettingWord<LfoCycle>, 22> lfo_cycle_words{
+    {{{.bars = 0, .note = 64, .feel = NoteFeel::triplet}, "1/64 triplet"},
+     {{.bars = 0, .note = 64}, "1/64"},
+     {{.bars = 0, .note = 64, .feel = NoteFeel::dotted}, "1/64 dotted"},
+     {{.bars = 0, .note = 32, .feel = NoteFeel::triplet}, "1/32 triplet"},
+     {{.bars = 0, .note = 32}, "1/32"},
+     {{.bars = 0, .note = 32, .feel = NoteFeel::dotted}, "1/32 dotted"},
+     {{.bars = 0, .note = 16, .feel = NoteFeel::triplet}, "1/16 triplet"},
+     {{.bars = 0, .note = 16}, "1/16"},
+     {{.bars = 0, .note = 16, .feel = NoteFeel::dotted}, "1/16 dotted"},
+     {{.bars = 0, .note = 8, .feel = NoteFeel::triplet}, "1/8 triplet"},
+     {{.bars = 0, .note = 8}, "1/8"},
+     {{.bars = 0, .note = 8, .feel = NoteFeel::dotted}, "1/8 dotted"},
+     {{.bars = 0, .note = 4, .feel = NoteFeel::triplet}, "1/4 triplet"},
+     {{.bars = 0, .note = 4}, "1/4"},
+     {{.bars = 0, .note = 4, .feel = NoteFeel::dotted}, "1/4 dotted"},
+     {{.bars = 0, .note = 2, .feel = NoteFeel::triplet}, "1/2 triplet"},
+     {{.bars = 0, .note = 2}, "1/2"},
+     {{.bars = 0, .note = 2, .feel = NoteFeel::dotted}, "1/2 dotted"},
+     {{.bars = 1}, "1 bar"},
+     {{.bars = 2}, "2 bars"},
+     {{.bars = 4}, "4 bars"},
+     {{.bars = 8}, "8 bars"}}};
+
+// An LFO (LFO-1): a bipolar Modulator, its output from -1 to +1. It lists its
+// settings in `describe` (settings.hpp). As it is here it runs freely, as one does
+// that a document says no more about; a new one is synced (Project::add_lfo()).
 struct Lfo {
-    // LFO-3: free from 0.01 Hz, up to 400 Hz with the x10 range.
+    // LFO-3. The x10 range is ten times the other, at both ends.
     static constexpr double min_rate_hz = 0.01;
-    static constexpr double max_rate_hz = 400.0;
-    // Until synced rates exist (LFO-3), a new LFO runs at 1 Hz (proposed).
+    static constexpr double max_rate_hz = 40.0;
+    static constexpr double times_ten_factor = 10.0;
     static constexpr double default_rate_hz = 1.0;
     static constexpr double max_shape = 1.0;
     static constexpr int min_steps = 2;
@@ -58,7 +112,15 @@ struct Lfo {
 
     ModulatorId id{};
     LfoWaveform waveform = LfoWaveform::sine;
+    // LFO-3: what it runs at, either by a rate of its own or in step with the
+    // transport, a cycle in `cycle`. Each is kept while the other is used. The rate
+    // is the one it runs at, whether or not it is set on the x10 range.
     double rate_hz = default_rate_hz;
+    bool times_ten = false;
+    bool synced = false;
+    LfoCycle cycle{};
+    // LFO-7: where its cycle starts; 360 is 0 again.
+    double phase_degrees = 0.0;
     // LFO-4, from -1 to +1. Above 0, what the cycle starts with takes longer: the
     // way up of a sine or a triangle, the high part of a square, the first half of a
     // ramp's way. A waveform that takes neither this nor Steps only keeps them.
@@ -82,7 +144,11 @@ struct Lfo {
     static void describe(Self& lfo, Settings& settings)
     {
         settings.word("waveform", lfo.waveform, lfo_waveform_words);
-        settings.number("rate_hz", lfo.rate_hz, min_rate_hz, max_rate_hz);
+        settings.number("rate_hz", lfo.rate_hz, min_rate_hz, times_ten_factor * max_rate_hz);
+        settings.flag("times_ten", lfo.times_ten, false);
+        settings.flag("synced", lfo.synced, false);
+        settings.word("cycle", lfo.cycle, lfo_cycle_words);
+        settings.number("phase_degrees", lfo.phase_degrees, 0.0, 360.0);
         settings.number("shape", lfo.shape, -max_shape, max_shape);
         settings.whole("steps", lfo.steps, 0, max_steps);
         settings.number("jitter", lfo.jitter, 0.0, 1.0);
@@ -92,11 +158,18 @@ struct Lfo {
         settings.flag("hold", lfo.hold, false);
     }
 
-    // Whether the two have the same output at the same phase, but for Level and Bias.
+    // Whether its rate is set on the x10 range. One beyond the other always is.
+    [[nodiscard]] constexpr bool on_times_ten() const noexcept
+    {
+        return times_ten || rate_hz > max_rate_hz;
+    }
+
+    // Whether the two have the same output at the same place, but for Level and Bias.
     [[nodiscard]] bool same_waveform(const Lfo& other) const noexcept EVENFLOW_REALTIME
     {
         return waveform == other.waveform && shape == other.shape && steps == other.steps
-               && jitter == other.jitter && smooth == other.smooth;
+               && jitter == other.jitter && smooth == other.smooth
+               && phase_degrees == other.phase_degrees;
     }
 
     friend bool operator==(const Lfo&, const Lfo&) = default;
@@ -106,8 +179,9 @@ struct Lfo {
 void check_settings(const Lfo& lfo);
 
 // The output at `phase`, from 0 to below 1, of the cycle counted as `cycle`, before
-// Smooth, Level and Bias (LfoPlayer). It goes by nothing else, so an LFO can be worked out for any time; a random one has
-// the same values in the same cycles.
+// Smooth, Level and Bias (LfoPlayer), its Phase not counted in. It goes by nothing
+// else, so an LFO can be worked out for any time; a random one has the same values in
+// the same cycles.
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle) noexcept
     EVENFLOW_REALTIME;
 

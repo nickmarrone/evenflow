@@ -141,6 +141,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     apply_commands(transport);
     apply_previews();
     apply_bends();
+    apply_retriggers();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
             track.playing.player.begin_block(transport);
@@ -164,7 +165,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             capacity == 0 ? std::size_t{block.frames} - done
                           : std::min(capacity, std::size_t{block.frames} - done);
         if (capacity != 0) {
-            render(done, count);
+            render(transport, done, count);
             // The metronome follows the signature of the graph in play (TR-5).
             metronome_.render(transport,
                               current != nullptr ? current->time_signature() : TimeSignature{},
@@ -770,7 +771,22 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME
+bool Engine::retrigger_lfo(ModulatorId lfo) noexcept
+{
+    return retriggers_.try_push(lfo);
+}
+
+void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
+{
+    while (const auto lfo = retriggers_.try_pop()) {
+        if (RenderGraph* const graph = graphs_.playing()) {
+            graph->retrigger(*lfo);
+        }
+    }
+}
+
+void Engine::render(const TransportBlock& transport, std::size_t first,
+                    std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     std::fill_n(left_.data(), frames, 0.0);
     std::fill_n(right_.data(), frames, 0.0);
@@ -781,7 +797,7 @@ void Engine::render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REA
                      .meter_slot_frames = meter_slot_frames_};
     // What modulates, and every value it moves, before anything uses one.
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.run_modulation(first, frames, seconds_per_frame_, ramp_frames_);
+        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
     });
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.

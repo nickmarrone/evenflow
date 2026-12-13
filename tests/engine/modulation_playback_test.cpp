@@ -500,3 +500,69 @@ TEST_CASE("A Range mapping plays the volume between its ends, whatever the fader
         return played_at(minimum + 0.5 * (sine(5.0, n) + 1.0) * (maximum - minimum));
     });
 }
+
+TEST_CASE("A synced LFO stays locked to the song across stop and start",
+          "[engine][LFO-3][LFO-7][MOD-13]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId lfo = mix.project.add_lfo(track);
+    (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.3);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    const double base = volume_travel(-6.0);
+    // After a block that ends `frames` into the song: the last frame's value. A bar
+    // is 2 seconds at 120 BPM.
+    const auto check_at = [&](std::size_t frames) {
+        const double want = volume_db_at(base + 0.3 * sine(0.5, frames - 1));
+        CHECK(mix.engine.modulated_volume_db(track).value() == Approx(want).margin(1e-4));
+    };
+    REQUIRE(mix.engine.transport().play());
+    (void)renderer.render(12800);
+    check_at(12800);
+    REQUIRE(mix.engine.transport().stop());
+    (void)renderer.render(6400);
+    check_at(12801); // it stands where the transport does
+    REQUIRE(mix.engine.transport().play());
+    (void)renderer.render(19200);
+    check_at(32000);
+
+    // An edit elsewhere does not move it.
+    mix.project.rename_track(track, "Renamed");
+    mix.engine.update(mix.project);
+    (void)renderer.render(6400);
+    check_at(38400);
+
+    // Nor does it run on when retriggered.
+    REQUIRE(mix.engine.retrigger_lfo(lfo));
+    (void)renderer.render(6400);
+    check_at(44800);
+}
+
+TEST_CASE("A free LFO starts again when the transport starts and when retriggered",
+          "[engine][LFO-8][MOD-13]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId lfo = mix.lfo(track, 1.0);
+    (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.3);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    const double base = volume_travel(-6.0);
+    const auto check_since_start = [&](std::size_t frames) {
+        const double want = volume_db_at(base + 0.3 * sine(1.0, frames - 1));
+        CHECK(mix.engine.modulated_volume_db(track).value() == Approx(want).margin(1e-6));
+    };
+    (void)renderer.render(6400);
+    check_since_start(6400);
+    REQUIRE(mix.engine.transport().play());
+    (void)renderer.render(3200);
+    check_since_start(3200);
+    REQUIRE(mix.engine.transport().stop());
+    (void)renderer.render(3200);
+    check_since_start(6400); // it runs on
+    REQUIRE(mix.engine.retrigger_lfo(lfo));
+    REQUIRE(mix.engine.retrigger_lfo(ModulatorId{999})); // none of this Project's
+    (void)renderer.render(640);
+    check_since_start(640);
+}

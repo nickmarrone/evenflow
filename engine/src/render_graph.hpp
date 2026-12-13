@@ -624,9 +624,14 @@ public:
     // the functions below then read. They are those of the device block from frame
     // `first` on, after render_midi(): every pitch and gate device's voices are
     // rendered for them, whether or not their outputs go anywhere.
-    // `seconds_per_frame` turns the retrigger gap into frames, too.
-    void run_modulation(std::size_t first, std::size_t frames, double seconds_per_frame,
-                        std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // `seconds_per_frame` turns the retrigger gap into frames, too. The synced LFOs
+    // are where `transport`, which is for the whole device block, is (LFO-7).
+    void run_modulation(const TransportBlock& transport, std::size_t first, std::size_t frames,
+                        double seconds_per_frame, std::size_t ramp_frames) noexcept
+        EVENFLOW_REALTIME;
+    // Audio thread, before run_modulation(): starts a free-running LFO's cycle
+    // again (LFO-8).
+    void retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME { destinations_.retrigger(lfo); }
     // Any thread: a Destination's value at the last frame run, in its own units,
     // or nothing while no modulation moves it (MOD-6).
     [[nodiscard]] std::optional<double>

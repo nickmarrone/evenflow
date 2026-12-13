@@ -8,44 +8,104 @@
 
 namespace evenflow::engine {
 
-void LfoPlayer::start_block(double seconds_per_frame, std::size_t ramp_frames) noexcept
+LfoPlayer::LfoPlayer(const Lfo& lfo, Tick ticks_per_bar) noexcept
+    : lfo_(lfo), cycle_ticks_(static_cast<double>(lfo.cycle.ticks(ticks_per_bar))),
+      offset_(std::fmod(lfo.phase_degrees / 360.0, 1.0))
+{
+}
+
+void LfoPlayer::start_block(const ModulationTime& time, std::size_t ramp_frames) noexcept
     EVENFLOW_REALTIME
 {
-    step_ = lfo_.rate_hz * seconds_per_frame;
+    const double step = lfo_.synced ? time.ticks_per_frame / cycle_ticks_
+                                    : lfo_.rate_hz * time.seconds_per_frame;
+    // Synced, it stands still with the transport, though Smooth goes on.
+    step_ = lfo_.synced && !time.playing ? 0.0 : step;
     // From -1 to +1 in `smooth` halves of a cycle.
-    furthest_ = lfo_.smooth > 0.0 ? 4.0 * step_ / lfo_.smooth
+    furthest_ = lfo_.smooth > 0.0 ? 4.0 * step / lfo_.smooth
                                   : std::numeric_limits<double>::infinity();
-    leaving_.set_target(0.0, ramp_frames);
-    level_.set_target(lfo_.level, ramp_frames);
-    bias_.set_target(lfo_.bias, ramp_frames);
+    if (!held()) {
+        if (lfo_.synced) {
+            follow(time);
+        } else if (time.starts) {
+            // As if it had not run before (LFO-8), but for its Level and Bias.
+            running_ = {.level = running_.level, .bias = running_.bias};
+        }
+    }
+    running_.leaving.set_target(0.0, ramp_frames);
+    running_.level.set_target(lfo_.level, ramp_frames);
+    running_.bias.set_target(lfo_.bias, ramp_frames);
+}
+
+void LfoPlayer::follow(const ModulationTime& time) noexcept EVENFLOW_REALTIME
+{
+    // A little ahead, so that rounding never makes an edge a frame late: much less
+    // than a frame, even in the longest cycle.
+    constexpr double ahead = 1.0e-9;
+    constexpr double same = 1.0e-6;
+    const auto cycle_ticks = static_cast<Tick>(cycle_ticks_);
+    const double phase = running_.phase;
+    const std::int64_t cycle = running_.cycle;
+    running_.cycle = time.tick / cycle_ticks;
+    running_.phase =
+        (static_cast<double>(time.tick % cycle_ticks) + time.into_tick) / cycle_ticks_ + ahead;
+    wrap();
+    // Not where it was going: an edit put it there, or the transport moved. Where
+    // playing starts there is nothing to click, and its first frame counts.
+    const double moved =
+        static_cast<double>(running_.cycle - cycle) + (running_.phase - phase);
+    if (running_.started && !time.starts && std::abs(moved) > same) {
+        leave();
+    }
+}
+
+void LfoPlayer::wrap() noexcept EVENFLOW_REALTIME
+{
+    const double ended = std::floor(running_.phase);
+    running_.phase -= ended;
+    running_.cycle += static_cast<std::int64_t>(ended);
+}
+
+void LfoPlayer::leave() noexcept EVENFLOW_REALTIME
+{
+    running_.left_at = running_.output;
+    running_.leaving = {};
+    running_.leaving.set_target(1.0, 0);
 }
 
 double LfoPlayer::next() noexcept EVENFLOW_REALTIME
 {
+    Running& now = running_;
     // Held from the start, it stays at the start.
-    if (!lfo_.hold || !started_) {
-        const double output = lfo_output(lfo_, phase_, cycle_);
-        smoothed_ = started_ ? std::clamp(output, smoothed_ - furthest_, smoothed_ + furthest_)
-                             : output;
-        started_ = true;
-        place_ = smoothed_ + leaving_.next() * (left_at_ - smoothed_);
-        phase_ += step_;
-        const double ended = std::floor(phase_);
-        phase_ -= ended;
-        cycle_ += static_cast<std::uint64_t>(ended);
+    if (!held()) {
+        const double place = now.phase + offset_;
+        const double ended = std::floor(place);
+        const double output = lfo_output(
+            lfo_, place - ended, static_cast<std::uint64_t>(now.cycle) + (ended > 0.0 ? 1U : 0U));
+        now.smoothed = now.started
+                           ? std::clamp(output, now.smoothed - furthest_, now.smoothed + furthest_)
+                           : output;
+        now.started = true;
+        now.output = now.smoothed + now.leaving.next() * (now.left_at - now.smoothed);
+        now.phase += step_;
+        wrap();
     }
-    return std::clamp(place_ * level_.next() + bias_.next(), -1.0, 1.0);
+    return std::clamp(now.output * now.level.next() + now.bias.next(), -1.0, 1.0);
+}
+
+void LfoPlayer::retrigger() noexcept EVENFLOW_REALTIME
+{
+    if (!lfo_.synced && !held()) {
+        running_.phase = 0.0;
+        running_.cycle = 0;
+    }
 }
 
 void LfoPlayer::take_over_from(const LfoPlayer& previous) noexcept EVENFLOW_REALTIME
 {
-    const Lfo lfo = lfo_;
-    *this = previous;
-    lfo_ = lfo;
-    if (started_ && !lfo.same_waveform(previous.lfo_)) {
-        left_at_ = place_;
-        leaving_ = {};
-        leaving_.set_target(1.0, 0);
+    running_ = previous.running_;
+    if (running_.started && !lfo_.same_waveform(previous.lfo_)) {
+        leave();
     }
 }
 

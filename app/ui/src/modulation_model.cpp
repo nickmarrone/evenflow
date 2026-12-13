@@ -44,19 +44,26 @@ const engine::ModulationAmount* amount_of(const engine::Project& project, engine
     return found == amounts.end() ? nullptr : &*found;
 }
 
-// Where the LFO has a setting whose control is in percent: any but Steps.
-double engine::Lfo::*in_percent(ModulationModel::LfoSetting setting) noexcept
+// Where the LFO has a setting, any but Steps, and how many of its control's units
+// are 1 there.
+struct LfoField {
+    double engine::Lfo::*value;
+    double units = 100.0; // in percent
+};
+
+LfoField field_of(ModulationModel::LfoSetting setting) noexcept
 {
     using enum ModulationModel::LfoSetting;
     switch (setting) {
-    case jitter: return &engine::Lfo::jitter;
-    case smooth: return &engine::Lfo::smooth;
-    case level: return &engine::Lfo::level;
-    case bias: return &engine::Lfo::bias;
+    case jitter: return {&engine::Lfo::jitter};
+    case smooth: return {&engine::Lfo::smooth};
+    case level: return {&engine::Lfo::level};
+    case bias: return {&engine::Lfo::bias};
+    case phase: return {&engine::Lfo::phase_degrees, 1.0};
     case shape:
     case steps: break;
     }
-    return &engine::Lfo::shape;
+    return {&engine::Lfo::shape};
 }
 
 const engine::CvLevelDevice* level_device(const engine::Project& project, engine::DeviceId id)
@@ -438,9 +445,57 @@ std::string ModulationModel::set_lfo_rate(const Target& target, engine::Modulato
         if (std::isnan(rate_hz)) {
             return "That is not a rate.";
         }
-        lfo.rate_hz = std::clamp(rate_hz, engine::Lfo::min_rate_hz, engine::Lfo::max_rate_hz);
+        const ControlSpec control = rate_control(lfo.on_times_ten());
+        lfo.rate_hz = std::clamp(rate_hz, control.min, control.max);
+        lfo.synced = false;
         return {};
     });
+}
+
+std::string ModulationModel::set_lfo_times_ten(const Target& target, engine::ModulatorId id,
+                                               bool times_ten)
+{
+    return change_lfo(target, id, "Change LFO Rate Range", {}, [&](engine::Lfo& lfo) -> std::string {
+        if (times_ten != lfo.on_times_ten()) {
+            constexpr double factor = engine::Lfo::times_ten_factor;
+            const ControlSpec control = rate_control(times_ten);
+            lfo.rate_hz = std::clamp(times_ten ? lfo.rate_hz * factor : lfo.rate_hz / factor,
+                                     control.min, control.max);
+            lfo.times_ten = times_ten;
+        }
+        return {};
+    });
+}
+
+std::string ModulationModel::set_lfo_synced(const Target& target, engine::ModulatorId id,
+                                            bool synced)
+{
+    return change_lfo(target, id, synced ? "Sync LFO" : "Unsync LFO", {},
+                      [&](engine::Lfo& lfo) -> std::string {
+                          lfo.synced = synced;
+                          return {};
+                      });
+}
+
+std::string ModulationModel::set_lfo_cycle(const Target& target, engine::ModulatorId id,
+                                           engine::LfoCycle cycle)
+{
+    return change_lfo(target, id, "Change LFO Rate", {}, [&](engine::Lfo& lfo) -> std::string {
+        lfo.synced = true;
+        lfo.cycle = cycle;
+        return {};
+    });
+}
+
+std::string ModulationModel::retrigger_lfo(const Target& target, engine::ModulatorId id)
+{
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    if (session_.project().lfo(id).synced) {
+        return "A synced LFO follows the transport.";
+    }
+    return engine_.retrigger_lfo(id) ? std::string{} : could_not;
 }
 
 std::string ModulationModel::set_lfo_waveform(const Target& target, engine::ModulatorId id,
@@ -469,7 +524,8 @@ std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId i
                               const int steps = static_cast<int>(std::lround(clamped));
                               lfo.steps = steps < engine::Lfo::min_steps ? 0 : steps;
                           } else {
-                              lfo.*in_percent(setting) = clamped / 100.0;
+                              const LfoField field = field_of(setting);
+                              lfo.*field.value = clamped / field.units;
                           }
                           return {};
                       });
@@ -763,11 +819,12 @@ ControlSpec ModulationModel::curve_control()
             .decimals = 0};
 }
 
-ControlSpec ModulationModel::rate_control()
+ControlSpec ModulationModel::rate_control(bool times_ten)
 {
-    return {.min = engine::Lfo::min_rate_hz,
-            .max = engine::Lfo::max_rate_hz,
-            .default_value = engine::Lfo::default_rate_hz,
+    const double factor = times_ten ? engine::Lfo::times_ten_factor : 1.0;
+    return {.min = engine::Lfo::min_rate_hz * factor,
+            .max = engine::Lfo::max_rate_hz * factor,
+            .default_value = engine::Lfo::default_rate_hz * factor,
             .unit = "Hz",
             .decimals = 2};
 }
@@ -780,9 +837,10 @@ std::string ModulationModel::lfo_setting_name(LfoSetting setting)
     case LfoSetting::jitter: return "Jitter";
     case LfoSetting::smooth: return "Smooth";
     case LfoSetting::level: return "Level";
-    case LfoSetting::bias: break;
+    case LfoSetting::bias: return "Bias";
+    case LfoSetting::phase: break;
     }
-    return "Bias";
+    return "Phase";
 }
 
 ControlSpec ModulationModel::lfo_control(LfoSetting setting)
@@ -797,6 +855,9 @@ ControlSpec ModulationModel::lfo_control(LfoSetting setting)
                 .decimals = 0,
                 .min_text = "Off"};
     }
+    if (setting == LfoSetting::phase) {
+        return {.min = 0.0, .max = 360.0, .default_value = first, .unit = "\u00b0", .decimals = 0};
+    }
     const bool both_ways = setting == LfoSetting::shape || setting == LfoSetting::bias;
     return {.min = both_ways ? -100.0 : 0.0,
             .max = 100.0,
@@ -807,8 +868,11 @@ ControlSpec ModulationModel::lfo_control(LfoSetting setting)
 
 double ModulationModel::lfo_control_value(const engine::Lfo& lfo, LfoSetting setting)
 {
-    return setting == LfoSetting::steps ? std::max(lfo.steps, engine::Lfo::min_steps - 1)
-                                        : lfo.*in_percent(setting) * 100.0;
+    if (setting == LfoSetting::steps) {
+        return std::max(lfo.steps, engine::Lfo::min_steps - 1);
+    }
+    const LfoField field = field_of(setting);
+    return lfo.*field.value * field.units;
 }
 
 bool ModulationModel::takes(const engine::Lfo& lfo, LfoSetting setting) noexcept

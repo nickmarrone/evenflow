@@ -38,6 +38,7 @@
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -138,7 +139,7 @@ public:
     // UI thread, when compiling; these allocate. The Sources and the
     // Destinations first, then all the Amounts at once: one is left out if either
     // end of it is not here. The Offsets' strengths join the Destinations.
-    void add_lfo(const Lfo& lfo);
+    void add_lfo(const Lfo& lfo, Tick ticks_per_bar = TimeSignature{}.ticks_per_bar());
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
@@ -159,8 +160,10 @@ public:
     void set_output(SourceIndex source, const double* output) noexcept EVENFLOW_REALTIME;
     // Works out every value for the next `frames` frames. What moves gets to
     // where it is going in `ramp_frames` frames.
-    void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
+    void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // Starts the LFO's cycle again at the next run(), if it is here (LFO-8).
+    void retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME;
     // Whether the value will be the control's alone from the next run() on: no
     // Amount moves it, and none that an edit took away is still fading out. For
     // the block last run, see DestinationBlock::modulated.
@@ -196,7 +199,7 @@ private:
         std::size_t known = 0;    // how many went in, at most all of them
 
         void reserve_block(std::size_t frames);
-        void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
+        void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
             EVENFLOW_REALTIME;
         // The output `frames` frames before the next one to go in. Before the first
         // known, it is at that one: it rests there until its time comes.
