@@ -152,6 +152,7 @@ public:
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
+        mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         problems_.on_media_clicked = [this] {
             juce::PopupMenu menu;
             media_.add_menu_items(menu);

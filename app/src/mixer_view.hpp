@@ -11,7 +11,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace evenflow::app {
@@ -55,6 +57,10 @@ public:
     MixerView& operator=(const MixerView&) = delete;
     MixerView(MixerView&&) = delete;
     MixerView& operator=(MixerView&&) = delete;
+
+    // Told why a click did nothing, or nothing (empty) when it did. The window
+    // sets it.
+    std::function<void(const std::string&)> on_message;
 
     void paint(juce::Graphics& g) override;
     void resized() override;

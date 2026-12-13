@@ -167,10 +167,8 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     const auto map = [this, track](std::string (ModulationModel::*click)(engine::TrackId)) {
         return [this, track, click] {
             const std::string message = (modulation_.*click)(track);
-            if (!message.empty()) {
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
-                                                       "Modulation",
-                                                       juce::String::fromUTF8(message.c_str()));
+            if (on_message) {
+                on_message(message);
             }
         };
     };

@@ -45,6 +45,7 @@ add_executable(evenflow_tests
     app/unsaved_changes_guard_test.cpp
     app/upkeep_test.cpp
     app/waveform_trace_test.cpp
+    app/window_controls_test.cpp
     engine/audio_file_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
@@ -153,6 +154,7 @@ add_executable(evenflow_tests
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    EVENFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
     EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>"
