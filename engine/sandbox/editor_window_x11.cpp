@@ -157,6 +157,8 @@ X11Window::~X11Window()
     XSync(system_.display(), False);
 }
 
+// This and the changes below wait for the X server to have made them, so that
+// they are there for the app and the plugin, which have connections of their own.
 void X11Window::set_title(const std::string& title)
 {
     Display* const display = system_.display();
@@ -165,7 +167,7 @@ void X11Window::set_title(const std::string& title)
     XChangeProperty(display, window_, system_.atom("_NET_WM_NAME"), system_.atom("UTF8_STRING"), 8,
                     PropModeReplace, reinterpret_cast<const unsigned char*>(title.data()),
                     static_cast<int>(title.size()));
-    XFlush(display);
+    XSync(display, False);
 }
 
 void X11Window::set_hints()
@@ -199,7 +201,7 @@ void X11Window::resize(WindowSize size)
     size_ = size;
     set_hints();
     XResizeWindow(system_.display(), window_, size.width, size.height);
-    XFlush(system_.display());
+    XSync(system_.display(), False);
 }
 
 void X11Window::set_resizable(bool resizable)
@@ -231,7 +233,7 @@ void X11Window::show()
         XSendEvent(display, DefaultRootWindow(display), False,
                    SubstructureRedirectMask | SubstructureNotifyMask, &event);
     }
-    XFlush(display);
+    XSync(display, False);
 }
 
 void X11Window::hide()
@@ -265,7 +267,7 @@ void X11Window::hide()
         y_ = attributes.y;
     }
     XWithdrawWindow(display, window_, DefaultScreen(display));
-    XFlush(display);
+    XSync(display, False);
 }
 
 void X11Window::handle_event(const XEvent& event)
