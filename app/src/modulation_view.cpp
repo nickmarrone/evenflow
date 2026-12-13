@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <utility>
+#include <variant>
 
 namespace evenflow::app {
 
@@ -14,7 +15,7 @@ constexpr int refreshes_per_second = 10;
 constexpr int row_height = 22;
 constexpr int row_gap = 2;
 constexpr int title_height = 22;
-constexpr int lfo_width = 400;
+constexpr int sources_width = 400;
 constexpr int text_box_width = 64;
 constexpr int curve_box_width = 48;
 constexpr int scroll_bar_width = 8;
@@ -27,20 +28,37 @@ void keep_focus_away(juce::Button& button)
 
 } // namespace
 
-ModulationView::LfoRow::LfoRow() : rate(ModulationModel::rate_control())
+ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown) : source(shown)
 {
-    rate.setSliderStyle(juce::Slider::LinearHorizontal);
-    rate.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
-    rate.setSkewFactorFromMidPoint(2.0);
-    rate.setTooltip("Rate (double-click to reset to 1 Hz)");
     name.setClickingTogglesState(false);
-    name.setTooltip("Shows this LFO's mappings");
-    map.setTooltip("Then click a volume in the mixer, a CV level, or the strength of a mapping "
-                   "(of any LFO) to modulate it");
-    remove.setTooltip("Removes this LFO and its mappings");
-    for (auto* button : {&name, &map, &remove}) {
-        keep_focus_away(*button);
+    map.setTooltip("Then click a volume in the mixer, a CV level, a voice's pitch, a plugin's "
+                   "parameter, or the strength of any mapping to modulate it");
+    keep_focus_away(name);
+    keep_focus_away(map);
+    if (const auto* voice = std::get_if<engine::VoiceSource>(&source)) {
+        switch (voice->output) {
+        case engine::VoiceOutput::pitch:
+            name.setTooltip("The pitch the voice plays, from five octaves below the reference "
+                            "note to five above. Shows its mappings");
+            break;
+        case engine::VoiceOutput::gate:
+            name.setTooltip("Up while the voice plays a note. Shows its mappings");
+            break;
+        case engine::VoiceOutput::velocity:
+            name.setTooltip("The velocity of the voice's last note. Shows its mappings");
+            break;
+        }
+        return;
     }
+    name.setTooltip("Shows this LFO's mappings");
+    rate = std::make_unique<ValueSlider>(ModulationModel::rate_control());
+    rate->setSliderStyle(juce::Slider::LinearHorizontal);
+    rate->setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+    rate->setSkewFactorFromMidPoint(2.0);
+    rate->setTooltip("Rate (double-click to reset to 1 Hz)");
+    remove = std::make_unique<juce::TextButton>("x");
+    remove->setTooltip("Removes this LFO and its mappings");
+    keep_focus_away(*remove);
 }
 
 ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
@@ -55,9 +73,9 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     };
     if (amount.mode == engine::ModulationMode::offset) {
         strength = slider(ModulationModel::strength_control(),
-                          "Strength: how far the LFO moves it (double-click to reset)");
+                          "Strength: how far the Source moves it (double-click to reset)");
         map = std::make_unique<juce::TextButton>("Map");
-        map->setTooltip("Modulates this strength with the LFO picked");
+        map->setTooltip("Modulates this strength with the Source picked");
         map->setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
         keep_focus_away(*map);
         modulated.setJustificationType(juce::Justification::centredRight);
@@ -65,17 +83,17 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
         mode.setTooltip("Adds to what the control says. Click to make it a Range mapping, which "
                         "sets the value instead");
     } else {
-        minimum = slider(amount.minimum_control, "Minimum: the value at the LFO's lowest");
+        minimum = slider(amount.minimum_control, "Minimum: the value at the Source's lowest");
         maximum = slider(amount.maximum_control,
-                         "Maximum: the value at the LFO's highest; below the minimum, the "
-                         "LFO works upside down");
+                         "Maximum: the value at the Source's highest; below the minimum, it "
+                         "works upside down");
         mode.setButtonText("Range");
         mode.setTooltip("Sets the value between the two, in place of the control. Click to make "
                         "it an Offset, which adds to what the control says");
     }
     curve.setSliderStyle(juce::Slider::LinearHorizontal);
     curve.setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
-    curve.setTooltip("Curve: above 0 the LFO gets to its ends sooner, below 0 later "
+    curve.setTooltip("Curve: above 0 the Source gets to its ends sooner, below 0 later "
                      "(double-click to make it straight)");
     polarity.setTooltip("Bipolar moves it both ways from where the control is, unipolar one way");
     remove.setTooltip("Removes this mapping");
@@ -108,7 +126,7 @@ ModulationView::ModulationView(ModulationModel& model) : model_(model)
     addAndMakeVisible(add_track_lfo_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
-    for (auto [view, list] : {std::pair{&lfo_view_, &lfo_list_},
+    for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
         view->setViewedComponent(list, false);
         view->setScrollBarsShown(true, false);
@@ -158,9 +176,12 @@ void ModulationView::refresh()
     for (const auto& lfo : view_.lfos) {
         structure += ",l" + std::to_string(static_cast<std::uint64_t>(lfo.id));
     }
-    if (view_.selected) {
-        structure += ",s" + std::to_string(static_cast<std::uint64_t>(*view_.selected));
+    if (!view_.voices.empty()) {
+        structure += ",v"
+                     + std::to_string(static_cast<std::uint64_t>(view_.voices[0].source.device))
+                     + "x" + std::to_string(view_.voices.size());
     }
+    structure += ",s" + view_.selected_name;
     for (const auto& amount : view_.amounts) {
         structure += ",a" + std::to_string(static_cast<std::uint64_t>(amount.id));
         if (amount.mode == engine::ModulationMode::range) {
@@ -175,37 +196,43 @@ void ModulationView::refresh()
     show_values();
 }
 
+ModulationView::SourceRow& ModulationView::add_source(const engine::ModulationSource& source)
+{
+    SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source));
+    row.name.onClick = [this, source] {
+        model_.select(source);
+        triggerAsyncUpdate();
+    };
+    row.map.onClick = [this, source] {
+        if (view_.mapping == source) {
+            model_.cancel_mapping();
+        } else {
+            model_.start_mapping(source);
+        }
+        triggerAsyncUpdate();
+    };
+    source_list_.addAndMakeVisible(row.name);
+    source_list_.addAndMakeVisible(row.map);
+    return row;
+}
+
 void ModulationView::rebuild()
 {
-    lfos_.clear();
+    sources_.clear();
     amounts_.clear();
     for (const auto& lfo : view_.lfos) {
-        auto row = std::make_unique<LfoRow>();
-        row->id = lfo.id;
-        const engine::ModulatorId id = lfo.id;
-        LfoRow& r = *row;
-        row->name.onClick = [this, id] {
-            model_.select(id);
-            triggerAsyncUpdate();
+        SourceRow& row = add_source(lfo.id);
+        row.rate->onValueChange = [this, target = lfo.target, id = lfo.id, &slider = *row.rate] {
+            done(model_.set_lfo_rate(target, id, slider.getValue(), slider.gesture()));
         };
-        const ModulationModel::Target target = lfo.target;
-        row->rate.onValueChange = [this, target, id, &r] {
-            done(model_.set_lfo_rate(target, id, r.rate.getValue(), r.rate.gesture()));
+        row.remove->onClick = [this, target = lfo.target, id = lfo.id] {
+            done(model_.remove_lfo(target, id));
         };
-        row->map.onClick = [this, id] {
-            if (view_.mapping == id) {
-                model_.cancel_mapping();
-            } else {
-                model_.start_mapping(id);
-            }
-            triggerAsyncUpdate();
-        };
-        row->remove.onClick = [this, target, id] { done(model_.remove_lfo(target, id)); };
-        lfo_list_.addAndMakeVisible(row->name);
-        lfo_list_.addAndMakeVisible(row->rate);
-        lfo_list_.addAndMakeVisible(row->map);
-        lfo_list_.addAndMakeVisible(row->remove);
-        lfos_.push_back(std::move(row));
+        source_list_.addAndMakeVisible(*row.rate);
+        source_list_.addAndMakeVisible(*row.remove);
+    }
+    for (const auto& voice : view_.voices) {
+        add_source(voice.source);
     }
     for (const auto& amount : view_.amounts) {
         auto row = std::make_unique<AmountRow>(amount);
@@ -244,7 +271,7 @@ void ModulationView::rebuild()
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
         amount_list_.addAndMakeVisible(row->destination);
         amount_list_.addAndMakeVisible(row->curve);
-        if (amount.mode == engine::ModulationMode::offset) {
+        if (amount.mode == engine::ModulationMode::offset && !amount.source_unipolar) {
             amount_list_.addAndMakeVisible(row->polarity);
         }
         amount_list_.addAndMakeVisible(row->mode);
@@ -253,16 +280,16 @@ void ModulationView::rebuild()
     }
     resized();
     repaint();
-    // A newly selected LFO, such as one just added, comes into view.
+    // A newly selected Source, such as an LFO just added, comes into view.
     if (view_.selected != revealed_) {
         revealed_ = view_.selected;
-        for (std::size_t n = 0; n < lfos_.size(); ++n) {
-            if (lfos_[n]->id == revealed_) {
+        for (std::size_t n = 0; n < sources_.size(); ++n) {
+            if (sources_[n]->source == revealed_) {
                 const int top = static_cast<int>(n) * (row_height + row_gap);
                 const int bottom = top + row_height + row_gap;
-                const int seen = lfo_view_.getViewPositionY();
-                lfo_view_.setViewPosition(0, std::max(std::min(seen, top),
-                                                      bottom - lfo_view_.getHeight()));
+                const int seen = source_view_.getViewPositionY();
+                source_view_.setViewPosition(
+                    0, std::max(std::min(seen, top), bottom - source_view_.getHeight()));
             }
         }
     }
@@ -271,22 +298,32 @@ void ModulationView::rebuild()
 bool ModulationView::maps_from_elsewhere() const
 {
     return view_.mapping
-           && std::ranges::count(view_.lfos, *view_.mapping, &ModulationModel::LfoView::id) == 0;
+           && std::ranges::none_of(sources_, [this](const std::unique_ptr<SourceRow>& row) {
+                  return row->source == *view_.mapping;
+              });
+}
+
+void ModulationView::show_source(SourceRow& row, const std::string& name)
+{
+    row.name.setButtonText(juce::String(name));
+    row.name.setToggleState(view_.selected == row.source, juce::dontSendNotification);
+    const bool picked = view_.mapping == row.source;
+    row.map.setButtonText(picked ? "Cancel" : "Map");
+    row.map.setToggleState(picked, juce::dontSendNotification);
 }
 
 void ModulationView::show_values()
 {
     add_track_lfo_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
-    for (std::size_t n = 0; n < lfos_.size() && n < view_.lfos.size(); ++n) {
+    // The rows were built for these lists (refresh()).
+    for (std::size_t n = 0; n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
-        LfoRow& row = *lfos_[n];
-        row.name.setButtonText(juce::String(lfo.name + " " + lfo.waveform));
-        row.name.setToggleState(view_.selected == lfo.id, juce::dontSendNotification);
-        row.rate.setValue(lfo.rate_hz, juce::dontSendNotification);
-        const bool picked = view_.mapping == lfo.id;
-        row.map.setButtonText(picked ? "Cancel" : "Map");
-        row.map.setToggleState(picked, juce::dontSendNotification);
+        show_source(*sources_[n], lfo.name + " " + lfo.waveform);
+        sources_[n]->rate->setValue(lfo.rate_hz, juce::dontSendNotification);
+    }
+    for (std::size_t n = 0; n < view_.voices.size(); ++n) {
+        show_source(*sources_[view_.lfos.size() + n], view_.voices[n].name);
     }
     bool relaid = false; // a row has made or lost room for a value moving
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
@@ -324,20 +361,19 @@ void ModulationView::show_values()
     }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
-        panel = "Click a volume, a CV level, a plugin's parameter or a strength to map "
+        panel = "Click a volume, a CV level, a voice's pitch, a plugin's parameter or a "
+                "strength to map "
                 + juce::String::fromUTF8(view_.mapping_source.c_str());
     } else if (view_.selected) {
-        const auto lfo = std::ranges::find(view_.lfos, *view_.selected, &ModulationModel::LfoView::id);
-        if (lfo != view_.lfos.end()) {
-            panel = juce::String(lfo->name) + " mappings";
-        }
+        panel = juce::String(view_.selected_name) + " mappings";
         if (view_.mapping) {
-            panel += ": click a volume, a CV level, a plugin's parameter or a strength";
+            panel += ": click a volume, a CV level, a voice's pitch, a plugin's parameter or a "
+                     "strength";
         } else if (view_.amounts.empty()) {
             panel += ": none (press Map)";
         }
-    } else if (!view_.lfos.empty()) {
-        panel += ": pick an LFO";
+    } else if (!sources_.empty()) {
+        panel += ": pick a Source";
     }
     panel_title_.setText(panel, juce::dontSendNotification);
 }
@@ -346,7 +382,7 @@ void ModulationView::paint(juce::Graphics& g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.1f));
     g.setColour(juce::Colours::grey.withAlpha(0.4f));
-    g.drawVerticalLine(lfo_width + 4, 2.0f, static_cast<float>(getHeight() - 2));
+    g.drawVerticalLine(sources_width + 4, 2.0f, static_cast<float>(getHeight() - 2));
     if (!message_.empty()) {
         g.setColour(juce::Colours::orange);
         g.drawFittedText(juce::String(message_),
@@ -361,7 +397,7 @@ void ModulationView::resized()
     if (!message_.empty()) {
         area.removeFromBottom(row_height);
     }
-    auto left = area.removeFromLeft(lfo_width);
+    auto left = area.removeFromLeft(sources_width);
     area.removeFromLeft(8);
     auto header = left.removeFromTop(title_height);
     add_track_lfo_.setBounds(header.removeFromRight(90));
@@ -381,18 +417,21 @@ void ModulationView::resized()
                      static_cast<int>(rows) * (row_height + row_gap));
         return list.getLocalBounds();
     };
-    left = lay_out(lfo_view_, lfo_list_, left, lfos_.size());
+    left = lay_out(source_view_, source_list_, left, sources_.size());
     area = lay_out(amount_view_, amount_list_, area, amounts_.size());
-    for (auto& row : lfos_) {
+    for (auto& row : sources_) {
         left.removeFromTop(row_gap);
         auto line = left.removeFromTop(row_height);
-        row->remove.setBounds(line.removeFromRight(24));
+        auto end = line.removeFromRight(24);
         line.removeFromRight(4);
         row->map.setBounds(line.removeFromRight(56));
         line.removeFromRight(4);
         row->name.setBounds(line.removeFromLeft(130));
         line.removeFromLeft(4);
-        row->rate.setBounds(line);
+        if (row->rate) {
+            row->rate->setBounds(line);
+            row->remove->setBounds(end);
+        }
     }
     for (auto& row : amounts_) {
         area.removeFromTop(row_gap);
@@ -405,8 +444,10 @@ void ModulationView::resized()
         row->curve.setBounds(line.removeFromRight(120));
         line.removeFromRight(4);
         if (row->strength) {
-            row->polarity.setBounds(line.removeFromRight(64));
-            line.removeFromRight(4);
+            if (row->polarity.isVisible()) {
+                row->polarity.setBounds(line.removeFromRight(64));
+                line.removeFromRight(4);
+            }
             if (row->modulated.isVisible()) {
                 row->modulated.setBounds(line.removeFromRight(text_box_width));
             }

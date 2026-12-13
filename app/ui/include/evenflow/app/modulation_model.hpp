@@ -22,13 +22,14 @@ namespace evenflow::app {
 
 // What the modulation area of the detail area shows and does (LFO-1, MOD-10,
 // UI-5), without widgets: the Project's LFOs and the selected track's, the
-// mapping workflow, and the modulation panel, which lists the selected LFO's
+// voices of its pitch and gate device, which are Sources too (CV-17), the
+// mapping workflow, and the modulation panel, which lists the selected Source's
 // Amounts.
 //
 // To map (MOD-10), the user picks a Source with start_mapping() and then clicks
 // a parameter; the view of that parameter calls the click function for it
-// (click_track_volume(), click_cv_level(), click_amount()) while mapping() is
-// true, instead of moving it. The click makes an Offset of ModulationAmount::default_strength
+// (click_track_volume(), click_cv_level(), click_voice_pitch(), click_amount())
+// while mapping() is true, instead of moving it. The click makes an Offset of ModulationAmount::default_strength
 // and ends the workflow, whether or not it mapped. Until then the user may
 // select other tracks, to get at their parameters (MOD-11).
 //
@@ -66,6 +67,12 @@ public:
         double rate_hz = engine::Lfo::default_rate_hz;
     };
 
+    // The pitch, gate or velocity of a voice (CV-17).
+    struct VoiceView {
+        engine::VoiceSource source;
+        std::string name; // "Voice 1 pitch"
+    };
+
     // A row of the modulation panel (UI-5).
     struct AmountView {
         engine::AmountId id{};
@@ -73,8 +80,10 @@ public:
         std::string destination;
         // -1 to +1, 0 being straight (MOD-4).
         double curve = 0.0;
-        // Whether an Offset takes its Source as going one way (MOD-16).
+        // Whether an Offset takes its Source as going one way (MOD-16); and
+        // whether the Source does anyway, so that there is nothing to choose.
         bool unipolar = false;
+        bool source_unipolar = false;
         engine::ModulationMode mode = engine::ModulationMode::offset;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
@@ -100,12 +109,17 @@ public:
         std::string track_name;
         // The Project's LFOs, then the track's.
         std::vector<LfoView> lfos;
-        // The LFO the panel is for, if one of these is selected.
-        std::optional<engine::ModulatorId> selected;
+        // The pitch, gate and velocity of each voice of the track's pitch and
+        // gate device.
+        std::vector<VoiceView> voices;
+        // The Source the panel is for, if one of these is selected.
+        std::optional<engine::ModulationSource> selected;
+        // Its name in these lists; empty without one.
+        std::string selected_name;
         std::vector<AmountView> amounts;
         // The Source that is picked, which the next parameter clicked maps. It
         // may be on a track that is not the selected one.
-        std::optional<engine::ModulatorId> mapping;
+        std::optional<engine::ModulationSource> mapping;
         // Its name, such as "Drums: LFO 1"; empty without one.
         std::string mapping_source;
     };
@@ -123,21 +137,26 @@ public:
     // Clamped to what an LFO takes.
     std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,
                              Gesture gesture = {});
-    // The LFO the panel lists the Amounts of.
-    void select(engine::ModulatorId lfo) { selected_ = Picked{session_.generation(), lfo}; }
+    // The Source the panel lists the Amounts of.
+    void select(const engine::ModulationSource& source)
+    {
+        selected_ = Picked{session_.generation(), source};
+    }
 
     // ---- Mapping (MOD-10) ---------------------------------------------------
 
-    // Picks the LFO as the Source of the next mapping, and selects it.
-    void start_mapping(engine::ModulatorId lfo);
+    // Picks the Source of the next mapping, and selects it.
+    void start_mapping(const engine::ModulationSource& source);
     void cancel_mapping() noexcept { mapping_.reset(); }
-    // A Source is picked and its LFO is still there.
+    // A Source is picked and is still there.
     [[nodiscard]] bool mapping() const;
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
+    // The same for the pitch of a voice, counted from 0 (CV-17).
+    std::string click_voice_pitch(engine::DeviceId device, std::size_t voice);
     // The same for a plugin's parameter, by the plugin's id for it. Refused on one
     // that cannot be modulated, and while the plugin is not loaded.
     std::string click_plugin_parameter(engine::DeviceId device, std::uint32_t parameter);
@@ -166,8 +185,8 @@ public:
     std::string set_maximum(engine::AmountId amount, double value, Gesture gesture = {});
     // How the mapping bends its Source's output, clamped to -1 to +1 (MOD-4).
     std::string set_curve(engine::AmountId amount, double curve, Gesture gesture = {});
-    // Whether an Offset moves its Destination one way only (MOD-16). Refused on a
-    // Range mapping, where it would do nothing.
+    // Whether an Offset moves its Destination one way only (MOD-16). Refused where
+    // it would do nothing: on a Range mapping, and of a Source that goes one way.
     std::string set_unipolar(engine::AmountId amount, bool unipolar);
     std::string remove_amount(engine::AmountId amount);
     static constexpr std::chrono::milliseconds drag_interval{50};
@@ -190,7 +209,7 @@ public:
 private:
     struct Picked {
         std::uint64_t project = 0;
-        engine::ModulatorId lfo{};
+        engine::ModulationSource source;
     };
 
     // The target's LFOs; null if it is gone.
@@ -215,8 +234,8 @@ private:
     };
     [[nodiscard]] std::optional<Reach> reach_of(
         const engine::ModulationDestination& destination) const;
-    // The LFO, if it is in the open Project.
-    [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
+    // The Source is in the open Project.
+    [[nodiscard]] bool has(const Picked& picked) const;
     // What every click does: ends the workflow, and adds an Offset from the
     // Source to `destination`, or says `gone` if that is not in the Project.
     std::string map_to(const engine::ModulationDestination& destination, const char* gone);

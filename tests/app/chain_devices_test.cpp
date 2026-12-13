@@ -1150,6 +1150,31 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
 
 // ---- The pitch and gate device (CV-10..CV-14) -----------------------------------
 
+TEST_CASE("A voice whose pitch is modulated is marked and shows what is added",
+          "[app][CV-17][MOD-6]")
+{
+    Rig rig;
+    auto& project = rig.session.project();
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    REQUIRE(rig.chain.set_pitch_gate_voices(target, 2).empty());
+    const auto device = rig.midi_track().pitch_gate()->id;
+    CHECK_FALSE(rig.chain.view().pitch_gate->voices.at(1).pitch_modulated);
+
+    const auto amount = project.add_offset(project.add_lfo(rig.midi_track().id),
+                                           VoicePitchDestination{device, 1}, 0.1);
+    project.set_amount_range(amount, 7.0, 7.0);
+    rig.engine.update(project);
+    CHECK(rig.chain.view().pitch_gate->voices.at(1).pitch_modulated);
+    OfflineRenderer renderer(rig.engine, format);
+    (void)renderer.render(3200);
+    const auto voices = rig.chain.view().pitch_gate->voices;
+    REQUIRE(voices.at(1).added_semitones);
+    CHECK(*voices.at(1).added_semitones == Approx(7.0));
+    CHECK_FALSE(voices.at(0).pitch_modulated);
+    CHECK_FALSE(voices.at(0).added_semitones);
+}
+
 TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and removes it",
           "[app][CV-10][PLG-4][UI-4]")
 {

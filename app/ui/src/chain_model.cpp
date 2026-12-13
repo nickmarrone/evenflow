@@ -153,10 +153,17 @@ ChainModel::View ChainModel::view() const
         const engine::PitchGateDevice& device = *pitch_gate;
         PitchGateView shown;
         shown.id = device.id;
-        for (const engine::PitchGateVoiceOutputs& voice : device.voices) {
-            shown.voices.push_back({.pitch = output_of(voice.pitch),
-                                    .gate = output_of(voice.gate),
-                                    .velocity = output_of(voice.velocity)});
+        for (std::size_t n = 0; n < device.voices.size(); ++n) {
+            const engine::PitchGateVoiceOutputs& voice = device.voices[n];
+            const bool modulated =
+                session_.project().amounts_to(engine::VoicePitchDestination{device.id, n}).any();
+            shown.voices.push_back(
+                {.pitch = output_of(voice.pitch),
+                 .gate = output_of(voice.gate),
+                 .velocity = output_of(voice.velocity),
+                 .pitch_modulated = modulated,
+                 .added_semitones = modulated ? engine_.modulated_voice_pitch(device.id, n)
+                                              : std::nullopt});
         }
         shown.allocation = device.allocation;
         shown.reference_note = device.reference_note;

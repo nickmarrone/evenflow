@@ -518,7 +518,8 @@ private:
 };
 
 // Where one voice of the pitch and gate device sends its pitch, gate and
-// velocity (CV-10): a CV output each, or nowhere.
+// velocity (CV-10): a CV output each, or nowhere; and what modulation adds to the
+// pitch (CV-17).
 class PitchGateOutputsCard final : public Card {
 public:
     PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target, std::size_t voice)
@@ -530,6 +531,15 @@ public:
                "the gate is sent to: high while a note is held");
         set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
                "the velocity is sent to; none sends no velocity");
+        added_.setJustificationType(juce::Justification::centredRight);
+        added_.setColour(juce::Label::textColourId, juce::Colours::cyan);
+        added_.setTooltip("What modulation adds to the pitch, in semitones");
+        addChildComponent(added_);
+        // Over the pitch's button while a Source is picked to map (MOD-10).
+        add_button(map_, "Modulates this voice's pitch with the Source picked");
+        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
+        map_.setVisible(false);
     }
 
     int width() const override { return pitch_gate_outputs_width; }
@@ -539,18 +549,31 @@ public:
         if (!view.pitch_gate || voice_ >= view.pitch_gate->voices.size()) {
             return;
         }
+        device_ = view.pitch_gate->id;
         const ChainModel::PitchGateVoiceView& voice = view.pitch_gate->voices[voice_];
         pitch_.update(voice.pitch, view.cv_outputs);
         gate_.update(voice.gate, view.cv_outputs);
         velocity_.update(voice.velocity, view.cv_outputs);
         set_caption("Voice " + juce::String(voice_ + 1) + ": CV outputs",
                     !voice.pitch.found || !voice.gate.found || !voice.velocity.found);
+        // MOD-6: the value moving; there is no control to mark.
+        added_.setVisible(voice.pitch_modulated);
+        if (voice.pitch_modulated) {
+            added_.setText(voice.added_semitones
+                               ? "Pitch " + juce::String(*voice.added_semitones >= 0.0 ? "+" : "")
+                                     + juce::String(*voice.added_semitones, 2) + " st"
+                               : juce::String("Pitch ~"),
+                           juce::dontSendNotification);
+        }
+        map_.setVisible(modulation().mapping());
     }
 
     void resized() override
     {
+        added_.setBounds(first_row().removeFromRight(added_width));
         auto row = second_row();
         const int each = (row.getWidth() - 2 * gap) / 3;
+        map_.setBounds(row.withWidth(each));
         pitch_.setBounds(row.removeFromLeft(each));
         row.removeFromLeft(gap);
         gate_.setBounds(row.removeFromLeft(each));
@@ -558,7 +581,15 @@ public:
         velocity_.setBounds(row);
     }
 
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withTrimmedRight(added_width);
+    }
+
 private:
+    static constexpr int added_width = 120;
+
     void set_up(CvOutputButton& button, ChainModel::PitchGateOutput which,
                 const juce::String& what)
     {
@@ -573,6 +604,9 @@ private:
     CvOutputButton pitch_{"Pitch"};
     CvOutputButton gate_{"Gate"};
     CvOutputButton velocity_{"Velocity"};
+    engine::DeviceId device_{};
+    juce::Label added_;
+    juce::TextButton map_{"Map pitch"};
 };
 
 // A card of labelled sliders for settings of the pitch and gate device, two
@@ -753,8 +787,8 @@ public:
         };
         addAndMakeVisible(level_);
 
-        // Over the slider while an LFO is picked to map (MOD-10).
-        add_button(map_, "Modulates this level with the LFO picked");
+        // Over the slider while a Source is picked to map (MOD-10).
+        add_button(map_, "Modulates this level with the Source picked");
         map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
         map_.onClick = [this] { done(modulation().click_cv_level(device_)); };
         map_.setVisible(false);
