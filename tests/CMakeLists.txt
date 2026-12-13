@@ -86,6 +86,7 @@ add_executable(evenflow_tests
     engine/missing_media_test.cpp
     engine/clock_source_test.cpp
     engine/clock_tempo_test.cpp
+    engine/clock_transport_test.cpp
     engine/midi_clock_test.cpp
     engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp

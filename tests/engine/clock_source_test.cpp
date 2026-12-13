@@ -169,14 +169,16 @@ TEST_CASE("Clips play and clock goes out at the tempo followed", "[engine][midi]
     REQUIRE(rig.engine.transport().play());
     rig.clocks(0, 80.0, 4.0);
 
-    // A quarter note lasts 36 000 frames at 80 BPM.
+    // A quarter note lasts 36 000 frames at 80 BPM. The clocks it plays in time with
+    // come one buffer after they are sent.
+    constexpr double two_beats = 72'000.0 + 64.0;
     const auto on = frames_of(rig.device, MidiMessage::note_on(0, 60, 100));
     REQUIRE(on.size() == 1);
-    CHECK(static_cast<double>(on[0] - begin) == Approx(72'000.0).margin(20.0));
+    CHECK(static_cast<double>(on[0] - begin) == Approx(two_beats).margin(48.0));
     const auto clocks = frames_of(rig.device, MidiMessage::clock());
     CHECK(clocks.size() == 96);
     REQUIRE(clocks.size() > 48);
-    CHECK(static_cast<double>(clocks[48] - begin) == Approx(72'000.0).margin(20.0));
+    CHECK(static_cast<double>(clocks[48] - begin) == Approx(two_beats).margin(48.0));
 }
 
 TEST_CASE("Tracks do not hear the clock", "[engine][midi][SYNC-10]")

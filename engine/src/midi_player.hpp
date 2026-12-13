@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace evenflow::engine {
@@ -57,6 +58,10 @@ public:
     // Ends the clip playing, and its notes on `frame`.
     void stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    // The transport is `ticks` further on than it was about to be, or with a minus
+    // less far: the clip plays on as if it were not.
+    void move(Tick ticks) noexcept EVENFLOW_REALTIME;
+
     // Plays the ticks [from, to) of `block`, putting each note's start and end
     // on its frame in `out` (SYNC-6, PLG-24). `clip` is the clip playing, as the
     // track's graph now has it.
@@ -71,7 +76,7 @@ public:
     [[nodiscard]] double progress(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME;
 
 private:
-    static constexpr Tick not_sounding = -1;
+    static constexpr Tick not_sounding = std::numeric_limits<Tick>::min();
 
     void end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
         EVENFLOW_REALTIME;

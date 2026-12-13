@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/incoming_clock.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
@@ -21,17 +22,42 @@ namespace evenflow::engine {
 // skips nothing. While stopped, the range is empty.
 class TransportBlock {
 public:
-    constexpr TransportBlock(bool playing, bool starts, TickPosition start, TickRate rate,
-                             std::uint32_t frames, Tick first_tick, Tick end_tick) noexcept
-        : playing_(playing), starts_(starts), start_(start), rate_(rate), frames_(frames),
-          first_tick_(first_tick), end_tick_(end_tick)
+    // What is new in a block, besides the time that passes.
+    struct Events {
+        bool starts = false;
+        std::uint32_t lead_in = 0;
+        bool halts = false;
+        Tick moved = 0;
+        bool launches_wait = false;
+        bool loses_clock = false;
+    };
+
+    constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
+                             std::uint32_t frames, Tick first_tick, Tick end_tick,
+                             const Events& events) noexcept
+        : playing_(playing), start_(start), rate_(rate), frames_(frames),
+          first_tick_(first_tick), end_tick_(end_tick), events_(events)
     {
     }
 
     [[nodiscard]] constexpr bool playing() const noexcept { return playing_; }
-    // Whether playing starts with this block's first sample: from a stop, or from
-    // another song position than the one the last block led to (CV-32).
-    [[nodiscard]] constexpr bool starts() const noexcept { return starts_; }
+    // Whether playing starts in this block: from a stop, or from another song
+    // position than the one the last block led to (CV-32).
+    [[nodiscard]] constexpr bool starts() const noexcept { return events_.starts; }
+    // The sample it starts on: the first, unless an incoming clock says when
+    // (SYNC-12). Until then nothing sounds, and the position is that much before
+    // the one it starts from, so it may be before tick 0.
+    [[nodiscard]] constexpr std::uint32_t lead_in() const noexcept { return events_.lead_in; }
+    // Whether what the last block played has stopped, even if this one plays again.
+    [[nodiscard]] constexpr bool halts() const noexcept { return events_.halts; }
+    // How many ticks later, or with a minus earlier, the song position is than the
+    // last block led to, while what plays goes on (SYNC-12).
+    [[nodiscard]] constexpr Tick moved() const noexcept { return events_.moved; }
+    // Whether launches wait, the transport being stopped, for the incoming clock to
+    // start (TR-3).
+    [[nodiscard]] constexpr bool launches_wait() const noexcept { return events_.launches_wait; }
+    // Whether the clock followed has now been gone for a second (SYNC-13). Told once.
+    [[nodiscard]] constexpr bool loses_clock() const noexcept { return events_.loses_clock; }
     // The position of the block's first sample.
     [[nodiscard]] constexpr TickPosition start() const noexcept { return start_; }
     // The sample rate and tempo for the whole block.
@@ -56,12 +82,12 @@ public:
 
 private:
     bool playing_;
-    bool starts_;
     TickPosition start_;
     TickRate rate_;
     std::uint32_t frames_;
     Tick first_tick_;
     Tick end_tick_;
+    Events events_;
 };
 
 // The transport as last reported by the audio thread, for display. The
@@ -70,6 +96,8 @@ struct TransportState {
     bool playing = false;
     Tick tick = 0; // the whole tick of the next block's first sample
     Tempo tempo;
+    // Plays on without the clock it followed (SYNC-13).
+    bool clock_lost = false;
 };
 
 // The one transport that drives the Project (TR-1): play, stop, the musical
@@ -80,6 +108,12 @@ struct TransportState {
 // an atomic; the audio thread applies them at the start of its next block,
 // so they take effect at once (TR-4) without locks (RT-1). The audio thread
 // reports back through atomics, read with state().
+//
+// With a clock source, its messages start, stop and place the transport too
+// (SYNC-12), and while it plays the transport keeps in time with the source's
+// clocks, not only at their tempo: it plays a little faster or slower whenever it
+// is more than a millisecond off. Played on its own, it keeps in time with
+// whichever clock is nearest.
 class Transport {
 public:
     Transport() = default;
@@ -94,6 +128,9 @@ public:
     // Starts playing from the current position. Returns false if too many
     // commands are already waiting for the audio thread (nothing is sent).
     bool play() noexcept;
+    // The same for a launch (TR-3). With a clock source that does not play, it
+    // starts when that does (SYNC-12), unless stop() comes first.
+    bool play_for_launch() noexcept;
     // Halts playback where it is; while already stopped, returns the position
     // to tick 0 (TR-2). Each call is one command: two calls before the next
     // block still stop and then return to the start. Returns false if too
@@ -114,19 +151,32 @@ public:
     // ---- Audio thread --------------------------------------------------------
 
     // Applies the commands and tempo sent since the last block, then plays (or
-    // not) `frames` samples, advancing the position. A clock source's tempo,
-    // `followed`, counts in place of the one set, which stays for when there is
-    // none (SYNC-10). Returns what happened over the block. Never allocates,
-    // locks or waits (RT-1).
+    // not) `frames` samples, advancing the position. `clock` is the clock source,
+    // if there is one, after it took the same block. Its tempo counts in place of
+    // the one set, which stays for when there is none (SYNC-10). Returns what
+    // happened over the block. Never allocates, locks or waits (RT-1).
     [[nodiscard]] TransportBlock process(std::uint32_t frames,
-                                         std::optional<Tempo> followed = std::nullopt) noexcept
+                                         const IncomingClock* clock = nullptr) noexcept
         EVENFLOW_REALTIME;
 
 private:
-    enum class Command : std::uint8_t { play, stop };
+    enum class Command : std::uint8_t { play, play_for_launch, stop };
 
-    void apply(Command command) noexcept;
-    void publish() noexcept;
+    void apply(Command command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
+    // Starts where the clock source is, if that plays, or else from the position.
+    void start_playing(const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
+    void halt() noexcept EVENFLOW_REALTIME;
+    // From `position`, with its ticks yet to sound.
+    void place(TickPosition position) noexcept EVENFLOW_REALTIME;
+    // What the clock source did in this block.
+    void obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME;
+    // The tempo that keeps in time with the clock source, whose own is `tempo`.
+    [[nodiscard]] Tempo keep_in_time(const IncomingClock* clock, Tempo tempo,
+                                     std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // How many ticks the transport is behind the clock source.
+    [[nodiscard]] double behind(const IncomingClock::Position& source) const noexcept
+        EVENFLOW_REALTIME;
+    void publish(Tempo tempo) noexcept EVENFLOW_REALTIME;
 
     // UI to audio thread.
     SpscQueue<Command, 64> commands_;
@@ -134,6 +184,7 @@ private:
 
     // Audio thread to UI.
     std::atomic<bool> published_playing_{false};
+    std::atomic<bool> published_clock_lost_{false};
     std::atomic<Tick> published_tick_{0};
     std::atomic<std::int32_t> published_tempo_{Tempo{}.hundredths_of_bpm()};
     static_assert(std::atomic<Tick>::is_always_lock_free);
@@ -148,6 +199,16 @@ private:
     TickPosition position_;
     // The first tick whose events have not sounded yet.
     Tick next_tick_ = 0;
+    // What to tell of the block being processed.
+    TransportBlock::Events events_;
+    // A launch waits for the clock source to play.
+    bool launch_waits_ = false;
+    // Playing in time with the clock source, `apart_` ticks, a whole number of
+    // clocks, ahead of where it is: not 0 only if it did not start the transport.
+    bool in_time_ = false;
+    Tick apart_ = 0;
+    bool catching_up_ = false; // or waiting for it
+    bool clock_lost_ = false;
 };
 
 } // namespace evenflow::engine

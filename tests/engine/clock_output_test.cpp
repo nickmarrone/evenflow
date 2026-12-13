@@ -15,6 +15,7 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -38,6 +39,7 @@ using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DeviceId;
 using evenflow::engine::Engine;
 using evenflow::engine::LoopbackDevice;
+using evenflow::engine::MidiMessage;
 using evenflow::engine::Project;
 using evenflow::engine::TrackId;
 using evenflow::test::Tap;
@@ -66,7 +68,9 @@ const float high = sample(ClockDevice::high_volts);
 // An Audio Track with a clock device sending to "Clock" (10 V span, channel
 // 2), an engine and the loopback device around it.
 struct Rig {
-    Rig() : project(folder.path(), 1), track(project.add_audio_track("Clock track"))
+    explicit Rig(const AudioFormat& used = format)
+        : project(folder.path(), 1), track(project.add_audio_track("Clock track")),
+          device(tap, used)
     {
         project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
         device_id = project.add_device(track, ClockDevice{.output = "Clock"});
@@ -123,7 +127,7 @@ struct Rig {
     DeviceId device_id{};
     Engine engine;
     Tap tap{engine};
-    LoopbackDevice device{tap, format};
+    LoopbackDevice device;
 };
 
 } // namespace
@@ -559,6 +563,34 @@ TEST_CASE("Moving the song position while playing sends a reset pulse", "[engine
     CHECK(rig.tap.output(reset_channel, rise - 1) == 0.0f);
     CHECK(rig.all(reset_channel, rise, moved + reset_frames, high));
     CHECK(rig.all(reset_channel, moved + reset_frames, moved + 4096, 0.0f));
+}
+
+TEST_CASE("The clock, reset and run outputs start on the frame an incoming clock says",
+          "[engine][CV-32][SYNC-12]")
+{
+    Rig rig{AudioFormat{.sample_rate = 48000.0,
+                        .max_block_frames = block_frames,
+                        .input_channels = 5,
+                        .output_channels = 5,
+                        .midi_output_ports = 0,
+                        .midi_input_ports = 1}};
+    use_reset_and_run(rig);
+    rig.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    rig.update();
+    constexpr std::size_t start = 1000;
+    // The device brings each one buffer late.
+    rig.device.send_midi(0, 0, MidiMessage::start());
+    for (std::size_t n = 0; n < 8; ++n) {
+        rig.device.send_midi(0, start - block_frames + n * 1000, MidiMessage::clock());
+    }
+    rig.run(8192);
+    CHECK(rig.all(clock_channel, 0, start, 0.0f));
+    CHECK(rig.all(reset_channel, 0, start, 0.0f));
+    CHECK(rig.all(run_channel, 0, start, 0.0f));
+    CHECK(rig.tap.output(clock_channel, start) == high);
+    CHECK(rig.all(reset_channel, start, start + reset_frames, high));
+    CHECK(rig.all(reset_channel, start + reset_frames, 8192, 0.0f));
+    CHECK(rig.all(run_channel, start, 8192, high));
 }
 
 TEST_CASE("Reset and run work without a clock output, and alone", "[engine][CV-32]")

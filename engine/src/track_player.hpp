@@ -39,8 +39,8 @@ struct ClipNode {
 // of its boundary, inside a block; one asked for without quantization, on the
 // first frame of the block.
 //
-// In each block: the launches and stops asked for, then begin_block(), then
-// render_midi() for a MIDI Track, then render_audio(), in one call or several.
+// In each block: follow_transport(), the launches and stops asked for, then
+// begin_block(), then render_midi() for a MIDI Track, then render_audio(), in one call or several.
 // `clips` are always the track's, in the graph being rendered: the player knows a
 // clip by its id, so a newer graph (RT-2) carries it over as it is.
 //
@@ -50,10 +50,17 @@ class TrackPlayer {
 public:
     // Asked for at tick `asked`: plays `clip` from its start marker, in place of
     // the clip playing until then, from the next boundary of `step` ticks, or at
-    // once if `step` is 0. An inactive clip does nothing (AUD-46).
-    void launch(const ClipNode& clip, Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+    // once if `step` is 0. Without `asked`, it waits for the transport to play, as
+    // if asked for then (TR-3). An inactive clip does nothing (AUD-46).
+    void launch(const ClipNode& clip, std::optional<Tick> asked, Tick step) noexcept
+        EVENFLOW_REALTIME;
     // The same for stopping the clip playing.
-    void stop(Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+    void stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
+
+    // First in each block: a clip that played stops if the transport did, and goes
+    // on if the song position moved under it, when what waits does so for a
+    // boundary from there (SYNC-12).
+    void follow_transport(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
 
     // After an edit: goes on with `clips`. The clip playing takes up its new
     // settings, or stops if it is gone or no longer active; a launch of such a
@@ -64,7 +71,8 @@ public:
     void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Finds where in `block` the boundary waited for falls, if it does. A stopped
-    // transport stops the clip playing and drops what waits (TR-2).
+    // transport stops the clip playing and drops what waits (TR-2), unless that
+    // waits for it to play.
     void begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // A MIDI Track's notes of the whole block.
     void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
@@ -95,11 +103,13 @@ private:
         enum class Kind : std::uint8_t { none, launch, stop };
         Kind kind = Kind::none;
         ClipId clip{}; // for a launch
-        Tick tick = 0; // for one that waits: its boundary
+        Tick step = 0; // for one that waits: ticks between the boundaries it may take
+        Tick tick = 0; // and its boundary,
+        bool held = false; // which is not known until the transport plays
     };
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
 
-    void ask(Action action, Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+    void ask(Action action, std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
     // `action`, which this empties, on the frame about to be rendered.
     void carry_out(Action& action, std::span<const ClipNode> clips,
                    std::size_t fade_frames) noexcept EVENFLOW_REALTIME;

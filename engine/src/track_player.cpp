@@ -28,27 +28,47 @@ const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept
 
 } // namespace
 
-void TrackPlayer::ask(Action action, Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+void TrackPlayer::ask(Action action, std::optional<Tick> asked, Tick step) noexcept
+    EVENFLOW_REALTIME
 {
-    if (step > 0) {
+    action.step = step;
+    if (!asked) {
         waiting_ = action;
-        waiting_.tick = next_launch_boundary(asked, step);
+        waiting_.held = true;
+    } else if (step > 0) {
+        waiting_ = action;
+        waiting_.tick = next_launch_boundary(*asked, step);
     } else {
         waiting_ = {};
         now_ = action;
     }
 }
 
-void TrackPlayer::launch(const ClipNode& clip, Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+void TrackPlayer::launch(const ClipNode& clip, std::optional<Tick> asked, Tick step) noexcept
+    EVENFLOW_REALTIME
 {
     if (clip.active) {
         ask({.kind = Action::Kind::launch, .clip = clip.id}, asked, step);
     }
 }
 
-void TrackPlayer::stop(Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+void TrackPlayer::stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME
 {
     ask({.kind = Action::Kind::stop}, asked, step);
+}
+
+void TrackPlayer::follow_transport(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    if (block.halts()) {
+        waiting_ = {};
+        now_ = {.kind = Action::Kind::stop};
+    }
+    if (block.moved() != 0) {
+        midi_.move(block.moved());
+        if (waiting_.kind != Action::Kind::none) {
+            waiting_.tick = next_launch_boundary(block.first_tick(), waiting_.step);
+        }
+    }
 }
 
 void TrackPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
@@ -81,14 +101,25 @@ void TrackPlayer::fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
 {
     if (!block.playing()) {
-        waiting_ = {};
+        if (!waiting_.held || !block.launches_wait()) {
+            waiting_ = {};
+        }
         now_ = {.kind = Action::Kind::stop};
+    } else if (waiting_.held) {
+        waiting_.tick = next_launch_boundary(block.first_tick(), waiting_.step);
+        waiting_.held = false;
+    } else if (now_.kind == Action::Kind::launch && waiting_.kind == Action::Kind::none
+               && block.lead_in() > 0) {
+        // At once is when the transport starts.
+        waiting_ = now_;
+        waiting_.tick = block.first_tick();
+        now_ = {};
     }
     if (now_.kind == Action::Kind::stop && !playing()) {
         now_ = {};
     }
     due_in_ = not_due;
-    if (waiting_.kind == Action::Kind::none) {
+    if (waiting_.kind == Action::Kind::none || waiting_.held) {
         return;
     }
     if (waiting_.tick < block.first_tick()) {

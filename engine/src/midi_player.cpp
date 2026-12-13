@@ -52,6 +52,16 @@ void MidiPlayer::stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_RE
     position_ = 0;
 }
 
+void MidiPlayer::move(Tick ticks) noexcept EVENFLOW_REALTIME
+{
+    anchor_transport_ += ticks;
+    for (Tick& end : ends_at_) {
+        if (end != not_sounding) {
+            end += ticks;
+        }
+    }
+}
+
 void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const MidiClipNode& clip,
                         BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
