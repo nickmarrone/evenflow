@@ -270,6 +270,14 @@ add_test(NAME third-party.notices
 )
 set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
 
+# Every requirement and acceptance scenario of milestone 1 must say what checks
+# it in docs/spec/m1/coverage.md, and the tests it names must be there.
+add_test(NAME spec.coverage
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/check_requirement_coverage.cmake"
+)
+set_tests_properties(spec.coverage PROPERTIES LABELS "spec")
+
 # RealtimeSanitizer self-check (RT-1): an allocation inside a function marked
 # EVENFLOW_REALTIME must be reported. Only meaningful where the sanitizer is on.
 if(EVENFLOW_SANITIZER STREQUAL "realtime")

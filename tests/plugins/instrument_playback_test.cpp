@@ -360,7 +360,7 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
 }
 
 TEST_CASE("A clip imported from a MIDI file plays an instrument, each note at its offset",
-          "[engine][MID-2][PLG-24][PLG-4][test_plugins][TEST-5]")
+          "[engine][MID-2][PLG-24][PLG-4][test_plugins][TEST-5][acceptance][scenario-3]")
 {
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     const bool vst3 = format == tp::Format::vst3;

@@ -1603,7 +1603,8 @@ TEST_CASE("A damaged MIDI input is refused", "[engine][TRK-10][TRK-11][PRJ-2]")
 // its steps, and what is on the disk then is what a crash at that point would
 // leave. (The flushes carry it through a power cut; the order is checked.)
 
-TEST_CASE("A save killed at any point leaves a Project that opens", "[engine][PRJ-10]")
+TEST_CASE("A save killed at any point leaves a Project that opens",
+          "[engine][PRJ-10][acceptance][scenario-9]")
 {
     FullProject full;
     save_project(full.project);

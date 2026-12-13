@@ -95,7 +95,7 @@ struct Rig {
 } // namespace
 
 TEST_CASE("One LFO drives a track's volume and a CV output at once, the CV in the LFO's shape",
-          "[engine][CV-20][CV-5][MOD-13][MOD-2][TEST-2][LFO-1]")
+          "[engine][CV-20][CV-5][MOD-13][MOD-2][TEST-2][LFO-1][acceptance][scenario-4]")
 {
     // Acceptance scenario 4, its volume and CV output.
     Rig rig(5.0);

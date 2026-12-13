@@ -156,7 +156,8 @@ void check_every_destination(const Project& project, TrackId track, ClipId clip,
 } // namespace
 
 TEST_CASE("One LFO drives a volume, a CLAP and a VST3 parameter and a CV output at once",
-          "[engine][MOD-2][MOD-3][MOD-13][PLG-23][CV-5][TEST-2][test_plugins][TEST-5]")
+          "[engine][MOD-2][MOD-3][MOD-13][PLG-23][CV-5][TEST-2][test_plugins][TEST-5]"
+          "[acceptance][scenario-4]")
 {
     const Everywhere everywhere;
     check_every_destination(everywhere.project, everywhere.track, everywhere.clip,
@@ -164,7 +165,7 @@ TEST_CASE("One LFO drives a volume, a CLAP and a VST3 parameter and a CV output 
 }
 
 TEST_CASE("A Project that uses everything opens as it was saved, and plays the same",
-          "[engine][PRJ-3][MOD-2][PLG-23][CV-5][test_plugins][TEST-5]")
+          "[engine][PRJ-3][MOD-2][PLG-23][CV-5][test_plugins][TEST-5][acceptance][scenario-9]")
 {
     Everywhere everywhere;
     Project& project = everywhere.project;

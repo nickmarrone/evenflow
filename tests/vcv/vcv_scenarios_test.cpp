@@ -91,7 +91,7 @@ double note_hertz(int note)
 // -0.08 V) before it reaches its oscillator. What the oscillators get also comes
 // back, as a meter would read it, and so do the gates and Main's left side.
 TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio click",
-          "[vcv][chord][TEST-3][CV-3][CV-6][CV-10][CV-11][CV-13]")
+          "[vcv][chord][TEST-3][CV-3][CV-6][CV-10][CV-11][CV-13][acceptance][scenario-5]")
 {
     // Acceptance scenario 5.
     constexpr std::size_t voices = 4;
@@ -205,7 +205,7 @@ TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio
 // own SEQ3, with its clock and reset inputs on two of the app's outputs. Its
 // steps send 0 to 7 V back, so each step can be told by its voltage.
 TEST_CASE("Clock and reset drive Rack's sequencer for ten minutes without losing a step",
-          "[vcv][sequencer][TEST-3][CV-30][CV-31][CV-32][CV-33]")
+          "[vcv][sequencer][TEST-3][CV-30][CV-31][CV-32][CV-33][acceptance][scenario-6]")
 {
     // Acceptance scenario 6.
     constexpr std::uint32_t clock_out = 2;

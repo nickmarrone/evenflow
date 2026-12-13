@@ -289,7 +289,7 @@ TEST_CASE("Launching again and again never runs out of stretchers", "[engine][AU
 }
 
 TEST_CASE("A 4-bar loop at 95 BPM stays in time at 120 BPM for 64 bars in High quality",
-          "[engine][AUD-30][AUD-34][AUD-41]")
+          "[engine][AUD-30][AUD-34][AUD-41][acceptance][scenario-1]")
 {
     // 4 bars at 95 BPM, with a burst of tone on each of the 16 beats.
     constexpr std::size_t beats = 16;

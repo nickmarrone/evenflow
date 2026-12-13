@@ -197,7 +197,7 @@ TEST_CASE("Tracks do not hear the clock", "[engine][midi][SYNC-10]")
 }
 
 TEST_CASE("An Evenflow that follows another settles within two beats of a jump of its tempo",
-          "[engine][midi][SYNC-11]")
+          "[engine][midi][SYNC-11][acceptance][scenario-7]")
 {
     Rig leader;
     leader.follow("");

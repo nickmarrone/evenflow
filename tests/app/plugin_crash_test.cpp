@@ -121,7 +121,7 @@ private:
 } // namespace
 
 TEST_CASE("The chain shows a crashed plugin, and reloads that one",
-          "[app][PLG-12][UI-22][test_plugins]")
+          "[app][PLG-12][UI-22][test_plugins][acceptance][scenario-8]")
 {
     Rig rig;
     const DeviceId one = rig.add_effect();

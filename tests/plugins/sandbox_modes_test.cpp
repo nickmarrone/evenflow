@@ -528,7 +528,7 @@ TEST_CASE("In one Sandbox, the plugins of every track are silenced when it dies"
 }
 
 TEST_CASE("A plugin that crashes leaves the plugins in other Sandboxes playing",
-          "[engine][PLG-10][PLG-12][RT-1][test_plugins][TEST-5]")
+          "[engine][PLG-10][PLG-12][RT-1][test_plugins][TEST-5][acceptance][scenario-8]")
 {
     constexpr std::size_t frames = 6 * block;
     const Plugins installed("Acme", "Bolt", "Acme");
