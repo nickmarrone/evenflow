@@ -151,6 +151,10 @@ public:
     // The position `samples` samples (>= 0) after `from`.
     [[nodiscard]] TickPosition advance(TickPosition from, std::int64_t samples) const noexcept;
 
+    // The position `samples` samples (>= 0) before tick `t`, from which `t` is
+    // exactly that far. It may be before tick 0.
+    [[nodiscard]] TickPosition before(Tick t, std::uint32_t samples) const noexcept;
+
     // How many samples after `from` an event at tick `t` sounds: the first
     // sample whose position is at or after t (TR-6). 0 if `from` is already at
     // or past t.

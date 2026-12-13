@@ -184,6 +184,23 @@ TEST_CASE("An event at tick t falls on the first sample at or after t", "[engine
     CHECK(failures == 0);
 }
 
+TEST_CASE("A position samples before a tick reaches it on that sample", "[engine][TR-6]")
+{
+    const Tempo tempo = GENERATE(Tempo::from_bpm(20.0), Tempo::from_bpm(120.0),
+                                 Tempo::from_bpm(999.0), Tempo::from_bpm(97.13));
+    const TickRate rate(44'100, tempo);
+    for (const Tick tick : {Tick{0}, Tick{3'360}, 100'000 * ticks_per_quarter_note}) {
+        for (const std::uint32_t samples : {0u, 1u, 63u, 8'191u}) {
+            CAPTURE(tempo.hundredths_of_bpm(), tick, samples);
+            const TickPosition from = rate.before(tick, samples);
+            CHECK(from.fraction >= 0);
+            CHECK(from.fraction < rate.fraction_denominator());
+            CHECK(rate.advance(from, samples) == TickPosition{tick, 0});
+            CHECK(rate.samples_until(from, tick) == samples);
+        }
+    }
+}
+
 TEST_CASE("A tick that falls exactly on a sample sounds on that sample", "[engine][TR-6]")
 {
     // At 120 BPM and 48 kHz a quarter note is exactly 24 000 samples.

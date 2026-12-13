@@ -45,6 +45,13 @@ TickPosition TickRate::advance(TickPosition from, std::int64_t samples) const no
                         .fraction = steps % denominator_};
 }
 
+TickPosition TickRate::before(Tick t, std::uint32_t samples) const noexcept
+{
+    const std::int64_t steps = std::int64_t{samples} * numerator_;
+    const std::int64_t ticks = divide_rounding_up(steps, denominator_);
+    return TickPosition{.tick = t - ticks, .fraction = ticks * denominator_ - steps};
+}
+
 std::int64_t TickRate::samples_until(TickPosition from, Tick t) const noexcept
 {
     if (t <= from.tick) {
