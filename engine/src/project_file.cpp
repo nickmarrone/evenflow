@@ -1087,9 +1087,18 @@ private:
             amount.destination = CvLevelDestination{DeviceId{whole_number(destination, "device")}};
         } else if (kind == "amount") {
             amount.destination = AmountDestination{AmountId{whole_number(destination, "amount")}};
+        } else if (kind == "plugin_parameter") {
+            const std::uint64_t parameter = whole_number(destination, "parameter");
+            if (parameter > std::numeric_limits<std::uint32_t>::max()) {
+                invalid(member(destination, "parameter"), "a plugin has no such parameter");
+            }
+            amount.destination =
+                PluginParameterDestination{DeviceId{whole_number(destination, "device")},
+                                           static_cast<std::uint32_t>(parameter)};
         } else {
             invalid(member(destination, "kind"),
-                    "a Destination's kind is \"track_volume\", \"cv_level\" or \"amount\"");
+                    "a Destination's kind is \"track_volume\", \"cv_level\", \"amount\" or "
+                    "\"plugin_parameter\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1345,6 +1354,11 @@ std::string project_document(const Project& project)
             } else if (const auto* moved = std::get_if<AmountDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("amount"));
                 destination.add("amount", id_value(moved->amount));
+            } else if (const auto* parameter =
+                           std::get_if<PluginParameterDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("plugin_parameter"));
+                destination.add("device", id_value(parameter->device));
+                destination.add("parameter", Value::integer(parameter->parameter));
             }
             // Only where they are not as an Amount starts (MOD-4, MOD-16).
             if (amount.curve != 0.0) {

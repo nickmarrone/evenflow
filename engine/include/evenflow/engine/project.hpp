@@ -679,7 +679,7 @@ public:
     // Puts `device` at the end of the track's chain, with a new id. One that
     // takes the Instrument position (takes_instrument_position()) goes there
     // instead, first in the chain, replacing the one there; only a MIDI Track
-    // has that position (PLG-4).
+    // has that position (PLG-4). The Amounts that reached the one replaced go.
     DeviceId add_device(TrackId track, Device device);
     // Puts an instrument plugin in the MIDI Track's Instrument position, and an
     // audio effect at the end of the chain: std::invalid_argument for a plugin
@@ -689,7 +689,8 @@ public:
 
     // Removes the Device, and the Amounts that reach it (MOD-12).
     void remove_device(TrackId track, DeviceId device);
-    // Empties the track's Instrument position, whatever is there, if anything.
+    // Empties the track's Instrument position, whatever is there, if anything;
+    // the Amounts that reach it go too.
     void remove_instrument(TrackId track);
     // Moves the Device to position `index` in the chain (TRK-2), the others
     // keeping their order. The Instrument position stays first: the Device in

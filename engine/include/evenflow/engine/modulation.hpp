@@ -36,8 +36,7 @@ struct Lfo {
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };
 
-// A Destination: what Modulation Amounts move. Main's volume and plugin
-// parameters join these later.
+// A Destination: what Modulation Amounts move. Main's volume joins these later.
 
 // A track's volume (MIX-6).
 struct TrackVolumeDestination {
@@ -58,8 +57,18 @@ struct AmountDestination {
 
     friend bool operator==(const AmountDestination&, const AmountDestination&) = default;
 };
-using ModulationDestination =
-    std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination>;
+// A parameter of a plugin (PLG-20), by the id the plugin gives it. Its values are
+// the plugin's plain ones. It does nothing while the plugin is missing, or where
+// the plugin takes no modulation for it.
+struct PluginParameterDestination {
+    DeviceId device{};
+    std::uint32_t parameter = 0;
+
+    friend bool operator==(const PluginParameterDestination&,
+                           const PluginParameterDestination&) = default;
+};
+using ModulationDestination = std::variant<TrackVolumeDestination, CvLevelDestination,
+                                           AmountDestination, PluginParameterDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
@@ -87,8 +96,8 @@ struct ModulationAmount {
     double strength = default_strength;
     // A Range mapping's (MOD-3): where the Source's lowest and highest output put
     // the Destination, in its own units: a volume in dB, -infinity for silence, a
-    // CV level in volts, or an Amount's strength. The minimum may be above the
-    // maximum. An Offset has 0.
+    // CV level in volts, an Amount's strength, or a plugin parameter's plain value.
+    // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;
     // How the Source's output is bent on its way (MOD-4): 0 is straight.

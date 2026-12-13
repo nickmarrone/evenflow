@@ -219,7 +219,8 @@ std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
                 .value = record.value,
                 .stepped = (record.flags & sandbox_protocol::parameter_stepped) != 0,
                 .hidden = (record.flags & sandbox_protocol::parameter_hidden) != 0,
-                .read_only = (record.flags & sandbox_protocol::parameter_read_only) != 0});
+                .read_only = (record.flags & sandbox_protocol::parameter_read_only) != 0,
+                .modulatable = (record.flags & sandbox_protocol::parameter_modulatable) != 0});
         }
         next += count;
         if (count == 0) {
@@ -418,6 +419,14 @@ bool Sandbox::add_event(SandboxSlot slot, const PluginEvent& event) noexcept EVE
     }
     memory.events[memory.event_count++] = event;
     return true;
+}
+
+std::uint32_t Sandbox::event_room(SandboxSlot slot) const noexcept EVENFLOW_REALTIME
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity
+               ? event_capacity - std::min(shared_->slots[index].event_count, event_capacity)
+               : 0;
 }
 
 void Sandbox::submit() noexcept EVENFLOW_REALTIME

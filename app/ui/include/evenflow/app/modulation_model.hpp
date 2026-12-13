@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/undo_history.hpp>
@@ -137,22 +138,30 @@ public:
     std::string click_track_volume(engine::TrackId track);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
+    // The same for a plugin's parameter, by the plugin's id for it. Refused on one
+    // that takes no modulation, and while the plugin is not loaded.
+    std::string click_plugin_parameter(engine::DeviceId device, std::uint32_t parameter);
     // The same for the strength of another mapping, or of one of the Source's own
     // (MOD-7). Refused on a Range mapping, which has none.
     std::string click_amount(engine::AmountId amount);
+
+    // Where the parameter panel of a plugin gets its parameters, sends its values
+    // and maps (PLG-20). The model must outlive it.
+    [[nodiscard]] ParameterSource parameter_source();
 
     // ---- The panel (UI-5) ---------------------------------------------------
 
     // Makes the mapping an Offset or a Range mapping (MOD-10). One that becomes a
     // Range mapping covers what it covered as an Offset, around the control's
     // value; one that becomes an Offset moves the Destination as far as before.
-    // Refused if the Destination has another Range mapping (MOD-5).
+    // Refused if the Destination has another Range mapping (MOD-5), or is the
+    // parameter of a plugin that is not loaded: its range is not known.
     std::string set_mode(engine::AmountId amount, engine::ModulationMode mode);
     // An Offset's strength, clamped to -1 to +1. Refused while a Range mapping
     // drives it (MOD-5).
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
     // A Range mapping's ends, as values of their controls, held to what those
-    // reach.
+    // reach. Refused, too, for a plugin that is not loaded.
     std::string set_minimum(engine::AmountId amount, double value, Gesture gesture = {});
     std::string set_maximum(engine::AmountId amount, double value, Gesture gesture = {});
     // How the mapping bends its Source's output, clamped to -1 to +1 (MOD-4).
@@ -191,14 +200,19 @@ private:
     // Changes one end of a Range mapping.
     std::string set_end(engine::AmountId amount, double engine::ModulationAmount::*end,
                         double value, Gesture gesture);
+    // What the panel calls a Destination.
+    [[nodiscard]] std::string destination_name(
+        const engine::ModulationDestination& destination) const;
     // How far a Destination goes, its control, and where that is now. One that
-    // is in the Project.
+    // is in the Project; nullopt for the parameter of a plugin that is not loaded,
+    // which alone knows.
     struct Reach {
         engine::DestinationRange range;
         ControlSpec control;
         double setting = 0.0; // in the units of the document
     };
-    [[nodiscard]] Reach reach_of(const engine::ModulationDestination& destination) const;
+    [[nodiscard]] std::optional<Reach> reach_of(
+        const engine::ModulationDestination& destination) const;
     // The LFO, if it is in the open Project.
     [[nodiscard]] const engine::Lfo* lfo(const Picked& picked) const;
     // What every click does: ends the workflow, and adds an Offset from the

@@ -18,6 +18,7 @@ constexpr int top_height = 30;
 constexpr int said_height = 22;
 constexpr int gap = 6;
 constexpr int name_width = 150;
+constexpr int modulated_width = 64;
 
 } // namespace
 
@@ -25,8 +26,8 @@ constexpr int name_width = 150;
 // and one range; a row for another is made anew.
 class ParameterPanel::Row final : public juce::Component {
 public:
-    Row(ParameterPanelModel::Row row, std::function<void(std::uint32_t, double)> edited)
-        : id_(row.id), range_(row.control), slider_(row.control), edited_(std::move(edited))
+    Row(const ParameterPanelModel::Row& row, ParameterPanel& panel)
+        : id_(row.id), range_(row.control), slider_(row.control)
     {
         name_.setText(juce::String(row.name), juce::dontSendNotification);
         name_.setTooltip(row.module.empty() ? juce::String(row.name)
@@ -42,8 +43,17 @@ public:
         keep_focus_away(slider_);
         slider_.setTooltip("Double-click for the default");
         slider_.setValue(row.value, juce::dontSendNotification);
-        slider_.onValueChange = [this] { edited_(id_, slider_.getValue()); };
+        slider_.onValueChange = [this, &panel] { panel.edited(id_, slider_.getValue()); };
         addAndMakeVisible(slider_);
+
+        modulated_.setJustificationType(juce::Justification::centredRight);
+        addChildComponent(modulated_);
+        // Over the slider while an LFO is picked to map (MOD-10).
+        map_.setTooltip("Modulates this parameter with the LFO picked");
+        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map_.onClick = [this, &panel] { panel.mapped(id_); };
+        keep_focus_away(map_);
+        addChildComponent(map_);
     }
 
     [[nodiscard]] bool is_for(const ParameterPanelModel::Row& row) const
@@ -54,13 +64,33 @@ public:
                && name_.getText() == juce::String(row.name);
     }
 
-    void show(double value) { slider_.follow(value); }
+    void show(const ParameterPanelModel::Row& row)
+    {
+        slider_.follow(row.value);
+        // MOD-6: the mark, and the value moving.
+        const bool was_visible = modulated_.isVisible();
+        show_modulation(slider_, modulated_, row.modulated, row.driven);
+        if (modulated_.isVisible() != was_visible) {
+            resized();
+        }
+        if (modulated_.isVisible()) {
+            modulated_.setText(row.modulated_value
+                                   ? slider_.getTextFromValue(*row.modulated_value)
+                                   : juce::String("~"),
+                               juce::dontSendNotification);
+        }
+        map_.setVisible(row.mappable);
+    }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced(4, 2);
         name_.setBounds(area.removeFromLeft(name_width));
         area.removeFromLeft(gap);
+        map_.setBounds(area);
+        if (modulated_.isVisible()) {
+            modulated_.setBounds(area.removeFromRight(modulated_width));
+        }
         slider_.setBounds(area);
     }
 
@@ -69,7 +99,8 @@ private:
     ControlSpec range_;
     juce::Label name_;
     ValueSlider slider_;
-    std::function<void(std::uint32_t, double)> edited_;
+    juce::Label modulated_;
+    juce::TextButton map_{"Map here"};
 };
 
 ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
@@ -128,6 +159,12 @@ void ParameterPanel::update()
     list_.repaint();
 }
 
+void ParameterPanel::follow()
+{
+    view_ = model_.view();
+    list_.updateContent();
+}
+
 int ParameterPanel::getNumRows()
 {
     return static_cast<int>(view_.rows.size());
@@ -143,9 +180,9 @@ juce::Component* ParameterPanel::refreshComponentForRow(int row, bool, juce::Com
     auto* current = dynamic_cast<Row*>(existing);
     if (current == nullptr || !current->is_for(wanted)) {
         delete existing;
-        current = new Row(wanted, [this](std::uint32_t id, double value) { edited(id, value); });
+        current = new Row(wanted, *this);
     }
-    current->show(wanted.value);
+    current->show(wanted);
     return current;
 }
 
@@ -157,6 +194,13 @@ void ParameterPanel::edited(std::uint32_t id, double value)
     // The model's own view of the value, kept for the search to come back to;
     // the rows are not rebuilt while the slider is held.
     view_ = model_.view();
+}
+
+void ParameterPanel::mapped(std::uint32_t id)
+{
+    const std::string message = model_.map(id);
+    said_.setText(juce::String(message), juce::dontSendNotification);
+    // The button that was clicked hides at the next follow().
 }
 
 } // namespace evenflow::app

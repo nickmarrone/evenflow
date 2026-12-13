@@ -38,6 +38,9 @@ public:
     // Looks at the model again: after it was opened, or the search or the
     // values changed.
     void update();
+    // Follows what modulation does, and whether a Source is picked to map: to be
+    // called several times a second while the panel shows.
+    void follow();
 
     // The row of one parameter; only parameter_panel.cpp knows it.
     class Row;
@@ -49,6 +52,7 @@ private:
                                             juce::Component* existing) override;
     // Sends a value, and shows why it could not be.
     void edited(std::uint32_t id, double value);
+    void mapped(std::uint32_t id);
 
     ParameterPanelModel& model_;
     ParameterPanelModel::View view_;

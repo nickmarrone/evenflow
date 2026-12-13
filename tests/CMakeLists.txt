@@ -108,6 +108,7 @@ add_executable(evenflow_tests
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
     plugins/instrument_playback_test.cpp
+    plugins/parameter_modulation_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp
     plugins/plugin_state_test.cpp

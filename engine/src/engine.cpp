@@ -136,7 +136,6 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     apply_commands(transport);
     apply_previews();
     apply_bends();
-    take_parameters();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
             if (!transport.playing()) {
@@ -389,8 +388,16 @@ bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, doub
     if (plugin == nullptr || !std::isfinite(value)) {
         return false;
     }
-    return parameter_commands_.try_push(
-        ParameterCommand{.instance = plugin->serial(), .parameter = parameter, .value = value});
+    return plugin->parameters().set(parameter, value);
+}
+
+std::optional<PluginParameter> Engine::plugin_parameter(DeviceId device,
+                                                        std::uint32_t parameter) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
+    const PluginParameter* const found =
+        plugin != nullptr ? plugin->parameters().find(parameter) : nullptr;
+    return found != nullptr ? std::optional(*found) : std::nullopt;
 }
 
 void Engine::set_plugin_state_folders(std::vector<std::filesystem::path> folders)
@@ -647,6 +654,14 @@ std::optional<double> Engine::modulated_strength(AmountId amount) noexcept
     return graph != nullptr ? graph->modulated(AmountDestination{amount}) : std::nullopt;
 }
 
+std::optional<double> Engine::modulated_parameter(DeviceId device,
+                                                  std::uint32_t parameter) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated(PluginParameterDestination{device, parameter})
+                            : std::nullopt;
+}
+
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
@@ -768,45 +783,6 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::take_parameters() noexcept EVENFLOW_REALTIME
-{
-    while (const auto command = parameter_commands_.try_pop()) {
-        const auto held = held_parameters_.begin();
-        const auto end = held + static_cast<std::ptrdiff_t>(held_parameter_count_);
-        const auto same = std::find_if(held, end, [&](const ParameterCommand& other) {
-            return other.instance == command->instance && other.parameter == command->parameter;
-        });
-        if (same != end) {
-            same->value = command->value;
-            continue;
-        }
-        if (held_parameter_count_ == held_parameter_capacity) {
-            // Too many for one plugin to catch up on: the oldest goes.
-            std::move(held + 1, end, held);
-            --held_parameter_count_;
-        }
-        held_parameters_[held_parameter_count_++] = *command;
-    }
-}
-
-void Engine::send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME
-{
-    std::size_t kept = 0;
-    for (std::size_t n = 0; n < held_parameter_count_; ++n) {
-        const ParameterCommand& command = held_parameters_[n];
-        bool sent = false;
-        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            sent = sent
-                   || graph.send_parameter(round, command.instance, command.parameter,
-                                           command.value);
-        });
-        if (!sent) {
-            held_parameters_[kept++] = command;
-        }
-    }
-    held_parameter_count_ = kept;
-}
-
 void Engine::apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
                         const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
@@ -896,8 +872,6 @@ void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frame
         graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
             more = graph.send_plugins(round, sandboxes, first, frames) || more;
         });
-        // Values the user set go with the block, on its first frame (PLG-20).
-        send_parameters(round);
         for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
             if (turn.open) {
                 turn.sandbox->submit();

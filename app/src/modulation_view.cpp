@@ -324,7 +324,7 @@ void ModulationView::show_values()
     }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
-        panel = "Click a volume in the mixer, a CV level or a strength to map "
+        panel = "Click a volume, a CV level, a plugin's parameter or a strength to map "
                 + juce::String::fromUTF8(view_.mapping_source.c_str());
     } else if (view_.selected) {
         const auto lfo = std::ranges::find(view_.lfos, *view_.selected, &ModulationModel::LfoView::id);
@@ -332,7 +332,7 @@ void ModulationView::show_values()
             panel = juce::String(lfo->name) + " mappings";
         }
         if (view_.mapping) {
-            panel += ": click a volume in the mixer, a CV level or a strength";
+            panel += ": click a volume, a CV level, a plugin's parameter or a strength";
         } else if (view_.amounts.empty()) {
             panel += ": none (press Map)";
         }

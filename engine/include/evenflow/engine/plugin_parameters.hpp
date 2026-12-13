@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The parameters of one plugin instance, and how they change as it plays
+// (PLG-20, PLG-23): the values the user sets, and the modulation that moves them.
+//
+// A value the user sets is the parameter's Base Value. It goes to the plugin as
+// a parameter value, on the first frame of the next block the plugin runs, and
+// waits for that as long as the plugin runs none. Modulation goes as the plugin
+// format's own modulation events, each the distance from the value the plugin
+// has: the plugin adds it on and never loses the value itself, so nothing is to
+// be put back when the modulation ends (MOD-13). While the modulation moves, a
+// block carries several, at frames evenly apart.
+//
+// What the plugin was last sent is kept here, with the instance, and not in a
+// render graph: an edit that replaces the graph sends nothing that the plugin
+// already has.
+
+#include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/sandbox.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace evenflow::engine {
+
+// Whether Amounts can move the parameter: the plugin takes modulation for it,
+// it is listed for the user, and it has a range to move in.
+[[nodiscard]] bool is_destination(const PluginParameter& parameter) noexcept;
+// The range it moves in, for one that is.
+[[nodiscard]] DestinationRange destination_range(const PluginParameter& parameter) noexcept;
+
+class PluginParameters {
+public:
+    // While modulation moves a parameter, the plugin hears of it at least every
+    // this many frames (PLG-23), as long as there is room for that many events.
+    static constexpr std::size_t point_spacing = 32;
+
+    // One of the instance's parameters that is a Destination in a render graph.
+    struct Modulated {
+        std::size_t parameter = 0;
+        DestinationValues::Index destination = 0;
+    };
+
+    // Any thread, before the instance plays: what the plugin publishes, with the
+    // values it has.
+    explicit PluginParameters(const std::vector<PluginParameter>& parameters);
+
+    // UI thread.
+
+    // The parameter `id`, its value the one the user last set; null if the
+    // plugin has none with that id.
+    [[nodiscard]] const PluginParameter* find(std::uint32_t id) const noexcept;
+    // Sets its value. Never waits: the last value set before a block is the one
+    // the plugin gets. False, doing nothing, if the plugin has no such parameter.
+    bool set(std::uint32_t id, double value) noexcept;
+    // For a graph being compiled in which this instance plays `device`: adds
+    // the parameters that `amounts` move to its Destinations, and also those
+    // that Amounts moved in a graph before, so that what an edit took away can
+    // fade out. Allocates.
+    [[nodiscard]] std::vector<Modulated> add_destinations(
+        DeviceId device, const std::vector<ModulationAmount>& amounts, DestinationValues& values);
+    // The plugin may have lost the modulation it was sent: it is sent again.
+    void send_again() noexcept { send_again_.store(true, std::memory_order_release); }
+
+    // Audio thread.
+
+    // Before the Destinations are worked out for a block: hands them the values
+    // the user has set by now.
+    void set_bases(std::span<const Modulated> modulated,
+                   DestinationValues& values) noexcept EVENFLOW_REALTIME;
+    // Adds what the plugin in `slot` is to hear of the block of `frames` frames
+    // that is being put together for it. Events there is no room for wait for
+    // the next block.
+    void send(Sandbox& sandbox, SandboxSlot slot, std::span<const Modulated> modulated,
+              const DestinationValues& values, std::size_t frames) noexcept EVENFLOW_REALTIME;
+
+private:
+    struct Parameter {
+        // UI thread. Its value is the one the user last set.
+        PluginParameter info;
+        // UI thread: it was a Destination in a graph of this instance.
+        bool modulated = false;
+
+        // UI thread to audio thread: a value set and not yet taken.
+        std::atomic<double> set_value{0.0};
+        std::atomic<bool> set{false};
+
+        // Audio thread: a value taken and not yet sent to the plugin.
+        double next = 0.0;
+        bool waiting = false;
+        // What the plugin has: its value, and the modulation on it.
+        double value = 0.0;
+        double modulation = 0.0;
+    };
+
+    [[nodiscard]] Parameter* parameter(std::uint32_t id) noexcept;
+    void send_values(Sandbox& sandbox, SandboxSlot slot) noexcept EVENFLOW_REALTIME;
+
+    // In the order of their ids. Never resized: they hold atomics.
+    std::vector<Parameter> parameters_;
+    // Whether any parameter is `set`, and whether any is `waiting`.
+    std::atomic<bool> any_set_{false};
+    bool any_waiting_ = false;
+    std::atomic<bool> send_again_{false};
+};
+
+} // namespace evenflow::engine

@@ -28,7 +28,8 @@
 // The modulation, and the value that each Destination has because of it, is
 // worked out by DestinationValues before anything else of a block
 // (run_modulation()). What has a Destination in it, such as a track's volume,
-// gives its Base Value there and reads the value back.
+// gives its Base Value there and reads the value back. A plugin's parameters go
+// to the plugin with its block (PluginParameters).
 //
 // A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
 // the graph, not in a Sandbox: the MIDI player puts its notes into the device's
@@ -561,6 +562,8 @@ struct PluginNode {
     // Which run of its track's chain it is in (see the top of this file): the
     // runs are numbered from 0, in chain order. Only plugins that run have one.
     std::uint32_t run = 0;
+    // Its parameters that are Destinations.
+    std::vector<PluginParameters::Modulated> modulated{};
 
     // Not run in this graph: switched off, or not loaded yet. Its input
     // passes through unchanged.
@@ -945,19 +948,13 @@ public:
     // Audio thread, after prepare_plugins(), for round 0, 1, 2... of the block:
     // adds the `round`-th run of each chain that is still to play to its
     // Sandbox's block, opened through `sandboxes` for the device block's frames
-    // from `first` on. Round 0 hands over the chain's audio, or the notes for
+    // from `first` on, with the plugins' parameter values and modulation (PLG-23). Round 0 hands over the chain's audio, or the notes for
     // its Instrument; a later round takes the output of the run before, which
     // the last round's wait has made ready. A chain whose Sandbox is late plays
     // silence (PLG-12). Returns whether any chain has more runs for a later
     // round.
     bool send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
                       std::size_t frames) noexcept EVENFLOW_REALTIME;
-    // Audio thread, in a round after send_plugins() and before the blocks are
-    // submitted: adds a parameter event on the block's first frame for the
-    // plugin instance with `serial` if its run is in this `round` of a chain
-    // sent. False, adding nothing, if it is not, or the plugin's events are full.
-    bool send_parameter(std::uint32_t round, std::uint64_t serial, std::uint32_t parameter,
-                        double value) noexcept EVENFLOW_REALTIME;
     // Audio thread: `sandbox` missed the block in `round`, so the chains that
     // had a run in it then play silence (PLG-12). The others play on.
     void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;

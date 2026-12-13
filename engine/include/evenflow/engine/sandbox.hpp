@@ -91,6 +91,9 @@ struct PluginParameter {
     // The plugin marks it hidden or read-only: a generic panel does not list it.
     bool hidden = false;
     bool read_only = false;
+    // The plugin takes modulation of it (param_mod), which leaves its value alone
+    // (PLG-23).
+    bool modulatable = false;
 };
 
 // The Sandbox could not be started, did not answer in time, or refused a
@@ -118,7 +121,7 @@ public:
     // How many plugin instances one Sandbox holds.
     static constexpr std::uint32_t slot_capacity = 64;
     // How many events one plugin instance takes in one block.
-    static constexpr std::uint32_t event_capacity = 512;
+    static constexpr std::uint32_t event_capacity = 2048;
     // How many bytes of a plugin's state cross to or from the Sandbox in one
     // request; a larger state goes in pieces of this size.
     static constexpr std::uint32_t state_chunk = 64 * 1024;
@@ -206,6 +209,8 @@ public:
     // in order of their offset. False, adding nothing, if the slot already has
     // event_capacity events.
     bool add_event(SandboxSlot slot, const PluginEvent& event) noexcept EVENFLOW_REALTIME;
+    // How many more events `slot` takes in this block.
+    [[nodiscard]] std::uint32_t event_room(SandboxSlot slot) const noexcept EVENFLOW_REALTIME;
     // Hands the block over and wakes the Sandbox.
     void submit() noexcept EVENFLOW_REALTIME;
     // Waits up to `timeout` for the block handed over to be done. False if it

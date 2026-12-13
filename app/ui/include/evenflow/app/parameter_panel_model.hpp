@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,9 +23,24 @@ struct ParameterSource {
     std::function<std::vector<engine::PluginParameter>(engine::DeviceId)> list;
     // Sends a value to the plugin; false if it could not be sent.
     std::function<bool(engine::DeviceId, std::uint32_t, double)> set;
+
+    // What mappings do to a parameter (MOD-6): Offsets move it, a Range mapping
+    // sets it in place of the control; and where it is now, if the engine has
+    // played it. Without this, or the two below, nothing can be mapped.
+    struct Modulation {
+        bool modulated = false;
+        bool driven = false;
+        std::optional<double> value = std::nullopt;
+    };
+    std::function<Modulation(engine::DeviceId, std::uint32_t)> modulation = {};
+    // Whether a Source is picked to map (MOD-10), and the click that maps it: a
+    // message for the user, or an empty string.
+    std::function<bool()> mapping = {};
+    std::function<std::string(engine::DeviceId, std::uint32_t)> map = {};
 };
 
-// The engine's plugins. The engine must outlive the source.
+// The engine's plugins, without mapping (see ModulationModel::parameter_source()
+// for that). The engine must outlive the source.
 [[nodiscard]] ParameterSource parameters_of(engine::Engine& engine);
 
 // What the generic parameter panel shows and does (PLG-20): every parameter a
@@ -36,8 +52,9 @@ struct ParameterSource {
 // blocking (RT-1). The values are not part of the Project, so no change is an
 // undo step or an unsaved change (the plugin's state is #49). The panel reads
 // the plugin's values when it is opened and on refresh(); it does not follow the
-// plugin's own editor, which is later work (PLG-22). The parameters are
-// not yet Destinations (MOD-*).
+// plugin's own editor, which is later work (PLG-22). view() has where modulation
+// has the parameters by now, without a refresh(). A parameter can be mapped if
+// the plugin takes modulation for it; the others are later work (#67).
 //
 // Nothing here throws. UI thread only.
 class ParameterPanelModel {
@@ -54,6 +71,14 @@ public:
         // The value as the panel last knew it, within the range.
         double value = 0.0;
         bool stepped = false;
+        // Offsets move it; a Range mapping sets it, and then its control does
+        // nothing (MOD-5, MOD-6).
+        bool modulated = false;
+        bool driven = false;
+        // Where it is now, if either; nullopt until the engine has played it.
+        std::optional<double> modulated_value = std::nullopt;
+        // A Source is picked, and map() can map it to this one.
+        bool mappable = false;
         // Its range, default and how many digits to show; the value's control.
         ControlSpec control;
     };
@@ -88,11 +113,17 @@ public:
     // Sets a parameter's value, within its range (a stepped parameter's to a
     // whole number), and sends it to the plugin. Returns a message for the
     // user, or an empty string: it says why nothing was sent for a parameter
-    // that is not listed, a value that is not a number, or a plugin that cannot
-    // take it.
+    // that is not listed, one that a Range mapping sets (MOD-5), a value that is
+    // not a number, or a plugin that cannot take it.
     std::string set_value(std::uint32_t id, double value);
     // Sets a parameter to the plugin's default for it.
     std::string reset(std::uint32_t id);
+    // The click on a parameter while mapping: an Offset to it from the Source
+    // picked (MOD-10). Returns a message for the user, or an empty string.
+    std::string map(std::uint32_t id);
+
+    // The control of a parameter's value (UI-21).
+    [[nodiscard]] static ControlSpec control_of(const engine::PluginParameter& parameter);
 
     [[nodiscard]] View view() const;
 
@@ -103,6 +134,7 @@ private:
     };
     void load();
     [[nodiscard]] Parameter* find(std::uint32_t id);
+    [[nodiscard]] ParameterSource::Modulation modulation_of(std::uint32_t id) const;
 
     ParameterSource source_;
     bool open_ = false;

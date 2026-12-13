@@ -63,14 +63,6 @@ struct BendCommand {
     double bend = 0.0;
 };
 
-// A parameter value for a plugin instance (HostedPlugin::serial()) on its way
-// from the UI thread to the audio thread (used inside Engine).
-struct ParameterCommand {
-    std::uint64_t instance = 0;
-    std::uint32_t parameter = 0;
-    double value = 0.0;
-};
-
 // What a track is playing, as the audio thread last reported it.
 struct TrackPlayback {
     // The clip playing, if any (a clip fading out after a stop is not).
@@ -331,11 +323,15 @@ public:
     // Sets the plain value of a parameter of the plugin of `device` (PLG-20),
     // in the plugin's own range. It reaches the plugin as a parameter event on
     // the first frame of the next block it runs (PLG-23). Never blocks or
-    // allocates (RT-1): the value goes to the audio thread through a lock-free
-    // queue. Several values for one parameter before a block are sent as the
-    // last. False, doing nothing, if the device has no plugin loaded or the
-    // queue is full (the caller may try again).
+    // allocates. Several values for one parameter before a block are sent as the
+    // last. False, doing nothing, if the device has no plugin loaded, or the
+    // plugin no such parameter.
     bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
+    // One of them as the engine knows it, its value the one last set; none if
+    // the device has no plugin loaded, or the plugin no such parameter. Does not
+    // ask the Sandbox.
+    [[nodiscard]] std::optional<PluginParameter>
+    plugin_parameter(DeviceId device, std::uint32_t parameter) const;
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
@@ -439,6 +435,9 @@ public:
     [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;
     // The same for an Offset's strength (MOD-7), from -1 to +1.
     [[nodiscard]] std::optional<double> modulated_strength(AmountId amount) noexcept;
+    // The same for a plugin parameter (PLG-20), in the plugin's own range.
+    [[nodiscard]] std::optional<double> modulated_parameter(DeviceId device,
+                                                            std::uint32_t parameter) noexcept;
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
@@ -471,11 +470,6 @@ private:
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
-    // Takes the parameter values the UI set into `held_parameters_`.
-    void take_parameters() noexcept EVENFLOW_REALTIME;
-    // Sends the held parameter values whose plugins run in `round` of the
-    // block, to their Sandboxes' blocks begun.
-    void send_parameters(std::uint32_t round) noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     void apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
@@ -489,8 +483,6 @@ private:
     static constexpr std::size_t command_capacity = 256;
     static constexpr std::size_t preview_capacity = 64;
     static constexpr std::size_t bend_capacity = 256;
-    static constexpr std::size_t parameter_capacity = 1024;
-    static constexpr std::size_t held_parameter_capacity = 256;
 
     Transport transport_;
     Metronome metronome_;
@@ -509,7 +501,6 @@ private:
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
-    SpscQueue<ParameterCommand, parameter_capacity> parameter_commands_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
@@ -553,11 +544,6 @@ private:
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
     std::size_t fade_frames_ = 1;
-    // Audio thread: parameter values taken from the queue and not yet sent to
-    // their plugin (it is late, or its chain does not run): at most one for
-    // each instance and parameter, the oldest dropped if there are too many.
-    std::array<ParameterCommand, held_parameter_capacity> held_parameters_{};
-    std::size_t held_parameter_count_ = 0;
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;

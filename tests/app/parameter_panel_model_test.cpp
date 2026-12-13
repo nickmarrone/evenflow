@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -206,6 +207,48 @@ TEST_CASE("A value is sent only for a listed parameter, and a refusal is said an
     plugin.accepts = true;
     CHECK(model.set_value(0, 500.0).empty());
     CHECK(model.view().rows[0].value == 500.0);
+}
+
+TEST_CASE("A parameter can be mapped while a Source is picked, if the plugin takes modulation for it",
+          "[app][PLG-20][MOD-6][MOD-10]")
+{
+    FakePlugin plugin = synth();
+    for (PluginParameter& each : plugin.parameters) {
+        each.modulatable = each.id != 1;
+    }
+    ParameterSource source = plugin.source();
+    bool picked = false;
+    std::vector<std::uint32_t> mapped;
+    source.mapping = [&picked] { return picked; };
+    source.map = [&mapped](DeviceId, std::uint32_t id) {
+        mapped.push_back(id);
+        return std::string();
+    };
+    source.modulation = [](DeviceId, std::uint32_t id) {
+        return ParameterSource::Modulation{
+            .modulated = id == 0, .driven = id == 2, .value = id == 0 ? 440.0 : 1.5};
+    };
+    ParameterPanelModel model(source);
+    model.open(device, "Synth");
+    for (const auto& row : model.view().rows) {
+        CHECK_FALSE(row.mappable);
+    }
+    picked = true;
+    for (const auto& row : model.view().rows) {
+        CHECK(row.mappable == (row.id != 1));
+        CHECK(row.modulated == (row.id == 0));
+        CHECK(row.driven == (row.id == 2));
+    }
+    CHECK(model.view().rows[0].modulated_value == std::optional(440.0));
+    CHECK(model.map(0).empty());
+    CHECK_FALSE(model.map(5).empty()); // hidden
+    CHECK(mapped == std::vector<std::uint32_t>{0});
+
+    // A Range mapping sets it, so the control cannot (MOD-5).
+    CHECK_FALSE(model.set_value(2, 3.0).empty());
+    CHECK_FALSE(model.reset(2).empty());
+    CHECK(model.set_value(0, 500.0).empty());
+    CHECK(plugin.sent.size() == 1);
 }
 
 TEST_CASE("A plugin with no parameters, or none loaded, says so", "[app][PLG-20]")

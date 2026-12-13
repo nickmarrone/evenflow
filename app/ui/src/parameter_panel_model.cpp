@@ -2,6 +2,8 @@
 
 #include <evenflow/app/parameter_panel_model.hpp>
 
+#include <evenflow/engine/plugin_parameters.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -110,6 +112,9 @@ std::string ParameterPanelModel::set_value(std::uint32_t id, double value)
     if (!std::isfinite(value)) {
         return "That is not a value.";
     }
+    if (modulation_of(id).driven) {
+        return "A Range mapping sets that parameter.";
+    }
     const engine::PluginParameter& info = found->info;
     double clamped = std::clamp(value, std::min(info.min, info.max), std::max(info.min, info.max));
     if (info.stepped) {
@@ -137,6 +142,28 @@ std::string ParameterPanelModel::reset(std::uint32_t id)
     return set_value(id, found->info.default_value);
 }
 
+ParameterSource::Modulation ParameterPanelModel::modulation_of(std::uint32_t id) const
+{
+    return source_.modulation ? source_.modulation(device_, id) : ParameterSource::Modulation{};
+}
+
+std::string ParameterPanelModel::map(std::uint32_t id)
+{
+    if (!open_ || find(id) == nullptr || !source_.map) {
+        return "That parameter is not in the panel.";
+    }
+    return source_.map(device_, id);
+}
+
+ControlSpec ParameterPanelModel::control_of(const engine::PluginParameter& parameter)
+{
+    return {.min = std::min(parameter.min, parameter.max),
+            .max = std::max(parameter.min, parameter.max),
+            .default_value = parameter.default_value,
+            .unit = {},
+            .decimals = parameter.stepped ? 0 : 2};
+}
+
 ParameterPanelModel::View ParameterPanelModel::view() const
 {
     View view;
@@ -148,6 +175,7 @@ ParameterPanelModel::View ParameterPanelModel::view() const
     view.search = search_;
     view.listed = parameters_.size();
     const std::vector<std::string> words = words_of(search_);
+    const bool mapping = source_.map && source_.mapping && source_.mapping();
     for (const Parameter& parameter : parameters_) {
         const std::string text = lower(parameter.info.name + " " + parameter.info.module);
         const bool matches = std::ranges::all_of(
@@ -161,11 +189,12 @@ ParameterPanelModel::View ParameterPanelModel::view() const
         row.module = parameter.info.module;
         row.value = parameter.value;
         row.stepped = parameter.info.stepped;
-        row.control = ControlSpec{.min = std::min(parameter.info.min, parameter.info.max),
-                                  .max = std::max(parameter.info.min, parameter.info.max),
-                                  .default_value = parameter.info.default_value,
-                                  .unit = {},
-                                  .decimals = parameter.info.stepped ? 0 : 2};
+        const ParameterSource::Modulation modulation = modulation_of(row.id);
+        row.modulated = modulation.modulated;
+        row.driven = modulation.driven;
+        row.modulated_value = modulation.value;
+        row.mappable = mapping && engine::is_destination(parameter.info);
+        row.control = control_of(parameter.info);
         view.rows.push_back(std::move(row));
     }
     if (parameters_.empty()) {
