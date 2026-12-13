@@ -178,7 +178,7 @@ void TransportBar::resized()
     dropouts_.setBounds(area.removeFromRight(120));
     area.removeFromRight(8);
     tempo_.setBounds(area.removeFromRight(170));
-    tempo_caption_.setBounds(area.removeFromRight(50));
+    tempo_caption_.setBounds(area.removeFromRight(72));
     area.removeFromRight(8);
     metronome_volume_.setBounds(area.removeFromRight(130));
     metronome_.setBounds(area.removeFromRight(100));
@@ -208,12 +208,20 @@ void TransportBar::show_state()
     if (engine_.follows_clock() != follows_clock_) {
         follows_clock_ = !follows_clock_;
         tempo_.setEnabled(!follows_clock_);
-        tempo_caption_.setText(follows_clock_ ? "Clock" : "Tempo", juce::dontSendNotification);
         tempo_.setTooltip(follows_clock_
                               ? "The tempo of the MIDI input with Sync on. Turn that off in the "
                                 "MIDI port settings to set the tempo here."
                               : "");
     }
+    // Where the tempo is, it shows that it is not the clock's any more (SYNC-13).
+    const bool lost = follows_clock_ && state.clock_lost;
+    tempo_caption_.setText(lost             ? "Clock lost"
+                           : follows_clock_ ? "Clock"
+                                            : "Tempo",
+                           juce::dontSendNotification);
+    tempo_caption_.setColour(juce::Label::textColourId,
+                             lost ? juce::Colours::orange
+                                  : getLookAndFeel().findColour(juce::Label::textColourId));
     // The clock's tempo is not the Project's (SYNC-10).
     const double bpm = (follows_clock_ ? state.tempo : project_.tempo()).bpm();
     tempo_.follow(bpm);

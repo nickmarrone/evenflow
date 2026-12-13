@@ -9,6 +9,8 @@
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -110,4 +112,46 @@ TEST_CASE("A plugin loaded in the background comes into play without the Grid",
     }));
     CHECK(rig.engine.missing_plugins().empty());
     rig.engine.release();
+}
+
+TEST_CASE("The status lists a lost clock until it comes again", "[app][SYNC-13][UI-22]")
+{
+    Rig rig;
+    LoopbackDevice device(rig.engine, AudioFormat{.sample_rate = 48000.0,
+                                                  .max_block_frames = 64,
+                                                  .output_channels = 2,
+                                                  .midi_input_ports = 1});
+    rig.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    device.start();
+    rig.engine.update(rig.session.project());
+    const auto clocks = [&](int count) {
+        for (int n = 0; n < count; ++n) {
+            device.send_midi(0, device.frames_run(), MidiMessage::clock());
+            device.step(1000);
+        }
+    };
+    device.send_midi(0, 0, MidiMessage::start());
+    clocks(48);
+    rig.upkeep.tick();
+    REQUIRE(rig.engine.transport().state().playing);
+    CHECK(rig.status.entries().empty());
+
+    device.step(49'000);
+    rig.upkeep.tick();
+    CHECK(rig.listed(ProblemKind::lost_sync) == 1);
+    rig.upkeep.tick();
+    CHECK(rig.listed(ProblemKind::lost_sync) == 1);
+
+    SECTION("the clock comes again")
+    {
+        clocks(48);
+    }
+    SECTION("the transport stops")
+    {
+        REQUIRE(rig.engine.transport().stop());
+        device.step(64);
+    }
+    rig.upkeep.tick();
+    CHECK(rig.status.entries().empty());
+    device.stop();
 }
