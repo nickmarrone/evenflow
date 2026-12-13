@@ -282,6 +282,27 @@ TEST_CASE("The engine refuses CV outputs it cannot honour", "[engine][CV-1][CV-2
     CHECK_NOTHROW(engine.set_cv_outputs({}));
 }
 
+TEST_CASE("The first outputs can be CV once Main goes elsewhere", "[engine][CV-1][TRK-13]")
+{
+    Rig rig;
+    (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
+    rig.engine.update(rig.project);
+    // Main takes the CV output's channel and gives it its own, in one go.
+    rig.engine.set_outputs({2, 3}, {{"Pitch", 0, 10.0}});
+    CHECK(rig.engine.main_outputs() == evenflow::engine::MainOutputs{2, 3});
+    rig.run(128);
+    CHECK(count_not_equal(rig.tap, 0, 0, 128, 0.25f) == 0);
+    for (const std::size_t c : {1u, 2u, 3u}) {
+        CHECK(count_not_equal(rig.tap, c, 0, 128, 0.0f) == 0);
+    }
+
+    // Neither may take the other's channel, and nothing changes when asked to.
+    CHECK_THROWS_AS(rig.engine.set_main_outputs({0, 1}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_cv_outputs({{"Pitch", 3, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_outputs({4, 5}, {{"Pitch", 4, 10.0}}), std::invalid_argument);
+    CHECK(rig.engine.main_outputs() == evenflow::engine::MainOutputs{2, 3});
+}
+
 TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]")
 {
     Engine engine;

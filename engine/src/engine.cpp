@@ -228,6 +228,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     main_meter_.configure(meter_slot_frames_);
     // Read once a block, so one block never splits between outputs.
     const std::int32_t click_channel = metronome_.output();
+    const MainOutputs main = main_outputs();
     for (std::size_t done = 0; done < block.frames;) {
         const std::size_t count =
             capacity == 0 ? std::size_t{block.frames} - done
@@ -257,9 +258,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
         for (std::size_t c = 0; c < block.outputs.size(); ++c) {
             float* output = block.outputs[c] + done;
-            if (c < 2 && capacity != 0) {
-                // Main goes to the first two outputs (TRK-13).
-                const double* sum = c == 0 ? left_.data() : right_.data();
+            if (main.contains(static_cast<std::uint32_t>(c)) && capacity != 0) {
+                const double* sum = c == main.left ? left_.data() : right_.data();
                 // The metronome, if it has this channel to itself, joins what
                 // Main puts there.
                 const bool click = static_cast<std::int32_t>(c) == click_channel;
@@ -326,32 +326,48 @@ void Engine::release() noexcept
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
 {
+    set_outputs(main_outputs(), std::move(outputs));
+}
+
+void Engine::set_main_outputs(const MainOutputs& main)
+{
+    set_outputs(main, cv_outputs_);
+}
+
+void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs)
+{
+    if (main.left == main.right) {
+        throw std::invalid_argument("Engine::set_outputs: Main needs two different outputs");
+    }
     for (std::size_t n = 0; n < outputs.size(); ++n) {
         const CvOutput& output = outputs[n];
-        if (output.channel < 2) {
-            throw std::invalid_argument("Engine::set_cv_outputs: Main uses the first two outputs");
+        if (main.contains(output.channel)) {
+            throw std::invalid_argument("Engine::set_outputs: a CV output is one of Main's");
         }
         // `!(a && b)` also refuses NaN.
         if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
-            throw std::invalid_argument("Engine::set_cv_outputs: a span is a positive voltage");
+            throw std::invalid_argument("Engine::set_outputs: a span is a positive voltage");
         }
         if (!is_valid(output.calibration)) {
             throw std::invalid_argument(
-                "Engine::set_cv_outputs: a calibration has a positive gain");
+                "Engine::set_outputs: a calibration has a positive gain");
         }
         if (output.test_volts && !std::isfinite(*output.test_volts)) {
-            throw std::invalid_argument("Engine::set_cv_outputs: a test level is a voltage");
+            throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
         }
         if (output.name.empty()) {
-            throw std::invalid_argument("Engine::set_cv_outputs: a CV output has a name");
+            throw std::invalid_argument("Engine::set_outputs: a CV output has a name");
         }
         for (std::size_t other = 0; other < n; ++other) {
             if (outputs[other].name == output.name || outputs[other].channel == output.channel) {
                 throw std::invalid_argument(
-                    "Engine::set_cv_outputs: a name or a channel is used twice");
+                    "Engine::set_outputs: a name or a channel is used twice");
             }
         }
     }
+    // Main first: until the graph compiled here plays, what is written to a CV
+    // output covers Main, and Main has left the channels that become CV.
+    main_outputs_.store(main, std::memory_order_relaxed);
     cv_outputs_ = std::move(outputs);
     if (compiled_project_) {
         compile(*compiled_project_);

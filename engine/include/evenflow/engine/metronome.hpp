@@ -22,7 +22,7 @@ namespace evenflow::engine {
 // one block. It is off by default.
 class Metronome {
 public:
-    // output() value for "mixed into Main", the first two outputs (TRK-13).
+    // output() value for "mixed into Main", wherever Main goes (TRK-13).
     static constexpr std::int32_t main_output = -1;
 
     // Click levels at full volume: the downbeat's, and the other beats'.

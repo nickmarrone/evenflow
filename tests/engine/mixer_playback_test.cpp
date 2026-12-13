@@ -7,6 +7,7 @@
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,7 @@ using evenflow::engine::ClipId;
 using evenflow::engine::db_to_gain;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
+using evenflow::engine::MainOutputs;
 using evenflow::engine::MixerStrip;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::pan_gains;
@@ -578,4 +581,42 @@ TEST_CASE("A mixer change survives the graph being rebuilt for a new device rate
     const auto played = renderer.render(2000);
     CHECK(all_equal(played[0], 0, 2000, 0.0f));
     CHECK(all_equal(played[1], 0, 2000, 0.0f));
+}
+
+TEST_CASE("Main goes to the output pair chosen for it, and nowhere else", "[engine][TRK-13]")
+{
+    const AudioFormat six{.sample_rate = sample_rate, .max_block_frames = 64, .output_channels = 6};
+    Mix mix;
+    (void)mix.add({constant(48'000, 0.5f), constant(48'000, 0.25f)});
+    mix.start();
+    OfflineRenderer renderer(mix.engine, six);
+    mix.launch_all();
+    const float left = centred(0.5);
+    const float right = centred(0.25);
+    (void)renderer.render(settled_after);
+
+    // The other way round as well: the left side on the higher channel.
+    for (const MainOutputs main : {MainOutputs{}, MainOutputs{2, 3}, MainOutputs{5, 1}}) {
+        mix.engine.set_main_outputs(main);
+        CHECK(mix.engine.main_outputs() == main);
+        const auto played = renderer.render(640);
+        for (std::uint32_t c = 0; c < 6; ++c) {
+            INFO("main " << main.left << ", " << main.right << ", channel " << c);
+            const float expected = c == main.left ? left : c == main.right ? right : 0.0f;
+            CHECK(all_equal(played[c], 0, 640, expected));
+        }
+    }
+
+    // A device without those outputs plays nothing.
+    mix.engine.set_main_outputs({8, 9});
+    for (const auto& channel : renderer.render(640)) {
+        CHECK(all_equal(channel, 0, 640, 0.0f));
+    }
+}
+
+TEST_CASE("Main's two outputs are different ones", "[engine][TRK-13]")
+{
+    Engine engine;
+    CHECK_THROWS_AS(engine.set_main_outputs({2, 2}), std::invalid_argument);
+    CHECK(engine.main_outputs() == MainOutputs{});
 }
