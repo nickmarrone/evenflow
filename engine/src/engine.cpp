@@ -685,6 +685,32 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     return converted_.back().audio;
 }
 
+void Engine::convert_clips(const Project& project)
+{
+    if (device_rate_ == 0) {
+        return;
+    }
+    std::vector<std::shared_ptr<const AudioData>> sources;
+    for (const Track& track : project.tracks()) {
+        for (const Slot& slot : track.slots) {
+            if (!slot.clip || !slot.clip->audio
+                || slot.clip->audio->sample_rate() == device_rate_) {
+                continue;
+            }
+            const std::shared_ptr<const AudioData>& audio = slot.clip->audio;
+            if (std::ranges::find(converted_, audio, &Converted::source) == converted_.end()
+                && std::ranges::find(sources, audio) == sources.end()) {
+                sources.push_back(audio);
+            }
+        }
+    }
+    std::vector<std::shared_ptr<const AudioData>> results = resample_all(sources, device_rate_);
+    for (std::size_t n = 0; n < sources.size(); ++n) {
+        converted_.push_back(Converted{
+            .source = std::move(sources[n]), .audio = std::move(results[n]), .used = false});
+    }
+}
+
 std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track, const PitchSetting& pitch)
 {
     if (device_rate_ == 0) {
@@ -714,6 +740,7 @@ void Engine::compile(const Project& project)
     for (Stretchers& entry : stretchers_) {
         entry.used = false;
     }
+    convert_clips(project);
     // Loads that finished since are in this graph.
     (void)plugins_.collect_changes();
     if (plugin_state_folders_.empty()) {

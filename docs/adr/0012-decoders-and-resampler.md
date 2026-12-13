@@ -10,6 +10,8 @@ All are compatible with the AGPLv3, build with plain C or C++ on Linux, Windows 
 
 Decoders read an untrusted file, so they only ever run off the audio thread, and a decode failure is an error for the user, never a crash we can avoid.
 
+libsamplerate lets the ratio of the rates change from sample to sample, so it works out every weight of its filter again for every output: a third of a second for each 8-second loop, 43 seconds for a Project of PERF-3's size. Our ratios are fixed, and between the usual rates the weights repeat after at most a few hundred outputs. So we pass impulses through libsamplerate once for each pair of rates, keep the weights that come out, and apply those in a vectorised loop of our own (`engine/src/resample.cpp`). The filter stays libsamplerate's: the results agree to better than -120 dB, which a test checks for ten pairs of rates. Between odd rates, such as 44,099 and 48,000 Hz, the audio still goes through libsamplerate itself.
+
 ## Rejected
 
 - **Rubber Band's resampler.** We already ship Rubber Band, but its resampler is internal, not part of the public API, so using it would mean including its private headers and tracking its changes.
