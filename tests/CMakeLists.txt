@@ -197,6 +197,20 @@ if(EVENFLOW_WITH_JACK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_app_programs.cmake")
     set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
 
+    # The tests that work the app through its window (docs/testing-the-window.md).
+    target_sources(evenflow_tests PRIVATE
+        ui/app_window.cpp
+        ui/explore.cpp
+        ui/main_window_test.cpp
+        ui/desktop.cpp
+        ui/png_writer.cpp
+    )
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_APP="$<TARGET_FILE:evenflow_app>"
+        EVENFLOW_UI_FAILURES="${CMAKE_BINARY_DIR}/ui-failures")
+    target_link_libraries(evenflow_tests PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(evenflow_tests evenflow_app)
+
     # The VCV Rack tests (TEST-3) start real processes (a private PipeWire and a
     # headless Rack) and skip where those are missing. They are CTest tests of
     # their own, each run alone through pw-jack, not one test per case: the

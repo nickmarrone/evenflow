@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "desktop.hpp"
+
+#include "../support/processes.hpp"
+#include "../support/xvfb.hpp"
+#include "png_writer.hpp"
+
+#include <X11/XKBlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <dlfcn.h>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace evenflow::test::ui {
+
+namespace {
+
+using support::HarnessError;
+using support::Unavailable;
+
+// libXtst, which makes the events. Loaded by hand: its headers are in a package
+// few machines have, and without the library the tests skip.
+class XTest {
+public:
+    XTest() : library_(::dlopen("libXtst.so.6", RTLD_NOW | RTLD_LOCAL))
+    {
+        if (library_ == nullptr) {
+            throw Unavailable("libXtst is not installed");
+        }
+        find(key, "XTestFakeKeyEvent");
+        find(button, "XTestFakeButtonEvent");
+        find(motion, "XTestFakeMotionEvent");
+    }
+    // The library stays loaded: Xlib keeps what it registered with a display.
+
+    int (*key)(::Display*, unsigned int code, Bool down, unsigned long delay) = nullptr;
+    int (*button)(::Display*, unsigned int button, Bool down, unsigned long delay) = nullptr;
+    int (*motion)(::Display*, int screen, int x, int y, unsigned long delay) = nullptr;
+
+private:
+    template <class Function>
+    void find(Function& function, const char* name)
+    {
+        function = reinterpret_cast<Function>(::dlsym(library_, name));
+        if (function == nullptr) {
+            throw Unavailable(std::string("libXtst has no ") + name);
+        }
+    }
+    void* library_;
+};
+
+std::string find_xvfb()
+{
+    std::string program = support::Xvfb::find();
+    if (program.empty()) {
+        throw Unavailable("no Xvfb on the PATH, nor one named by EVENFLOW_XVFB");
+    }
+    return program;
+}
+
+} // namespace
+
+struct Desktop::Impl {
+    Impl() : server(find_xvfb(), width, height), display(XOpenDisplay(server.display().c_str()))
+    {
+        if (display == nullptr) {
+            throw HarnessError("no connection to Xvfb");
+        }
+        // A window may go while it is being looked at.
+        XSetErrorHandler([](::Display*, XErrorEvent*) { return 0; });
+    }
+    ~Impl() { XCloseDisplay(display); }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+
+    [[nodiscard]] Atom atom(const char* name) const { return XInternAtom(display, name, False); }
+    [[nodiscard]] ::Window root() const { return DefaultRootWindow(display); }
+
+    [[nodiscard]] std::string title_of(::Window window) const
+    {
+        Atom type = 0;
+        int format = 0;
+        unsigned long count = 0;
+        unsigned long left = 0;
+        unsigned char* data = nullptr;
+        if (XGetWindowProperty(display, window, atom("_NET_WM_NAME"), 0, 256, False,
+                               atom("UTF8_STRING"), &type, &format, &count, &left, &data) != Success
+            || data == nullptr) {
+            return {};
+        }
+        std::string title(reinterpret_cast<const char*>(data), count);
+        XFree(data);
+        return title;
+    }
+
+    [[nodiscard]] KeyCode code_of(const std::string& name) const
+    {
+        const KeySym symbol = XStringToKeysym(name.c_str());
+        const KeyCode code = symbol == NoSymbol ? KeyCode{0} : XKeysymToKeycode(display, symbol);
+        if (code == 0) {
+            throw HarnessError("no key makes " + name);
+        }
+        return code;
+    }
+    void key(KeyCode code, bool down)
+    {
+        xtest.key(display, code, down ? True : False, 0);
+        XSync(display, False);
+    }
+
+    XTest xtest;
+    support::Xvfb server;
+    ::Display* display;
+};
+
+Desktop::Desktop() : impl_(std::make_unique<Impl>()) {}
+Desktop::~Desktop() = default;
+
+const std::string& Desktop::display() const
+{
+    return impl_->server.display();
+}
+
+void Desktop::move_to(Point to)
+{
+    impl_->xtest.motion(impl_->display, -1, to.x, to.y, 0);
+    XSync(impl_->display, False);
+}
+
+void Desktop::press(Button button)
+{
+    impl_->xtest.button(impl_->display, static_cast<unsigned int>(button), True, 0);
+    XSync(impl_->display, False);
+}
+
+void Desktop::release(Button button)
+{
+    impl_->xtest.button(impl_->display, static_cast<unsigned int>(button), False, 0);
+    XSync(impl_->display, False);
+}
+
+void Desktop::turn_wheel(bool up)
+{
+    // The wheel is X's buttons 4 and 5.
+    const unsigned int button = up ? 4 : 5;
+    impl_->xtest.button(impl_->display, button, True, 0);
+    impl_->xtest.button(impl_->display, button, False, 0);
+    XSync(impl_->display, False);
+}
+
+void Desktop::key_down(const std::string& name)
+{
+    impl_->key(impl_->code_of(name), true);
+}
+
+void Desktop::key_up(const std::string& name)
+{
+    impl_->key(impl_->code_of(name), false);
+}
+
+void Desktop::type(char character)
+{
+    // Latin-1 characters are their own keysyms.
+    const auto symbol = static_cast<KeySym>(static_cast<unsigned char>(character));
+    const KeyCode code = XKeysymToKeycode(impl_->display, symbol);
+    if (code == 0) {
+        throw HarnessError(std::string("no key types ") + character);
+    }
+    const bool shifted = XkbKeycodeToKeysym(impl_->display, code, 0, 0) != symbol;
+    const KeyCode shift = XKeysymToKeycode(impl_->display, XK_Shift_L);
+    if (shifted) {
+        impl_->key(shift, true);
+    }
+    impl_->key(code, true);
+    impl_->key(code, false);
+    if (shifted) {
+        impl_->key(shift, false);
+    }
+}
+
+std::vector<Desktop::Window> Desktop::windows() const
+{
+    std::vector<Window> found;
+    ::Window root = 0;
+    ::Window parent = 0;
+    ::Window* children = nullptr;
+    unsigned int count = 0;
+    if (XQueryTree(impl_->display, impl_->root(), &root, &parent, &children, &count) == 0) {
+        return found;
+    }
+    for (unsigned int n = 0; n < count; ++n) {
+        XWindowAttributes attributes{};
+        if (XGetWindowAttributes(impl_->display, children[n], &attributes) != 0
+            && attributes.map_state == IsViewable) {
+            found.push_back({.id = children[n], .title = impl_->title_of(children[n])});
+        }
+    }
+    if (children != nullptr) {
+        XFree(children);
+    }
+    return found;
+}
+
+void Desktop::ask_to_close(std::uint64_t window)
+{
+    XEvent event{};
+    event.xclient.type = ClientMessage;
+    event.xclient.window = window;
+    event.xclient.message_type = impl_->atom("WM_PROTOCOLS");
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = static_cast<long>(impl_->atom("WM_DELETE_WINDOW"));
+    XSendEvent(impl_->display, window, False, NoEventMask, &event);
+    XSync(impl_->display, False);
+}
+
+void Desktop::move_window(std::uint64_t window, Point to)
+{
+    XMoveWindow(impl_->display, window, to.x, to.y);
+    XSync(impl_->display, False);
+}
+
+void Desktop::give_keyboard_to_the_top()
+{
+    ::Window has = None;
+    int revert = 0;
+    XGetInputFocus(impl_->display, &has, &revert);
+    if (has != None && has != static_cast<::Window>(PointerRoot) && has != impl_->root()) {
+        return;
+    }
+    const auto all = windows();
+    for (auto window = all.rbegin(); window != all.rend(); ++window) {
+        if (!window->title.empty()) {
+            XSetInputFocus(impl_->display, window->id, RevertToPointerRoot, CurrentTime);
+            XSync(impl_->display, False);
+            return;
+        }
+    }
+}
+
+void Desktop::save_picture(const std::filesystem::path& file) const
+{
+    XImage* const image =
+        XGetImage(impl_->display, impl_->root(), 0, 0, width, height, AllPlanes, ZPixmap);
+    if (image == nullptr) {
+        throw HarnessError("the screen cannot be read");
+    }
+    std::vector<std::uint8_t> rgb;
+    rgb.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const unsigned long pixel = XGetPixel(image, x, y);
+            rgb.push_back(static_cast<std::uint8_t>(pixel >> 16U));
+            rgb.push_back(static_cast<std::uint8_t>(pixel >> 8U));
+            rgb.push_back(static_cast<std::uint8_t>(pixel));
+        }
+    }
+    XDestroyImage(image);
+    write_png(file, width, height, rgb);
+}
+
+} // namespace evenflow::test::ui
