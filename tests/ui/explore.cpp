@@ -63,8 +63,16 @@ void work(AppWindow& app, const std::string& step)
     const std::string rest = end == std::string::npos ? "" : trimmed(step.substr(end));
     if (verb == "parts") {
         std::cout << app.look().text(rest.empty() ? Path{} : path_of(rest)) << std::flush;
-    } else if (verb == "picture") {
-        app.save_picture(rest);
+    } else if (verb == "picture") { // picture <file> [of <path>]
+        if (rest.find(" of ") == std::string::npos) {
+            app.save_picture(rest);
+        } else {
+            const auto [file, path] = split(rest, " of ");
+            const Part part = app.part(path_of(path));
+            app.save_picture(file);
+            std::cout << "area: " << file << ' ' << part.x << ' ' << part.y << ' ' << part.width
+                      << ' ' << part.height << std::endl;
+        }
     } else if (verb == "titles") {
         for (const std::string& title : app.window_titles()) {
             std::cout << "window: " << title << '\n';
@@ -110,6 +118,9 @@ void work(AppWindow& app, const std::string& step)
     } else if (verb == "scroll") {
         const auto [path, notches] = split(rest, " by ");
         app.scroll(path_of(path), std::stoi(notches));
+    } else if (verb == "drop" && rest.find(" = ") != std::string::npos) { // drop <path> = <file>
+        const auto [path, file] = split(rest, " = ");
+        app.drop_file(std::filesystem::absolute(file), path_of(path));
     } else if (verb == "drop") { // drop <path>: a tone or, for a MIDI file, a bar of notes
         const std::filesystem::path file =
             app.home() / (rest.find("MIDI") == std::string::npos ? "tone.wav" : "notes.mid");
@@ -119,6 +130,14 @@ void work(AppWindow& app, const std::string& step)
             write_midi(file);
         }
         app.drop_file(file, path_of(rest));
+    } else if (verb == "answer") { // answer <title of a file chooser> = <file in the home>
+        const auto [title, file] = split(rest, " = ");
+        app.answer_chooser(title, app.home() / file);
+    } else if (verb == "resize") { // resize <window's title> to <width>,<height>
+        const auto [title, size] = split(rest, " to ");
+        const auto [width, height] = split(size, ",");
+        app.move_window(title, {0, 0});
+        app.resize_window(title, {std::stoi(width), std::stoi(height)});
     } else if (verb == "close") {
         app.close_window(rest);
     } else if (verb == "pause") {

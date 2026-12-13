@@ -79,7 +79,7 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | --- | --- |
 | `parts [path]` | prints what is on the windows, or in the part |
 | `titles` | prints the windows, the lowest first |
-| `picture file.png` | saves the screen |
+| `picture file.png`, `picture file.png of path` | saves the screen; with a part, also prints where on it the part is |
 | `click`, `right-click`, `double-click`, `hover path` | |
 | `at path by x,y` | clicks that far from the part's top left corner |
 | `drag path to path`, `move path by dx,dy` | drags to another part, or by so much |
@@ -88,8 +88,9 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `set path = text`, `enter path = text` | types into a slider, or into a field |
 | `choose path = item` | picks from a box |
 | `menu menu > item`, `pick item > item` | picks from the menu bar, or from the menu that is open |
-| `drop path` | drops a tone on the part, or notes if its path has "MIDI" in it |
-| `close title` | closes a window |
+| `drop path`, `drop path = file` | drops a file on the part: without one named, a tone, or notes if its path has "MIDI" in it |
+| `answer title = file` | answers the file chooser with that title; the file is in the app's home |
+| `close title`, `resize title to width,height` | closes a window, or sets its size |
 | `wait path`, `pause ms` | |
 
 These variables change what the app starts with: `EVENFLOW_UI_SOUND=1` (a sound server), `EVENFLOW_UI_PLUGINS=1` (the test plugins), `EVENFLOW_UI_CV=1` (outputs marked as CV), `EVENFLOW_UI_EDITOR=yes` (the test plugins have windows) and `EVENFLOW_UI_SCALE=2` (a dense display).
