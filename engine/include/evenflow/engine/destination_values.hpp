@@ -46,6 +46,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace evenflow::engine {
@@ -204,6 +205,9 @@ private:
         // The output `frames` frames before the next one to go in. Before the first
         // known, it is at that one: it rests there until its time comes.
         [[nodiscard]] double ago(std::size_t frames) const noexcept EVENFLOW_REALTIME;
+        // From ago(frames) on, as much as lies in one piece: at least one value.
+        [[nodiscard]] std::span<const double> since(std::size_t frames) const noexcept
+            EVENFLOW_REALTIME;
         void take_over_from(const Source& previous) noexcept EVENFLOW_REALTIME;
     };
 
@@ -221,6 +225,11 @@ private:
         void set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
         // For the next frame, in which the Source is at `output`.
         [[nodiscard]] double next(double output) noexcept EVENFLOW_REALTIME;
+        // Neither changes: next() makes the same of the same output, every time.
+        [[nodiscard]] bool settled() const noexcept EVENFLOW_REALTIME
+        {
+            return curve_ramp.settled() && unipolar_ramp.settled();
+        }
         void take_over_from(const Shape& previous) noexcept EVENFLOW_REALTIME;
     };
 
@@ -294,6 +303,11 @@ private:
     void spread_lateness();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // Adds the Offset to each of `values`, when it is all there and nothing about
+    // it ramps: only its Source moves it, and its strength if that is modulated.
+    // The Source was `first` frames before its next one at the first of them.
+    void add_settled(Offset& offset, double* values, std::size_t frames,
+                     std::size_t first) const noexcept EVENFLOW_REALTIME;
 
     std::vector<Source> sources_;
     std::vector<Destination> destinations_;

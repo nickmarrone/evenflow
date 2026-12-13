@@ -105,6 +105,36 @@ TEST_CASE("The meter measures peak and RMS of each channel", "[engine][MIX-5]")
     CHECK(next.rms_left == Approx(0.5).epsilon(1e-12));
 }
 
+TEST_CASE("The meter reads the same however the signal is cut up", "[engine][MIX-5]")
+{
+    const std::size_t frames = 2 * window_frames + 100;
+    std::vector<double> left(frames);
+    std::vector<double> right(frames);
+    for (std::size_t n = 0; n < frames; ++n) {
+        left[n] = std::sin(0.01 * static_cast<double>(n));
+        right[n] = -0.5 * std::sin(0.013 * static_cast<double>(n));
+    }
+    LevelMeter whole;
+    whole.configure(slot_frames);
+    whole.add(left.data(), right.data(), frames);
+    LevelMeter one_by_one;
+    one_by_one.configure(slot_frames);
+    LevelMeter scaled; // in blocks that do not fit the window's slots
+    scaled.configure(slot_frames);
+    for (std::size_t n = 0; n < frames; ++n) {
+        one_by_one.add(left[n], right[n]);
+    }
+    for (std::size_t n = 0; n < frames; n += 700) {
+        scaled.add_each(
+            std::min<std::size_t>(700, frames - n),
+            [&](std::size_t at) noexcept { return left[n + at]; },
+            [&](std::size_t at) noexcept { return right[n + at]; });
+    }
+    const LevelReading reading = whole.take();
+    CHECK(one_by_one.take() == reading);
+    CHECK(scaled.take() == reading);
+}
+
 TEST_CASE("The RMS window is 300 ms: the signal before it is forgotten", "[engine][MIX-5]")
 {
     LevelMeter meter;
