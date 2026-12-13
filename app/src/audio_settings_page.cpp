@@ -17,7 +17,6 @@ constexpr int row_height = 26;
 constexpr int gap = 6;
 constexpr int editor_width = 680;
 constexpr int max_channel_count = 16;
-constexpr std::size_t main_outputs = 2; // Main's, which carry audio (TRK-13)
 
 juce::String volts_text(double volts)
 {
@@ -66,6 +65,7 @@ public:
         y += gap * 2;
         y = section("Outputs", draft_.outputs, "Out", 1, y);
         setSize(editor_width, y + gap);
+        page_.show_outputs();
     }
 
 private:
@@ -119,6 +119,7 @@ private:
                 }
                 if (layout.rename_channel(i, name.getText().toStdString())) {
                     say_({});
+                    page_.show_outputs();
                     stop_calibrating(); // the output goes by its name
                 } else {
                     say_("Channel names must not be empty and must differ from every other name");
@@ -131,7 +132,10 @@ private:
             if (i % 2 == 0 && i + 1 < layout.count() && !layout.is_cv(i) && !layout.is_cv(i + 1)) {
                 pair_row(layout, i, y);
             }
-            if (&layout == &draft_.outputs && i >= main_outputs && !layout.is_paired(i)) {
+            // Main's outputs carry audio (TRK-13).
+            if (&layout == &draft_.outputs && !layout.is_paired(i)
+                && (layout.is_cv(i)
+                    || !draft_.main_outputs().contains(static_cast<std::uint32_t>(i)))) {
                 cv_row(layout, i, y);
                 if (flow_ != nullptr && calibrating_ == layout.names()[i]) {
                     y += row_height + gap;
@@ -183,6 +187,7 @@ private:
             }
             if (layout.rename_pair(index, name.getText().toStdString())) {
                 say_({});
+                page_.show_outputs();
             } else {
                 say_("Channel names must not be empty and must differ from every other name");
             }
@@ -374,6 +379,13 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                         "programs");
     addAndMakeVisible(threads_);
     show_render_threads();
+    addAndMakeVisible(main_output_caption_);
+    main_output_.setTooltip("The two outputs Main goes to: the first two, or a stereo pair");
+    addAndMakeVisible(main_output_);
+    addAndMakeVisible(metronome_output_caption_);
+    metronome_output_.setTooltip("Where the metronome's click goes: into Main, or to an output of "
+                                 "its own");
+    addAndMakeVisible(metronome_output_);
 
     editor_ = std::make_unique<ChannelEditor>(
         *this, [this](const juce::String& text) { set_note(text); });
@@ -414,8 +426,25 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     threads_.onChange = [this] {
         draft_.render_threads = static_cast<std::size_t>(threads_.getSelectedId() - 1);
     };
+    main_output_.onChange = [this] {
+        const auto choices = draft_.main_output_choices();
+        const int id = main_output_.getSelectedId();
+        if (id >= 1 && static_cast<std::size_t>(id) <= choices.size()) {
+            const StereoPair& pair = choices[static_cast<std::size_t>(id) - 1];
+            draft_.main_output = {static_cast<std::uint32_t>(pair.left),
+                                  static_cast<std::uint32_t>(pair.right)};
+            // Which outputs can be CV depends on it.
+            stop_calibrating();
+            editor_->rebuild();
+        }
+    };
+    metronome_output_.onChange = [this] {
+        const int id = metronome_output_.getSelectedId();
+        draft_.metronome_output =
+            id <= 1 ? std::nullopt : std::optional(static_cast<std::size_t>(id - 2));
+    };
     show_devices();
-    setSize(720, 626);
+    setSize(720, 658);
     startTimerHz(4);
 }
 
@@ -547,6 +576,31 @@ void AudioSettingsPage::show_midi_ports()
     show(midi_inputs_, draft_.midi_inputs);
 }
 
+void AudioSettingsPage::show_outputs()
+{
+    main_output_.clear(juce::dontSendNotification);
+    const auto main = draft_.main_outputs();
+    int id = 1;
+    for (const StereoPair& pair : draft_.main_output_choices()) {
+        main_output_.addItem(juce::String::fromUTF8(pair.name.c_str()), id);
+        if (pair.left == main.left && pair.right == main.right) {
+            main_output_.setSelectedId(id, juce::dontSendNotification);
+        }
+        ++id;
+    }
+    // An item's id is its channel plus two.
+    metronome_output_.clear(juce::dontSendNotification);
+    metronome_output_.addItem("Into Main", 1);
+    for (std::size_t i = 0; i < draft_.outputs.count(); ++i) {
+        if (!draft_.outputs.is_cv(i)) {
+            metronome_output_.addItem(juce::String::fromUTF8(draft_.outputs.names()[i].c_str()),
+                                      static_cast<int>(i) + 2);
+        }
+    }
+    const std::int32_t click = draft_.metronome_channel();
+    metronome_output_.setSelectedId(click < 0 ? 1 : click + 2, juce::dontSendNotification);
+}
+
 // The default, then every lower number (RT-3), and the one in use if a settings
 // file asks for more. An item's id is its number of threads plus one.
 void AudioSettingsPage::show_render_threads()
@@ -597,6 +651,13 @@ void AudioSettingsPage::resized()
     row(midi_outputs_caption_, midi_outputs_);
     row(midi_inputs_caption_, midi_inputs_);
     row(threads_caption_, threads_);
+    auto outputs = area.removeFromTop(row_height);
+    main_output_caption_.setBounds(outputs.removeFromLeft(110));
+    main_output_.setBounds(outputs.removeFromLeft(220));
+    outputs.removeFromLeft(gap * 2);
+    metronome_output_caption_.setBounds(outputs.removeFromLeft(90));
+    metronome_output_.setBounds(outputs.removeFromLeft(220));
+    area.removeFromTop(gap);
     jack_note_.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(gap);
 

@@ -10,6 +10,7 @@
 - **TR-5** Time signature: numerator 1–99 over 1, 2, 4, 8 or 16; default 4/4. One signature for the whole Project in milestone 1.
 - **TR-6** The position is kept as ticks with a sub-tick fraction. An event at tick *t* sounds on the first sample whose position is at or after *t*. Sample positions are never rounded back into the stored document.
 - **TR-7** A metronome clicks on beats, accented on the downbeat, while the transport runs; on or off, with its own volume and output channel *(proposed)*.
+  - *Detail (proposed).* It goes into Main, or to one audio output of its own, chosen in the audio settings. While that output does not exist or is a CV output, it goes into Main.
 
 ## Launch quantization
 

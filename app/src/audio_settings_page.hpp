@@ -18,7 +18,8 @@ namespace evenflow::app {
 
 // The audio page of the settings window (UI-10): the device, sample rate and
 // buffer size, the names and stereo pairs of the input and output channels
-// (IO-3, IO-4), the CV outputs and their calibration (CV-1 to CV-3), and the
+// (IO-3, IO-4), the outputs Main and the metronome go to (TRK-13, TR-7), the CV
+// outputs and their calibration (CV-1 to CV-3), and the
 // names of the MIDI output ports (TRK-12), and how many threads render (RT-3).
 // It shows how late the sound is heard (LAT-3). It edits a copy of the settings
 // and hands it to `on_apply` when the user presses Apply; it never opens a
@@ -72,6 +73,9 @@ private:
                         std::vector<std::string> AudioSettings::*names,
                         const juce::String& tooltip);
     void show_midi_ports();
+    // The choices for Main's and the metronome's outputs, which follow the
+    // channels' names, pairs and CV marks.
+    void show_outputs();
 
     std::vector<DeviceInfo> devices_;
     AudioSettings draft_;
@@ -93,6 +97,10 @@ private:
     juce::TextEditor midi_inputs_;
     juce::Label threads_caption_{{}, "Render threads"};
     juce::ComboBox threads_;
+    juce::Label main_output_caption_{{}, "Main output"};
+    juce::ComboBox main_output_;
+    juce::Label metronome_output_caption_{{}, "Metronome"};
+    juce::ComboBox metronome_output_;
     juce::Viewport channels_view_;
     std::unique_ptr<ChannelEditor> editor_;
     juce::TextButton apply_{"Apply"};

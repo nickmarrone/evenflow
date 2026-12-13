@@ -4,6 +4,8 @@
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/main_outputs.hpp>
+#include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +22,9 @@
 
 using evenflow::app::AudioSettings;
 using evenflow::app::ChannelLayout;
+using evenflow::app::StereoPair;
+using evenflow::engine::MainOutputs;
+using evenflow::engine::Metronome;
 
 namespace {
 
@@ -242,6 +247,93 @@ TEST_CASE("Main's outputs cannot be CV outputs", "[app][CV-1]")
     CHECK(settings.problem());
     settings.outputs.clear_cv(1);
     CHECK_FALSE(settings.problem());
+}
+
+TEST_CASE("Main goes to the first two outputs or to a stereo pair", "[app][TRK-13][IO-4]")
+{
+    AudioSettings settings;
+    CHECK(settings.main_outputs() == MainOutputs{0, 1});
+    CHECK(settings.main_output_choices() == std::vector<StereoPair>{{"Main", 0, 1}});
+
+    settings.outputs.set_count(6, "Out");
+    REQUIRE(settings.outputs.make_pair(4, 5, "Phones"));
+    CHECK(settings.main_output_choices()
+          == std::vector<StereoPair>{{"Main", 0, 1}, {"Phones", 4, 5}});
+    settings.main_output = {4, 5};
+    CHECK(settings.main_outputs() == MainOutputs{4, 5});
+
+    // The first two are a choice without being a pair.
+    settings.outputs.remove_pair(0);
+    CHECK(settings.main_output_choices()
+          == std::vector<StereoPair>{{"Main L + Main R", 0, 1}, {"Phones", 4, 5}});
+
+    // Without its pair, Main is back on the first two, until the pair is back.
+    settings.outputs.remove_pair(0);
+    CHECK(settings.main_outputs() == MainOutputs{0, 1});
+    REQUIRE(settings.outputs.make_pair(4, 5, "Phones"));
+    CHECK(settings.main_outputs() == MainOutputs{4, 5});
+
+    // A device with one output plays Main's left side there.
+    settings.outputs.set_count(1, "Out");
+    CHECK(settings.main_outputs() == MainOutputs{0, 1});
+    CHECK(settings.main_output_choices() == std::vector<StereoPair>{{"Main L", 0, 1}});
+}
+
+TEST_CASE("The first outputs can be CV while Main goes to another pair", "[app][TRK-13][CV-1]")
+{
+    AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    settings.outputs.remove_pair(0);
+    REQUIRE(settings.outputs.make_pair(2, 3, "Speakers"));
+    settings.main_output = {2, 3};
+    REQUIRE(settings.outputs.mark_cv(0));
+    REQUIRE(settings.outputs.mark_cv(1));
+    CHECK_FALSE(settings.problem());
+    // They are no choice for Main any more.
+    CHECK(settings.main_output_choices() == std::vector<StereoPair>{{"Speakers", 2, 3}});
+
+    settings.outputs.remove_pair(0);
+    const auto problem = settings.problem();
+    REQUIRE(problem);
+    CHECK(problem->find("\"Main L\"") != std::string::npos);
+}
+
+TEST_CASE("The metronome goes to Main or to an audio output of its own", "[app][TR-7]")
+{
+    AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    CHECK(settings.metronome_channel() == Metronome::main_output);
+    settings.metronome_output = 3;
+    CHECK(settings.metronome_channel() == 3);
+    // An output that is gone, or is CV now, carries no clicks: Main does.
+    REQUIRE(settings.outputs.mark_cv(3));
+    CHECK(settings.metronome_channel() == Metronome::main_output);
+    settings.outputs.clear_cv(3);
+    settings.outputs.set_count(3, "Out");
+    CHECK(settings.metronome_channel() == Metronome::main_output);
+}
+
+TEST_CASE("Main's and the metronome's outputs persist in the user's settings, not a Project",
+          "[app][TRK-13][TR-7][PRJ-5]")
+{
+    AudioSettings settings = customised();
+    settings.main_output = {2, 3};
+    settings.metronome_output = 1;
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+
+    // A file from before the choice keeps Main where it was.
+    const std::string before = "evenflow-audio-settings\t1\noutput\tA\noutput\tB\n";
+    const auto old = evenflow::app::audio_settings_from_text(before);
+    REQUIRE(old);
+    CHECK(old->main_outputs() == MainOutputs{0, 1});
+    CHECK(old->metronome_channel() == Metronome::main_output);
+
+    for (const char* broken : {"main_output\t2\n", "main_output\t2\tthree\n",
+                               "main_output\t2\t2\n", "metronome_output\tlast\n"}) {
+        CHECK_FALSE(evenflow::app::audio_settings_from_text(before + broken));
+    }
 }
 
 TEST_CASE("Settings text with a broken CV mark is rejected", "[app][CV-1][CV-2]")
