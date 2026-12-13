@@ -14,7 +14,7 @@ The algorithm is unchanged, but the output is not the released library's sample 
 
 ## Rejected
 
-- **Accelerate's vDSP on Apple**, which Rubber Band's single-file build takes there. It is fast, but on some of CI's Macs two renders of the same clip now and then differed in their last bits, which we suspect is vDSP rounding differently by processor or by where a buffer lies in memory. With our loops everywhere, a render depends on our code alone, and every platform runs the same.
+- **Accelerate's vDSP on Apple**, which Rubber Band's single-file build takes there. It is fast, but on a busy Apple M1 two renders of the same clip differed in their last bits nine times in ten, and never with our loops (720 runs of each). With our loops everywhere, a render depends on our code alone, and every platform runs the same.
 - **FFTW.** A large dependency with its own build system, and the transform is only part of the time.
 - **SLEEF** for the transform and the polar conversion. Another large dependency for a few hundred lines, and Rubber Band's medians and phases would still be slow.
 - **Intel IPP.** Not free software.
