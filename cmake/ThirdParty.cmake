@@ -144,55 +144,127 @@ unset(vst3_module_source)
 unset(vst3_main_source)
 
 # ---- Rubber Band (GPL-2.0-or-later) ---------------------------------------
-# The single-file build: built-in FFT and resampler, except on Apple (vDSP).
+# The single-file build with the built-in resampler, and our own Fourier
+# transform (engine/kernels) except on Apple, which has vDSP.
 #
-# RubberBandStretcher::reset() runs on the audio thread, when a clip launches,
-# but BinClassifier::reset() frees its queue of delayed frames and allocates
-# it again (RT-1). So we build a copy of the sources in which it zeroes the
-# queue in place instead, which leaves the same queue. The submodule itself
-# stays as released.
+# We build a copy of the sources with changes of our own (ADR 0015); the
+# submodule itself stays as released. The changes:
+# - Numbers are float rather than double (PROCESS_SAMPLE_TYPE, below), which
+#   halves the memory that a stretcher works through.
+# - The Fourier transform, conversion to and from polar, the classification of
+#   bins and the advance of their phases use the vectorised kernels.
+# - BinClassifier::reset() does not allocate: RubberBandStretcher::reset() runs
+#   on the audio thread, when a clip launches (RT-1).
 set(rubberband_source "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
 set(rubberband_copy "${CMAKE_CURRENT_BINARY_DIR}/rubberband")
-set(rubberband_classifier "src/finer/BinClassifier.h")
+set(rubberband_ours "${PROJECT_SOURCE_DIR}/cmake/rubberband")
 file(COPY "${rubberband_source}/src" "${rubberband_source}/single"
     "${rubberband_source}/rubberband" DESTINATION "${rubberband_copy}"
-    PATTERN BinClassifier.h EXCLUDE)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${rubberband_source}/${rubberband_classifier}")
-file(READ "${rubberband_source}/${rubberband_classifier}" original)
-string(REPLACE "\r\n" "\n" original "${original}")
-set(reset_allocating [=[
-        while (m_vfQueue.getReadSpace() > 0) {
-            process_t *entry = m_vfQueue.readOne();
-            deallocate(entry);
-        }
-        
-        for (int i = 0; i < m_parameters.horizontalFilterLag; ++i) {
-            process_t *entry =
-                allocate_and_zero<process_t>(m_parameters.binCount);
-            m_vfQueue.write(&entry, 1);
-        }
-]=])
-set(reset_in_place [=[
-        // Changed by Evenflow: the queue's entries are zeroed, not replaced.
-        for (int i = 0; i < m_parameters.horizontalFilterLag; ++i) {
-            process_t *entry = m_vfQueue.readOne();
-            v_zero(entry, m_parameters.binCount);
-            m_vfQueue.write(&entry, 1);
-        }
-]=])
-string(REPLACE "${reset_allocating}" "${reset_in_place}" patched "${original}")
-if(patched STREQUAL original)
-    message(FATAL_ERROR
-        "Rubber Band's BinClassifier::reset() is not the one cmake/ThirdParty.cmake changes. "
-        "If it still allocates, update the change; if not, remove it.")
-endif()
-file(CONFIGURE OUTPUT "${rubberband_copy}/${rubberband_classifier}" CONTENT "${patched}" @ONLY)
+    PATTERN BinClassifier.h EXCLUDE
+    PATTERN PhaseAdvance.h EXCLUDE
+    PATTERN R3Stretcher.h EXCLUDE
+    PATTERN R3Stretcher.cpp EXCLUDE
+    PATTERN FFT.cpp EXCLUDE)
+
+function(evenflow_read_rubberband file result)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rubberband_source}/${file}")
+    file(READ "${rubberband_source}/${file}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    set(${result} "${text}" PARENT_SCOPE)
+endfunction()
+
+# Puts our version of a file in the copy. `hash` is the SHA-256 of the original
+# (with LF line ends) that ours was made from.
+function(evenflow_replace_rubberband_file file hash)
+    evenflow_read_rubberband("${file}" original)
+    string(SHA256 actual "${original}")
+    if(NOT actual STREQUAL hash)
+        message(FATAL_ERROR
+            "Rubber Band's ${file} is not the one that cmake/rubberband/ has a version of. "
+            "Bring ours up to date with it, then set the hash here to ${actual}.")
+    endif()
+    get_filename_component(name "${file}" NAME)
+    configure_file("${rubberband_ours}/${name}" "${rubberband_copy}/${file}" COPYONLY)
+endfunction()
+
+# Writes a file to the copy with each OLD text (found once or more) replaced by
+# the NEW one after it.
+function(evenflow_change_rubberband_file file)
+    evenflow_read_rubberband("${file}" text)
+    set(changes ${ARGN})
+    while(changes)
+        list(POP_FRONT changes old new)
+        string(REPLACE "${${old}}" "${${new}}" changed "${text}")
+        if(changed STREQUAL text)
+            message(FATAL_ERROR
+                "Rubber Band's ${file} no longer has the text that cmake/ThirdParty.cmake "
+                "replaces (${old}). Bring the change up to date with it.")
+        endif()
+        set(text "${changed}")
+    endwhile()
+    file(CONFIGURE OUTPUT "${rubberband_copy}/${file}" CONTENT "${text}" @ONLY)
+endfunction()
+
+evenflow_replace_rubberband_file(src/finer/BinClassifier.h
+    "ac46eee51c70c57288b3506a6f88b6bfaaf39a8455d5e1031cd6ac8465afeede")
+evenflow_replace_rubberband_file(src/finer/PhaseAdvance.h
+    "ee9c164d50cba827160480ff6eb2fa2d6c2dce30b7615e753a10e077b4032f73")
+
+set(polar_of_library "        v_cartesian_to_polar(mag + s.polarFromBin,
+                             phase + s.polarFromBin,
+                             real + s.polarFromBin,
+                             imag + s.polarFromBin,
+                             s.polarBinCount)")
+set(polar_of_kernels "        // Changed by Evenflow: the vectorised kernel
+        evenflow::kernels::to_polar(real + s.polarFromBin,
+                                    imag + s.polarFromBin,
+                                    mag + s.polarFromBin,
+                                    phase + s.polarFromBin,
+                                    size_t(s.polarBinCount))")
+evenflow_change_rubberband_file(src/finer/R3Stretcher.h polar_of_library polar_of_kernels)
+
+set(cartesian_of_library "        v_polar_to_cartesian(scale->real.data() + lowBin,
+                             scale->imag.data() + lowBin,
+                             scale->mag.data() + lowBin,
+                             scale->advancedPhase.data() + lowBin,
+                             highBin - lowBin)")
+set(cartesian_of_kernels "        // Changed by Evenflow: the vectorised kernel
+        evenflow::kernels::from_polar(scale->mag.data() + lowBin,
+                                      scale->advancedPhase.data() + lowBin,
+                                      scale->real.data() + lowBin,
+                                      scale->imag.data() + lowBin,
+                                      size_t(highBin - lowBin))")
+evenflow_change_rubberband_file(src/finer/R3Stretcher.cpp
+    cartesian_of_library cartesian_of_kernels)
+
+set(fft_includes "#include \"FFT.h\"\n")
+set(fft_more_includes "#include \"FFT.h\"
+// Added by Evenflow
+#include <evenflow/kernels/fft.hpp>
+#include <memory>
+#include <vector>
+")
+set(fft_end "#endif /* USE_BUILTIN_FFT */")
+set(fft_ours "// Added by Evenflow
+#include \"KernelFft.inc\"
+
+#endif /* USE_BUILTIN_FFT */")
+set(fft_make_library "new FFTs::D_Builtin(size)")
+set(fft_make_ours "new FFTs::D_Kernels(size)")
+evenflow_change_rubberband_file(src/common/FFT.cpp
+    fft_includes fft_more_includes
+    fft_end fft_ours
+    fft_make_library fft_make_ours)
+configure_file("${rubberband_ours}/KernelFft.inc" "${rubberband_copy}/src/common/KernelFft.inc"
+    COPYONLY)
+
 add_library(evenflow_third_party_rubberband STATIC
     "${rubberband_copy}/single/RubberBandSingle.cpp")
 add_library(evenflow::third_party::rubberband ALIAS evenflow_third_party_rubberband)
 target_include_directories(evenflow_third_party_rubberband SYSTEM PUBLIC
     "${EVENFLOW_THIRD_PARTY_DIR}/rubberband")
+target_compile_definitions(evenflow_third_party_rubberband PRIVATE PROCESS_SAMPLE_TYPE=float)
+target_link_libraries(evenflow_third_party_rubberband PRIVATE evenflow::kernels)
 # The defines Rubber Band's own build uses on Windows: without NOMINMAX,
 # <windows.h> turns std::min and std::max into macros and MSVC rejects them.
 if(WIN32)
