@@ -66,6 +66,17 @@ struct Lfo {
     // LFO-4: how many levels the output has, evenly spaced from -1 to +1; fewer than
     // min_steps is off.
     int steps = 0;
+    // LFO-5, both from 0 to 1. Jitter is how much of the output is a random wander
+    // instead of the waveform. Smooth limits how fast the output moves: all the way
+    // from -1 to +1 takes it that part of half a cycle.
+    double jitter = 0.0;
+    double smooth = 0.0;
+    // LFO-6: what the output is multiplied by, from 0 to 1, and then shifted by, from
+    // -1 to +1; it goes no further than -1 and +1.
+    double level = 1.0;
+    double bias = 0.0;
+    // LFO-9: the output stays where it is.
+    bool hold = false;
 
     template <typename Self, typename Settings>
     static void describe(Self& lfo, Settings& settings)
@@ -74,12 +85,18 @@ struct Lfo {
         settings.number("rate_hz", lfo.rate_hz, min_rate_hz, max_rate_hz);
         settings.number("shape", lfo.shape, -max_shape, max_shape);
         settings.whole("steps", lfo.steps, 0, max_steps);
+        settings.number("jitter", lfo.jitter, 0.0, 1.0);
+        settings.number("smooth", lfo.smooth, 0.0, 1.0);
+        settings.number("level", lfo.level, 0.0, 1.0);
+        settings.number("bias", lfo.bias, -1.0, 1.0);
+        settings.flag("hold", lfo.hold, false);
     }
 
-    // Whether the two have the same output at the same phase.
+    // Whether the two have the same output at the same phase, but for Level and Bias.
     [[nodiscard]] bool same_waveform(const Lfo& other) const noexcept EVENFLOW_REALTIME
     {
-        return waveform == other.waveform && shape == other.shape && steps == other.steps;
+        return waveform == other.waveform && shape == other.shape && steps == other.steps
+               && jitter == other.jitter && smooth == other.smooth;
     }
 
     friend bool operator==(const Lfo&, const Lfo&) = default;
@@ -88,8 +105,8 @@ struct Lfo {
 // Throws std::invalid_argument, saying which, if a setting is outside its limits.
 void check_settings(const Lfo& lfo);
 
-// The output at `phase`, from 0 to below 1, of the cycle counted as `cycle`. It
-// goes by nothing else, so an LFO can be worked out for any time; a random one has
+// The output at `phase`, from 0 to below 1, of the cycle counted as `cycle`, before
+// Smooth, Level and Bias (LfoPlayer). It goes by nothing else, so an LFO can be worked out for any time; a random one has
 // the same values in the same cycles.
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle) noexcept
     EVENFLOW_REALTIME;

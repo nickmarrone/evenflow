@@ -215,8 +215,47 @@ TEST_CASE("Shape and Steps do nothing where they are not available", "[engine][L
     }
 }
 
-TEST_CASE("An LFO's settings have limits", "[engine][LFO-2][LFO-4]")
+TEST_CASE("Jitter goes over from the waveform to a random wander", "[engine][LFO-5]")
 {
+    const Lfo plain{.id = ModulatorId{7}, .waveform = LfoWaveform::square};
+    Lfo wander = plain;
+    wander.jitter = 1.0;
+    Lfo half = plain;
+    half.jitter = 0.5;
+    Lfo other = wander;
+    other.id = ModulatorId{8};
+    double least = 1.0;
+    double most = -1.0;
+    double agrees = 0.0;
+    double before = lfo_output(wander, 0.0, 0);
+    constexpr std::uint64_t cycles = 100;
+    for (std::uint64_t cycle = 0; cycle < cycles; ++cycle) {
+        for (int n = 0; n < points; ++n) {
+            const double phase = phase_at(n);
+            const double value = lfo_output(wander, phase, cycle);
+            REQUIRE(std::abs(value) <= 1.0);
+            // It makes no jumps, whatever the waveform does: 8 ways a cycle.
+            REQUIRE(std::abs(value - before) <= 2.0 * 8.0 / points + 1e-9);
+            REQUIRE(lfo_output(half, phase, cycle)
+                    == Approx(0.5 * (value + lfo_output(plain, phase, cycle))).margin(1e-12));
+            agrees += value * lfo_output(other, phase, cycle) / (points * cycles);
+            least = std::min(least, value);
+            most = std::max(most, value);
+            before = value;
+        }
+    }
+    CHECK(least < -0.95);
+    CHECK(most > 0.95);
+    CHECK(agrees == Approx(0.0).margin(0.05));
+    CHECK(lfo_output(wander, 0.3, 1) != lfo_output(wander, 0.3, 2));
+}
+
+TEST_CASE("An LFO's settings have limits", "[engine][LFO-2][LFO-4][LFO-5][LFO-6]")
+{
+    CHECK_THROWS_AS(check_settings(Lfo{.jitter = 1.01}), std::invalid_argument);
+    CHECK_THROWS_AS(check_settings(Lfo{.smooth = -0.01}), std::invalid_argument);
+    CHECK_THROWS_AS(check_settings(Lfo{.level = 1.01}), std::invalid_argument);
+    CHECK_THROWS_AS(check_settings(Lfo{.bias = -1.01}), std::invalid_argument);
     CHECK_NOTHROW(check_settings(Lfo{}));
     CHECK_NOTHROW(check_settings(Lfo{.shape = -1.0, .steps = 24}));
     CHECK_THROWS_AS(check_settings(Lfo{.rate_hz = 0.0}), std::invalid_argument);

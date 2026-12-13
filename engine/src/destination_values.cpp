@@ -63,7 +63,7 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
 
 void DestinationValues::add_lfo(const Lfo& lfo)
 {
-    sources_.push_back({.id = lfo.id, .lfo = lfo});
+    sources_.push_back({.id = lfo.id, .lfo = LfoPlayer(lfo)});
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
@@ -229,15 +229,9 @@ void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame
         position = position + 1 == output.size() ? 0 : position + 1;
     };
     if (lfo) {
-        const double step = lfo->rate_hz * seconds_per_frame;
-        leaving.set_target(0.0, ramp_frames);
+        lfo->start_block(seconds_per_frame, ramp_frames);
         for (std::size_t n = 0; n < frames; ++n) {
-            const double now = lfo_output(*lfo, phase, cycle);
-            put(now + leaving.next() * (left_at - now));
-            phase += step;
-            const double ended = std::floor(phase);
-            phase -= ended;
-            cycle += static_cast<std::uint64_t>(ended);
+            put(lfo->next());
         }
     } else if (given != nullptr) {
         for (std::size_t n = 0; n < frames; ++n) {
@@ -262,14 +256,8 @@ double DestinationValues::Source::ago(std::size_t frames) const noexcept EVENFLO
 void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     EVENFLOW_REALTIME
 {
-    phase = previous.phase;
-    cycle = previous.cycle;
-    left_at = previous.left_at;
-    leaving = previous.leaving;
-    if (lfo && previous.lfo && previous.known > 0 && !lfo->same_waveform(*previous.lfo)) {
-        left_at = previous.ago(1);
-        leaving = {};
-        leaving.set_target(1.0, 0);
+    if (lfo && previous.lfo) {
+        lfo->take_over_from(*previous.lfo);
     }
     // What its Destinations will ask for, and where it is now, for if it stays
     // there: no more than its room.

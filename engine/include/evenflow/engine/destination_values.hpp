@@ -35,6 +35,7 @@
 //    two line up whatever latency is compensated (MOD-14). The control is not
 //    late. What moves an Amount's strength is as late as what that Amount moves.
 
+#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/published.hpp>
@@ -181,16 +182,9 @@ private:
     // output is handed over.
     struct Source {
         ModulationSource id{};
-        std::optional<Lfo> lfo{};
+        std::optional<LfoPlayer> lfo{};
         // Its output is from 0 to 1, rather than from -1 to +1.
         bool unipolar = false;
-        // Where an LFO is in its cycle, from 0 to 1, and how many it has ended.
-        double phase = 0.0;
-        std::uint64_t cycle = 0;
-        // An LFO whose waveform an edit changed goes over to it from where it was:
-        // how much of it is still there.
-        double left_at = 0.0;
-        GainRamp leaving{};
         // What was handed over for the next run(), if anything.
         const double* given = nullptr;
         // How late the latest of the Destinations it moves is, in frames.
