@@ -237,10 +237,6 @@ public:
     // while there is no editor for the clip itself.
     [[nodiscard]] View view() const;
 
-    // Where the parameter panel of a device on the chain (an Instrument or an
-    // effect) gets its parameters and sends its values (PLG-20).
-    [[nodiscard]] ParameterSource parameter_source() const { return parameters_of(engine_); }
-
     // ---- Instrument (TRK-1, PLG-4) ------------------------------------------
 
     // Puts the instrument on the track, replacing the one there.

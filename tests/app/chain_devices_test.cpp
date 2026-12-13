@@ -10,6 +10,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -977,6 +978,111 @@ TEST_CASE("A value changed in the parameter panel reaches an Instrument as a par
     REQUIRE(values.size() == 1);
     CHECK(values[0].integer("param") == tp::param_tone);
     CHECK(values[0].real("value") == 0.125);
+}
+
+TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the panel shows it move",
+          "[app][PLG-20][PLG-23][MOD-6][MOD-10][test_plugins][TEST-5]")
+{
+    EffectRig fixture;
+    Rig& rig = fixture.rig;
+    OfflineRenderer renderer(rig.engine, format);
+    REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
+    const DeviceId device = rig.chain.view().effects.at(0).id;
+    ModulationModel modulation(rig.session, rig.engine);
+    ParameterPanelModel panel(modulation.parameter_source());
+    panel.open(device, "Effect");
+    // The panel's rows: Gain, Tone, and Mode, which takes no modulation.
+    const auto row = [&panel](std::size_t n) { return panel.view().rows.at(n); };
+    CHECK_FALSE(row(1).mappable);
+    CHECK_FALSE(panel.map(tp::param_tone).empty()); // no Source is picked
+
+    const ModulationModel::Target target{rig.session.generation(), fixture.target.track};
+    REQUIRE(modulation.add_lfo(target).empty());
+    const auto lfo = *modulation.view().selected;
+    modulation.start_mapping(lfo);
+    CHECK(row(0).mappable);
+    CHECK(row(1).mappable);
+    CHECK_FALSE(row(2).mappable);
+    REQUIRE(panel.map(tp::param_tone).empty());
+    CHECK_FALSE(modulation.mapping()); // one click maps once
+    CHECK_FALSE(row(1).mappable);
+    const auto& amounts = rig.session.project().amounts();
+    REQUIRE(amounts.size() == 1);
+    CHECK(amounts[0].destination
+          == ModulationDestination{
+              PluginParameterDestination{device, tp::param_tone}});
+
+    (void)renderer.render(2 * block);
+    CHECK(row(1).modulated);
+    CHECK_FALSE(row(1).driven);
+    REQUIRE(row(1).modulated_value);
+    CHECK(*row(1).modulated_value > 0.5);
+    CHECK(row(1).value == 0.5);
+    CHECK_FALSE(row(0).modulated);
+    CHECK_FALSE(row(0).modulated_value);
+
+    // As a Range mapping it covers what it covered, in the plugin's units, and the
+    // control does nothing.
+    const std::string named =
+        rig.audio_track().name + ": Tone (" + choice_of(Kind::recorder_effect).name + ")";
+    CHECK(modulation.view().amounts.at(0).destination == named);
+    const auto amount = amounts[0].id;
+    REQUIRE(modulation.set_mode(amount, ModulationMode::range).empty());
+    CHECK(modulation.view().amounts.at(0).minimum == 0.25);
+    CHECK(modulation.view().amounts.at(0).maximum == 0.75);
+    CHECK(modulation.view().amounts.at(0).minimum_control.max == 1.0);
+    REQUIRE(modulation.set_maximum(amount, 7.0).empty());
+    CHECK(amounts[0].maximum == 1.0);
+    CHECK(row(1).driven);
+    CHECK_FALSE(panel.set_value(tp::param_tone, 0.1).empty());
+    CHECK(row(1).value == 0.5);
+
+    // A parameter that takes no modulation, and one there is not.
+    for (const std::uint32_t parameter : {tp::param_mode, std::uint32_t{999}}) {
+        modulation.start_mapping(lfo);
+        CHECK_FALSE(modulation.click_plugin_parameter(device, parameter).empty());
+        CHECK_FALSE(modulation.mapping());
+    }
+    CHECK(amounts.size() == 1);
+
+    // It goes with the effect.
+    REQUIRE(rig.chain.remove_effect(fixture.target, device).empty());
+    CHECK(amounts.empty());
+    modulation.start_mapping(lfo);
+    CHECK_FALSE(modulation.click_plugin_parameter(device, tp::param_tone).empty());
+}
+
+TEST_CASE("The mapping of a plugin that is not loaded is listed, and its range is left alone",
+          "[app][PLG-20][MOD-10][UI-5]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    auto& project = rig.session.project();
+    const DeviceId device = project.add_device(
+        target.track, PluginDevice{.role = PluginRole::effect,
+                                                     .plugin_id = "gone",
+                                                     .name = "Gone"});
+    ModulationModel modulation(rig.session, rig.engine);
+    REQUIRE(modulation.add_lfo({rig.session.generation(), target.track}).empty());
+    const auto lfo = *modulation.view().selected;
+    const auto amount = project.add_offset(
+        lfo, PluginParameterDestination{device, 7}, 0.5);
+    CHECK(modulation.view().amounts.at(0).destination
+          == rig.audio_track().name + ": Parameter 7 (Gone)");
+    CHECK_FALSE(modulation.set_mode(amount, ModulationMode::range).empty());
+    CHECK(modulation.set_strength(amount, 0.25).empty());
+
+    project.set_amount_range(amount, 20.0, 300.0);
+    const auto shown = modulation.view().amounts.at(0);
+    CHECK(shown.minimum == 20.0);
+    CHECK(shown.maximum == 300.0);
+    CHECK(shown.maximum_control.max == 300.0);
+    CHECK_FALSE(modulation.set_minimum(amount, 30.0).empty());
+    CHECK(project.amounts().at(0).minimum == 20.0);
+
+    modulation.start_mapping(lfo);
+    CHECK_FALSE(modulation.click_plugin_parameter(device, 8).empty());
+    CHECK(project.amounts().size() == 1);
 }
 
 TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sandbox is silence",

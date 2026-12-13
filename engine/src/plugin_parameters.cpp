@@ -9,9 +9,14 @@
 
 namespace evenflow::engine {
 
-namespace {
+bool is_destination(const PluginParameter& parameter) noexcept
+{
+    return parameter.modulatable && !parameter.hidden && !parameter.read_only
+           && std::isfinite(parameter.min) && std::isfinite(parameter.max)
+           && parameter.min < parameter.max;
+}
 
-DestinationRange range_of(const PluginParameter& parameter) noexcept
+DestinationRange destination_range(const PluginParameter& parameter) noexcept
 {
     if (parameter.stepped) {
         const double steps = std::round(parameter.max - parameter.min);
@@ -23,15 +28,6 @@ DestinationRange range_of(const PluginParameter& parameter) noexcept
     }
     // The plugin gets a value the user sets at once, so nothing is smoothed here.
     return {.min = parameter.min, .max = parameter.max, .smoothed = false};
-}
-
-} // namespace
-
-bool is_destination(const PluginParameter& parameter) noexcept
-{
-    return parameter.modulatable && !parameter.hidden && !parameter.read_only
-           && std::isfinite(parameter.min) && std::isfinite(parameter.max)
-           && parameter.min < parameter.max;
 }
 
 PluginParameters::PluginParameters(const std::vector<PluginParameter>& parameters)
@@ -94,7 +90,7 @@ PluginParameters::add_destinations(DeviceId device, const std::vector<Modulation
         if (parameters_[n].modulated) {
             added.push_back({.parameter = n,
                              .destination = values.add(PluginParameterDestination{device, info.id},
-                                                       range_of(info))});
+                                                       destination_range(info))});
         }
     }
     return added;

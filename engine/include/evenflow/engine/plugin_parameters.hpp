@@ -32,6 +32,8 @@ namespace evenflow::engine {
 // Whether Amounts can move the parameter: the plugin takes modulation for it,
 // it is listed for the user, and it has a range to move in.
 [[nodiscard]] bool is_destination(const PluginParameter& parameter) noexcept;
+// The range it moves in, for one that is.
+[[nodiscard]] DestinationRange destination_range(const PluginParameter& parameter) noexcept;
 
 class PluginParameters {
 public:

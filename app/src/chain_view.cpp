@@ -1126,7 +1126,7 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, const Plugi
       modulation_(modulation),
       catalog_(catalog),
       keys_(keys),
-      parameters_(model.parameter_source()),
+      parameters_(modulation.parameter_source()),
       strip_(std::make_unique<Strip>())
 {
     viewport_.setViewedComponent(strip_.get(), false);
@@ -1166,6 +1166,9 @@ ChainView::~ChainView()
 void ChainView::timerCallback()
 {
     refresh();
+    if (parameter_window_ != nullptr && parameter_window_->isVisible()) {
+        parameter_window_->page().follow();
+    }
 }
 
 void ChainView::handleAsyncUpdate()

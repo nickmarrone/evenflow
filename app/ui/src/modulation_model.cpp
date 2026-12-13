@@ -4,6 +4,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/engine/plugin_parameters.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,7 @@ const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
 const char* const no_strength =
     "That mapping is a Range mapping: it has a range, not a strength.";
+const char* const not_loaded = "The plugin is not loaded, so its range is not known.";
 const char* const could_not = "That could not be done.";
 
 const engine::Track* track_of(const engine::Project& project, engine::TrackId id)
@@ -39,39 +41,6 @@ const engine::ModulationAmount* amount_of(const engine::Project& project, engine
     const auto& amounts = project.amounts();
     const auto found = std::ranges::find(amounts, id, &engine::ModulationAmount::id);
     return found == amounts.end() ? nullptr : &*found;
-}
-
-std::string destination_name(const engine::Project& project,
-                             const engine::ModulationDestination& destination)
-{
-    if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
-        const engine::ModulationAmount* const amount = amount_of(project, strength->amount);
-        if (amount == nullptr) {
-            return "?";
-        }
-        // One that moves a third is named no further: they can go round.
-        return "Strength on "
-               + (std::holds_alternative<engine::AmountDestination>(amount->destination)
-                      ? std::string("a strength")
-                      : destination_name(project, amount->destination))
-               + " (" + full_name(project, amount->source) + ")";
-    }
-    if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
-        const engine::Track* track = track_of(project, volume->track);
-        return (track != nullptr ? track->name : std::string("?")) + ": Volume";
-    }
-    if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
-        for (const engine::Track& track : project.tracks()) {
-            for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
-                if (device->id == level->device) {
-                    // The output tells a track's CV level devices apart.
-                    return track.name + ": CV level"
-                           + (device->output ? " (" + *device->output + ")" : std::string());
-                }
-            }
-        }
-    }
-    return "?";
 }
 
 const engine::CvLevelDevice* level_device(const engine::Project& project, engine::DeviceId id)
@@ -108,6 +77,18 @@ double setting_from_control(const engine::ModulationDestination& destination, do
         return ModulationModel::strength_from_control(value);
     }
     return value;
+}
+
+// A control that holds these two values and what is between them.
+ControlSpec between(double a, double b)
+{
+    const double low = std::min(a, b);
+    const double high = std::max(a, b);
+    return {.min = low,
+            .max = high > low ? high : low + 1.0,
+            .default_value = low,
+            .unit = {},
+            .decimals = 2};
 }
 
 std::string lfo_name(std::size_t place, bool projects)
@@ -149,25 +130,80 @@ const engine::ModulationAmount* ModulationModel::find(engine::AmountId id) const
     return amount_of(session_.project(), id);
 }
 
-ModulationModel::Reach ModulationModel::reach_of(
+std::string ModulationModel::destination_name(
+    const engine::ModulationDestination& destination) const
+{
+    const engine::Project& project = session_.project();
+    if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
+        const engine::ModulationAmount* const amount = amount_of(project, strength->amount);
+        if (amount == nullptr) {
+            return "?";
+        }
+        // One that moves a third is named no further: they can go round.
+        return "Strength on "
+               + (std::holds_alternative<engine::AmountDestination>(amount->destination)
+                      ? std::string("a strength")
+                      : destination_name(amount->destination))
+               + " (" + full_name(project, amount->source) + ")";
+    }
+    if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
+        const engine::Track* track = track_of(project, volume->track);
+        return (track != nullptr ? track->name : std::string("?")) + ": Volume";
+    }
+    if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
+        for (const engine::Track& track : project.tracks()) {
+            for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
+                if (device->id == level->device) {
+                    // The output tells a track's CV level devices apart.
+                    return track.name + ": CV level"
+                           + (device->output ? " (" + *device->output + ")" : std::string());
+                }
+            }
+        }
+    }
+    if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
+        const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
+        for (const engine::Track& track : project.tracks()) {
+            for (const auto* const plugin : track.devices_of<engine::PluginDevice>()) {
+                if (plugin->id == moved->device) {
+                    return track.name + ": "
+                           + (parameter ? parameter->name
+                                        : "Parameter " + std::to_string(moved->parameter))
+                           + " (" + plugin->name + ")";
+                }
+            }
+        }
+    }
+    return "?";
+}
+
+std::optional<ModulationModel::Reach> ModulationModel::reach_of(
     const engine::ModulationDestination& destination) const
 {
     if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
         const engine::Track* const track = track_of(session_.project(), volume->track);
-        return {engine::DestinationRange::volume(), MixerModel::volume_control(),
-                track != nullptr ? track->mixer.volume_db : 0.0};
+        return Reach{engine::DestinationRange::volume(), MixerModel::volume_control(),
+                     track != nullptr ? track->mixer.volume_db : 0.0};
     }
     if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
         const engine::ModulationAmount* const amount = find(strength->amount);
-        return {engine::DestinationRange::strength(), strength_control(),
-                amount != nullptr ? amount->strength : 0.0};
+        return Reach{engine::DestinationRange::strength(), strength_control(),
+                     amount != nullptr ? amount->strength : 0.0};
+    }
+    if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
+        const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
+        if (!parameter || !engine::is_destination(*parameter)) {
+            return std::nullopt;
+        }
+        return Reach{engine::destination_range(*parameter),
+                     ParameterPanelModel::control_of(*parameter), parameter->value};
     }
     const engine::CvLevelDevice* const device =
         level_device(session_.project(), std::get<engine::CvLevelDestination>(destination).device);
     const double span = cv_span_ && device != nullptr ? cv_span_(device->output)
                                                       : engine::default_cv_span_volts;
-    return {engine::DestinationRange::cv_level(span), ChainModel::cv_level_control(span),
-            device != nullptr ? device->level_volts : 0.0};
+    return Reach{engine::DestinationRange::cv_level(span), ChainModel::cv_level_control(span),
+                 device != nullptr ? device->level_volts : 0.0};
 }
 
 const std::vector<engine::Lfo>* ModulationModel::find(const Target& target) const
@@ -246,7 +282,7 @@ ModulationModel::View ModulationModel::view() const
             continue;
         }
         AmountView shown{.id = amount.id,
-                         .destination = destination_name(project, amount.destination),
+                         .destination = destination_name(amount.destination),
                          .curve = amount.curve,
                          .unipolar = amount.unipolar,
                          .mode = amount.mode};
@@ -262,7 +298,10 @@ ModulationModel::View ModulationModel::view() const
         } else {
             shown.minimum = control_from_setting(amount.destination, amount.minimum);
             shown.maximum = control_from_setting(amount.destination, amount.maximum);
-            shown.minimum_control = shown.maximum_control = reach_of(amount.destination).control;
+            const auto reach = reach_of(amount.destination);
+            // Of a plugin that is not loaded only the two ends are known.
+            shown.minimum_control = shown.maximum_control =
+                reach ? reach->control : between(shown.minimum, shown.maximum);
             shown.minimum_control.default_value = shown.minimum_control.min;
             shown.maximum_control.default_value = shown.maximum_control.max;
         }
@@ -353,6 +392,40 @@ std::string ModulationModel::click_cv_level(engine::DeviceId device)
     return map_to(engine::CvLevelDestination{device}, device_gone);
 }
 
+std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
+                                                    std::uint32_t parameter)
+{
+    const engine::PluginParameterDestination destination{device, parameter};
+    if (mapping() && session_.project().has(destination)) {
+        const auto found = engine_.plugin_parameter(device, parameter);
+        if (!found || !engine::is_destination(*found)) {
+            mapping_.reset();
+            return found ? "The plugin takes no modulation for that parameter."
+                         : "The plugin has no such parameter, or is not loaded.";
+        }
+    }
+    return map_to(destination, device_gone);
+}
+
+ParameterSource ModulationModel::parameter_source()
+{
+    ParameterSource source = parameters_of(engine_);
+    source.modulation = [this](engine::DeviceId device, std::uint32_t parameter) {
+        const engine::DestinationAmounts amounts = session_.project().amounts_to(
+            engine::PluginParameterDestination{device, parameter});
+        return ParameterSource::Modulation{
+            .modulated = amounts.offsets,
+            .driven = amounts.range,
+            .value = amounts.any() ? engine_.modulated_parameter(device, parameter)
+                                   : std::nullopt};
+    };
+    source.mapping = [this] { return mapping(); };
+    source.map = [this](engine::DeviceId device, std::uint32_t parameter) {
+        return click_plugin_parameter(device, parameter);
+    };
+    return source;
+}
+
 std::string ModulationModel::click_amount(engine::AmountId id)
 {
     const engine::ModulationAmount* const amount = find(id);
@@ -395,12 +468,15 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     if (amount->mode == mode) {
         return {};
     }
-    const Reach reach = reach_of(amount->destination);
+    const std::optional<Reach> reach = reach_of(amount->destination);
+    if (!reach) {
+        return not_loaded;
+    }
     if (mode == engine::ModulationMode::offset) {
         // A bipolar Source moves it that far either way, a unipolar one once.
         const double strength = (amount->unipolar ? 1.0 : 0.5)
-                                * (reach.range.travel_of_setting(amount->maximum)
-                                   - reach.range.travel_of_setting(amount->minimum));
+                                * (reach->range.travel_of_setting(amount->maximum)
+                                   - reach->range.travel_of_setting(amount->minimum));
         return edit("Change Mapping to Offset", [&]() -> std::string {
             session_.project().set_amount_strength(
                 id, std::clamp(strength, engine::ModulationAmount::min_strength,
@@ -411,9 +487,9 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     if (session_.project().amounts_to(amount->destination).range) {
         return second_range;
     }
-    const double middle = reach.range.travel_of_setting(reach.setting);
+    const double middle = reach->range.travel_of_setting(reach->setting);
     const auto end = [&](double strength) {
-        return reach.range.setting_at(std::clamp(middle + strength, 0.0, 1.0));
+        return reach->range.setting_at(std::clamp(middle + strength, 0.0, 1.0));
     };
     return edit("Change Mapping to Range", [&]() -> std::string {
         session_.project().set_amount_range(id, end(amount->unipolar ? 0.0 : -amount->strength),
@@ -445,10 +521,14 @@ std::string ModulationModel::set_end(engine::AmountId id, double engine::Modulat
     if (std::isnan(value)) {
         return "That is not a value.";
     }
-    const ControlSpec control = reach_of(amount->destination).control;
+    const std::optional<Reach> reach = reach_of(amount->destination);
+    if (!reach) {
+        return not_loaded;
+    }
     engine::ModulationAmount changed = *amount;
     changed.*end =
-        setting_from_control(amount->destination, std::clamp(value, control.min, control.max));
+        setting_from_control(amount->destination,
+                             std::clamp(value, reach->control.min, reach->control.max));
     return edit(
         "Change Mapping Range",
         [&]() -> std::string {
