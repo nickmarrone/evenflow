@@ -139,7 +139,7 @@ public:
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
     // The same for a plugin's parameter, by the plugin's id for it. Refused on one
-    // that takes no modulation, and while the plugin is not loaded.
+    // that cannot be modulated, and while the plugin is not loaded.
     std::string click_plugin_parameter(engine::DeviceId device, std::uint32_t parameter);
     // The same for the strength of another mapping, or of one of the Source's own
     // (MOD-7). Refused on a Range mapping, which has none.

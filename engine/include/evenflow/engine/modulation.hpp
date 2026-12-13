@@ -58,8 +58,8 @@ struct AmountDestination {
     friend bool operator==(const AmountDestination&, const AmountDestination&) = default;
 };
 // A parameter of a plugin (PLG-20), by the id the plugin gives it. Its values are
-// the plugin's plain ones. It does nothing while the plugin is missing, or where
-// the plugin takes no modulation for it.
+// the plugin's plain ones. It does nothing while the plugin is missing, or
+// where that parameter cannot be modulated.
 struct PluginParameterDestination {
     DeviceId device{};
     std::uint32_t parameter = 0;

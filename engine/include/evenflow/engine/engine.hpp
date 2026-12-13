@@ -295,7 +295,8 @@ public:
     void forget_plugins();
 
     // The state of the plugin of `device`, as it is now, for a Save (PRJ-13):
-    // the plugin's own opaque bytes. Empty if there is none to give: the device
+    // the plugin's own opaque bytes, with the values the user set
+    // of the parameters that modulation moves by their value. Empty if there is none to give: the device
     // is missing or still loading, its state was refused when it loaded (what
     // is on disk is then left alone), the plugin has no state, or the Sandbox
     // does not answer (then plugin_state_failures() names it). A round trip to

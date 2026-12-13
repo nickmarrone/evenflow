@@ -209,12 +209,12 @@ TEST_CASE("A value is sent only for a listed parameter, and a refusal is said an
     CHECK(model.view().rows[0].value == 500.0);
 }
 
-TEST_CASE("A parameter can be mapped while a Source is picked, if the plugin takes modulation for it",
+TEST_CASE("A parameter can be mapped while a Source is picked, if it has a range to move in",
           "[app][PLG-20][MOD-6][MOD-10]")
 {
     FakePlugin plugin = synth();
     for (PluginParameter& each : plugin.parameters) {
-        each.modulatable = each.id != 1;
+        each.max = each.id == 1 ? each.min : each.max;
     }
     ParameterSource source = plugin.source();
     bool picked = false;

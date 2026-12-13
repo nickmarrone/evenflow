@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/resample.hpp>
 
+#include "plugin_state.hpp"
 #include "render_graph.hpp"
 #include "stretch_engine.hpp"
 
@@ -376,7 +377,15 @@ std::vector<PluginParameter> Engine::plugin_parameters(DeviceId device)
         return {};
     }
     try {
-        return plugin->sandbox().parameters(plugin->slot());
+        std::vector<PluginParameter> parameters = plugin->sandbox().parameters(plugin->slot());
+        for (const ParameterValue& held : plugin->parameters().held_values()) {
+            const auto found =
+                std::ranges::find(parameters, held.parameter, &PluginParameter::id);
+            if (found != parameters.end()) {
+                found->value = held.value;
+            }
+        }
+        return parameters;
     } catch (const SandboxError&) {
         return {};
     }
@@ -422,7 +431,12 @@ std::optional<std::string> Engine::plugin_state(DeviceId device)
         return std::nullopt;
     }
     try {
-        return plugin->sandbox().save_state(plugin->slot());
+        std::optional<std::string> bytes = plugin->sandbox().save_state(plugin->slot());
+        if (!bytes) {
+            return std::nullopt;
+        }
+        return write_plugin_state({.bytes = std::move(*bytes),
+                                   .values = plugin->parameters().held_values()});
     } catch (const SandboxError&) {
         if (std::ranges::find(plugin_state_failures_, device) == plugin_state_failures_.end()) {
             plugin_state_failures_.push_back(device);

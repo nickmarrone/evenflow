@@ -991,7 +991,7 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     ModulationModel modulation(rig.session, rig.engine);
     ParameterPanelModel panel(modulation.parameter_source());
     panel.open(device, "Effect");
-    // The panel's rows: Gain, Tone, and Mode, which takes no modulation.
+    // The panel's rows: Gain, Tone and Mode.
     const auto row = [&panel](std::size_t n) { return panel.view().rows.at(n); };
     CHECK_FALSE(row(1).mappable);
     CHECK_FALSE(panel.map(tp::param_tone).empty()); // no Source is picked
@@ -1002,7 +1002,7 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     modulation.start_mapping(lfo);
     CHECK(row(0).mappable);
     CHECK(row(1).mappable);
-    CHECK_FALSE(row(2).mappable);
+    CHECK(row(2).mappable);
     REQUIRE(panel.map(tp::param_tone).empty());
     CHECK_FALSE(modulation.mapping()); // one click maps once
     CHECK_FALSE(row(1).mappable);
@@ -1037,8 +1037,8 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     CHECK_FALSE(panel.set_value(tp::param_tone, 0.1).empty());
     CHECK(row(1).value == 0.5);
 
-    // A parameter that takes no modulation, and one there is not.
-    for (const std::uint32_t parameter : {tp::param_mode, std::uint32_t{999}}) {
+    // A parameter that the plugin hides, and one there is not.
+    for (const std::uint32_t parameter : {tp::param_hidden, std::uint32_t{999}}) {
         modulation.start_mapping(lfo);
         CHECK_FALSE(modulation.click_plugin_parameter(device, parameter).empty());
         CHECK_FALSE(modulation.mapping());
