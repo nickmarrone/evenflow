@@ -132,7 +132,8 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     if (!engine.launch_scene(scene)) {
         throw std::runtime_error("the engine took no launch");
     }
-    for (int wait = 0; wait < 500 && !device.heard(); ++wait) {
+    // A Debug build can take far longer than the bar lasts to render it.
+    for (int wait = 0; wait < 6000 && !device.heard(); ++wait) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     const double seconds = options.brief ? 0.5 : 60.0;
