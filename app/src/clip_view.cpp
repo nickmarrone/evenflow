@@ -474,7 +474,6 @@ void ClipView::refresh()
         message_.clear(); // what was said was about another clip
     }
     const bool layout = other || view.midi != view_.midi;
-    const int height = wanted_height();
     view_ = std::move(view);
 
     const bool shown = view_.shown;
@@ -498,9 +497,6 @@ void ClipView::refresh()
     if (layout) {
         resized();
         repaint();
-    }
-    if (wanted_height() != height && on_wanted_height_changed) {
-        on_wanted_height_changed();
     }
     if (!shown) {
         return;

@@ -8,6 +8,7 @@
 #include "audio_controller.hpp"
 #include "chain_view.hpp"
 #include "clip_view.hpp"
+#include "detail_area.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
@@ -104,9 +105,9 @@ private:
 // and the problems status area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
-    static constexpr int status_area_height = 90;
+    static constexpr int status_area_height = 52; // two messages
     static constexpr int audio_status_height = 28;
-    // The Grid keeps at least this much when the detail area grows.
+    // The Grid keeps at least this much, as long as the detail area has its own least.
     static constexpr int min_grid_height = 180;
 
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
@@ -121,7 +122,7 @@ public:
                             }),
           chain_(chain, modulation_model_, editors, plugins, keys),
           modulation_(modulation_model_),
-          clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
+          clip_(clips, notes), detail_(grid, chain_, modulation_, clip_), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
@@ -137,9 +138,7 @@ public:
         problems_.setTitle("Problems");
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
-        addAndMakeVisible(chain_);
-        addAndMakeVisible(modulation_);
-        addAndMakeVisible(clip_);
+        addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
@@ -159,8 +158,6 @@ public:
         // Plugins that crashed (PLG-12): reloaded together here, one by one on
         // their track's chain.
         problems_.on_crash_clicked = [&session] { (void)session.reload_crashed_plugins(); };
-        // The detail area is taller for a MIDI clip's note editor.
-        clip_.on_wanted_height_changed = [this] { resized(); };
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
@@ -176,15 +173,10 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
-        const int fixed = ChainView::preferred_height + ModulationView::preferred_height
-                          + MixerView::preferred_height;
-        // The detail area takes what it wants, but leaves the Grid some rows.
-        const int clip_height = std::clamp(clip_.wanted_height(), ClipView::preferred_height,
-                                           std::max(ClipView::preferred_height,
-                                                    area.getHeight() - fixed - min_grid_height));
-        clip_.setBounds(area.removeFromBottom(clip_height));
-        modulation_.setBounds(area.removeFromBottom(ModulationView::preferred_height));
-        chain_.setBounds(area.removeFromBottom(ChainView::preferred_height));
+        // The Grid and the detail area share what the mixer leaves.
+        const int shared = area.getHeight() - MixerView::preferred_height;
+        detail_.setBounds(area.removeFromBottom(std::max(
+            DetailArea::min_height, std::min(shared * 11 / 20, shared - min_grid_height))));
         mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
         grid_.setBounds(area);
     }
@@ -211,6 +203,7 @@ private:
     ChainView chain_;
     ModulationView modulation_;
     ClipView clip_;
+    DetailArea detail_; // shows the three above
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
@@ -359,7 +352,10 @@ public:
 
     void show_title()
     {
-        setName(juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name);
+        const auto title =
+            juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name;
+        setName(title);
+        setTitle(title); // for screen readers
     }
 
     void closeButtonPressed() override

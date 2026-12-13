@@ -7,6 +7,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -201,6 +202,9 @@ public:
     void select_slot(std::size_t track, std::size_t scene);
     void clear_selection() noexcept;
     [[nodiscard]] Selection selection() const;
+    // Goes up with every selection made, so that a view can tell that what was
+    // selected already was selected again.
+    [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
     // Deletes the selected clip, track or Scene (the selection is then none).
     // Returns false if nothing is selected.
     bool delete_selection();
@@ -244,6 +248,7 @@ private:
     // track is selected, for a monitor on Auto (TRK-11).
     void select(Target target) noexcept;
     Target target_ = Target::none;
+    std::uint64_t selections_ = 0;
     engine::TrackId selected_track_{};
     engine::SceneId selected_scene_{};
 

@@ -480,6 +480,7 @@ void GridModel::clear_selection() noexcept
 void GridModel::select(Target target) noexcept
 {
     target_ = target;
+    ++selections_;
     engine_.set_selected_track(target == Target::track || target == Target::slot
                                    ? std::optional(selected_track_)
                                    : std::nullopt);

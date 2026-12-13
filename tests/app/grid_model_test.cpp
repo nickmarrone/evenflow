@@ -463,6 +463,19 @@ TEST_CASE("A Slot shows its clip's colour, or its track's", "[app][GRID-6][UI-3]
     CHECK_FALSE(evenflow::app::colour_choices().empty());
 }
 
+TEST_CASE("Selecting what is selected already counts as a selection", "[app][UI-4]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    grid.select_track(0);
+    const auto before = grid.selections();
+    const auto selected = grid.selection();
+    grid.select_track(0);
+    CHECK(grid.selection() == selected);
+    CHECK(grid.selections() > before);
+}
+
 TEST_CASE("The selection follows its track, Scene or clip through edits and goes when it is deleted",
           "[app][GRID-6][UI-20]")
 {

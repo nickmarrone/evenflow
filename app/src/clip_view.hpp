@@ -23,8 +23,7 @@ namespace evenflow::app {
 // The selected clip in the detail area (UI-4): its properties at the left
 // and, for an audio clip, its waveform at the right with the part that plays
 // and the loop marked. A MIDI clip has its two rows of properties above the
-// note editor (MID-20), which takes the full width, so it needs more height:
-// wanted_height().
+// note editor (MID-20), which takes the full width and the rest of the height.
 //
 // The view only draws and forwards; ClipModel decides. A field being typed in
 // and an open menu are about the clip they were opened for, whatever is
@@ -36,11 +35,6 @@ class ClipView final : public juce::Component, public PaintsParts, private juce:
 public:
     // The least height that shows every property.
     static constexpr int preferred_height = 194;
-
-    // The height of the detail area while a MIDI clip is selected: tall enough
-    // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
-    // lane).
-    static constexpr int midi_height = 344;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;
@@ -54,13 +48,6 @@ public:
     void resized() override;
     std::vector<PaintedPart> painted_parts() const override;
 
-    // How tall the detail area would like to be for what is selected. When it
-    // changes, on_wanted_height_changed is called, for the window to lay out.
-    [[nodiscard]] int wanted_height() const noexcept
-    {
-        return view_.shown && view_.midi ? midi_height : preferred_height;
-    }
-    std::function<void()> on_wanted_height_changed;
     // A clip whose file is missing (AUD-50) shows why over its waveform, with
     // two buttons: choose the file for the clip's missing file, or search a
     // folder for every missing file. The window sets these.
