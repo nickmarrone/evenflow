@@ -6,6 +6,8 @@
 
 #include <pluginterfaces/base/funknown.h>
 #include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/gui/iplugview.h>
+#include <pluginterfaces/gui/iplugviewcontentscalesupport.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstcomponent.h>
 #include <pluginterfaces/vst/ivsteditcontroller.h>
@@ -24,6 +26,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -297,9 +300,220 @@ private:
     std::function<void()> values_changed_;
 };
 
+// What its editor's view is in: it may resize that, and on Linux has its timers and
+// files looked after here.
+class PlugFrame final : public Steinberg::IPlugFrame
+#ifdef __linux__
+    ,
+                        public Steinberg::Linux::IRunLoop
+#endif
+{
+public:
+    explicit PlugFrame(MainLoopWork& work) : work_(work) {}
+    PlugFrame(const PlugFrame&) = delete;
+    PlugFrame& operator=(const PlugFrame&) = delete;
+    ~PlugFrame() = default;
+
+    // The window the view is in, or null.
+    void set_window(EditorWindow* window) noexcept { window_ = window; }
+    // With the view gone: whatever it left here.
+    void clear()
+    {
+        window_ = nullptr;
+#ifdef __linux__
+        for (const auto& [handler, id] : files_) {
+            (void)work_.remove_file(id);
+        }
+        for (const auto& [handler, id] : timers_) {
+            (void)work_.remove_timer(id);
+        }
+        files_.clear();
+        timers_.clear();
+#endif
+    }
+
+    tresult PLUGIN_API resizeView(Steinberg::IPlugView* view, Steinberg::ViewRect* size) override
+    {
+        if (view == nullptr || size == nullptr || size->getWidth() <= 0 || size->getHeight() <= 0) {
+            return Steinberg::kInvalidArgument;
+        }
+        // Some ask again from within onSize().
+        if (resizing_) {
+            return Steinberg::kResultFalse;
+        }
+        resizing_ = true;
+        if (window_ != nullptr) {
+            window_->resize({static_cast<std::uint32_t>(size->getWidth()),
+                             static_cast<std::uint32_t>(size->getHeight())});
+        }
+        Steinberg::ViewRect now(0, 0, size->getWidth(), size->getHeight());
+        (void)view->onSize(&now);
+        resizing_ = false;
+        return kResultTrue;
+    }
+
+#ifdef __linux__
+    tresult PLUGIN_API registerEventHandler(Steinberg::Linux::IEventHandler* handler,
+                                            Steinberg::Linux::FileDescriptor file) override
+    {
+        if (handler == nullptr || file < 0) {
+            return Steinberg::kInvalidArgument;
+        }
+        files_.emplace_back(handler, work_.add_file(file, POLLIN, [handler = IPtr(handler), file](short) {
+            handler->onFDIsSet(file);
+        }));
+        return kResultTrue;
+    }
+    tresult PLUGIN_API unregisterEventHandler(Steinberg::Linux::IEventHandler* handler) override
+    {
+        return std::erase_if(files_, [&](const auto& each) {
+                   return each.first == handler && work_.remove_file(each.second);
+               }) != 0
+                   ? kResultTrue
+                   : Steinberg::kInvalidArgument;
+    }
+    tresult PLUGIN_API registerTimer(Steinberg::Linux::ITimerHandler* handler,
+                                     Steinberg::Linux::TimerInterval milliseconds) override
+    {
+        if (handler == nullptr || milliseconds == 0) {
+            return Steinberg::kInvalidArgument;
+        }
+        timers_.emplace_back(handler, work_.add_timer(std::chrono::milliseconds(milliseconds),
+                                                      [handler = IPtr(handler)] { handler->onTimer(); }));
+        return kResultTrue;
+    }
+    tresult PLUGIN_API unregisterTimer(Steinberg::Linux::ITimerHandler* handler) override
+    {
+        return std::erase_if(timers_, [&](const auto& each) {
+                   return each.first == handler && work_.remove_timer(each.second);
+               }) != 0
+                   ? kResultTrue
+                   : Steinberg::kInvalidArgument;
+    }
+#endif
+
+    tresult PLUGIN_API queryInterface(const Steinberg::TUID wanted, void** obj) override
+    {
+        QUERY_INTERFACE(wanted, obj, Steinberg::FUnknown::iid, Steinberg::IPlugFrame)
+        QUERY_INTERFACE(wanted, obj, Steinberg::IPlugFrame::iid, Steinberg::IPlugFrame)
+#ifdef __linux__
+        QUERY_INTERFACE(wanted, obj, Steinberg::Linux::IRunLoop::iid, Steinberg::Linux::IRunLoop)
+#endif
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+
+private:
+    MainLoopWork& work_;
+    EditorWindow* window_ = nullptr;
+    bool resizing_ = false;
+#ifdef __linux__
+    std::vector<std::pair<Steinberg::Linux::IEventHandler*, MainLoopWork::Id>> files_;
+    std::vector<std::pair<Steinberg::Linux::ITimerHandler*, MainLoopWork::Id>> timers_;
+#endif
+};
+
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
+
+// ---- The editor ----------------------------------------------------------------
+
+#if defined(_WIN32)
+const Steinberg::FIDString window_type = Steinberg::kPlatformTypeHWND;
+#elif defined(__APPLE__)
+const Steinberg::FIDString window_type = Steinberg::kPlatformTypeNSView;
+#else
+const Steinberg::FIDString window_type = Steinberg::kPlatformTypeX11EmbedWindowID;
+#endif
+
+class Vst3Editor final : public EditorView {
+public:
+    Vst3Editor(IPtr<Steinberg::IPlugView> view, PlugFrame& frame, WindowSystem& system)
+        : view_(std::move(view)), frame_(frame)
+    {
+        if (view_->isPlatformTypeSupported(window_type) != kResultTrue) {
+            throw std::runtime_error("the plugin's editor cannot open on this system");
+        }
+        [[maybe_unused]] const double scale = system.scale();
+#ifndef __APPLE__
+        if (const Steinberg::FUnknownPtr<Steinberg::IPlugViewContentScaleSupport> scaled(view_);
+            scaled != nullptr) {
+            (void)scaled->setContentScaleFactor(static_cast<float>(scale));
+        }
+#endif
+    }
+    ~Vst3Editor() override
+    {
+        if (attached_) {
+            (void)view_->removed();
+        }
+        // After that: on Linux it gives back its timers through the frame.
+        (void)view_->setFrame(nullptr);
+        view_ = nullptr;
+        frame_.clear();
+    }
+
+    WindowSize size() override
+    {
+        Steinberg::ViewRect size;
+        if (view_->getSize(&size) != kResultTrue || size.getWidth() <= 0 || size.getHeight() <= 0) {
+            return {640, 480}; // it may know once it is in a window
+        }
+        return size_of(size);
+    }
+
+    bool resizable() override { return view_->canResize() == kResultTrue; }
+
+    void attach(EditorWindow& window) override
+    {
+        frame_.set_window(&window);
+        const WindowSize before = size();
+        (void)view_->setFrame(&frame_);
+        if (view_->attached(reinterpret_cast<void*>(window.handle()), window_type) != kResultTrue) {
+            throw std::runtime_error("the plugin's editor would not go into its window");
+        }
+        attached_ = true;
+        if (const WindowSize after = size(); after != before) {
+            window.resize(after);
+        }
+    }
+
+    WindowSize fit(WindowSize wanted) override
+    {
+        Steinberg::ViewRect size = rect_of(wanted);
+        return view_->checkSizeConstraint(&size) == kResultTrue && size.getWidth() > 0
+                       && size.getHeight() > 0
+                   ? size_of(size)
+                   : wanted;
+    }
+
+    void resized(WindowSize size) override
+    {
+        Steinberg::ViewRect now = rect_of(size);
+        (void)view_->onSize(&now);
+    }
+
+    // It is in the window, and that is all it knows of it.
+    void shown(bool) override {}
+
+private:
+    static WindowSize size_of(const Steinberg::ViewRect& size)
+    {
+        return {static_cast<std::uint32_t>(size.getWidth()),
+                static_cast<std::uint32_t>(size.getHeight())};
+    }
+    static Steinberg::ViewRect rect_of(WindowSize size)
+    {
+        return {0, 0, static_cast<int32>(size.width), static_cast<int32>(size.height)};
+    }
+
+    IPtr<Steinberg::IPlugView> view_;
+    PlugFrame& frame_;
+    bool attached_ = false;
+};
 
 // ---- The plugin ----------------------------------------------------------------
 
@@ -382,6 +596,20 @@ public:
         if (controller_ != nullptr) {
             tell_controller();
         }
+        PluginInstance::run_callback();
+    }
+
+    std::unique_ptr<EditorView> make_editor(WindowSystem& system, std::uint64_t) override
+    {
+        if (controller_ == nullptr) {
+            return nullptr;
+        }
+        IPtr<Steinberg::IPlugView> view =
+            Steinberg::owned(controller_->createView(vst::ViewType::kEditor));
+        if (view == nullptr) {
+            return nullptr;
+        }
+        return std::make_unique<Vst3Editor>(std::move(view), frame_, system);
     }
 
     std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
@@ -613,7 +841,6 @@ private:
         sent_changed_ = std::make_unique<std::atomic<bool>[]>(parameters_.size());
         edited_ = std::make_unique<std::atomic<double>[]>(parameters_.size());
         edited_changed_ = std::make_unique<std::atomic<bool>[]>(parameters_.size());
-        held_.assign(parameters_.size(), false);
     }
 
     // Room for every channel of every bus.
@@ -655,21 +882,13 @@ private:
             return;
         }
         const auto index = static_cast<std::size_t>(slot - parameters_.data());
-        switch (kind) {
-        case PluginEdit::Kind::begin:
-            held_[index] = true;
-            break;
-        case PluginEdit::Kind::end:
-            held_[index] = false;
-            break;
-        default:
+        if (kind == PluginEdit::Kind::value) {
             // It is for the host to tell the processor. What the controller was
             // still to hear is older than this.
             sent_changed_[index].store(false, std::memory_order_relaxed);
             edited_[index].store(std::clamp(normalized, 0.0, 1.0), std::memory_order_relaxed);
             edited_changed_[index].store(true, std::memory_order_release);
             any_edited_.store(true, std::memory_order_release);
-            break;
         }
         add_edit(kind, id, engine_value(normalized, slot->steps));
     }
@@ -833,7 +1052,8 @@ private:
     void tell_controller()
     {
         for (std::size_t n = 0; n < parameters_.size(); ++n) {
-            if (!held_[n] && sent_changed_[n].exchange(false, std::memory_order_acquire)) {
+            if (sent_changed_[n].load(std::memory_order_relaxed) && !held(parameters_[n].id)
+                && sent_changed_[n].exchange(false, std::memory_order_acquire)) {
                 (void)controller_->setParamNormalized(parameters_[n].id,
                                                       sent_[n].load(std::memory_order_relaxed));
             }
@@ -868,6 +1088,7 @@ private:
         [this](PluginEdit::Kind kind, vst::ParamID id, double value) { edited(kind, id, value); },
         [this] { request_restart(); },
         [this] { values_changed_.store(true, std::memory_order_release); }};
+    PlugFrame frame_{work()};
     IPtr<vst::IComponent> component_;
     IPtr<vst::IAudioProcessor> processor_;
     IPtr<vst::IEditController> controller_;
@@ -889,7 +1110,6 @@ private:
     std::unique_ptr<std::atomic<double>[]> edited_;
     std::unique_ptr<std::atomic<bool>[]> edited_changed_;
     std::atomic<bool> any_edited_{false};
-    std::vector<bool> held_; // main thread: the user holds the control
     // The controller's values are to be asked for, as they changed by themselves.
     std::atomic<bool> values_changed_{false};
 

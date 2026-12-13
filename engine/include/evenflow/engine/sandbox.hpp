@@ -138,6 +138,10 @@ struct SandboxOptions {
 // Where one plugin instance lives in its Sandbox.
 enum class SandboxSlot : std::uint32_t {};
 
+// A plugin's own editor (PLG-30): not open, in a window the user sees, or in one
+// that is hidden until all are shown again.
+enum class PluginEditorState : std::uint8_t { closed, shown, hidden };
+
 // An edit made by the plugin in one slot.
 struct SandboxEdit {
     SandboxSlot slot{};
@@ -232,6 +236,22 @@ public:
     // thread at a time. If nobody calls it for long, only the last value of each
     // parameter is certain to be kept.
     [[nodiscard]] std::vector<SandboxEdit> take_edits();
+    // Opens the editor of the plugin in `slot` in a window of its own, titled
+    // `title` (PLG-30), or brings the one it has to the front. Under X11 the window
+    // stays in front of `owner`, the id of one of the application's windows, if
+    // given. The plugin may take a while to make its editor. Throws SandboxError,
+    // saying why: the plugin has no editor, there is no desktop to show it on...
+    void open_editor(SandboxSlot slot, const std::string& title, std::uint64_t owner = 0);
+    // Closes it; does nothing without one. This and the next two throw SandboxError
+    // as the others do.
+    void close_editor(SandboxSlot slot);
+    void title_editor(SandboxSlot slot, const std::string& title);
+    // Shows every editor that is open, or hides it for later (PLG-30).
+    void show_editors(bool show);
+    // Whether the plugin in `slot` has its editor open, which the user may close at
+    // any time. No round trip, so it may be asked often. Once the Sandbox has ended
+    // it stays what it was.
+    [[nodiscard]] PluginEditorState editor_state(SandboxSlot slot) const noexcept;
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     // Whether it can be counted on no more: the process has ended, or it missed
@@ -302,6 +322,9 @@ private:
     [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
     [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
     void load_state_locked(SandboxSlot slot, std::string_view state);
+    // Writes the slot of a request, which holds a plugin, or throws SandboxError.
+    void ask_of_locked(SandboxSlot slot);
+    void write_title_locked(const std::string& title);
     // After a request: unloads what was deferred if no request is in flight.
     void unload_deferred() noexcept;
     [[nodiscard]] bool process_running() noexcept;

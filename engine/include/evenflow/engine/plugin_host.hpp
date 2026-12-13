@@ -195,6 +195,10 @@ public:
     // for each (PLG-22), after taking over the values (PluginParameters::follow()).
     // Of those, only the news.
     [[nodiscard]] std::vector<DevicePluginEdit> take_edits();
+    // The devices whose plugin has its editor open, shown or hidden (PLG-30).
+    [[nodiscard]] std::vector<DeviceId> editors() const;
+    // Shows or hides them all. Throws SandboxError.
+    void show_editors(bool show);
     // The devices whose plugin crashed (PLG-12): each lost its instance because
     // its Sandbox failed, its own doing or not, and has none until reloaded.
     [[nodiscard]] std::vector<DeviceId> crashed() const;

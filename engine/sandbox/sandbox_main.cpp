@@ -9,8 +9,10 @@
 // each behind a PluginInstance (plugin_instance.hpp). Its main thread serves
 // the engine's control requests (load, activate, unload, quit), runs the
 // plugins' main-thread callbacks, and ends the process when the engine has
-// gone. Its audio thread serves blocks: for each, it runs the slots the engine
-// named, in order, from and into the shared memory (sandbox_protocol.hpp).
+// gone. It also runs the plugins' editors, each in a window of its own
+// (plugin_editor.hpp, PLG-30), and so every event of theirs. Its audio thread
+// serves blocks: for each, it runs the slots the engine named, in order, from and
+// into the shared memory (sandbox_protocol.hpp).
 //
 // The audio thread waits for the engine with a bounded wait, so it also comes
 // round between blocks to stop processing a plugin the main thread wants to
@@ -18,6 +20,8 @@
 // thread and activation on the main thread, with processing stopped. A plugin being changed plays silence meanwhile.
 
 #include "clap_plugin.hpp"
+#include "editor_window.hpp"
+#include "plugin_editor.hpp"
 #include "plugin_instance.hpp"
 #include "sandbox_protocol.hpp"
 #include "vst3_plugin.hpp"
@@ -76,6 +80,8 @@ constexpr int exit_bad_memory = 3;
 
 // How often each thread comes round when nothing wakes it.
 constexpr auto control_poll = 100ms;
+// The main thread while there are editors, or plugins with timers.
+constexpr auto editor_poll = 5ms;
 constexpr auto audio_poll = 20ms;
 // How long the main thread waits for the audio thread to let go of a plugin.
 constexpr auto pause_timeout = 2s;
@@ -157,6 +163,7 @@ public:
         if (plugin_ == nullptr) {
             return true;
         }
+        close_editor();
         ready_.store(false, std::memory_order_release);
         if (!pause()) {
             return false;
@@ -236,6 +243,39 @@ public:
         std::vector<char> whole;
         whole.swap(state_);
         plugin_->load_state(whole);
+    }
+
+    // Opens the plugin's editor (PLG-30) and shows it; one that is open comes to the
+    // front. Throws std::runtime_error, also if the plugin has none.
+    void open_editor(sandbox::WindowSystem& system, const std::string& title, std::uint64_t owner)
+    {
+        if (editor_ != nullptr) {
+            editor_->set_title(title);
+        } else {
+            std::unique_ptr<sandbox::EditorView> view = plugin_->make_editor(system, owner);
+            if (view == nullptr) {
+                throw std::runtime_error("the plugin has no editor of its own");
+            }
+            editor_ = std::make_unique<sandbox::PluginEditor>(system, std::move(view), title, owner);
+        }
+        editor_->show();
+    }
+
+    void close_editor()
+    {
+        if (editor_ != nullptr) {
+            editor_.reset();
+            plugin_->release_parameters();
+        }
+    }
+
+    // Its editor, or null.
+    [[nodiscard]] sandbox::PluginEditor* editor() const noexcept { return editor_.get(); }
+
+    // Whether the main thread is to come round often.
+    [[nodiscard]] bool has_work() const noexcept
+    {
+        return editor_ != nullptr || (plugin_ != nullptr && plugin_->has_work());
     }
 
     // Runs the plugin's main-thread work if it asked for any.
@@ -370,6 +410,7 @@ private:
     }
 
     std::unique_ptr<sandbox::PluginInstance> plugin_;
+    std::unique_ptr<sandbox::PluginEditor> editor_; // main thread; goes before the plugin
     std::atomic<bool> ready_{false};
     std::atomic<bool> pause_requested_{false};
     std::atomic<bool> paused_{false};
@@ -458,8 +499,9 @@ private:
 
 class SandboxProcess {
 public:
-    SandboxProcess(Sandbox::Shared& shared, const std::string& name)
+    SandboxProcess(Sandbox::Shared& shared, const std::string& name, const ipc::ParentWatch& parent)
         : shared_(shared),
+          parent_(parent),
           control_request_(ipc::CrossProcessSignal::open(
               shared.control_request, protocol::signal_name(name, "control-request"))),
           control_reply_(ipc::CrossProcessSignal::open(
@@ -475,33 +517,17 @@ public:
     }
 
     // Serves requests until told to quit or the engine has gone.
-    void run(const ipc::ParentWatch& parent)
+    void run()
     {
         std::thread audio([this] { serve_blocks(); });
-        // Requests are numbered from 1, and the first may come before this
-        // thread looks.
-        std::uint64_t handled = 0;
-        for (;;) {
-            (void)control_request_.wait_for(control_poll);
-            if (!parent.alive()) {
-                break;
-            }
-            for (std::uint32_t slot = 0; slot < Sandbox::slot_capacity; ++slot) {
-                instances_[slot]->run_callback();
-                follow_latency(slot);
-                edits_.take(*instances_[slot], slot);
-            }
-            const std::uint64_t id = shared_.request_id.load(std::memory_order_acquire);
-            edits_.send();
-            if (id == handled) {
-                continue;
-            }
-            handled = id;
-            if (shared_.command == protocol::Command::quit) {
-                break;
-            }
-            answer(id);
-        }
+        do {
+            const bool often = std::ranges::any_of(
+                instances_, [](const auto& instance) { return instance->has_work(); });
+            (void)control_request_.wait_for(often ? editor_poll : control_poll);
+            may_nest_ = true;
+            windows_->pump();
+            may_nest_ = false;
+        } while (turn(false));
         stop_.store(true, std::memory_order_release);
         audio.join();
         for (auto& instance : instances_) {
@@ -510,6 +536,100 @@ public:
     }
 
 private:
+    // One round of the main thread's work; false once it is time to end. A `nested`
+    // one comes from inside an editor that handles events by itself, for an open menu
+    // say. What would pull that editor or its plugin from under it then waits.
+    bool turn(bool nested)
+    {
+        if (!parent_.alive()) {
+            return false;
+        }
+        for (std::uint32_t slot = 0; slot < Sandbox::slot_capacity; ++slot) {
+            may_nest_ = !nested;
+            instances_[slot]->run_callback();
+            may_nest_ = false;
+            if (!nested) {
+                follow_latency(slot);
+            }
+            follow_editor(slot, nested);
+            edits_.take(*instances_[slot], slot);
+        }
+        const std::uint64_t id = shared_.request_id.load(std::memory_order_acquire);
+        edits_.send();
+        if (id == handled_) {
+            return true;
+        }
+        const protocol::Command command = shared_.command;
+        if (nested
+            && (command == protocol::Command::unload || command == protocol::Command::open_editor
+                || command == protocol::Command::close_editor)) {
+            return true;
+        }
+        handled_ = id;
+        if (command == protocol::Command::quit) {
+            return false;
+        }
+        answer(id);
+        return true;
+    }
+
+    // Called by the window system while it is busy with events for long.
+    void nested_turn()
+    {
+        if (!may_nest_) {
+            return;
+        }
+        may_nest_ = false;
+        if (!turn(true)) {
+            std::_Exit(exit_ok); // with the plugin's loop still going there is no tidier way
+        }
+        may_nest_ = true;
+    }
+
+    // Follows what the user did to the window of the editor in `slot`.
+    void follow_editor(std::uint32_t slot, bool nested)
+    {
+        sandbox::PluginEditor* const editor = instances_[slot]->editor();
+        if (editor == nullptr) {
+            return;
+        }
+        editor->follow();
+        if (!nested && editor->take_close()) {
+            instances_[slot]->close_editor();
+            publish_editor(slot);
+        }
+    }
+
+    void publish_editor(std::uint32_t slot)
+    {
+        const sandbox::PluginEditor* const editor = instances_[slot]->editor();
+        shared_.editor[slot].store(editor == nullptr    ? protocol::editor_none
+                                   : editor->visible() ? protocol::editor_shown
+                                                       : protocol::editor_hidden,
+                                   std::memory_order_release);
+    }
+
+    void show_editors(bool show)
+    {
+        for (std::uint32_t slot = 0; slot < Sandbox::slot_capacity; ++slot) {
+            sandbox::PluginEditor* const editor = instances_[slot]->editor();
+            if (editor == nullptr) {
+                continue;
+            }
+            if (!show) {
+                editor->hide();
+            } else if (!editor->visible()) {
+                editor->show();
+            }
+            publish_editor(slot);
+        }
+    }
+
+    [[nodiscard]] std::string title_asked() const
+    {
+        return {shared_.title, strnlen_s(shared_.title, sizeof shared_.title)};
+    }
+
     void answer(std::uint64_t id)
     {
         shared_.ok = 0;
@@ -611,10 +731,29 @@ private:
                                                 std::min<std::uint32_t>(shared_.state_count,
                                                                         sizeof shared_.state));
             return;
-        case protocol::Command::unload:
-            if (!instance_for(true).unload()) {
+        case protocol::Command::unload: {
+            const bool gone = instance_for(true).unload();
+            publish_editor(shared_.slot);
+            if (!gone) {
                 throw std::runtime_error("the plugin did not stop processing");
             }
+            return;
+        }
+        case protocol::Command::open_editor:
+            instance_for(true).open_editor(*windows_, title_asked(), shared_.owner);
+            publish_editor(shared_.slot);
+            return;
+        case protocol::Command::close_editor:
+            instance_for(true).close_editor();
+            publish_editor(shared_.slot);
+            return;
+        case protocol::Command::title_editor:
+            if (sandbox::PluginEditor* const editor = instance_for(true).editor()) {
+                editor->set_title(title_asked());
+            }
+            return;
+        case protocol::Command::show_editors:
+            show_editors(shared_.show != 0);
             return;
         case protocol::Command::none:
         case protocol::Command::quit:
@@ -678,12 +817,21 @@ private:
     }
 
     Sandbox::Shared& shared_;
+    const ipc::ParentWatch& parent_;
     ipc::CrossProcessSignal control_request_;
     ipc::CrossProcessSignal control_reply_;
     ipc::CrossProcessSignal block_request_;
     ipc::CrossProcessSignal block_done_;
     sandbox::ClapHost clap_;
     sandbox::Vst3Host vst3_;
+    // Before the instances, whose editors need it to the end.
+    std::unique_ptr<sandbox::WindowSystem> windows_ =
+        sandbox::make_window_system([this] { nested_turn(); });
+    // Main thread: the window system may call nested_turn().
+    bool may_nest_ = false;
+    // Main thread: the last request answered. They are numbered from 1, and the first
+    // may come before this thread looks.
+    std::uint64_t handled_ = 0;
     std::array<std::unique_ptr<Instance>, Sandbox::slot_capacity> instances_;
     EditSender edits_{shared_};
     std::atomic<bool> stop_{false};
@@ -724,8 +872,8 @@ int run(const std::string& name, std::int64_t parent_id)
         std::fputs("evenflow-sandbox: the engine speaks another protocol version\n", stderr);
         return exit_bad_memory;
     }
-    SandboxProcess process(*shared, name);
-    process.run(parent);
+    SandboxProcess process(*shared, name, parent);
+    process.run();
     return exit_ok;
 }
 

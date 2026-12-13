@@ -42,11 +42,12 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 6;
+inline constexpr std::uint32_t version = 7;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
 inline constexpr std::size_t message_capacity = 1024;
+inline constexpr std::size_t title_capacity = 256;
 // How many parameters one list_parameters reply holds, and how long a name or
 // a module name in it can be (longer ones are cut).
 inline constexpr std::size_t parameter_batch = 32;
@@ -82,8 +83,17 @@ enum class Command : std::uint32_t {
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
     save_state, // slot, state_offset; reply: state_available, state_total, state_count, state
     load_state, // slot, state_offset, state_total, state_count, state
+    open_editor,  // slot, title, owner; one that is open is brought to the front
+    close_editor, // slot
+    title_editor, // slot, title
+    show_editors, // show: all that are open, or hides them
     quit,      // unload everything and end; no reply
 };
+
+// A plugin's editor: there is none, or its window shows or is hidden.
+inline constexpr std::uint32_t editor_none = 0;
+inline constexpr std::uint32_t editor_shown = 1;
+inline constexpr std::uint32_t editor_hidden = 2;
 
 // How many edits wait for the engine at most; a power of two.
 inline constexpr std::uint32_t edit_capacity = 1024;
@@ -142,6 +152,9 @@ struct Sandbox::Shared {
     char path[sandbox_protocol::path_capacity];         // UTF-8, ends with a 0
     char plugin_id[sandbox_protocol::id_capacity];      // ends with a 0
     std::uint32_t first_parameter;                       // list_parameters: where to begin
+    char title[sandbox_protocol::title_capacity]; // UTF-8, ends with a 0
+    std::uint64_t owner; // open_editor: the application's X11 window, or 0
+    std::uint32_t show;  // show_editors: nonzero to show them
     alignas(64) std::atomic<std::uint64_t> reply_id;
     std::uint32_t ok; // nonzero: the request succeeded
     std::int64_t process_id;
@@ -166,6 +179,12 @@ struct Sandbox::Shared {
     // request that loaded or activated the plugin or gave it a state, and
     // whenever the plugin changes it (LAT-2). The engine reads it at any time.
     alignas(64) std::atomic<std::uint32_t> latency[Sandbox::slot_capacity];
+
+    // ---- Editors ----
+    // The editor of the plugin in each slot: editor_none or the others. The
+    // Sandbox's main thread writes it before it answers a request that changed
+    // it, and when the user closes the window. The engine reads it at any time.
+    alignas(64) std::atomic<std::uint32_t> editor[Sandbox::slot_capacity];
 
     // ---- Edits ----
     // Both only grow, and wrap: record n is at n % edit_capacity.

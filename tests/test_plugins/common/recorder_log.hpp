@@ -34,6 +34,13 @@
 //     param_value   offset param port channel key note_id value  (CLAP: plain value;
 //                                                                 VST3: normalised)
 //     param_mod     offset param port channel key note_id amount (CLAP only)
+//     editor        what, a, b: what the host did with the plugin's editor, and two
+//                   numbers: open (a: its window), title, transient (a: the window it
+//                   is to stay above), shown, hidden, size (a wide, b high), file (a
+//                   file it watches is ready), close. On block -1 and of
+//                   instance -1 always.
+//     editor_value  param, value: (VST3, with an editor) its controls now show this
+//                   value (normalized). On block -1 and of instance -1 always.
 //     process       (only with EVENFLOW_TEST_PLUGIN_LOG_PROCESS set, see below)
 //     crash         trigger (note or param), mode (abort or null_write); written and
 //                   flushed just before the plugin crashes
@@ -54,6 +61,12 @@
 // its Mode parameter changes: see `scripted_edits()` in plugin_spec.hpp. A CLAP
 // plugin does it as it hears of the new mode, a VST3 plugin's controller when it
 // does.
+//
+// Editors. With EVENFLOW_TEST_PLUGIN_EDITOR set, a plugin has an editor
+// (test_editor.hpp); unset, none. Words in its value say what it does: `edits` (drags
+// the Gain control once it is open), `grows` (asks for more room), `closes` (asks to
+// be closed), `resizable`, and `floating` (CLAP only: it opens no window in a window
+// of the host's, only one of its own, which this one leaves to the imagination).
 //
 // The writer buffers a block's lines and writes them with one call at
 // end_block(), so lines never interleave between instances or processes and the
@@ -84,6 +97,7 @@ inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LO
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
 inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
 inline constexpr const char* edits_env = "EVENFLOW_TEST_PLUGIN_EDITS";
+inline constexpr const char* editor_env = "EVENFLOW_TEST_PLUGIN_EDITOR";
 // Set to anything: a plugin offers no state extension, as some plugins do not.
 inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
 
@@ -159,13 +173,9 @@ public:
     };
 
     RecorderLog(std::string_view plugin_id, std::string_view format)
-        : plugin_(plugin_id), instance_(next_instance().fetch_add(1))
+        : plugin_(plugin_id), instance_(next_instance().fetch_add(1)), whole_(true)
     {
-        const std::string path = environment(recorder_log_env);
-        if (path.empty()) {
-            return;
-        }
-        file_ = open_log_file(path.c_str());
+        open_file();
         log_process_ = !environment(recorder_log_process_env).empty();
         if (file_ == nullptr) {
             return;
@@ -179,10 +189,20 @@ public:
         flush();
     }
 
+    // For a part of a plugin that runs on another thread than the rest, its editor
+    // (a log is for one thread). Its lines are those of instance -1, and it has no
+    // open and close.
+    explicit RecorderLog(std::string_view plugin_id) : plugin_(plugin_id), instance_(-1)
+    {
+        open_file();
+    }
+
     ~RecorderLog()
     {
         if (file_ != nullptr) {
-            event("close", {});
+            if (whole_) {
+                event("close", {});
+            }
             flush();
             close_log_file(file_);
         }
@@ -244,6 +264,14 @@ public:
     }
 
 private:
+    void open_file()
+    {
+        const std::string path = environment(recorder_log_env);
+        if (!path.empty()) {
+            file_ = open_log_file(path.c_str());
+        }
+    }
+
     static std::atomic<std::int64_t>& next_instance()
     {
         static std::atomic<std::int64_t> counter{0};
@@ -276,6 +304,7 @@ private:
 
     std::string plugin_;
     std::int64_t instance_;
+    bool whole_ = false;
     LogFile* file_ = nullptr;
     bool log_process_ = false;
     std::string pending_;

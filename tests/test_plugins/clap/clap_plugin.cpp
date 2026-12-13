@@ -6,6 +6,7 @@
 // against the CLAP headers.
 
 #include "common/plugin_core.hpp"
+#include "common/test_editor.hpp"
 
 #include <clap/clap.h>
 
@@ -22,6 +23,10 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #ifndef EVENFLOW_TEST_PLUGIN_KIND
 #error "EVENFLOW_TEST_PLUGIN_KIND must be a Kind enumerator, e.g. Kind::crash"
@@ -247,6 +252,14 @@ private:
         }
     }
 
+    // What its editor's user did since the last block or flush.
+    void edit_if_asked()
+    {
+        if (editor_edits_.exchange(false)) {
+            edit(drag_edits);
+        }
+    }
+
     // A new latency waits until the host activates the plugin again.
     void ask_for_latency()
     {
@@ -261,6 +274,7 @@ private:
     {
         core_.log().begin_block(process.frames_count);
         out_events_ = process.out_events;
+        edit_if_asked();
         const clap_input_events_t* events = process.in_events;
         const std::uint32_t event_count = events->size(events);
         float** out = process.audio_outputs_count > 0 ? process.audio_outputs[0].data32 : nullptr;
@@ -388,6 +402,7 @@ private:
         for (std::uint32_t i = 0; i < in->size(in); ++i) {
             instance->handle(*in->get(in, i));
         }
+        instance->edit_if_asked();
         instance->core_.log().flush();
     }
 
@@ -506,6 +521,154 @@ private:
         return true;
     }
 
+    // ---- the editor --------------------------------------------------------
+
+    template <typename T>
+    const T* host_extension(const char* id) const
+    {
+        return static_cast<const T*>(host_->get_extension(host_, id));
+    }
+
+    bool open_editor()
+    {
+        editor_.restart();
+        const auto* const timers = host_extension<clap_host_timer_support_t>(CLAP_EXT_TIMER_SUPPORT);
+        if (timers == nullptr || !timers->register_timer(host_, editor_timer_ms, &timer_)) {
+            return false;
+        }
+#ifndef _WIN32
+        // A file it watches, as a plugin with a display connection of its own does.
+        const auto* const files = host_extension<clap_host_posix_fd_support_t>(CLAP_EXT_POSIX_FD_SUPPORT);
+        if (files == nullptr || ::pipe(pipe_) != 0
+            || !files->register_fd(host_, pipe_[0], CLAP_POSIX_FD_READ)) {
+            return false;
+        }
+        const char byte = 'x';
+        return ::write(pipe_[1], &byte, 1) == 1;
+#else
+        return true;
+#endif
+    }
+    void close_editor()
+    {
+        (void)host_extension<clap_host_timer_support_t>(CLAP_EXT_TIMER_SUPPORT)
+            ->unregister_timer(host_, timer_);
+#ifndef _WIN32
+        (void)host_extension<clap_host_posix_fd_support_t>(CLAP_EXT_POSIX_FD_SUPPORT)
+            ->unregister_fd(host_, pipe_[0]);
+        ::close(pipe_[0]);
+        ::close(pipe_[1]);
+#endif
+        editor_.record("close");
+    }
+
+    void on_timer(clap_id timer)
+    {
+        if (timer != timer_) {
+            editor_.record("wrong_timer");
+            return;
+        }
+        const auto* const gui = host_extension<clap_host_gui_t>(CLAP_EXT_GUI);
+        switch (editor_.next_step()) {
+        case TestEditor::Step::edits: {
+            editor_edits_.store(true);
+            const auto* const params = host_extension<clap_host_params_t>(CLAP_EXT_PARAMS);
+            params->request_flush(host_);
+            break;
+        }
+        case TestEditor::Step::grow:
+            if (gui->request_resize(host_, grown_editor_size.width, grown_editor_size.height)) {
+                editor_.set_size(grown_editor_size);
+            }
+            break;
+        case TestEditor::Step::close:
+            // As one does whose user closed its window.
+            gui->closed(host_, false);
+            break;
+        case TestEditor::Step::none:
+            break;
+        }
+    }
+
+    static const void* editor_extension(const char* id)
+    {
+        static const clap_plugin_gui_t gui = {
+            [](const clap_plugin_t*, const char*, bool floating) {
+                return floating == TestEditor::can("floating");
+            },
+            [](const clap_plugin_t*, const char**, bool*) { return false; },
+            [](const clap_plugin_t* plugin, const char*, bool) {
+                return self(plugin)->open_editor();
+            },
+            [](const clap_plugin_t* plugin) { self(plugin)->close_editor(); },
+            [](const clap_plugin_t*, double) { return false; },
+            [](const clap_plugin_t* plugin, std::uint32_t* width, std::uint32_t* height) {
+                const EditorSize size = self(plugin)->editor_.size();
+                *width = size.width;
+                *height = size.height;
+                return true;
+            },
+            [](const clap_plugin_t*) { return TestEditor::can("resizable"); },
+            [](const clap_plugin_t*, clap_gui_resize_hints_t*) { return false; },
+            [](const clap_plugin_t*, std::uint32_t* width, std::uint32_t* height) {
+                const EditorSize fits = TestEditor::fit({*width, *height});
+                *width = fits.width;
+                *height = fits.height;
+                return true;
+            },
+            [](const clap_plugin_t* plugin, std::uint32_t width, std::uint32_t height) {
+                self(plugin)->editor_.set_size({width, height});
+                return true;
+            },
+            [](const clap_plugin_t* plugin, const clap_window_t* window) {
+                self(plugin)->editor_.record("open", window_number(*window));
+                return true;
+            },
+            [](const clap_plugin_t* plugin, const clap_window_t* window) {
+                self(plugin)->editor_.record("transient", window_number(*window));
+                return true;
+            },
+            [](const clap_plugin_t* plugin, const char*) { self(plugin)->editor_.record("title"); },
+            [](const clap_plugin_t* plugin) {
+                self(plugin)->editor_.record("shown");
+                return true;
+            },
+            [](const clap_plugin_t* plugin) {
+                self(plugin)->editor_.record("hidden");
+                return true;
+            }};
+        static const clap_plugin_timer_support_t timers = {
+            [](const clap_plugin_t* plugin, clap_id timer) { self(plugin)->on_timer(timer); }};
+        if (std::strcmp(id, CLAP_EXT_GUI) == 0) {
+            return &gui;
+        }
+        if (std::strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0) {
+            return &timers;
+        }
+#ifndef _WIN32
+        static const clap_plugin_posix_fd_support_t files = {
+            [](const clap_plugin_t* plugin, int file, clap_posix_fd_flags_t flags) {
+                char byte = 0;
+                if ((flags & CLAP_POSIX_FD_READ) != 0 && ::read(file, &byte, 1) == 1) {
+                    self(plugin)->editor_.record("file");
+                }
+            }};
+        if (std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT) == 0) {
+            return &files;
+        }
+#endif
+        return nullptr;
+    }
+
+    static std::int64_t window_number(const clap_window_t& window)
+    {
+#if defined(_WIN32) || defined(__APPLE__)
+        return static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(window.ptr));
+#else
+        return static_cast<std::int64_t>(window.x11);
+#endif
+    }
+
     static const void* extension(const char* id)
     {
         static const clap_plugin_params_t params = {param_count, param_info, param_get_value,
@@ -530,7 +693,7 @@ private:
         if (std::strcmp(id, CLAP_EXT_STATE) == 0 && environment(no_state_env).empty()) {
             return &state;
         }
-        return nullptr;
+        return TestEditor::offered() ? editor_extension(id) : nullptr;
     }
 
     clap_plugin_t plugin_{};
@@ -538,6 +701,12 @@ private:
     const clap_host_t* host_;
     const clap_output_events_t* out_events_ = nullptr; // of the block or flush that runs
     std::atomic<bool> values_changed_{false};
+    std::atomic<bool> editor_edits_{false};
+    TestEditor editor_{plugin_spec.clap_id};
+    clap_id timer_ = CLAP_INVALID_ID;
+#ifndef _WIN32
+    int pipe_[2] = {-1, -1};
+#endif
 };
 
 // ---- entry point ---------------------------------------------------------

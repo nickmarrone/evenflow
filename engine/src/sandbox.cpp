@@ -413,6 +413,89 @@ std::vector<SandboxEdit> Sandbox::take_edits()
     return edits;
 }
 
+void Sandbox::ask_of_locked(SandboxSlot slot)
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    if (index >= slot_capacity || !used_[index]) {
+        throw SandboxError("no plugin in that slot");
+    }
+    shared_->slot = index;
+}
+
+void Sandbox::write_title_locked(const std::string& title)
+{
+    // Cut to fit, at the end of a character.
+    std::size_t length = std::min(title.size(), sizeof shared_->title - 1);
+    while (length > 0 && length < title.size()
+           && (static_cast<unsigned char>(title[length]) & 0xC0u) == 0x80u) {
+        --length;
+    }
+    std::copy_n(title.begin(), length, shared_->title);
+    shared_->title[length] = '\0';
+}
+
+void Sandbox::open_editor(SandboxSlot slot, const std::string& title, std::uint64_t owner)
+{
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        ask_of_locked(slot);
+        write_title_locked(title);
+        shared_->owner = owner;
+        shared_->command = Command::open_editor;
+        request("opening a plugin's editor");
+    }
+    unload_deferred();
+}
+
+void Sandbox::close_editor(SandboxSlot slot)
+{
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        ask_of_locked(slot);
+        shared_->command = Command::close_editor;
+        request("closing a plugin's editor");
+    }
+    unload_deferred();
+}
+
+void Sandbox::title_editor(SandboxSlot slot, const std::string& title)
+{
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        ask_of_locked(slot);
+        write_title_locked(title);
+        shared_->command = Command::title_editor;
+        request("naming a plugin's editor");
+    }
+    unload_deferred();
+}
+
+void Sandbox::show_editors(bool show)
+{
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        shared_->show = show ? 1u : 0u;
+        shared_->command = Command::show_editors;
+        request(show ? "showing the plugins' editors" : "hiding the plugins' editors");
+    }
+    unload_deferred();
+}
+
+PluginEditorState Sandbox::editor_state(SandboxSlot slot) const noexcept
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    const std::uint32_t state =
+        index < slot_capacity ? shared_->editor[index].load(std::memory_order_acquire)
+                              : sandbox_protocol::editor_none;
+    return state == sandbox_protocol::editor_shown    ? PluginEditorState::shown
+           : state == sandbox_protocol::editor_hidden ? PluginEditorState::hidden
+                                                      : PluginEditorState::closed;
+}
+
 bool Sandbox::running() noexcept
 {
     return process_running();
