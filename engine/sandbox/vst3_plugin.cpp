@@ -406,7 +406,7 @@ public:
     Steinberg::uint32 PLUGIN_API release() override { return 1; }
 
 private:
-    MainLoopWork& work_;
+    [[maybe_unused]] MainLoopWork& work_; // for the run loop, which only Linux has
     EditorWindow* window_ = nullptr;
     bool resizing_ = false;
 #ifdef __linux__
