@@ -248,40 +248,16 @@ void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW
     }
 }
 
-void AudioPlayer::launch(const ClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
 {
-    pending_ = PendingAction{};
-    start(clip.id, clip.audio.get(), clip.settings, fade_frames);
-}
-
-void AudioPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{};
-    fade_out_playing(fade_frames);
-}
-
-void AudioPlayer::launch_at(const ClipNode& clip, Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{.kind = PendingAction::Kind::launch,
-                             .tick = boundary,
-                             .clip = clip.id,
-                             .audio = clip.audio.get(),
-                             .settings = clip.settings};
-}
-
-void AudioPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{.kind = PendingAction::Kind::stop, .tick = boundary, .clip = {}, .audio = nullptr, .settings = {}};
-}
-
-void AudioPlayer::start(ClipId clip, const AudioData* audio, const ClipSettings& settings,
-                        std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    fade_out_playing(fade_frames);
+    const AudioData* const audio = node.audio.get();
+    const ClipSettings& settings = node.settings;
+    stop(fade_frames);
     if (settings.stretch != nullptr && audio != nullptr) {
         // From the clip's start marker, in ticks (AUD-40).
         playing_ = Voice{.audio = audio,
-                         .clip = clip,
+                         .clip = id,
                          .gain = settings.gain,
                          .gain_target = settings.gain,
                          .plan = settings.stretch,
@@ -300,7 +276,7 @@ void AudioPlayer::start(ClipId clip, const AudioData* audio, const ClipSettings&
     // The fades go where playback starts or ends inside the file: the file's
     // own edges play as stored (AUD-32).
     playing_ = Voice{.audio = audio,
-                     .clip = clip,
+                     .clip = id,
                      .position = first,
                      .start = first,
                      .end = end,
@@ -310,13 +286,16 @@ void AudioPlayer::start(ClipId clip, const AudioData* audio, const ClipSettings&
                      .gain_target = settings.gain};
 }
 
-void AudioPlayer::update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
     Voice& voice = playing_;
-    // A clip that is stretched or not since it started stops, and fades out.
-    if ((voice.plan != nullptr) != (settings.stretch != nullptr)) {
-        fade_out_playing(fade_frames);
+    const ClipSettings& settings = clip.settings;
+    // A clip with other audio than when it started stops, and fades out; so does
+    // one that has become stretched, or no longer is.
+    if (voice.audio != clip.audio.get()
+        || (voice.plan != nullptr) != (settings.stretch != nullptr)) {
+        stop(fade_frames);
         return;
     }
     if (voice.plan != nullptr) {
@@ -345,7 +324,7 @@ void AudioPlayer::update_playing(const ClipSettings& settings, std::size_t fade_
             // out where it is and play on past the old end while doing so.
             voice.end = frames;
             voice.fade_out = 0;
-            fade_out_playing(fade_frames);
+            stop(fade_frames);
             return;
         }
         // Fold the change in the end fade's gain into the clip's gain, which
@@ -367,7 +346,7 @@ void AudioPlayer::update_playing(const ClipSettings& settings, std::size_t fade_
     voice.set_gain_target(settings.gain, fade_frames);
 }
 
-void AudioPlayer::fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void AudioPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     if (playing_.audio == nullptr) {
         return;
@@ -396,7 +375,7 @@ void AudioPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fa
 {
     const Voice old = playing_;
     const double tick = stretched_tick(old);
-    fade_out_playing(fade_frames);
+    stop(fade_frames);
     playing_ = Voice{.audio = old.audio,
                      .clip = old.clip,
                      .gain = 0.0,
@@ -412,79 +391,8 @@ void AudioPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fa
     }
 }
 
-void AudioPlayer::keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
-{
-    // The clip, if the edit left it playable: still there with the same audio
-    // and active.
-    const auto find = [clips](ClipId id, const AudioData* audio) -> const ClipNode* {
-        for (const ClipNode& clip : clips) {
-            if (clip.id == id && clip.audio.get() == audio) {
-                return clip.active ? &clip : nullptr;
-            }
-        }
-        return nullptr;
-    };
-    if (pending_.kind == PendingAction::Kind::launch) {
-        if (const ClipNode* clip = find(pending_.clip, pending_.audio)) {
-            pending_.settings = clip->settings;
-        } else {
-            pending_ = PendingAction{};
-            due_in_ = not_due;
-        }
-    }
-    if (playing_.audio != nullptr) {
-        if (const ClipNode* clip = find(playing_.clip, playing_.audio)) {
-            update_playing(clip->settings, fade_frames);
-        } else {
-            fade_out_playing(fade_frames);
-        }
-    }
-    // Voices already fading out keep fading: the audio thread holds the graph
-    // their audio came from until every fade started before the swap is over.
-}
-
-void AudioPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
-{
-    due_in_ = not_due;
-    if (pending_.kind == PendingAction::Kind::none || !block.playing()) {
-        return;
-    }
-    if (pending_.tick < block.first_tick()) {
-        due_in_ = 0; // overdue, which consecutive blocks never allow: at once
-    } else if (block.contains(pending_.tick)) {
-        due_in_ = block.sample_offset(pending_.tick);
-    }
-}
-
 void AudioPlayer::render(double* left, double* right, std::size_t frames,
                          std::size_t fade_frames, double ticks_per_frame) noexcept
-    EVENFLOW_REALTIME
-{
-    if (due_in_ == not_due || due_in_ >= frames) {
-        if (due_in_ != not_due) {
-            due_in_ -= frames;
-        }
-        render_voices(left, right, frames, fade_frames, ticks_per_frame);
-        return;
-    }
-    // Up to the boundary as before, then from its sample on as the action
-    // leaves the track (GRID-2).
-    const std::size_t before = due_in_;
-    render_voices(left, right, before, fade_frames, ticks_per_frame);
-    const PendingAction action = pending_;
-    pending_ = PendingAction{};
-    due_in_ = not_due;
-    if (action.kind == PendingAction::Kind::launch) {
-        start(action.clip, action.audio, action.settings, fade_frames);
-    } else {
-        fade_out_playing(fade_frames);
-    }
-    render_voices(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
-}
-
-void AudioPlayer::render_voices(double* left, double* right, std::size_t frames,
-                                std::size_t fade_frames, double ticks_per_frame) noexcept
     EVENFLOW_REALTIME
 {
     render_voice(playing_, left, right, frames, fade_frames, ticks_per_frame);

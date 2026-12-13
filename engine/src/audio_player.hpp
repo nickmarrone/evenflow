@@ -11,7 +11,6 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
-#include <evenflow/engine/transport.hpp>
 
 #include <algorithm>
 #include <array>
@@ -64,19 +63,13 @@ struct ClipSettings {
     friend bool operator==(const ClipSettings&, const ClipSettings&) noexcept = default;
 };
 
-// A clip a track can play.
-struct ClipNode {
-    ClipId id{};
+// An audio clip as compiled: what it plays, and how.
+struct AudioClipNode {
     // Keeps the samples alive for as long as any graph holding them does.
     std::shared_ptr<const AudioData> audio;
     ClipSettings settings;
     // What settings.stretch points to, if the clip is stretched.
     std::shared_ptr<const StretchPlan> plan;
-    // An inactive clip does not play when launched (AUD-46).
-    bool active = true;
-    // Ticks between the boundaries a launch waits for: the clip's own launch
-    // quantization or else the Project's (TR-11); 0 for at once.
-    Tick launch_step = 0;
 };
 
 // One clip sounding on a track.
@@ -178,54 +171,29 @@ struct Voice {
     return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
 }
 
-// A launch or stop waiting for its quantization boundary (TR-12).
-struct PendingAction {
-    enum class Kind : std::uint8_t { none, launch, stop };
-    Kind kind = Kind::none;
-    Tick tick = 0; // the boundary: it takes effect on the first sample at or after it
-    // For a launch: the clip, whose audio the graph holding the player keeps.
-    ClipId clip{};
-    const AudioData* audio = nullptr;
-    ClipSettings settings;
-};
-
-// What one track plays: at most one clip at a time (GRID-2), plus clips that
-// were stopped, replaced or removed and are fading out (RT-2). Every fade
+// The sound of an Audio Track's clips: at most one plays at a time (GRID-2),
+// and clips that were stopped, replaced or removed fade out (RT-2). Every fade
 // lasts exactly the fade length it was started with, so a voice that began
-// fading is silent that many frames later.
-//
-// A launch or stop may wait for a boundary as a pending action; the track
-// has at most one, and a newer launch or stop replaces it (GRID-5). It takes
-// effect on the exact sample of its boundary, inside a block.
+// fading is silent that many frames later. When a clip starts or stops is the
+// TrackPlayer's to say.
 //
 // Audio thread only. Trivially copyable, so it can be carried from one graph
 // to the next without allocating.
 class AudioPlayer {
 public:
-    // At once: plays `clip` from its first frame, and the clip playing until
-    // now fades out. Drops the pending action.
-    void launch(const ClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    // At once: fades out the clip playing, if any. Drops the pending action.
+    // Plays `clip` from its start marker, and the clip playing until now fades
+    // out.
+    void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+    // Fades out the clip playing, if any.
     void stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    // Launches or stops at the first sample at or after tick `boundary`, in
-    // place of the pending action.
-    void launch_at(const ClipNode& clip, Tick boundary) noexcept EVENFLOW_REALTIME;
-    void stop_at(Tick boundary) noexcept EVENFLOW_REALTIME;
-    // Fades out every voice whose clip is not among `clips` with the same
-    // audio, and drops a pending launch of such a clip: what an edit removed.
-    // A clip that is still there but inactive fades out the same way; for the
-    // others, the playing one and a pending launch take up the clip's new
+    // After an edit: the clip playing is now `clip`. It takes up the new
     // settings: its gain moves over fade_frames, its end moves (fading out if
     // it now lies behind the position), without a step in the sound (AUD-48).
-    void keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
+    // With other audio than it plays, it fades out.
+    void follow(const AudioClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
-    // Before rendering a block: finds where in it the pending action's
-    // boundary falls, if it does.
-    void begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
-    // Adds the next `frames` frames of every voice to `left` and `right`,
-    // carrying out the pending action on its sample. A block may be rendered
-    // in several calls.
+    // Adds the next `frames` frames of every voice to `left` and `right`.
     // `ticks_per_frame` is the Transport's speed over the block: how far
     // stretched clips move on in the clip with each frame.
     void render(double* left, double* right, std::size_t frames, std::size_t fade_frames,
@@ -233,38 +201,23 @@ public:
 
     // The clip playing (not fading out); audio is nullptr if none.
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
-    [[nodiscard]] const PendingAction& pending() const noexcept { return pending_; }
-    // Nothing sounds, and nothing starts in the block begun: rendering adds
-    // nothing (SIG-3).
+    // Nothing sounds: rendering adds nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {
-        return playing_.audio == nullptr && due_in_ == not_due
+        return playing_.audio == nullptr
                && std::all_of(fading_.begin(), fading_.end(),
                               [](const Voice& voice) { return voice.audio == nullptr; });
     }
 
 private:
-    static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
-
-    void start(ClipId clip, const AudioData* audio, const ClipSettings& settings,
-               std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    void update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
-    void fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Fades out the stretched clip playing while the same clip fades in from
     // where it is, played as `settings` now say (another Stretch mode, or in
     // High quality other Anchors or another loop).
     void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
-    void render_voices(double* left, double* right, std::size_t frames, std::size_t fade_frames,
-                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
     Voice playing_;
     std::array<Voice, 3> fading_{};
-    PendingAction pending_;
-    // Frames from here until the pending action takes effect, or not_due if
-    // not in the block being rendered.
-    std::size_t due_in_ = not_due;
 };
 
 } // namespace evenflow::engine

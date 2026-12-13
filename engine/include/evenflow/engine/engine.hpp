@@ -478,8 +478,6 @@ private:
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
-    void apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
-                    const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     // `first`: where in the device block the frames begin.
     void render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept

@@ -17,7 +17,8 @@
 //
 // Launch quantization is resolved when compiling: each clip carries the
 // distance between its launch boundaries in ticks, and the graph the one for
-// stopping a track, so the audio thread only counts ticks.
+// stopping a track, so the audio thread only counts ticks. Each track's
+// TrackPlayer decides from those when a launch or a stop takes effect.
 //
 // The mixer's settings (MIX-1..4, MIX-7) are not part of that structure: each
 // track node and the graph hold them as atomics, which the UI thread writes
@@ -84,11 +85,10 @@
 #include <evenflow/engine/transport.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
-#include "audio_player.hpp"
 #include "instrument_notes.hpp"
-#include "midi_player.hpp"
 #include "pitch_gate_voices.hpp"
 #include "track_notes.hpp"
+#include "track_player.hpp"
 
 #include <algorithm>
 #include <array>
@@ -333,11 +333,10 @@ enum class PluginChain : std::uint8_t {
 // What a track is doing: all that goes on across an edit (RT-2), apart from
 // what its devices hold themselves.
 struct TrackPlaying {
-    // An Audio Track's clips playing; idle on a MIDI Track.
-    AudioPlayer player;
-    // A MIDI Track's clips playing, the notes previewed on it, and what sounds
-    // of these and of its input.
-    MidiPlayer midi_player;
+    // Its clips: which plays, which waits, and their sound or notes.
+    TrackPlayer player;
+    // A MIDI Track's previewed notes, and what sounds of these, of its clips'
+    // and of its input's.
     NotePreviews previews;
     TrackNotes notes;
     // What it heard of the MIDI input ports in the last block.
@@ -384,10 +383,8 @@ struct TrackBlock {
 struct TrackNode {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
-    // An Audio Track's clips; a MIDI Track has none.
     std::vector<ClipNode> clips;
-    // A MIDI Track's clips, and where it sends its notes (TRK-12).
-    std::vector<MidiClipNode> midi_clips;
+    // Where a MIDI Track sends its notes (TRK-12).
     MidiDestination midi_destination;
     // What a MIDI Track hears of the input ports while its monitor is on, and
     // when that is (TRK-10, TRK-11).
@@ -486,10 +483,9 @@ using StretcherSelector =
 using PluginResolver = std::function<ResolvedPlugin(const PluginDevice&)>;
 
 // What a Scene launch does to one track: launches the clip at index `clip`
-// in the track's list, stops the track, or leaves it alone.
+// in the track's list, or stops the track.
 struct SceneEntry {
     static constexpr std::size_t stop = static_cast<std::size_t>(-1);
-    static constexpr std::size_t skip = static_cast<std::size_t>(-2); // an inactive clip
     std::size_t track = 0; // index in the graph's tracks
     std::size_t clip = stop;
 };
@@ -589,15 +585,16 @@ public:
     [[nodiscard]] std::span<const CvLevelNode> cv_levels() const noexcept { return cv_levels_; }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
-    // Ticks between the boundaries a track's stop control waits for: the
-    // Project's launch quantization (GRID-3); 0 for at once.
-    [[nodiscard]] Tick stop_step() const noexcept { return stop_step_; }
-    // Audio thread: launches Scene `scene` as one action (GRID-10, GRID-11):
-    // every launch and stop waits for the same boundary, counted from tick
-    // `first_tick` with the Project's launch quantization, or happens at
-    // once if there is none. Does nothing for an unknown Scene.
-    void launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
+    // Audio thread, before a block: what the user asks for at tick `asked`, the
+    // block's first. It takes effect on the next boundary from there of its
+    // launch quantization, or at once without any (TR-12). Nothing happens for
+    // an id the graph does not have.
+    void launch_clip(TrackId track, ClipId clip, Tick asked) noexcept EVENFLOW_REALTIME;
+    // With the Project's launch quantization (GRID-3).
+    void stop_track(TrackId track, Tick asked) noexcept EVENFLOW_REALTIME;
+    // As one action (GRID-10, GRID-11): every launch and stop waits for the same
+    // boundary, with the Project's launch quantization.
+    void launch_scene(SceneId scene, Tick asked) noexcept EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -739,7 +736,9 @@ private:
     // notes.
     bool replaced_ = false;
     TimeSignature time_signature_;
-    Tick stop_step_ = 0;
+    // Ticks between the boundaries of the Project's launch quantization, which a
+    // stop or a Scene waits for (GRID-3); 0 for at once.
+    Tick project_step_ = 0;
 };
 
 } // namespace evenflow::engine

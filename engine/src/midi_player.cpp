@@ -15,45 +15,7 @@ std::size_t first_note_from(std::span<const MidiNote> notes, Tick tick) noexcept
                                     - notes.begin());
 }
 
-const MidiClipNode* find_midi_clip(std::span<const MidiClipNode> clips, ClipId id) noexcept
-{
-    for (const MidiClipNode& clip : clips) {
-        if (clip.id == id) {
-            return &clip;
-        }
-    }
-    return nullptr;
-}
-
 } // namespace
-
-void MidiPlayer::launch(ClipId clip) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::launch;
-    pending_tick_ = std::numeric_limits<Tick>::min();
-    pending_clip_ = clip;
-    stop_requested_ = false;
-}
-
-void MidiPlayer::stop() noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::none;
-    stop_requested_ = true;
-}
-
-void MidiPlayer::launch_at(ClipId clip, Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::launch;
-    pending_tick_ = boundary;
-    pending_clip_ = clip;
-}
-
-void MidiPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::stop;
-    pending_tick_ = boundary;
-    pending_clip_ = ClipId{};
-}
 
 void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
     EVENFLOW_REALTIME
@@ -72,44 +34,30 @@ void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW
     }
 }
 
-void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME
+void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
+                       BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
+    end_all(frame, out);
     playing_ = true;
-    clip_ = clip.id;
+    clip_ = id;
     anchor_clip_ = clip.start;
     anchor_transport_ = at;
-    next_note_ = first_note_from(clip.notes, clip.start);
+    position_ = clip.start;
 }
 
-void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNode> clips,
+void MidiPlayer::stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    end_all(frame, out);
+    playing_ = false;
+    position_ = 0;
+}
+
+void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const MidiClipNode& clip,
                         BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
-    // A stopped transport halts every clip (TR-2) and drops what waits to
-    // launch; a stop or edit asked for since the last block does the same to
-    // this track.
-    if (!block.playing() || stop_requested_) {
-        end_all(0, out);
-        playing_ = false;
-        pending_ = Pending::none;
-        stop_requested_ = false;
-        position_ = 0;
-        return;
-    }
-
-    Tick cursor = block.first_tick();
-    const Tick block_end = block.end_tick();
-    const MidiClipNode* clip = playing_ ? find_midi_clip(clips, clip_) : nullptr;
-    if (playing_ && (clip == nullptr || !clip->active)) {
-        // An edit removed the clip, or made it inactive (AUD-46).
-        end_all(0, out);
-        playing_ = false;
-        clip = nullptr;
-    }
-    if (clip != nullptr) {
-        // Where the clip is at the block's first tick, for notes that may have
-        // been added or moved since the last block.
-        next_note_ = first_note_from(clip->notes, anchor_clip_ + (cursor - anchor_transport_));
-    }
+    Tick cursor = from;
+    // Looked up anew, for notes that an edit may have added or moved.
+    next_note_ = first_note_from(clip.notes, anchor_clip_ + (cursor - anchor_transport_));
 
     constexpr Tick never = std::numeric_limits<Tick>::max();
     // A loop of one tick in a block of many cannot run for ever.
@@ -121,21 +69,15 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
                 next = std::min(next, ends_at_[pitch]);
             }
         }
-        Tick segment_end_tick = never;
-        if (clip != nullptr) {
-            segment_end_tick = anchor_transport_ + (clip->segment_end() - anchor_clip_);
-            next = std::min(next, segment_end_tick);
-            if (next_note_ < clip->notes.size()
-                && clip->notes[next_note_].start < clip->segment_end()) {
-                next = std::min(next, anchor_transport_
-                                          + (clip->notes[next_note_].start - anchor_clip_));
-            }
-        }
-        if (pending_ != Pending::none) {
-            next = std::min(next, pending_tick_);
+        const Tick segment_end_tick = anchor_transport_ + (clip.segment_end() - anchor_clip_);
+        next = std::min(next, segment_end_tick);
+        if (next_note_ < clip.notes.size()
+            && clip.notes[next_note_].start < clip.segment_end()) {
+            next = std::min(next,
+                            anchor_transport_ + (clip.notes[next_note_].start - anchor_clip_));
         }
         next = std::max(next, cursor);
-        if (next >= block_end) {
+        if (next >= to) {
             break;
         }
         cursor = next;
@@ -150,37 +92,20 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
         }
         // The end of what plays: loop back, or stop. A note that runs on is
         // ended with it (MID-11): its length was capped at this tick.
-        if (clip != nullptr && segment_end_tick <= cursor) {
-            end_all(frame, out);
-            if (clip->loop && clip->loop_end > clip->loop_begin) {
-                anchor_clip_ = clip->loop_begin;
-                anchor_transport_ = cursor;
-                next_note_ = first_note_from(clip->notes, clip->loop_begin);
-            } else {
-                playing_ = false;
-                clip = nullptr;
+        if (segment_end_tick <= cursor) {
+            if (!clip.loop || clip.loop_end <= clip.loop_begin) {
+                stop(frame, out);
+                return;
             }
-        }
-        // A launch or stop at its boundary.
-        if (pending_ != Pending::none && pending_tick_ <= cursor) {
-            const Pending action = pending_;
-            const ClipId target = pending_clip_;
-            pending_ = Pending::none;
             end_all(frame, out);
-            playing_ = false;
-            clip = nullptr;
-            if (action == Pending::launch) {
-                if (const MidiClipNode* launched = find_midi_clip(clips, target);
-                    launched != nullptr && launched->active) {
-                    begin_clip(*launched, cursor);
-                    clip = launched;
-                }
-            }
+            anchor_clip_ = clip.loop_begin;
+            anchor_transport_ = cursor;
+            next_note_ = first_note_from(clip.notes, clip.loop_begin);
         }
         // Notes that start now.
-        while (clip != nullptr && next_note_ < clip->notes.size()) {
-            const MidiNote& note = clip->notes[next_note_];
-            if (note.start >= clip->segment_end()
+        while (next_note_ < clip.notes.size()) {
+            const MidiNote& note = clip.notes[next_note_];
+            if (note.start >= clip.segment_end()
                 || anchor_transport_ + (note.start - anchor_clip_) > cursor) {
                 break;
             }
@@ -189,12 +114,12 @@ void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNod
                 end_note(note.pitch, frame, out);
             }
             ends_at_[note.pitch] =
-                anchor_transport_ + (std::min(note.end(), clip->segment_end()) - anchor_clip_);
+                anchor_transport_ + (std::min(note.end(), clip.segment_end()) - anchor_clip_);
             ++sounding_;
             out.note_on(note.pitch, note.velocity, frame);
         }
     }
-    position_ = playing_ ? anchor_clip_ + (block_end - anchor_transport_) : 0;
+    position_ = anchor_clip_ + (to - anchor_transport_);
 }
 
 } // namespace evenflow::engine

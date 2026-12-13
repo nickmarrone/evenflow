@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What a Track plays, Audio or MIDI: its clips as compiled, and the one place
+// that decides when a launch or a stop takes effect (TR-12, GRID-5). The sound
+// and the notes are the AudioPlayer's and the MidiPlayer's.
+
+#include "audio_player.hpp"
+#include "midi_player.hpp"
+#include "track_notes.hpp"
+
+#include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/transport.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <variant>
+
+namespace evenflow::engine {
+
+// A clip a Track can play. Immutable once compiled.
+struct ClipNode {
+    ClipId id{};
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
+    // Ticks between the boundaries a launch waits for: the clip's own launch
+    // quantization or else the Project's (TR-11); 0 for at once.
+    Tick launch_step = 0;
+    std::variant<AudioClipNode, MidiClipNode> content;
+};
+
+// What one Track plays: at most one clip at a time (GRID-2), and the launch or
+// stop that waits for its boundary (TR-12), of which there is at most one: a
+// newer launch or stop replaces it (GRID-5). It takes effect on the exact sample
+// of its boundary, inside a block; one asked for without quantization, on the
+// first frame of the block.
+//
+// In each block: the launches and stops asked for, then begin_block(), then
+// render_midi() for a MIDI Track, then render_audio(), in one call or several.
+// `clips` are always the track's, in the graph being rendered: the player knows a
+// clip by its id, so a newer graph (RT-2) carries it over as it is.
+//
+// Audio thread only. Trivially copyable, so it can be carried from one graph
+// to the next without allocating.
+class TrackPlayer {
+public:
+    // Asked for at tick `asked`: plays `clip` from its start marker, in place of
+    // the clip playing until then, from the next boundary of `step` ticks, or at
+    // once if `step` is 0. An inactive clip does nothing (AUD-46).
+    void launch(const ClipNode& clip, Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+    // The same for stopping the clip playing.
+    void stop(Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+
+    // After an edit: goes on with `clips`. The clip playing takes up its new
+    // settings, or stops if it is gone or no longer active; a launch of such a
+    // clip that waits is dropped.
+    void follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+    // The Track is gone: fades out its sound. Its notes are ended elsewhere.
+    void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+
+    // Finds where in `block` the boundary waited for falls, if it does. A stopped
+    // transport stops the clip playing and drops what waits (TR-2).
+    void begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // A MIDI Track's notes of the whole block.
+    void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+                     BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // Adds the next `frames` frames of an Audio Track's clips to `left` and
+    // `right` (see AudioPlayer::render()).
+    void render_audio(std::span<const ClipNode> clips, double* left, double* right,
+                      std::size_t frames, std::size_t fade_frames,
+                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+
+    // Nothing sounds, and nothing starts in the block begun: render_audio() adds
+    // nothing (SIG-3).
+    [[nodiscard]] bool idle() const noexcept
+    {
+        return now_.kind == Action::Kind::none && due_in_ == not_due && audio_.idle();
+    }
+    // The clip playing (not one fading out), and the clip waiting to launch.
+    [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<ClipId> pending() const noexcept EVENFLOW_REALTIME;
+    // Where the clip playing is, in frames of its audio or ticks of its notes.
+    [[nodiscard]] std::size_t position() const noexcept EVENFLOW_REALTIME;
+
+private:
+    struct Action {
+        enum class Kind : std::uint8_t { none, launch, stop };
+        Kind kind = Kind::none;
+        ClipId clip{}; // for a launch
+        Tick tick = 0; // for one that waits: its boundary
+    };
+    static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
+
+    void ask(Action action, Tick asked, Tick step) noexcept EVENFLOW_REALTIME;
+    // `action`, which this empties, on the frame about to be rendered.
+    void carry_out(Action& action, std::span<const ClipNode> clips,
+                   std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // `action`, which this empties, on `frame`, which plays tick `at`.
+    void carry_out(Action& action, std::span<const ClipNode> clips, Tick at, std::uint32_t frame,
+                   BlockNotes& out) noexcept EVENFLOW_REALTIME;
+
+    AudioPlayer audio_; // idle on a MIDI Track
+    MidiPlayer midi_;   // idle on an Audio Track
+    // What happens on the first frame of the next block rendered. A launch that
+    // waits may be asked for after it, so it is apart from that.
+    Action now_;
+    Action waiting_;
+    // Frames from here until waiting_ takes effect, or not_due if not in the
+    // block begun.
+    std::size_t due_in_ = not_due;
+};
+
+} // namespace evenflow::engine

@@ -228,7 +228,8 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         } else {
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
-            track.playing.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
+            track.playing.player.render_audio(track.clips, out_left, out_right, frames,
+                                              fade_frames, ticks_per_frame);
         }
         track.delay.process({out_left, out_right}, frames, fade_frames);
 
@@ -306,8 +307,9 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
         }
         std::fill_n(track.block.out_left.data(), frames, 0.0);
         std::fill_n(track.block.out_right.data(), frames, 0.0);
-        track.playing.player.render(track.block.out_left.data(), track.block.out_right.data(),
-                                    frames, fade_frames, ticks_per_frame);
+        track.playing.player.render_audio(track.clips, track.block.out_left.data(),
+                                          track.block.out_right.data(), frames, fade_frames,
+                                          ticks_per_frame);
     };
     for_each_track(bus.pool, tracks_, render_clips);
 
@@ -456,7 +458,9 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         }
         BlockNotes sent(track.playing.notes, track.playing.previews, LiveNotes(live, heard),
                         track.midi_destination, out);
-        track.playing.midi_player.render(block, track.midi_clips, sent);
+        if (track.kind == TrackKind::midi) {
+            track.playing.player.render_midi(block, track.clips, sent);
+        }
         sent.finish(block.frames());
     }
 }
@@ -468,7 +472,9 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVEN
             track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
         track.playing.notes.end_all(NoteOutputs{
             .ports = ports, .instrument = track.instrument_notes.get(), .pitch_gate = voices});
-        track.playing.midi_player = {};
+        if (track.kind == TrackKind::midi) {
+            track.playing.player = {};
+        }
         track.playing.previews = {};
         if (voices != nullptr) {
             voices->silence();
@@ -690,7 +696,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       time_signature_(project.time_signature()),
-      stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
+      project_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
@@ -841,29 +847,25 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
             const Slot& slot = track.slots[scene];
             if (scene < scenes_.size()) {
-                const bool is_midi = track.kind == TrackKind::midi;
-                const bool filled = is_midi ? slot.midi_clip.has_value() : slot.clip.has_value();
-                const bool active = is_midi ? slot.midi_clip && slot.midi_clip->active
-                                            : slot.clip && slot.clip->active;
-                const std::size_t index = is_midi ? node.midi_clips.size() : node.clips.size();
+                const bool filled = slot.midi_clip.has_value() || slot.clip.has_value();
                 scenes_[scene].entries.push_back(SceneEntry{
-                    .track = next - 1,
-                    .clip = !filled ? SceneEntry::stop : active ? index : SceneEntry::skip});
+                    .track = next - 1, .clip = filled ? node.clips.size() : SceneEntry::stop});
             }
             if (slot.midi_clip) {
                 const MidiClip& clip = *slot.midi_clip;
                 const LaunchQuantization quantization =
                     clip.launch_quantization.value_or(project.launch_quantization());
-                node.midi_clips.push_back(MidiClipNode{
+                node.clips.push_back(ClipNode{
                     .id = clip.id,
-                    .notes = clip.notes,
-                    .start = clip.start,
-                    .region_end = clip.region_end(),
-                    .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
-                    .loop_begin = clip.loop_begin(),
-                    .loop_end = clip.loop_end(),
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar)});
+                    .launch_step = quantization.step(ticks_per_bar),
+                    .content = MidiClipNode{
+                        .notes = clip.notes,
+                        .start = clip.start,
+                        .region_end = clip.region_end(),
+                        .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
+                        .loop_begin = clip.loop_begin(),
+                        .loop_end = clip.loop_end()}});
             }
             if (slot.clip) {
                 const LaunchQuantization quantization =
@@ -877,15 +879,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     const std::shared_ptr<const AudioData>& silence = offline_silence();
                     node.clips.push_back(ClipNode{
                         .id = clip.id,
-                        .audio = silence,
-                        .settings = {.start = 0,
-                                     .end = silence->frames(),
-                                     .gain = 1.0,
-                                     .declick = false,
-                                     .stretch = nullptr},
-                        .plan = nullptr,
                         .active = clip.active,
-                        .launch_step = quantization.step(ticks_per_bar)});
+                        .launch_step = quantization.step(ticks_per_bar),
+                        .content = AudioClipNode{.audio = silence,
+                                                 .settings = {.start = 0,
+                                                              .end = silence->frames(),
+                                                              .gain = 1.0,
+                                                              .declick = false,
+                                                              .stretch = nullptr},
+                                                 .plan = nullptr}});
                     continue;
                 }
                 // The clip's region is in frames of its file; the audio the
@@ -924,15 +926,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 }
                 node.clips.push_back(ClipNode{
                     .id = clip.id,
-                    .audio = audio,
-                    .settings = {.start = frames_here(clip.start),
-                                 .end = frames_here(clip.region_end()),
-                                 .gain = db_to_gain(clip.gain_db),
-                                 .declick = clip.declick,
-                                 .stretch = plan.get()},
-                    .plan = plan,
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar)});
+                    .launch_step = quantization.step(ticks_per_bar),
+                    .content =
+                        AudioClipNode{.audio = audio,
+                                      .settings = {.start = frames_here(clip.start),
+                                                   .end = frames_here(clip.region_end()),
+                                                   .gain = db_to_gain(clip.gain_db),
+                                                   .declick = clip.declick,
+                                                   .stretch = plan.get()},
+                                      .plan = plan}});
             }
         }
     }
@@ -971,48 +974,38 @@ void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME
     }
 }
 
-void RenderGraph::launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
+void RenderGraph::launch_clip(TrackId track, ClipId clip, Tick asked) noexcept EVENFLOW_REALTIME
+{
+    TrackNode* const node = find(track);
+    if (node == nullptr) {
+        return;
+    }
+    for (const ClipNode& launched : node->clips) {
+        if (launched.id == clip) {
+            node->playing.player.launch(launched, asked, launched.launch_step);
+        }
+    }
+}
+
+void RenderGraph::stop_track(TrackId track, Tick asked) noexcept EVENFLOW_REALTIME
+{
+    if (TrackNode* const node = find(track)) {
+        node->playing.player.stop(asked, project_step_);
+    }
+}
+
+void RenderGraph::launch_scene(SceneId scene, Tick asked) noexcept EVENFLOW_REALTIME
 {
     for (const SceneNode& node : scenes_) {
         if (node.id != scene) {
             continue;
         }
-        // One boundary for the whole Scene, so its clips start together.
-        const bool at_once = stop_step_ == 0;
-        const Tick boundary = at_once ? 0 : next_launch_boundary(first_tick, stop_step_);
         for (const SceneEntry& entry : node.entries) {
             TrackNode& track = tracks_[entry.track];
-            if (entry.clip == SceneEntry::skip) {
-                continue;
-            }
-            if (track.kind == TrackKind::midi) {
-                if (entry.clip == SceneEntry::stop) {
-                    if (at_once) {
-                        track.playing.midi_player.stop();
-                    } else {
-                        track.playing.midi_player.stop_at(boundary);
-                    }
-                } else {
-                    const ClipId clip = track.midi_clips[entry.clip].id;
-                    if (at_once) {
-                        track.playing.midi_player.launch(clip);
-                    } else {
-                        track.playing.midi_player.launch_at(clip, boundary);
-                    }
-                }
-                continue;
-            }
             if (entry.clip == SceneEntry::stop) {
-                if (at_once) {
-                    track.playing.player.stop(fade_frames);
-                } else {
-                    track.playing.player.stop_at(boundary);
-                }
-            } else if (at_once) {
-                track.playing.player.launch(track.clips[entry.clip], fade_frames);
+                track.playing.player.stop(asked, project_step_);
             } else {
-                track.playing.player.launch_at(track.clips[entry.clip], boundary);
+                track.playing.player.launch(track.clips[entry.clip], asked, project_step_);
             }
         }
         return;
@@ -1061,11 +1054,10 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
 {
     playing = std::move(old.playing);
     old.playing.player = {};
-    old.playing.midi_player = {};
     old.playing.previews = {};
     old.playing.notes = {};
     old.playing.hearing = {};
-    playing.player.keep_only(clips, fade_frames);
+    playing.player.follow(clips, fade_frames);
     take_over_each(plugins, old.plugins);
     take_over_each(clocks, old.clocks);
     if (pitch_gate && old.pitch_gate) {
@@ -1093,22 +1085,12 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
 
 void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
 {
-    if (kind == TrackKind::midi) {
-        const MidiPlayer& midi = playing.midi_player;
-        playing.clip.publish(midi.is_playing() ? static_cast<std::uint64_t>(midi.playing_clip())
-                                               : 0);
-        playing.position.publish(static_cast<std::size_t>(midi.position()));
-        playing.pending.publish(
-            midi.has_pending_launch() ? static_cast<std::uint64_t>(midi.pending_clip()) : 0);
-        return;
-    }
-    const Voice& voice = playing.player.playing();
-    playing.clip.publish(voice.audio != nullptr ? static_cast<std::uint64_t>(voice.clip) : 0);
-    playing.position.publish(voice.position);
-    const PendingAction& pending = playing.player.pending();
-    playing.pending.publish(pending.kind == PendingAction::Kind::launch
-                                ? static_cast<std::uint64_t>(pending.clip)
-                                : 0);
+    const auto published = [](std::optional<ClipId> clip) noexcept EVENFLOW_REALTIME {
+        return clip ? static_cast<std::uint64_t>(*clip) : 0;
+    };
+    playing.clip.publish(published(playing.player.playing()));
+    playing.position.publish(playing.player.position());
+    playing.pending.publish(published(playing.player.pending()));
 }
 
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
@@ -1137,7 +1119,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         if ((old.instrument_notes || previous.latency_ != 0) && find(old.id) == nullptr) {
             old.leaving = true;
         }
-        old.playing.player.stop(fade_frames);
+        old.playing.player.fade_out(fade_frames);
     }
     previous.replaced_ = true;
 }
