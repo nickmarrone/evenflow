@@ -88,8 +88,9 @@ struct Desktop::Impl {
         unsigned long count = 0;
         unsigned long left = 0;
         unsigned char* data = nullptr;
-        if (XGetWindowProperty(display, window, atom("_NET_WM_NAME"), 0, 256, False,
-                               atom("UTF8_STRING"), &type, &format, &count, &left, &data) != Success
+        // JUCE sets no other property; the text is UTF-8 whatever it is called.
+        if (XGetWindowProperty(display, window, XA_WM_NAME, 0, 256, False, AnyPropertyType, &type,
+                               &format, &count, &left, &data) != Success
             || data == nullptr) {
             return {};
         }
@@ -222,6 +223,35 @@ void Desktop::move_window(std::uint64_t window, Point to)
 {
     XMoveWindow(impl_->display, window, to.x, to.y);
     XSync(impl_->display, False);
+}
+
+void Desktop::resize_window(std::uint64_t window, Point size)
+{
+    XResizeWindow(impl_->display, window, static_cast<unsigned int>(size.x),
+                  static_cast<unsigned int>(size.y));
+    XSync(impl_->display, False);
+}
+
+void Desktop::activate_window_at(Point at)
+{
+    const auto all = windows();
+    for (auto window = all.rbegin(); window != all.rend(); ++window) {
+        XWindowAttributes area{};
+        if (XGetWindowAttributes(impl_->display, window->id, &area) == 0 || at.x < area.x
+            || at.y < area.y || at.x >= area.x + area.width || at.y >= area.y + area.height) {
+            continue;
+        }
+        ::Window has = None;
+        int revert = 0;
+        XGetInputFocus(impl_->display, &has, &revert);
+        // Menus have no title, and leave the keyboard where it is.
+        if (!window->title.empty() && has != window->id) {
+            XRaiseWindow(impl_->display, window->id);
+            XSetInputFocus(impl_->display, window->id, RevertToPointerRoot, CurrentTime);
+            XSync(impl_->display, False);
+        }
+        return;
+    }
 }
 
 void Desktop::give_keyboard_to_the_top()

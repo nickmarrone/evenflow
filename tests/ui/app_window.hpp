@@ -17,9 +17,9 @@
 //   app.click({"Mixer", "Audio 1", "button:Mute"});
 //
 // A name can start with its role ("button:", "slot:", "menu item:"), and a role
-// alone fits any name. A path must fit one thing only. Every step waits for what it needs, and fails the test if that
-// does not come; then the screen, the parts on it and the app's log are kept in
-// the build's ui-failures folder.
+// alone fits any name. A path must fit one thing only. Every step waits for what
+// it needs, and fails the test if that does not come; then the screen, the parts
+// on it and the app's log are kept in the build's ui-failures folder.
 
 #include "../support/private_pipewire.hpp"
 #include "../support/processes.hpp"
@@ -85,7 +85,7 @@ public:
         bool sound = false; // a JACK server to play through, else there is none
         bool test_plugins = false; // a scan finds the test plugins, and only those
         // Puts files in place before the app starts.
-        std::function<void(const AppWindow&)> prepare;
+        std::function<void(const AppWindow&)> prepare{};
     };
 
     // Returns once the main window shows. Skips the test, saying why, where
@@ -152,6 +152,7 @@ public:
     [[nodiscard]] std::vector<std::string> window_titles() const;
     void close_window(const std::string& title);
     void move_window(const std::string& title, Point to);
+    void resize_window(const std::string& title, Point size);
 
     // ---- Around the app ---------------------------------------------------------
 

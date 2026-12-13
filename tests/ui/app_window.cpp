@@ -65,7 +65,8 @@ constexpr std::string_view roles[] = {
     "menu bar", "menu", "list", "list item", "row", "cell", "group", "dialog", "window",
     "scroll bar", "component", "image", "table", "progress", "ignored",
     // What views paint themselves (painted_parts()).
-    "slot", "track", "scene", "note", "meter", "line", "handle", "key", "marker"};
+    "slot", "track", "scene", "note", "meter", "line", "handle", "key", "time", "notes",
+    "lane", "velocity", "wave", "marker", "anchor"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -502,6 +503,9 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
 Part AppWindow::ready(const Path& path) const
 {
     Part found = part(path);
+    if (!found.covered && !found.blocked) {
+        desktop_->activate_window_at(found.centre());
+    }
     const bool workable = support::wait_until(
         [&] {
             found = part(path);
@@ -736,6 +740,11 @@ void AppWindow::close_window(const std::string& title)
 void AppWindow::move_window(const std::string& title, Point to)
 {
     desktop_->move_window(find_window(title).id, to);
+}
+
+void AppWindow::resize_window(const std::string& title, Point size)
+{
+    desktop_->resize_window(find_window(title).id, size);
 }
 
 std::string AppWindow::opened_outside() const

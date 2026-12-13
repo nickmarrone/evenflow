@@ -73,6 +73,7 @@ struct Line {
     juce::Rectangle<int> bounds;
     juce::String tip;
     juce::String colour;
+    bool out_of_use = false;
 
     void write(juce::MemoryOutputStream& out) const
     {
@@ -142,6 +143,14 @@ void describe(juce::Component& component, Line& line)
     if (auto* const tip = dynamic_cast<juce::TooltipClient*>(&component)) {
         line.tip = tip->getTooltip();
     }
+    // JUCE leaves a menu's disabled items out of what a screen reader finds.
+    juce::Component* const parent = component.getParentComponent();
+    const auto* const menu = parent != nullptr ? parent->getAccessibilityHandler() : nullptr;
+    line.out_of_use = line.role == "ignored" && line.name.isNotEmpty() && menu != nullptr
+                      && menu->getRole() == juce::AccessibilityRole::popupMenu;
+    if (line.out_of_use) {
+        line.role = role_name(juce::AccessibilityRole::menuItem);
+    }
 }
 
 void describe_tree(juce::Component& component, int depth, juce::MemoryOutputStream& out)
@@ -157,7 +166,7 @@ void describe_tree(juce::Component& component, int depth, juce::MemoryOutputStre
     }
     describe(component, line);
     const bool blocked = component.isCurrentlyBlockedByAnotherModalComponent();
-    line.flags << (component.isEnabled() ? "e" : "")
+    line.flags << (component.isEnabled() && !line.out_of_use ? "e" : "")
                << (component.hasKeyboardFocus(false) ? "f" : "")
                << (covered(component, line.bounds) ? "c" : "") << (blocked ? "b" : "");
     line.write(out);

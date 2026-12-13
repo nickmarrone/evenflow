@@ -58,6 +58,10 @@ public:
     // there are no frames.
     void ask_to_close(std::uint64_t window);
     void move_window(std::uint64_t window, Point to);
+    void resize_window(std::uint64_t window, Point size);
+    // As a window manager does when a window is clicked: brings the one at the
+    // point to the front and gives it the keyboard.
+    void activate_window_at(Point at);
     // As a window manager does when a window closes: the keyboard goes to the one
     // on top, if no window has it.
     void give_keyboard_to_the_top();
