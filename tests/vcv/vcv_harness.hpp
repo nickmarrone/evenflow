@@ -21,7 +21,8 @@
 // The fixed patches are in tests/vcv/. dc_loopback.json loops Rack's audio
 // inputs through Fundamental's 8vert (level 1 on channel 3, 0.5 on channel 4),
 // so a voltage sent to Rack's audio channel 3 or 4 comes back on the same
-// channel of Rack's audio output, scaled, only if Rack ran it.
+// channel of Rack's audio output, scaled, only if Rack ran it. The scenarios'
+// patches are described in vcv_scenarios_test.cpp.
 
 #include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/audio_callback.hpp>

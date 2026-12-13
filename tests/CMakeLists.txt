@@ -186,11 +186,13 @@ if(EVENFLOW_WITH_JACK)
     set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
 
     # The VCV Rack tests (TEST-3) start real processes (a private PipeWire and a
-    # headless Rack) and skip where those are missing. They are a CTest test of
-    # their own, run alone through pw-jack, not one test per case.
+    # headless Rack) and skip where those are missing. They are CTest tests of
+    # their own, each run alone through pw-jack, not one test per case: the
+    # harness's, and acceptance scenarios 5 and 6.
     set(EVENFLOW_VCV_RACK_DIR "" CACHE PATH
         "Folder with VCV Rack's executable, for the TEST-3 tests (else ~/bin/Rack2Free)")
-    target_sources(evenflow_tests PRIVATE vcv/vcv_harness.cpp vcv/vcv_rack_test.cpp)
+    target_sources(evenflow_tests PRIVATE vcv/vcv_harness.cpp vcv/vcv_rack_test.cpp
+        vcv/vcv_scenarios_test.cpp)
     target_compile_definitions(evenflow_tests PRIVATE
         EVENFLOW_VCV_PATCHES="${CMAKE_CURRENT_SOURCE_DIR}/vcv"
         EVENFLOW_VCV_RACK_DIR="${EVENFLOW_VCV_RACK_DIR}")
@@ -199,10 +201,15 @@ if(EVENFLOW_WITH_JACK)
         set(EVENFLOW_PW_JACK "")
     endif()
     # Without pw-jack the tests skip themselves (they need PipeWire's libjack).
-    add_test(NAME vcv.rack
-        COMMAND ${EVENFLOW_PW_JACK} "$<TARGET_FILE:evenflow_tests>" "[vcv]")
-    set_tests_properties(vcv.rack PROPERTIES
-        LABELS "vcv;TEST-3" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4)
+    function(evenflow_add_vcv_test name spec labels)
+        add_test(NAME ${name}
+            COMMAND ${EVENFLOW_PW_JACK} "$<TARGET_FILE:evenflow_tests>" "${spec}")
+        set_tests_properties(${name} PROPERTIES
+            LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4)
+    endfunction()
+    evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]" "")
+    evenflow_add_vcv_test(vcv.calibrated-chord "[vcv][chord]" "CV-3;CV-6;CV-10;CV-11;CV-13")
+    evenflow_add_vcv_test(vcv.clocked-sequencer "[vcv][sequencer]" "CV-30;CV-31;CV-32;CV-33")
 endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
