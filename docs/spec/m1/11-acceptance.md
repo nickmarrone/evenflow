@@ -1,6 +1,6 @@
 # Milestone 1 acceptance
 
-Milestone 1 is done when every *must* in the milestone 1 files holds, each is covered by an automated test where the behaviour can be observed without a person, and the scenarios below pass.
+Milestone 1 is done when every *must* in the milestone 1 files holds, each is covered by an automated test where the behaviour can be observed without a person, and the scenarios below pass. [Coverage](coverage.md) lists what checks each.
 
 ## Test layers
 

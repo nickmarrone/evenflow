@@ -16,6 +16,8 @@ A plain UI on Linux, Grid only, no recording. Audio clips stretched to tempo and
 | [User interface](10-ui.md) | UI |
 | [Acceptance](11-acceptance.md) | TEST, scenarios |
 
+The tests that check each of them: [coverage](coverage.md).
+
 ## Not in milestone 1
 
 Timeline, automation, Clip Automation and Clip Modulation; recording of any kind; Groups, Returns, Sends and sidechains; Stacks and Macros; Modulators other than the LFO; built-in effects and MIDI effects; Next Actions and launch modes other than trigger; CV input; MIDI mapping; grooves, tunings, MPE, Link; freeze, bounce and export; the browser; Windows and macOS releases.

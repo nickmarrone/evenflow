@@ -30,8 +30,13 @@ jobs:
         with:
           submodules: recursive
 
+      # The runner image lists Microsoft's package server too, which nothing here
+      # needs and which fails the job whenever it refuses to answer.
       - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
 
       - name: Install JUCE build dependencies
         run: >

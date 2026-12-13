@@ -128,7 +128,7 @@ TEST_CASE("A Project that cannot be opened leaves the open one as it was", "[app
 }
 
 TEST_CASE("A session autosaves a titled Project each minute and offers it after a crash",
-          "[app][PRJ-20][PRJ-21][PRJ-22]")
+          "[app][PRJ-20][PRJ-21][PRJ-22][acceptance][scenario-9]")
 {
     using namespace std::chrono_literals;
     const auto text_of = [](const fs::path& file) {

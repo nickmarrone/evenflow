@@ -78,7 +78,7 @@ AudioFormat format(double rate, std::uint32_t block = 64)
 
 TEST_CASE("A 4-bar loop at 95 BPM plays in time at 120 BPM for 64 bars with under one "
           "sample of drift",
-          "[engine][AUD-10][AUD-30][AUD-41]")
+          "[engine][AUD-10][AUD-30][AUD-41][acceptance][scenario-1]")
 {
     // 4 bars at 95 BPM last 10.105 s: 445 895 frames at 44.1 kHz, which the
     // Project's 120 BPM plays in the 352 800 frames of 4 bars.

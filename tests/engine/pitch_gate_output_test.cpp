@@ -493,7 +493,7 @@ TEST_CASE("The voltages go through the output's calibration and span", "[engine]
 // Scenario 10 without the hardware, following docs/hardware/ultralite-mk3.md:
 // the calibration, then Transpose with nothing played.
 TEST_CASE("A pitch output calibrated with a meter is within 5 mV across its range",
-          "[engine][CV-3][CV-11][TEST-4]")
+          "[engine][CV-3][CV-11][TEST-4][acceptance][scenario-10]")
 {
     const double span = GENERATE(1.0, 5.0);
     // What the interface gives for a sample: off by an offset and a gain.

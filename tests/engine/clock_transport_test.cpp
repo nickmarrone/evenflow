@@ -525,7 +525,8 @@ TEST_CASE("The source's offset moves the transport", "[engine][midi][SYNC-3][SYN
     CHECK(clocks[0] == (offset_ms > 0.0 ? 10'960U : 10'000U));
 }
 
-TEST_CASE("An Evenflow follows another through a jump of its tempo", "[engine][midi][SYNC-11][SYNC-12]")
+TEST_CASE("An Evenflow follows another through a jump of its tempo",
+          "[engine][midi][SYNC-11][SYNC-12][acceptance][scenario-7]")
 {
     // Acceptance scenario 7.
     Rig leader;

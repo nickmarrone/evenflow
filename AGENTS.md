@@ -62,7 +62,7 @@ Each sanitizer is a Debug build of everything, run with the same tests (`cmake -
 
 ## Tests
 
-Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. Engine tests run without a window or audio device.
+Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. [docs/spec/m1/coverage.md](docs/spec/m1/coverage.md) names what checks each requirement; the CTest `spec.coverage` fails if one has no row there, or if a file it names no longer has a test with that tag. Engine tests run without a window or audio device.
 
 ## Cleanroom
 

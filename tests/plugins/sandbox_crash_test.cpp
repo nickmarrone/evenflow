@@ -163,7 +163,7 @@ private:
 } // namespace
 
 TEST_CASE("A plugin that crashes during playback goes silent, and a reload restores its state",
-          "[engine][PLG-12][PRJ-13][TEST-5][test_plugins]")
+          "[engine][PLG-12][PRJ-13][TEST-5][test_plugins][acceptance][scenario-8]")
 {
     constexpr std::size_t crash_frames = 6 * block;
     constexpr std::size_t after = 4 * block;

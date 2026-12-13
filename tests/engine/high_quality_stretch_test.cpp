@@ -287,3 +287,54 @@ TEST_CASE("Launching again and again never runs out of stretchers", "[engine][AU
     // Repitch's 46.
     CHECK(std::abs(upward_crossings(grid.heard, from, from + 12'000) - 55) <= 1);
 }
+
+TEST_CASE("A 4-bar loop at 95 BPM stays in time at 120 BPM for 64 bars in High quality",
+          "[engine][AUD-30][AUD-34][AUD-41][acceptance][scenario-1]")
+{
+    // 4 bars at 95 BPM, with a burst of tone on each of the 16 beats.
+    constexpr std::size_t beats = 16;
+    constexpr double file_beat = rate * 60.0 / 95.0;
+    Samples loop(static_cast<std::size_t>(std::lround(beats * file_beat)));
+    const Samples burst = tone(440.0, beat_frames / 2);
+    for (std::size_t beat = 0; beat < beats; ++beat) {
+        std::ranges::copy(burst, loop.begin() + std::lround(static_cast<double>(beat) * file_beat));
+    }
+    HighQuality grid(loop);
+    grid.engine.transport().set_tempo(Tempo::from_bpm(120.0));
+    REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
+
+    // How far from its beat each burst starts.
+    constexpr std::size_t passes = 64 / 4;
+    grid.take(passes * beats * beat_frames);
+    const auto late = [&](std::size_t pass, std::size_t beat) {
+        const std::size_t at = (pass * beats + beat) * beat_frames;
+        const std::size_t from = at < 200 ? 0 : at - 200;
+        return static_cast<std::ptrdiff_t>(onset(grid.heard, from, at + 2'000))
+               - static_cast<std::ptrdiff_t>(at);
+    };
+    // The stretcher moves its window on by a fixed step, so a burst lands up to
+    // a step late, differently in each pass. What must not happen is that the
+    // earliest and the latest place move as the passes go by.
+    struct Placed {
+        std::ptrdiff_t earliest = 1'000'000;
+        std::ptrdiff_t latest = -1'000'000;
+    };
+    const auto placed = [&](std::size_t from, std::size_t to) {
+        Placed found;
+        for (std::size_t pass = from; pass < to; ++pass) {
+            for (std::size_t beat = 0; beat < beats; ++beat) {
+                found.earliest = std::min(found.earliest, late(pass, beat));
+                found.latest = std::max(found.latest, late(pass, beat));
+            }
+        }
+        return found;
+    };
+    const Placed first = placed(0, passes / 2);
+    const Placed last = placed(passes / 2, passes);
+    CAPTURE(first.earliest, first.latest, last.earliest, last.latest);
+    // In time with the metronome, to within 2 ms.
+    CHECK(first.earliest >= -96);
+    CHECK(first.latest <= 96);
+    CHECK(std::abs(last.earliest - first.earliest) <= 1);
+    CHECK(std::abs(last.latest - first.latest) <= 1);
+}

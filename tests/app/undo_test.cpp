@@ -8,6 +8,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/clip_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -62,6 +63,7 @@ struct Rig {
                      [] { return DevicePorts{{{"Pitch", 10.0}}, {"Synth"}}; }};
     ClipModel clips{session};
     NoteEditorModel notes{session, engine};
+    ModulationModel modulation{session, engine};
 
     Rig()
     {
@@ -92,6 +94,11 @@ struct Rig {
         grid().select_track(at(track));
         return chain.view().target;
     }
+    const MidiClip& midi_clip(TrackId track)
+    {
+        return session.project().tracks().at(at(track)).slots.at(0).midi_clip.value();
+    }
+    AmountId amount() { return modulation.view().amounts.at(0).id; }
     NoteEditorModel::Target show_notes(TrackId track, std::size_t scene)
     {
         grid().select_slot(at(track), scene);
@@ -104,7 +111,7 @@ struct Rig {
 } // namespace
 
 TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, the last one",
-          "[app][PRJ-30][PRJ-31]")
+          "[app][PRJ-30][PRJ-31][MID-29]")
 {
     Rig rig;
     const std::string start = rig.document();
@@ -161,7 +168,9 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
          }},
         {"Change Pan", [&] { rig.mixer().set_pan(rig.at(midi), -0.5); }},
         {"Mute Track", [&] { rig.mixer().set_mute(rig.at(spare), true); }},
+        {"Unmute Track", [&] { rig.mixer().set_mute(rig.at(spare), false); }},
         {"Solo Track", [&] { rig.mixer().toggle_solo(rig.at(audio), false); }},
+        {"Unsolo Track", [&] { rig.mixer().toggle_solo(rig.at(audio), false); }},
         {"Change Main Volume", [&] { rig.mixer().set_main_volume_db(-2.0); }},
         // Clip properties.
         {"Rename Clip", [&] { CHECK(rig.clips.set_name(rig.select_clip(audio, 0), "Big Kick").empty()); }},
@@ -175,13 +184,26 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
              });
          }},
         {"Deactivate Clip", [&] { CHECK(rig.clips.set_active(rig.select_clip(audio, 0), false).empty()); }},
+        {"Activate Clip", [&] { CHECK(rig.clips.set_active(rig.select_clip(audio, 0), true).empty()); }},
         {"Turn Declick Off", [&] { CHECK(rig.clips.set_declick(rig.select_clip(audio, 0), false).empty()); }},
+        {"Turn Declick On", [&] { CHECK(rig.clips.set_declick(rig.select_clip(audio, 0), true).empty()); }},
+        {"Preserve Formants",
+         [&] { CHECK(rig.clips.set_preserve_formants(rig.select_clip(audio, 0), true).empty()); }},
+        {"Do Not Preserve Formants",
+         [&] { CHECK(rig.clips.set_preserve_formants(rig.select_clip(audio, 0), false).empty()); }},
+        {"Change Stretch Mode",
+         [&] {
+             CHECK(rig.clips.set_stretch_mode(rig.select_clip(audio, 0), StretchMode::repitch)
+                       .empty());
+         }},
         {"Turn Stretch Off", [&] { CHECK(rig.clips.set_stretch(rig.select_clip(audio, 0), false).empty()); }},
+        {"Turn Stretch On", [&] { CHECK(rig.clips.set_stretch(rig.select_clip(audio, 0), true).empty()); }},
         {"Change Clip End",
          [&] {
              CHECK(rig.clips.set_position(rig.select_clip(midi, 0), ClipModel::Field::end, "1.3").empty());
          }},
         {"Turn Loop Off", [&] { CHECK(rig.clips.set_loop(rig.select_clip(midi, 0), false).empty()); }},
+        {"Turn Loop On", [&] { CHECK(rig.clips.set_loop(rig.select_clip(midi, 0), true).empty()); }},
         {"Change Clip Time Signature",
          [&] {
              CHECK(rig.clips.set_time_signature(rig.select_clip(midi, 2),
@@ -218,6 +240,48 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
              CHECK(rig.notes.double_click(target, rig.notes.x_of(0) + 2, rig.notes.y_of(62) + 5)
                        .message.empty());
          }},
+        {"Copy Notes",
+         [&] {
+             const auto target = rig.show_notes(midi, 0);
+             const int x = rig.notes.x_of(0) + 10;
+             (void)rig.notes.press(target, x, rig.notes.y_of(62) + 5, false);
+             (void)rig.notes.drag(x, rig.notes.y_of(65) + 5, true);
+             CHECK(rig.notes.release(x, rig.notes.y_of(65) + 5, true).message.empty());
+         }},
+        {"Resize Notes",
+         [&] {
+             const auto target = rig.show_notes(midi, 0);
+             const Tick end = rig.midi_clip(midi).notes.at(0).length;
+             const int from = rig.notes.x_of(end) - 1;
+             const int to = rig.notes.x_of(end + ticks_per_quarter_note) - 1;
+             const int y = rig.notes.y_of(62) + 5;
+             (void)rig.notes.press(target, from, y, false);
+             (void)rig.notes.drag(to, y, false);
+             CHECK(rig.notes.release(to, y, false).message.empty());
+         }},
+        {"Delete Note",
+         [&] {
+             const auto target = rig.show_notes(midi, 0);
+             CHECK(rig.notes.double_click(target, rig.notes.x_of(0) + 10, rig.notes.y_of(65) + 5)
+                       .message.empty());
+         }},
+        // Modulation.
+        {"Add LFO",
+         [&] {
+             rig.grid().select_track(rig.at(audio));
+             CHECK(rig.modulation.add_lfo(rig.modulation.view().track.value()).empty());
+         }},
+        {"Map Modulation",
+         [&] {
+             rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+             CHECK(rig.modulation.click_track_volume(audio).empty());
+         }},
+        {"Make Mapping Unipolar", [&] { CHECK(rig.modulation.set_unipolar(rig.amount(), true).empty()); }},
+        {"Make Mapping Bipolar", [&] { CHECK(rig.modulation.set_unipolar(rig.amount(), false).empty()); }},
+        {"Change Mapping to Range",
+         [&] { CHECK(rig.modulation.set_mode(rig.amount(), ModulationMode::range).empty()); }},
+        {"Change Mapping to Offset",
+         [&] { CHECK(rig.modulation.set_mode(rig.amount(), ModulationMode::offset).empty()); }},
         // The chain.
         {"Add CV Level Device", [&] { CHECK(rig.chain.add_cv_level_device(rig.select_track(midi)).empty()); }},
         {"Change CV Level",
@@ -283,6 +347,12 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
          [&] {
              const auto target = rig.select_track(midi);
              CHECK(rig.chain.remove_clock_device(target, rig.chain.view().clock_devices.at(0).id)
+                       .empty());
+         }},
+        {"Change MIDI Output",
+         [&] {
+             CHECK(rig.grid()
+                       .set_midi_output(rig.at(midi), MidiOutputTarget{.port = "Drums", .channel = 2})
                        .empty());
          }},
         {"Change MIDI Port", [&] { CHECK(rig.chain.set_midi_port(rig.select_track(midi), "Synth").empty()); }},

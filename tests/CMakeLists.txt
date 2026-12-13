@@ -127,6 +127,7 @@ add_executable(evenflow_tests
     engine/version_test.cpp
     engine/voltage_delay_test.cpp
     engine/worker_pool_test.cpp
+    plugins/acceptance_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
@@ -268,6 +269,14 @@ add_test(NAME third-party.notices
         -P "${PROJECT_SOURCE_DIR}/cmake/check_third_party_notices.cmake"
 )
 set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
+
+# Every requirement and acceptance scenario of milestone 1 must say what checks
+# it in docs/spec/m1/coverage.md, and the tests it names must be there.
+add_test(NAME spec.coverage
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/check_requirement_coverage.cmake"
+)
+set_tests_properties(spec.coverage PROPERTIES LABELS "spec")
 
 # RealtimeSanitizer self-check (RT-1): an allocation inside a function marked
 # EVENFLOW_REALTIME must be reported. Only meaningful where the sanitizer is on.

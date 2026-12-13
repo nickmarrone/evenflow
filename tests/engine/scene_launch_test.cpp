@@ -104,7 +104,7 @@ struct SceneGrid {
 } // namespace
 
 TEST_CASE("A Scene's clips of different lengths start on the same sample",
-          "[engine][GRID-10][GRID-11]")
+          "[engine][GRID-10][GRID-11][acceptance][scenario-2]")
 {
     SceneGrid grid;
     // Per-clip quantization must not split the Scene across boundaries.
