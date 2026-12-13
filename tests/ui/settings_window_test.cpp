@@ -259,6 +259,8 @@ TEST_CASE("Plugins share a process, or run alone", "[ui][PLG-10][serial]")
     const Path mode = in_settings("choice:Run plugins in");
     app.choose(mode, "A process for each vendor");
     app.wait_value(mode, "A process for each vendor");
+    app.choose(mode, "A process for each plugin");
+    app.wait_value(mode, "A process for each plugin");
     app.choose(mode, "One shared process");
     app.wait_value(mode, "One shared process");
 
@@ -293,6 +295,22 @@ TEST_CASE("A plugin that crashes the scan twice is listed, and enabled again",
     app.wait_until(scan, "asks for a scan", [](const Part& part) {
         return part.value.find("rescan to apply") != std::string::npos;
     });
+}
+
+TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][serial]")
+{
+    // One plugin file never answers, and is given up after half a minute.
+    AppWindow app{{.test_plugins = true, .plugin_scan = "hang"}};
+    add_midi_track(app);
+    app.click({"Chain", "Instrument", "Choose"});
+    app.wait_for({"menu:", "menu item:Looking for plugins..."});
+    CHECK_FALSE(app.part({"menu:", "menu item:Looking for plugins..."}).enabled);
+    app.press("escape");
+    app.wait_gone({"menu:"});
+    open_settings(app, "Plugins");
+    app.wait_for(in_settings("Scanning"));
+    CHECK_FALSE(app.part(in_settings("button:Rescan")).enabled);
+    CHECK_FALSE(app.part(in_settings("button:Clean rescan")).enabled);
 }
 
 TEST_CASE("The general preferences are kept, and new Projects start with them",

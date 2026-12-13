@@ -307,3 +307,30 @@ TEST_CASE("Without an audio device a plugin says why it is not loaded", "[ui][PL
     CHECK_FALSE(app.part({"Chain", "component:Instrument", "Parameters..."}).enabled);
     CHECK_FALSE(app.part({"Chain", "component:Instrument", "Editor"}).enabled);
 }
+
+TEST_CASE("A menu with nothing to choose from says so", "[ui][PLG-4][TRK-3]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    const Path nothing = {"menu:", "menu item:No plugins of this kind found"};
+    app.wait_until("the plugins have been looked for", [&] {
+        app.click({"Chain", "+ Effect..."});
+        app.wait_for({"menu:"});
+        const bool told = app.shows(nothing);
+        if (!told) {
+            app.press("escape");
+            app.wait_gone({"menu:"});
+        }
+        return told;
+    });
+    CHECK_FALSE(app.part(nothing).enabled);
+    app.press("escape");
+    app.wait_gone({"menu:"});
+
+    add_midi_track(app);
+    widen(app);
+    choose_instrument(app, pitch_and_gate);
+    app.click({"Chain", "component:Voice 1", "Pitch output"});
+    app.wait_for({"menu:", "menu item:Nothing to choose from"});
+    CHECK_FALSE(app.part({"menu:", "menu item:Nothing to choose from"}).enabled);
+}
