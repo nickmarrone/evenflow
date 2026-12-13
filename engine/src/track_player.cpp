@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "track_player.hpp"
+
+#include <evenflow/engine/launch_quantization.hpp>
+
+#include <algorithm>
+
+namespace evenflow::engine {
+namespace {
+
+const ClipNode* find_clip(std::span<const ClipNode> clips, ClipId id) noexcept EVENFLOW_REALTIME
+{
+    for (const ClipNode& clip : clips) {
+        if (clip.id == id) {
+            return &clip;
+        }
+    }
+    return nullptr;
+}
+
+// The clip, if an edit left it playable.
+const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept EVENFLOW_REALTIME
+{
+    const ClipNode* const clip = find_clip(clips, id);
+    return clip != nullptr && clip->active ? clip : nullptr;
+}
+
+} // namespace
+
+void TrackPlayer::ask(Action action, Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+{
+    if (step > 0) {
+        waiting_ = action;
+        waiting_.tick = next_launch_boundary(asked, step);
+    } else {
+        waiting_ = {};
+        now_ = action;
+    }
+}
+
+void TrackPlayer::launch(const ClipNode& clip, Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+{
+    if (clip.active) {
+        ask({.kind = Action::Kind::launch, .clip = clip.id}, asked, step);
+    }
+}
+
+void TrackPlayer::stop(Tick asked, Tick step) noexcept EVENFLOW_REALTIME
+{
+    ask({.kind = Action::Kind::stop}, asked, step);
+}
+
+void TrackPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    if (waiting_.kind == Action::Kind::launch && find_active(clips, waiting_.clip) == nullptr) {
+        waiting_ = {};
+    }
+    const std::optional<ClipId> clip = playing();
+    if (!clip) {
+        return;
+    }
+    if (const ClipNode* const now = find_active(clips, *clip)) {
+        if (const auto* const audio = std::get_if<AudioClipNode>(&now->content)) {
+            audio_.follow(*audio, fade_frames);
+        }
+    } else {
+        now_ = {.kind = Action::Kind::stop};
+    }
+}
+
+void TrackPlayer::fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    audio_.stop(fade_frames);
+    now_ = {};
+    waiting_ = {};
+    due_in_ = not_due;
+}
+
+void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    if (!block.playing()) {
+        waiting_ = {};
+        now_ = {.kind = Action::Kind::stop};
+    }
+    if (now_.kind == Action::Kind::stop && !playing()) {
+        now_ = {};
+    }
+    due_in_ = not_due;
+    if (waiting_.kind == Action::Kind::none) {
+        return;
+    }
+    if (waiting_.tick < block.first_tick()) {
+        due_in_ = 0; // overdue, which consecutive blocks never allow: at once
+    } else if (block.contains(waiting_.tick)) {
+        due_in_ = block.sample_offset(waiting_.tick);
+    }
+}
+
+void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips,
+                            std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    const ClipNode* const clip = find_clip(clips, action.clip);
+    if (action.kind == Action::Kind::stop) {
+        audio_.stop(fade_frames);
+    } else if (clip != nullptr) {
+        if (const auto* const audio = std::get_if<AudioClipNode>(&clip->content)) {
+            audio_.start(clip->id, *audio, fade_frames);
+        }
+    }
+    action = {};
+}
+
+void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips, Tick at,
+                            std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    const ClipNode* const clip = find_clip(clips, action.clip);
+    if (action.kind == Action::Kind::stop) {
+        midi_.stop(frame, out);
+    } else if (clip != nullptr) {
+        if (const auto* const notes = std::get_if<MidiClipNode>(&clip->content)) {
+            midi_.start(clip->id, *notes, at, frame, out);
+        }
+    }
+    action = {};
+}
+
+void TrackPlayer::render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+                              BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    const auto play = [&](Tick from, Tick to) noexcept EVENFLOW_REALTIME {
+        const ClipNode* const clip =
+            midi_.is_playing() ? find_clip(clips, midi_.playing_clip()) : nullptr;
+        const auto* const notes =
+            clip != nullptr ? std::get_if<MidiClipNode>(&clip->content) : nullptr;
+        if (notes != nullptr) {
+            midi_.render(block, from, to, *notes, out);
+        }
+    };
+    Tick from = block.first_tick();
+    if (now_.kind != Action::Kind::none) {
+        carry_out(now_, clips, from, 0, out);
+    }
+    if (due_in_ != not_due) {
+        // Up to the boundary as before, then from its tick on as the action
+        // leaves the track (GRID-2).
+        const Tick boundary = std::max(from, waiting_.tick);
+        play(from, boundary);
+        carry_out(waiting_, clips, boundary, static_cast<std::uint32_t>(due_in_), out);
+        due_in_ = not_due;
+        from = boundary;
+    }
+    play(from, block.end_tick());
+}
+
+void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, double* right,
+                               std::size_t frames, std::size_t fade_frames,
+                               double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    if (now_.kind != Action::Kind::none) {
+        carry_out(now_, clips, fade_frames);
+    }
+    std::size_t before = 0;
+    if (due_in_ < frames) {
+        // Up to the boundary as before, then from its sample on as the action
+        // leaves the track (GRID-2).
+        before = due_in_;
+        audio_.render(left, right, before, fade_frames, ticks_per_frame);
+        carry_out(waiting_, clips, fade_frames);
+        due_in_ = not_due;
+    } else if (due_in_ != not_due) {
+        due_in_ -= frames;
+    }
+    audio_.render(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
+}
+
+std::optional<ClipId> TrackPlayer::playing() const noexcept EVENFLOW_REALTIME
+{
+    if (audio_.playing().audio != nullptr) {
+        return audio_.playing().clip;
+    }
+    return midi_.is_playing() ? std::optional(midi_.playing_clip()) : std::nullopt;
+}
+
+std::optional<ClipId> TrackPlayer::pending() const noexcept EVENFLOW_REALTIME
+{
+    return waiting_.kind == Action::Kind::launch ? std::optional(waiting_.clip) : std::nullopt;
+}
+
+double TrackPlayer::progress(std::span<const ClipNode> clips) const noexcept EVENFLOW_REALTIME
+{
+    const std::optional<ClipId> playing_now = playing();
+    const ClipNode* const clip = playing_now ? find_clip(clips, *playing_now) : nullptr;
+    if (clip == nullptr) {
+        return 0.0;
+    }
+    if (const auto* const audio = std::get_if<AudioClipNode>(&clip->content)) {
+        return audio_.progress(*audio);
+    }
+    const auto* const notes = std::get_if<MidiClipNode>(&clip->content);
+    return notes != nullptr ? midi_.progress(*notes) : 0.0;
+}
+
+} // namespace evenflow::engine

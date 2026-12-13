@@ -67,8 +67,9 @@ struct BendCommand {
 struct TrackPlayback {
     // The clip playing, if any (a clip fading out after a stop is not).
     std::optional<ClipId> clip;
-    // Frames of the clip played so far.
-    std::size_t position = 0;
+    // How far it is through the part that plays, from its start marker to its
+    // end, or with a loop to the loop's end: 0 to 1.
+    double progress = 0.0;
     // The clip launched to play from the next quantization boundary, if any
     // (GRID-5).
     std::optional<ClipId> pending;
@@ -478,8 +479,6 @@ private:
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
-    void apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
-                    const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     // `first`: where in the device block the frames begin.
     void render(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept

@@ -2,11 +2,8 @@
 
 #include "render_graph.hpp"
 
-#include "high_quality_voice.hpp"
-
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <span>
 #include <string>
 #include <variant>
@@ -31,675 +28,7 @@ std::size_t frames_at_rate(std::size_t frames, std::uint32_t from, std::uint32_t
     return std::min(static_cast<std::size_t>(scaled), limit);
 }
 
-// A stretched voice (Repitch, AUD-30): it moves through the clip by
-// `ticks_per_frame` a frame, and each frame plays the audio the Anchors put at
-// that tick, read at a fractional position. It loops by going back from the
-// loop's end to its start, keeping the fraction of a tick, so the loop never
-// drifts however long it runs. Where it runs at exactly its own speed it
-// plays the file's whole frames instead (AUD-32), crossfading between the two
-// over `fade_frames` (Voice::direct).
-void render_stretched(Voice& voice, double* left, double* right, std::size_t frames,
-                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
-{
-    const StretchPlan& plan = *voice.plan;
-    const AudioData& audio = *voice.audio;
-    const float* source_left = audio.channel(0).data();
-    const float* source_right = audio.channel(audio.channel_count() - 1).data();
-    const auto size = static_cast<std::ptrdiff_t>(audio.frames());
-    const std::size_t count = voice.fade_length != 0 ? std::min(frames, voice.fade_left) : frames;
-    const auto length = static_cast<double>(voice.fade_length);
-
-    // The position is `tick` plus `elapsed` frames at `rate`, one product
-    // rather than a sum of many, so it stays exact however long the clip
-    // plays; a change of tempo, or a loop, starts a new base.
-    if (voice.rate == 0.0) {
-        // The first render: at its own speed, it plays the file from the start.
-        voice.start_direct(
-            at_own_speed(ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint)),
-            plan.map.frame_at(voice.tick, voice.anchor_hint), fade_frames);
-    }
-    if (voice.rate != ticks_per_frame) {
-        voice.tick += static_cast<double>(voice.elapsed) * voice.rate;
-        voice.elapsed = 0;
-        voice.rate = ticks_per_frame;
-    }
-    double frame = 0.0;
-    bool finished = false;
-    for (std::size_t n = 0; n < count; ++n, ++voice.elapsed) {
-        double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate;
-        if (plan.loop) {
-            if (tick >= plan.loop_end_tick) {
-                tick = plan.loop_start_tick
-                       + std::fmod(tick - plan.loop_start_tick,
-                                   plan.loop_end_tick - plan.loop_start_tick);
-                voice.tick = tick;
-                voice.elapsed = 0;
-            }
-        } else if (tick >= plan.end_tick) {
-            finished = true;
-            break;
-        }
-        frame = plan.map.frame_at(tick, voice.anchor_hint);
-        // A position a hair from a whole frame is that frame.
-        const double nearest = std::round(frame);
-        if (std::abs(frame - nearest) < 1.0e-9) {
-            frame = nearest;
-        }
-        double read = frame;
-        const double direct = voice.follow_speed(
-            at_own_speed(voice.rate, plan.map.frames_per_tick_at(tick, voice.anchor_hint)), frame,
-            fade_frames, read);
-        if (voice.gain_left != 0) {
-            voice.gain += voice.gain_step;
-            if (--voice.gain_left == 0) {
-                voice.gain = voice.gain_target;
-            }
-        }
-        double gain = voice.gain;
-        if (voice.fade_length != 0) {
-            --voice.fade_left;
-            gain *= static_cast<double>(voice.fade_left) / length;
-        }
-        if (direct == 0.0 || direct == 1.0) {
-            const double at = direct == 0.0 ? frame : read;
-            left[n] += gain * interpolate(source_left, size, at);
-            right[n] += gain * interpolate(source_right, size, at);
-        } else {
-            const double stretched = 1.0 - direct;
-            left[n] += gain
-                       * (stretched * interpolate(source_left, size, frame)
-                          + direct * interpolate(source_left, size, read));
-            right[n] += gain
-                        * (stretched * interpolate(source_right, size, frame)
-                           + direct * interpolate(source_right, size, read));
-        }
-    }
-    voice.position = frame > 0.0 ? static_cast<std::size_t>(frame) : 0;
-
-    if (finished
-        || (!plan.loop
-            && voice.tick + static_cast<double>(voice.elapsed) * voice.rate >= plan.end_tick)
-        || (voice.fade_length != 0 && voice.fade_left == 0)) {
-        voice = Voice{};
-    }
-}
-
-// Adds the voice's next `frames` frames to `left` and `right`, and silences
-// it once its audio, its end or its fade has run out.
-void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
-                  std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
-{
-    if (voice.audio == nullptr) {
-        return;
-    }
-    if (voice.plan != nullptr) {
-        if (voice.stretcher != nullptr) {
-            render_high_quality(voice, left, right, frames, fade_frames, ticks_per_frame);
-        } else {
-            render_stretched(voice, left, right, frames, fade_frames, ticks_per_frame);
-        }
-        return;
-    }
-    const AudioData& audio = *voice.audio;
-    const float* source_left = audio.channel(0).data();
-    // A mono source plays equally on both sides (TRK-4).
-    const float* source_right = audio.channel(audio.channel_count() - 1).data();
-    const std::size_t end = std::min(voice.end, audio.frames());
-    std::size_t count = voice.position < end ? std::min(frames, end - voice.position) : 0;
-    if (voice.fade_length != 0) {
-        count = std::min(count, voice.fade_left);
-    }
-    const auto length = static_cast<double>(voice.fade_length);
-
-    for (std::size_t n = 0; n < count; ++n) {
-        const std::size_t frame = voice.position + n;
-        if (voice.gain_left != 0) {
-            voice.gain += voice.gain_step;
-            if (--voice.gain_left == 0) {
-                voice.gain = voice.gain_target;
-            }
-        }
-        double gain = voice.gain * voice.edge_gain(frame);
-        if (voice.fade_length != 0) {
-            // A straight line from full level down to silence: the gain steps
-            // down by 1 / fade_length a frame, and the last frame is silent.
-            --voice.fade_left;
-            gain *= static_cast<double>(voice.fade_left) / length;
-        }
-        left[n] += gain * static_cast<double>(source_left[frame]);
-        right[n] += gain * static_cast<double>(source_right[frame]);
-    }
-    voice.position += count;
-
-    // Without a loop, a clip stops at its end (AUD-40).
-    if (voice.position >= end || (voice.fade_length != 0 && voice.fade_left == 0)) {
-        voice = Voice{};
-    }
-}
-
-// Where the first of `notes` that starts at or after `tick` is.
-std::size_t first_note_from(std::span<const MidiNote> notes, Tick tick) noexcept
-{
-    return static_cast<std::size_t>(std::ranges::lower_bound(notes, tick, {}, &MidiNote::start)
-                                    - notes.begin());
-}
-
-const MidiClipNode* find_midi_clip(std::span<const MidiClipNode> clips, ClipId id) noexcept
-{
-    for (const MidiClipNode& clip : clips) {
-        if (clip.id == id) {
-            return &clip;
-        }
-    }
-    return nullptr;
-}
-
 } // namespace
-
-double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
-    EVENFLOW_REALTIME
-{
-    const double whole = std::floor(position);
-    const auto index = static_cast<std::ptrdiff_t>(whole);
-    if (index < 0 || index >= size) {
-        return 0.0;
-    }
-    const auto at = [&](std::ptrdiff_t n) {
-        return static_cast<double>(data[std::clamp<std::ptrdiff_t>(n, 0, size - 1)]);
-    };
-    const double t = position - whole;
-    const double p1 = at(index);
-    if (t == 0.0) {
-        return p1;
-    }
-    const double p0 = at(index - 1);
-    const double p2 = at(index + 1);
-    const double p3 = at(index + 2);
-    return p1 + 0.5 * t
-                    * (p2 - p0
-                       + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
-                              + t * (3.0 * (p1 - p2) + p3 - p0)));
-}
-
-
-void MidiPlayer::launch(ClipId clip) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::launch;
-    pending_tick_ = std::numeric_limits<Tick>::min();
-    pending_clip_ = clip;
-    stop_requested_ = false;
-}
-
-void MidiPlayer::stop() noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::none;
-    stop_requested_ = true;
-}
-
-void MidiPlayer::launch_at(ClipId clip, Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::launch;
-    pending_tick_ = boundary;
-    pending_clip_ = clip;
-}
-
-void MidiPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = Pending::stop;
-    pending_tick_ = boundary;
-    pending_clip_ = ClipId{};
-}
-
-void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
-    EVENFLOW_REALTIME
-{
-    ends_at_[pitch] = not_sounding;
-    --sounding_;
-    out.note_off(pitch, frame);
-}
-
-void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
-{
-    for (std::uint8_t pitch = 0; sounding_ > 0 && pitch <= MidiNote::max_pitch; ++pitch) {
-        if (ends_at_[pitch] != not_sounding) {
-            end_note(pitch, frame, out);
-        }
-    }
-}
-
-void MidiPlayer::begin_clip(const MidiClipNode& clip, Tick at) noexcept EVENFLOW_REALTIME
-{
-    playing_ = true;
-    clip_ = clip.id;
-    anchor_clip_ = clip.start;
-    anchor_transport_ = at;
-    next_note_ = first_note_from(clip.notes, clip.start);
-}
-
-void MidiPlayer::render(const TransportBlock& block, std::span<const MidiClipNode> clips,
-                        BlockNotes& out) noexcept EVENFLOW_REALTIME
-{
-    // A stopped transport halts every clip (TR-2) and drops what waits to
-    // launch; a stop or edit asked for since the last block does the same to
-    // this track.
-    if (!block.playing() || stop_requested_) {
-        end_all(0, out);
-        playing_ = false;
-        pending_ = Pending::none;
-        stop_requested_ = false;
-        position_ = 0;
-        return;
-    }
-
-    Tick cursor = block.first_tick();
-    const Tick block_end = block.end_tick();
-    const MidiClipNode* clip = playing_ ? find_midi_clip(clips, clip_) : nullptr;
-    if (playing_ && (clip == nullptr || !clip->active)) {
-        // An edit removed the clip, or made it inactive (AUD-46).
-        end_all(0, out);
-        playing_ = false;
-        clip = nullptr;
-    }
-    if (clip != nullptr) {
-        // Where the clip is at the block's first tick, for notes that may have
-        // been added or moved since the last block.
-        next_note_ = first_note_from(clip->notes, anchor_clip_ + (cursor - anchor_transport_));
-    }
-
-    constexpr Tick never = std::numeric_limits<Tick>::max();
-    // A loop of one tick in a block of many cannot run for ever.
-    for (int steps = 0; steps < (1 << 16); ++steps) {
-        // The next thing that happens, each no earlier than the cursor.
-        Tick next = never;
-        for (std::uint8_t pitch = 0; pitch <= MidiNote::max_pitch && sounding_ > 0; ++pitch) {
-            if (ends_at_[pitch] != not_sounding) {
-                next = std::min(next, ends_at_[pitch]);
-            }
-        }
-        Tick segment_end_tick = never;
-        if (clip != nullptr) {
-            segment_end_tick = anchor_transport_ + (clip->segment_end() - anchor_clip_);
-            next = std::min(next, segment_end_tick);
-            if (next_note_ < clip->notes.size()
-                && clip->notes[next_note_].start < clip->segment_end()) {
-                next = std::min(next, anchor_transport_
-                                          + (clip->notes[next_note_].start - anchor_clip_));
-            }
-        }
-        if (pending_ != Pending::none) {
-            next = std::min(next, pending_tick_);
-        }
-        next = std::max(next, cursor);
-        if (next >= block_end) {
-            break;
-        }
-        cursor = next;
-        const std::uint32_t frame = block.sample_offset(cursor);
-
-        // Notes whose end has come; the offs go before anything that starts
-        // on the same frame.
-        for (std::uint8_t pitch = 0; pitch <= MidiNote::max_pitch && sounding_ > 0; ++pitch) {
-            if (ends_at_[pitch] != not_sounding && ends_at_[pitch] <= cursor) {
-                end_note(pitch, frame, out);
-            }
-        }
-        // The end of what plays: loop back, or stop. A note that runs on is
-        // ended with it (MID-11): its length was capped at this tick.
-        if (clip != nullptr && segment_end_tick <= cursor) {
-            end_all(frame, out);
-            if (clip->loop && clip->loop_end > clip->loop_begin) {
-                anchor_clip_ = clip->loop_begin;
-                anchor_transport_ = cursor;
-                next_note_ = first_note_from(clip->notes, clip->loop_begin);
-            } else {
-                playing_ = false;
-                clip = nullptr;
-            }
-        }
-        // A launch or stop at its boundary.
-        if (pending_ != Pending::none && pending_tick_ <= cursor) {
-            const Pending action = pending_;
-            const ClipId target = pending_clip_;
-            pending_ = Pending::none;
-            end_all(frame, out);
-            playing_ = false;
-            clip = nullptr;
-            if (action == Pending::launch) {
-                if (const MidiClipNode* launched = find_midi_clip(clips, target);
-                    launched != nullptr && launched->active) {
-                    begin_clip(*launched, cursor);
-                    clip = launched;
-                }
-            }
-        }
-        // Notes that start now.
-        while (clip != nullptr && next_note_ < clip->notes.size()) {
-            const MidiNote& note = clip->notes[next_note_];
-            if (note.start >= clip->segment_end()
-                || anchor_transport_ + (note.start - anchor_clip_) > cursor) {
-                break;
-            }
-            ++next_note_;
-            if (ends_at_[note.pitch] != not_sounding) {
-                end_note(note.pitch, frame, out);
-            }
-            ends_at_[note.pitch] =
-                anchor_transport_ + (std::min(note.end(), clip->segment_end()) - anchor_clip_);
-            ++sounding_;
-            out.note_on(note.pitch, note.velocity, frame);
-        }
-    }
-    position_ = playing_ ? anchor_clip_ + (block_end - anchor_transport_) : 0;
-}
-
-double Voice::edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME
-{
-    double edges = 1.0;
-    if (fade_in != 0 && frame - start < fade_in) {
-        edges = static_cast<double>(frame - start) / static_cast<double>(fade_in);
-    }
-    if (fade_out != 0 && end - frame <= fade_out) {
-        // The last frame is silent.
-        edges *= static_cast<double>(end - 1 - frame) / static_cast<double>(fade_out);
-    }
-    return edges;
-}
-
-void Voice::start_direct(bool own_speed, double frame, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
-{
-    direct = own_speed ? std::max<std::size_t>(fade_frames, 1) : 0;
-    direct_phase = frame - std::round(frame);
-}
-
-double Voice::follow_speed(bool own_speed, double frame, std::size_t fade_frames,
-                           double& read) noexcept EVENFLOW_REALTIME
-{
-    if (direct == 0) {
-        // Direct play would begin here, from the frame this one is nearest.
-        direct_phase = frame - std::round(frame);
-    }
-    const std::size_t full = std::max<std::size_t>(fade_frames, 1);
-    if (own_speed) {
-        direct = std::min(direct + 1, full);
-    } else if (direct > 0) {
-        direct = std::min(direct - 1, full);
-    }
-    read = frame - direct_phase;
-    if (direct == full) {
-        read = std::round(read);
-        return 1.0;
-    }
-    if (direct == 0) {
-        return 0.0;
-    }
-    // Half a cosine, which starts and ends flat: the two sounds can differ
-    // (the stretcher's phase drifts from the file's), and a straight line's
-    // corners would put a kink of that difference into the sound.
-    return 0.5
-           - 0.5 * std::cos(std::numbers::pi * static_cast<double>(direct)
-                            / static_cast<double>(full));
-}
-
-void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME
-{
-    if (target == gain_target && gain_left == 0) {
-        return;
-    }
-    gain_target = target;
-    if (frames == 0) {
-        gain = target;
-        gain_left = 0;
-    } else {
-        gain_step = (target - gain) / static_cast<double>(frames);
-        gain_left = frames;
-    }
-}
-
-void TrackPlayer::launch(const ClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{};
-    start(clip.id, clip.audio.get(), clip.settings, fade_frames);
-}
-
-void TrackPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{};
-    fade_out_playing(fade_frames);
-}
-
-void TrackPlayer::launch_at(const ClipNode& clip, Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{.kind = PendingAction::Kind::launch,
-                             .tick = boundary,
-                             .clip = clip.id,
-                             .audio = clip.audio.get(),
-                             .settings = clip.settings};
-}
-
-void TrackPlayer::stop_at(Tick boundary) noexcept EVENFLOW_REALTIME
-{
-    pending_ = PendingAction{.kind = PendingAction::Kind::stop, .tick = boundary, .clip = {}, .audio = nullptr, .settings = {}};
-}
-
-void TrackPlayer::start(ClipId clip, const AudioData* audio, const ClipSettings& settings,
-                        std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    fade_out_playing(fade_frames);
-    if (settings.stretch != nullptr && audio != nullptr) {
-        // From the clip's start marker, in ticks (AUD-40).
-        playing_ = Voice{.audio = audio,
-                         .clip = clip,
-                         .gain = settings.gain,
-                         .gain_target = settings.gain,
-                         .plan = settings.stretch,
-                         .tick = settings.stretch->start_tick};
-        // In High quality, from silence, so it starts on this sample (AUD-34).
-        if (settings.stretch->stretchers != nullptr) {
-            if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
-                start_high_quality(playing_, *stretcher, settings.stretch->start_tick, false);
-            }
-        }
-        return;
-    }
-    const std::size_t frames = audio != nullptr ? audio->frames() : 0;
-    const std::size_t end = std::min(settings.end, frames);
-    const std::size_t first = std::min(settings.start, end);
-    // The fades go where playback starts or ends inside the file: the file's
-    // own edges play as stored (AUD-32).
-    playing_ = Voice{.audio = audio,
-                     .clip = clip,
-                     .position = first,
-                     .start = first,
-                     .end = end,
-                     .fade_in = settings.declick && first > 0 ? fade_frames : 0,
-                     .fade_out = settings.declick && end < frames ? fade_frames : 0,
-                     .gain = settings.gain,
-                     .gain_target = settings.gain};
-}
-
-void TrackPlayer::update_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
-{
-    Voice& voice = playing_;
-    // A clip that is stretched or not since it started stops, and fades out.
-    if ((voice.plan != nullptr) != (settings.stretch != nullptr)) {
-        fade_out_playing(fade_frames);
-        return;
-    }
-    if (voice.plan != nullptr) {
-        // Another Stretch mode (or the stretchers of another device rate):
-        // the clip crossfades into itself, played the new way (AUD-30). So
-        // does a clip in High quality with other Anchors or another loop: its
-        // stretcher already holds audio from where the old ones put it.
-        const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;
-        if (has != settings.stretch->stretchers.get()
-            || (voice.stretcher != nullptr && !voice.plan->plays_as(*settings.stretch))) {
-            crossfade_playing(settings, fade_frames);
-            return;
-        }
-        // Moves on through the clip with its new Anchors, region and loop; the
-        // plan belongs to the graph now in play.
-        voice.plan = settings.stretch;
-        voice.set_gain_target(settings.gain, fade_frames);
-        return;
-    }
-    const std::size_t frames = voice.audio->frames();
-    const std::size_t new_end = std::min(settings.end, frames);
-    const std::size_t new_fade_out = settings.declick && new_end < frames ? fade_frames : 0;
-    if (new_end != voice.end || new_fade_out != voice.fade_out) {
-        if (new_end <= voice.position + 1) {
-            // The end is now behind the clip (or on its next frame): fade
-            // out where it is and play on past the old end while doing so.
-            voice.end = frames;
-            voice.fade_out = 0;
-            fade_out_playing(fade_frames);
-            return;
-        }
-        // Fold the change in the end fade's gain into the clip's gain, which
-        // then ramps back, so the sound does not step.
-        Voice moved = voice;
-        moved.end = new_end;
-        moved.fade_out = new_fade_out;
-        const double before = voice.edge_gain(voice.position);
-        const double after = moved.edge_gain(voice.position);
-        if (after > 0.0) {
-            voice.gain *= before / after;
-        }
-        voice.end = new_end;
-        voice.fade_out = new_fade_out;
-        // Whatever ramp was running starts again from the gain now.
-        voice.gain_target = voice.gain;
-        voice.gain_left = 0;
-    }
-    voice.set_gain_target(settings.gain, fade_frames);
-}
-
-void TrackPlayer::fade_out_playing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
-{
-    if (playing_.audio == nullptr) {
-        return;
-    }
-    // Into a free fading voice; if there is none (several launches within
-    // one fade), in place of the one closest to silence.
-    Voice* slot = &fading_[0];
-    for (Voice& voice : fading_) {
-        if (voice.audio == nullptr) {
-            slot = &voice;
-            break;
-        }
-        if (voice.fade_left < slot->fade_left) {
-            slot = &voice;
-        }
-    }
-    StretcherPool::give_back(slot->stretcher);
-    *slot = playing_;
-    slot->fade_length = fade_frames;
-    slot->fade_left = fade_frames;
-    playing_ = Voice{};
-}
-
-void TrackPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
-{
-    const Voice old = playing_;
-    const double tick = stretched_tick(old);
-    fade_out_playing(fade_frames);
-    playing_ = Voice{.audio = old.audio,
-                     .clip = old.clip,
-                     .gain = 0.0,
-                     .gain_target = 0.0,
-                     .plan = settings.stretch,
-                     .tick = tick};
-    playing_.set_gain_target(settings.gain, fade_frames);
-    if (settings.stretch->stretchers != nullptr) {
-        if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
-            // Led in by the audio before `tick`, as it was playing.
-            start_high_quality(playing_, *stretcher, tick, true);
-        }
-    }
-}
-
-void TrackPlayer::keep_only(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
-{
-    // The clip, if the edit left it playable: still there with the same audio
-    // and active.
-    const auto find = [clips](ClipId id, const AudioData* audio) -> const ClipNode* {
-        for (const ClipNode& clip : clips) {
-            if (clip.id == id && clip.audio.get() == audio) {
-                return clip.active ? &clip : nullptr;
-            }
-        }
-        return nullptr;
-    };
-    if (pending_.kind == PendingAction::Kind::launch) {
-        if (const ClipNode* clip = find(pending_.clip, pending_.audio)) {
-            pending_.settings = clip->settings;
-        } else {
-            pending_ = PendingAction{};
-            due_in_ = not_due;
-        }
-    }
-    if (playing_.audio != nullptr) {
-        if (const ClipNode* clip = find(playing_.clip, playing_.audio)) {
-            update_playing(clip->settings, fade_frames);
-        } else {
-            fade_out_playing(fade_frames);
-        }
-    }
-    // Voices already fading out keep fading: the audio thread holds the graph
-    // their audio came from until every fade started before the swap is over.
-}
-
-void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
-{
-    due_in_ = not_due;
-    if (pending_.kind == PendingAction::Kind::none || !block.playing()) {
-        return;
-    }
-    if (pending_.tick < block.first_tick()) {
-        due_in_ = 0; // overdue, which consecutive blocks never allow: at once
-    } else if (block.contains(pending_.tick)) {
-        due_in_ = block.sample_offset(pending_.tick);
-    }
-}
-
-void TrackPlayer::render(double* left, double* right, std::size_t frames,
-                         std::size_t fade_frames, double ticks_per_frame) noexcept
-    EVENFLOW_REALTIME
-{
-    if (due_in_ == not_due || due_in_ >= frames) {
-        if (due_in_ != not_due) {
-            due_in_ -= frames;
-        }
-        render_voices(left, right, frames, fade_frames, ticks_per_frame);
-        return;
-    }
-    // Up to the boundary as before, then from its sample on as the action
-    // leaves the track (GRID-2).
-    const std::size_t before = due_in_;
-    render_voices(left, right, before, fade_frames, ticks_per_frame);
-    const PendingAction action = pending_;
-    pending_ = PendingAction{};
-    due_in_ = not_due;
-    if (action.kind == PendingAction::Kind::launch) {
-        start(action.clip, action.audio, action.settings, fade_frames);
-    } else {
-        fade_out_playing(fade_frames);
-    }
-    render_voices(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
-}
-
-void TrackPlayer::render_voices(double* left, double* right, std::size_t frames,
-                                std::size_t fade_frames, double ticks_per_frame) noexcept
-    EVENFLOW_REALTIME
-{
-    render_voice(playing_, left, right, frames, fade_frames, ticks_per_frame);
-    for (Voice& voice : fading_) {
-        render_voice(voice, left, right, frames, fade_frames, ticks_per_frame);
-    }
-}
 
 void RenderGraph::set_mixer(const Project& project) noexcept
 {
@@ -899,7 +228,8 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         } else {
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
-            track.playing.player.render(out_left, out_right, frames, fade_frames, ticks_per_frame);
+            track.playing.player.render_audio(track.clips, out_left, out_right, frames,
+                                              fade_frames, ticks_per_frame);
         }
         track.delay.process({out_left, out_right}, frames, fade_frames);
 
@@ -977,8 +307,9 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
         }
         std::fill_n(track.block.out_left.data(), frames, 0.0);
         std::fill_n(track.block.out_right.data(), frames, 0.0);
-        track.playing.player.render(track.block.out_left.data(), track.block.out_right.data(),
-                                    frames, fade_frames, ticks_per_frame);
+        track.playing.player.render_audio(track.clips, track.block.out_left.data(),
+                                          track.block.out_right.data(), frames, fade_frames,
+                                          ticks_per_frame);
     };
     for_each_track(bus.pool, tracks_, render_clips);
 
@@ -1127,7 +458,9 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         }
         BlockNotes sent(track.playing.notes, track.playing.previews, LiveNotes(live, heard),
                         track.midi_destination, out);
-        track.playing.midi_player.render(block, track.midi_clips, sent);
+        if (track.kind == TrackKind::midi) {
+            track.playing.player.render_midi(block, track.clips, sent);
+        }
         sent.finish(block.frames());
     }
 }
@@ -1139,7 +472,9 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVEN
             track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
         track.playing.notes.end_all(NoteOutputs{
             .ports = ports, .instrument = track.instrument_notes.get(), .pitch_gate = voices});
-        track.playing.midi_player = {};
+        if (track.kind == TrackKind::midi) {
+            track.playing.player = {};
+        }
         track.playing.previews = {};
         if (voices != nullptr) {
             voices->silence();
@@ -1335,7 +670,7 @@ namespace {
 
 // What clips with no media play (AUD-50): about a second of silence. Every
 // graph shares the one buffer, because a playing clip goes on through an edit
-// only if the new graph holds the same audio for it (keep_only()).
+// only if the new graph holds the same audio for it (AudioPlayer::follow()).
 const std::shared_ptr<const AudioData>& offline_silence()
 {
     static const auto silence = std::make_shared<const AudioData>(
@@ -1361,7 +696,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       time_signature_(project.time_signature()),
-      stop_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
+      project_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
@@ -1512,29 +847,25 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
             const Slot& slot = track.slots[scene];
             if (scene < scenes_.size()) {
-                const bool is_midi = track.kind == TrackKind::midi;
-                const bool filled = is_midi ? slot.midi_clip.has_value() : slot.clip.has_value();
-                const bool active = is_midi ? slot.midi_clip && slot.midi_clip->active
-                                            : slot.clip && slot.clip->active;
-                const std::size_t index = is_midi ? node.midi_clips.size() : node.clips.size();
+                const bool filled = slot.midi_clip.has_value() || slot.clip.has_value();
                 scenes_[scene].entries.push_back(SceneEntry{
-                    .track = next - 1,
-                    .clip = !filled ? SceneEntry::stop : active ? index : SceneEntry::skip});
+                    .track = next - 1, .clip = filled ? node.clips.size() : SceneEntry::stop});
             }
             if (slot.midi_clip) {
                 const MidiClip& clip = *slot.midi_clip;
                 const LaunchQuantization quantization =
                     clip.launch_quantization.value_or(project.launch_quantization());
-                node.midi_clips.push_back(MidiClipNode{
+                node.clips.push_back(ClipNode{
                     .id = clip.id,
-                    .notes = clip.notes,
-                    .start = clip.start,
-                    .region_end = clip.region_end(),
-                    .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
-                    .loop_begin = clip.loop_begin(),
-                    .loop_end = clip.loop_end(),
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar)});
+                    .launch_step = quantization.step(ticks_per_bar),
+                    .content = MidiClipNode{
+                        .notes = clip.notes,
+                        .start = clip.start,
+                        .region_end = clip.region_end(),
+                        .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
+                        .loop_begin = clip.loop_begin(),
+                        .loop_end = clip.loop_end()}});
             }
             if (slot.clip) {
                 const LaunchQuantization quantization =
@@ -1548,15 +879,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     const std::shared_ptr<const AudioData>& silence = offline_silence();
                     node.clips.push_back(ClipNode{
                         .id = clip.id,
-                        .audio = silence,
-                        .settings = {.start = 0,
-                                     .end = silence->frames(),
-                                     .gain = 1.0,
-                                     .declick = false,
-                                     .stretch = nullptr},
-                        .plan = nullptr,
                         .active = clip.active,
-                        .launch_step = quantization.step(ticks_per_bar)});
+                        .launch_step = quantization.step(ticks_per_bar),
+                        .content = AudioClipNode{.audio = silence,
+                                                 .settings = {.start = 0,
+                                                              .end = silence->frames(),
+                                                              .gain = 1.0,
+                                                              .declick = false,
+                                                              .stretch = nullptr},
+                                                 .plan = nullptr}});
                     continue;
                 }
                 // The clip's region is in frames of its file; the audio the
@@ -1595,15 +926,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 }
                 node.clips.push_back(ClipNode{
                     .id = clip.id,
-                    .audio = audio,
-                    .settings = {.start = frames_here(clip.start),
-                                 .end = frames_here(clip.region_end()),
-                                 .gain = db_to_gain(clip.gain_db),
-                                 .declick = clip.declick,
-                                 .stretch = plan.get()},
-                    .plan = plan,
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar)});
+                    .launch_step = quantization.step(ticks_per_bar),
+                    .content =
+                        AudioClipNode{.audio = audio,
+                                      .settings = {.start = frames_here(clip.start),
+                                                   .end = frames_here(clip.region_end()),
+                                                   .gain = db_to_gain(clip.gain_db),
+                                                   .declick = clip.declick,
+                                                   .stretch = plan.get()},
+                                      .plan = plan}});
             }
         }
     }
@@ -1642,48 +974,38 @@ void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME
     }
 }
 
-void RenderGraph::launch_scene(SceneId scene, Tick first_tick, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
+void RenderGraph::launch_clip(TrackId track, ClipId clip, Tick asked) noexcept EVENFLOW_REALTIME
+{
+    TrackNode* const node = find(track);
+    if (node == nullptr) {
+        return;
+    }
+    for (const ClipNode& launched : node->clips) {
+        if (launched.id == clip) {
+            node->playing.player.launch(launched, asked, launched.launch_step);
+        }
+    }
+}
+
+void RenderGraph::stop_track(TrackId track, Tick asked) noexcept EVENFLOW_REALTIME
+{
+    if (TrackNode* const node = find(track)) {
+        node->playing.player.stop(asked, project_step_);
+    }
+}
+
+void RenderGraph::launch_scene(SceneId scene, Tick asked) noexcept EVENFLOW_REALTIME
 {
     for (const SceneNode& node : scenes_) {
         if (node.id != scene) {
             continue;
         }
-        // One boundary for the whole Scene, so its clips start together.
-        const bool at_once = stop_step_ == 0;
-        const Tick boundary = at_once ? 0 : next_launch_boundary(first_tick, stop_step_);
         for (const SceneEntry& entry : node.entries) {
             TrackNode& track = tracks_[entry.track];
-            if (entry.clip == SceneEntry::skip) {
-                continue;
-            }
-            if (track.kind == TrackKind::midi) {
-                if (entry.clip == SceneEntry::stop) {
-                    if (at_once) {
-                        track.playing.midi_player.stop();
-                    } else {
-                        track.playing.midi_player.stop_at(boundary);
-                    }
-                } else {
-                    const ClipId clip = track.midi_clips[entry.clip].id;
-                    if (at_once) {
-                        track.playing.midi_player.launch(clip);
-                    } else {
-                        track.playing.midi_player.launch_at(clip, boundary);
-                    }
-                }
-                continue;
-            }
             if (entry.clip == SceneEntry::stop) {
-                if (at_once) {
-                    track.playing.player.stop(fade_frames);
-                } else {
-                    track.playing.player.stop_at(boundary);
-                }
-            } else if (at_once) {
-                track.playing.player.launch(track.clips[entry.clip], fade_frames);
+                track.playing.player.stop(asked, project_step_);
             } else {
-                track.playing.player.launch_at(track.clips[entry.clip], boundary);
+                track.playing.player.launch(track.clips[entry.clip], asked, project_step_);
             }
         }
         return;
@@ -1732,11 +1054,10 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
 {
     playing = std::move(old.playing);
     old.playing.player = {};
-    old.playing.midi_player = {};
     old.playing.previews = {};
     old.playing.notes = {};
     old.playing.hearing = {};
-    playing.player.keep_only(clips, fade_frames);
+    playing.player.follow(clips, fade_frames);
     take_over_each(plugins, old.plugins);
     take_over_each(clocks, old.clocks);
     if (pitch_gate && old.pitch_gate) {
@@ -1764,22 +1085,12 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
 
 void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
 {
-    if (kind == TrackKind::midi) {
-        const MidiPlayer& midi = playing.midi_player;
-        playing.clip.publish(midi.is_playing() ? static_cast<std::uint64_t>(midi.playing_clip())
-                                               : 0);
-        playing.position.publish(static_cast<std::size_t>(midi.position()));
-        playing.pending.publish(
-            midi.has_pending_launch() ? static_cast<std::uint64_t>(midi.pending_clip()) : 0);
-        return;
-    }
-    const Voice& voice = playing.player.playing();
-    playing.clip.publish(voice.audio != nullptr ? static_cast<std::uint64_t>(voice.clip) : 0);
-    playing.position.publish(voice.position);
-    const PendingAction& pending = playing.player.pending();
-    playing.pending.publish(pending.kind == PendingAction::Kind::launch
-                                ? static_cast<std::uint64_t>(pending.clip)
-                                : 0);
+    const auto published = [](std::optional<ClipId> clip) noexcept EVENFLOW_REALTIME {
+        return clip ? static_cast<std::uint64_t>(*clip) : 0;
+    };
+    playing.clip.publish(published(playing.player.playing()));
+    playing.progress.publish(playing.player.progress(clips));
+    playing.pending.publish(published(playing.player.pending()));
 }
 
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
@@ -1808,7 +1119,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         if ((old.instrument_notes || previous.latency_ != 0) && find(old.id) == nullptr) {
             old.leaving = true;
         }
-        old.playing.player.stop(fade_frames);
+        old.playing.player.fade_out(fade_frames);
     }
     previous.replaced_ = true;
 }

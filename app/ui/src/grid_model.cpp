@@ -88,72 +88,32 @@ bool GridModel::is_midi_track(std::size_t track) const
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
-    if (const auto& midi = column.slots.at(scene).midi_clip) {
-        SlotView view{.filled = true,
-                      .name = midi->name,
-                      .colour = midi->colour ? midi->colour : column.colour};
-        const engine::TrackPlayback playback = engine_.playback(column.id);
-        view.pending = playback.pending == midi->id;
-        if (playback.clip == midi->id) {
-            view.playing = true;
-            // Through the part that plays (MID-10), in ticks.
-            const engine::Tick last = midi->loop && midi->loop_end() > midi->loop_begin()
-                                          ? midi->loop_end()
-                                          : midi->region_end();
-            const auto position = static_cast<engine::Tick>(playback.position);
-            view.progress = last > midi->start
-                                ? std::clamp(static_cast<double>(position - midi->start)
-                                                 / static_cast<double>(last - midi->start),
-                                             0.0, 1.0)
-                                : 1.0;
+    const engine::Slot& holds = column.slots.at(scene);
+    SlotView view;
+    engine::ClipId id{};
+    if (const auto& midi = holds.midi_clip) {
+        view = {.filled = true, .name = midi->name, .colour = midi->colour};
+        id = midi->id;
+    } else if (const auto& clip = holds.clip) {
+        view = {.filled = true, .name = clip->name, .colour = clip->colour};
+        id = clip->id;
+        if (clip->offline()) {
+            view.offline = true;
+            view.offline_file = clip->file;
+            view.offline_reason = clip->fault ? clip->fault->message
+                                              : "\"" + engine::utf8(clip->file) + "\" is offline";
         }
+    } else {
         return view;
     }
-    const auto& clip = column.slots.at(scene).clip;
-    if (!clip) {
-        return {};
+    if (!view.colour) {
+        view.colour = column.colour;
     }
-    SlotView view{.filled = true,
-                  .name = clip->name,
-                  .colour = clip->colour ? clip->colour : column.colour};
     const engine::TrackPlayback playback = engine_.playback(column.id);
-    view.pending = playback.pending == clip->id;
-    if (clip->offline()) {
-        view.offline = true;
-        view.offline_file = clip->file;
-        view.offline_reason = clip->fault ? clip->fault->message
-                                          : "\"" + engine::utf8(clip->file) + "\" is offline";
-        // It plays silence: playing, at the start, until the engine stops it.
-        view.playing = playback.clip == clip->id;
-        return view;
-    }
-    if (playback.clip == clip->id) {
-        view.playing = true;
-        const auto frames = clip->audio->frames();
-        // Through the part that plays (AUD-40); the position is a fraction
-        // of the whole file, whatever rate it was played at.
-        const double whole = frames == 0 ? 1.0
-                                         : static_cast<double>(playback.position)
-                                               / static_cast<double>(frames);
-        double first = frames == 0 ? 0.0
-                                   : static_cast<double>(clip->start) / static_cast<double>(frames);
-        double last = frames == 0 ? 1.0
-                                  : static_cast<double>(clip->region_end())
-                                        / static_cast<double>(frames);
-        if (clip->stretch && !clip->anchors.empty() && frames != 0) {
-            // A stretched clip's region is in ticks (AUD-11): where its ends
-            // fall in the file, through the Anchors.
-            const engine::AnchorMap map(
-                clip->anchors, 1.0,
-                engine::frames_per_tick(clip->audio->sample_rate(), clip->source_tempo));
-            std::size_t hint = 0;
-            first = map.frame_at(static_cast<double>(clip->start_tick), hint)
-                    / static_cast<double>(frames);
-            last = map.frame_at(static_cast<double>(clip->region_end_tick()), hint)
-                   / static_cast<double>(frames);
-        }
-        view.progress = last > first ? std::clamp((whole - first) / (last - first), 0.0, 1.0) : 1.0;
-    }
+    view.pending = playback.pending == id;
+    view.playing = playback.clip == id;
+    // An offline clip plays silence, at the start, until the engine stops it.
+    view.progress = view.playing && !view.offline ? playback.progress : 0.0;
     return view;
 }
 

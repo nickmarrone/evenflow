@@ -10,6 +10,7 @@
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -135,7 +136,7 @@ TEST_CASE("Launching a clip plays its file from the start to the end", "[engine]
     REQUIRE(grid.engine.launch_clip(grid.track, clip));
     const auto first = renderer.render(500);
     CHECK(grid.engine.playback(grid.track).clip == clip);
-    CHECK(grid.engine.playback(grid.track).position == 500);
+    CHECK(grid.engine.playback(grid.track).progress == Catch::Approx(0.5));
     const auto rest = renderer.render(1000);
 
     // Every sample of the file, from its first, exactly as stored...
@@ -223,7 +224,7 @@ TEST_CASE("Launching the playing clip again restarts it", "[engine][GRID-2]")
 
     REQUIRE(grid.engine.launch_clip(grid.track, clip));
     (void)renderer.render(100);
-    CHECK(grid.engine.playback(grid.track).position == 100);
+    CHECK(grid.engine.playback(grid.track).progress == Catch::Approx(100.0 / 4800));
 }
 
 TEST_CASE("Adding a clip while another plays leaves its sound untouched", "[engine][RT-2][GRID-1]")

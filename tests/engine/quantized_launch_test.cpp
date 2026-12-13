@@ -13,6 +13,7 @@
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -139,7 +140,7 @@ TEST_CASE("A clip launched mid-bar with 1-bar quantization starts exactly on the
     CHECK(first_sound(played) == line - 80'000);
     CHECK(played[line - 80'000] == 0.5f); // from its first frame, at full level
     CHECK(grid.engine.playback(grid.track).clip == clip);
-    CHECK(grid.engine.playback(grid.track).position == 1000);
+    CHECK(grid.engine.playback(grid.track).progress == Catch::Approx(1000.0 / 4800));
     CHECK_FALSE(grid.engine.playback(grid.track).pending.has_value());
 }
 
@@ -172,7 +173,7 @@ TEST_CASE("Launching a second clip on the same track replaces the first at the b
     CHECK(after[line + fade_frames] == 0.5f);
     CHECK(after.back() == 0.5f);
     CHECK(grid.engine.playback(grid.track).clip == second);
-    CHECK(grid.engine.playback(grid.track).position == 4000);
+    CHECK(grid.engine.playback(grid.track).progress == Catch::Approx(4000.0 / 200'000));
     CHECK_FALSE(grid.engine.playback(grid.track).pending.has_value());
 }
 

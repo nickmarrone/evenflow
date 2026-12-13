@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What a MIDI Track plays: its clips as compiled, and the notes sounding from
+// the one that plays (MID-10, MID-11).
+
+#include "track_notes.hpp"
+
+#include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/transport.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace evenflow::engine {
+
+// A MIDI clip as compiled (MID-10): its notes, and the ticks of the clip it
+// plays, in ticks from the clip's start.
+struct MidiClipNode {
+    std::vector<MidiNote> notes; // valid_notes()
+    // Where playback begins, and, without a loop, where it ends.
+    Tick start = 0;
+    Tick region_end = 0;
+    // With a loop, playback runs from `start` to loop_end, then repeats from
+    // loop_begin to loop_end.
+    bool loop = false;
+    Tick loop_begin = 0;
+    Tick loop_end = 0;
+
+    // Where the part that plays ends: the loop's end, or the region's.
+    [[nodiscard]] Tick segment_end() const noexcept { return loop ? loop_end : region_end; }
+};
+
+// The notes of a MIDI Track's clips: at most one clip plays at a time (GRID-2).
+// A note that starts also ends, wherever the clip goes (MID-11): at its own end,
+// the clip's end or loop point, a replacement, or a stop. When a clip starts or
+// stops is the TrackPlayer's to say.
+//
+// It follows the transport's ticks, not the sample rate: each event is placed
+// on the sample of its tick in the block (TR-6, SYNC-6). It holds no more of the
+// clip it plays than its id, so a newer graph (RT-2) carries the player over as
+// it is.
+//
+// Audio thread only. Trivially copyable, so it can be carried from one graph
+// to the next without allocating.
+class MidiPlayer {
+public:
+    // Plays `clip` from its start marker, which falls on tick `at` of the
+    // transport. The clip playing until now ends its notes on `frame`.
+    void start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
+               BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // Ends the clip playing, and its notes on `frame`.
+    void stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
+
+    // Plays the ticks [from, to) of `block`, putting each note's start and end
+    // on its frame in `out` (SYNC-6, PLG-24). `clip` is the clip playing, as the
+    // track's graph now has it.
+    void render(const TransportBlock& block, Tick from, Tick to, const MidiClipNode& clip,
+                BlockNotes& out) noexcept EVENFLOW_REALTIME;
+
+    // The clip playing, if any.
+    [[nodiscard]] bool is_playing() const noexcept { return playing_; }
+    [[nodiscard]] ClipId playing_clip() const noexcept { return clip_; }
+    // How far through the part that plays the clip playing, `clip`, is after the
+    // ticks rendered last, 0 to 1.
+    [[nodiscard]] double progress(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME;
+
+private:
+    static constexpr Tick not_sounding = -1;
+
+    void end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
+        EVENFLOW_REALTIME;
+    void end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
+
+    bool playing_ = false;
+    ClipId clip_{};
+    // The tick of the clip that falls on transport tick `anchor_transport_`:
+    // the clip is at anchor_clip_ + (tick - anchor_transport_) at any tick
+    // until it loops, which starts a new anchor.
+    Tick anchor_clip_ = 0;
+    Tick anchor_transport_ = 0;
+    std::size_t next_note_ = 0;
+    Tick position_ = 0; // in the clip, after the ticks rendered last
+
+    // The notes sounding: the transport tick each ends on, or not_sounding.
+    std::array<Tick, MidiNote::max_pitch + 1U> ends_at_ = make_not_sounding();
+    std::uint32_t sounding_ = 0;
+
+    static constexpr std::array<Tick, MidiNote::max_pitch + 1U> make_not_sounding() noexcept
+    {
+        std::array<Tick, MidiNote::max_pitch + 1U> notes{};
+        for (Tick& tick : notes) {
+            tick = not_sounding;
+        }
+        return notes;
+    }
+};
+
+} // namespace evenflow::engine

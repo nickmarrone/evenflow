@@ -143,11 +143,6 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     apply_bends();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
-            if (!transport.playing()) {
-                // Stop halts playback (TR-2): every clip fades out, and
-                // nothing waits to launch.
-                track.playing.player.stop(fade_frames_);
-            }
             track.playing.player.begin_block(transport);
         }
     }
@@ -640,7 +635,7 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     TrackPlayback playback;
     if (const std::uint64_t clip = node->playing.clip.read()) {
         playback.clip = ClipId{clip};
-        playback.position = node->playing.position.read();
+        playback.progress = node->playing.progress.read();
     }
     if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};
@@ -727,47 +722,11 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     if (graph == nullptr) {
         return;
     }
-    if (command.kind == ClipCommand::Kind::launch_scene) {
-        graph->launch_scene(command.scene, transport.first_tick(), fade_frames_);
-        return;
-    }
-    TrackNode* track = graph->find(command.track);
-    if (track == nullptr) {
-        return;
-    }
-    if (track->kind == TrackKind::midi) {
-        apply_midi(*track, graph->stop_step(), command, transport);
-        return;
-    }
-    // The request is at the block's first tick: it takes effect on the next
-    // boundary from there, or at once on one (TR-12) or without quantization.
+    const Tick asked = transport.first_tick();
     switch (command.kind) {
-    case ClipCommand::Kind::launch:
-        for (const ClipNode& clip : track->clips) {
-            if (clip.id == command.clip) {
-                if (!clip.active) {
-                    break; // an inactive clip does not play (AUD-46)
-                }
-                if (clip.launch_step == 0) {
-                    track->playing.player.launch(clip, fade_frames_);
-                } else {
-                    track->playing.player.launch_at(
-                        clip, next_launch_boundary(transport.first_tick(), clip.launch_step));
-                }
-                break;
-            }
-        }
-        break;
-    case ClipCommand::Kind::launch_scene: break; // handled above
-    case ClipCommand::Kind::stop:
-        // A track's stop control waits for the global quantization (GRID-3).
-        if (graph->stop_step() == 0) {
-            track->playing.player.stop(fade_frames_);
-        } else {
-            track->playing.player.stop_at(
-                next_launch_boundary(transport.first_tick(), graph->stop_step()));
-        }
-        break;
+    case ClipCommand::Kind::launch: graph->launch_clip(command.track, command.clip, asked); break;
+    case ClipCommand::Kind::stop: graph->stop_track(command.track, asked); break;
+    case ClipCommand::Kind::launch_scene: graph->launch_scene(command.scene, asked); break;
     }
 }
 
@@ -808,38 +767,6 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
         if (track != nullptr && track->pitch_gate != nullptr) {
             track->pitch_gate->voices.set_bend(command->bend);
         }
-    }
-}
-
-void Engine::apply_midi(TrackNode& track, Tick stop_step, const ClipCommand& command,
-                        const TransportBlock& transport) noexcept EVENFLOW_REALTIME
-{
-    switch (command.kind) {
-    case ClipCommand::Kind::launch:
-        for (const MidiClipNode& clip : track.midi_clips) {
-            if (clip.id == command.clip) {
-                if (!clip.active) {
-                    break; // an inactive clip does not play (AUD-46)
-                }
-                if (clip.launch_step == 0) {
-                    track.playing.midi_player.launch(clip.id);
-                } else {
-                    track.playing.midi_player.launch_at(
-                        clip.id, next_launch_boundary(transport.first_tick(), clip.launch_step));
-                }
-                break;
-            }
-        }
-        break;
-    case ClipCommand::Kind::launch_scene: break; // handled by apply()
-    case ClipCommand::Kind::stop:
-        if (stop_step == 0) {
-            track.playing.midi_player.stop();
-        } else {
-            track.playing.midi_player.stop_at(
-                next_launch_boundary(transport.first_tick(), stop_step));
-        }
-        break;
     }
 }
 
