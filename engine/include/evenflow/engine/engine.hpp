@@ -227,22 +227,24 @@ public:
     // The MIDI output ports of the device, in the order of
     // AudioBlock::midi_outputs: each one's name, which a MIDI Track's output
     // names (TRK-12), and its Sync switch: a port that has it on sends clock
-    // while the transport plays (SYNC-1, see midi_clock.hpp). They are device
+    // while the transport plays (SYNC-1, see midi_clock.hpp); and its timing offset
+    // (SYNC-3). They are device
     // settings, not the Project's (PRJ-5), and the Project last handed over by
     // update() is compiled again for them. A
     // track whose port is not among them sends nothing. Throws
-    // std::invalid_argument, changing nothing, for an empty name or a name used
-    // twice.
+    // std::invalid_argument, changing nothing, for an empty name, a name used
+    // twice or an offset beyond max_midi_offset_ms.
     void set_midi_outputs(std::vector<MidiOutputPort> ports);
 
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
-    // name (TRK-10), and its Track switch (SYNC-4): no track hears the notes of
-    // a port that has it off. They are device settings like the outputs, and
+    // name (TRK-10), its Track switch (SYNC-4): no track hears the notes of
+    // a port that has it off; and its timing offset (SYNC-3). They are device settings like the outputs, and
     // the Project last handed over by update() is compiled again for them. A
     // track whose port is not among them hears nothing. Throws
     // std::invalid_argument, changing nothing, for an empty name, a name used
-    // twice or more than max_midi_inputs ports.
+    // twice, an offset beyond max_midi_offset_ms or more than max_midi_inputs
+    // ports.
     static constexpr std::size_t max_midi_inputs = 64;
     void set_midi_inputs(std::vector<MidiInputPort> ports);
 
@@ -265,8 +267,9 @@ public:
     bool poll_plugins();
 
     // How late everything leaves the engine so that it leaves together, in
-    // frames: what the chain of plugins with the most latency reports (LAT-1), in
-    // the graph handed over last. The device's own latency comes on top (LAT-3).
+    // frames: what the chain of plugins with the most latency reports (LAT-1), or
+    // how much earlier than the audio a MIDI output port is to send (SYNC-3) if
+    // that is more, in the graph handed over last. The device's own latency comes on top (LAT-3).
     [[nodiscard]] std::size_t compensated_latency() const noexcept { return compensated_latency_; }
 
     // Waits, up to `timeout`, for every plugin still loading to finish, and

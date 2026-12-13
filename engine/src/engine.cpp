@@ -153,6 +153,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             track.playing.player.begin_block(transport);
         }
     }
+    for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
+        live_midi_->set_delay(port, current != nullptr ? current->midi_input_delay(port) : 0);
+    }
     live_midi_->begin_block(block.midi_inputs, block.frames);
     const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
     for (std::size_t port = 0; port < ports; ++port) {
@@ -166,10 +169,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs);
     });
-    // They leave with the audio of the same time (LAT-1).
-    const std::size_t latency = current != nullptr ? current->latency() : 0;
+    // They leave with the audio of the same time (LAT-1), give or take what the
+    // user set for the port (SYNC-3).
     for (std::size_t port = 0; port < ports; ++port) {
-        midi_delays_[port].process(*block.midi_outputs[port], block.frames, latency);
+        midi_delays_[port].process(*block.midi_outputs[port], block.frames,
+                                   current != nullptr ? current->midi_output_delay(port) : 0);
     }
 
     const std::size_t capacity = left_.size();
@@ -336,11 +340,23 @@ void require_port_names(const Ports& ports, NameOf name_of, const std::string& c
         }
     }
 }
+
+template <class Port>
+void require_offsets(const std::vector<Port>& ports, const std::string& caller)
+{
+    for (const Port& port : ports) {
+        if (!(std::abs(port.offset_ms) <= max_midi_offset_ms)) { // NaN is refused too
+            throw std::invalid_argument(caller + ": an offset is out of range");
+        }
+    }
+}
+
 } // namespace
 
 void Engine::set_midi_outputs(std::vector<MidiOutputPort> ports)
 {
     require_port_names(ports, &MidiOutputPort::name, "Engine::set_midi_outputs");
+    require_offsets(ports, "Engine::set_midi_outputs");
     midi_outputs_ = std::move(ports);
     if (compiled_project_) {
         compile(*compiled_project_);
@@ -350,6 +366,7 @@ void Engine::set_midi_outputs(std::vector<MidiOutputPort> ports)
 void Engine::set_midi_inputs(std::vector<MidiInputPort> ports)
 {
     require_port_names(ports, &MidiInputPort::name, "Engine::set_midi_inputs");
+    require_offsets(ports, "Engine::set_midi_inputs");
     if (ports.size() > max_midi_inputs) {
         throw std::invalid_argument("Engine::set_midi_inputs: too many MIDI input ports");
     }
@@ -650,7 +667,7 @@ void Engine::compile(const Project& project)
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
-        cv_outputs_, midi_outputs_, midi_inputs_,
+        cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
     graph->reserve_block(left_.size());

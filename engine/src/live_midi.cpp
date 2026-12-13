@@ -9,7 +9,7 @@ namespace evenflow::engine {
 void LiveMidi::prepare(std::size_t ports)
 {
     events_.assign(ports * MidiBuffer::default_capacity, LiveMidiEvent{});
-    taken_.assign(ports, 0);
+    ports_ = std::vector<Port>(ports);
     size_ = 0;
 }
 
@@ -17,29 +17,40 @@ void LiveMidi::begin_block(std::span<const MidiBuffer* const> ports, std::uint32
     EVENFLOW_REALTIME
 {
     size_ = 0;
-    const std::size_t count = std::min(ports.size(), taken_.size());
-    std::fill_n(taken_.begin(), count, std::size_t{0});
+    const std::size_t count = std::min(ports.size(), ports_.size());
+    for (std::size_t n = 0; n < count; ++n) {
+        Port& port = ports_[n];
+        port.taken = 0;
+        port.due.clear();
+        for (const MidiEvent& event : ports[n]->events()) {
+            if (event.frame < frames) {
+                port.due.push(event.frame, event.message);
+            }
+        }
+        port.delay.process(port.due, frames, port.frames);
+    }
     while (size_ < events_.size()) {
         std::size_t earliest = count;
         std::uint32_t frame = 0;
-        for (std::size_t port = 0; port < count; ++port) {
-            if (taken_[port] < ports[port]->size()) {
-                const std::uint32_t next = ports[port]->events()[taken_[port]].frame;
+        for (std::size_t n = 0; n < count; ++n) {
+            const Port& port = ports_[n];
+            if (port.taken < port.due.size()) {
+                const std::uint32_t next = port.due.events()[port.taken].frame;
                 if (earliest == count || next < frame) {
-                    earliest = port;
+                    earliest = n;
                     frame = next;
                 }
             }
         }
-        if (earliest == count || frame >= frames) {
+        if (earliest == count) {
             return;
         }
-        events_[size_] = LiveMidiEvent{
-            .frame = frame,
-            .port = static_cast<std::uint8_t>(earliest),
-            .message = ports[earliest]->events()[taken_[earliest]].message};
+        Port& port = ports_[earliest];
+        events_[size_] = LiveMidiEvent{.frame = frame,
+                                       .port = static_cast<std::uint8_t>(earliest),
+                                       .message = port.due.events()[port.taken].message};
         ++size_;
-        ++taken_[earliest];
+        ++port.taken;
     }
 }
 

@@ -576,7 +576,8 @@ public:
     // output of `cv_outputs` it names (a device naming none is not sent), and
     // each MIDI Track sends to the MIDI output port of `midi_ports` that its
     // output names, and hears the ones of `midi_inputs` its input asks for, a
-    // port's position in its list being its index (TRK-10, TRK-12).
+    // port's position in its list being its index (TRK-10, TRK-12). The ports'
+    // offsets are in frames at `sample_rate`.
     // Each track's plugins play the instances `resolve` gives (none: every
     // plugin is missing), and an Audio Track's clips in High quality play
     // through the stretchers `stretchers` gives for the track (none: they play
@@ -584,7 +585,7 @@ public:
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const MidiOutputPort> midi_ports = {},
-                std::span<const MidiInputPort> midi_inputs = {},
+                std::span<const MidiInputPort> midi_inputs = {}, double sample_rate = 0.0,
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
@@ -596,7 +597,19 @@ public:
     // Whether the MIDI output port at this index sends clock (SYNC-1).
     [[nodiscard]] bool sends_clock(std::size_t port) const noexcept EVENFLOW_REALTIME
     {
-        return port < sends_clock_.size() && sends_clock_[port];
+        return port < midi_outputs_.size() && midi_outputs_[port].sends_clock;
+    }
+    // How many frames after the engine makes them the messages of the MIDI output
+    // port at this index leave: as late as the audio, and its offset (SYNC-3).
+    [[nodiscard]] std::size_t midi_output_delay(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < midi_outputs_.size() ? midi_outputs_[port].delay : latency_;
+    }
+    // How many frames later than they arrive the messages of the MIDI input port
+    // at this index count (SYNC-3).
+    [[nodiscard]] std::size_t midi_input_delay(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < midi_input_delays_.size() ? midi_input_delays_[port] : 0;
     }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
@@ -745,7 +758,14 @@ private:
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
-    std::vector<bool> sends_clock_; // for each MIDI output port
+    struct MidiOutputNode {
+        bool sends_clock = false;
+        bool used = false;       // it sends clock, or is a track's output
+        std::int64_t offset = 0; // in frames
+        std::size_t delay = 0;   // latency_ and the offset
+    };
+    std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
+    std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};

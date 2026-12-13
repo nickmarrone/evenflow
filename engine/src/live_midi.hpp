@@ -5,6 +5,7 @@
 // (MID-40, TRK-10).
 
 #include <evenflow/engine/midi_buffer.hpp>
+#include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -46,6 +47,15 @@ public:
     // full buffers (MidiBuffer::default_capacity).
     void prepare(std::size_t ports);
 
+    // Audio thread, before begin_block(): the messages of input port `port` count
+    // as `frames` frames later than they are from now on (SYNC-3).
+    void set_delay(std::size_t port, std::size_t frames) noexcept EVENFLOW_REALTIME
+    {
+        ports_[port].frames = frames;
+    }
+    // How many ports there is room for.
+    [[nodiscard]] std::size_t ports() const noexcept EVENFLOW_REALTIME { return ports_.size(); }
+
     // Audio thread, at the start of a block of `frames` frames: takes what the
     // ports bring. Messages with the same frame keep the order of their ports.
     void begin_block(std::span<const MidiBuffer* const> ports, std::uint32_t frames) noexcept
@@ -59,8 +69,13 @@ public:
 private:
     std::vector<LiveMidiEvent> events_;
     std::size_t size_ = 0;
-    // How far into each port's events the merge has come.
-    std::vector<std::size_t> taken_;
+    struct Port {
+        std::size_t frames = 0; // its delay
+        MidiDelay delay;
+        MidiBuffer due; // what counts as arriving in this block
+        std::size_t taken = 0; // how far into it the merge has come
+    };
+    std::vector<Port> ports_;
 };
 
 } // namespace evenflow::engine

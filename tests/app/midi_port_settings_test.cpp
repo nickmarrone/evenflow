@@ -123,11 +123,12 @@ TEST_CASE("Unknown lines are ignored and a repeated port keeps the first", "[app
     CHECK(settings->choice(PortDirection::output, "A") == MidiPortChoice{true, true, 10});
 }
 
-TEST_CASE("The engine gets the device's inputs with their Track switches",
-          "[app][midi][SYNC-4][TRK-10]")
+TEST_CASE("The engine gets the device's inputs with their Track switches and offsets",
+          "[app][midi][SYNC-3][SYNC-4][TRK-10]")
 {
     MidiPortSettings settings;
-    REQUIRE(settings.set_choice(PortDirection::input, "Pads", {.track = false}));
+    REQUIRE(settings.set_choice(PortDirection::input, "Pads",
+                                {.track = false, .offset_tenths_ms = 15}));
     // An output of the same name has its own switch.
     REQUIRE(settings.set_choice(PortDirection::output, "Keys", {.track = true}));
 
@@ -137,13 +138,16 @@ TEST_CASE("The engine gets the device's inputs with their Track switches",
     CHECK(ports[0].track);
     CHECK(ports[1].name == "Pads");
     CHECK_FALSE(ports[1].track);
+    CHECK(ports[0].offset_ms == 0.0);
+    CHECK(ports[1].offset_ms == 1.5);
 }
 
-TEST_CASE("The engine gets the device's outputs with their Sync switches",
-          "[app][midi][SYNC-1][SYNC-4]")
+TEST_CASE("The engine gets the device's outputs with their Sync switches and offsets",
+          "[app][midi][SYNC-1][SYNC-3][SYNC-4]")
 {
     MidiPortSettings settings;
-    REQUIRE(settings.set_choice(PortDirection::output, "Drums", {.sync = true}));
+    REQUIRE(settings.set_choice(PortDirection::output, "Drums",
+                                {.sync = true, .offset_tenths_ms = -1000}));
     // An input of the same name has its own switch.
     REQUIRE(settings.set_choice(PortDirection::input, "Synth", {.sync = true}));
 
@@ -153,4 +157,6 @@ TEST_CASE("The engine gets the device's outputs with their Sync switches",
     CHECK_FALSE(ports[0].sync);
     CHECK(ports[1].name == "Drums");
     CHECK(ports[1].sync);
+    CHECK(ports[0].offset_ms == 0.0);
+    CHECK(ports[1].offset_ms == -100.0);
 }
