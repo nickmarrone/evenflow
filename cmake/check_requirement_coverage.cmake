@@ -5,6 +5,9 @@
 # Run by CTest as `spec.coverage`:
 #   cmake -DSOURCE_DIR=<repo root> -P check_requirement_coverage.cmake
 
+# A script run on its own has the policies of no version unless it asks.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED SOURCE_DIR)
     message(FATAL_ERROR "SOURCE_DIR is not set")
 endif()
