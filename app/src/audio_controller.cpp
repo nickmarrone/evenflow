@@ -65,7 +65,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     // the outputs it has.
     if (!settings.problem()) {
         engine_.set_cv_outputs(settings.cv_outputs());
-        engine_.set_midi_outputs(settings.midi_outputs);
+        engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
         engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
         // Before the device starts or restarts, so prepare() starts them.
         engine_.set_render_threads(settings.render_threads);

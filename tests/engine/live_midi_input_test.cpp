@@ -75,7 +75,7 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_track_midi_output(one, MidiOutputTarget{.port = "Out 1", .channel = 1});
         project.set_track_midi_output(two, MidiOutputTarget{.port = "Out 2", .channel = 1});
-        engine.set_midi_outputs({"Out 1", "Out 2"});
+        engine.set_midi_outputs({{"Out 1"}, {"Out 2"}});
         engine.set_midi_inputs({{.name = "Keys"}, {.name = "Pads"}});
     }
     ~Rig() { device.stop(); }

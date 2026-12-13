@@ -86,7 +86,7 @@ struct Rig {
     Rig()
     {
         engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
-        engine.set_midi_outputs({"Synth", "Drums"});
+        engine.set_midi_outputs({{"Synth"}, {"Drums"}});
         PluginScanResult result;
         result.report.plugins = {found_plugin(Kind::recorder_instrument), found_plugin(Kind::crash),
                                  found_plugin(Kind::recorder_effect)};

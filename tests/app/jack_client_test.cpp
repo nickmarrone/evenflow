@@ -187,6 +187,8 @@ private:
             if (jack_midi_event_get(&event, buffer, n) == 0 && event.size == 3
                 && (event.buffer[0] & 0xF0U) == 0x90U && self.heard_notes_.size() < 1000) {
                 self.heard_notes_.emplace_back(event.time, event.buffer[1]);
+            } else if (event.size == 1 && self.heard_notes_.size() < 1000) {
+                self.heard_notes_.emplace_back(event.time, event.buffer[0]);
             }
         }
         return 0;
@@ -353,7 +355,7 @@ TEST_CASE("The JACK client tells the longest latency of what its outputs play in
 namespace {
 
 // Sends a note-on for pitch 60 on the first MIDI port, at frame 5 of every
-// block, and one for pitch 61 at the block's last frame.
+// block, a clock at frame 6, and a note-on for pitch 61 at the block's last frame.
 class NoteCallback final : public AudioCallback {
 public:
     void prepare(const AudioFormat&) override {}
@@ -366,8 +368,9 @@ public:
         for (evenflow::engine::MidiBuffer* port : block.midi_outputs) {
             port->clear();
         }
-        if (!block.midi_outputs.empty() && block.frames > 5) {
+        if (!block.midi_outputs.empty() && block.frames > 8) {
             block.midi_outputs[0]->push(5, evenflow::engine::MidiMessage::note_on(0, 60, 100));
+            block.midi_outputs[0]->push(6, evenflow::engine::MidiMessage::clock());
             block.midi_outputs[0]->push(block.frames - 1,
                                         evenflow::engine::MidiMessage::note_on(0, 61, 100));
         }
@@ -377,7 +380,8 @@ public:
 
 } // namespace
 
-TEST_CASE("MIDI notes reach a JACK MIDI port at their frames", "[app][jack][SYNC-6][TRK-12]")
+TEST_CASE("MIDI notes and clocks reach a JACK MIDI port at their frames",
+          "[app][jack][SYNC-1][SYNC-6][TRK-12]")
 {
     Probe probe;
     if (!probe.server_reachable()) {
@@ -390,11 +394,13 @@ TEST_CASE("MIDI notes reach a JACK MIDI port at their frames", "[app][jack][SYNC
                                                         .output_names = {"Main L", "Main R"},
                                                         .midi_output_names = {"Notes"}});
     const auto heard = probe.listen_to_midi(name + ":Notes");
-    REQUIRE(heard.size() >= 2);
-    // Each period carries the two notes, in order, at the frames asked for.
+    REQUIRE(heard.size() >= 3);
+    // Each period carries all three, in order, at the frames asked for, and the
+    // clock is one byte long.
     CHECK(heard[0] == std::pair<std::uint32_t, std::uint8_t>{5, 60});
-    CHECK(heard[1].second == 61);
-    CHECK(heard[1].first == jack_get_buffer_size(probe.client()) - 1);
+    CHECK(heard[1] == std::pair<std::uint32_t, std::uint8_t>{6, 0xF8});
+    CHECK(heard[2].second == 61);
+    CHECK(heard[2].first == jack_get_buffer_size(probe.client()) - 1);
 }
 
 namespace {

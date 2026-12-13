@@ -6,8 +6,9 @@
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_delay.hpp>
-#include <evenflow/engine/midi_input_port.hpp>
+#include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -223,14 +224,16 @@ public:
     // for a name that is not a CV output or a voltage that is not finite.
     void hold_cv_test_level(const std::string& name, std::optional<double> volts);
 
-    // The MIDI output ports of the device, by name, in the order of
-    // AudioBlock::midi_outputs (TRK-12). They are device settings, not the
-    // Project's (PRJ-5): a MIDI Track's output names the port it sends to, and
-    // the Project last handed over by update() is compiled again for them. A
+    // The MIDI output ports of the device, in the order of
+    // AudioBlock::midi_outputs: each one's name, which a MIDI Track's output
+    // names (TRK-12), and its Sync switch: a port that has it on sends clock
+    // while the transport plays (SYNC-1, see midi_clock.hpp). They are device
+    // settings, not the Project's (PRJ-5), and the Project last handed over by
+    // update() is compiled again for them. A
     // track whose port is not among them sends nothing. Throws
     // std::invalid_argument, changing nothing, for an empty name or a name used
     // twice.
-    void set_midi_outputs(std::vector<std::string> names);
+    void set_midi_outputs(std::vector<MidiOutputPort> ports);
 
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
@@ -565,7 +568,7 @@ private:
     };
     std::optional<Project> compiled_project_;
     std::vector<CvOutput> cv_outputs_;
-    std::vector<std::string> midi_outputs_;
+    std::vector<MidiOutputPort> midi_outputs_;
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
@@ -609,6 +612,7 @@ private:
     // Audio thread only once prepared: what each MIDI output port is still to
     // send, held back until the audio of the same time leaves (LAT-1).
     std::vector<MidiDelay> midi_delays_;
+    std::vector<MidiClock> midi_clocks_;
     std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.

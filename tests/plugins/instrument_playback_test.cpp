@@ -148,7 +148,7 @@ struct Rig {
         }
         project.set_launch_quantization(LaunchQuantization::none());
         (void)project.set_instrument(track, recorder(format));
-        engine.set_midi_outputs({"Synth"});
+        engine.set_midi_outputs({{"Synth"}});
         engine.set_plugin_hosting(hosting());
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
         engine.prepare(AudioFormat{.sample_rate = static_cast<double>(sample_rate),

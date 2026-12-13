@@ -48,8 +48,10 @@ void MidiDelay::process(MidiBuffer& port, std::uint32_t frames, std::size_t dela
 void MidiDelay::finish(MidiBuffer& port) noexcept EVENFLOW_REALTIME
 {
     for (; size_ != 0; drop_first()) {
-        if (!first().message.is_note_on()) {
-            port.push(0, first().message);
+        const MidiMessage& message = first().message;
+        if (message == MidiMessage::stop()
+            || (message.is_channel_message() && !message.is_note_on())) {
+            port.push(0, message);
         }
     }
 }

@@ -721,7 +721,7 @@ Overloaded(Functions...) -> Overloaded<Functions...>;
 
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
-                         std::span<const std::string> midi_ports,
+                         std::span<const MidiOutputPort> midi_ports,
                          std::span<const MidiInputPort> midi_inputs,
                          const PluginResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
@@ -731,6 +731,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
 {
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
+    }
+    for (const MidiOutputPort& port : midi_ports) {
+        sends_clock_.push_back(port.sync);
     }
     for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
         const CvOutput& output = cv_outputs[n];
@@ -859,7 +862,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // With an Instrument, the notes are for it alone (TRK-12).
         if (track.midi_output && track.instrument() == nullptr && track.pitch_gate() == nullptr) {
             // Where the track's output port is among the device's, if it is.
-            const auto port = std::ranges::find(midi_ports, track.midi_output->port);
+            const auto port = std::ranges::find(midi_ports, track.midi_output->port,
+                                                &MidiOutputPort::name);
             if (port != midi_ports.end()) {
                 node.midi_destination = MidiDestination{
                     .port = static_cast<std::int32_t>(port - midi_ports.begin()),

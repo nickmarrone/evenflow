@@ -138,3 +138,19 @@ TEST_CASE("The engine gets the device's inputs with their Track switches",
     CHECK(ports[1].name == "Pads");
     CHECK_FALSE(ports[1].track);
 }
+
+TEST_CASE("The engine gets the device's outputs with their Sync switches",
+          "[app][midi][SYNC-1][SYNC-4]")
+{
+    MidiPortSettings settings;
+    REQUIRE(settings.set_choice(PortDirection::output, "Drums", {.sync = true}));
+    // An input of the same name has its own switch.
+    REQUIRE(settings.set_choice(PortDirection::input, "Synth", {.sync = true}));
+
+    const auto ports = evenflow::app::engine_midi_outputs({"Synth", "Drums"}, settings);
+    REQUIRE(ports.size() == 2);
+    CHECK(ports[0].name == "Synth");
+    CHECK_FALSE(ports[0].sync);
+    CHECK(ports[1].name == "Drums");
+    CHECK(ports[1].sync);
+}

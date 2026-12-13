@@ -10,9 +10,10 @@
 
 namespace evenflow::engine {
 
-// One MIDI channel message, as the three bytes that go on the wire: a status
-// byte (the kind in the high nibble, the channel in the low one) and two data
-// bytes.
+// One MIDI message, as the three bytes that go on the wire: a status byte and two
+// data bytes. For a channel message the status byte has the kind in its high
+// nibble and the channel in its low one; the others here are those of the MIDI
+// clock (SYNC-1).
 struct MidiMessage {
     std::uint8_t status = 0;
     std::uint8_t data1 = 0;
@@ -31,16 +32,34 @@ struct MidiMessage {
         return {static_cast<std::uint8_t>(0x80U | (channel & 0x0FU)), pitch, velocity};
     }
 
+    [[nodiscard]] static constexpr MidiMessage clock() noexcept { return {0xF8, 0, 0}; }
+    [[nodiscard]] static constexpr MidiMessage start() noexcept { return {0xFA, 0, 0}; }
+    [[nodiscard]] static constexpr MidiMessage continue_playing() noexcept { return {0xFB, 0, 0}; }
+    [[nodiscard]] static constexpr MidiMessage stop() noexcept { return {0xFC, 0, 0}; }
+    // `sixteenths` (>= 0) after the beginning. The message has room for 16 384 of
+    // them, 1 024 bars of 4/4; from there it counts from 0 again, so that a
+    // follower keeps its place in the bar.
+    [[nodiscard]] static constexpr MidiMessage song_position(std::int64_t sixteenths) noexcept
+    {
+        return {0xF2, static_cast<std::uint8_t>(sixteenths % 128),
+                static_cast<std::uint8_t>(sixteenths / 128 % 128)};
+    }
+
     // How many of the three bytes the message uses on the wire: program change
-    // and channel pressure have one data byte, the others two.
+    // and channel pressure have one data byte, the other channel messages and
+    // Song Position two, and the rest of the clock's messages none.
     [[nodiscard]] constexpr std::size_t size() const noexcept
     {
+        if (status >= 0xF8U) {
+            return 1;
+        }
         const std::uint8_t kind = status & 0xF0U;
         return kind == 0xC0U || kind == 0xD0U ? 2 : 3;
     }
 
     [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
     [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
+    [[nodiscard]] constexpr bool is_channel_message() const noexcept { return status < 0xF0U; }
     [[nodiscard]] constexpr std::uint8_t channel() const noexcept { return status & 0x0FU; }
 
     friend constexpr bool operator==(const MidiMessage&, const MidiMessage&) noexcept = default;

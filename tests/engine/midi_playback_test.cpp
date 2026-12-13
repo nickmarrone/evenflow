@@ -121,7 +121,7 @@ struct Rig {
     {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 3});
-        engine.set_midi_outputs({"Synth", "Drums"});
+        engine.set_midi_outputs({{"Synth"}, {"Drums"}});
         engine.transport().set_tempo(tempo);
     }
     ~Rig() { device.stop(); }
@@ -616,7 +616,7 @@ TEST_CASE("Naming the ports after the Project was handed over applies to it", "[
     const ClipId clip = rig.clip(0, {note(60, 0, quarter)});
     rig.engine.set_midi_outputs({});
     rig.update();
-    rig.engine.set_midi_outputs({"Other", "Synth"});
+    rig.engine.set_midi_outputs({{"Other"}, {"Synth"}});
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(static_cast<std::size_t>(frame_of(quarter)) + 10);
 
@@ -624,8 +624,8 @@ TEST_CASE("Naming the ports after the Project was handed over applies to it", "[
     CHECK(rig.synth().empty());
     CHECK(rig.drums() == std::vector<Ev>{on(frame_of(0), 2, 60), off(frame_of(quarter), 2, 60)});
 
-    CHECK_THROWS_AS(rig.engine.set_midi_outputs({"A", "A"}), std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_midi_outputs({""}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_midi_outputs({{"A"}, {"A"}}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_midi_outputs({{""}}), std::invalid_argument);
 }
 
 TEST_CASE("A launch is quantized in ticks, so MIDI notes follow a change of tempo",

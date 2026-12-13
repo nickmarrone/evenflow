@@ -89,7 +89,7 @@ struct Rig {
         set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::gate, "Gate");
         set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::velocity, "Vel");
         engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Vel", 4, 10.0}});
-        engine.set_midi_outputs({"Synth"});
+        engine.set_midi_outputs({{"Synth"}});
     }
     ~Rig() { device.stop(); }
 

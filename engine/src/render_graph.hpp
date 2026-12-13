@@ -79,7 +79,7 @@
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
-#include <evenflow/engine/midi_input_port.hpp>
+#include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/published.hpp>
@@ -583,7 +583,7 @@ public:
     // with Repitch). UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
-                std::span<const std::string> midi_ports = {},
+                std::span<const MidiOutputPort> midi_ports = {},
                 std::span<const MidiInputPort> midi_inputs = {},
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
@@ -593,6 +593,11 @@ public:
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
     // The CV level devices that send to one of them.
     [[nodiscard]] std::span<const CvLevelNode> cv_levels() const noexcept { return cv_levels_; }
+    // Whether the MIDI output port at this index sends clock (SYNC-1).
+    [[nodiscard]] bool sends_clock(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < sends_clock_.size() && sends_clock_[port];
+    }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     // Audio thread, before a block: what the user asks for at tick `asked`, the
@@ -740,6 +745,7 @@ private:
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
+    std::vector<bool> sends_clock_; // for each MIDI output port
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};
