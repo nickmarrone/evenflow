@@ -293,6 +293,13 @@ public:
     // Switching a device to the state it is in does nothing.
     std::string set_device_enabled(const Target& target, engine::DeviceId device, bool enabled);
 
+    // ---- Reloading a plugin that crashed (PLG-12) ---------------------------
+
+    // Loads the Instrument or effect again, with its state from the last save or
+    // autosave. The others of its Sandbox stay crashed until they are reloaded
+    // too, so the one to blame can be found. No edit: it makes no undo step.
+    std::string reload_plugin(const Target& target, engine::DeviceId device);
+
     // ---- CV level devices (CV-20, CV-21) ------------------------------------
 
     // Adds a device after the others, sending 0 V to the first CV output there
@@ -378,7 +385,8 @@ private:
                                                    const std::optional<std::string>& name);
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device,
                                              const std::vector<engine::DeviceId>& missing,
-                                             const std::vector<engine::DeviceId>& loading) const;
+                                             const std::vector<engine::DeviceId>& loading,
+                                             const std::vector<engine::DeviceId>& crashed) const;
 
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.

@@ -154,6 +154,9 @@ public:
             media_.add_menu_items(menu);
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&problems_));
         };
+        // Plugins that crashed (PLG-12): reloaded together here, one by one on
+        // their track's chain.
+        problems_.on_crash_clicked = [&session] { (void)session.reload_crashed_plugins(); };
         // The detail area is taller for a MIDI clip's note editor.
         clip_.on_wanted_height_changed = [this] { resized(); };
         // Space plays and stops from wherever the user last clicked, so a click

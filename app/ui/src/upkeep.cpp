@@ -40,6 +40,7 @@ void Upkeep::follow_status()
     (void)status_.drain(engine_);
     (void)status_.drop_found_plugins(engine_);
     (void)status_.sync_plugin_state(engine_);
+    status_.sync_crashed_plugins(engine_, session_.project());
     (void)status_.sync_media(session_.project());
     const std::optional<std::string> autosave = session_.autosaver().last_error();
     status_.follow(engine::ProblemKind::autosave,

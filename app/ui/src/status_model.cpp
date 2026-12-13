@@ -47,7 +47,7 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::missing_plugin:
         return "A plugin is not installed (plugin " + subject + ")";
     case engine::ProblemKind::sandbox_crash:
-        return "A plugin's sandbox crashed (plugin " + subject + ")";
+        return "A plugin crashed: it is silent until it is reloaded (plugin " + subject + ")";
     case engine::ProblemKind::sandbox_late:
         return "The plugin sandbox was too slow: its plugins played silence";
     case engine::ProblemKind::lost_sync:
@@ -150,6 +150,37 @@ bool StatusModel::sync_plugin_state(engine::Engine& engine)
         changed = true;
     }
     return changed;
+}
+
+void StatusModel::sync_crashed_plugins(const engine::Engine& engine, const engine::Project& project)
+{
+    const std::vector<engine::DeviceId> crashed = engine.crashed_plugins();
+    // Its last late block may be heard of only after the crash itself.
+    if (std::exchange(crash_just_listed_, false)) {
+        resolve(engine::ProblemKind::sandbox_late);
+    }
+    if (crashed.empty()) {
+        follow(engine::ProblemKind::sandbox_crash, std::nullopt);
+        return;
+    }
+    const std::string why = "crashed or stopped answering";
+    std::string message = std::to_string(crashed.size()) + " plugins " + why
+                          + ": they are silent until they are reloaded. Click to reload them";
+    if (crashed.size() == 1) {
+        std::string name = "A plugin";
+        for (const engine::Track& track : project.tracks()) {
+            if (const auto* const plugin = track.device<engine::PluginDevice>(crashed.front())) {
+                name = plugin->name;
+            }
+        }
+        message = name + " " + why + ": it is silent until it is reloaded. Click to reload it";
+    }
+    const std::uint64_t before = revision_;
+    follow(engine::ProblemKind::sandbox_crash, message);
+    if (revision_ != before) {
+        resolve(engine::ProblemKind::sandbox_late);
+        crash_just_listed_ = true;
+    }
 }
 
 bool StatusModel::sync_media(const engine::Project& project)

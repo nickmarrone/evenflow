@@ -82,9 +82,16 @@ DevicePorts ChainModel::ports() const
 
 InstrumentStatus ChainModel::status_of(const engine::PluginDevice& device,
                                        const std::vector<engine::DeviceId>& missing,
-                                       const std::vector<engine::DeviceId>& loading) const
+                                       const std::vector<engine::DeviceId>& loading,
+                                       const std::vector<engine::DeviceId>& crashed) const
 {
     InstrumentStatus status = catalog_.status_of(device);
+    // It did play, whatever the catalogue says of it by now (PLG-12).
+    if (std::ranges::count(crashed, device.id) > 0) {
+        status.state = InstrumentStatus::State::crashed;
+        status.text = device.name + " (crashed: silent until reloaded)";
+        return status;
+    }
     // Installed, and still loading in the background (PLG-13).
     if (status.state == InstrumentStatus::State::ready
         && std::ranges::count(loading, device.id) > 0) {
@@ -132,6 +139,7 @@ ChainModel::View ChainModel::view() const
     const DevicePorts available = ports();
     const std::vector<engine::DeviceId> missing = engine_.missing_plugins();
     const std::vector<engine::DeviceId> loading = engine_.loading_plugins();
+    const std::vector<engine::DeviceId> crashed = engine_.crashed_plugins();
     const bool midi = track.kind == engine::TrackKind::midi;
 
     view.shown = true;
@@ -139,7 +147,7 @@ ChainModel::View ChainModel::view() const
     view.track_name = track.name;
     view.takes_instrument = midi;
     if (const engine::PluginDevice* const instrument = track.instrument()) {
-        view.instrument = status_of(*instrument, missing, loading);
+        view.instrument = status_of(*instrument, missing, loading, crashed);
         view.instrument_enabled = instrument->enabled;
         view.instrument_id = instrument->plugin_id;
         view.instrument_device = instrument->id;
@@ -196,7 +204,7 @@ ChainModel::View ChainModel::view() const
 
     view.takes_effects = !midi || track.instrument() != nullptr;
     for (const engine::PluginDevice* const effect : track.effects()) {
-        view.effects.push_back({effect->id, status_of(*effect, missing, loading), effect->enabled});
+        view.effects.push_back({effect->id, status_of(*effect, missing, loading, crashed), effect->enabled});
     }
 
     for (const engine::CvLevelDevice* const level : track.devices_of<engine::CvLevelDevice>()) {
@@ -611,6 +619,17 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
             plugin.enabled = enabled;
             return {};
         });
+}
+
+std::string ChainModel::reload_plugin(const Target& target, engine::DeviceId device)
+{
+    const engine::Track* const track = find(target);
+    if (track == nullptr || track->device<engine::PluginDevice>(device) == nullptr) {
+        return device_gone;
+    }
+    // Not crashed any more: it was reloaded meanwhile, so there is nothing to do.
+    (void)session_.reload_plugins({device});
+    return {};
 }
 
 // ---- CV level devices ---------------------------------------------------------

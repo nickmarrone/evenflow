@@ -76,6 +76,7 @@ void Autosaver::watch(fs::path folder, std::string saved_document, Time now)
     wait_idle(); // a write for the previous folder must not land after this
     folder_ = std::move(folder);
     last_document_ = std::move(saved_document);
+    states_held_.clear();
     next_ = now + interval_;
     clear_error();
 }
@@ -85,11 +86,13 @@ void Autosaver::unwatch()
     wait_idle();
     folder_.reset();
     last_document_.clear();
+    states_held_.clear();
 }
 
 void Autosaver::saved(std::string saved_document, Time now)
 {
     last_document_ = std::move(saved_document);
+    states_held_.clear();
     next_ = now + interval_;
     // Everything is in the saved document, so a failed recovery copy no
     // longer matters; one still being written tells by itself if it fails.
@@ -122,6 +125,7 @@ bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& 
         if (states.current) {
             if (std::optional<std::string> state = states.current(device)) {
                 state_files.emplace_back(std::move(name), std::move(*state));
+                states_held_.insert(device);
             }
         }
     }

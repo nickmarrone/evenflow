@@ -31,6 +31,8 @@ public:
     // Clicking a message about missing media (AUD-50) calls this, to offer the
     // link, where any other message is dismissed. The window sets it.
     std::function<void()> on_media_clicked;
+    // The same for plugins that crashed (PLG-12), to reload them.
+    std::function<void()> on_crash_clicked;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
