@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include "tool_window.hpp"
+#include "audio_settings_page.hpp"
 
 #include <evenflow/app/audio_session.hpp>
 #include <evenflow/app/audio_settings.hpp>
@@ -18,11 +18,9 @@
 
 namespace evenflow::app {
 
-class AudioSettingsPage;
-
 // Runs the app's audio: loads the user's audio settings, opens JACK or, with
-// no JACK server, ALSA (IO-1), shows the settings page (UI-10) and applies
-// changes while playing (IO-5). Trouble goes to the status, never a dialog
+// no JACK server, ALSA (IO-1), makes the settings window's audio page (UI-10)
+// and applies changes while playing (IO-5). Trouble goes to the status, never a dialog
 // (UI-22). The engine and the status must outlive it.
 class AudioController {
 public:
@@ -43,9 +41,9 @@ public:
     // Stops the audio and releases the engine.
     void stop() noexcept;
 
-    // The window with the audio settings page, brought forward (made on first
-    // use). It passes the keys it does not use to `keys`.
-    void show_settings(juce::KeyListener& keys);
+    // The audio page for the settings window: it shows and changes this
+    // controller's settings, so it must not outlive it. One at a time.
+    [[nodiscard]] std::unique_ptr<AudioSettingsPage> make_settings_page();
 
     // The settings the audio runs on: its CV outputs and MIDI ports are what a
     // track's chain can send to.
@@ -76,7 +74,7 @@ private:
     AudioSettings settings_;
     MidiPortSettings midi_port_settings_;
     juce::String status_line_ = "Audio not started";
-    std::unique_ptr<ToolWindow<AudioSettingsPage>> window_;
+    juce::Component::SafePointer<AudioSettingsPage> page_; // the settings window's
 };
 
 } // namespace evenflow::app

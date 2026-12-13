@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include "tool_window.hpp"
-
 #include <evenflow/app/plugin_settings_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -65,7 +63,5 @@ private:
     std::unique_ptr<juce::FileChooser> chooser_;
     bool was_scanning_ = false;
 };
-
-using PluginSettingsWindow = ToolWindow<PluginSettingsPage>;
 
 } // namespace evenflow::app

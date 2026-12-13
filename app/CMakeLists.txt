@@ -108,6 +108,8 @@ if(EVENFLOW_WITH_JACK)
         src/parameter_panel.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
+        src/general_settings_page.cpp
+        src/settings_pages.cpp
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/history_window.cpp
