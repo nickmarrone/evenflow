@@ -5,6 +5,7 @@
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
+#include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
@@ -90,8 +91,8 @@ struct TrackPlayback {
 // lock-free queue, read at the start of the next block; there they take
 // effect at once or wait, pending, for the next boundary of their launch
 // quantization, and then take effect on its exact sample (TR-10..12,
-// GRID-5). The tracks sum into Main, on the first two
-// outputs, in 64-bit accumulators (SIG-4); with nothing playing every block is
+// GRID-5). The tracks sum into Main, on the two outputs
+// chosen for it (TRK-13), in 64-bit accumulators (SIG-4); with nothing playing every block is
 // exact digital silence (SIG-3).
 //
 // A MIDI Track without an Instrument plays its clips out of the device's MIDI
@@ -213,10 +214,24 @@ public:
     // (CV-3), and the Project last handed over by update() is compiled again
     // for them. A CV output carries only CV: audio never reaches it (CV-1), and
     // an output nothing sends to sits at 0 V. Throws std::invalid_argument,
-    // changing nothing, for a channel below 2 (Main goes to the first two
-    // outputs, TRK-13), a span that is not a positive finite number of volts, an
-    // empty name, or a name or channel used twice.
+    // changing nothing, for one of Main's channels, a span that is not a
+    // positive finite number of volts, an empty name, or a name or channel used
+    // twice.
     void set_cv_outputs(std::vector<CvOutput> outputs);
+
+    // The two outputs Main goes to (TRK-13): the first two until it is told
+    // otherwise. They are a device setting too. Main moves between two blocks.
+    // Throws std::invalid_argument, changing nothing, if both are the same
+    // channel or one is a CV output.
+    void set_main_outputs(const MainOutputs& main);
+    [[nodiscard]] MainOutputs main_outputs() const noexcept
+    {
+        return main_outputs_.load(std::memory_order_relaxed);
+    }
+
+    // Both at once, so that each can take channels the other leaves. Throws as
+    // the two above do, changing nothing.
+    void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs);
 
     // Holds the CV output `name` at the raw voltage `volts`, calibration not
     // applied, whatever the Project asks, for the calibration flow (CV-3); an
@@ -569,6 +584,8 @@ private:
     std::atomic<bool> test_problem_requested_{false};
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
+    std::atomic<MainOutputs> main_outputs_{};
+    static_assert(std::atomic<MainOutputs>::is_always_lock_free);
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
     // Audio thread (and prepare()): the notes were ended after release().

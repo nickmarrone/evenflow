@@ -279,6 +279,15 @@ TEST_CASE("The metronome goes to Main or to a channel of its own", "[engine][TR-
     REQUIRE(clicks.size() == 1);
     CHECK(clicks[0].sample == 0); // the beat at 24 000 samples from the start
 
+    // Main takes the click with it to the outputs chosen for it (TRK-13).
+    rig.engine.metronome().set_output(Metronome::main_output);
+    rig.engine.set_main_outputs({2, 3});
+    const auto moved = renderer.render(24'000);
+    CHECK(clicks_in(moved[0]).empty());
+    CHECK(clicks_in(moved[1]).empty());
+    CHECK(clicks_in(moved[2]).size() == 1);
+    CHECK(clicks_in(moved[3]).size() == 1);
+
     // A channel the device does not have is silent, not an error.
     rig.engine.metronome().set_output(9);
     const auto missing = renderer.render(24'000);

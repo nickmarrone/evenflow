@@ -5,11 +5,14 @@
 #include "settings_text.hpp"
 
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <locale>
 #include <set>
 #include <sstream>
@@ -35,6 +38,12 @@ bool parse_uint(std::string_view text, std::uint64_t& value)
     const auto* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, value);
     return result.ec == std::errc{} && result.ptr == end;
+}
+
+// The number of a channel, as far as it can be one of a device's.
+bool parse_channel(std::string_view text, std::uint64_t& value)
+{
+    return parse_uint(text, value) && value <= std::numeric_limits<std::uint16_t>::max();
 }
 
 std::string exact_text(double value)
@@ -359,6 +368,47 @@ std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
     return outputs_by_name;
 }
 
+std::vector<StereoPair> AudioSettings::main_output_choices() const
+{
+    std::vector<StereoPair> choices;
+    constexpr engine::MainOutputs first{};
+    const auto is_first = [&](const StereoPair& pair) {
+        return pair.left == first.left && pair.right == first.right;
+    };
+    if (!outputs.is_cv(first.left) && !outputs.is_cv(first.right)) {
+        const auto pair = std::ranges::find_if(outputs.pairs(), is_first);
+        if (pair != outputs.pairs().end()) {
+            choices.push_back(*pair);
+        } else if (outputs.count() > first.left) {
+            std::string name = outputs.names()[first.left];
+            if (outputs.count() > first.right) {
+                name += " + " + outputs.names()[first.right];
+            }
+            choices.push_back({std::move(name), first.left, first.right});
+        }
+    }
+    std::ranges::copy_if(outputs.pairs(), std::back_inserter(choices),
+                         [&](const StereoPair& pair) { return !is_first(pair); });
+    return choices;
+}
+
+engine::MainOutputs AudioSettings::main_outputs() const
+{
+    const bool is_pair = std::ranges::any_of(outputs.pairs(), [this](const StereoPair& pair) {
+        return pair.left == main_output.left && pair.right == main_output.right;
+    });
+    return is_pair ? main_output : engine::MainOutputs{};
+}
+
+std::int32_t AudioSettings::metronome_channel() const
+{
+    if (!metronome_output || *metronome_output >= outputs.count()
+        || outputs.is_cv(*metronome_output)) {
+        return engine::Metronome::main_output;
+    }
+    return static_cast<std::int32_t>(*metronome_output);
+}
+
 std::optional<std::string> AudioSettings::problem() const
 {
     for (std::size_t n = 0; n < cv_calibrations.size(); ++n) {
@@ -409,10 +459,15 @@ std::optional<std::string> AudioSettings::problem() const
         return "more than " + std::to_string(engine::Engine::max_midi_inputs)
                + " MIDI input ports";
     }
-    // Main goes to the first two outputs (TRK-13), so they carry audio.
+    // Main's outputs carry audio (TRK-13).
+    if (main_output.left == main_output.right) {
+        return "outputs: Main needs two different outputs";
+    }
+    const engine::MainOutputs main = main_outputs();
     for (const auto& mark : outputs.cv_marks()) {
-        if (mark.channel < 2) {
-            return "outputs: Main uses the first two outputs, so they cannot be CV outputs";
+        if (main.contains(static_cast<std::uint32_t>(mark.channel))) {
+            return "outputs: Main goes to \"" + outputs.names()[mark.channel]
+                   + "\", so it cannot be a CV output";
         }
     }
     return std::nullopt;
@@ -430,6 +485,11 @@ std::string to_text(const AudioSettings& settings)
     out << "render_threads\t" << settings.render_threads << '\n';
     write_layout(out, "input", settings.inputs);
     write_layout(out, "output", settings.outputs);
+    out << "main_output\t" << settings.main_output.left << '\t' << settings.main_output.right
+        << '\n';
+    if (settings.metronome_output) {
+        out << "metronome_output\t" << *settings.metronome_output << '\n';
+    }
     for (const auto& entry : settings.cv_calibrations) {
         out << "cv_calibration\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
             << exact_text(entry.calibration.offset_volts) << '\t'
@@ -489,6 +549,19 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 return fail("the render thread count is not a number");
             }
             settings.render_threads = static_cast<std::size_t>(number);
+        } else if (key == "main_output") {
+            std::uint64_t right = 0;
+            if (fields.size() != 3 || !parse_channel(fields[1], number)
+                || !parse_channel(fields[2], right)) {
+                return fail("Main's outputs are not two channel numbers");
+            }
+            settings.main_output = {static_cast<std::uint32_t>(number),
+                                    static_cast<std::uint32_t>(right)};
+        } else if (key == "metronome_output") {
+            if (fields.size() != 2 || !parse_channel(fields[1], number)) {
+                return fail("the metronome's output is not a channel number");
+            }
+            settings.metronome_output = static_cast<std::size_t>(number);
         } else if (key == "input" || key == "output") {
             if (fields.size() != 2) {
                 return fail("a channel line needs a name");

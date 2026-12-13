@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/main_outputs.hpp>
 
 #include <array>
 #include <cstddef>
@@ -165,8 +166,26 @@ struct AudioSettings {
     // 0 for the engine's default, one per core less one; the user can lower
     // it. At most engine::WorkerPool::max_threads.
     std::size_t render_threads = 0;
+    // The outputs the user chose for Main (TRK-13). It goes there while they
+    // are one of main_output_choices(): see main_outputs().
+    engine::MainOutputs main_output{};
+    // The output channel the user gave the metronome (TR-7), or nothing for
+    // Main. It goes there while that is an audio output: see
+    // metronome_channel().
+    std::optional<std::size_t> metronome_output;
 
     AudioSettings();
+
+    // Where Main can go (TRK-13): the first two outputs, unless one is CV, and
+    // each other stereo pair, by name. The first two go by their own names
+    // while they are not a pair.
+    [[nodiscard]] std::vector<StereoPair> main_output_choices() const;
+    // Where Main goes: the outputs chosen, or the first two once the chosen
+    // pair is gone.
+    [[nodiscard]] engine::MainOutputs main_outputs() const;
+    // Where the metronome goes, as Metronome::set_output() takes it: the
+    // output chosen, or Main once that is gone or CV.
+    [[nodiscard]] std::int32_t metronome_channel() const;
 
     // The calibration of the CV output `output` on this settings' device;
     // uncalibrated (offset 0, gain 1) if there is none.
