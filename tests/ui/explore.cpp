@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -109,6 +110,15 @@ void work(AppWindow& app, const std::string& step)
     } else if (verb == "scroll") {
         const auto [path, notches] = split(rest, " by ");
         app.scroll(path_of(path), std::stoi(notches));
+    } else if (verb == "drop") { // drop <path>: a tone or, for a MIDI file, a bar of notes
+        const std::filesystem::path file =
+            app.home() / (rest.find("MIDI") == std::string::npos ? "tone.wav" : "notes.mid");
+        if (file.extension() == ".wav") {
+            write_tone(file, 4.0);
+        } else {
+            write_midi(file);
+        }
+        app.drop_file(file, path_of(rest));
     } else if (verb == "close") {
         app.close_window(rest);
     } else if (verb == "pause") {

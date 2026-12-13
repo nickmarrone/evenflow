@@ -741,7 +741,7 @@ private:
             if (settings_window_ == nullptr) {
                 update_midi_ports();
                 settings_window_ = std::make_unique<SettingsWindow>(
-                    "Settings", *commands_.getKeyMappings(), audio_.make_settings_page(),
+                    "Settings", *window_, *commands_.getKeyMappings(), audio_.make_settings_page(),
                     std::make_unique<MidiPortSettingsPage>(*midi_ports_),
                     std::make_unique<PluginSettingsPage>(*plugin_settings_),
                     std::make_unique<GeneralSettingsPage>(
@@ -789,7 +789,7 @@ private:
             if (history_window_ == nullptr) {
                 history_model_ = std::make_unique<HistoryModel>(*session_);
                 history_window_ = std::make_unique<HistoryWindow>(
-                    "History", *commands_.getKeyMappings(), *history_model_,
+                    "History", *window_, *commands_.getKeyMappings(), *history_model_,
                     [this] { commands_.commandStatusChanged(); });
             }
             history_window_->bring_forward();

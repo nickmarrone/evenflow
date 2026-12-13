@@ -646,9 +646,22 @@ void AppWindow::hover(const Path& path)
     desktop_->move_to(part(path).centre());
 }
 
-void AppWindow::press(const std::string& keys)
+void AppWindow::wait_for_keyboard()
 {
     desktop_->give_keyboard_to_the_top();
+    // A window just opened takes a moment to get it. A plugin's window, which
+    // the app knows nothing of, may have it for longer.
+    (void)support::wait_until(
+        [this] {
+            const Look now = look();
+            return std::ranges::any_of(now.parts(), &Part::focused);
+        },
+        500ms);
+}
+
+void AppWindow::press(const std::string& keys)
+{
+    wait_for_keyboard();
     const std::vector<std::string> names = split_keys(keys);
     for (const std::string& key : names) {
         desktop_->key_down(key);
@@ -662,7 +675,7 @@ void AppWindow::press(const std::string& keys)
 
 void AppWindow::type(const std::string& text)
 {
-    desktop_->give_keyboard_to_the_top();
+    wait_for_keyboard();
     for (const char character : text) {
         desktop_->type(character);
         std::this_thread::sleep_for(5ms);
@@ -674,7 +687,11 @@ void AppWindow::enter(const Path& field, const std::string& text)
     click(field);
     std::this_thread::sleep_for(50ms);
     press("ctrl+a");
-    type(text);
+    if (text.empty()) {
+        press("delete");
+    } else {
+        type(text);
+    }
     press("return");
 }
 

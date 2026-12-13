@@ -187,6 +187,7 @@ private:
     [[nodiscard]] Desktop::Window find_window(const std::string& title) const;
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
+    void wait_for_keyboard();
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);
     void drag_points(Point from, Point to, const std::string& held);

@@ -62,8 +62,8 @@ public:
     // As a window manager does when a window is clicked: brings the one at the
     // point to the front and gives it the keyboard.
     void activate_window_at(Point at);
-    // As a window manager does when a window closes: the keyboard goes to the one
-    // on top, if no window has it.
+    // As a window manager does when a window opens or closes: the keyboard goes
+    // to the new one, or to the one on top if no window has it.
     void give_keyboard_to_the_top();
 
     // Drops a file on the window at the point, as a file manager does.

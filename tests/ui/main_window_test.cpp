@@ -197,6 +197,18 @@ TEST_CASE("The history list jumps to any step", "[ui][PRJ-32]")
     app.wait_for({"window:History", "Change Tempo, undone"});
 }
 
+TEST_CASE("A click in the main window leaves the other windows above it", "[ui][UI-1]")
+{
+    AppWindow app;
+    app.press("ctrl+comma");
+    app.wait_for({"window:Settings"});
+    app.move_window("Settings", {100, 300}); // beside the Transport and most of the Grid
+    app.click({"Mixer", "Audio 1 mute"});
+    app.wait_until({"Mixer", "Audio 1 mute"}, "is on", [](const Part& part) { return part.on; });
+    CHECK(app.window_titles()
+          == std::vector<std::string>{"Untitled - Evenflow", "Settings"}); // the topmost last
+}
+
 TEST_CASE("The window can be made smaller and larger", "[ui][UI-1]")
 {
     AppWindow app;

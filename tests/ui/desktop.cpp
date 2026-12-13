@@ -13,9 +13,11 @@
 #include <X11/keysym.h>
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace evenflow::test::ui {
 
@@ -118,6 +120,7 @@ struct Desktop::Impl {
     XTest xtest;
     support::Xvfb server;
     ::Display* display;
+    std::vector<Window> seen; // the windows there were when the keyboard was last given
 };
 
 Desktop::Desktop() : impl_(std::make_unique<Impl>()) {}
@@ -236,6 +239,7 @@ void Desktop::resize_window(std::uint64_t window, Point size)
 void Desktop::activate_window_at(Point at)
 {
     const auto all = windows();
+    impl_->seen = all;
     for (auto window = all.rbegin(); window != all.rend(); ++window) {
         XWindowAttributes area{};
         if (XGetWindowAttributes(impl_->display, window->id, &area) == 0 || at.x < area.x
@@ -248,6 +252,14 @@ void Desktop::activate_window_at(Point at)
         // Menus have no title, and leave the keyboard where it is.
         if (!window->title.empty() && has != window->id) {
             XRaiseWindow(impl_->display, window->id);
+            // As a window manager does, with the windows that stay above it.
+            for (const Window& other : all) {
+                ::Window below = None;
+                if (XGetTransientForHint(impl_->display, other.id, &below) != 0
+                    && below == window->id) {
+                    XRaiseWindow(impl_->display, other.id);
+                }
+            }
             XSetInputFocus(impl_->display, window->id, RevertToPointerRoot, CurrentTime);
             XSync(impl_->display, False);
         }
@@ -257,17 +269,28 @@ void Desktop::activate_window_at(Point at)
 
 void Desktop::give_keyboard_to_the_top()
 {
+    const auto all = windows();
+    const auto give = [this](const Window& window) {
+        XSetInputFocus(impl_->display, window.id, RevertToPointerRoot, CurrentTime);
+        XSync(impl_->display, False);
+    };
+    const auto was_there = std::exchange(impl_->seen, all);
+    for (auto window = all.rbegin(); window != all.rend(); ++window) {
+        if (!window->title.empty()
+            && std::ranges::find(was_there, window->id, &Window::id) == was_there.end()) {
+            give(*window);
+            return;
+        }
+    }
     ::Window has = None;
     int revert = 0;
     XGetInputFocus(impl_->display, &has, &revert);
     if (has != None && has != static_cast<::Window>(PointerRoot) && has != impl_->root()) {
         return;
     }
-    const auto all = windows();
     for (auto window = all.rbegin(); window != all.rend(); ++window) {
         if (!window->title.empty()) {
-            XSetInputFocus(impl_->display, window->id, RevertToPointerRoot, CurrentTime);
-            XSync(impl_->display, False);
+            give(*window);
             return;
         }
     }

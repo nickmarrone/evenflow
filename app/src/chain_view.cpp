@@ -1544,7 +1544,7 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
     try {
         if (parameter_window_ == nullptr) {
             parameter_window_ =
-                std::make_unique<ParameterWindow>("Parameters", keys_, parameters_);
+                std::make_unique<ParameterWindow>("Parameters", *this, keys_, parameters_);
         }
         const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
         parameters_.open(device, track + title);
