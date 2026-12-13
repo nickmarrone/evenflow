@@ -113,7 +113,20 @@ struct Rig {
     void notice_crash()
     {
         (void)render(2 * block);
-        REQUIRE(engine.poll_plugins());
+        REQUIRE(take_in_crash());
+    }
+
+    // The system may take a moment to end a process that crashed.
+    bool take_in_crash()
+    {
+        const auto give_up = std::chrono::steady_clock::now() + 10s;
+        while (!engine.poll_plugins()) {
+            if (std::chrono::steady_clock::now() > give_up) {
+                return false;
+            }
+            std::this_thread::sleep_for(1ms);
+        }
+        return true;
     }
 
     // The process the last instance of the plugin opened in.
@@ -185,7 +198,7 @@ TEST_CASE("A plugin that crashes during playback goes silent, and a reload resto
     REQUIRE(tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "crash").size() == 1);
 
     // Shown as crashed, not as missing or loading.
-    REQUIRE(rig.engine.poll_plugins());
+    REQUIRE(rig.take_in_crash());
     CHECK(rig.engine.crashed_plugins() == std::vector{crash});
     CHECK(rig.engine.missing_plugins().empty());
     CHECK(rig.engine.loading_plugins().empty());
