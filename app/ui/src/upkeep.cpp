@@ -48,6 +48,8 @@ void Upkeep::follow_status()
     }
     (void)status_.drain(engine_);
     (void)status_.drop_found_plugins(engine_);
+    // The transport says it has lost the clock before the engine reports it.
+    (void)status_.drop_regained_clock(engine_.transport().state());
     (void)status_.sync_plugin_state(engine_);
     status_.sync_crashed_plugins(engine_, session_.project());
     (void)status_.sync_media(session_.project());

@@ -554,23 +554,33 @@ void ClockNode::render(const TransportBlock& transport, std::size_t first, std::
         playing = {}; // 0 V at once (CV-33)
         return;
     }
+    // Where in these frames playing starts (SYNC-12).
+    const std::size_t lead_in = std::max<std::size_t>(transport.lead_in(), first) - first;
+    if (lead_in >= count) {
+        playing = {};
+        return;
+    }
+    if (lead_in > 0) {
+        playing = {};
+    }
     render_pulses(transport, first, count, seconds_per_frame, clock);
-    render_reset(transport.starts() && first == 0, count, seconds_per_frame, reset);
-    raise(run, 0, count);
+    const bool starts = transport.starts() && transport.lead_in() >= first;
+    render_reset(starts, lead_in, count, seconds_per_frame, reset);
+    raise(run, lead_in, count);
 }
 
-void ClockNode::render_reset(bool starts, std::size_t count, double seconds_per_frame,
-                             double* volts) noexcept EVENFLOW_REALTIME
+void ClockNode::render_reset(bool starts, std::size_t from, std::size_t count,
+                             double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME
 {
-    std::size_t from = 0;
+    std::size_t rise = from;
     if (starts) {
         // One still high drops for a frame first, so that this one rises too.
-        from = playing.reset_left > 0 ? 1 : 0;
+        rise += playing.reset_left > 0 ? 1 : 0;
         playing.reset_left = frames_of(settings.reset_width_ms, seconds_per_frame);
     }
-    const std::size_t to = std::min<std::size_t>(playing.reset_left, count);
-    raise(volts, from, to);
-    playing.reset_left -= static_cast<std::uint32_t>(to);
+    const std::size_t to = std::min<std::size_t>(from + playing.reset_left, count);
+    raise(volts, rise, to);
+    playing.reset_left -= static_cast<std::uint32_t>(to - from);
 }
 
 void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first,
@@ -753,6 +763,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const MidiInputPort& port : midi_inputs) {
         if (port.sync) {
             clock_source_ = midi_input_delays_.size();
+            clock_offset_ = frames_of(port.offset_ms);
         }
         midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
@@ -1033,7 +1044,8 @@ void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME
     }
 }
 
-void RenderGraph::launch_clip(TrackId track, ClipId clip, Tick asked) noexcept EVENFLOW_REALTIME
+void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
 {
     TrackNode* const node = find(track);
     if (node == nullptr) {
@@ -1046,14 +1058,15 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, Tick asked) noexcept E
     }
 }
 
-void RenderGraph::stop_track(TrackId track, Tick asked) noexcept EVENFLOW_REALTIME
+void RenderGraph::stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
     if (TrackNode* const node = find(track)) {
         node->playing.player.stop(asked, project_step_);
     }
 }
 
-void RenderGraph::launch_scene(SceneId scene, Tick asked) noexcept EVENFLOW_REALTIME
+void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
 {
     for (const SceneNode& node : scenes_) {
         if (node.id != scene) {

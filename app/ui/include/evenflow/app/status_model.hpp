@@ -4,6 +4,7 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/transport.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,10 @@ public:
     // Removes the missing plugins the engine no longer misses: found by a scan
     // since, replaced, or taken out of the Project. Returns whether any were.
     bool drop_found_plugins(const engine::Engine& engine);
+
+    // Removes the lost clock once the transport is in time with it again, or has
+    // stopped (SYNC-13). Returns whether it was listed.
+    bool drop_regained_clock(const engine::TransportState& transport);
 
     // Lists the plugins that loaded without their state (PRJ-13): its file could
     // not be read, or the plugin refused it, so they are at their defaults;

@@ -30,6 +30,7 @@ void ClockTempo::prepare(double sample_rate) noexcept EVENFLOW_REALTIME
 {
     sample_rate_ = sample_rate;
     count_ = 0;
+    latest_ = 0.0;
     jitter_ = 0.0;
     period_ = 0.0;
     error_ = 0.0;
@@ -46,6 +47,7 @@ void ClockTempo::clock(std::int64_t frame) noexcept EVENFLOW_REALTIME
         --count_;
     }
     arrivals_[count_++] = frame;
+    latest_ = static_cast<double>(frame);
     if (count_ < least) {
         return;
     }
@@ -68,6 +70,8 @@ void ClockTempo::clock(std::int64_t frame) noexcept EVENFLOW_REALTIME
     // change would first be taken for a small one.
     const std::size_t points = count_ >= 2 * least + recent ? count_ - recent : count_;
     const Line line = fit(points);
+    latest_ = static_cast<double>(arrivals_[0]) + line.middle
+              + (static_cast<double>(count_ - 1) - line.centre) * line.period;
     const double deviation = std::max(jitter_ / 2.0, rounding);
     const double error = deviation / std::sqrt(line.squares);
     if (line.period > 0.0

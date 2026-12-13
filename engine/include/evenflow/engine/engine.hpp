@@ -6,8 +6,8 @@
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
-#include <evenflow/engine/clock_tempo.hpp>
 #include <evenflow/engine/midi_clock.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
@@ -531,10 +531,10 @@ private:
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
-    // Once for each block: the tempo of the clock that came in on the MIDI input
-    // port `source`, if there is one and it is known (SYNC-10).
-    [[nodiscard]] std::optional<Tempo> follow_clock(const AudioBlock& block,
-                                                    std::optional<std::size_t> source) noexcept
+    // Once for each block: the clock source `graph` has, after it took in the block,
+    // or null (SYNC-10).
+    [[nodiscard]] const IncomingClock* follow_clock(const AudioBlock& block,
+                                                    const RenderGraph* graph) noexcept
         EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
@@ -631,8 +631,10 @@ private:
     // Audio thread only once prepared: the clock source (SYNC-10). Its index, if
     // there is one; the tempo of its clock; and the frames since prepare().
     std::optional<std::size_t> clock_source_;
-    ClockTempo clock_tempo_;
-    std::int64_t frames_processed_ = 0;
+    IncomingClock incoming_clock_;
+    // Its messages in the block, as late as the port's offset makes them (SYNC-3).
+    MidiBuffer clock_messages_;
+    MidiDelay clock_delay_;
     std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.

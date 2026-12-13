@@ -283,8 +283,8 @@ TEST_CASE("A song position counts on past the room the message has", "[engine][S
     MidiBuffer port;
     const Tick sixteenth = MidiClock::ticks_per_sixteenth;
     const Tick tick = 16384 * sixteenth + 1;
-    const TransportBlock block(true, true, TickPosition{.tick = tick, .fraction = 0},
-                               TickRate(48'000, Tempo{}), 1, tick, tick + 1);
+    const TransportBlock block(true, TickPosition{.tick = tick, .fraction = 0},
+                               TickRate(48'000, Tempo{}), 1, tick, tick + 1, {.starts = true});
     clock.process(block, true, port);
     REQUIRE(port.size() == 1);
     CHECK(port.events()[0].message == MidiMessage::song_position(1));

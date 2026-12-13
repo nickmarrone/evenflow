@@ -320,7 +320,7 @@ struct ClockNode {
 private:
     void render_pulses(const TransportBlock& transport, std::size_t first, std::size_t count,
                        double seconds_per_frame, double* volts) noexcept EVENFLOW_REALTIME;
-    void render_reset(bool starts, std::size_t count, double seconds_per_frame,
+    void render_reset(bool starts, std::size_t from, std::size_t count, double seconds_per_frame,
                       double* volts) noexcept EVENFLOW_REALTIME;
     // How many frames a pulse stays high when the pulse period is `period_frames`
     // long (CV-31): its width, at least one frame. render() cuts it short where
@@ -616,18 +616,26 @@ public:
     {
         return clock_source_;
     }
+    // How many frames later than they arrive its messages count, or with a minus
+    // earlier (SYNC-3).
+    [[nodiscard]] std::int64_t clock_offset() const noexcept EVENFLOW_REALTIME
+    {
+        return clock_offset_;
+    }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     // Audio thread, before a block: what the user asks for at tick `asked`, the
     // block's first. It takes effect on the next boundary from there of its
-    // launch quantization, or at once without any (TR-12). Nothing happens for
-    // an id the graph does not have.
-    void launch_clip(TrackId track, ClipId clip, Tick asked) noexcept EVENFLOW_REALTIME;
+    // launch quantization, or at once without any (TR-12). Without `asked` the
+    // transport is stopped, and it waits for that to play (TR-3). Nothing happens
+    // for an id the graph does not have.
+    void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
     // With the Project's launch quantization (GRID-3).
-    void stop_track(TrackId track, Tick asked) noexcept EVENFLOW_REALTIME;
+    void stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // As one action (GRID-10, GRID-11): every launch and stop waits for the same
     // boundary, with the Project's launch quantization.
-    void launch_scene(SceneId scene, Tick asked) noexcept EVENFLOW_REALTIME;
+    void launch_scene(SceneId scene, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -772,6 +780,7 @@ private:
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::optional<std::size_t> clock_source_;
+    std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};

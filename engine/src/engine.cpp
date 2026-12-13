@@ -46,8 +46,8 @@ void Engine::prepare(const AudioFormat& format)
     live_midi_->prepare(format.midi_input_ports);
     midi_delays_.assign(format.midi_output_ports, MidiDelay{});
     midi_clocks_.assign(format.midi_output_ports, MidiClock{});
-    clock_tempo_.prepare(rate);
-    frames_processed_ = 0;
+    incoming_clock_.prepare(rate);
+    clock_delay_ = MidiDelay{};
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -133,25 +133,36 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     performance_.end_block(begin, block.frames);
 }
 
-std::optional<Tempo> Engine::follow_clock(const AudioBlock& block,
-                                          std::optional<std::size_t> source) noexcept
-    EVENFLOW_REALTIME
+const IncomingClock* Engine::follow_clock(const AudioBlock& block,
+                                          const RenderGraph* graph) noexcept EVENFLOW_REALTIME
 {
+    const std::optional<std::size_t> source =
+        graph != nullptr ? graph->clock_source() : std::nullopt;
+    clock_messages_.clear();
     if (source != clock_source_) {
         clock_source_ = source;
-        clock_tempo_.prepare(device_rate_);
+        incoming_clock_.prepare(device_rate_);
+        // What waits of the other source's is not for this one.
+        clock_delay_.finish(clock_messages_);
+        clock_messages_.clear();
     }
-    const std::int64_t first = frames_processed_;
-    frames_processed_ += block.frames;
-    if (!source || *source >= block.midi_inputs.size()) {
-        return std::nullopt;
+    if (!source) {
+        return nullptr;
     }
-    for (const MidiEvent& event : block.midi_inputs[*source]->events()) {
-        if (event.message == MidiMessage::clock()) {
-            clock_tempo_.clock(first + event.frame);
+    if (*source < block.midi_inputs.size()) {
+        for (const MidiEvent& event : block.midi_inputs[*source]->events()) {
+            if (event.frame < block.frames && event.message.is_clock_message()) {
+                clock_messages_.push(event.frame, event.message);
+            }
         }
     }
-    return clock_tempo_.tempo();
+    const std::int64_t offset = graph->clock_offset();
+    clock_delay_.process(clock_messages_, block.frames,
+                         static_cast<std::size_t>(std::max<std::int64_t>(0, offset)));
+    // It cannot have come before it did, but it can count as if it had.
+    incoming_clock_.process(clock_messages_.events(), block.frames,
+                            static_cast<double>(std::max<std::int64_t>(0, -offset)));
+    return &incoming_clock_;
 }
 
 void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -159,16 +170,23 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     graphs_.take_offered(fade_frames_);
     RenderGraph* const current = graphs_.playing();
     // The transport runs whether or not anything plays (TR-1).
-    const TransportBlock transport = transport_.process(
-        block.frames,
-        follow_clock(block, current != nullptr ? current->clock_source() : std::nullopt));
+    const TransportBlock transport =
+        transport_.process(block.frames, follow_clock(block, current));
     // How far stretched clips move on in their clips with each frame (AUD-10).
     ticks_per_frame_ = transport.rate().ticks_per_sample();
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
     }
+    if (transport.loses_clock()) {
+        post_problem({ProblemKind::lost_sync, 0, 0});
+    }
 
+    if (current != nullptr) {
+        for (TrackNode& track : current->tracks()) {
+            track.playing.player.follow_transport(transport);
+        }
+    }
     apply_commands(transport);
     apply_previews();
     apply_bends();
@@ -729,10 +747,11 @@ void Engine::update_mixer(const Project& project) noexcept
 
 bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
 {
-    // A launch while stopped starts the transport (TR-3). The play command
+    // A launch while stopped starts the transport (TR-3), or waits for the clock
+    // source to do so. The play command
     // goes first, so the audio thread sees it no later than the launch, or
     // at worst one block later (see deferred_).
-    if (!transport_.play()) {
+    if (!transport_.play_for_launch()) {
         return false;
     }
     return commands_.try_push(
@@ -741,7 +760,7 @@ bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
 
 bool Engine::launch_scene(SceneId scene) noexcept
 {
-    if (!transport_.play()) {
+    if (!transport_.play_for_launch()) {
         return false;
     }
     return commands_.try_push(
@@ -827,7 +846,8 @@ void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 
 void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
-    const bool playing = transport.playing();
+    // While launches wait for the clock source, the tracks keep them.
+    const bool playing = transport.playing() || transport.launches_wait();
     // Commands held from the last block: by now the transport plays if a
     // launch started it, or a Stop came after them and they are dropped.
     const std::size_t held = deferred_count_;
@@ -855,7 +875,8 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     if (graph == nullptr) {
         return;
     }
-    const Tick asked = transport.first_tick();
+    const std::optional<Tick> asked =
+        transport.playing() ? std::optional(transport.first_tick()) : std::nullopt;
     switch (command.kind) {
     case ClipCommand::Kind::launch: graph->launch_clip(command.track, command.clip, asked); break;
     case ClipCommand::Kind::stop: graph->stop_track(command.track, asked); break;

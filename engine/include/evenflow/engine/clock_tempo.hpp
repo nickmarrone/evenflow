@@ -33,6 +33,16 @@ public:
     // line begins again and the tempo stays until it is known.
     void clock(std::int64_t frame) noexcept EVENFLOW_REALTIME;
 
+    // The clocks to come are not in line with those so far, though the tempo may
+    // well be the same: the line begins again and the tempo stays until it is known.
+    void begin_again() noexcept EVENFLOW_REALTIME { count_ = 0; }
+
+    // When the latest clock was due: where the line has it, once there is one. There
+    // has been a clock.
+    [[nodiscard]] double latest() const noexcept EVENFLOW_REALTIME { return latest_; }
+    // The frames between clocks at the tempo told; 0 while there is none.
+    [[nodiscard]] double period() const noexcept EVENFLOW_REALTIME { return period_; }
+
     // Nothing until there have been enough clocks to tell.
     [[nodiscard]] std::optional<Tempo> tempo() const noexcept EVENFLOW_REALTIME { return tempo_; }
 
@@ -63,6 +73,7 @@ private:
     double sample_rate_ = 48'000.0;
     std::array<std::int64_t, most> arrivals_{};
     std::size_t count_ = 0;
+    double latest_ = 0.0;
     double jitter_ = 0.0; // the most unevenness lately, in frames
     double period_ = 0.0; // frames between the clocks of the tempo told; 0 if there is none
     double error_ = 0.0;  // how far off that period may have been, as a standard deviation

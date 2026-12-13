@@ -5,6 +5,7 @@
 - **TR-1** One transport drives the Project. While it runs, a single musical position advances, whether or not any clip plays. Stopping every clip does not stop the transport.
 - **TR-2** Stop halts playback. Stop while already stopped returns the position to the start (tick 0).
 - **TR-3** Launching a clip or a Scene while the transport is stopped starts the transport *(proposed)*; with MIDI clock following on, the launch waits for the clock to start ([SYNC-12](07-cv-and-sync.md)).
+  - *Detail (proposed).* What waits for the clock is shown as waiting, and takes its boundary from where the clock starts. Stop cancels it, as does turning the clock source off; Play starts it without the clock.
 - **TR-4** Tempo: 20–999 BPM, default 120, settable to 0.01 BPM. Changing tempo while playing takes effect at once.
 - **TR-5** Time signature: numerator 1–99 over 1, 2, 4, 8 or 16; default 4/4. One signature for the whole Project in milestone 1.
 - **TR-6** The position is kept as ticks with a sub-tick fraction. An event at tick *t* sounds on the first sample whose position is at or after *t*. Sample positions are never rounded back into the stored document.

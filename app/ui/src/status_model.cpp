@@ -51,7 +51,7 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::sandbox_late:
         return "The plugin sandbox was too slow: its plugins played silence";
     case engine::ProblemKind::lost_sync:
-        return "Lost the external sync source";
+        return "The MIDI clock stopped coming: playing on at its last tempo";
     case engine::ProblemKind::cv_clipping:
         return "A CV output is clipping (output " + subject + ")";
     case engine::ProblemKind::audio_device:
@@ -121,6 +121,13 @@ bool StatusModel::drop_found_plugins(const engine::Engine& engine)
                       // As the engine names it in a Problem.
                       return static_cast<std::uint32_t>(device) == entry.problem.subject;
                   });
+    });
+}
+
+bool StatusModel::drop_regained_clock(const engine::TransportState& transport)
+{
+    return !transport.clock_lost && drop([](const Entry& entry) {
+        return entry.problem.kind == engine::ProblemKind::lost_sync;
     });
 }
 
