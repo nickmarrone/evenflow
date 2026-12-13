@@ -29,6 +29,7 @@ add_library(evenflow_engine
     src/midi_player.cpp
     src/level_meter.cpp
     src/lfo.cpp
+    src/lfo_player.cpp
     src/mixer.cpp
     src/metronome.cpp
     src/musical_time.cpp

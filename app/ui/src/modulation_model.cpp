@@ -20,8 +20,6 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That LFO is no longer in the Project.";
-const char* const no_shape = "A random LFO has no shape.";
-const char* const no_steps = "That waveform has no steps.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
@@ -44,6 +42,21 @@ const engine::ModulationAmount* amount_of(const engine::Project& project, engine
     const auto& amounts = project.amounts();
     const auto found = std::ranges::find(amounts, id, &engine::ModulationAmount::id);
     return found == amounts.end() ? nullptr : &*found;
+}
+
+// Where the LFO has a setting whose control is in percent: any but Steps.
+double engine::Lfo::*in_percent(ModulationModel::LfoSetting setting) noexcept
+{
+    using enum ModulationModel::LfoSetting;
+    switch (setting) {
+    case jitter: return &engine::Lfo::jitter;
+    case smooth: return &engine::Lfo::smooth;
+    case level: return &engine::Lfo::level;
+    case bias: return &engine::Lfo::bias;
+    case shape:
+    case steps: break;
+    }
+    return &engine::Lfo::shape;
 }
 
 const engine::CvLevelDevice* level_device(const engine::Project& project, engine::DeviceId id)
@@ -439,31 +452,36 @@ std::string ModulationModel::set_lfo_waveform(const Target& target, engine::Modu
     });
 }
 
-std::string ModulationModel::set_lfo_shape(const Target& target, engine::ModulatorId id,
-                                           double shape, Gesture gesture)
+std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId id,
+                                     LfoSetting setting, double value, Gesture gesture)
 {
-    return change_lfo(target, id, "Change LFO Shape", gesture, [&](engine::Lfo& lfo) -> std::string {
-        if (!engine::takes_shape(lfo.waveform)) {
-            return no_shape;
-        }
-        if (std::isnan(shape)) {
-            return "That is not a shape.";
-        }
-        lfo.shape = std::clamp(shape, -engine::Lfo::max_shape, engine::Lfo::max_shape);
-        return {};
-    });
+    return change_lfo(target, id, "Change LFO " + lfo_setting_name(setting), gesture,
+                      [&](engine::Lfo& lfo) -> std::string {
+                          if (!takes(lfo, setting)) {
+                              return "That waveform does not take " + lfo_setting_name(setting) + ".";
+                          }
+                          if (std::isnan(value)) {
+                              return could_not;
+                          }
+                          const ControlSpec control = lfo_control(setting);
+                          const double clamped = std::clamp(value, control.min, control.max);
+                          if (setting == LfoSetting::steps) {
+                              const int steps = static_cast<int>(std::lround(clamped));
+                              lfo.steps = steps < engine::Lfo::min_steps ? 0 : steps;
+                          } else {
+                              lfo.*in_percent(setting) = clamped / 100.0;
+                          }
+                          return {};
+                      });
 }
 
-std::string ModulationModel::set_lfo_steps(const Target& target, engine::ModulatorId id, int steps,
-                                           Gesture gesture)
+std::string ModulationModel::set_lfo_hold(const Target& target, engine::ModulatorId id, bool hold)
 {
-    return change_lfo(target, id, "Change LFO Steps", gesture, [&](engine::Lfo& lfo) -> std::string {
-        if (!engine::takes_steps(lfo.waveform)) {
-            return no_steps;
-        }
-        lfo.steps = steps < engine::Lfo::min_steps ? 0 : std::min(steps, engine::Lfo::max_steps);
-        return {};
-    });
+    return change_lfo(target, id, hold ? "Hold LFO" : "Release LFO", {},
+                      [&](engine::Lfo& lfo) -> std::string {
+                          lfo.hold = hold;
+                          return {};
+                      });
 }
 
 // ---- Mapping ------------------------------------------------------------------
@@ -754,34 +772,50 @@ ControlSpec ModulationModel::rate_control()
             .decimals = 2};
 }
 
-ControlSpec ModulationModel::shape_control()
+std::string ModulationModel::lfo_setting_name(LfoSetting setting)
 {
-    return {.min = control_from_shape(-engine::Lfo::max_shape),
-            .max = control_from_shape(engine::Lfo::max_shape),
-            .default_value = 0.0,
+    switch (setting) {
+    case LfoSetting::shape: return "Shape";
+    case LfoSetting::steps: return "Steps";
+    case LfoSetting::jitter: return "Jitter";
+    case LfoSetting::smooth: return "Smooth";
+    case LfoSetting::level: return "Level";
+    case LfoSetting::bias: break;
+    }
+    return "Bias";
+}
+
+ControlSpec ModulationModel::lfo_control(LfoSetting setting)
+{
+    const double first = lfo_control_value(engine::Lfo{}, setting);
+    if (setting == LfoSetting::steps) {
+        // The value below the fewest steps there can be is off.
+        return {.min = first,
+                .max = engine::Lfo::max_steps,
+                .default_value = first,
+                .unit = {},
+                .decimals = 0,
+                .min_text = "Off"};
+    }
+    const bool both_ways = setting == LfoSetting::shape || setting == LfoSetting::bias;
+    return {.min = both_ways ? -100.0 : 0.0,
+            .max = 100.0,
+            .default_value = first,
             .unit = "%",
             .decimals = 0};
 }
 
-ControlSpec ModulationModel::steps_control()
+double ModulationModel::lfo_control_value(const engine::Lfo& lfo, LfoSetting setting)
 {
-    return {.min = control_from_steps(0),
-            .max = control_from_steps(engine::Lfo::max_steps),
-            .default_value = control_from_steps(0),
-            .unit = {},
-            .decimals = 0,
-            .min_text = "Off"};
+    return setting == LfoSetting::steps ? std::max(lfo.steps, engine::Lfo::min_steps - 1)
+                                        : lfo.*in_percent(setting) * 100.0;
 }
 
-int ModulationModel::steps_from_control(double value) noexcept
+bool ModulationModel::takes(const engine::Lfo& lfo, LfoSetting setting) noexcept
 {
-    const int steps = static_cast<int>(std::lround(value));
-    return steps < engine::Lfo::min_steps ? 0 : steps;
-}
-
-double ModulationModel::control_from_steps(int steps) noexcept
-{
-    return std::max(steps, engine::Lfo::min_steps - 1);
+    return setting == LfoSetting::shape   ? engine::takes_shape(lfo.waveform)
+           : setting == LfoSetting::steps ? engine::takes_steps(lfo.waveform)
+                                          : true;
 }
 
 std::string ModulationModel::waveform_name(engine::LfoWaveform waveform)

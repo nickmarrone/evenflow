@@ -11,6 +11,7 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -55,6 +56,12 @@ public:
         std::optional<engine::TrackId> track;
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
+
+    // What an LFO has besides its rate and waveform, as its controls are laid out.
+    enum class LfoSetting : std::uint8_t { shape, steps, jitter, smooth, level, bias };
+    static constexpr std::array lfo_settings{LfoSetting::shape,  LfoSetting::steps,
+                                             LfoSetting::jitter, LfoSetting::smooth,
+                                             LfoSetting::level,  LfoSetting::bias};
 
     struct LfoView {
         engine::ModulatorId id{};
@@ -138,12 +145,11 @@ public:
                              Gesture gesture = {});
     std::string set_lfo_waveform(const Target& target, engine::ModulatorId lfo,
                                  engine::LfoWaveform waveform);
-    // Clamped, and refused while the waveform takes none (LFO-4).
-    std::string set_lfo_shape(const Target& target, engine::ModulatorId lfo, double shape,
-                              Gesture gesture = {});
-    // The same; fewer than two is off, which is 0.
-    std::string set_lfo_steps(const Target& target, engine::ModulatorId lfo, int steps,
-                              Gesture gesture = {});
+    // `value` is as its control shows it, and clamped to that. Refused where the
+    // waveform does not take the setting (LFO-4).
+    std::string set_lfo(const Target& target, engine::ModulatorId lfo, LfoSetting setting,
+                        double value, Gesture gesture = {});
+    std::string set_lfo_hold(const Target& target, engine::ModulatorId lfo, bool hold);
     // The Source the panel lists the Amounts of.
     void select(const engine::ModulationSource& source)
     {
@@ -212,13 +218,12 @@ public:
     [[nodiscard]] static double curve_from_control(double value) noexcept { return value / 100.0; }
     [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }
     [[nodiscard]] static ControlSpec rate_control();
-    // An LFO's shape, in percent, and its steps, whose lowest value is off.
-    [[nodiscard]] static ControlSpec shape_control();
-    [[nodiscard]] static double shape_from_control(double value) noexcept { return value / 100.0; }
-    [[nodiscard]] static double control_from_shape(double shape) noexcept { return shape * 100.0; }
-    [[nodiscard]] static ControlSpec steps_control();
-    [[nodiscard]] static int steps_from_control(double value) noexcept;
-    [[nodiscard]] static double control_from_steps(int steps) noexcept;
+    // An LFO's other settings: the name of each, its control, the value the control
+    // shows, and whether the LFO's waveform takes it.
+    [[nodiscard]] static std::string lfo_setting_name(LfoSetting setting);
+    [[nodiscard]] static ControlSpec lfo_control(LfoSetting setting);
+    [[nodiscard]] static double lfo_control_value(const engine::Lfo& lfo, LfoSetting setting);
+    [[nodiscard]] static bool takes(const engine::Lfo& lfo, LfoSetting setting) noexcept;
     // "Ramp up".
     [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
 

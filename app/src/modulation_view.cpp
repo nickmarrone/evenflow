@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <initializer_list>
 #include <utility>
 #include <variant>
 
@@ -104,9 +103,25 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     keep_focus_away(remove);
 }
 
+static const char* tooltip(ModulationModel::LfoSetting setting)
+{
+    using enum ModulationModel::LfoSetting;
+    switch (setting) {
+    case shape:
+        return "Shape: above 0 what the cycle starts with takes longer, below 0 shorter "
+               "(double-click to reset)";
+    case steps: return "Steps: how many levels the LFO goes through (double-click to turn off)";
+    case jitter: return "Jitter: how much of the LFO is random (double-click to turn off)";
+    case smooth:
+        return "Smooth: turns sudden changes into slopes (double-click to turn off)";
+    case level: return "Level: how far the LFO goes, for all its mappings (double-click to reset)";
+    case bias: break;
+    }
+    return "Bias: moves the LFO's centre up or down (double-click to reset)";
+}
+
 ModulationView::ModulationView(ModulationModel& model)
-    : model_(model), shape_(ModulationModel::shape_control()),
-      steps_(ModulationModel::steps_control())
+    : model_(model)
 {
     title_.setText("Modulation", juce::dontSendNotification);
     add_project_lfo_.setTooltip("Adds an LFO to the Project, whichever track is selected");
@@ -142,32 +157,32 @@ ModulationView::ModulationView(ModulationModel& model)
                                            engine::lfo_waveform_words.at(index).value);
         });
     };
-    shape_label_.setText("Shape", juce::dontSendNotification);
-    shape_.setTooltip("Shape: above 0 what the cycle starts with takes longer, below 0 shorter "
-                      "(double-click to reset)");
-    shape_.onValueChange = [this] {
+    hold_.setTooltip("Freezes the LFO where it is, until this is clicked again");
+    hold_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+    keep_focus_away(hold_);
+    hold_.onClick = [this] {
         edit_lfo([&](const auto& lfo) {
-            return model_.set_lfo_shape(lfo.target, lfo.id,
-                                        ModulationModel::shape_from_control(shape_.getValue()),
-                                        shape_.gesture());
+            return model_.set_lfo_hold(lfo.target, lfo.id, !lfo.settings.hold);
         });
     };
-    steps_label_.setText("Steps", juce::dontSendNotification);
-    steps_.setTooltip("Steps: how many levels the LFO goes through (double-click to turn off)");
-    steps_.onValueChange = [this] {
-        edit_lfo([&](const auto& lfo) {
-            return model_.set_lfo_steps(lfo.target, lfo.id,
-                                        ModulationModel::steps_from_control(steps_.getValue()),
-                                        steps_.gesture());
-        });
-    };
-    for (auto* slider : {&shape_, &steps_}) {
-        slider->setSliderStyle(juce::Slider::LinearHorizontal);
-        slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
-    }
-    for (juce::Component* part : std::initializer_list<juce::Component*>{
-             &waveform_, &shape_label_, &shape_, &steps_label_, &steps_}) {
-        lfo_settings_.addAndMakeVisible(part);
+    lfo_settings_.addAndMakeVisible(waveform_);
+    lfo_settings_.addAndMakeVisible(hold_);
+    for (const auto setting : ModulationModel::lfo_settings) {
+        LfoControl& control = *lfo_controls_.emplace_back(std::make_unique<LfoControl>(setting));
+        control.label.setText(ModulationModel::lfo_setting_name(setting),
+                              juce::dontSendNotification);
+        ValueSlider& slider = control.slider;
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
+        slider.setTooltip(tooltip(setting));
+        slider.onValueChange = [this, setting, &slider] {
+            edit_lfo([&](const auto& lfo) {
+                return model_.set_lfo(lfo.target, lfo.id, setting, slider.getValue(),
+                                      slider.gesture());
+            });
+        };
+        lfo_settings_.addAndMakeVisible(control.label);
+        lfo_settings_.addAndMakeVisible(slider);
     }
     addChildComponent(lfo_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
@@ -364,15 +379,14 @@ void ModulationView::show_lfo()
     const engine::Lfo& settings = lfo->settings;
     waveform_.setText(ModulationModel::waveform_name(settings.waveform),
                       juce::dontSendNotification);
-    shape_.follow(ModulationModel::control_from_shape(settings.shape));
-    steps_.follow(ModulationModel::control_from_steps(settings.steps));
-    // LFO-4: not every waveform takes them.
-    const bool shape = engine::takes_shape(settings.waveform);
-    const bool steps = engine::takes_steps(settings.waveform);
-    shape_label_.setEnabled(shape);
-    shape_.setEnabled(shape);
-    steps_label_.setEnabled(steps);
-    steps_.setEnabled(steps);
+    hold_.setToggleState(settings.hold, juce::dontSendNotification);
+    for (const auto& control : lfo_controls_) {
+        control->slider.follow(ModulationModel::lfo_control_value(settings, control->setting));
+        // LFO-4: not every waveform takes them all.
+        const bool taken = ModulationModel::takes(settings, control->setting);
+        control->label.setEnabled(taken);
+        control->slider.setEnabled(taken);
+    }
 }
 
 bool ModulationView::maps_from_elsewhere() const
@@ -491,14 +505,25 @@ void ModulationView::resized()
     lfo_settings_.setVisible(selected_lfo() != nullptr);
     if (lfo_settings_.isVisible()) {
         area.removeFromTop(row_gap);
-        lfo_settings_.setBounds(area.removeFromTop(row_height));
-        auto line = lfo_settings_.getLocalBounds();
-        waveform_.setBounds(line.removeFromLeft(110));
-        const int slider_width = (line.getWidth() - 2 * label_width) / 2;
-        shape_label_.setBounds(line.removeFromLeft(label_width));
-        shape_.setBounds(line.removeFromLeft(slider_width));
-        steps_label_.setBounds(line.removeFromLeft(label_width));
-        steps_.setBounds(line);
+        lfo_settings_.setBounds(area.removeFromTop(2 * row_height + row_gap));
+        // Two lines, with a button or a list before the sliders of each.
+        constexpr std::size_t columns = 4;
+        auto lines = lfo_settings_.getLocalBounds();
+        juce::Rectangle<int> line;
+        int column_width = 0;
+        for (std::size_t n = 0; n < lfo_controls_.size(); ++n) {
+            if (n % columns == 0) {
+                line = lines.removeFromTop(row_height);
+                lines.removeFromTop(row_gap);
+                juce::Component& first = n == 0 ? static_cast<juce::Component&>(waveform_) : hold_;
+                first.setBounds(line.removeFromLeft(110));
+                line.removeFromLeft(row_gap);
+                column_width = line.getWidth() / static_cast<int>(columns);
+            }
+            auto cell = line.removeFromLeft(column_width);
+            lfo_controls_[n]->label.setBounds(cell.removeFromLeft(label_width));
+            lfo_controls_[n]->slider.setBounds(cell);
+        }
     }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its

@@ -18,8 +18,8 @@ namespace evenflow::app {
 // LFOs and the selected track's at the left, each with its rate, a Map button
 // that picks it as the Source of a mapping, and a button that removes it; below
 // them the pitch, gate and velocity of the track's voices (CV-17), each with a Map
-// button; and at the right the modulation panel: the waveform, shape and steps of the selected
-// Source if it is an LFO (LFO-2, LFO-4), then the selected Source's Amounts with
+// button; and at the right the modulation panel: the settings of the selected
+// Source if it is an LFO (LFO-2, LFO-4 to LFO-6, LFO-9), then the selected Source's Amounts with
 // their Destination, strength, curve, unipolar switch and mode, and a button that removes each.
 // Each list scrolls when it is longer than the area.
 //
@@ -37,7 +37,7 @@ class ModulationView final : public juce::Component,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
-    static constexpr int preferred_height = 120;
+    static constexpr int preferred_height = 144;
 
     explicit ModulationView(ModulationModel& model);
     ~ModulationView() override;
@@ -114,10 +114,17 @@ private:
     // The selected LFO's settings.
     juce::Component lfo_settings_;
     juce::ComboBox waveform_;
-    juce::Label shape_label_;
-    ValueSlider shape_;
-    juce::Label steps_label_;
-    ValueSlider steps_;
+    juce::TextButton hold_{"Hold"};
+    struct LfoControl {
+        explicit LfoControl(ModulationModel::LfoSetting shown)
+            : setting(shown), slider(ModulationModel::lfo_control(shown))
+        {
+        }
+        ModulationModel::LfoSetting setting;
+        juce::Label label;
+        ValueSlider slider;
+    };
+    std::vector<std::unique_ptr<LfoControl>> lfo_controls_;
     // The rows, each list within its viewport.
     juce::Component source_list_;
     juce::Component amount_list_;
