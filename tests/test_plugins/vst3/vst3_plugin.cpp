@@ -324,11 +324,44 @@ public:
     tresult PLUGIN_API setParamNormalized(vst::ParamID id, vst::ParamValue value) SMTG_OVERRIDE
     {
         const bool new_latency = id == param_latency && getParamNormalized(id) != value;
+        const bool new_mode = id == param_mode && getParamNormalized(id) != value
+                              && !environment(edits_env).empty();
         const tresult result = EditController::setParamNormalized(id, value);
         if (new_latency && componentHandler != nullptr) {
             componentHandler->restartComponent(vst::kLatencyChanged);
         }
+        if (new_mode && componentHandler != nullptr) {
+            edit(scripted_edits(plain_from_normalized(param_spec(param_mode), value)));
+        }
         return result;
+    }
+
+private:
+    void edit(std::span<const ScriptedEdit> edits)
+    {
+        bool silent = false;
+        for (const ScriptedEdit& each : edits) {
+            const double normalized = normalized_from_plain(param_spec(each.param), each.value);
+            switch (each.kind) {
+            case ScriptedEdit::Kind::begin:
+                beginEdit(each.param);
+                break;
+            case ScriptedEdit::Kind::value:
+                setParamNormalized(each.param, normalized);
+                performEdit(each.param, normalized);
+                break;
+            case ScriptedEdit::Kind::end:
+                endEdit(each.param);
+                break;
+            case ScriptedEdit::Kind::silent:
+                setParamNormalized(each.param, normalized);
+                silent = true;
+                break;
+            }
+        }
+        if (silent) {
+            componentHandler->restartComponent(vst::kParamValuesChanged);
+        }
     }
 };
 

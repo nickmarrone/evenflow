@@ -49,6 +49,12 @@
 // instance is created, in the Sandbox process, which inherits the environment
 // of the process that started it, so a test sets it before the Sandbox starts.
 //
+// Edits of its own. With EVENFLOW_TEST_PLUGIN_EDITS set to anything, a plugin does
+// to its own parameters what its user would do in its editor (PLG-22), each time
+// its Mode parameter changes: see `scripted_edits()` in plugin_spec.hpp. A CLAP
+// plugin does it as it hears of the new mode, a VST3 plugin's controller when it
+// does.
+//
 // The writer buffers a block's lines and writes them with one call at
 // end_block(), so lines never interleave between instances or processes and the
 // file is complete up to the last finished block even if the plugin dies later.
@@ -77,6 +83,7 @@ inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
 inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
+inline constexpr const char* edits_env = "EVENFLOW_TEST_PLUGIN_EDITS";
 // Set to anything: a plugin offers no state extension, as some plugins do not.
 inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
 

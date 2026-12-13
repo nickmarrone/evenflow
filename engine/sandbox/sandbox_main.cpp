@@ -246,18 +246,30 @@ public:
         }
     }
 
+    // Adds what the plugin did to its parameters (PLG-22) to `edits`.
+    void take_edits(std::vector<PluginEdit>& edits)
+    {
+        if (plugin_ != nullptr) {
+            plugin_->take_edits(edits);
+        }
+    }
+
     // ---- Audio thread ----
 
     // Between blocks: lets go of the plugin if the main thread asked.
     void service() noexcept
     {
-        if (pause_requested_.load(std::memory_order_acquire) &&
-            !paused_.load(std::memory_order_relaxed)) {
+        if (pause_requested_.load(std::memory_order_acquire)) {
+            if (paused_.load(std::memory_order_relaxed)) {
+                return;
+            }
             if (processing_) {
                 plugin_->stop_processing();
                 processing_ = false;
             }
             paused_.store(true, std::memory_order_release);
+        } else if (ready_.load(std::memory_order_acquire)) {
+            plugin_->between_blocks();
         }
     }
 
@@ -372,6 +384,76 @@ private:
     std::uint64_t state_total_ = 0;
 };
 
+// ---- Edits ---------------------------------------------------------------------
+
+// Hands what plugins do to their own parameters to the engine (PLG-22), in
+// order. What the ring has no room for waits here. Main thread.
+class EditSender {
+public:
+    explicit EditSender(Sandbox::Shared& shared) : shared_(shared) {}
+
+    // The next plugin in `slot` is the engine's load number `load`.
+    void begin_load(std::uint32_t slot, std::uint32_t load)
+    {
+        loads_[slot] = load;
+        std::erase_if(waiting_, [slot](const protocol::EditRecord& each) { return each.slot == slot; });
+    }
+
+    // Takes what the plugin of `instance` did.
+    void take(Instance& instance, std::uint32_t slot)
+    {
+        taken_.clear();
+        instance.take_edits(taken_);
+        for (const PluginEdit& edit : taken_) {
+            add({.slot = slot, .load = loads_[slot], .edit = edit});
+        }
+    }
+
+    // Sends as much as there is room for.
+    void send()
+    {
+        if (waiting_.empty()) {
+            return;
+        }
+        std::uint32_t written = shared_.edits_written.load(std::memory_order_relaxed);
+        const std::uint32_t read = shared_.edits_read.load(std::memory_order_acquire);
+        const std::uint32_t waits = std::min(written - read, protocol::edit_capacity);
+        const std::size_t count =
+            std::min<std::size_t>(protocol::edit_capacity - waits, waiting_.size());
+        for (std::size_t n = 0; n < count; ++n, ++written) {
+            shared_.edits[written % protocol::edit_capacity] = waiting_[n];
+        }
+        shared_.edits_written.store(written, std::memory_order_release);
+        waiting_.erase(waiting_.begin(), waiting_.begin() + static_cast<std::ptrdiff_t>(count));
+    }
+
+private:
+    // So many wait only while the engine takes none. From there on, the last
+    // value of each parameter is all that is kept.
+    static constexpr std::size_t enough = 4 * protocol::edit_capacity;
+
+    void add(const protocol::EditRecord& record)
+    {
+        if (waiting_.size() >= enough) {
+            if (record.edit.kind == PluginEdit::Kind::begin
+                || record.edit.kind == PluginEdit::Kind::end) {
+                return;
+            }
+            std::erase_if(waiting_, [&](const protocol::EditRecord& each) {
+                return each.slot == record.slot && each.edit.parameter == record.edit.parameter
+                       && (each.edit.kind == PluginEdit::Kind::value
+                           || each.edit.kind == PluginEdit::Kind::reported);
+            });
+        }
+        waiting_.push_back(record);
+    }
+
+    Sandbox::Shared& shared_;
+    std::array<std::uint32_t, Sandbox::slot_capacity> loads_{};
+    std::vector<protocol::EditRecord> waiting_;
+    std::vector<PluginEdit> taken_;
+};
+
 // ---- The process ----------------------------------------------------------------
 
 class SandboxProcess {
@@ -407,8 +489,10 @@ public:
             for (std::uint32_t slot = 0; slot < Sandbox::slot_capacity; ++slot) {
                 instances_[slot]->run_callback();
                 follow_latency(slot);
+                edits_.take(*instances_[slot], slot);
             }
             const std::uint64_t id = shared_.request_id.load(std::memory_order_acquire);
+            edits_.send();
             if (id == handled) {
                 continue;
             }
@@ -495,6 +579,7 @@ private:
             const std::string id(shared_.plugin_id,
                                  strnlen_s(shared_.plugin_id, sizeof shared_.plugin_id));
             const fs::path file = path_from_utf8(path);
+            edits_.begin_load(shared_.slot, shared_.load);
             if (shared_.format == protocol::format_clap) {
                 instance.load(clap_.create(file, id), shared_.sample_rate, frames_asked());
             } else if (shared_.format == protocol::format_vst3) {
@@ -600,6 +685,7 @@ private:
     sandbox::ClapHost clap_;
     sandbox::Vst3Host vst3_;
     std::array<std::unique_ptr<Instance>, Sandbox::slot_capacity> instances_;
+    EditSender edits_{shared_};
     std::atomic<bool> stop_{false};
 };
 

@@ -10,6 +10,7 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -92,7 +94,16 @@ public:
         plugin_.get_extension = [](const clap_plugin_t*, const char* id) -> const void* {
             return extension(id);
         };
-        plugin_.on_main_thread = [](const clap_plugin_t*) {};
+        plugin_.on_main_thread = [](const clap_plugin_t* plugin) {
+            ClapInstance* const instance = self(plugin);
+            if (instance->values_changed_.exchange(false)) {
+                const auto* const params = static_cast<const clap_host_params_t*>(
+                    instance->host_->get_extension(instance->host_, CLAP_EXT_PARAMS));
+                if (params != nullptr) {
+                    params->rescan(instance->host_, CLAP_PARAM_RESCAN_VALUES);
+                }
+            }
+        };
     }
 
     const clap_plugin_t* plugin() const { return &plugin_; }
@@ -158,6 +169,10 @@ private:
                                       {"note_id", id_of(param.note_id)},
                                       {"value", param.value}});
             if (param.param_id < param_slots) {
+                if (param.param_id == param_mode && param.value != core_.value(param_mode)
+                    && !environment(edits_env).empty()) {
+                    edit(scripted_edits(param.value));
+                }
                 core_.set_value(param.param_id, param.value);
                 core_.crash_if_commanded_by_param(param.param_id);
                 ask_for_latency();
@@ -193,6 +208,45 @@ private:
         }
     }
 
+    // Does this to the plugin's own parameters, and tells the host, with the block
+    // or flush that runs now.
+    void edit(std::span<const ScriptedEdit> edits)
+    {
+        bool silent = false;
+        for (const ScriptedEdit& each : edits) {
+            if (each.kind == ScriptedEdit::Kind::value || each.kind == ScriptedEdit::Kind::silent) {
+                core_.set_value(each.param, each.value);
+            }
+            if (each.kind == ScriptedEdit::Kind::silent) {
+                silent = true;
+            } else if (each.kind == ScriptedEdit::Kind::value) {
+                clap_event_param_value_t event{};
+                event.header = {sizeof event, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+                event.param_id = each.param;
+                event.note_id = -1;
+                event.port_index = -1;
+                event.channel = -1;
+                event.key = -1;
+                event.value = each.value;
+                out_events_->try_push(out_events_, &event.header);
+            } else {
+                clap_event_param_gesture_t event{};
+                event.header = {sizeof event, 0, CLAP_CORE_EVENT_SPACE_ID,
+                                static_cast<std::uint16_t>(each.kind == ScriptedEdit::Kind::begin
+                                                               ? CLAP_EVENT_PARAM_GESTURE_BEGIN
+                                                               : CLAP_EVENT_PARAM_GESTURE_END),
+                                0};
+                event.param_id = each.param;
+                out_events_->try_push(out_events_, &event.header);
+            }
+        }
+        if (silent) {
+            // For the main thread to say.
+            values_changed_.store(true);
+            host_->request_callback(host_);
+        }
+    }
+
     // A new latency waits until the host activates the plugin again.
     void ask_for_latency()
     {
@@ -206,6 +260,7 @@ private:
     clap_process_status process(const clap_process_t& process)
     {
         core_.log().begin_block(process.frames_count);
+        out_events_ = process.out_events;
         const clap_input_events_t* events = process.in_events;
         const std::uint32_t event_count = events->size(events);
         float** out = process.audio_outputs_count > 0 ? process.audio_outputs[0].data32 : nullptr;
@@ -326,9 +381,10 @@ private:
     }
 
     static void param_flush(const clap_plugin_t* plugin, const clap_input_events_t* in,
-                            const clap_output_events_t*)
+                            const clap_output_events_t* out)
     {
         ClapInstance* instance = self(plugin);
+        instance->out_events_ = out;
         for (std::uint32_t i = 0; i < in->size(in); ++i) {
             instance->handle(*in->get(in, i));
         }
@@ -480,6 +536,8 @@ private:
     clap_plugin_t plugin_{};
     PluginCore core_;
     const clap_host_t* host_;
+    const clap_output_events_t* out_events_ = nullptr; // of the block or flush that runs
+    std::atomic<bool> values_changed_{false};
 };
 
 // ---- entry point ---------------------------------------------------------

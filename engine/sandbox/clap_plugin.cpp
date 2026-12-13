@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/version.hpp>
 
 #include <clap/clap.h>
@@ -32,6 +33,7 @@ namespace evenflow::sandbox {
 
 namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
+using engine::PluginEdit;
 using engine::PluginEvent;
 using engine::Sandbox;
 using engine::utf8;
@@ -155,7 +157,24 @@ public:
             static constexpr clap_host_latency_t latency{[](const clap_host_t* host) {
                 static_cast<ClapPlugin*>(host->host_data)->request_restart();
             }};
-            return std::strcmp(id, CLAP_EXT_LATENCY) == 0 ? &latency : nullptr;
+            static constexpr clap_host_params_t params{
+                // The plugin changed values by itself, as a preset picked in its
+                // editor does. A new list of parameters is not followed yet.
+                [](const clap_host_t* host, clap_param_rescan_flags flags) {
+                    if ((flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL)) != 0) {
+                        static_cast<ClapPlugin*>(host->host_data)
+                            ->values_changed_.store(true, std::memory_order_release);
+                    }
+                },
+                [](const clap_host_t*, clap_id, clap_param_clear_flags) {},
+                [](const clap_host_t* host) {
+                    static_cast<ClapPlugin*>(host->host_data)
+                        ->flush_requested_.store(true, std::memory_order_release);
+                }};
+            if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
+                return &latency;
+            }
+            return std::strcmp(id, CLAP_EXT_PARAMS) == 0 ? &params : nullptr;
         };
         host_.request_restart = [](const clap_host_t* host) {
             static_cast<ClapPlugin*>(host->host_data)->request_restart();
@@ -193,6 +212,8 @@ public:
             throw std::runtime_error("the plugin " + id + " failed to initialise");
         }
         plugin_ = plugin;
+        params_ = static_cast<const clap_plugin_params_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
     }
 
     // ---- Main thread ----
@@ -224,8 +245,7 @@ public:
                                   std::size_t capacity) override
     {
         filled = 0;
-        const auto* params =
-            static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_, CLAP_EXT_PARAMS));
+        const clap_plugin_params_t* const params = params_;
         if (params == nullptr || params->count == nullptr || params->get_info == nullptr) {
             return 0;
         }
@@ -320,6 +340,20 @@ public:
 
     // ---- Audio thread ----
 
+    // With no block to process, this is how a plugin says what its user did in its
+    // editor.
+    void between_blocks() noexcept override
+    {
+        if (!flush_requested_.exchange(false, std::memory_order_acq_rel) || params_ == nullptr
+            || params_->flush == nullptr) {
+            return;
+        }
+        event_count_ = 0;
+        const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
+        const clap_output_events_t out_events{this, &ClapPlugin::take_event};
+        params_->flush(plugin_, &in_events, &out_events);
+    }
+
     bool start_processing() noexcept override { return plugin_->start_processing(plugin_); }
 
     void stop_processing() noexcept override { plugin_->stop_processing(plugin_); }
@@ -348,8 +382,7 @@ public:
                                  std::min(events[n].offset, frames - 1));
         }
         const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
-        const clap_output_events_t out_events{
-            nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
+        const clap_output_events_t out_events{this, &ClapPlugin::take_event};
 
         clap_process_t data{};
         data.steady_time = -1;
@@ -391,6 +424,59 @@ private:
     {
         const auto* self = static_cast<const ClapPlugin*>(list->ctx);
         return &self->events_[self->order_[index]].header;
+    }
+
+    // Audio thread: an event from the plugin. Only what it does to a parameter as a
+    // whole matters here.
+    static bool take_event(const clap_output_events_t* list, const clap_event_header_t* event)
+    {
+        auto* const self = static_cast<ClapPlugin*>(list->ctx);
+        if (event->space_id != CLAP_CORE_EVENT_SPACE_ID) {
+            return true;
+        }
+        PluginEdit edit;
+        if (event->type == CLAP_EVENT_PARAM_VALUE) {
+            const auto& value = *reinterpret_cast<const clap_event_param_value_t*>(event);
+            if (value.note_id >= 0 || value.key >= 0) {
+                return true;
+            }
+            edit = {.parameter = value.param_id, .value = value.value};
+        } else if (event->type == CLAP_EVENT_PARAM_GESTURE_BEGIN
+                   || event->type == CLAP_EVENT_PARAM_GESTURE_END) {
+            const auto& gesture = *reinterpret_cast<const clap_event_param_gesture_t*>(event);
+            edit = {.kind = event->type == CLAP_EVENT_PARAM_GESTURE_BEGIN ? PluginEdit::Kind::begin
+                                                                          : PluginEdit::Kind::end,
+                    .parameter = gesture.param_id};
+        } else {
+            return true;
+        }
+        if (!self->audio_edits_.try_push(edit)) {
+            // The main thread is far behind: it asks for the values instead.
+            self->values_changed_.store(true, std::memory_order_release);
+        }
+        return true;
+    }
+
+    void collect_edits() override
+    {
+        // Before the edits are taken, so one that did not fit is not missed.
+        const bool ask = values_changed_.exchange(false, std::memory_order_acq_rel);
+        while (const auto edit = audio_edits_.try_pop()) {
+            add_edit(edit->kind, edit->parameter, edit->value);
+        }
+        if (!ask || params_ == nullptr || params_->count == nullptr || params_->get_info == nullptr
+            || params_->get_value == nullptr) {
+            return;
+        }
+        const std::uint32_t total = params_->count(plugin_);
+        for (std::uint32_t index = 0; index < total; ++index) {
+            clap_param_info_t info{};
+            double value = 0.0;
+            if (params_->get_info(plugin_, index, &info)
+                && params_->get_value(plugin_, info.id, &value)) {
+                add_edit(PluginEdit::Kind::reported, info.id, value);
+            }
+        }
     }
 
     // Whether the plugin's first note port, where its notes go, takes them as
@@ -449,7 +535,13 @@ private:
     std::string version_{engine::version()};
     clap_host_t host_{};
     const clap_plugin_t* plugin_ = nullptr;
+    const clap_plugin_params_t* params_ = nullptr; // null if it has none
     std::atomic<bool> callback_requested_{false};
+    std::atomic<bool> flush_requested_{false};
+    // Its values are to be asked for, as they changed in a way not told.
+    std::atomic<bool> values_changed_{false};
+    // From the audio thread to the main thread.
+    engine::SpscQueue<PluginEdit, 1024> audio_edits_;
 
     std::vector<Port> inputs_;
     std::vector<Port> outputs_;

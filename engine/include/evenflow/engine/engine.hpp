@@ -347,9 +347,14 @@ public:
     // last. False, doing nothing, if the device has no plugin loaded, or the
     // plugin no such parameter.
     bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
-    // One of them as the engine knows it, its value the one last set; none if
-    // the device has no plugin loaded, or the plugin no such parameter. Does not
-    // ask the Sandbox.
+    // Takes over the values the plugins gave their own parameters, as when the
+    // user moves a control in a plugin's editor (PLG-22), and returns what the
+    // plugins did since the last call, in the order each did it: gestures and the
+    // values that were news. Call it regularly; it does not wait for a Sandbox.
+    [[nodiscard]] std::vector<DevicePluginEdit> take_plugin_edits();
+    // One of them as the engine knows it, its value the one last set, here or (as
+    // of take_plugin_edits()) in the plugin's editor; none if the device has no
+    // plugin loaded, or the plugin no such parameter. Does not ask the Sandbox.
     [[nodiscard]] std::optional<PluginParameter>
     plugin_parameter(DeviceId device, std::uint32_t parameter) const;
 

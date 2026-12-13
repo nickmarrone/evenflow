@@ -149,7 +149,16 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
     shared_->slot = slot;
     shared_->sample_rate = sample_rate;
     shared_->max_frames = std::clamp<std::uint32_t>(max_frames, 1, max_block_frames);
-    request("loading a plugin");
+    const std::uint32_t load = ++last_load_;
+    shared_->load = load;
+    // Before it loads, for it may edit its parameters at once.
+    loads_[slot].store(load, std::memory_order_release);
+    try {
+        request("loading a plugin");
+    } catch (...) {
+        loads_[slot].store(0, std::memory_order_release);
+        throw;
+    }
     used_[slot] = true;
     return SandboxSlot{slot};
 }
@@ -361,6 +370,7 @@ void Sandbox::unload_deferred_locked() noexcept
             continue;
         }
         used_[index] = false;
+        loads_[index].store(0, std::memory_order_release);
         if (!process_running()) {
             continue;
         }
@@ -381,6 +391,26 @@ std::uint32_t Sandbox::latency(SandboxSlot slot) const noexcept
     return index < slot_capacity
                ? std::min(shared_->latency[index].load(std::memory_order_acquire), max_latency)
                : 0;
+}
+
+std::vector<SandboxEdit> Sandbox::take_edits()
+{
+    std::vector<SandboxEdit> edits;
+    const std::uint32_t written = shared_->edits_written.load(std::memory_order_acquire);
+    std::uint32_t read = shared_->edits_read.load(std::memory_order_relaxed);
+    // No more than there can be, whatever a broken Sandbox says.
+    const std::uint32_t count = std::min(written - read, sandbox_protocol::edit_capacity);
+    edits.reserve(count);
+    for (std::uint32_t n = 0; n < count; ++n, ++read) {
+        const sandbox_protocol::EditRecord record =
+            shared_->edits[read % sandbox_protocol::edit_capacity];
+        if (record.slot < slot_capacity
+            && record.load == loads_[record.slot].load(std::memory_order_acquire)) {
+            edits.push_back({.slot = SandboxSlot{record.slot}, .edit = record.edit});
+        }
+    }
+    shared_->edits_read.store(written, std::memory_order_release);
+    return edits;
 }
 
 bool Sandbox::running() noexcept

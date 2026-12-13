@@ -97,6 +97,29 @@ struct PluginParameter {
     bool modulatable = false;
 };
 
+// What the plugin itself did to one of its parameters, most often because its
+// user moved a control in its own editor (PLG-22). Not what the engine sent it.
+struct PluginEdit {
+    enum class Kind : std::uint8_t {
+        // The user takes hold of the control, and lets go of it. Not every plugin
+        // says so, and one value may come without either.
+        begin,
+        end,
+        // The parameter has this value now.
+        value,
+        // The same, but the plugin only said that values changed, as when its user
+        // picks a preset. Where modulation moves the parameter by its value, it may
+        // be that.
+        reported,
+    };
+    Kind kind = Kind::value;
+    std::uint32_t parameter = 0;
+    // As a param_value event's; 0 for a begin or an end.
+    double value = 0.0;
+
+    friend bool operator==(const PluginEdit&, const PluginEdit&) = default;
+};
+
 // The Sandbox could not be started, did not answer in time, or refused a
 // request; the message says which and why.
 class SandboxError : public std::runtime_error {
@@ -114,6 +137,14 @@ struct SandboxOptions {
 
 // Where one plugin instance lives in its Sandbox.
 enum class SandboxSlot : std::uint32_t {};
+
+// An edit made by the plugin in one slot.
+struct SandboxEdit {
+    SandboxSlot slot{};
+    PluginEdit edit{};
+
+    friend bool operator==(const SandboxEdit&, const SandboxEdit&) = default;
+};
 
 class Sandbox {
 public:
@@ -196,6 +227,11 @@ public:
     // (LAT-2), and is then silent for a moment while the Sandbox activates it
     // again. No round trip, so it may be read often. 0 for a slot not in use.
     [[nodiscard]] std::uint32_t latency(SandboxSlot slot) const noexcept;
+    // What the plugins did to their own parameters since the last call, in the
+    // order they did it (PLG-22). No round trip, so it may be called often; one
+    // thread at a time. If nobody calls it for long, only the last value of each
+    // parameter is certain to be kept.
+    [[nodiscard]] std::vector<SandboxEdit> take_edits();
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     // Whether it can be counted on no more: the process has ended, or it missed
@@ -287,6 +323,10 @@ private:
     std::mutex deferred_mutex_;
     std::vector<std::uint32_t> deferred_unloads_;
     std::array<bool, slot_capacity> used_{};
+    // Which load filled each slot, 0 for none, so that take_edits() can tell an
+    // edit by the plugin that had the slot before. Set under control_mutex_.
+    std::array<std::atomic<std::uint32_t>, slot_capacity> loads_{};
+    std::uint32_t last_load_ = 0; // under control_mutex_
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
     bool late_reported_ = false;     // audio thread, see late_reported()

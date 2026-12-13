@@ -65,10 +65,39 @@ bool PluginParameters::set(std::uint32_t id, double value) noexcept
     if (found == nullptr) {
         return false;
     }
-    found->info.value = value;
-    found->set_value.store(value, std::memory_order_relaxed);
-    found->set.store(true, std::memory_order_release);
+    hand_over(*found, value, Parameter::Change::set);
+    return true;
+}
+
+void PluginParameters::hand_over(Parameter& parameter, double value,
+                                 Parameter::Change change) noexcept
+{
+    parameter.info.value = value;
+    parameter.set_value.store(value, std::memory_order_relaxed);
+    parameter.change.store(change, std::memory_order_release);
     any_set_.store(true, std::memory_order_release);
+}
+
+bool PluginParameters::follow(const PluginEdit& edit) noexcept
+{
+    Parameter* const found = parameter(edit.parameter);
+    if (found == nullptr) {
+        return false;
+    }
+    if (edit.kind == PluginEdit::Kind::begin || edit.kind == PluginEdit::Kind::end) {
+        found->touched = edit.kind == PluginEdit::Kind::begin;
+        return true;
+    }
+    if (!std::isfinite(edit.value) || edit.value == found->info.value) {
+        return false;
+    }
+    const bool on_its_way =
+        found->change.load(std::memory_order_acquire) == Parameter::Change::set;
+    if ((on_its_way || found->held)
+        && (!found->touched || edit.kind == PluginEdit::Kind::reported)) {
+        return false;
+    }
+    hand_over(*found, edit.value, Parameter::Change::followed);
     return true;
 }
 
@@ -122,10 +151,16 @@ void PluginParameters::set_bases(std::span<const Modulated> modulated,
 {
     if (any_set_.exchange(false, std::memory_order_acq_rel)) {
         for (Parameter& each : parameters_) {
-            if (each.set.exchange(false, std::memory_order_acq_rel)) {
-                each.base = each.set_value.load(std::memory_order_relaxed);
-                each.waiting = true;
-                any_waiting_ = true;
+            const Parameter::Change change =
+                each.change.exchange(Parameter::Change::none, std::memory_order_acq_rel);
+            if (change == Parameter::Change::none) {
+                continue;
+            }
+            each.base = each.set_value.load(std::memory_order_relaxed);
+            each.waiting = change == Parameter::Change::set;
+            any_waiting_ = any_waiting_ || each.waiting;
+            if (change == Parameter::Change::followed) {
+                each.value = each.base;
             }
         }
     }

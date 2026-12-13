@@ -21,6 +21,7 @@
 #include <public.sdk/source/vst/utility/stringconvert.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -28,6 +29,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace evenflow::sandbox {
@@ -35,6 +37,7 @@ namespace evenflow::sandbox {
 namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
 namespace vst = Steinberg::Vst;
+using engine::PluginEdit;
 using engine::PluginEvent;
 using engine::Sandbox;
 using engine::utf8;
@@ -234,27 +237,47 @@ private:
     std::size_t used_ = 0;
 };
 
-// What a controller tells its host. Only a new latency matters here: the
-// plugin's own window (PLG-30) is to come.
+// What a controller tells its host: what its user does to the parameters, a new
+// latency, and that values changed by themselves.
 class ComponentHandler final : public vst::IComponentHandler {
 public:
-    explicit ComponentHandler(std::function<void()> latency_changed)
-        : latency_changed_(std::move(latency_changed))
+    ComponentHandler(std::function<void(PluginEdit::Kind, vst::ParamID, double)> edited,
+                     std::function<void()> latency_changed, std::function<void()> values_changed)
+        : edited_(std::move(edited)),
+          latency_changed_(std::move(latency_changed)),
+          values_changed_(std::move(values_changed))
     {
     }
     ComponentHandler(const ComponentHandler&) = delete;
     ComponentHandler& operator=(const ComponentHandler&) = delete;
     ~ComponentHandler() = default;
 
-    tresult PLUGIN_API beginEdit(vst::ParamID) override { return kResultOk; }
-    tresult PLUGIN_API performEdit(vst::ParamID, vst::ParamValue) override { return kResultOk; }
-    tresult PLUGIN_API endEdit(vst::ParamID) override { return kResultOk; }
+    tresult PLUGIN_API beginEdit(vst::ParamID id) override
+    {
+        edited_(PluginEdit::Kind::begin, id, 0.0);
+        return kResultOk;
+    }
+    tresult PLUGIN_API performEdit(vst::ParamID id, vst::ParamValue value) override
+    {
+        edited_(PluginEdit::Kind::value, id, value);
+        return kResultOk;
+    }
+    tresult PLUGIN_API endEdit(vst::ParamID id) override
+    {
+        edited_(PluginEdit::Kind::end, id, 0.0);
+        return kResultOk;
+    }
     tresult PLUGIN_API restartComponent(int32 flags) override
     {
-        if ((flags & vst::kLatencyChanged) == 0) {
+        if ((flags & (vst::kLatencyChanged | vst::kParamValuesChanged)) == 0) {
             return Steinberg::kNotImplemented;
         }
-        latency_changed_();
+        if ((flags & vst::kLatencyChanged) != 0) {
+            latency_changed_();
+        }
+        if ((flags & vst::kParamValuesChanged) != 0) {
+            values_changed_();
+        }
         return kResultOk;
     }
 
@@ -269,7 +292,9 @@ public:
     Steinberg::uint32 PLUGIN_API release() override { return 1; }
 
 private:
+    std::function<void(PluginEdit::Kind, vst::ParamID, double)> edited_;
     std::function<void()> latency_changed_;
+    std::function<void()> values_changed_;
 };
 
 #ifdef __GNUC__
@@ -350,8 +375,8 @@ public:
 
     std::uint32_t latency() override { return processor_->getLatencySamples(); }
 
-    // The controller follows the plugin's parameters, for it is the one that
-    // says when they change the latency.
+    // The controller follows the plugin's parameters, for it draws the editor and
+    // is the one that says when they change the latency.
     void run_callback() override
     {
         if (controller_ != nullptr) {
@@ -418,6 +443,7 @@ public:
         // Values sent before are gone; the controller learns the new ones.
         for (std::size_t n = 0; n < parameters_.size(); ++n) {
             sent_changed_[n].store(false, std::memory_order_relaxed);
+            edited_changed_[n].store(false, std::memory_order_relaxed);
         }
         if (controller_ != nullptr) {
             stream.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
@@ -464,6 +490,7 @@ public:
             std::fill_n(out[1], frames, 0.0f);
             return;
         }
+        hear_outputs();
         // A mono output plays on both sides (TRK-4).
         if (output_buffers_[0].numChannels == 1) {
             std::copy_n(out[0], frames, out[1]);
@@ -584,6 +611,9 @@ private:
         std::ranges::sort(parameters_, {}, &ParameterSlot::id);
         sent_ = std::make_unique<std::atomic<double>[]>(parameters_.size());
         sent_changed_ = std::make_unique<std::atomic<bool>[]>(parameters_.size());
+        edited_ = std::make_unique<std::atomic<double>[]>(parameters_.size());
+        edited_changed_ = std::make_unique<std::atomic<bool>[]>(parameters_.size());
+        held_.assign(parameters_.size(), false);
     }
 
     // Room for every channel of every bus.
@@ -612,6 +642,73 @@ private:
         }
     }
 
+    // Main thread: the controller says its user did this.
+    void edited(PluginEdit::Kind kind, vst::ParamID id, double normalized)
+    {
+        const ParameterSlot* const slot = parameter(id);
+        if (slot == nullptr) {
+            return;
+        }
+        if (std::this_thread::get_id() != main_thread_) {
+            // It must not, but some do: the main thread asks for the values.
+            values_changed_.store(true, std::memory_order_release);
+            return;
+        }
+        const auto index = static_cast<std::size_t>(slot - parameters_.data());
+        switch (kind) {
+        case PluginEdit::Kind::begin:
+            held_[index] = true;
+            break;
+        case PluginEdit::Kind::end:
+            held_[index] = false;
+            break;
+        default:
+            // It is for the host to tell the processor. What the controller was
+            // still to hear is older than this.
+            sent_changed_[index].store(false, std::memory_order_relaxed);
+            edited_[index].store(std::clamp(normalized, 0.0, 1.0), std::memory_order_relaxed);
+            edited_changed_[index].store(true, std::memory_order_release);
+            any_edited_.store(true, std::memory_order_release);
+            break;
+        }
+        add_edit(kind, id, engine_value(normalized, slot->steps));
+    }
+
+    void collect_edits() override
+    {
+        if (!values_changed_.exchange(false, std::memory_order_acq_rel) || controller_ == nullptr) {
+            return;
+        }
+        for (const ParameterSlot& each : parameters_) {
+            add_edit(PluginEdit::Kind::reported, each.id,
+                     engine_value(controller_->getParamNormalized(each.id), each.steps));
+        }
+    }
+
+    // Audio thread: the controller is to hear the last value the plugin gave each
+    // parameter in the block, such as a meter's.
+    void hear_outputs() noexcept
+    {
+        for (int32 n = 0; n < out_changes_.getParameterCount(); ++n) {
+            vst::IParamValueQueue* const queue = out_changes_.getParameterData(n);
+            const ParameterSlot* const slot = parameter(queue->getParameterId());
+            int32 offset = 0;
+            vst::ParamValue value = 0.0;
+            if (slot != nullptr && queue->getPointCount() > 0
+                && queue->getPoint(queue->getPointCount() - 1, offset, value) == kResultTrue) {
+                tell_later(*slot, value);
+            }
+        }
+    }
+
+    // Audio thread: the controller is to hear this value.
+    void tell_later(const ParameterSlot& slot, double normalized) noexcept
+    {
+        const auto index = static_cast<std::size_t>(&slot - parameters_.data());
+        sent_[index].store(normalized, std::memory_order_relaxed);
+        sent_changed_[index].store(true, std::memory_order_release);
+    }
+
     const ParameterSlot* parameter(vst::ParamID id) const noexcept
     {
         const auto found = std::ranges::lower_bound(parameters_, id, {}, &ParameterSlot::id);
@@ -625,6 +722,22 @@ private:
         out_events_->clear();
         changes_.clear();
         out_changes_.clear();
+        // What the user did in the editor comes first. Between the two passes
+        // another edit may come: that one waits for the next block.
+        edits_in_block_ = 0;
+        if (any_edited_.exchange(false, std::memory_order_acq_rel)) {
+            for (std::size_t n = 0; n < parameters_.size(); ++n) {
+                if (!edited_changed_[n].load(std::memory_order_relaxed)) {
+                    continue;
+                }
+                if (edits_in_block_ == edit_order_.size()
+                    || !changes_.count_point(parameters_[n].id)) {
+                    any_edited_.store(true, std::memory_order_release);
+                    break;
+                }
+                edit_order_[edits_in_block_++] = n;
+            }
+        }
         for (std::uint32_t n = 0; n < count; ++n) {
             const PluginEvent& event = events[order_[n]];
             if (event.kind == PluginEvent::Kind::param_value && parameter(event.id) != nullptr) {
@@ -632,6 +745,13 @@ private:
             }
         }
         changes_.lay_out();
+        for (std::size_t n = 0; n < edits_in_block_; ++n) {
+            const std::size_t index = edit_order_[n];
+            if (edited_changed_[index].exchange(false, std::memory_order_acquire)) {
+                changes_.add_point(parameters_[index].id, 0,
+                                   edited_[index].load(std::memory_order_relaxed));
+            }
+        }
         for (std::uint32_t n = 0; n < count; ++n) {
             const PluginEvent& event = events[order_[n]];
             const auto offset = static_cast<int32>(std::min(event.offset, frames - 1));
@@ -653,9 +773,7 @@ private:
                     const double value = slot->steps > 0 ? event.value / slot->steps : event.value;
                     const double normalized = std::clamp(value, 0.0, 1.0);
                     changes_.add_point(slot->id, offset, normalized);
-                    const auto index = static_cast<std::size_t>(slot - parameters_.data());
-                    sent_[index].store(normalized, std::memory_order_relaxed);
-                    sent_changed_[index].store(true, std::memory_order_release);
+                    tell_later(*slot, normalized);
                 }
                 break;
             case PluginEvent::Kind::note_expression:
@@ -710,11 +828,12 @@ private:
         }
     }
 
-    // Tells the controller the values sent to the plugin since it last heard.
+    // Tells the controller the values sent to the plugin since it last heard. Not
+    // while the user holds the control: it stays where they have it.
     void tell_controller()
     {
         for (std::size_t n = 0; n < parameters_.size(); ++n) {
-            if (sent_changed_[n].exchange(false, std::memory_order_acquire)) {
+            if (!held_[n] && sent_changed_[n].exchange(false, std::memory_order_acquire)) {
                 (void)controller_->setParamNormalized(parameters_[n].id,
                                                       sent_[n].load(std::memory_order_relaxed));
             }
@@ -744,7 +863,11 @@ private:
     }
 
     vst::HostApplication& host_;
-    ComponentHandler handler_{[this] { request_restart(); }};
+    const std::thread::id main_thread_ = std::this_thread::get_id();
+    ComponentHandler handler_{
+        [this](PluginEdit::Kind kind, vst::ParamID id, double value) { edited(kind, id, value); },
+        [this] { request_restart(); },
+        [this] { values_changed_.store(true, std::memory_order_release); }};
     IPtr<vst::IComponent> component_;
     IPtr<vst::IAudioProcessor> processor_;
     IPtr<vst::IEditController> controller_;
@@ -762,12 +885,22 @@ private:
     std::vector<ParameterSlot> parameters_;
     std::unique_ptr<std::atomic<double>[]> sent_;
     std::unique_ptr<std::atomic<bool>[]> sent_changed_;
+    // The other way: what the user set in the editor, for the plugin.
+    std::unique_ptr<std::atomic<double>[]> edited_;
+    std::unique_ptr<std::atomic<bool>[]> edited_changed_;
+    std::atomic<bool> any_edited_{false};
+    std::vector<bool> held_; // main thread: the user holds the control
+    // The controller's values are to be asked for, as they changed by themselves.
+    std::atomic<bool> values_changed_{false};
 
     IPtr<vst::EventList> events_;
     IPtr<vst::EventList> out_events_;
     ParameterChanges changes_;
     ParameterChanges out_changes_;
     std::vector<std::uint32_t> order_;
+    // The parameters whose edits go into the block being put together.
+    std::array<std::size_t, 256> edit_order_{};
+    std::size_t edits_in_block_ = 0;
 };
 
 bool same_id(std::string_view a, std::string_view b)

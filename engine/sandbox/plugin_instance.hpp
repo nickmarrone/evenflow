@@ -60,6 +60,14 @@ public:
     }
     // Runs any work the plugin asked to have done on the main thread.
     virtual void run_callback() {}
+    // Adds to `edits` what the plugin did to its parameters since the last call,
+    // in order (PLG-22).
+    void take_edits(std::vector<engine::PluginEdit>& edits)
+    {
+        collect_edits();
+        edits.insert(edits.end(), edits_.begin(), edits_.end());
+        edits_.clear();
+    }
 
     // ---- Audio thread ----
 
@@ -67,12 +75,22 @@ public:
     virtual bool start_processing() noexcept = 0;
     // Before the main thread deactivates it.
     virtual void stop_processing() noexcept = 0;
+    // Now and then between blocks, also when none come, whether it processes or
+    // not.
+    virtual void between_blocks() noexcept {}
     // Runs one block from `in` into `out` (two channels each, `frames` long,
     // at most the activated maximum) with `events`; `out` is silent on entry.
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
 
 protected:
+    // Main thread: calls add_edit() for any edits that wait elsewhere.
+    virtual void collect_edits() {}
+    // Main thread: the plugin did this to one of its parameters.
+    void add_edit(engine::PluginEdit::Kind kind, std::uint32_t parameter, double value = 0.0)
+    {
+        edits_.push_back({.kind = kind, .parameter = parameter, .value = value});
+    }
     // Any thread: the plugin asks to be activated again.
     void request_restart() noexcept { restart_requested_.store(true, std::memory_order_release); }
     // As it is activated: whatever it asked for until now has happened.
@@ -80,6 +98,7 @@ protected:
 
 private:
     std::atomic<bool> restart_requested_{false};
+    std::vector<engine::PluginEdit> edits_; // main thread
 };
 
 // ---- Shared by the formats ----------------------------------------------------

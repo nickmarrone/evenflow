@@ -324,6 +324,34 @@ bool PluginHost::collect_changes()
     return any;
 }
 
+std::vector<DevicePluginEdit> PluginHost::take_edits()
+{
+    std::vector<DevicePluginEdit> edits;
+    std::vector<const Sandbox*> asked;
+    for (const Entry& entry : entries_) {
+        if (entry.plugin == nullptr
+            || std::ranges::find(asked, &entry.plugin->sandbox()) != asked.end()) {
+            continue;
+        }
+        Sandbox& sandbox = entry.plugin->sandbox();
+        asked.push_back(&sandbox);
+        for (const SandboxEdit& made : sandbox.take_edits()) {
+            const auto of = std::ranges::find_if(entries_, [&](const Entry& each) {
+                return each.plugin != nullptr && &each.plugin->sandbox() == &sandbox
+                       && each.plugin->slot() == made.slot;
+            });
+            // One that only finishes loading is asked for its values afterwards.
+            if (of == entries_.end()) {
+                continue;
+            }
+            if (of->plugin->parameters().follow(made.edit)) {
+                edits.push_back({.device = of->id, .edit = made.edit});
+            }
+        }
+    }
+    return edits;
+}
+
 bool PluginHost::loading() const noexcept
 {
     return std::ranges::any_of(entries_, [](const Entry& entry) { return entry.job != nullptr; });

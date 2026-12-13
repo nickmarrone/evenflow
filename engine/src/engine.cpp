@@ -415,6 +415,11 @@ bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, doub
     return plugin->parameters().set(parameter, value);
 }
 
+std::vector<DevicePluginEdit> Engine::take_plugin_edits()
+{
+    return plugins_.take_edits();
+}
+
 std::optional<PluginParameter> Engine::plugin_parameter(DeviceId device,
                                                         std::uint32_t parameter) const
 {
