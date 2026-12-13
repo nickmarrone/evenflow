@@ -611,6 +611,11 @@ public:
     {
         return port < midi_input_delays_.size() ? midi_input_delays_[port] : 0;
     }
+    // The index of the MIDI input port that is the clock source, if one is (SYNC-10).
+    [[nodiscard]] std::optional<std::size_t> clock_source() const noexcept EVENFLOW_REALTIME
+    {
+        return clock_source_;
+    }
     // The Project's time signature when compiled (TR-5).
     [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
     // Audio thread, before a block: what the user asks for at tick `asked`, the
@@ -766,6 +771,7 @@ private:
     };
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
+    std::optional<std::size_t> clock_source_;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};

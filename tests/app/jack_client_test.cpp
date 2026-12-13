@@ -133,8 +133,8 @@ public:
     }
 
     // Connects a MIDI output of the probe to the port `destination` and sends,
-    // for about half a second, two notes and a clock message every period:
-    // pitch 60 at frame 5, the clock at frame 6 and pitch 61 at the last frame.
+    // for about half a second, every period: pitch 60 at frame 5, active sensing
+    // and a clock at frame 6 and pitch 61 at the last frame.
     void send_midi_to(const std::string& destination)
     {
         midi_output_ =
@@ -201,9 +201,11 @@ private:
         jack_midi_clear_buffer(buffer);
         if (frames > 8) {
             const std::array<jack_midi_data_t, 3> first{0x90, 60, 100};
+            const std::array<jack_midi_data_t, 1> sensing{0xFE};
             const std::array<jack_midi_data_t, 1> clock{0xF8};
             const std::array<jack_midi_data_t, 3> last{0x90, 61, 100};
             jack_midi_event_write(buffer, 5, first.data(), first.size());
+            jack_midi_event_write(buffer, 6, sensing.data(), sensing.size());
             jack_midi_event_write(buffer, 6, clock.data(), clock.size());
             jack_midi_event_write(buffer, frames - 1, last.data(), last.size());
         }
@@ -432,7 +434,7 @@ public:
 } // namespace
 
 TEST_CASE("MIDI from a JACK MIDI port reaches the engine at its frames",
-          "[app][jack][SYNC-6][TRK-10]")
+          "[app][jack][SYNC-6][SYNC-10][TRK-10]")
 {
     Probe probe;
     if (!probe.server_reachable()) {
@@ -445,12 +447,15 @@ TEST_CASE("MIDI from a JACK MIDI port reaches the engine at its frames",
                                                         .output_names = {"Main L", "Main R"},
                                                         .midi_input_names = {"Keys"}});
     probe.send_midi_to(name + ":Keys");
-    REQUIRE(callback.count.load() >= 2);
-    // Each period brings the two notes, in order, and not the clock message.
+    REQUIRE(callback.count.load() >= 3);
+    // Each period brings the notes and the clock between them, in order, and not
+    // the active sensing at the same frame.
     CHECK(callback.heard[0].frame == 5);
     CHECK(callback.heard[0].message == evenflow::engine::MidiMessage::note_on(0, 60, 100));
-    CHECK(callback.heard[1].frame == jack_get_buffer_size(probe.client()) - 1);
-    CHECK(callback.heard[1].message == evenflow::engine::MidiMessage::note_on(0, 61, 100));
+    CHECK(callback.heard[1].frame == 6);
+    CHECK(callback.heard[1].message == evenflow::engine::MidiMessage::clock());
+    CHECK(callback.heard[2].frame == jack_get_buffer_size(probe.client()) - 1);
+    CHECK(callback.heard[2].message == evenflow::engine::MidiMessage::note_on(0, 61, 100));
 }
 
 TEST_CASE("Without a JACK server, opening the client fails with no_server", "[app][jack][IO-1]")

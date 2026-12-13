@@ -159,8 +159,8 @@ JackClient::Impl::~Impl()
 // The messages of a MIDI input port's period that belong to the sub-block of
 // `frames` frames at `offset`, at their frames in it. JACK gives a period the
 // messages that arrived in the one before, each at the frame it arrived on
-// there, which is the engine's one buffer of delay (SYNC-6). System messages
-// are not notes and have no use yet; those longer than a MidiMessage never do.
+// there, which is the engine's one buffer of delay (SYNC-6). Of the system
+// messages, only those of a clock source (SYNC-10) have a use.
 void JackClient::Impl::read_midi(void* port, std::uint32_t offset, std::uint32_t frames,
                                  engine::MidiBuffer& buffer) noexcept
 {
@@ -172,16 +172,16 @@ void JackClient::Impl::read_midi(void* port, std::uint32_t offset, std::uint32_t
             || event.time - offset >= frames) {
             continue;
         }
-        const bool from_channel = event.size > 0 && event.size <= 3 && event.buffer[0] >= 0x80
-                                  && event.buffer[0] < 0xF0;
-        if (!from_channel) {
+        if (event.size == 0 || event.size > 3 || event.buffer[0] < 0x80) {
             continue;
         }
-        buffer.push(event.time - offset,
-                    engine::MidiMessage{
-                        .status = event.buffer[0],
-                        .data1 = event.size > 1 ? event.buffer[1] : std::uint8_t{0},
-                        .data2 = event.size > 2 ? event.buffer[2] : std::uint8_t{0}});
+        const engine::MidiMessage message{
+            .status = event.buffer[0],
+            .data1 = event.size > 1 ? event.buffer[1] : std::uint8_t{0},
+            .data2 = event.size > 2 ? event.buffer[2] : std::uint8_t{0}};
+        if (message.is_channel_message() || message.is_clock_message()) {
+            buffer.push(event.time - offset, message);
+        }
     }
 }
 

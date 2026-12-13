@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace evenflow::engine {
 
@@ -113,9 +114,13 @@ public:
     // ---- Audio thread --------------------------------------------------------
 
     // Applies the commands and tempo sent since the last block, then plays (or
-    // not) `frames` samples, advancing the position. Returns what happened
-    // over the block. Never allocates, locks or waits (RT-1).
-    [[nodiscard]] TransportBlock process(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // not) `frames` samples, advancing the position. A clock source's tempo,
+    // `followed`, counts in place of the one set, which stays for when there is
+    // none (SYNC-10). Returns what happened over the block. Never allocates,
+    // locks or waits (RT-1).
+    [[nodiscard]] TransportBlock process(std::uint32_t frames,
+                                         std::optional<Tempo> followed = std::nullopt) noexcept
+        EVENFLOW_REALTIME;
 
 private:
     enum class Command : std::uint8_t { play, stop };

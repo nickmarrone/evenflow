@@ -55,11 +55,14 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
   - *Detail (proposed).* A port with a positive offset sends that much later than the audio. A negative offset on an output sends earlier than the audio, which only works if everything else waits: while the port sends clock or is a track's output, the whole mix is at least that late, as it would be for a plugin with that latency ([LAT-1](01-engine-and-audio-io.md), [LAT-3](01-engine-and-audio-io.md)). What latent plugins add already is used first. A note that comes in cannot be played before it has arrived, so on an input a negative offset moves the clock it sends, not the notes heard live.
 - **SYNC-4** Each MIDI port has separate switches for notes (*Track*), clock (*Sync*) and, later, control mapping (*Remote*). New input ports have Track on; everything else starts off *(proposed)*.
 - **SYNC-5** Clock out keeps running while Evenflow follows an incoming clock. A port cannot be both the clock source and a clock destination.
+  - *Detail (proposed).* Choosing another input as the clock source takes the place of the one before. Sync is refused, with a message, on a port that has it on in the other direction.
 - **SYNC-6** Incoming MIDI is placed at the sample it arrived, using the driver's timestamps, never at the start of the block. MIDI played live through an Instrument is delayed by one buffer, so timing jitter becomes a fixed latency.
 
 ## MIDI clock in
 
 - **SYNC-10** The user may choose one MIDI input port as the clock source. While following it, Evenflow's tempo is derived from the incoming clock and the tempo control is shown read-only.
+  - *Detail (proposed).* An input's Sync switch makes it the clock source. Until enough clocks have come to tell the tempo, a quarter of a beat or so, the Project's tempo plays on. The tempo followed is not saved with the Project: it has its own again when the source is turned off.
 - **SYNC-11** The derived tempo is smoothed so small timing jitter does not move it, while a real tempo change is followed within about one beat *(proposed)*. Stretched clips follow the smoothed tempo.
+  - *Detail (proposed).* A jump of the tempo, by however much, is followed exactly within two beats, a large one within a few clocks. While the clock pauses the last tempo stays.
 - **SYNC-12** Start, Stop, Continue and Song Position from the source control Evenflow's transport. Song Position sets the musical position used for launch quantization.
 - **SYNC-13** If the clock stops arriving for more than one second while playing, Evenflow keeps playing at the last tempo and shows that sync is lost; clock resuming re-locks without restarting.

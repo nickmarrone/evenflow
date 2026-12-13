@@ -6,6 +6,7 @@
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/metronome.hpp>
+#include <evenflow/engine/clock_tempo.hpp>
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_ports.hpp>
@@ -239,14 +240,20 @@ public:
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
     // name (TRK-10), its Track switch (SYNC-4): no track hears the notes of
-    // a port that has it off; and its timing offset (SYNC-3). They are device settings like the outputs, and
+    // a port that has it off; its timing offset (SYNC-3); and its Sync switch,
+    // which makes it the clock source: the tempo is then its clock's
+    // (SYNC-10), smoothed (SYNC-11, see clock_tempo.hpp), and the Project's until
+    // enough clocks have come. They are device settings like the outputs, and
     // the Project last handed over by update() is compiled again for them. A
     // track whose port is not among them hears nothing. Throws
     // std::invalid_argument, changing nothing, for an empty name, a name used
-    // twice, an offset beyond max_midi_offset_ms or more than max_midi_inputs
-    // ports.
+    // twice, an offset beyond max_midi_offset_ms, more than one clock source or
+    // more than max_midi_inputs ports.
     static constexpr std::size_t max_midi_inputs = 64;
     void set_midi_inputs(std::vector<MidiInputPort> ports);
+    // Whether one of them is the clock source: Transport::state() then has the
+    // tempo being played, and the Project's has no effect. UI thread.
+    [[nodiscard]] bool follows_clock() const noexcept;
 
     // The track the user has selected, or none: the one a monitor on Auto is
     // heard on (TRK-11), from the next block on. UI thread; never allocates.
@@ -524,6 +531,11 @@ private:
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
+    // Once for each block: the tempo of the clock that came in on the MIDI input
+    // port `source`, if there is one and it is known (SYNC-10).
+    [[nodiscard]] std::optional<Tempo> follow_clock(const AudioBlock& block,
+                                                    std::optional<std::size_t> source) noexcept
+        EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
@@ -616,6 +628,11 @@ private:
     // send, held back until the audio of the same time leaves (LAT-1).
     std::vector<MidiDelay> midi_delays_;
     std::vector<MidiClock> midi_clocks_;
+    // Audio thread only once prepared: the clock source (SYNC-10). Its index, if
+    // there is one; the tempo of its clock; and the frames since prepare().
+    std::optional<std::size_t> clock_source_;
+    ClockTempo clock_tempo_;
+    std::int64_t frames_processed_ = 0;
     std::unique_ptr<BlockSandboxes> block_sandboxes_;
     // Audio thread: the ticks one frame lasts at the tempo of the block being
     // rendered.

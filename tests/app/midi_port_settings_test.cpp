@@ -140,6 +140,56 @@ TEST_CASE("The engine gets the device's inputs with their Track switches and off
     CHECK_FALSE(ports[1].track);
     CHECK(ports[0].offset_ms == 0.0);
     CHECK(ports[1].offset_ms == 1.5);
+    CHECK_FALSE(ports[0].sync);
+    CHECK_FALSE(ports[1].sync);
+
+    REQUIRE(settings.set_choice(PortDirection::input, "Keys", {.track = true, .sync = true}));
+    CHECK(evenflow::app::engine_midi_inputs({"Keys", "Pads"}, settings)[0].sync);
+}
+
+TEST_CASE("At most one input is the clock source", "[app][midi][SYNC-5][SYNC-10]")
+{
+    MidiPortSettings settings;
+    REQUIRE(settings.set_choice(PortDirection::input, "Keys", {.track = true, .sync = true}));
+    REQUIRE(settings.set_choice(PortDirection::input, "Pads", {.track = false}));
+    REQUIRE(settings.set_choice(PortDirection::output, "Synth", {.sync = true}));
+    REQUIRE(settings.set_choice(PortDirection::input, "Pads", {.track = false, .sync = true}));
+    CHECK_FALSE(settings.choice(PortDirection::input, "Keys").sync);
+    CHECK(settings.choice(PortDirection::input, "Pads").sync);
+    CHECK(settings.choice(PortDirection::output, "Synth").sync);
+    // "Keys" has its defaults again, so nothing is kept for it.
+    CHECK(settings.entries().size() == 2);
+}
+
+TEST_CASE("A port is not both the clock source and a clock destination", "[app][midi][SYNC-5]")
+{
+    MidiPortSettings settings;
+    REQUIRE(settings.set_choice(PortDirection::output, "Box", {.sync = true}));
+    const MidiPortSettings before = settings;
+    CHECK_FALSE(settings.set_choice(PortDirection::input, "Box", {.track = true, .sync = true}));
+    CHECK(settings == before);
+    REQUIRE(settings.set_choice(PortDirection::output, "Box", {}));
+    REQUIRE(settings.set_choice(PortDirection::input, "Box", {.track = true, .sync = true}));
+    CHECK_FALSE(settings.set_choice(PortDirection::output, "Box", {.sync = true}));
+    CHECK(settings.set_choice(PortDirection::output, "Other", {.sync = true}));
+}
+
+TEST_CASE("A file with clock choices that rule each other out keeps the first",
+          "[app][midi][SYNC-5]")
+{
+    const auto settings = midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\n"
+        "port\tout\ton\ton\t10\tBox\n"
+        "port\tin\toff\ton\t20\tBox\n"
+        "port\tin\ton\ton\t30\tKeys\n"
+        "port\tin\ton\ton\t40\tPads\n"
+        "port\tout\toff\ton\t50\tPads\n");
+    REQUIRE(settings);
+    CHECK(settings->choice(PortDirection::output, "Box") == MidiPortChoice{true, true, 10});
+    CHECK(settings->choice(PortDirection::input, "Box") == MidiPortChoice{false, false, 20});
+    CHECK(settings->choice(PortDirection::input, "Keys") == MidiPortChoice{true, true, 30});
+    CHECK(settings->choice(PortDirection::input, "Pads") == MidiPortChoice{true, false, 40});
+    CHECK(settings->choice(PortDirection::output, "Pads") == MidiPortChoice{false, true, 50});
 }
 
 TEST_CASE("The engine gets the device's outputs with their Sync switches and offsets",

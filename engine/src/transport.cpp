@@ -38,13 +38,14 @@ void Transport::prepare(std::uint32_t sample_rate) noexcept
     publish();
 }
 
-TransportBlock Transport::process(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+TransportBlock Transport::process(std::uint32_t frames, std::optional<Tempo> followed) noexcept
+    EVENFLOW_REALTIME
 {
     while (const auto command = commands_.try_pop()) {
         apply(*command);
     }
-    const Tempo tempo =
-        Tempo::from_hundredths_of_bpm(requested_tempo_.load(std::memory_order_relaxed));
+    const Tempo tempo = followed.value_or(
+        Tempo::from_hundredths_of_bpm(requested_tempo_.load(std::memory_order_relaxed)));
     if (tempo != rate_.tempo()) {
         rate_ = TickRate(rate_.sample_rate(), tempo);
     }

@@ -39,6 +39,22 @@ bool MidiPortSettings::set_choice(PortDirection direction, std::string_view port
         || choice.offset_tenths_ms > max_midi_offset_tenths_ms) {
         return false;
     }
+    if (choice.sync) {
+        const bool is_input = direction == PortDirection::input;
+        if (this->choice(is_input ? PortDirection::output : PortDirection::input, port).sync) {
+            return false;
+        }
+        if (is_input) {
+            for (Entry& entry : entries_) {
+                if (entry.direction == direction && entry.port != port) {
+                    entry.choice.sync = false;
+                }
+            }
+            std::erase_if(entries_, [](const Entry& entry) {
+                return entry.choice == default_midi_port_choice(entry.direction);
+            });
+        }
+    }
     const auto found = std::ranges::find_if(entries_, [&](const Entry& entry) {
         return entry.direction == direction && entry.port == port;
     });
@@ -61,7 +77,7 @@ std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::str
     std::vector<engine::MidiInputPort> ports;
     for (const std::string& name : names) {
         const MidiPortChoice choice = settings.choice(PortDirection::input, name);
-        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0});
+        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0, choice.sync});
     }
     return ports;
 }
@@ -128,8 +144,15 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
         if (known) {
             continue; // a repeat of a port keeps the first
         }
+        // Files from before inputs had a use for Sync may have it on where it
+        // cannot be now.
+        const bool taken = std::ranges::any_of(settings.entries(), [&](const auto& entry) {
+            return entry.choice.sync
+                   && (entry.direction == direction ? direction == PortDirection::input
+                                                    : entry.port == port);
+        });
         if (!settings.set_choice(direction, port,
-                                 {fields[2] == "on", fields[3] == "on", offset})) {
+                                 {fields[2] == "on", fields[3] == "on" && !taken, offset})) {
             return fail("a port line has an offset outside -100 ms to +100 ms or a bad name");
         }
     }

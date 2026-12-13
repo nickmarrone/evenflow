@@ -17,6 +17,9 @@ struct MidiInputPort {
     // A note cannot be played before it has arrived, so a negative offset leaves
     // the notes as they are.
     double offset_ms = 0.0;
+    // Its Sync switch: whether it is the clock source, whose clock gives the
+    // tempo (SYNC-4, SYNC-10). At most one port is.
+    bool sync = false;
 };
 
 // A MIDI output port of the device, for Engine::set_midi_outputs().

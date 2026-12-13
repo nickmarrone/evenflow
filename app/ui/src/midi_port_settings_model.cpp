@@ -97,9 +97,20 @@ std::string MidiPortSettingsModel::set_track(std::size_t row, bool on)
 
 std::string MidiPortSettingsModel::set_sync(std::size_t row, bool on)
 {
-    return edit(row, [on](MidiPortChoice& choice) {
+    return edit(row, [this, row, on](MidiPortChoice& choice) -> std::string {
         choice.sync = on;
-        return std::string();
+        const Row port = rows()[row];
+        const bool is_input = port.direction == PortDirection::input;
+        if (on
+            && settings_.choice(is_input ? PortDirection::output : PortDirection::input, port.port)
+                   .sync) {
+            return "\"" + port.port + "\" "
+                   + (is_input ? "already sends clock, so it cannot give the clock too. Turn its "
+                                 "output's Sync off first."
+                               : "already gives the clock, so clock cannot be sent to it. Turn its "
+                                 "input's Sync off first.");
+        }
+        return {};
     });
 }
 

@@ -205,7 +205,18 @@ void TransportBar::show_state()
 
     // An undo or a redo can change the tempo and the time signature under the
     // bar: show the Project's, unless the user is changing them.
-    const double bpm = project_.tempo().bpm();
+    if (engine_.follows_clock() != follows_clock_) {
+        follows_clock_ = !follows_clock_;
+        tempo_.setEnabled(!follows_clock_);
+        tempo_.setAlpha(follows_clock_ ? 0.55f : 1.0f);
+        tempo_caption_.setText(follows_clock_ ? "Clock" : "Tempo", juce::dontSendNotification);
+        tempo_.setTooltip(follows_clock_
+                              ? "The tempo of the MIDI input with Sync on. Turn that off in the "
+                                "MIDI port settings to set the tempo here."
+                              : "");
+    }
+    // The clock's tempo is not the Project's (SYNC-10).
+    const double bpm = (follows_clock_ ? state.tempo : project_.tempo()).bpm();
     tempo_.follow(bpm);
     const engine::TimeSignature signature = project_.time_signature();
     numerator_.follow(signature.numerator);
