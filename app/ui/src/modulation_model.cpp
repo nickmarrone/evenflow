@@ -20,6 +20,8 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That LFO is no longer in the Project.";
+const char* const no_shape = "A random LFO has no shape.";
+const char* const no_steps = "That waveform has no steps.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
@@ -283,8 +285,7 @@ ModulationModel::View ModulationModel::view() const
             view.lfos.push_back({.id = lfo.id,
                                  .target = target,
                                  .name = lfo_name(n, !target.track),
-                                 .waveform = "Sine",
-                                 .rate_hz = lfo.rate_hz});
+                                 .settings = lfo});
             list(lfo.id, view.lfos.back().name);
         }
     };
@@ -393,23 +394,76 @@ std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorI
     });
 }
 
-std::string ModulationModel::set_lfo_rate(const Target& target, engine::ModulatorId id,
-                                          double rate_hz, Gesture gesture)
+template <class Change>
+std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorId id,
+                                        std::string name, Gesture gesture, Change&& change)
 {
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    if (std::isnan(rate_hz)) {
-        return "That is not a rate.";
+    const engine::Lfo& now = session_.project().lfo(id);
+    engine::Lfo changed = now;
+    if (std::string reason = std::forward<Change>(change)(changed); !reason.empty()) {
+        return reason;
     }
-    const double rate = std::clamp(rate_hz, engine::Lfo::min_rate_hz, engine::Lfo::max_rate_hz);
+    if (changed == now) {
+        return {};
+    }
     return edit(
-        "Change LFO Rate",
+        std::move(name),
         [&]() -> std::string {
-            session_.project().set_lfo_rate(id, rate);
+            session_.project().set_lfo(changed);
             return {};
         },
         gesture, Delivery::every(drag_interval));
+}
+
+std::string ModulationModel::set_lfo_rate(const Target& target, engine::ModulatorId id,
+                                          double rate_hz, Gesture gesture)
+{
+    return change_lfo(target, id, "Change LFO Rate", gesture, [&](engine::Lfo& lfo) -> std::string {
+        if (std::isnan(rate_hz)) {
+            return "That is not a rate.";
+        }
+        lfo.rate_hz = std::clamp(rate_hz, engine::Lfo::min_rate_hz, engine::Lfo::max_rate_hz);
+        return {};
+    });
+}
+
+std::string ModulationModel::set_lfo_waveform(const Target& target, engine::ModulatorId id,
+                                              engine::LfoWaveform waveform)
+{
+    return change_lfo(target, id, "Change LFO Waveform", {}, [&](engine::Lfo& lfo) -> std::string {
+        lfo.waveform = waveform;
+        return {};
+    });
+}
+
+std::string ModulationModel::set_lfo_shape(const Target& target, engine::ModulatorId id,
+                                           double shape, Gesture gesture)
+{
+    return change_lfo(target, id, "Change LFO Shape", gesture, [&](engine::Lfo& lfo) -> std::string {
+        if (!engine::takes_shape(lfo.waveform)) {
+            return no_shape;
+        }
+        if (std::isnan(shape)) {
+            return "That is not a shape.";
+        }
+        lfo.shape = std::clamp(shape, -engine::Lfo::max_shape, engine::Lfo::max_shape);
+        return {};
+    });
+}
+
+std::string ModulationModel::set_lfo_steps(const Target& target, engine::ModulatorId id, int steps,
+                                           Gesture gesture)
+{
+    return change_lfo(target, id, "Change LFO Steps", gesture, [&](engine::Lfo& lfo) -> std::string {
+        if (!engine::takes_steps(lfo.waveform)) {
+            return no_steps;
+        }
+        lfo.steps = steps < engine::Lfo::min_steps ? 0 : std::min(steps, engine::Lfo::max_steps);
+        return {};
+    });
 }
 
 // ---- Mapping ------------------------------------------------------------------
@@ -698,6 +752,50 @@ ControlSpec ModulationModel::rate_control()
             .default_value = engine::Lfo::default_rate_hz,
             .unit = "Hz",
             .decimals = 2};
+}
+
+ControlSpec ModulationModel::shape_control()
+{
+    return {.min = control_from_shape(-engine::Lfo::max_shape),
+            .max = control_from_shape(engine::Lfo::max_shape),
+            .default_value = 0.0,
+            .unit = "%",
+            .decimals = 0};
+}
+
+ControlSpec ModulationModel::steps_control()
+{
+    return {.min = control_from_steps(0),
+            .max = control_from_steps(engine::Lfo::max_steps),
+            .default_value = control_from_steps(0),
+            .unit = {},
+            .decimals = 0,
+            .min_text = "Off"};
+}
+
+int ModulationModel::steps_from_control(double value) noexcept
+{
+    const int steps = static_cast<int>(std::lround(value));
+    return steps < engine::Lfo::min_steps ? 0 : steps;
+}
+
+double ModulationModel::control_from_steps(int steps) noexcept
+{
+    return std::max(steps, engine::Lfo::min_steps - 1);
+}
+
+std::string ModulationModel::waveform_name(engine::LfoWaveform waveform)
+{
+    using enum engine::LfoWaveform;
+    switch (waveform) {
+    case sine: return "Sine";
+    case triangle: return "Triangle";
+    case ramp_up: return "Ramp up";
+    case ramp_down: return "Ramp down";
+    case square: return "Square";
+    case random: break;
+    }
+    return "Random";
 }
 
 } // namespace evenflow::app

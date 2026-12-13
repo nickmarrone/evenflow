@@ -26,6 +26,7 @@ using namespace evenflow::app;
 using Catch::Approx;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
+using evenflow::engine::LfoWaveform;
 using evenflow::engine::ModulationAmount;
 using evenflow::engine::ModulationDestination;
 using evenflow::engine::ModulationMode;
@@ -95,8 +96,8 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     REQUIRE(view.lfos.size() == 2);
     CHECK(view.lfos[0].name == "LFO 1");
     CHECK(view.lfos[1].name == "LFO 2");
-    CHECK(view.lfos[0].rate_hz == 1.0);
-    CHECK(view.lfos[0].waveform == "Sine");
+    CHECK(view.lfos[0].settings.rate_hz == 1.0);
+    CHECK(view.lfos[0].settings.waveform == LfoWaveform::sine);
     // A new LFO is the selected one, whose Amounts the panel lists.
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{view.lfos[1].id});
@@ -179,7 +180,7 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
     // An LFO is changed and removed where it is, and nowhere else.
     CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
     REQUIRE(rig.modulation.set_lfo_rate(rig.the_project(), lfo, 2.0).empty());
-    CHECK(rig.modulation.view().lfos[0].rate_hz == 2.0);
+    CHECK(rig.modulation.view().lfos[0].settings.rate_hz == 2.0);
     for (const auto track : {rig.first, rig.second}) {
         rig.modulation.start_mapping(lfo);
         REQUIRE(rig.modulation.click_track_volume(rig.id(track)).empty());
@@ -372,10 +373,99 @@ TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
     CHECK(spec.default_value == 1.0);
 
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 4.5).empty());
-    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 4.5);
+    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 4.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
-    CHECK(rig.modulation.view().lfos.at(0).rate_hz == evenflow::engine::Lfo::max_rate_hz);
+    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == evenflow::engine::Lfo::max_rate_hz);
+}
+
+TEST_CASE("An LFO's waveform, shape and steps can be changed", "[app][LFO-2][LFO-4][UI-5]")
+{
+    Rig rig;
+    const auto target = rig.target(rig.first);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
+    const auto lfo = shown().id;
+    CHECK(shown().shape == 0.0);
+    CHECK(shown().steps == 0);
+
+    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
+    CHECK(shown().waveform == LfoWaveform::triangle);
+    CHECK(rig.session.history().undo_name() == "Change LFO Waveform");
+    REQUIRE(rig.modulation.set_lfo_shape(target, lfo, -0.5).empty());
+    CHECK(shown().shape == -0.5);
+    CHECK(rig.session.history().undo_name() == "Change LFO Shape");
+    REQUIRE(rig.modulation.set_lfo_steps(target, lfo, 8).empty());
+    CHECK(shown().steps == 8);
+    CHECK(rig.session.history().undo_name() == "Change LFO Steps");
+
+    // Held to what there is.
+    REQUIRE(rig.modulation.set_lfo_shape(target, lfo, 7.0).empty());
+    CHECK(shown().shape == 1.0);
+    CHECK_FALSE(rig.modulation.set_lfo_shape(target, lfo, std::nan("")).empty());
+    REQUIRE(rig.modulation.set_lfo_steps(target, lfo, 100).empty());
+    CHECK(shown().steps == 24);
+    REQUIRE(rig.modulation.set_lfo_steps(target, lfo, 1).empty());
+    CHECK(shown().steps == 0);
+
+    // What is set already is no step of the history.
+    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
+    CHECK(rig.session.history().undo_name() == "Change LFO Steps");
+
+    REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
+    CHECK_FALSE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::sine).empty());
+    CHECK_FALSE(rig.modulation.set_lfo_shape(target, lfo, 0.0).empty());
+    CHECK_FALSE(rig.modulation.set_lfo_steps(target, lfo, 0).empty());
+}
+
+TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
+          "[app][LFO-4][UI-5]")
+{
+    Rig rig;
+    const auto target = rig.target(rig.first);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
+    const auto lfo = shown().id;
+    CHECK(takes_shape(shown().waveform));
+    CHECK(takes_steps(shown().waveform));
+    REQUIRE(rig.modulation.set_lfo_shape(target, lfo, 0.5).empty());
+    REQUIRE(rig.modulation.set_lfo_steps(target, lfo, 4).empty());
+
+    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::square).empty());
+    CHECK(takes_shape(shown().waveform));
+    CHECK_FALSE(takes_steps(shown().waveform));
+    CHECK(rig.modulation.set_lfo_shape(target, lfo, 0.25).empty());
+    CHECK_FALSE(rig.modulation.set_lfo_steps(target, lfo, 5).empty());
+
+    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::random).empty());
+    CHECK_FALSE(takes_shape(shown().waveform));
+    CHECK_FALSE(takes_steps(shown().waveform));
+    CHECK_FALSE(rig.modulation.set_lfo_shape(target, lfo, 0.0).empty());
+
+    // They are there again with a waveform that takes them.
+    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::ramp_up).empty());
+    CHECK(shown().shape == 0.25);
+    CHECK(shown().steps == 4);
+}
+
+TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][UI-21]")
+{
+    const ControlModel shape(ModulationModel::shape_control());
+    CHECK(shape.spec().min == -100.0);
+    CHECK(shape.spec().max == 100.0);
+    CHECK(shape.spec().unit == "%");
+    CHECK(ModulationModel::shape_from_control(50.0) == 0.5);
+    CHECK(ModulationModel::control_from_shape(-0.25) == -25.0);
+
+    const ControlModel steps(ModulationModel::steps_control());
+    CHECK(steps.display(ModulationModel::control_from_steps(0)) == "Off");
+    CHECK(steps.display(ModulationModel::control_from_steps(2)) == "2");
+    CHECK(steps.display(ModulationModel::control_from_steps(24)) == "24");
+    CHECK(ModulationModel::steps_from_control(steps.spec().min) == 0);
+    CHECK(ModulationModel::steps_from_control(5.4) == 5);
+    CHECK(steps.spec().default_value == steps.spec().min);
+
+    CHECK(ModulationModel::waveform_name(LfoWaveform::ramp_up) == "Ramp up");
 }
 
 TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app][LFO-1][UI-5]")
@@ -405,7 +495,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     // The moves just after are in the Project but held back from the engine...
     rig.now += ModulationModel::drag_interval / 2;
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 5.0, drag).empty());
-    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 5.0);
+    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 5.0);
     rig.session.editor().poll();
     CHECK(movement() < 0.1);
     // ...until the interval is over, and the last of them is never lost.
@@ -414,7 +504,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     CHECK(movement() > 0.5);
     // The drag is one undo step.
     REQUIRE(rig.session.undo());
-    CHECK(rig.modulation.view().lfos.at(0).rate_hz == 1.0);
+    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 1.0);
 }
 
 TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")

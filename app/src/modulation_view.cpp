@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <utility>
 #include <variant>
 
@@ -19,6 +20,7 @@ constexpr int sources_width = 400;
 constexpr int text_box_width = 64;
 constexpr int curve_box_width = 48;
 constexpr int scroll_bar_width = 8;
+constexpr int label_width = 52;
 
 void keep_focus_away(juce::Button& button)
 {
@@ -102,12 +104,14 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     keep_focus_away(remove);
 }
 
-ModulationView::ModulationView(ModulationModel& model) : model_(model)
+ModulationView::ModulationView(ModulationModel& model)
+    : model_(model), shape_(ModulationModel::shape_control()),
+      steps_(ModulationModel::steps_control())
 {
     title_.setText("Modulation", juce::dontSendNotification);
-    add_project_lfo_.setTooltip("Adds a sine LFO to the Project, whichever track is selected");
+    add_project_lfo_.setTooltip("Adds an LFO to the Project, whichever track is selected");
     add_project_lfo_.onClick = [this] { done(model_.add_lfo(view_.project)); };
-    add_track_lfo_.setTooltip("Adds a sine LFO to the selected track");
+    add_track_lfo_.setTooltip("Adds an LFO to the selected track");
     add_track_lfo_.onClick = [this] {
         if (view_.track) {
             done(model_.add_lfo(*view_.track));
@@ -126,6 +130,46 @@ ModulationView::ModulationView(ModulationModel& model) : model_(model)
     addAndMakeVisible(add_track_lfo_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
+    for (const auto& word : engine::lfo_waveform_words) {
+        waveform_.addItem(ModulationModel::waveform_name(word.value), waveform_.getNumItems() + 1);
+    }
+    waveform_.setTooltip("Waveform");
+    waveform_.setMouseClickGrabsKeyboardFocus(false);
+    waveform_.onChange = [this] {
+        const auto index = static_cast<std::size_t>(waveform_.getSelectedItemIndex());
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_lfo_waveform(lfo.target, lfo.id,
+                                           engine::lfo_waveform_words.at(index).value);
+        });
+    };
+    shape_label_.setText("Shape", juce::dontSendNotification);
+    shape_.setTooltip("Shape: above 0 what the cycle starts with takes longer, below 0 shorter "
+                      "(double-click to reset)");
+    shape_.onValueChange = [this] {
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_lfo_shape(lfo.target, lfo.id,
+                                        ModulationModel::shape_from_control(shape_.getValue()),
+                                        shape_.gesture());
+        });
+    };
+    steps_label_.setText("Steps", juce::dontSendNotification);
+    steps_.setTooltip("Steps: how many levels the LFO goes through (double-click to turn off)");
+    steps_.onValueChange = [this] {
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_lfo_steps(lfo.target, lfo.id,
+                                        ModulationModel::steps_from_control(steps_.getValue()),
+                                        steps_.gesture());
+        });
+    };
+    for (auto* slider : {&shape_, &steps_}) {
+        slider->setSliderStyle(juce::Slider::LinearHorizontal);
+        slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, curve_box_width, row_height);
+    }
+    for (juce::Component* part : std::initializer_list<juce::Component*>{
+             &waveform_, &shape_label_, &shape_, &steps_label_, &steps_}) {
+        lfo_settings_.addAndMakeVisible(part);
+    }
+    addChildComponent(lfo_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
         view->setViewedComponent(list, false);
@@ -295,6 +339,42 @@ void ModulationView::rebuild()
     }
 }
 
+const ModulationModel::LfoView* ModulationView::selected_lfo() const
+{
+    const auto found = std::ranges::find_if(view_.lfos, [this](const auto& lfo) {
+        return view_.selected == engine::ModulationSource{lfo.id};
+    });
+    return found == view_.lfos.end() ? nullptr : &*found;
+}
+
+template <class Edit>
+void ModulationView::edit_lfo(Edit&& edit)
+{
+    if (const ModulationModel::LfoView* const lfo = selected_lfo()) {
+        done(std::forward<Edit>(edit)(*lfo));
+    }
+}
+
+void ModulationView::show_lfo()
+{
+    const ModulationModel::LfoView* const lfo = selected_lfo();
+    if (lfo == nullptr) {
+        return;
+    }
+    const engine::Lfo& settings = lfo->settings;
+    waveform_.setText(ModulationModel::waveform_name(settings.waveform),
+                      juce::dontSendNotification);
+    shape_.follow(ModulationModel::control_from_shape(settings.shape));
+    steps_.follow(ModulationModel::control_from_steps(settings.steps));
+    // LFO-4: not every waveform takes them.
+    const bool shape = engine::takes_shape(settings.waveform);
+    const bool steps = engine::takes_steps(settings.waveform);
+    shape_label_.setEnabled(shape);
+    shape_.setEnabled(shape);
+    steps_label_.setEnabled(steps);
+    steps_.setEnabled(steps);
+}
+
 bool ModulationView::maps_from_elsewhere() const
 {
     return view_.mapping
@@ -319,12 +399,13 @@ void ModulationView::show_values()
     // The rows were built for these lists (refresh()).
     for (std::size_t n = 0; n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
-        show_source(*sources_[n], lfo.name + " " + lfo.waveform);
-        sources_[n]->rate->setValue(lfo.rate_hz, juce::dontSendNotification);
+        show_source(*sources_[n], lfo.name);
+        sources_[n]->rate->setValue(lfo.settings.rate_hz, juce::dontSendNotification);
     }
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[view_.lfos.size() + n], view_.voices[n].name);
     }
+    show_lfo();
     bool relaid = false; // a row has made or lost room for a value moving
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
@@ -407,6 +488,18 @@ void ModulationView::resized()
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
     panel_title_.setBounds(panel_header);
+    lfo_settings_.setVisible(selected_lfo() != nullptr);
+    if (lfo_settings_.isVisible()) {
+        area.removeFromTop(row_gap);
+        lfo_settings_.setBounds(area.removeFromTop(row_height));
+        auto line = lfo_settings_.getLocalBounds();
+        waveform_.setBounds(line.removeFromLeft(110));
+        const int slider_width = (line.getWidth() - 2 * label_width) / 2;
+        shape_label_.setBounds(line.removeFromLeft(label_width));
+        shape_.setBounds(line.removeFromLeft(slider_width));
+        steps_label_.setBounds(line.removeFromLeft(label_width));
+        steps_.setBounds(line);
+    }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its
     // rows; its scroll position stays.

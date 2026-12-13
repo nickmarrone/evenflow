@@ -18,7 +18,8 @@ namespace evenflow::app {
 // LFOs and the selected track's at the left, each with its rate, a Map button
 // that picks it as the Source of a mapping, and a button that removes it; below
 // them the pitch, gate and velocity of the track's voices (CV-17), each with a Map
-// button; and at the right the modulation panel, listing the selected Source's Amounts with
+// button; and at the right the modulation panel: the waveform, shape and steps of the selected
+// Source if it is an LFO (LFO-2, LFO-4), then the selected Source's Amounts with
 // their Destination, strength, curve, unipolar switch and mode, and a button that removes each.
 // Each list scrolls when it is longer than the area.
 //
@@ -36,7 +37,7 @@ class ModulationView final : public juce::Component,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
-    static constexpr int preferred_height = 96;
+    static constexpr int preferred_height = 120;
 
     explicit ModulationView(ModulationModel& model);
     ~ModulationView() override;
@@ -89,6 +90,12 @@ private:
     void show_values();
     SourceRow& add_source(const engine::ModulationSource& source);
     void show_source(SourceRow& row, const std::string& name);
+    // The selected Source, if it is an LFO.
+    [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
+    // Edits the selected LFO, if there is one.
+    template <class Edit>
+    void edit_lfo(Edit&& edit);
+    void show_lfo();
     // The Source picked has no row here.
     [[nodiscard]] bool maps_from_elsewhere() const;
 
@@ -104,6 +111,13 @@ private:
     juce::TextButton add_track_lfo_{"+ Track LFO"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
+    // The selected LFO's settings.
+    juce::Component lfo_settings_;
+    juce::ComboBox waveform_;
+    juce::Label shape_label_;
+    ValueSlider shape_;
+    juce::Label steps_label_;
+    ValueSlider steps_;
     // The rows, each list within its viewport.
     juce::Component source_list_;
     juce::Component amount_list_;

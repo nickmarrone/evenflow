@@ -63,8 +63,7 @@ public:
         // "LFO 1", "LFO 2", ... by its place on the track; "Project LFO 1",
         // ... for the Project's.
         std::string name;
-        std::string waveform;
-        double rate_hz = engine::Lfo::default_rate_hz;
+        engine::Lfo settings;
     };
 
     // The pitch, gate or velocity of a voice (CV-17).
@@ -137,6 +136,14 @@ public:
     // Clamped to what an LFO takes.
     std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,
                              Gesture gesture = {});
+    std::string set_lfo_waveform(const Target& target, engine::ModulatorId lfo,
+                                 engine::LfoWaveform waveform);
+    // Clamped, and refused while the waveform takes none (LFO-4).
+    std::string set_lfo_shape(const Target& target, engine::ModulatorId lfo, double shape,
+                              Gesture gesture = {});
+    // The same; fewer than two is off, which is 0.
+    std::string set_lfo_steps(const Target& target, engine::ModulatorId lfo, int steps,
+                              Gesture gesture = {});
     // The Source the panel lists the Amounts of.
     void select(const engine::ModulationSource& source)
     {
@@ -205,6 +212,15 @@ public:
     [[nodiscard]] static double curve_from_control(double value) noexcept { return value / 100.0; }
     [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }
     [[nodiscard]] static ControlSpec rate_control();
+    // An LFO's shape, in percent, and its steps, whose lowest value is off.
+    [[nodiscard]] static ControlSpec shape_control();
+    [[nodiscard]] static double shape_from_control(double value) noexcept { return value / 100.0; }
+    [[nodiscard]] static double control_from_shape(double shape) noexcept { return shape * 100.0; }
+    [[nodiscard]] static ControlSpec steps_control();
+    [[nodiscard]] static int steps_from_control(double value) noexcept;
+    [[nodiscard]] static double control_from_steps(int steps) noexcept;
+    // "Ramp up".
+    [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
 
 private:
     struct Picked {
@@ -212,6 +228,10 @@ private:
         engine::ModulationSource source;
     };
 
+    // Makes `name` of what `change` does to the LFO's settings, if it does anything.
+    template <class Change>
+    std::string change_lfo(const Target& target, engine::ModulatorId lfo, std::string name,
+                           Gesture gesture, Change&& change);
     // The target's LFOs; null if it is gone.
     [[nodiscard]] const std::vector<engine::Lfo>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.
