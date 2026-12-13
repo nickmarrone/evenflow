@@ -115,6 +115,10 @@ public:
                + std::to_string(format_.max_block_frames) + " frames";
     }
     [[nodiscard]] const engine::AudioFormat& format() const noexcept override { return format_; }
+    [[nodiscard]] std::uint32_t output_latency_frames() const override
+    {
+        return static_cast<std::uint32_t>(std::max(0, device_->getOutputLatencyInSamples()));
+    }
 
 private:
     // Stops the device thread, closes it, then releases the callback.

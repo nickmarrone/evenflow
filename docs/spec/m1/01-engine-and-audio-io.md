@@ -31,6 +31,7 @@
   - *Detail (proposed).* Every track arrives at Main as late as the track whose plugins report the most latency together; the metronome's click is as late as the tracks, at Main or at an output of its own. A track is held back before its volume, pan, mute and solo, so those still act at once. A plugin that is loading or missing counts for nothing until it plays. When a track's delay changes, its sound fades from the old to the new one within a few milliseconds; a longer delay can leave a gap as long as the difference. Messages to hardware MIDI ports and the voltages of CV outputs are as late as the tracks, clocks and gates included ([CV-6](07-cv-and-sync.md)).
   - *Detail (proposed).* Neither notes nor voltages fade when the delay changes. On a longer delay a CV output holds its last voltage and MIDI messages wait until the rest is due; on a shorter one a CV output jumps to the voltage that is due and the messages that are overdue leave at once, in order. No message is lost or sent twice.
 - **LAT-3** The total output latency (device plus compensation) is shown in the I/O settings.
+  - *Detail (proposed).* It is shown in milliseconds, with the device's and the plugins' share when a plugin adds any, and follows changes while the page is open. The device's share is what the device or the JACK server reports for the audio outputs, the longest of them; under JACK it depends on what the outputs are connected to and is 0 while nothing is.
 
 ## Performance targets *(proposed)*
 

@@ -155,6 +155,9 @@ void AudioController::show_settings(juce::KeyListener& keys)
         window_->on_closed = [this] { window_->page().stop_calibrating(); };
         window_->page().on_hold_cv = [this](const std::string& output,
                                             std::optional<double> volts) { hold_cv(output, volts); };
+        window_->page().on_ask_latency = [this] {
+            return session_.output_latency(engine_.compensated_latency());
+        };
         window_->page().on_calibrated = [this](const std::string& output,
                                                const engine::CvCalibration& calibration) {
             calibrated(output, calibration);

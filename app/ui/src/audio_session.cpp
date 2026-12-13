@@ -57,6 +57,16 @@ AudioSession::~AudioSession()
     close();
 }
 
+std::optional<OutputLatency> AudioSession::output_latency(std::size_t compensation_frames) const
+{
+    if (backend_ == nullptr) {
+        return std::nullopt;
+    }
+    return OutputLatency{.sample_rate = backend_->format().sample_rate,
+                         .device_frames = backend_->output_latency_frames(),
+                         .compensation_frames = static_cast<std::uint32_t>(compensation_frames)};
+}
+
 void AudioSession::close() noexcept
 {
     // The backend's destructor stops the audio thread, then releases the callback.

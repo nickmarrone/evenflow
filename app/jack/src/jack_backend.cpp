@@ -4,6 +4,7 @@
 
 #include <evenflow/app/jack_client.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -29,6 +30,10 @@ public:
     [[nodiscard]] const engine::AudioFormat& format() const noexcept override
     {
         return client_.format();
+    }
+    [[nodiscard]] std::uint32_t output_latency_frames() const override
+    {
+        return client_.output_latency_frames();
     }
 
 private:

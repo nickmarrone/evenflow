@@ -4,6 +4,7 @@
 #include "juce_audio_backend.hpp"
 
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/app/output_latency.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -18,11 +19,12 @@ namespace evenflow::app {
 // The audio page of the settings window (UI-10): the device, sample rate and
 // buffer size, the names and stereo pairs of the input and output channels
 // (IO-3, IO-4), the CV outputs and their calibration (CV-1 to CV-3), and the
-// names of the MIDI output ports (TRK-12). It edits a copy of the settings
+// names of the MIDI output ports (TRK-12). It shows how late the sound is heard
+// (LAT-3). It edits a copy of the settings
 // and hands it to `on_apply` when the user presses Apply; it never opens a
 // dialog, and says what is wrong in a line of its own text (device trouble
 // goes to the status area).
-class AudioSettingsPage final : public juce::Component {
+class AudioSettingsPage final : public juce::Component, private juce::Timer {
 public:
     using ApplyHandler = std::function<void(const AudioSettings&)>;
 
@@ -50,9 +52,15 @@ public:
     // needs no Apply.
     std::function<void(const std::string& output, const engine::CvCalibration&)> on_calibrated;
 
+    // Tells how late the sound is heard, or nothing while no audio is open
+    // (LAT-3). Asked regularly while the page is showing: plugins and JACK
+    // connections change it.
+    std::function<std::optional<OutputLatency>()> on_ask_latency;
+
     void resized() override;
 
 private:
+    void timerCallback() override;
     class ChannelEditor;
 
     void show_devices();
@@ -76,6 +84,8 @@ private:
     juce::Label buffer_caption_{{}, "Buffer size"};
     juce::ComboBox buffer_;
     juce::Label jack_note_;
+    juce::Label latency_caption_{{}, "Output latency"};
+    juce::Label latency_;
     juce::Label midi_outputs_caption_{{}, "MIDI outputs"};
     juce::TextEditor midi_outputs_;
     juce::Label midi_inputs_caption_{{}, "MIDI inputs"};
