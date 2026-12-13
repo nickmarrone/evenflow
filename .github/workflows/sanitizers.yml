@@ -35,8 +35,13 @@ jobs:
         with:
           submodules: recursive
 
+      # The runner image lists Microsoft's package server too, which nothing here
+      # needs and which fails the job whenever it refuses to answer.
       - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
 
       # JUCE (#5) builds a helper tool while configuring, which needs these
       # headers. Xvfb is the desktop of the plugin editors' tests.
@@ -74,6 +79,7 @@ jobs:
       # RealtimeSanitizer arrived in clang 20; the runner's clang is older.
       - name: Install clang and the realtime runtime
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y ninja-build wget gnupg lsb-release software-properties-common
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
