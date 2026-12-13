@@ -275,6 +275,11 @@ if(APPLE)
     target_compile_definitions(evenflow_third_party_rubberband PRIVATE LACK_SINCOS)
 endif()
 target_link_libraries(evenflow_third_party_rubberband PRIVATE evenflow::kernels)
+# Debug builds optimise it too: without, tests that play minutes of audio in
+# High quality take minutes.
+if(NOT MSVC)
+    target_compile_options(evenflow_third_party_rubberband PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()
 # The defines Rubber Band's own build uses on Windows: without NOMINMAX,
 # <windows.h> turns std::min and std::max into macros and MSVC rejects them.
 if(WIN32)

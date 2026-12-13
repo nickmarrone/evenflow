@@ -13,5 +13,7 @@ evenflow_target_defaults(evenflow_kernels)
 target_include_directories(evenflow_kernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(NOT MSVC)
     # Square roots and comparisons that set no error state can be vectorised.
-    target_compile_options(evenflow_kernels PRIVATE -fno-math-errno -fno-trapping-math)
+    target_compile_options(evenflow_kernels PRIVATE -fno-math-errno -fno-trapping-math
+        # Debug builds too: these loops are most of the time their tests take.
+        $<$<CONFIG:Debug>:-O2>)
 endif()
