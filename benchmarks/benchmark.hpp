@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The benchmarks for milestone 1's performance targets (PERF-1 to PERF-3),
+// each judged against its target.
+
+#include "job_progress.hpp"
+#include "wav_writer.hpp"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <numbers>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace evenflow::benchmark {
+
+struct Options {
+    // Runs just enough to see that the benchmark works; what it measures then
+    // says nothing about the target.
+    bool brief = false;
+    // Where the benchmarks keep the files they make, until they are done.
+    std::filesystem::path folder;
+};
+
+struct Result {
+    bool passed = false;
+    std::string measured; // one line: what was measured, and the target
+};
+
+// 64 stretched stereo Audio Tracks at 48 kHz and 128 frames (PERF-1).
+Result stretched_tracks(const Options& options, JobProgress& progress);
+// An LFO driving 256 Destinations (PERF-2).
+Result lfo_destinations(const Options& options, JobProgress& progress);
+// Opening a Project with 64 tracks (PERF-3).
+Result open_project(const Options& options, JobProgress& progress);
+
+// A new folder in `parent`, removed with everything in it at the end.
+class WorkFolder {
+public:
+    explicit WorkFolder(const std::filesystem::path& parent)
+    {
+        std::random_device random;
+        path_ = parent / ("benchmark-" + std::to_string(random()));
+        if (!std::filesystem::create_directories(path_)) {
+            throw std::runtime_error("the folder " + path_.string() + " exists already");
+        }
+    }
+    ~WorkFolder()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+    WorkFolder(const WorkFolder&) = delete;
+    WorkFolder& operator=(const WorkFolder&) = delete;
+    WorkFolder(WorkFolder&&) = delete;
+    WorkFolder& operator=(WorkFolder&&) = delete;
+
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+// A stereo loop of `beats` beats at `bpm` with something for Rubber Band to
+// do: a chord that differs with `variant` and between the sides, and a burst
+// of noise on each beat. 16-bit, as most of a user's files are.
+inline test::Bytes loop_file(std::uint32_t sample_rate, double bpm, int beats, unsigned variant)
+{
+    const double beat_frames = 60.0 / bpm * sample_rate;
+    const auto frames = static_cast<std::size_t>(beat_frames * beats);
+    const double root = 110.0 * std::exp2(static_cast<double>(variant % 24) / 12.0);
+    std::uint32_t noise = 20261213U + variant;
+    test::Bytes data;
+    data.reserve(frames * 4);
+    for (std::size_t n = 0; n < frames; ++n) {
+        const double seconds = static_cast<double>(n) / sample_rate;
+        const double into_beat = std::fmod(static_cast<double>(n), beat_frames) / sample_rate;
+        noise = noise * 1664525U + 1013904223U;
+        const double hit = (static_cast<double>(noise >> 8U) / (1U << 23U) - 1.0)
+                           * std::exp(-into_beat * 40.0);
+        for (const double detune : {1.0, 1.003}) {
+            double sample = 0.3 * hit;
+            for (const double ratio : {1.0, 1.26, 1.5, 4.0}) {
+                sample += 0.12
+                          * std::sin(2.0 * std::numbers::pi * root * ratio * detune * seconds);
+            }
+            test::append_i16(data, static_cast<std::int16_t>(std::lround(sample * 32000.0)));
+        }
+    }
+    return test::wav_file({.sample_rate = sample_rate}, data);
+}
+
+} // namespace evenflow::benchmark
