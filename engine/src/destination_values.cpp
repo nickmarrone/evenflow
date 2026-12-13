@@ -57,6 +57,21 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
     return count;
 }
 
+// Clamps each of `travel` to [0, 1], a NaN to 0; whether any was beyond it.
+bool clamp_travel(double* travel, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    // In numbers as wide as the travel's, and with no early end, so that it is done
+    // several at a time.
+    std::int64_t beyond = 0;
+    for (std::size_t n = 0; n < frames; ++n) {
+        beyond |= static_cast<std::int64_t>(travel[n] < 0.0)
+                  | static_cast<std::int64_t>(travel[n] > 1.0);
+        const double above = travel[n] > 0.0 ? travel[n] : 0.0;
+        travel[n] = above < 1.0 ? above : 1.0;
+    }
+    return beyond != 0;
+}
+
 } // namespace
 
 // ---- Compiling ----------------------------------------------------------------
@@ -253,6 +268,22 @@ double DestinationValues::Source::ago(std::size_t frames) const noexcept EVENFLO
     return output[position >= frames ? position - frames : position + output.size() - frames];
 }
 
+std::span<const double> DestinationValues::Source::since(std::size_t frames) const noexcept
+    EVENFLOW_REALTIME
+{
+    if (frames > known) {
+        frames = known;
+        return {&output[position >= frames ? position - frames
+                                           : position + output.size() - frames],
+                1};
+    }
+    if (position >= frames) {
+        return {output.data() + (position - frames), frames};
+    }
+    const std::size_t before_the_end = frames - position;
+    return {output.data() + (output.size() - before_the_end), before_the_end};
+}
+
 void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     EVENFLOW_REALTIME
 {
@@ -368,6 +399,10 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         const Source& source = sources_[offset.source];
         offset.shape.set_targets(ramp_frames);
         offset.share.set_target(1.0, ramp_frames);
+        if (!offset.closes_loop && offset.share.settled() && offset.shape.settled()) {
+            add_settled(offset, values, frames, first);
+            continue;
+        }
         const Destination& strength = destinations_[offset.strength];
         if (offset.closes_loop) {
             offset.follow.set_target(strength.last, frames);
@@ -383,14 +418,56 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] += leaving.next();
         }
     }
-    bool clamped = false;
-    for (std::size_t n = 0; n < frames; ++n) {
-        clamped = clamped || values[n] < 0.0 || values[n] > 1.0;
-        values[n] = range.value_at(std::clamp(values[n], 0.0, 1.0));
+    const bool clamped = clamp_travel(values, frames);
+    if (range.curve == DestinationRange::Curve::volume && range.steps <= 1) {
+        // volume_gain_at(), which at 0 and at 1 is this too.
+        for (std::size_t n = 0; n < frames; ++n) {
+            values[n] = max_volume_gain * values[n] * values[n] * values[n];
+        }
+    } else {
+        for (std::size_t n = 0; n < frames; ++n) {
+            values[n] = range.value_at(values[n]);
+        }
     }
     destination.block = {
         .steady = false, .values = values, .clamped = clamped, .modulated = true};
     destination.shown.publish(values[frames - 1]);
+}
+
+void DestinationValues::add_settled(Offset& offset, double* values, std::size_t frames,
+                                    std::size_t first) const noexcept EVENFLOW_REALTIME
+{
+    const Source& source = sources_[offset.source];
+    const DestinationBlock& strength = destinations_[offset.strength].block;
+    const double share = offset.share.value();
+    // What Shape::next() does, here for a whole stretch at a time.
+    const double unipolar = offset.shape.unipolar_ramp.value();
+    const double bend = offset.shape.curve_ramp.value();
+    const double scale = offset.shape.source_unipolar ? 1.0 : 0.5;
+    const double lift = offset.shape.source_unipolar ? 0.0 : 1.0;
+    for (std::size_t from = 0; from < frames;) {
+        const std::span<const double> stretch = source.since(first - from);
+        const std::size_t count = std::min(stretch.size(), frames - from);
+        const double* const outputs = stretch.data();
+        double* const sums = values + from;
+        if (strength.steady && bend == 0.0) {
+            const double by = share * strength.value;
+            for (std::size_t n = 0; n < count; ++n) {
+                const double one_way = scale * (outputs[n] + lift);
+                sums[n] += by * (outputs[n] + unipolar * (one_way - outputs[n]));
+            }
+        } else {
+            for (std::size_t n = 0; n < count; ++n) {
+                const double one_way = scale * (outputs[n] + lift);
+                const double output = outputs[n] + unipolar * (one_way - outputs[n]);
+                sums[n] += share * strength.at(from + n)
+                           * (bend == 0.0 ? output : bent(output, bend));
+            }
+        }
+        from += count;
+    }
+    offset.added = share * strength.at(frames - 1)
+                   * offset.shape.next(source.ago(first - (frames - 1)));
 }
 
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
