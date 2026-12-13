@@ -4,28 +4,11 @@
 // The kinds of Device a track's chain holds, each in one place: its settings,
 // their defaults and limits, and how each is written in the Project document.
 //
-// A kind lists its settings once, in `describe(device, settings)`. Checking a
-// Device, saving it, reading it back and counting its memory all go by that
-// list, so a setting added there has all four. `settings` is what is done with
-// each, and has these calls, each taking the setting's key in the document and
-// the setting itself:
-//
-//   output(key, name)              the CV output it sends to, or none (CV-3)
-//   number(key, value)             any finite number
-//   number(key, value, min, max)   a number from min to max
-//   whole(key, value, min, max)    a whole number from min to max
-//   choice(key, value, allowed)    one of these whole numbers
-//   word(key, value, words)        one of these values, each written as a word
-//   name(key, text)                text that is not empty
-//   text(key, text)                any text
-//   flag(key, value, fallback)     written only when it is not `fallback`
-//   each(key, items, max)          1 to max items that describe themselves
-//
-// A document may leave any setting out, which gives it its default: so adding
-// one does not change the schema. A new kind is a struct like these and a place
-// in `Device`.
+// A kind lists its settings in `describe` (settings.hpp). A new kind is a struct
+// like these and a place in `Device`.
 
 #include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/settings.hpp>
 
 #include <array>
 #include <cstddef>
@@ -40,13 +23,6 @@ namespace evenflow::engine {
 
 // A Device's stable identity, unique across the Project like every other id.
 enum class DeviceId : std::uint64_t {};
-
-// How one value of a setting is written in the document.
-template <typename Value>
-struct SettingWord {
-    Value value;
-    std::string_view word;
-};
 
 // The CV level device (CV-20): a device on any track that sends a voltage to
 // one CV output, and passes the track's audio and notes through unchanged

@@ -31,9 +31,9 @@ The model is set by [ADR 0010](../../adr/0010-modulation-offset-and-range.md); t
 ## LFO
 
 - **LFO-1** An LFO is a Modulator on a Track or on the Project (Stacks come in milestone 2). It is bipolar.
-- **LFO-2** Waveforms: sine, triangle, ramp up, ramp down, square, and random (a new random value each cycle).
+- **LFO-2** Waveforms: sine, triangle, ramp up, ramp down, square, and random (a new random value each cycle). A sine and a triangle start at the centre on the way up, the ramps at one end, and a square high. A random LFO puts out the same values each time the Project is played from the start, and no other LFO's *(proposed)*.
 - **LFO-3** *Rate*: free from 0.01 Hz to 40 Hz, with a ×10 range up to 400 Hz; or synced, from 1/64 note to 8 bars, including dotted and triplet values. Default 1 bar synced *(proposed)*.
-- **LFO-4** *Shape*: −100 % to +100 %, skewing the waveform; not available for random. *Steps*: off or 2–24 levels, quantizing the output; not available for random and square.
+- **LFO-4** *Shape*: −100 % to +100 %, skewing the waveform; not available for random. *Steps*: off or 2–24 levels, quantizing the output; not available for random and square. Above 0 % Shape makes what the cycle starts with take longer, below 0 % shorter: the way up of a sine or a triangle and the high part of a square take 50 % plus half of Shape of the cycle, so at ±100 % a triangle is a ramp and a square stays at one end; a ramp gets to its middle at 50 % plus 0.4 times Shape, with its ends where they were. Steps divide the output's range into as many equal parts, with levels evenly spaced from the lowest to the highest. A waveform without one of these keeps its setting for when the waveform changes again. A change of waveform, Shape or Steps is heard without a click *(proposed)*.
 - **LFO-5** *Jitter*: 0–100 %, adds randomness to the output. *Smooth*: 0–100 %, slews sudden changes, including square edges and random steps.
 - **LFO-6** *Level*: 0–100 %, default 100 %, scales the output for every Amount at once. *Bias*: −100 % to +100 %, default 0, shifts the output's centre.
 - **LFO-7** *Phase*: 0–360°, the cycle's starting point. A synced LFO takes its phase from the transport position, so it stays locked across stop and start and follows MIDI clock.

@@ -4,6 +4,8 @@
 // Modulation in the document (ADR 0010): Modulators, and the Amounts that
 // connect a Modulation Source to a Destination.
 
+#include <evenflow/engine/lfo.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <variant>
@@ -13,29 +15,8 @@ namespace evenflow::engine {
 enum class TrackId : std::uint64_t;
 enum class DeviceId : std::uint64_t;
 
-// Stable identities, unique across the Project like every other id, so a
-// Source can name a Modulator wherever it lives, on a Track or on the Project.
-enum class ModulatorId : std::uint64_t {};
+// An Amount's stable identity, unique across the Project like every other id.
 enum class AmountId : std::uint64_t {};
-
-// The LFO's waveforms (LFO-2). Only sine so far.
-enum class LfoWaveform : std::uint8_t { sine };
-
-// An LFO (LFO-1): a bipolar Modulator, its output from -1 to +1, running
-// freely at its rate from phase 0.
-struct Lfo {
-    // LFO-3: free from 0.01 Hz, up to 400 Hz with the x10 range.
-    static constexpr double min_rate_hz = 0.01;
-    static constexpr double max_rate_hz = 400.0;
-    // Until synced rates exist (LFO-3), a new LFO runs at 1 Hz (proposed).
-    static constexpr double default_rate_hz = 1.0;
-
-    ModulatorId id{};
-    LfoWaveform waveform = LfoWaveform::sine;
-    double rate_hz = default_rate_hz;
-
-    friend bool operator==(const Lfo&, const Lfo&) = default;
-};
 
 // What a voice of a pitch and gate device puts out (CV-10).
 enum class VoiceOutput : std::uint8_t { pitch, gate, velocity };

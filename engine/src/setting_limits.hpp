@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The limits of a Device's settings (devices.hpp), for what a kind describes of
-// itself: whoever sets one and whoever reads one from a document refuse the
-// same values in the same words. Internal.
+// The limits of the settings of what describes them (settings.hpp): whoever sets
+// one and whoever reads one from a document refuse the same values in the same
+// words. Internal.
 
-#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/settings.hpp>
 
 #include "json.hpp"
 
@@ -23,9 +23,9 @@ namespace evenflow::engine::detail {
 // Calls `refuse(key, message)`, which must throw, for a setting outside its
 // limits.
 template <typename Refuse>
-class DeviceLimits {
+class SettingLimits {
 public:
-    explicit DeviceLimits(Refuse refuse) : refuse_(std::move(refuse)) {}
+    explicit SettingLimits(Refuse refuse) : refuse_(std::move(refuse)) {}
 
     void output(std::string_view key, const std::optional<std::string>& name) const
     {

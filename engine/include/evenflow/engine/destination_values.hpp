@@ -181,12 +181,16 @@ private:
     // output is handed over.
     struct Source {
         ModulationSource id{};
-        bool is_lfo = false;
+        std::optional<Lfo> lfo{};
         // Its output is from 0 to 1, rather than from -1 to +1.
         bool unipolar = false;
-        double rate_hz = 0.0;
-        // Where an LFO is in its cycle, from 0 to 1.
+        // Where an LFO is in its cycle, from 0 to 1, and how many it has ended.
         double phase = 0.0;
+        std::uint64_t cycle = 0;
+        // An LFO whose waveform an edit changed goes over to it from where it was:
+        // how much of it is still there.
+        double left_at = 0.0;
+        GainRamp leaving{};
         // What was handed over for the next run(), if anything.
         const double* given = nullptr;
         // How late the latest of the Destinations it moves is, in frames.
@@ -198,7 +202,8 @@ private:
         std::size_t known = 0;    // how many went in, at most all of them
 
         void reserve_block(std::size_t frames);
-        void run(std::size_t frames, double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+        void run(std::size_t frames, double seconds_per_frame, std::size_t ramp_frames) noexcept
+            EVENFLOW_REALTIME;
         // The output `frames` frames before the next one to go in. Before the first
         // known, it is at that one: it rests there until its time comes.
         [[nodiscard]] double ago(std::size_t frames) const noexcept EVENFLOW_REALTIME;

@@ -6,7 +6,7 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/midi_note.hpp>
 
-#include "device_limits.hpp"
+#include "setting_limits.hpp"
 #include "json.hpp"
 
 #include <array>
@@ -196,10 +196,10 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     return value;
 }
 
-// Writes what a kind of Device describes of itself (devices.hpp).
-class DeviceWriter {
+// Writes what something describes of its settings (settings.hpp).
+class SettingWriter {
 public:
-    explicit DeviceWriter(Value& entry) : entry_(entry) {}
+    explicit SettingWriter(Value& entry) : entry_(entry) {}
 
     void output(std::string_view key, const std::optional<std::string>& name)
     {
@@ -238,7 +238,7 @@ public:
     {
         Value& list = entry_.add(std::string(key), Value::array(true));
         for (const Item& item : items) {
-            DeviceWriter writer(list.push(Value::object(true)));
+            SettingWriter writer(list.push(Value::object(true)));
             Item::describe(item, writer);
         }
     }
@@ -259,7 +259,7 @@ void fill_device(Value& entry, const Device& device)
         [&entry](const auto& kind) {
             using Kind = std::remove_cvref_t<decltype(kind)>;
             entry.add("kind", Value::string(std::string(Kind::kind)));
-            DeviceWriter writer(entry);
+            SettingWriter writer(entry);
             Kind::describe(kind, writer);
         },
         device);
@@ -289,8 +289,8 @@ void add_modulators(Value& value, const std::vector<Lfo>& lfos)
         Value& entry = modulators.push(Value::object(true));
         entry.add("id", id_value(lfo.id));
         entry.add("kind", Value::string("lfo"));
-        entry.add("waveform", Value::string("sine"));
-        entry.add("rate_hz", Value::number(lfo.rate_hz));
+        SettingWriter writer(entry);
+        Lfo::describe(lfo, writer);
     }
 }
 
@@ -560,21 +560,21 @@ fs::path path(const Value& object, std::string_view key)
     return path_from_utf8(name);
 }
 
-// Reads what a kind of Device describes of itself (devices.hpp) over a Device
-// that already has its defaults, which a setting left out keeps. A setting
+// Reads what something describes of its settings (settings.hpp) over one that
+// already has its defaults, which a setting left out keeps. A setting
 // outside its limits is refused before it is narrowed to the setting's type.
-class DeviceReader {
+class SettingReader {
     // First, as what it returns has to be known where it is used.
     [[nodiscard]] auto limits() const
     {
-        return detail::DeviceLimits([&object = object_](std::string_view key,
+        return detail::SettingLimits([&object = object_](std::string_view key,
                                                         const std::string& message) {
             invalid(member(object, key), message);
         });
     }
 
 public:
-    explicit DeviceReader(const Value& object) : object_(object) {}
+    explicit SettingReader(const Value& object) : object_(object) {}
 
     void output(std::string_view key, std::optional<std::string>& name) const
     {
@@ -660,7 +660,7 @@ public:
             if (list[n].kind() != Value::Kind::object) {
                 invalid(list[n], quoted(key) + " lists objects in { }");
             }
-            const DeviceReader reader(list[n]);
+            const SettingReader reader(list[n]);
             Item::describe(items[n], reader);
         }
     }
@@ -1020,7 +1020,7 @@ private:
     {
         const auto add = [&track, &ids](const Value& entry, Device device) {
             set_id(device, DeviceId{ids.take(entry)});
-            const DeviceReader reader(entry);
+            const SettingReader reader(entry);
             std::visit(
                 [&reader](auto& kind) {
                     std::remove_cvref_t<decltype(kind)>::describe(kind, reader);
@@ -1067,13 +1067,8 @@ private:
         if (text(value, "kind") != "lfo") {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\"");
         }
-        if (text(value, "waveform") != "sine") {
-            invalid(member(value, "waveform"), "an LFO's waveform is \"sine\"");
-        }
-        lfo.rate_hz = number(value, "rate_hz");
-        if (!(lfo.rate_hz >= Lfo::min_rate_hz && lfo.rate_hz <= Lfo::max_rate_hz)) {
-            invalid(member(value, "rate_hz"), "an LFO's rate is from 0.01 to 400 Hz");
-        }
+        const SettingReader reader(value);
+        Lfo::describe(lfo, reader);
         return lfo;
     }
 

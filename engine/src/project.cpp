@@ -462,13 +462,18 @@ void Project::drop_loose_amounts()
     }
 }
 
+void Project::set_lfo(const Lfo& lfo)
+{
+    Lfo& target = lfo_in(lfo.id);
+    check_settings(lfo);
+    target = lfo;
+}
+
 void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
 {
-    Lfo& target = lfo_in(lfo);
-    if (!(rate_hz >= Lfo::min_rate_hz && rate_hz <= Lfo::max_rate_hz)) {
-        throw std::invalid_argument("Project: an LFO's rate is from 0.01 to 400 Hz");
-    }
-    target.rate_hz = rate_hz;
+    Lfo changed = this->lfo(lfo);
+    changed.rate_hz = rate_hz;
+    set_lfo(changed);
 }
 
 ModulationAmount& Project::amount(AmountId amount)

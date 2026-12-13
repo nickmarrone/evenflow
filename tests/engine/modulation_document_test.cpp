@@ -65,6 +65,64 @@ TEST_CASE("A track holds sine LFOs at 1 Hz until set", "[engine][LFO-1][LFO-2]")
     CHECK_THROWS_AS(project.add_lfo(TrackId{999}), std::out_of_range);
 }
 
+TEST_CASE("An LFO's waveform, shape and steps are set together or not at all",
+          "[engine][LFO-2][LFO-4]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId own = project.add_lfo(track);
+    const ModulatorId projects = project.add_lfo();
+
+    Lfo lfo = project.lfo(own);
+    lfo.waveform = LfoWaveform::triangle;
+    lfo.shape = -0.5;
+    lfo.steps = 8;
+    project.set_lfo(lfo);
+    CHECK(project.lfo(own) == lfo);
+    CHECK(project.lfo(projects) == Lfo{.id = projects});
+
+    Lfo wrong = lfo;
+    wrong.rate_hz = 2.0;
+    wrong.steps = 25;
+    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
+    CHECK(project.lfo(own) == lfo);
+    wrong = lfo;
+    wrong.id = ModulatorId{999};
+    CHECK_THROWS_AS(project.set_lfo(wrong), std::out_of_range);
+}
+
+TEST_CASE("An LFO's waveform, shape and steps are saved and opened",
+          "[engine][LFO-2][LFO-4][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    for (const auto& [waveform, word] : lfo_waveform_words) {
+        const ModulatorId id = project.add_lfo();
+        project.set_lfo({.id = id, .waveform = waveform, .shape = 0.25, .steps = 5});
+    }
+    const std::string document = project_document(project);
+    CHECK_THAT(document,
+               ContainsSubstring(R"({"id": 3, "kind": "lfo", "waveform": "ramp_up", "rate_hz": 1, )"
+                                 R"("shape": 0.25, "steps": 5})"));
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.modulators() == project.modulators());
+}
+
+TEST_CASE("An LFO saved before it had a shape and steps opens without any",
+          "[engine][LFO-4][PRJ-2]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const ModulatorId lfo = project.add_lfo();
+    std::string document = project_document(project);
+    const std::string added = R"(, "shape": 0, "steps": 0)";
+    const auto at = document.find(added);
+    REQUIRE(at != std::string::npos);
+    document.erase(at, added.size());
+    CHECK(read_project_document(document, folder.path()).lfo(lfo) == Lfo{.id = lfo});
+}
+
 TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wanted",
           "[engine][MOD-2][MOD-9][MOD-10]")
 {
@@ -331,7 +389,7 @@ TEST_CASE("The Project's LFOs can be undone, saved and opened", "[engine][PRJ-30
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"(
   "modulators": [
-    {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5}
+    {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5, "shape": 0, "steps": 0}
   ],)"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulators() == project.modulators());
@@ -672,7 +730,7 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
-        {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5}
+        {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5, "shape": 0, "steps": 0}
       ],)"));
     CHECK_THAT(document,
                ContainsSubstring(R"(  "modulation": [
@@ -824,8 +882,11 @@ TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][
     const auto refused = [&](std::string_view from, std::string_view to) {
         CHECK_THROWS_AS(read_project_document(changed(from, to), folder.path()), ProjectFileError);
     };
-    refused(R"("rate_hz": 1})", R"("rate_hz": 0})");
-    refused(R"("rate_hz": 1})", R"("rate_hz": "fast"})");
+    refused(R"("rate_hz": 1,)", R"("rate_hz": 0,)");
+    refused(R"("rate_hz": 1,)", R"("rate_hz": "fast",)");
+    refused(R"("shape": 0)", R"("shape": -1.5)");
+    refused(R"("steps": 0)", R"("steps": 25)");
+    refused(R"("steps": 0)", R"("steps": 2.5)");
     refused(R"("waveform": "sine")", R"("waveform": "wobble")");
     refused(R"("kind": "lfo")", R"("kind": "dice")");
     refused(R"({"id": 3, "kind": "lfo")", R"({"id": 1, "kind": "lfo")");
