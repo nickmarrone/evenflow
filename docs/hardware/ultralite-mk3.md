@@ -19,9 +19,9 @@ Use the same meter, on the same range, for the calibration and for the check. Th
 
 1. Let the interface and the meter warm up for 15 minutes.
 2. On the interface, set the trim of the output to its maximum, if it has one, and mute everything else that its own mixer sends there. Change nothing on it from here on.
-3. In the system's sound settings, set the interface's output volume to 100 % and leave it. Under PipeWire, choose its *Pro Audio* profile so that every output is a channel of its own.
+3. In the system's sound settings, set the interface's output volume to 100 % and leave it. Every output must be a channel of its own in the audio graph: where the sound settings offer the interface a profile, choose *Pro Audio*.
 4. Start Evenflow: `pw-jack build/release/app/evenflow_app_artefacts/Release/Evenflow`. The line above the problems area must say that audio is running.
-5. Click **Audio settings...**. Under *Outputs* choose 3 channels, or one more than you have. Name the new channel `Pitch` and switch on its **CV**.
+5. Click **Settings...** and choose the *Audio* page. Under *Outputs* choose 3 channels, or one more than you have. Name the new channel `Pitch` and switch on its **CV**.
 6. Set its **Span** to `1` V. With a gain stage, set it to the voltage the stage gives when the output is at full scale: 1 V times its gain.
 7. Click **Apply**.
 8. Connect the port `Evenflow:Pitch` to the line output, in a patchbay such as qpwgraph or with `pw-link`. Nothing else may be connected to that output.

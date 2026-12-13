@@ -30,7 +30,7 @@ pw-jack build/debug/app/evenflow_app_artefacts/Debug/Evenflow
 
 It appears in the audio graph as `Evenflow`, with ports `Main L` and `Main R`. With no JACK server it opens without audio.
 
-The window shows the Grid with one Audio Track. Click an empty Slot (or drop a WAV file on one) to import a file into it, click a filled Slot to launch its clip, and use the Stop button under the track to stop it; right-click a Slot to remove its clip. File > Save As (Ctrl+Shift+S) saves the Project as a new folder, Save (Ctrl+S) saves it again, and Open (Ctrl+O) opens a Project folder. Until its first save, a new Project keeps imported files in a temporary folder that is removed when the app quits, and nothing yet asks to save first.
+The window shows the Grid with one Audio Track. Click an empty Slot (or drop a file on one) to import a WAV, AIFF, FLAC, Ogg Vorbis or MP3 file into it, click a filled Slot's triangle to launch its clip, and use the Stop button under the track to stop it. Right-click the Grid to add tracks and Scenes, and anything in it for what can be done to it. **Settings...** has the outputs, the MIDI ports and the plugins. File > Save As (Ctrl+Shift+S) saves the Project as a new folder, Save (Ctrl+S) saves it again, and Open (Ctrl+O) opens a Project folder.
 
 ## Licence
 
