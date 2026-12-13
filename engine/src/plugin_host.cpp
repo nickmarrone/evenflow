@@ -61,6 +61,11 @@ StateFile read_state_file(const std::vector<std::filesystem::path>& folders, Dev
     return result;
 }
 
+std::uint32_t latency_of(const HostedPlugin* plugin) noexcept
+{
+    return plugin == nullptr ? 0 : plugin->sandbox().latency(plugin->slot());
+}
+
 } // namespace
 
 std::string_view sandbox_mode_word(SandboxMode mode) noexcept
@@ -187,7 +192,8 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
                 entry.cell = nullptr;
             }
         }
-        return {.plugin = entry.plugin, .loading = false};
+        entry.latency = latency_of(entry.plugin.get());
+        return {.plugin = entry.plugin, .loading = false, .latency = entry.latency};
     }
     Entry entry{.id = device.id, .format = device.format, .plugin_id = device.plugin_id,
                 .plugin = nullptr, .job = nullptr, .cell = nullptr, .used = true};
@@ -204,12 +210,13 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
             entry.cell = nullptr;
         }
     }
+    entry.latency = latency_of(entry.plugin.get());
     entries_.push_back(std::move(entry));
     const Entry& added = entries_.back();
-    return {.plugin = added.plugin, .loading = added.job != nullptr};
+    return {.plugin = added.plugin, .loading = added.job != nullptr, .latency = added.latency};
 }
 
-bool PluginHost::collect_loads()
+bool PluginHost::collect_changes()
 {
     bool any = false;
     for (Entry& entry : entries_) {
@@ -225,6 +232,13 @@ bool PluginHost::collect_loads()
     }
     if (any) {
         prune_cells();
+    }
+    for (Entry& entry : entries_) {
+        const std::uint32_t latency = latency_of(entry.plugin.get());
+        if (latency != entry.latency) {
+            entry.latency = latency;
+            any = true;
+        }
     }
     return any;
 }

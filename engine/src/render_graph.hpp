@@ -50,6 +50,13 @@
 // chains do; a chain across k runs costs k rounds, in the block, with no added
 // latency. The mix then takes those tracks' sound from the Sandboxes' output.
 //
+// Every track's sound arrives as late as that of the chain with the most latency
+// (LAT-1), fixed when the graph is compiled: a chain's plugins are late by what
+// they report, and a delay line between the chain and the strip makes up the
+// rest. A skipped plugin counts as reporting its latency though it adds none
+// (TRK-3), so switching it moves nothing. The metronome is as late as the tracks.
+// The strip's gains and the meter come after the delay, so they answer at once.
+//
 // The tracks render in parallel on the engine's WorkerPool (RT-3), one task
 // per track: each renders its clips, its strip's gains and its meter into
 // buffers of its own, touching nothing another track uses. The audio thread
@@ -59,6 +66,7 @@
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
@@ -564,6 +572,8 @@ struct PluginNode {
     std::uint32_t run = 0;
     // Its parameters that are Destinations.
     std::vector<PluginParameters::Modulated> modulated{};
+    // What it reports, in frames, skipped or not (PLG-40).
+    std::uint32_t latency = 0;
 
     // Not run in this graph: switched off, or not loaded yet. Its input
     // passes through unchanged.
@@ -738,13 +748,35 @@ struct TrackNode {
 
     TrackPlaying playing;
     TrackBlock block;
+    // Holds the track's sound back until it is as late as the latest chain's
+    // (LAT-1).
+    DelayLine<2> delay;
 
     // Whether this graph runs the plugins: a newer graph that takes the track
     // over runs them from then on, so no instance runs twice in a block.
     bool plugins_live = true;
-    // An edit took the Instrument away, so this graph, being replaced, fades
-    // the track out (RT-2).
+    // An edit took the Instrument away, or the track while its sound was held
+    // back, so this graph, being replaced, fades the track out (RT-2).
     bool leaving = false;
+
+    // What its plugins report together, and how much of that the ones that run
+    // add themselves, in frames.
+    [[nodiscard]] std::size_t reported_latency() const noexcept
+    {
+        std::size_t frames = 0;
+        for (const PluginNode& plugin : plugins) {
+            frames += plugin.latency;
+        }
+        return frames;
+    }
+    [[nodiscard]] std::size_t running_latency() const noexcept
+    {
+        std::size_t frames = 0;
+        for (const PluginNode& plugin : plugins) {
+            frames += plugin.runs() ? plugin.latency : 0;
+        }
+        return frames;
+    }
 
     // Whether this graph runs something in the Sandbox for the track: it holds
     // the plugins (plugins_live) and at least one of them is not skipped. A
@@ -913,6 +945,17 @@ public:
     // Allocates.
     void reserve_block(std::size_t frames);
 
+    // UI thread, while the graph is not played: silences what its delay lines
+    // hold.
+    void clear_delays() noexcept;
+    // How late the graph's sound is at its outputs, in frames: what the chain
+    // with the most latency reports (LAT-1).
+    [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME { return latency_; }
+    // Audio thread, once for each `frames` frames: makes the metronome's click
+    // as late as the tracks (LAT-1).
+    void delay_click(double* click, std::size_t frames, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+
     // Audio thread, before anything else of the next `frames` frames: runs the
     // modulation and works out every Destination's value for them (MOD-13), which
     // the functions below then read.
@@ -1003,6 +1046,8 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // Works out the latency to compensate, and gives every path its delay.
+    void compensate_latency();
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
 
@@ -1015,6 +1060,8 @@ private:
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
+    std::size_t latency_ = 0;
+    DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
     bool replaced_ = false;

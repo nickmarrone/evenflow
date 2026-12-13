@@ -253,13 +253,14 @@ public:
 
     // Compiles the Project last handed over again if plugins finished loading
     // since (PLG-13), so the graph it hands over runs them; until then they play
-    // as pass-throughs. Call it regularly from the UI thread, as reclaim() is
-    // (a timer): it costs nothing while no load has finished. Returns whether it
-    // handed over a graph. (update() takes in finished loads too.)
-    bool poll_plugin_loads();
+    // as pass-throughs. Also if a plugin changed its latency, so that it is
+    // compensated again (LAT-2). Call it regularly from the UI thread, as
+    // reclaim() is (a timer): it costs next to nothing while neither happened.
+    // Returns whether it handed over a graph. (update() takes both in too.)
+    bool poll_plugins();
 
     // Waits, up to `timeout`, for every plugin still loading to finish, and
-    // hands over the graph that runs them (poll_plugin_loads()). Returns whether
+    // hands over the graph that runs them (poll_plugins()). Returns whether
     // none is loading any more. For a program that must have the plugins
     // before it renders, and for tests; the UI never calls it.
     bool wait_for_plugin_loads(std::chrono::milliseconds timeout);

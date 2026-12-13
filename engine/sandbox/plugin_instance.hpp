@@ -12,6 +12,7 @@
 #include <evenflow/engine/sandbox.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -48,6 +49,15 @@ public:
     virtual bool save_state(std::vector<char>& bytes) = 0;
     // Gives it a saved state. Throws std::runtime_error if it refuses it.
     virtual void load_state(const std::vector<char>& bytes) = 0;
+    // How late its output is, in frames, as the plugin reports it (LAT-1).
+    // While it is activated.
+    virtual std::uint32_t latency() = 0;
+    // Whether the plugin asked to be activated again since it last was, which
+    // is how it changes its latency (LAT-2).
+    [[nodiscard]] bool wants_restart() const noexcept
+    {
+        return restart_requested_.load(std::memory_order_acquire);
+    }
     // Runs any work the plugin asked to have done on the main thread.
     virtual void run_callback() {}
 
@@ -61,6 +71,15 @@ public:
     // at most the activated maximum) with `events`; `out` is silent on entry.
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
+
+protected:
+    // Any thread: the plugin asks to be activated again.
+    void request_restart() noexcept { restart_requested_.store(true, std::memory_order_release); }
+    // As it is activated: whatever it asked for until now has happened.
+    void restarted() noexcept { restart_requested_.store(false, std::memory_order_release); }
+
+private:
+    std::atomic<bool> restart_requested_{false};
 };
 
 // ---- Shared by the formats ----------------------------------------------------

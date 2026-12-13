@@ -61,6 +61,7 @@ add_executable(evenflow_tests
     engine/high_quality_stretch_test.cpp
     engine/transpose_test.cpp
     engine/decode_cache_test.cpp
+    engine/delay_line_test.cpp
     engine/destination_values_test.cpp
     engine/devices_test.cpp
     engine/durable_file_test.cpp
@@ -109,6 +110,7 @@ add_executable(evenflow_tests
     plugins/recorder_log_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
+    plugins/latency_compensation_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp
     plugins/plugin_state_test.cpp

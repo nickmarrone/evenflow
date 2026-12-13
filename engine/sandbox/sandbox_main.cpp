@@ -101,7 +101,10 @@ public:
     {
         plugin->activate(sample_rate, max_frames);
         active_ = true;
+        sample_rate_ = sample_rate;
         max_frames_ = max_frames;
+        missed_.clear();
+        missed_.reserve(Sandbox::event_capacity);
         plugin_ = std::move(plugin);
         ready_.store(true, std::memory_order_release);
     }
@@ -119,13 +122,33 @@ public:
         try {
             plugin_->activate(sample_rate, max_frames);
         } catch (...) {
+            ready_.store(false, std::memory_order_release); // it stays silent
             resume();
             throw;
         }
         active_ = true;
+        sample_rate_ = sample_rate;
         max_frames_ = max_frames;
+        ready_.store(true, std::memory_order_release);
         resume();
     }
+
+    // Activates it again if the plugin asked for that (LAT-2). Returns whether
+    // it did. A plugin that then fails to activate stays silent.
+    bool restart_if_asked() noexcept
+    {
+        if (plugin_ == nullptr || !active_ || !plugin_->wants_restart()) {
+            return false;
+        }
+        try {
+            reactivate(sample_rate_, max_frames_);
+        } catch (const std::exception&) {
+        }
+        return true;
+    }
+
+    // What the plugin reports (LAT-1); 0 if there is none, or none active.
+    [[nodiscard]] std::uint32_t latency() { return active_ ? plugin_->latency() : 0; }
 
     // Deactivates and destroys it. False if the audio thread would not let go
     // of it (a plugin stuck in its process call), which leaves it in place.
@@ -257,9 +280,14 @@ public:
     {
         std::fill_n(out[0], frames, 0.0f);
         std::fill_n(out[1], frames, 0.0f);
-        if (!ready_.load(std::memory_order_acquire) ||
-            pause_requested_.load(std::memory_order_acquire) || frames == 0 ||
-            frames > max_frames_) {
+        if (!ready_.load(std::memory_order_acquire)) {
+            return;
+        }
+        if (pause_requested_.load(std::memory_order_acquire)) {
+            miss(events, event_count);
+            return;
+        }
+        if (frames == 0 || frames > max_frames_) {
             return;
         }
         if (!processing_) {
@@ -268,10 +296,44 @@ public:
             }
             processing_ = true;
         }
+        if (!missed_.empty()) {
+            // What it missed comes first, at the start of the block.
+            const auto room = static_cast<std::uint32_t>(Sandbox::event_capacity - missed_.size());
+            missed_.insert(missed_.end(), events, events + std::min(event_count, room));
+            plugin_->process(frames, in, out, missed_.data(),
+                             static_cast<std::uint32_t>(missed_.size()));
+            missed_.clear();
+            return;
+        }
         plugin_->process(frames, in, out, events, event_count);
     }
 
 private:
+    // Keeps the events of a block the plugin cannot play because it is being
+    // activated again, so that no note hangs and no parameter keeps an old
+    // value: every note, and the last value of each parameter.
+    void miss(const PluginEvent* events, std::uint32_t count) noexcept
+    {
+        for (std::uint32_t n = 0; n < count; ++n) {
+            PluginEvent event = events[n];
+            event.offset = 0;
+            const bool is_value = event.kind == PluginEvent::Kind::param_value ||
+                                  event.kind == PluginEvent::Kind::param_mod;
+            const auto same = [&](const PluginEvent& other) {
+                return other.kind == event.kind && other.id == event.id &&
+                       other.note_id == event.note_id && other.port == event.port &&
+                       other.channel == event.channel && other.key == event.key;
+            };
+            const auto found = is_value ? std::find_if(missed_.begin(), missed_.end(), same)
+                                        : missed_.end();
+            if (found != missed_.end()) {
+                *found = event;
+            } else if (missed_.size() < Sandbox::event_capacity) {
+                missed_.push_back(event); // there is room: nothing is allocated
+            }
+        }
+    }
+
     // Asks the audio thread to stop processing the plugin and waits until it
     // has: it comes round between blocks, at least every audio_poll.
     bool pause()
@@ -301,7 +363,10 @@ private:
     std::atomic<bool> paused_{false};
     bool active_ = false;      // main thread
     bool processing_ = false;  // audio thread
+    double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
+    // Audio thread while the plugin is ready: see miss().
+    std::vector<PluginEvent> missed_;
     // The state being saved or loaded in pieces (main thread).
     std::vector<char> state_;
     std::uint64_t state_total_ = 0;
@@ -339,8 +404,9 @@ public:
             if (!parent.alive()) {
                 break;
             }
-            for (auto& instance : instances_) {
-                instance->run_callback();
+            for (std::uint32_t slot = 0; slot < Sandbox::slot_capacity; ++slot) {
+                instances_[slot]->run_callback();
+                follow_latency(slot);
             }
             const std::uint64_t id = shared_.request_id.load(std::memory_order_acquire);
             if (id == handled) {
@@ -367,11 +433,41 @@ private:
         try {
             handle();
             shared_.ok = 1;
+            publish_latency();
         } catch (const std::exception& error) {
             sandbox::copy_text(shared_.message, sizeof shared_.message, error.what());
         }
         shared_.reply_id.store(id, std::memory_order_release);
         control_reply_.post();
+    }
+
+    // Activates the plugin in `slot` again if it asked for that, which is how
+    // it changes its latency (LAT-2).
+    void follow_latency(std::uint32_t slot)
+    {
+        Instance& instance = *instances_[slot];
+        if (instance.restart_if_asked()) {
+            shared_.latency[slot].store(instance.latency(), std::memory_order_release);
+        }
+    }
+
+    // After a request that may have changed the latency of its slot's plugin, so
+    // the engine knows it with the answer.
+    void publish_latency()
+    {
+        switch (shared_.command) {
+        case protocol::Command::load:
+        case protocol::Command::activate:
+        case protocol::Command::load_state:
+        case protocol::Command::unload: {
+            Instance& instance = *instances_[shared_.slot];
+            (void)instance.restart_if_asked();
+            shared_.latency[shared_.slot].store(instance.latency(), std::memory_order_release);
+            return;
+        }
+        default:
+            return;
+        }
     }
 
     Instance& instance_for(bool must_be_loaded)

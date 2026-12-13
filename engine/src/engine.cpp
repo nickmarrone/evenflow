@@ -65,8 +65,12 @@ void Engine::prepare(const AudioFormat& format)
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
-    // No block runs now, so the graphs can make room for the new capacity.
-    graphs_.for_each_held([&](RenderGraph& graph) { graph.reserve_block(capacity); });
+    // No block runs now, so the graphs can make room for the new capacity. What
+    // the last device was still to play is not for this one.
+    graphs_.for_each_held([&](RenderGraph& graph) {
+        graph.reserve_block(capacity);
+        graph.clear_delays();
+    });
     // The render threads start, or more of them, if more are asked for.
     const std::size_t threads = render_threads_ != 0 ? render_threads_ : default_render_threads();
     if (pool_ == nullptr || pool_->threads() < threads) {
@@ -170,6 +174,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             metronome_.render(transport,
                               current != nullptr ? current->time_signature() : TimeSignature{},
                               done, count, click_.data());
+            if (current != nullptr) {
+                current->delay_click(click_.data(), count, fade_frames_);
+            }
             if (click_channel < 0) {
                 for (std::size_t n = 0; n < count; ++n) {
                     left_[n] += click_[n];
@@ -470,9 +477,9 @@ std::vector<DeviceId> Engine::loading_plugins() const
     return plugins_.loading_devices();
 }
 
-bool Engine::poll_plugin_loads()
+bool Engine::poll_plugins()
 {
-    if (!plugins_.collect_loads() || !compiled_project_) {
+    if (!plugins_.collect_changes() || !compiled_project_) {
         return false;
     }
     compile(*compiled_project_);
@@ -483,7 +490,7 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     for (;;) {
-        (void)poll_plugin_loads();
+        (void)poll_plugins();
         if (!plugins_.loading()) {
             return true;
         }
@@ -558,7 +565,7 @@ void Engine::compile(const Project& project)
         entry.used = false;
     }
     // Loads that finished since are in this graph.
-    (void)plugins_.collect_loads();
+    (void)plugins_.collect_changes();
     if (plugin_state_folders_.empty()) {
         plugins_.set_state_folders({project.folder() / "state"});
     }

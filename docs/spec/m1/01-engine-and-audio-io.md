@@ -28,6 +28,7 @@
 
 - **LAT-1** Every path is delayed so that signals produced for the same musical time arrive at Main, and at every hardware output including CV, together. This covers audio, notes, CV, and (from milestone 2) Sends and sidechains.
 - **LAT-2** A plugin that changes its latency while running is compensated again without stopping the transport, accepting a short glitch on that path.
+  - *Detail (proposed).* Every track arrives at Main as late as the track whose plugins report the most latency together; the metronome's click is as late as the tracks, at Main or at an output of its own. A track is held back before its volume, pan, mute and solo, so those still act at once. A plugin that is loading or missing counts for nothing until it plays. When a track's delay changes, its sound fades from the old to the new one within a few milliseconds; a longer delay can leave a gap as long as the difference. Notes to hardware MIDI ports and CV outputs are not compensated yet.
 - **LAT-3** The total output latency (device plus compensation) is shown in the I/O settings.
 
 ## Performance targets *(proposed)*

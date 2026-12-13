@@ -113,7 +113,7 @@ struct Rig {
         while (!engine.loading_plugins().empty() && ran < limit) {
             run_block();
             ++ran;
-            (void)engine.poll_plugin_loads();
+            (void)engine.poll_plugins();
             std::this_thread::sleep_for(1ms);
         }
         return ran;
@@ -184,7 +184,7 @@ TEST_CASE("Inserting a slow-loading plugin into a playing chain interrupts nothi
         rig.update();
         // update() came back before the load was done: nothing, here or on the
         // audio thread, waited for it.
-        CHECK_FALSE(rig.engine.poll_plugin_loads());
+        CHECK_FALSE(rig.engine.poll_plugins());
         // Another edit while it loads compiles again: still loading, not missing,
         // so its place still passes the sound through.
         (void)rig.project.add_audio_track("idle");

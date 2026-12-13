@@ -37,7 +37,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 4;
+inline constexpr std::uint32_t version = 5;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -144,6 +144,13 @@ struct Sandbox::Shared {
     std::uint32_t state_count;
     char state[Sandbox::state_chunk];
 
+    // ---- Latency ----
+    // What the plugin in each slot reports, in frames (LAT-1); 0 for a slot
+    // with none. The Sandbox's main thread writes it before it answers a
+    // request that loaded or activated the plugin or gave it a state, and
+    // whenever the plugin changes it (LAT-2). The engine reads it at any time.
+    alignas(64) std::atomic<std::uint32_t> latency[Sandbox::slot_capacity];
+
     // ---- Blocks ----
     alignas(64) std::atomic<std::uint64_t> block_requested;
     alignas(64) std::atomic<std::uint64_t> block_done;
@@ -155,6 +162,7 @@ struct Sandbox::Shared {
 
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
               "the counters must work across processes, so they must be lock-free");
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::is_trivially_copyable_v<PluginEvent>);
 static_assert(std::is_trivially_copyable_v<sandbox_protocol::ParameterRecord>);
 

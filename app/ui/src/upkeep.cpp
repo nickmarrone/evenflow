@@ -18,7 +18,7 @@ void Upkeep::tick() noexcept
     // Each on its own: a Project that will not compile just now must not keep
     // the status from saying so.
     try {
-        (void)engine_.poll_plugin_loads();
+        (void)engine_.poll_plugins();
     } catch (...) {
         // Compiling allocates; if that failed, the next tick tries again.
     }

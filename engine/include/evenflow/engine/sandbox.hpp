@@ -120,6 +120,8 @@ public:
     static constexpr std::uint32_t max_block_frames = 4096;
     // How many plugin instances one Sandbox holds.
     static constexpr std::uint32_t slot_capacity = 64;
+    // The longest latency it lets a plugin report, in frames.
+    static constexpr std::uint32_t max_latency = 1u << 18;
     // How many events one plugin instance takes in one block.
     static constexpr std::uint32_t event_capacity = 2048;
     // How many bytes of a plugin's state cross to or from the Sandbox in one
@@ -184,6 +186,12 @@ public:
     // (what it then holds is up to it: load a plugin afresh to be sure of its
     // defaults), or the Sandbox does not answer.
     void load_state(SandboxSlot slot, std::string_view state);
+    // How late the output of the plugin in `slot` is, in frames, as it reports
+    // it (LAT-1), at most max_latency. As of the last load(), activate() or
+    // load_state() for the slot; a plugin may change it at any time after
+    // (LAT-2), and is then silent for a moment while the Sandbox activates it
+    // again. No round trip, so it may be read often. 0 for a slot not in use.
+    [[nodiscard]] std::uint32_t latency(SandboxSlot slot) const noexcept;
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
     [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }

@@ -34,7 +34,7 @@ namespace evenflow::engine {
 enum class PluginLoading : std::uint8_t {
     // On a thread of its own: Engine::update() returns at once, and the engine
     // hands over the graph that runs the plugin once it is ready (see
-    // Engine::poll_plugin_loads()). The default.
+    // Engine::poll_plugins()). The default.
     background,
     // Engine::update() waits for every plugin to load, so the graph it hands
     // over runs them all. For a program that renders at once, and for tests.
@@ -122,6 +122,8 @@ private:
 struct ResolvedPlugin {
     std::shared_ptr<HostedPlugin> plugin;
     bool loading = false;
+    // What the instance reports, in frames (PLG-40); 0 without one.
+    std::uint32_t latency = 0;
 };
 
 // The engine's plugin instances (used inside Engine; UI thread only).
@@ -162,10 +164,12 @@ public:
     // plugin is not installed or will not load (PLG-50), and before the engine
     // has a rate.
     [[nodiscard]] ResolvedPlugin resolve(const PluginDevice& device);
-    // Takes in the loads that finished since the last call: what each made is
-    // now the instance of its device (or, if it failed, its device is missing).
-    // True if any did, which is when the Project is to be compiled again.
-    [[nodiscard]] bool collect_loads();
+    // Takes in what happened in the Sandboxes since the last call: what each load
+    // that finished made is now the instance of its device (or, if it failed, its
+    // device is missing), and a plugin may report another latency than the one
+    // resolve() gave (LAT-2). True if there was any of it, which is when the
+    // Project is to be compiled again.
+    [[nodiscard]] bool collect_changes();
     // Whether any device is still loading, and which.
     [[nodiscard]] bool loading() const noexcept;
     [[nodiscard]] std::vector<DeviceId> loading_devices() const;
@@ -213,6 +217,7 @@ private:
         std::shared_ptr<SandboxCell> cell;    // the Sandbox it loads into or is in
         bool state_refused = false;
         bool used = false;
+        std::uint32_t latency = 0; // as resolve() gave it
     };
 
     // Starts loading `device` as of the settings now; false if it can never
