@@ -36,6 +36,7 @@ add_executable(evenflow_tests
     app/plugin_settings_test.cpp
     app/project_editor_test.cpp
     app/project_session_test.cpp
+    app/plugin_crash_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
     app/undo_history_test.cpp
@@ -124,6 +125,7 @@ add_executable(evenflow_tests
     plugins/plugin_loading_test.cpp
     plugins/plugin_state_test.cpp
     plugins/process_support.cpp
+    plugins/sandbox_crash_test.cpp
     plugins/sandbox_modes_test.cpp
     plugins/sandbox_test.cpp
     plugins/vst3_plugins_test.cpp

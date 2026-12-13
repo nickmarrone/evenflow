@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -107,6 +108,13 @@ public:
     // on the calling thread, only when a copy is written.
     bool poll(const Project& project, Time now, const PluginStateSource& states = {});
 
+    // Whether a recovery copy made since the Project was opened or last saved
+    // holds the state of the plugin of `device`: the latest there is, if the
+    // plugin has crashed since (PLG-12). What an earlier run left there, which the
+    // user may have turned down (PRJ-21), does not count. The copy may still be
+    // being written: wait_idle().
+    [[nodiscard]] bool holds_state(DeviceId device) const { return states_held_.contains(device); }
+
     // Waits until every queued write has finished (for tests and shutdown).
     void wait_idle();
 
@@ -121,6 +129,7 @@ private:
     std::chrono::seconds interval_;
     std::optional<std::filesystem::path> folder_;
     std::string last_document_;
+    std::set<DeviceId> states_held_;
     Time next_;
     std::atomic<bool> failed_{false};
     mutable std::mutex error_mutex_;

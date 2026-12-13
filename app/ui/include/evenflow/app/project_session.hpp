@@ -152,6 +152,13 @@ public:
     // unsaved changes until the user saves.
     void open_recovered(const std::filesystem::path& folder);
 
+    // Loads plugins that crashed again (PLG-12), each with its state from the last
+    // save or autosave, whichever is the later; a Project never saved has
+    // neither, so its plugins start with their defaults. No edit: there is
+    // nothing to undo. Return whether there was any to reload.
+    bool reload_plugins(const std::vector<engine::DeviceId>& devices);
+    bool reload_crashed_plugins() { return reload_plugins(engine_.crashed_plugins()); }
+
     // Call regularly (about once a second) from the UI thread: writes a
     // recovery copy when an autosave interval has passed and the Project has
     // unsaved changes (PRJ-20). The write runs on a background thread. An
@@ -167,8 +174,10 @@ private:
     // Where the plugins of the Project find their state (PRJ-13): the saved
     // state, and, for a restored recovery copy, its own first (PRJ-22).
     [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;
-    // What a save, and an autosave, ask the engine's plugins for.
+    // What an autosave asks the engine's plugins for; and what a save does, which
+    // takes the state of one that crashed from the recovery copy it replaces.
     [[nodiscard]] engine::PluginStateSource plugin_states();
+    [[nodiscard]] engine::PluginStateSource plugin_states_to_save();
     void watch_for_autosave();
 
     engine::Engine& engine_;

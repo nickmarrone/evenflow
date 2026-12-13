@@ -30,6 +30,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -129,6 +130,9 @@ public:
     static constexpr std::uint32_t state_chunk = 64 * 1024;
     // The largest state it takes.
     static constexpr std::uint64_t max_state_bytes = 256ull * 1024 * 1024;
+    // How much later than on time it may be, in seconds of blocks: see
+    // count_block().
+    static constexpr double max_late_seconds = 5.0;
 
     // Starts the Sandbox process and waits until it answers. Throws
     // SandboxError (or ipc::IpcError) if it cannot.
@@ -194,6 +198,12 @@ public:
     [[nodiscard]] std::uint32_t latency(SandboxSlot slot) const noexcept;
     // Whether the process still runs.
     [[nodiscard]] bool running() noexcept;
+    // Whether it can be counted on no more: the process has ended, or it missed
+    // its deadline again and again (count_block(), PLG-12). Never false again.
+    [[nodiscard]] bool failed() noexcept;
+    // Ends the process at once, without asking it: for one that has failed. A
+    // request in flight then throws SandboxError, and later ones do too.
+    void end() noexcept;
     [[nodiscard]] std::int64_t process_id() const noexcept { return process_.id(); }
 
     // ---- Audio thread (one thread at a time) ------------------------------------
@@ -234,6 +244,10 @@ public:
     // Sandbox does nothing with it.
     [[nodiscard]] bool late_reported() const noexcept EVENFLOW_REALTIME { return late_reported_; }
     void set_late_reported(bool reported) noexcept EVENFLOW_REALTIME { late_reported_ = reported; }
+
+    // Says how a block of `seconds` went. A Sandbox that is late more than it is
+    // on time, by max_late_seconds of blocks, has failed (PLG-12).
+    void count_block(bool late, double seconds) noexcept EVENFLOW_REALTIME;
 
     // Internal: the memory the two processes share (sandbox_protocol.hpp).
     struct Shared;
@@ -276,6 +290,8 @@ private:
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
     bool late_reported_ = false;     // audio thread, see late_reported()
+    double late_seconds_ = 0.0;      // audio thread, see count_block()
+    std::atomic<bool> too_late_{false}; // set by the audio thread, never cleared
 };
 
 } // namespace evenflow::engine

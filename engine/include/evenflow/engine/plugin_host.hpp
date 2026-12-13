@@ -122,8 +122,19 @@ private:
 struct ResolvedPlugin {
     std::shared_ptr<HostedPlugin> plugin;
     bool loading = false;
-    // What the instance reports, in frames (PLG-40); 0 without one.
+    // What the instance reports, in frames (PLG-40); 0 without one. One that
+    // crashed counts as it did before, so the rest stays in time.
     std::uint32_t latency = 0;
+    // It has no instance because its Sandbox failed (PLG-12).
+    bool crashed = false;
+};
+
+// A crashed plugin to load again (PLG-12), and where it finds its state: the
+// first `<folder>/<device id>.bin` that exists. Without folders, where every
+// plugin of the Project does.
+struct PluginReload {
+    DeviceId device{};
+    std::vector<std::filesystem::path> state_folders{};
 };
 
 // The engine's plugin instances (used inside Engine; UI thread only).
@@ -136,7 +147,7 @@ public:
     PluginHost& operator=(const PluginHost&) = delete;
 
     // New settings. Plugins that could not load are tried again at the next
-    // compile; instances already loaded stay.
+    // compile; instances already loaded stay, and crashed ones stay crashed.
     void set_hosting(PluginHosting hosting);
     [[nodiscard]] const PluginHosting& hosting() const noexcept { return hosting_; }
 
@@ -167,9 +178,17 @@ public:
     // Takes in what happened in the Sandboxes since the last call: what each load
     // that finished made is now the instance of its device (or, if it failed, its
     // device is missing), and a plugin may report another latency than the one
-    // resolve() gave (LAT-2). True if there was any of it, which is when the
-    // Project is to be compiled again.
+    // resolve() gave (LAT-2). The plugins of a Sandbox that failed
+    // (Sandbox::failed()) are crashed from then on, and what is left of it is
+    // ended. True if there was any of it, which is when the Project is to be
+    // compiled again.
     [[nodiscard]] bool collect_changes();
+    // The devices whose plugin crashed (PLG-12): each lost its instance because
+    // its Sandbox failed, its own doing or not, and has none until reloaded.
+    [[nodiscard]] std::vector<DeviceId> crashed() const;
+    // The next compile loads a crashed plugin again, into a Sandbox that runs.
+    // False if the device has none.
+    bool reload(PluginReload plugin);
     // Whether any device is still loading, and which.
     [[nodiscard]] bool loading() const noexcept;
     [[nodiscard]] std::vector<DeviceId> loading_devices() const;
@@ -181,7 +200,7 @@ public:
     // loading).
     [[nodiscard]] std::shared_ptr<HostedPlugin> find(DeviceId device) const;
     // The devices of the last compile that cannot play: not installed, or
-    // would not load (PLG-50); not those still loading.
+    // would not load (PLG-50); not those still loading, nor those that crashed.
     [[nodiscard]] std::vector<DeviceId> missing() const;
     // The process ids of the Sandboxes that hold a plugin of the last compile,
     // each once, in no particular order: with the mode, one for the lot, one for
@@ -194,6 +213,7 @@ private:
         std::atomic<bool> done{false};
         std::shared_ptr<HostedPlugin> result; // written before `done`
         bool state_refused = false;           // written before `done`
+        bool crashed = false;                 // written before `done`: the Sandbox failed
     };
     // A Sandbox, started by the first load into it, which runs on the loader
     // thread, so the UI thread never waits for the process to start.
@@ -218,7 +238,21 @@ private:
         bool state_refused = false;
         bool used = false;
         std::uint32_t latency = 0; // as resolve() gave it
+        // Its Sandbox failed (PLG-12): `plugin` is null until it is reloaded.
+        bool crashed = false;
+        // To be loaded again by the next compile (reload()).
+        bool reload = false;
+        // Where that reads the state, if not in state_folders_.
+        std::vector<std::filesystem::path> reload_folders{};
     };
+
+    // Starts loading the plugin of `entry`, and in the `blocking` way waits for it.
+    void load(Entry& entry, const PluginDevice& device);
+    // Takes what the load that is done made.
+    void finish_load(Entry& entry);
+    // The Sandbox of `entry` failed: it has no instance now, and no plugin goes
+    // into that Sandbox any more.
+    void mark_crashed(Entry& entry) noexcept;
 
     // Starts loading `device` as of the settings now; false if it can never
     // load (not installed...), in which case it is missing.

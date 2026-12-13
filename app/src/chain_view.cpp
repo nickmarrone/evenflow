@@ -40,7 +40,21 @@ bool needs_attention(const InstrumentStatus& status)
 {
     using State = InstrumentStatus::State;
     return status.state == State::not_found || status.state == State::no_host
-           || status.state == State::not_loaded;
+           || status.state == State::not_loaded || status.state == State::crashed;
+}
+
+// The button that opens a plugin's parameters reloads one that crashed, which
+// has none to show (PLG-12).
+void show_parameters_or_reload(juce::TextButton& button, const InstrumentStatus& status)
+{
+    const bool crashed = status.state == InstrumentStatus::State::crashed;
+    button.setButtonText(crashed ? "Reload" : "Parameters...");
+    button.setTooltip(crashed ? "Loads the plugin again, with its state from the last save or "
+                                "autosave"
+                              : "Lists the plugin's parameters, to search and change them");
+    button.setEnabled(crashed
+                      || (!needs_attention(status)
+                          && status.state != InstrumentStatus::State::loading));
 }
 
 // What the cards are built for: the track and its devices, not their values.
@@ -217,7 +231,13 @@ public:
                              : model().remove_instrument(target_));
         };
         add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
-        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        parameters_.onClick = [this] {
+            if (crashed_) {
+                done(model().reload_plugin(target_, device_));
+            } else {
+                show_parameters(device_, plugin_);
+            }
+        };
         add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
     }
@@ -238,6 +258,8 @@ public:
             remove_.setEnabled(true);
             device_ = view.pitch_gate->id;
             plugin_.clear();
+            crashed_ = false;
+            parameters_.setButtonText("Parameters...");
             parameters_.setEnabled(false);
             return;
         }
@@ -252,8 +274,13 @@ public:
         remove_.setEnabled(view.instrument.has_value());
         device_ = view.instrument_device;
         plugin_ = view.instrument ? view.instrument->text : std::string{};
-        parameters_.setEnabled(view.instrument.has_value() && !needs_attention(*view.instrument)
-                               && view.instrument->state != InstrumentStatus::State::loading);
+        crashed_ = view.instrument && view.instrument->state == InstrumentStatus::State::crashed;
+        if (view.instrument) {
+            show_parameters_or_reload(parameters_, *view.instrument);
+        } else {
+            parameters_.setButtonText("Parameters...");
+            parameters_.setEnabled(false);
+        }
     }
 
     void resized() override
@@ -276,6 +303,7 @@ private:
     engine::DeviceId device_{};
     bool enabled_ = true;
     bool pitch_gate_ = false;
+    bool crashed_ = false;
     std::string plugin_;
 };
 
@@ -704,7 +732,13 @@ public:
         add_button(remove_, "Takes this effect off the track");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
         add_button(parameters_, "Lists the effect's parameters, to search and change them");
-        parameters_.onClick = [this] { show_parameters(device_, plugin_); };
+        parameters_.onClick = [this] {
+            if (crashed_) {
+                done(model().reload_plugin(target_, device_));
+            } else {
+                show_parameters(device_, plugin_);
+            }
+        };
         add_button(power_, "Switches the effect off: it then passes the audio through and is not run");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
         add_button(earlier_, "Moves the effect earlier in the chain");
@@ -725,8 +759,8 @@ public:
             set_caption("Effect: " + juce::String(found->status.text) + (enabled_ ? "" : " (off)"),
                         needs_attention(found->status));
             plugin_ = found->status.text;
-            parameters_.setEnabled(!needs_attention(found->status)
-                                   && found->status.state != InstrumentStatus::State::loading);
+            crashed_ = found->status.state == InstrumentStatus::State::crashed;
+            show_parameters_or_reload(parameters_, found->status);
             earlier_.setEnabled(position_ > 0);
             later_.setEnabled(position_ + 1 < view.effects.size());
         }
@@ -753,6 +787,7 @@ private:
     juce::TextButton later_{">"};
     bool enabled_ = true;
     std::size_t position_ = 0;
+    bool crashed_ = false;
     std::string plugin_;
 };
 

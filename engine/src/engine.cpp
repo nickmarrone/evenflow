@@ -242,7 +242,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // A plugin that cannot play (PLG-50), once.
         for (TrackNode& track : current->tracks()) {
             for (PluginNode& plugin : track.plugins) {
-                if (plugin.plugin == nullptr && !plugin.loading && !plugin.playing.reported) {
+                if (plugin.plugin == nullptr && !plugin.loading && !plugin.crashed
+                    && !plugin.playing.reported) {
                     plugin.playing.reported = true;
                     post_problem({ProblemKind::missing_plugin,
                                   static_cast<std::uint32_t>(plugin.id), 0});
@@ -482,6 +483,23 @@ std::vector<DeviceId> Engine::missing_plugins() const
 std::vector<DeviceId> Engine::loading_plugins() const
 {
     return plugins_.loading_devices();
+}
+
+std::vector<DeviceId> Engine::crashed_plugins() const
+{
+    return plugins_.crashed();
+}
+
+bool Engine::reload_plugins(std::vector<PluginReload> plugins)
+{
+    bool any = false;
+    for (PluginReload& plugin : plugins) {
+        any = plugins_.reload(std::move(plugin)) || any;
+    }
+    if (any && compiled_project_) {
+        compile(*compiled_project_);
+    }
+    return any;
 }
 
 bool Engine::poll_plugins()
@@ -884,7 +902,9 @@ void Engine::run_plugins(const MixBus& bus, std::size_t first, std::size_t frame
         }
     }
     // Each Sandbox is reported once as late, until it has caught up.
+    const double seconds = static_cast<double>(frames) * seconds_per_frame_;
     for (const BlockSandboxes::Turn& turn : sandboxes.turns()) {
+        turn.sandbox->count_block(turn.late, seconds);
         if (!turn.late) {
             turn.sandbox->set_late_reported(false);
         } else if (!turn.sandbox->late_reported()) {

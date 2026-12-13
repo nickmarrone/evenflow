@@ -147,7 +147,7 @@ void PluginHost::set_hosting(PluginHosting hosting)
 {
     hosting_ = std::move(hosting);
     std::erase_if(entries_, [](const Entry& entry) {
-        return entry.plugin == nullptr && entry.job == nullptr;
+        return entry.plugin == nullptr && entry.job == nullptr && !entry.crashed;
     });
     prune_cells();
     for (const CellEntry& entry : cells_) {
@@ -177,7 +177,18 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         }
         entry.used = true;
         if (entry.job != nullptr) {
-            return {.plugin = nullptr, .loading = true};
+            return {.plugin = nullptr, .loading = true, .latency = entry.latency};
+        }
+        if (entry.crashed) {
+            return {.plugin = nullptr, .latency = entry.latency, .crashed = true};
+        }
+        if (entry.reload) {
+            entry.reload = false;
+            load(entry, device);
+            return {.plugin = entry.plugin,
+                    .loading = entry.job != nullptr,
+                    .latency = entry.latency,
+                    .crashed = entry.crashed};
         }
         HostedPlugin* plugin = entry.plugin.get();
         if (plugin != nullptr
@@ -188,6 +199,10 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
                 plugin->max_frames_ = max_frames_;
                 plugin->parameters_.send_again();
             } catch (const SandboxError&) {
+                if (plugin->sandbox_->failed()) {
+                    mark_crashed(entry);
+                    return {.plugin = nullptr, .latency = entry.latency, .crashed = true};
+                }
                 entry.plugin = nullptr;
                 entry.cell = nullptr;
             }
@@ -197,23 +212,82 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
     }
     Entry entry{.id = device.id, .format = device.format, .plugin_id = device.plugin_id,
                 .plugin = nullptr, .job = nullptr, .cell = nullptr, .used = true};
+    load(entry, device);
+    entries_.push_back(std::move(entry));
+    const Entry& added = entries_.back();
+    return {.plugin = added.plugin,
+            .loading = added.job != nullptr,
+            .latency = added.latency,
+            .crashed = added.crashed};
+}
+
+void PluginHost::load(Entry& entry, const PluginDevice& device)
+{
     entry.job = start_load(entry, device);
-    if (entry.job != nullptr && hosting_.loading == PluginLoading::blocking) {
+    if (entry.job == nullptr) {
+        entry.latency = 0; // missing
+        return;
+    }
+    if (hosting_.loading == PluginLoading::blocking) {
         // Waits for it here, on this thread.
         while (!entry.job->done.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        entry.plugin = std::move(entry.job->result);
-        entry.state_refused = entry.job->state_refused;
-        entry.job = nullptr;
-        if (entry.plugin == nullptr) {
-            entry.cell = nullptr;
-        }
+        finish_load(entry);
+    }
+}
+
+void PluginHost::finish_load(Entry& entry)
+{
+    const std::shared_ptr<LoadJob> job = std::move(entry.job);
+    entry.job = nullptr;
+    entry.plugin = std::move(job->result);
+    entry.state_refused = job->state_refused;
+    entry.reload_folders.clear();
+    if (job->crashed) {
+        mark_crashed(entry);
+        return;
+    }
+    if (entry.plugin == nullptr) {
+        entry.cell = nullptr; // it did not load: nothing of it is in the Sandbox
     }
     entry.latency = latency_of(entry.plugin.get());
-    entries_.push_back(std::move(entry));
-    const Entry& added = entries_.back();
-    return {.plugin = added.plugin, .loading = added.job != nullptr, .latency = added.latency};
+}
+
+void PluginHost::mark_crashed(Entry& entry) noexcept
+{
+    // The next load starts another Sandbox. Loads already on their way into this
+    // one fail, and come here too.
+    std::erase_if(cells_, [&](const CellEntry& cell) { return cell.cell == entry.cell; });
+    entry.cell = nullptr;
+    entry.plugin = nullptr;
+    entry.state_refused = false;
+    entry.crashed = true;
+}
+
+std::vector<DeviceId> PluginHost::crashed() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.crashed) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
+}
+
+bool PluginHost::reload(PluginReload plugin)
+{
+    const auto found = std::ranges::find_if(entries_, [&](const Entry& entry) {
+        return entry.id == plugin.device && entry.crashed;
+    });
+    if (found == entries_.end()) {
+        return false;
+    }
+    found->crashed = false;
+    found->reload = true;
+    found->reload_folders = std::move(plugin.state_folders);
+    return true;
 }
 
 bool PluginHost::collect_changes()
@@ -221,12 +295,16 @@ bool PluginHost::collect_changes()
     bool any = false;
     for (Entry& entry : entries_) {
         if (entry.job != nullptr && entry.job->done.load(std::memory_order_acquire)) {
-            entry.plugin = std::move(entry.job->result);
-            entry.state_refused = entry.job->state_refused;
-            entry.job = nullptr;
-            if (entry.plugin == nullptr) {
-                entry.cell = nullptr; // it did not load: nothing of it is in the Sandbox
-            }
+            finish_load(entry);
+            any = true;
+        }
+    }
+    for (Entry& entry : entries_) {
+        if (entry.plugin != nullptr && entry.plugin->sandbox().failed()) {
+            // It may only be stuck. Nothing is asked of it any more, and letting
+            // go of its plugins must not wait for an answer.
+            entry.plugin->sandbox().end();
+            mark_crashed(entry);
             any = true;
         }
     }
@@ -234,6 +312,9 @@ bool PluginHost::collect_changes()
         prune_cells();
     }
     for (Entry& entry : entries_) {
+        if (entry.plugin == nullptr) {
+            continue;
+        }
         const std::uint32_t latency = latency_of(entry.plugin.get());
         if (latency != entry.latency) {
             entry.latency = latency;
@@ -279,7 +360,7 @@ std::vector<DeviceId> PluginHost::missing() const
 {
     std::vector<DeviceId> devices;
     for (const Entry& entry : entries_) {
-        if (entry.plugin == nullptr && entry.job == nullptr) {
+        if (entry.plugin == nullptr && entry.job == nullptr && !entry.crashed) {
             devices.push_back(entry.id);
         }
     }
@@ -349,9 +430,9 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
     entry.cell = cell_for(*installed, device.id);
     loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
-                   folders = state_folders_, device_id = device.id] {
+                   folders = entry.reload_folders.empty() ? state_folders_ : entry.reload_folders, device_id = device.id] {
+        std::shared_ptr<Sandbox> sandbox;
         try {
-            std::shared_ptr<Sandbox> sandbox;
             {
                 const std::lock_guard lock(cell->mutex);
                 if (cell->sandbox == nullptr && !cell->failed) {
@@ -403,6 +484,10 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
         } catch (const std::exception&) {
             job->result = nullptr;
         }
+        // One that ended while it loaded a plugin took that one with it, and any
+        // that was to follow.
+        job->crashed = job->result == nullptr && sandbox != nullptr && sandbox->failed();
+        sandbox = nullptr;
         job->done.store(true, std::memory_order_release);
     });
     return job;

@@ -256,7 +256,7 @@ public:
     // Compiles the Project last handed over again if plugins finished loading
     // since (PLG-13), so the graph it hands over runs them; until then they play
     // as pass-throughs. Also if a plugin changed its latency, so that it is
-    // compensated again (LAT-2). Call it regularly from the UI thread, as
+    // compensated again (LAT-2), and if a Sandbox failed (crashed_plugins()). Call it regularly from the UI thread, as
     // reclaim() is (a timer): it costs next to nothing while neither happened.
     // Returns whether it handed over a graph. (update() takes both in too.)
     bool poll_plugins();
@@ -284,10 +284,21 @@ public:
     [[nodiscard]] std::vector<std::int64_t> plugin_sandbox_processes() const;
 
     // The plugins of the Project last handed over that cannot play: not
-    // installed, or would not load (PLG-50); not those still loading. Empty before prepare(): nothing
-    // has been loaded yet. missing_plugin problems say the same when it
+    // installed, or would not load (PLG-50); not those still loading, nor those
+    // that crashed. Empty before prepare(): nothing has been loaded yet. missing_plugin problems say the same when it
     // happens; this says whether it is still so.
     [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
+
+    // The plugins of the Project last handed over that crashed (PLG-12): every
+    // one that was in a Sandbox that ended, or that missed its deadline again
+    // and again (Sandbox::count_block()). Each plays silence until it is reloaded
+    // or leaves the Project. poll_plugins() is what notices.
+    [[nodiscard]] std::vector<DeviceId> crashed_plugins() const;
+
+    // Loads crashed plugins again, each with its state file (PLG-12), and hands
+    // over the Project with them, as update() does for a plugin added to it. One
+    // that has not crashed is left as it is. Returns whether any is reloaded.
+    bool reload_plugins(std::vector<PluginReload> plugins);
 
     // Where the plugins of the Project find their state files (PRJ-13): for
     // each, the first `<folder>/<device id>.bin` that exists, tried in order,

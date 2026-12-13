@@ -58,12 +58,16 @@ void StatusArea::mouseDown(const juce::MouseEvent& event)
     if (row >= 0 && static_cast<std::size_t>(row) < model_.entries().size()
         && event.x < test_problem_.getX()) {
         const auto& entry = model_.entries()[static_cast<std::size_t>(row)];
-        if (entry.problem.kind == engine::ProblemKind::missing_media && on_media_clicked
-            && !event.mods.isPopupMenu()) {
-            on_media_clicked();
+        const auto& act = entry.problem.kind == engine::ProblemKind::missing_media
+                              ? on_media_clicked
+                              : on_crash_clicked;
+        const bool acts = entry.problem.kind == engine::ProblemKind::missing_media
+                          || entry.problem.kind == engine::ProblemKind::sandbox_crash;
+        if (acts && act && !event.mods.isPopupMenu()) {
+            act();
             return;
         }
-        // A right-click dismisses a missing-media message too.
+        // A right-click dismisses those messages too.
         model_.dismiss(entry.id);
         repaint();
     }

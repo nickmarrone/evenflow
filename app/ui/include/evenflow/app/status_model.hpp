@@ -56,6 +56,12 @@ public:
     // changed.
     bool sync_plugin_state(engine::Engine& engine);
 
+    // Lists the plugins of `project` that crashed (PLG-12), as one entry however
+    // many there are: those of one Sandbox go together. It takes the place of the
+    // one that said the Sandbox was late, which is how a crash begins. Dropped
+    // once they are reloaded or gone; dismissed, it comes back if others crash.
+    void sync_crashed_plugins(const engine::Engine& engine, const engine::Project& project);
+
     // Lists the media files that clips name and that are missing or unusable
     // (AUD-50, UI-22): one entry for each file, naming it and saying why and how
     // many clips play silence for it, with a clip that names it as the
@@ -109,6 +115,8 @@ private:
     std::uint64_t revision_ = 0;
     // The problems follow() was told hold, with their messages.
     std::map<engine::ProblemKind, std::string> followed_;
+    // sync_crashed_plugins() listed a crash the last time it was called.
+    bool crash_just_listed_ = false;
     // The devices listed for a refused state, so one dismissed is not listed
     // again while it stays refused.
     std::vector<engine::DeviceId> state_refused_seen_;

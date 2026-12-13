@@ -51,7 +51,7 @@ void ProjectSession::save()
     }
     // The plugins' state first, with the document; a recovered Project's state
     // that the plugins could not give is carried from its recovery copy.
-    engine::save_project(*project_, {}, plugin_states());
+    engine::save_project(*project_, {}, plugin_states_to_save());
     recovered_ = false;
     engine_.set_plugin_state_folders(state_folders());
     migrated_from_.reset();
@@ -62,7 +62,7 @@ void ProjectSession::save()
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
-    engine::save_project_as(*project_, folder, {}, plugin_states());
+    engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
     recovered_ = false;
     engine_.set_plugin_state_folders(state_folders());
     migrated_from_.reset();
@@ -126,6 +126,49 @@ engine::PluginStateSource ProjectSession::plugin_states()
     return engine::PluginStateSource{
         .current = [this](engine::DeviceId device) { return engine_.plugin_state(device); },
         .folders = state_folders()};
+}
+
+engine::PluginStateSource ProjectSession::plugin_states_to_save()
+{
+    engine::PluginStateSource states = plugin_states();
+    states.current = [this](engine::DeviceId device) -> std::optional<std::string> {
+        if (auto state = engine_.plugin_state(device)) {
+            return state;
+        }
+        // It crashed, say. The save removes the recovery copy, so what that holds
+        // of the plugin goes into the saved state. A state the plugin refused is
+        // left where it is (PRJ-13).
+        if (!autosaver_.holds_state(device)
+            || std::ranges::count(engine_.plugins_with_refused_state(), device) > 0) {
+            return std::nullopt;
+        }
+        autosaver_.wait_idle();
+        std::ifstream copy(engine::autosave_state_folder(project_->folder())
+                               / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin"),
+                           std::ios::binary);
+        if (!copy) {
+            return std::nullopt;
+        }
+        return std::string(std::istreambuf_iterator<char>(copy), std::istreambuf_iterator<char>());
+    };
+    return states;
+}
+
+bool ProjectSession::reload_plugins(const std::vector<engine::DeviceId>& devices)
+{
+    if (devices.empty()) {
+        return false;
+    }
+    autosaver_.wait_idle(); // a copy on its way is there to be read
+    std::vector<engine::PluginReload> plugins;
+    for (const engine::DeviceId device : devices) {
+        std::vector<std::filesystem::path> folders = state_folders();
+        if (!recovered_ && autosaver_.holds_state(device)) {
+            folders.insert(folders.begin(), engine::autosave_state_folder(project_->folder()));
+        }
+        plugins.push_back({.device = device, .state_folders = std::move(folders)});
+    }
+    return engine_.reload_plugins(std::move(plugins));
 }
 
 void ProjectSession::watch_for_autosave()
