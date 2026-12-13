@@ -8,6 +8,7 @@
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
@@ -84,6 +85,14 @@ public:
     // Puts the document back as it was after `position` steps of the history
     // (PRJ-32), as undo() and redo() do.
     bool go_to(std::size_t position) { return editor_->go_to(position); }
+
+    // ---- The touched parameter (PLG-21) -------------------------------------
+    //
+    // The parameter whose control the user last took hold of in a plugin's own
+    // editor, ready to be mapped (MOD-10). None in a Project just opened, nor
+    // while its device is not in the Project. Not part of the document.
+    void touch(const engine::PluginParameterDestination& parameter) { touched_ = parameter; }
+    [[nodiscard]] std::optional<engine::PluginParameterDestination> touched() const;
 
     // ---- The Project's own settings -----------------------------------------
     //
@@ -194,6 +203,7 @@ private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
     std::uint64_t generation_ = 0;
+    std::optional<engine::PluginParameterDestination> touched_;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.
     std::string saved_document_;

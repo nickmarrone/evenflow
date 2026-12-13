@@ -20,6 +20,7 @@ constexpr int text_box_width = 64;
 constexpr int curve_box_width = 48;
 constexpr int scroll_bar_width = 8;
 constexpr int label_width = 52;
+constexpr int touched_width = 280;
 
 void keep_focus_away(juce::Button& button)
 {
@@ -151,7 +152,14 @@ ModulationView::ModulationView(ModulationModel& model)
         model_.cancel_mapping();
         triggerAsyncUpdate();
     };
-    for (auto* button : {&add_project_lfo_, &add_track_lfo_, &cancel_}) {
+    touched_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    touched_.onClick = [this] {
+        if (view_.touched) {
+            const auto [device, parameter] = view_.touched->destination;
+            done(model_.click_plugin_parameter(device, parameter));
+        }
+    };
+    for (auto* button : {&add_project_lfo_, &add_track_lfo_, &cancel_, &touched_}) {
         keep_focus_away(*button);
     }
     addAndMakeVisible(title_);
@@ -159,6 +167,7 @@ ModulationView::ModulationView(ModulationModel& model)
     addAndMakeVisible(add_track_lfo_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
+    addChildComponent(touched_);
     for (const auto& word : engine::lfo_waveform_words) {
         waveform_.addItem(ModulationModel::waveform_name(word.value), waveform_.getNumItems() + 1);
     }
@@ -457,10 +466,26 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
     row.map.setToggleState(picked, juce::dontSendNotification);
 }
 
+void ModulationView::show_touched()
+{
+    if (touched_.isVisible() != view_.touched.has_value()) {
+        touched_.setVisible(view_.touched.has_value());
+        resized(); // the panel's title makes room for it
+    }
+    if (view_.touched) {
+        const auto name = juce::String::fromUTF8(view_.touched->name.c_str());
+        touched_.setButtonText((view_.touched->mappable ? "Map " : "Touched: ") + name);
+        touched_.setTooltip("The parameter last touched in a plugin's window, " + name
+                            + ". Press Map on a Source, then this, to modulate it");
+        touched_.setEnabled(view_.touched->mappable);
+    }
+}
+
 void ModulationView::show_values()
 {
     add_track_lfo_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
+    show_touched();
     // The rows were built for these lists (refresh()).
     for (std::size_t n = 0; n < view_.lfos.size(); ++n) {
         const auto& lfo = view_.lfos[n];
@@ -560,6 +585,11 @@ void ModulationView::resized()
     title_.setBounds(header);
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
+    if (touched_.isVisible()) {
+        panel_header.removeFromRight(4);
+        touched_.setBounds(panel_header.removeFromRight(
+            std::min(touched_width, panel_header.getWidth() / 2)));
+    }
     panel_title_.setBounds(panel_header);
     lfo_settings_.setVisible(selected_lfo() != nullptr);
     if (lfo_settings_.isVisible()) {

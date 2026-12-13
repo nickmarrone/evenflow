@@ -109,6 +109,9 @@ A control on a Stack that is a Modulation Source for many parameters at once.
 **Destination**:
 A parameter, plugin parameter, CV output, the pitch of a voice sent as CV or Modulation Amount that a Modulation Source drives.
 
+**Touched Parameter**:
+The plugin parameter whose control the user last took hold of in the plugin's own editor, ready to become a Destination.
+
 **Modulation Amount**:
 The signed strength, curve and mode (Offset or Range) of one Source's effect on one Destination. A negative amount inverts the Source.
 _Avoid_: Depth

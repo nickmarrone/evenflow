@@ -337,6 +337,13 @@ ModulationModel::View ModulationModel::view() const
         view.mapping = mapping_->source;
         view.mapping_source = full_name(project, mapping_->source);
     }
+    if (const auto touched = session_.touched()) {
+        const auto parameter = engine_.plugin_parameter(touched->device, touched->parameter);
+        view.touched = TouchedView{
+            .destination = *touched,
+            .name = destination_name(*touched),
+            .mappable = view.mapping && parameter && engine::is_destination(*parameter)};
+    }
     if (!view.selected) {
         return view;
     }
