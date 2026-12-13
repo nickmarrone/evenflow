@@ -3,11 +3,17 @@
 // The main window: its parts, its menus and its shortcuts (UI-1, UI-2, UI-20).
 
 #include "app_window.hpp"
+#include "material.hpp"
+#include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace evenflow::test::ui;
@@ -219,4 +225,77 @@ TEST_CASE("The window can be made smaller and larger", "[ui][UI-1]")
         INFO(view);
         CHECK(app.part({view}).height >= 40);
     }
+}
+
+TEST_CASE("The window scales with the display", "[ui][UI-23]")
+{
+    const auto size_of = [](AppWindow& app, const Path& path) {
+        const Part part = app.part(path);
+        return Point{part.width, part.height};
+    };
+    const Path window{"window:Untitled - Evenflow"};
+    const Path mute{"Mixer", "Audio 1 mute"};
+    Point window_size;
+    Point mute_size;
+    {
+        AppWindow app;
+        window_size = size_of(app, window);
+        mute_size = size_of(app, mute);
+    }
+    AppWindow app({.scale = 2});
+    CHECK(size_of(app, window) == Point{2 * window_size.x, 2 * window_size.y});
+    CHECK(size_of(app, mute) == Point{2 * mute_size.x, 2 * mute_size.y});
+
+    // The mouse finds things where they show, in menus and other windows too.
+    app.click(mute);
+    app.wait_until(mute, "is on", is_on);
+    const Path tempo{"Transport", "slider:Tempo"};
+    app.set(tempo, "90");
+    app.wait_value(tempo, "90.00 BPM");
+    app.pick_from_menu({"Edit", "Undo Change Tempo"});
+    app.wait_value(tempo, "120.00 BPM");
+    app.pick_from_menu({"File", "Settings..."});
+    app.wait_for({"window:Settings"});
+    CHECK(app.part({"window:Settings", "button:Apply"}).height >= 2 * 20);
+}
+
+TEST_CASE("The window answers within a frame while the engine plays", "[ui][UI-23][serial]")
+{
+#ifdef NDEBUG
+    constexpr std::chrono::milliseconds frame{50};
+#else
+    constexpr std::chrono::milliseconds frame{1000}; // a debug build only has to keep up
+#endif
+    AppWindow app({.sound = true});
+    const auto file = app.home() / "tone.wav";
+    write_tone(file, 8.0);
+    constexpr int tracks = 6;
+    for (int n = 1; n <= tracks; ++n) {
+        const std::string track = "Audio " + std::to_string(n);
+        if (n > 1) {
+            app.click({"Grid", "Add..."});
+            app.pick({"Add Audio Track"});
+            app.wait_for({"Grid", "track:" + track});
+        }
+        import_file(app, file, track + ", 1");
+    }
+    app.set({"Transport", "slider:Tempo"}, "97"); // so that every clip is stretched
+    launch(app, {"Grid", "scene:1"});
+    app.wait_until({"Grid", "slot:Audio 6, 1"}, "plays", is_on);
+
+    // The app describes its window between two frames, so what a description
+    // takes to come is what a click would wait.
+    std::vector<std::chrono::steady_clock::duration> waits;
+    for (int n = 0; n < 100; ++n) {
+        const auto asked = std::chrono::steady_clock::now();
+        REQUIRE_FALSE(app.look().parts().empty());
+        waits.push_back(std::chrono::steady_clock::now() - asked);
+        std::this_thread::sleep_for(std::chrono::milliseconds(7));
+    }
+    std::ranges::sort(waits);
+    const auto in_ms = [](auto wait) {
+        return std::chrono::duration<double, std::milli>(wait).count();
+    };
+    INFO("median " << in_ms(waits[50]) << " ms, longest " << in_ms(waits.back()) << " ms");
+    CHECK(waits[94] < frame);
 }

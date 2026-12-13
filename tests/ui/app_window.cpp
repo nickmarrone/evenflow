@@ -288,7 +288,7 @@ AppWindow::AppWindow(Options options)
       log_(folder_.path() / "app.log")
 {
     try {
-        desktop_ = std::make_unique<Desktop>();
+        desktop_ = std::make_unique<Desktop>(options_.scale);
         if (options_.sound) {
             sound_ = std::make_unique<support::PipeWireDaemon>();
         }

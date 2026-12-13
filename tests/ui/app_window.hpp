@@ -83,6 +83,7 @@ class AppWindow {
 public:
     struct Options {
         bool sound = false; // a JACK server to play through, else there is none
+        int scale = 1; // the display's: pixels to a point
         bool test_plugins = false; // a scan finds the test plugins, and only those
         // What the test plugins' own windows do, if they have any
         // (EVENFLOW_TEST_PLUGIN_EDITOR, recorder_log.hpp).

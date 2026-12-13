@@ -23,12 +23,10 @@ enum class Button { left = 1, middle = 2, right = 3 };
 
 class Desktop {
 public:
-    // The size of the screen.
-    static constexpr int width = 3000; // room for a whole chain
-    static constexpr int height = 1100;
-
-    // Throws support::Unavailable without Xvfb or libXtst.
-    Desktop();
+    // With more than one pixel to each of a window's points, the screen is larger
+    // and says so, as a desktop does on a dense display. Throws
+    // support::Unavailable without Xvfb or libXtst.
+    explicit Desktop(int scale = 1);
     ~Desktop();
     Desktop(const Desktop&) = delete;
     Desktop& operator=(const Desktop&) = delete;

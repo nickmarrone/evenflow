@@ -77,15 +77,17 @@ struct Line {
 
     void write(juce::MemoryOutputStream& out) const
     {
+        // The mouse works in the display's pixels.
+        const auto pixels = juce::Desktop::getInstance().getDisplays().logicalToPhysical(bounds);
         out << depth << '\t' << escaped(role) << '\t' << escaped(name) << '\t' << escaped(value)
-            << '\t' << flags << '\t' << bounds.getX() << '\t' << bounds.getY() << '\t'
-            << bounds.getWidth() << '\t' << bounds.getHeight() << '\t' << escaped(tip) << '\t' << colour
+            << '\t' << flags << '\t' << pixels.getX() << '\t' << pixels.getY() << '\t'
+            << pixels.getWidth() << '\t' << pixels.getHeight() << '\t' << escaped(tip) << '\t' << colour
             << '\n';
     }
 };
 
 // The part of `area`, in `component`'s coordinates, that no parent cuts off, on
-// the screen.
+// the screen, in JUCE's points.
 juce::Rectangle<int> in_sight(const juce::Component& component, juce::Rectangle<int> area)
 {
     const juce::Component* at = &component;

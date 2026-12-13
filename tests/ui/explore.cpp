@@ -136,7 +136,9 @@ TEST_CASE("A script works the window", "[.explore]")
     REQUIRE(file != nullptr);
     std::ifstream script(file);
     REQUIRE(script.good());
+    const char* const scale = std::getenv("EVENFLOW_UI_SCALE");
     AppWindow app({.sound = std::getenv("EVENFLOW_UI_SOUND") != nullptr,
+                   .scale = scale != nullptr ? std::stoi(scale) : 1,
                    .test_plugins = std::getenv("EVENFLOW_UI_PLUGINS") != nullptr,
                    .plugin_editor = std::getenv("EVENFLOW_UI_EDITOR") != nullptr
                                         ? std::getenv("EVENFLOW_UI_EDITOR")

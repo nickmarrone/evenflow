@@ -69,13 +69,19 @@ std::string find_xvfb()
 } // namespace
 
 struct Desktop::Impl {
-    Impl() : server(find_xvfb(), width, height), display(XOpenDisplay(server.display().c_str()))
+    explicit Impl(int scale)
+        : height(scale > 1 ? 1000 * scale : 1100),
+          server(find_xvfb(), width, height),
+          display(XOpenDisplay(server.display().c_str()))
     {
         if (display == nullptr) {
             throw HarnessError("no connection to Xvfb");
         }
         // A window may go while it is being looked at.
         XSetErrorHandler([](::Display*, XErrorEvent*) { return 0; });
+        if (scale > 1) {
+            tell_scale(scale);
+        }
     }
     ~Impl() { XCloseDisplay(display); }
     Impl(const Impl&) = delete;
@@ -117,13 +123,46 @@ struct Desktop::Impl {
         XSync(display, False);
     }
 
+    // As a desktop's settings daemon does, by the XSETTINGS protocol.
+    void tell_scale(int scale)
+    {
+        const std::string name = "Gdk/WindowScalingFactor";
+        std::string settings;
+        const auto number = [&settings](std::uint32_t value) {
+            for (int byte = 0; byte < 4; ++byte, value >>= 8U) {
+                settings += static_cast<char>(value & 0xffU);
+            }
+        };
+        number(0); // least significant byte first
+        number(1); // how often they changed
+        number(1); // how many there are
+        settings += '\0'; // a whole number
+        settings += '\0';
+        settings += static_cast<char>(name.size());
+        settings += '\0';
+        settings += name;
+        settings.append((4 - name.size() % 4) % 4, '\0');
+        number(1); // when it last changed
+        number(static_cast<std::uint32_t>(scale));
+        const ::Window owner = XCreateSimpleWindow(display, root(), 0, 0, 1, 1, 0, 0, 0);
+        const Atom property = atom("_XSETTINGS_SETTINGS");
+        XChangeProperty(display, owner, property, property, 8, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(settings.data()),
+                        static_cast<int>(settings.size()));
+        XSetSelectionOwner(display, atom("_XSETTINGS_S0"), owner, CurrentTime);
+        XSync(display, False);
+    }
+
+    // The size of the screen.
+    int width = 3000; // room for a whole chain
+    int height;
     XTest xtest;
     support::Xvfb server;
     ::Display* display;
     std::vector<Window> seen; // the windows there were when the keyboard was last given
 };
 
-Desktop::Desktop() : impl_(std::make_unique<Impl>()) {}
+Desktop::Desktop(int scale) : impl_(std::make_unique<Impl>(scale)) {}
 Desktop::~Desktop() = default;
 
 const std::string& Desktop::display() const
@@ -379,8 +418,11 @@ void Desktop::drop_file(const std::filesystem::path& file, Point at)
 
 void Desktop::save_picture(const std::filesystem::path& file) const
 {
+    const int width = impl_->width;
+    const int height = impl_->height;
     XImage* const image =
-        XGetImage(impl_->display, impl_->root(), 0, 0, width, height, AllPlanes, ZPixmap);
+        XGetImage(impl_->display, impl_->root(), 0, 0, static_cast<unsigned int>(width),
+                  static_cast<unsigned int>(height), AllPlanes, ZPixmap);
     if (image == nullptr) {
         throw HarnessError("the screen cannot be read");
     }
