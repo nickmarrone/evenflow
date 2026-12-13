@@ -7,6 +7,7 @@ add_library(evenflow_engine
     src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp
+    src/audio_player.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_values.cpp
@@ -25,6 +26,7 @@ add_library(evenflow_engine
     src/media_search.cpp
     src/midi_file.cpp
     src/midi_note.cpp
+    src/midi_player.cpp
     src/level_meter.cpp
     src/mixer.cpp
     src/metronome.cpp
