@@ -80,12 +80,12 @@ struct One {
         values.set_base(index, base);
     }
 
-    // The values of the next `frames` frames, in blocks of up to `longest`.
-    std::vector<double> run(std::size_t frames)
+    // The values of the next `frames` frames, in blocks of up to `block_frames`.
+    std::vector<double> run(std::size_t frames, std::size_t block_frames = longest)
     {
         std::vector<double> all;
         while (all.size() < frames) {
-            const std::size_t count = std::min(longest, frames - all.size());
+            const std::size_t count = std::min(block_frames, frames - all.size());
             values.run(count, playing, ramp);
             const DestinationBlock block = values.at(index);
             for (std::size_t n = 0; n < count; ++n) {
@@ -753,6 +753,30 @@ TEST_CASE("A Source reaches a Destination as late as the audio does", "[engine][
         const double source = n < late ? 0.0 : sine(50.0, n - late);
         REQUIRE(values[n] == Approx(1.0 + 2.0 * source).margin(1e-9));
     }
+}
+
+TEST_CASE("The values are the same however long the blocks are", "[engine][MOD-13][PERF-2]")
+{
+    // Frames on their own, and blocks that end anywhere in what the Sources remember.
+    const std::size_t block = GENERATE(std::size_t{1}, std::size_t{77}, std::size_t{128});
+    const std::size_t late = GENERATE(std::size_t{0}, std::size_t{300});
+    const double curve = GENERATE(0.0, 0.6);
+    const bool unipolar = GENERATE(false, true);
+    const bool moved = GENERATE(false, true); // the strength too
+    const bool as_volume = GENERATE(false, true);
+    CAPTURE(block, late, curve, unipolar, moved, as_volume);
+    ModulationAmount amount = offset(1, 1, 0.7);
+    amount.curve = curve;
+    amount.unipolar = unipolar;
+    std::vector<ModulationAmount> amounts{amount, offset(2, 2, -0.2)};
+    if (moved) {
+        amounts.push_back(offset(3, 2, 0.1, strength_of(1)));
+    }
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 130.0)};
+    const DestinationRange range = as_volume ? DestinationRange::volume() : ten;
+    One whole(range, 0.8, lfos, amounts, late);
+    One parts(range, 0.8, lfos, amounts, late);
+    CHECK(parts.run(3000, block) == whole.run(3000));
 }
 
 TEST_CASE("One LFO reaches each Destination in its own time, and the control all at once",
