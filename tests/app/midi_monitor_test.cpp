@@ -31,7 +31,7 @@ struct Rig {
                                      .midi_output_ports = 1,
                                      .midi_input_ports = 1})
     {
-        engine.set_midi_outputs({"Synth"});
+        engine.set_midi_outputs({{"Synth"}});
         engine.set_midi_inputs({{.name = "Keys"}});
         track = session.grid().add_midi_track();
         session.grid().clear_selection();

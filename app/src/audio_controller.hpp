@@ -35,7 +35,7 @@ public:
     AudioController& operator=(AudioController&&) = delete;
 
     // What the user chose for each MIDI port: which inputs the MIDI Tracks
-    // hear (SYNC-4). Call it before start() and when it changes.
+    // hear and which outputs send clock (SYNC-4). Call it before start() and when it changes.
     void set_midi_port_settings(const MidiPortSettings& settings);
 
     // Reads the settings file and opens the audio.

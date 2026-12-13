@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -46,6 +45,7 @@ void Engine::prepare(const AudioFormat& format)
     midi_silenced_ = false;
     live_midi_->prepare(format.midi_input_ports);
     midi_delays_.assign(format.midi_output_ports, MidiDelay{});
+    midi_clocks_.assign(format.midi_output_ports, MidiClock{});
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
@@ -116,6 +116,7 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 graph.silence_midi(block.midi_outputs);
             });
             for (std::size_t port = 0; port < ports; ++port) {
+                midi_clocks_[port].finish(*block.midi_outputs[port]);
                 midi_delays_[port].finish(*block.midi_outputs[port]);
             }
         }
@@ -153,6 +154,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     live_midi_->begin_block(block.midi_inputs, block.frames);
+    const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
+    for (std::size_t port = 0; port < ports; ++port) {
+        midi_clocks_[port].process(transport, current != nullptr && current->sends_clock(port),
+                                   *block.midi_outputs[port]);
+    }
     const TrackId selected{selected_track_.load(std::memory_order_relaxed)};
     // The MIDI Tracks' notes of this block's ticks, on their frames, and those
     // that came in, on the frames they are due (SYNC-6). A
@@ -162,7 +168,6 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     });
     // They leave with the audio of the same time (LAT-1).
     const std::size_t latency = current != nullptr ? current->latency() : 0;
-    const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
     for (std::size_t port = 0; port < ports; ++port) {
         midi_delays_[port].process(*block.midi_outputs[port], block.frames, latency);
     }
@@ -333,10 +338,10 @@ void require_port_names(const Ports& ports, NameOf name_of, const std::string& c
 }
 } // namespace
 
-void Engine::set_midi_outputs(std::vector<std::string> names)
+void Engine::set_midi_outputs(std::vector<MidiOutputPort> ports)
 {
-    require_port_names(names, std::identity{}, "Engine::set_midi_outputs");
-    midi_outputs_ = std::move(names);
+    require_port_names(ports, &MidiOutputPort::name, "Engine::set_midi_outputs");
+    midi_outputs_ = std::move(ports);
     if (compiled_project_) {
         compile(*compiled_project_);
     }

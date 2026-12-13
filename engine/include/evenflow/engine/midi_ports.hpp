@@ -12,4 +12,11 @@ struct MidiInputPort {
     bool track = true;
 };
 
+// A MIDI output port of the device, for Engine::set_midi_outputs().
+struct MidiOutputPort {
+    std::string name;
+    // Its Sync switch: whether it sends clock (SYNC-1, SYNC-4).
+    bool sync = false;
+};
+
 } // namespace evenflow::engine

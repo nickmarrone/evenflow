@@ -65,6 +65,16 @@ std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::str
     return ports;
 }
 
+std::vector<engine::MidiOutputPort> engine_midi_outputs(const std::vector<std::string>& names,
+                                                        const MidiPortSettings& settings)
+{
+    std::vector<engine::MidiOutputPort> ports;
+    for (const std::string& name : names) {
+        ports.push_back({name, settings.choice(PortDirection::output, name).sync});
+    }
+    return ports;
+}
+
 std::filesystem::path midi_port_settings_file(const std::filesystem::path& settings_folder)
 {
     return settings_folder / "midi-ports.conf";

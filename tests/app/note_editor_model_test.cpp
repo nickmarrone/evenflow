@@ -76,7 +76,7 @@ struct Rig {
         REQUIRE(session.grid().create_midi_clip(track_index, 0).empty());
         track = session.project().tracks().at(track_index).id;
         session.project().set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 3});
-        engine.set_midi_outputs({"Synth"});
+        engine.set_midi_outputs({{"Synth"}});
         engine.update(session.project());
         session.save_as(elsewhere.path() / "Baseline");
         REQUIRE_FALSE(session.has_unsaved_changes());

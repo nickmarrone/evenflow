@@ -35,7 +35,7 @@ public:
         EVENFLOW_REALTIME;
 
     // Audio thread, as the engine stops: sends what waits at the block's first
-    // frame, but starts no note any more (MID-11).
+    // frame, but starts no note (MID-11) and sends no clock any more, only its Stop.
     void finish(MidiBuffer& port) noexcept EVENFLOW_REALTIME;
 
 private:

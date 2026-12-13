@@ -24,6 +24,7 @@ add_library(evenflow_engine
     src/loopback_device.cpp
     src/media.cpp
     src/media_search.cpp
+    src/midi_clock.cpp
     src/midi_delay.cpp
     src/midi_file.cpp
     src/midi_note.cpp

@@ -77,7 +77,7 @@ struct Session {
                                {"Gate", gate_channel, 10.0},
                                {"Clock", clock_channel, 10.0},
                                {"Level", level_channel, 10.0}});
-        engine.set_midi_outputs({"Synth"});
+        engine.set_midi_outputs({{"Synth", true}});
         (void)project.add_device(voice, PitchGateDevice{});
         set_pitch_gate_output(project, voice, &PitchGateVoiceOutputs::pitch, "Pitch");
         set_pitch_gate_output(project, voice, &PitchGateVoiceOutputs::gate, "Gate");
@@ -139,7 +139,18 @@ struct Session {
     {
         std::vector<std::size_t> at;
         for (const auto& event : device.midi_events(0)) {
-            if (event.message.is_note_on() == on) {
+            if (on ? event.message.is_note_on() : event.message.is_note_off()) {
+                at.push_back(static_cast<std::size_t>(event.frame));
+            }
+        }
+        return at;
+    }
+
+    [[nodiscard]] std::vector<std::size_t> clocks() const
+    {
+        std::vector<std::size_t> at;
+        for (const auto& event : device.midi_events(0)) {
+            if (event.message == MidiMessage::clock()) {
                 at.push_back(static_cast<std::size_t>(event.frame));
             }
         }
@@ -171,7 +182,7 @@ std::vector<float> delayed(const std::vector<float>& samples, std::size_t frames
 
 TEST_CASE("A gate and an audio click for the same tick leave on the same sample despite a "
           "latent plugin",
-          "[engine][LAT-1][CV-6][SYNC-6][RT-1][test_plugins][TEST-5]")
+          "[engine][LAT-1][CV-6][SYNC-2][SYNC-6][RT-1][test_plugins][TEST-5]")
 {
     const std::uint32_t block_frames = GENERATE(32u, 64u, 512u, 1000u);
     const std::size_t plugins = GENERATE(0u, 1u, 2u);
@@ -197,6 +208,12 @@ TEST_CASE("A gate and an audio click for the same tick leave on the same sample 
     CHECK(session.changes(clock_channel, true)
           == std::vector<std::size_t>{late, 6000 + late, 12000 + late, 18000 + late,
                                       24000 + late});
+    // MIDI clock: 24 to a quarter note (SYNC-2).
+    std::vector<std::size_t> clocks;
+    for (std::size_t frame = late; frame < 30'000; frame += 1000) {
+        clocks.push_back(frame);
+    }
+    CHECK(session.clocks() == clocks);
 }
 
 TEST_CASE("What modulation adds to a CV level and to a pitch is as late as the audio",

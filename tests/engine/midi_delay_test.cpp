@@ -116,6 +116,19 @@ TEST_CASE("As the engine stops, waiting notes end and none starts", "[engine][LA
     CHECK(port.sent.size() == 2);
 }
 
+TEST_CASE("As the engine stops, no waiting clock leaves but its Stop", "[engine][LAT-1][SYNC-1]")
+{
+    Port port;
+    port.block(64, 100, {{0, MidiMessage::start()},
+                         {0, MidiMessage::clock()},
+                         {20, MidiMessage::stop()},
+                         {30, MidiMessage::song_position(4)},
+                         {40, MidiMessage::continue_playing()},
+                         {40, MidiMessage::clock()}});
+    port.finish();
+    CHECK(port.sent == Sent{{64, MidiMessage::stop()}});
+}
+
 TEST_CASE("A MIDI delay that is full sends the oldest early and loses nothing",
           "[engine][LAT-1][MID-11]")
 {
