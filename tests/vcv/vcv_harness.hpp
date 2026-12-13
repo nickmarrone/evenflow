@@ -18,22 +18,21 @@
 //  - RackProcess gives Rack a fresh temporary user folder, a temporary HOME and
 //    an ALSA configuration without devices, and refuses any other user folder.
 //
-// The patch in tests/vcv/dc_loopback.json loops Rack's audio inputs through
-// Fundamental's 8vert (level 1 on channel 3, 0.5 on channel 4), so a voltage
-// sent to Rack's audio channel 3 or 4 comes back on the same channel of
-// Rack's audio output, scaled, only if Rack ran it.
+// The fixed patches are in tests/vcv/. dc_loopback.json loops Rack's audio
+// inputs through Fundamental's 8vert (level 1 on channel 3, 0.5 on channel 4),
+// so a voltage sent to Rack's audio channel 3 or 4 comes back on the same
+// channel of Rack's audio output, scaled, only if Rack ran it.
 
 #include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/engine.hpp>
-#include <evenflow/engine/project.hpp>
 
 #include <jack/jack.h>
 #include <sys/types.h>
 
-#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -145,13 +144,19 @@ private:
     jack_client_t* client_ = nullptr;
 };
 
+// How fast the private daemon runs its clients: frame by frame they do the same.
+enum class Pace {
+    real_time,
+    unbounded, // each block as soon as every client is done with the last
+};
+
 // A private PipeWire daemon for the suite, and the environment that points
 // clients at it.
 class PrivatePipeWire {
 public:
     // Throws Unavailable if pipewire, pw-jack or PipeWire's libjack is not
     // there, HarnessError if the graph is not empty or has hardware ports.
-    PrivatePipeWire();
+    explicit PrivatePipeWire(Pace pace = Pace::real_time);
     ~PrivatePipeWire();
     PrivatePipeWire(const PrivatePipeWire&) = delete;
     PrivatePipeWire& operator=(const PrivatePipeWire&) = delete;
@@ -220,23 +225,37 @@ private:
     std::unique_ptr<ChildProcess> process_;
 };
 
-// The app side: Evenflow's engine behind its own JACK client, with a CV level
-// device on each of two CV outputs, "Pitch" on output channel 2 and "Mod" on
-// channel 3 (10 V span), and what comes back on the inputs.
+// The app side: Evenflow's engine behind its own JACK client, with output and
+// input channels "Out 1", "In 1" and so on, and what comes back on the inputs.
+// The engine starts with no Project; the test hands it one.
 class AppSide {
 public:
-    static constexpr std::uint32_t channels = 8;
     static constexpr const char* client_name = "evenflow-vcv";
 
-    AppSide();
+    // A channel's new level, from frame `frame` on, counted from the first
+    // block the client processed.
+    struct Change {
+        std::uint64_t frame = 0;
+        double volts = 0.0;
+    };
+    // Which channels (counted from 0) keep a list of their changes. A list has
+    // room for `max_changes`, and ends there.
+    struct Watched {
+        std::vector<std::uint32_t> inputs;
+        std::vector<std::uint32_t> outputs;
+    };
+    static constexpr std::size_t max_changes = 50'000;
+
+    explicit AppSide(std::uint32_t channels, Watched watched = {});
     ~AppSide();
     AppSide(const AppSide&) = delete;
     AppSide& operator=(const AppSide&) = delete;
 
+    [[nodiscard]] engine::Engine& engine() noexcept { return engine_; }
     [[nodiscard]] const std::string& name() const { return client_->name(); }
-    // Sends these voltages through the CV level devices (engine update, then
-    // the JACK client's blocks).
-    void send(double pitch_volts, double mod_volts);
+    [[nodiscard]] std::uint32_t channels() const noexcept { return channels_; }
+    [[nodiscard]] double sample_rate() const { return client_->format().sample_rate; }
+
     // The latest sample on input channel `channel` (counted from 0), in volts at
     // the default span.
     [[nodiscard]] double read_volts(std::uint32_t channel) const;
@@ -244,15 +263,28 @@ public:
     // `timeout` has passed (false).
     [[nodiscard]] bool wait_for_volts(std::uint32_t channel, double volts, double tolerance,
                                       std::chrono::milliseconds timeout) const;
-    [[nodiscard]] std::uint64_t blocks() const noexcept;
+    // How many frames the client has processed.
+    [[nodiscard]] std::uint64_t frames() const noexcept;
+    // Waits until the client has processed `count` more frames, or `timeout`
+    // has passed (false).
+    [[nodiscard]] bool wait_frames(std::uint64_t count, std::chrono::milliseconds timeout) const;
+
+    // Keeps the next `count` frames of every input, from the next block on.
+    // Once only.
+    void record(std::size_t count);
+    // Waits for the last of them (true), or until `timeout` has passed (false).
+    [[nodiscard]] bool wait_recorded(std::chrono::milliseconds timeout) const;
+    // What input channel `channel` carried, as samples; for after
+    // wait_recorded().
+    [[nodiscard]] const std::vector<float>& recorded(std::uint32_t channel) const;
+
+    // The changes so far of a watched channel.
+    [[nodiscard]] std::vector<Change> input_changes(std::uint32_t channel) const;
+    [[nodiscard]] std::vector<Change> output_changes(std::uint32_t channel) const;
 
 private:
     class Tap;
-    std::string project_name_;
-    engine::Project project_;
-    engine::TrackId track_;
-    engine::DeviceId pitch_device_;
-    engine::DeviceId mod_device_;
+    std::uint32_t channels_;
     engine::Engine engine_;
     std::unique_ptr<Tap> tap_;
     std::unique_ptr<app::JackClient> client_;

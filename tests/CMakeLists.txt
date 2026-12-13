@@ -192,7 +192,7 @@ if(EVENFLOW_WITH_JACK)
         "Folder with VCV Rack's executable, for the TEST-3 tests (else ~/bin/Rack2Free)")
     target_sources(evenflow_tests PRIVATE vcv/vcv_harness.cpp vcv/vcv_rack_test.cpp)
     target_compile_definitions(evenflow_tests PRIVATE
-        EVENFLOW_VCV_PATCH="${CMAKE_CURRENT_SOURCE_DIR}/vcv/dc_loopback.json"
+        EVENFLOW_VCV_PATCHES="${CMAKE_CURRENT_SOURCE_DIR}/vcv"
         EVENFLOW_VCV_RACK_DIR="${EVENFLOW_VCV_RACK_DIR}")
     find_program(EVENFLOW_PW_JACK pw-jack)
     if(NOT EVENFLOW_PW_JACK)
