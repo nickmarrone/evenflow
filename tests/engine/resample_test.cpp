@@ -7,6 +7,8 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/resample.hpp>
 
+#include <samplerate.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -16,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -85,6 +88,51 @@ TEST_CASE("A converted tone is the same tone at the new rate", "[engine][AUD-5]"
         worst = std::max(worst, std::abs(static_cast<double>(converted.channel(0)[n]) - ideal));
     }
     CHECK(worst < 5.0e-5);
+}
+
+TEST_CASE("The conversion is that of libsamplerate's best filter", "[engine][AUD-5]")
+{
+    using Rates = std::pair<std::uint32_t, std::uint32_t>;
+    const auto [from, to] =
+        GENERATE(Rates{44100, 48000}, Rates{48000, 44100}, Rates{44100, 96000}, Rates{96000, 48000},
+                 Rates{48000, 96000}, Rates{22050, 48000}, Rates{192000, 44100}, Rates{8000, 44100},
+                 Rates{44099, 48000}, Rates{48000, 48000 * 3});
+    CAPTURE(from, to);
+    // Noise, which has every frequency there is, up to both ends.
+    const std::size_t frames = 20'000;
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> number(-0.5F, 0.5F);
+    std::vector<std::vector<float>> channels(2, std::vector<float>(frames));
+    std::vector<float> interleaved;
+    for (std::size_t n = 0; n < frames; ++n) {
+        for (auto& channel : channels) {
+            channel[n] = number(random);
+            interleaved.push_back(channel[n]);
+        }
+    }
+    const AudioData converted = resample(AudioData(from, channels), to);
+
+    const double ratio = static_cast<double>(to) / static_cast<double>(from);
+    std::vector<float> expected(2 * (converted.frames() + 16));
+    SRC_DATA data{};
+    data.data_in = interleaved.data();
+    data.input_frames = static_cast<long>(frames);
+    data.data_out = expected.data();
+    data.output_frames = static_cast<long>(converted.frames() + 16);
+    data.src_ratio = ratio;
+    REQUIRE(src_simple(&data, SRC_SINC_BEST_QUALITY, 2) == 0);
+    REQUIRE(data.output_frames_gen + 1 >= static_cast<long>(converted.frames()));
+
+    double worst = 0.0;
+    const auto both = std::min(converted.frames(), static_cast<std::size_t>(data.output_frames_gen));
+    for (std::size_t n = 0; n < both; ++n) {
+        for (std::size_t c = 0; c < 2; ++c) {
+            worst = std::max(worst, std::abs(static_cast<double>(converted.channel(c)[n])
+                                             - static_cast<double>(expected[2 * n + c])));
+        }
+    }
+    // -120 dB; the filter itself is good for -144 dB.
+    CHECK(worst < 1.0e-6);
 }
 
 TEST_CASE("Tones the new rate cannot hold are rejected, not folded back", "[engine][AUD-5]")

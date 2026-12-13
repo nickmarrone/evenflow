@@ -96,6 +96,7 @@ add_executable(evenflow_tests
     engine/kernels/median_test.cpp
     engine/kernels/peaks_test.cpp
     engine/kernels/phase_test.cpp
+    engine/kernels/rate_filter_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp
@@ -166,6 +167,7 @@ target_link_libraries(evenflow_tests PRIVATE
     Catch2::Catch2WithMain
     evenflow::third_party::clap
     evenflow::third_party::rubberband
+    evenflow::third_party::samplerate
     evenflow::third_party::vst3
     evenflow_test_plugin_host
 )

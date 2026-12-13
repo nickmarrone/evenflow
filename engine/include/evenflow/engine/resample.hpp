@@ -14,9 +14,10 @@ namespace evenflow::engine {
 // time (no delay). Mono stays mono. With the same rate, returns a copy.
 //
 // Throws std::invalid_argument if target_rate is 0, std::runtime_error if the
-// converter fails. Allocates and takes time (about a hundredth of the audio's
-// length): never on the audio thread; Engine::update() does it on the UI
-// thread, before the audio is handed over.
+// converter fails. Allocates and takes time (a few hundredths of a second for a
+// minute of audio between usual rates, and as much as a third of a second more
+// the first time for a pair of rates): never on the audio thread;
+// Engine::update() does it on the UI thread, before the audio is handed over.
 [[nodiscard]] AudioData resample(const AudioData& source, std::uint32_t target_rate);
 
 } // namespace evenflow::engine
