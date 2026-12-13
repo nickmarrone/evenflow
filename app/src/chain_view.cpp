@@ -51,7 +51,8 @@ bool needs_attention(const InstrumentStatus& status)
 {
     using State = InstrumentStatus::State;
     return status.state == State::not_found || status.state == State::no_host
-           || status.state == State::not_loaded || status.state == State::crashed;
+           || status.state == State::not_loaded || status.state == State::crashed
+           || status.state == State::no_audio;
 }
 
 // The button that opens a plugin's parameters reloads one that crashed, which
@@ -1044,10 +1045,8 @@ public:
         rate_.setSelectedId(found->pulses_per_quarter, juce::dontSendNotification);
         const bool percent = found->width_mode == engine::ClockWidthMode::percent;
         mode_.setSelectedId(percent ? 1 : 2, juce::dontSendNotification);
-        const ControlSpec& spec = found->width_control;
-        if (width_.getMinimum() != spec.min || width_.getMaximum() != spec.max) {
-            width_.setRange(spec.min, spec.max, spec.decimals == 0 ? 1.0 : 0.1);
-            width_.setTextValueSuffix(percent ? " %" : " ms");
+        if (width_.model().spec().unit != found->width_control.unit) {
+            width_.set_spec(found->width_control);
         }
         const double value = percent ? found->width_percent : found->width_ms;
         width_.follow(value);
@@ -1101,7 +1100,6 @@ public:
         width_.setTitle("Reset width");
         width_.setSliderStyle(juce::Slider::LinearHorizontal);
         width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        width_.setTextValueSuffix(" ms");
         keep_focus_away(width_);
         width_.setTooltip("The width of the reset pulse; double-click for the default");
         width_.onValueChange = [this] {

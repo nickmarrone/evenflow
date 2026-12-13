@@ -92,6 +92,11 @@ InstrumentStatus ChainModel::status_of(const engine::PluginDevice& device,
         status.text = device.name + " (crashed: silent until reloaded)";
         return status;
     }
+    if (status.state == InstrumentStatus::State::ready && !engine_.prepared()) {
+        status.state = InstrumentStatus::State::no_audio;
+        status.text += " (not loaded: there is no audio device)";
+        return status;
+    }
     // Installed, and still loading in the background (PLG-13).
     if (status.state == InstrumentStatus::State::ready
         && std::ranges::count(loading, device.id) > 0) {
@@ -371,7 +376,8 @@ ControlSpec ChainModel::pitch_gate_control(PitchGateSetting setting)
                 .max = Device::max_reference_note,
                 .default_value = Device::default_reference_note,
                 .unit = {},
-                .decimals = 0};
+                .decimals = 0,
+                .notes = true};
     case PitchGateSetting::transpose:
         return {.min = -Device::max_transpose,
                 .max = Device::max_transpose,

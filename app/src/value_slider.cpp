@@ -6,16 +6,23 @@
 
 namespace evenflow::app {
 
-ValueSlider::ValueSlider(ControlSpec spec) : model_(std::move(spec))
+ValueSlider::ValueSlider(ControlSpec spec) : model_(ControlSpec{})
 {
+    set_spec(std::move(spec));
+    // The value and unit follow the pointer while dragging.
+    setPopupDisplayEnabled(true, true, nullptr);
+}
+
+void ValueSlider::set_spec(ControlSpec spec)
+{
+    model_ = ControlModel(std::move(spec));
     const auto& s = model_.spec();
     setRange(s.min, s.max, 0.0);
     setValue(s.default_value, juce::dontSendNotification);
     // Double-click resets (the user's other way is the same: one gesture).
     setDoubleClickReturnValue(true, s.default_value);
-    // The value and unit follow the pointer while dragging.
-    setPopupDisplayEnabled(true, true, nullptr);
     setNumDecimalPlacesToDisplay(s.decimals);
+    updateText(); // the same value may have another unit now
 }
 
 juce::String ValueSlider::getTextFromValue(double value)

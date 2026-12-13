@@ -128,6 +128,9 @@ TEST_CASE("A script works the window", "[.explore]")
     REQUIRE(script.good());
     AppWindow app({.sound = std::getenv("EVENFLOW_UI_SOUND") != nullptr,
                    .test_plugins = std::getenv("EVENFLOW_UI_PLUGINS") != nullptr,
+                   .plugin_editor = std::getenv("EVENFLOW_UI_EDITOR") != nullptr
+                                        ? std::getenv("EVENFLOW_UI_EDITOR")
+                                        : "",
                    .prepare = std::getenv("EVENFLOW_UI_CV") != nullptr
                                   ? std::function<void(const AppWindow&)>(offer_cv_outputs)
                                   : nullptr});

@@ -111,7 +111,7 @@ TEST_CASE("Choosing an instrument puts it on the track, as an unsaved change", "
     CHECK(rig.session.has_unsaved_changes());
     const auto view = rig.chain.view();
     REQUIRE(view.instrument);
-    CHECK(view.instrument->state == InstrumentStatus::State::ready);
+    CHECK(view.instrument->state == InstrumentStatus::State::no_audio);
 }
 
 TEST_CASE("Choosing another instrument replaces the first", "[app][TRK-1]")
@@ -262,7 +262,7 @@ TEST_CASE("The instrument is still there after saving and opening the Project", 
     rig.session.grid().select_track(rig.midi);
     const auto view = rig.chain.view();
     REQUIRE(view.instrument);
-    CHECK(view.instrument->state == InstrumentStatus::State::ready);
+    CHECK(view.instrument->state == InstrumentStatus::State::no_audio);
 }
 
 TEST_CASE("A device on the chain can be switched off and on, as an unsaved change and an undo step",

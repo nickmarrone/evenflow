@@ -84,6 +84,9 @@ public:
     struct Options {
         bool sound = false; // a JACK server to play through, else there is none
         bool test_plugins = false; // a scan finds the test plugins, and only those
+        // What the test plugins' own windows do, if they have any
+        // (EVENFLOW_TEST_PLUGIN_EDITOR, recorder_log.hpp).
+        std::string plugin_editor{};
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };

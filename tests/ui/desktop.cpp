@@ -322,8 +322,8 @@ void Desktop::drop_file(const std::filesystem::path& file, Point at)
                 XNextEvent(impl_->display, &event);
                 if (event.type == SelectionRequest) {
                     const XSelectionRequestEvent& asked = event.xselectionrequest;
-                    XChangeProperty(impl_->display, asked.requestor, asked.property, asked.target, 8,
-                                    PropModeReplace,
+                    XChangeProperty(impl_->display, asked.requestor, asked.property, asked.target,
+                                    8, PropModeReplace,
                                     reinterpret_cast<const unsigned char*>(list.data()),
                                     static_cast<int>(list.size()));
                     XEvent answer{};

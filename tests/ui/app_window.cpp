@@ -312,7 +312,8 @@ AppWindow::AppWindow(Options options)
     }
     if (options_.test_plugins) {
         for (const tp::Format format : {tp::Format::clap, tp::Format::vst3}) {
-            plugins.add_folder(tp::plugin_bundle(format, "recorder-effect").parent_path(), standard);
+            plugins.add_folder(tp::plugin_bundle(format, "recorder-effect").parent_path(),
+                               standard);
         }
     }
     if (!app::save_plugin_settings(app::plugin_settings_file(settings_), plugins)) {
@@ -360,6 +361,9 @@ void AppWindow::start()
     environment.push_back("ALSA_CONFIG_PATH=" + (folder_.path() / "alsa.conf").string());
     environment.push_back("EVENFLOW_WINDOW_PROBE=" + probe_.string());
     environment.push_back("EVENFLOW_TEST_PLUGIN_LOG=" + (folder_.path() / "plugins.log").string());
+    if (!options_.plugin_editor.empty()) {
+        environment.push_back("EVENFLOW_TEST_PLUGIN_EDITOR=" + options_.plugin_editor);
+    }
     if (!sound_) {
         // No server is started, nor any of the user's found.
         environment.push_back("JACK_NO_START_SERVER=1");

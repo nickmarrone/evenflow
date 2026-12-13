@@ -2,6 +2,8 @@
 
 #include "note_editor_view.hpp"
 
+#include <evenflow/app/pitch_names.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -354,7 +356,7 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
         const auto key = juce::Rectangle<int>(0, notes.getY() + row.y, keyboard_width,
                                               NoteEditorModel::row_height);
         parts.push_back({.role = "key",
-                         .name = juce::String(NoteEditorModel::pitch_name(row.pitch)),
+                         .name = juce::String(pitch_name(row.pitch)),
                          .value = juce::String(row.label),
                          .bounds = key.getIntersection(keys)});
     }
@@ -376,7 +378,7 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
     for (const auto& note : model_.visible_notes()) {
         // What it plays, and where: "C4 at 1.00", in beats.
         const auto name =
-            juce::String(NoteEditorModel::pitch_name(note.pitch)) + " at " + beats(note.start);
+            juce::String(pitch_name(note.pitch)) + " at " + beats(note.start);
         const juce::String velocity(int{note.velocity});
         const int height = NoteEditorModel::velocity_bar_height(note.velocity, lane.getHeight() - 2);
         const int width = std::max(2, std::min(note.rect.width, 6));

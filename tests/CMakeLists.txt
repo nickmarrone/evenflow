@@ -204,6 +204,7 @@ if(EVENFLOW_WITH_JACK)
         ui/grid_view_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
+        ui/chain_view_test.cpp
         ui/desktop.cpp
         ui/png_writer.cpp
         ui/transport_bar_test.cpp

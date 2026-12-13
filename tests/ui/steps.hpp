@@ -57,4 +57,25 @@ inline void launch(AppWindow& app, const Path& path)
     app.click_at(path, {10, 15});
 }
 
+// Makes the main window wide enough to show a long chain whole.
+inline void widen(AppWindow& app)
+{
+    app.move_window("Untitled - Evenflow", {0, 0});
+    app.resize_window("Untitled - Evenflow", {2900, 900});
+    app.wait_until("the window is wide",
+                   [&] { return app.part({"window:Untitled - Evenflow"}).width > 2800; });
+}
+
+// Gives the selected MIDI Track an Instrument: a test plugin, or the pitch and
+// gate device.
+inline void choose_instrument(AppWindow& app, const std::string& name)
+{
+    app.click({"Chain", "Instrument", "Choose"});
+    app.pick({name});
+}
+
+inline const std::string test_instrument = "Evenflow Test Recorder Instrument";
+inline const std::string test_effect = "Evenflow Test Recorder Effect";
+inline const std::string pitch_and_gate = "Pitch and gate device (CV)";
+
 } // namespace evenflow::test::ui

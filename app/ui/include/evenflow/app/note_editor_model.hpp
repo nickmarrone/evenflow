@@ -212,7 +212,6 @@ public:
     };
     [[nodiscard]] std::vector<KeyRow> key_rows() const;
     [[nodiscard]] static bool black_key(int pitch) noexcept;
-    [[nodiscard]] static std::string pitch_name(int pitch);
 
     // Where the clip, and the part of it that plays, end on the time axis.
     [[nodiscard]] int clip_end_x() const { return x_of(view_.length); }
