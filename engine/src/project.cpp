@@ -262,6 +262,16 @@ TrackId Project::duplicate_track(TrackId track)
                        ? std::optional<ModulationDestination>(TrackVolumeDestination{copy.id})
                        : std::nullopt;
         }
+        if (const auto* const pan = std::get_if<TrackPanDestination>(&destination)) {
+            return pan->track == track
+                       ? std::optional<ModulationDestination>(TrackPanDestination{copy.id})
+                       : std::nullopt;
+        }
+        if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
+            return mute->track == track
+                       ? std::optional<ModulationDestination>(TrackMuteDestination{copy.id})
+                       : std::nullopt;
+        }
         if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
             const auto device = copy_among(devices, level->device);
             return device ? std::optional<ModulationDestination>(CvLevelDestination{*device})
@@ -426,8 +436,17 @@ bool Project::has(const ModulationSource& source) const noexcept
 
 bool Project::has(const ModulationDestination& destination) const noexcept
 {
+    const auto has_track = [this](TrackId track) {
+        return std::ranges::count(tracks_, track, &Track::id) > 0;
+    };
     if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
-        return std::ranges::count(tracks_, volume->track, &Track::id) > 0;
+        return has_track(volume->track);
+    }
+    if (const auto* const pan = std::get_if<TrackPanDestination>(&destination)) {
+        return has_track(pan->track);
+    }
+    if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
+        return has_track(mute->track);
     }
     if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
         return std::ranges::any_of(tracks_, [level](const Track& track) {
@@ -523,6 +542,14 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
         }
         if (std::holds_alternative<AmountDestination>(target.destination)) {
             return checked_strength(value);
+        }
+        if (std::holds_alternative<TrackPanDestination>(target.destination)
+            && !(value >= MixerStrip::min_pan && value <= MixerStrip::max_pan)) {
+            throw std::invalid_argument("Project: a pan is a number from -1 to +1");
+        }
+        if (std::holds_alternative<TrackMuteDestination>(target.destination)
+            && !(value >= 0.0 && value <= 1.0)) {
+            throw std::invalid_argument("Project: a mute's range is within 0 and 1");
         }
         if (std::holds_alternative<VoicePitchDestination>(target.destination)
             && !(std::abs(value) <= VoicePitchDestination::max_semitones)) {

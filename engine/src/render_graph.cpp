@@ -71,9 +71,11 @@ void RenderGraph::compensate_latency()
     }
     for (TrackNode& track : tracks_) {
         track.delay.prepare(latency_ - track.running_latency());
-        // Its volume comes after the delay, and a plugin's parameters act on what
+        // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
-        destinations_.set_lateness(track.volume, latency_);
+        for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
+            destinations_.set_lateness(strip, latency_);
+        }
         std::size_t late = 0;
         for (const PluginNode& node : track.plugins) {
             for (const PluginParameters::Modulated& parameter : node.modulated) {
@@ -117,8 +119,8 @@ void RenderGraph::reserve_block(std::size_t frames)
         if (track.block.out_left.size() < frames) {
             track.block.out_left.assign(frames, 0.0);
             track.block.out_right.assign(frames, 0.0);
-            track.block.ramp_left.assign(frames, 0.0);
-            track.block.ramp_right.assign(frames, 0.0);
+            track.block.left_gains.assign(frames, 0.0);
+            track.block.right_gains.assign(frames, 0.0);
         }
         if (track.pitch_gate != nullptr) {
             for (PitchGateNode::Rendered& voice : track.pitch_gate->rendered) {
@@ -196,6 +198,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     }
     for (const TrackNode& track : tracks_) {
         destinations_.set_base(track.volume, track.mixer.gain.load(std::memory_order_relaxed));
+        destinations_.set_base(track.pan, track.mixer.pan.load(std::memory_order_relaxed));
+        destinations_.set_base(track.mute,
+                               track.mixer.mute.load(std::memory_order_relaxed) ? 1.0 : 0.0);
         for (const PluginNode& node : track.plugins) {
             if (node.plugin != nullptr) {
                 node.plugin->parameters().set_bases(node.modulated, destinations_);
@@ -224,22 +229,25 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
     // Each track on a thread of its own: its clips, its strip, its meter, into
     // its own buffers (RT-3).
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
-        track.block.mixed = 0;
-        track.block.ramped = 0;
-        // What the strip asks for, this block: the volume, and the pan's gains.
+        TrackBlock& block = track.block;
+        block.strip = TrackBlock::Strip::silent;
+        // What the strip asks for, this block.
         const DestinationBlock volume = destinations_.at(track.volume);
-        const bool silent = silenced(track.mixer.mute.load(std::memory_order_relaxed),
-                                     track.mixer.solo.load(std::memory_order_relaxed), any_solo);
-        const PanGains pan = silent || track.leaving
-                                 ? PanGains{.left = 0.0, .right = 0.0}
-                                 : pan_gains(track.mixer.pan.load(std::memory_order_relaxed));
-        const std::size_t pan_frames = track.leaving ? fade_frames : ramp_frames;
-        track.playing.left_gain.set_target(pan.left, pan_frames);
-        track.playing.right_gain.set_target(pan.right, pan_frames);
+        const DestinationBlock pan = destinations_.at(track.pan);
+        const DestinationBlock mute = destinations_.at(track.mute);
+        const bool solo = track.mixer.solo.load(std::memory_order_relaxed);
+        const auto heard_at = [&](std::size_t frame) noexcept EVENFLOW_REALTIME {
+            return track.leaving || silenced(mute.at(frame) >= 0.5, solo, any_solo) ? 0.0 : 1.0;
+        };
+        const std::size_t audible_frames = track.leaving ? fade_frames : ramp_frames;
+        GainRamp& audible = track.playing.audible;
+        audible.set_target(heard_at(0), audible_frames);
+        // Whether the mute, or a ramp after it, changes anything within the block.
+        const bool audible_moves = !audible.settled() || !mute.steady;
 
         track.playing.meter.configure(bus.meter_slot_frames);
-        double* const out_left = track.block.out_left.data();
-        double* const out_right = track.block.out_right.data();
+        double* const out_left = block.out_left.data();
+        double* const out_right = block.out_right.data();
         if (track.block.chain == PluginChain::sent) {
             // The chain's output (PLG-11), exact in 64 bits.
             const HostedPlugin& last = *track.block.chain_tail;
@@ -255,8 +263,14 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             // (SIG-3); its gains still move on with the clock, and its meter falls
             // silent.
             track.delay.skip(frames);
-            track.playing.left_gain.advance(frames);
-            track.playing.right_gain.advance(frames);
+            if (mute.steady) {
+                audible.advance(frames);
+            } else {
+                for (std::size_t n = 0; n < frames; ++n) {
+                    audible.set_target(heard_at(n), audible_frames);
+                    (void)audible.next();
+                }
+            }
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
             return;
@@ -271,61 +285,64 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         // The strip's gains, the volume's times the pan's, sample by sample while
         // any of them moves (MOD-13), and the level the track adds, in 64 bits
         // (SIG-4). The sum below applies them.
-        std::size_t n = 0;
-        while (n < frames) {
-            const bool settled = track.playing.left_gain.settled()
-                                 && track.playing.right_gain.settled();
-            if (settled && track.playing.left_gain.value() == 0.0
-                && track.playing.right_gain.value() == 0.0) {
-                // Silenced: the track plays on, unheard.
-                track.playing.meter.add_silence(frames - n);
-                break;
-            }
-            if (settled && volume.steady) {
-                const double left_gain = track.playing.left_gain.value() * volume.value;
-                const double right_gain = track.playing.right_gain.value() * volume.value;
-                track.block.settled_left = left_gain;
-                track.block.settled_right = right_gain;
-                track.playing.meter.add_each(
-                    frames - n,
-                    [=, left = out_left + n](std::size_t at) noexcept EVENFLOW_REALTIME {
-                        return left_gain * left[at];
-                    },
-                    [=, right = out_right + n](std::size_t at) noexcept EVENFLOW_REALTIME {
-                        return right_gain * right[at];
-                    });
-                n = frames;
-                break;
-            }
-            if (settled) {
-                // Only the volume moves, as while an LFO modulates it.
-                const double left_pan = track.playing.left_gain.value();
-                const double right_pan = track.playing.right_gain.value();
-                double* const left_gains = track.block.ramp_left.data();
-                double* const right_gains = track.block.ramp_right.data();
-                for (std::size_t at = n; at < frames; ++at) {
-                    left_gains[at] = left_pan * volume.values[at];
-                    right_gains[at] = right_pan * volume.values[at];
+        if (!audible_moves && audible.value() == 0.0) {
+            // Silenced: the track plays on, unheard.
+            track.playing.meter.add_silence(frames);
+        } else if (!audible_moves && volume.steady && pan.steady) {
+            const PanGains sides = pan_gains(pan.value);
+            const double left_gain = sides.left * volume.value;
+            const double right_gain = sides.right * volume.value;
+            block.strip = TrackBlock::Strip::steady;
+            block.left_gain = left_gain;
+            block.right_gain = right_gain;
+            track.playing.meter.add_each(
+                frames,
+                [=](std::size_t at) noexcept EVENFLOW_REALTIME { return left_gain * out_left[at]; },
+                [=](std::size_t at) noexcept EVENFLOW_REALTIME {
+                    return right_gain * out_right[at];
+                });
+        } else {
+            block.strip = TrackBlock::Strip::moving;
+            double* const left_gains = block.left_gains.data();
+            double* const right_gains = block.right_gains.data();
+            if (pan.steady) {
+                const PanGains sides = pan_gains(pan.value);
+                std::fill_n(left_gains, frames, sides.left);
+                std::fill_n(right_gains, frames, sides.right);
+            } else {
+                for (std::size_t n = 0; n < frames; ++n) {
+                    const PanGains sides = pan_gains(pan.values[n]);
+                    left_gains[n] = sides.left;
+                    right_gains[n] = sides.right;
                 }
-                track.playing.meter.add_each(
-                    frames - n,
-                    [=](std::size_t at) noexcept EVENFLOW_REALTIME {
-                        return left_gains[n + at] * out_left[n + at];
-                    },
-                    [=](std::size_t at) noexcept EVENFLOW_REALTIME {
-                        return right_gains[n + at] * out_right[n + at];
-                    });
-                track.block.ramped = n = frames;
-                break;
             }
-            const double left_gain = track.playing.left_gain.next() * volume.at(n);
-            const double right_gain = track.playing.right_gain.next() * volume.at(n);
-            track.block.ramp_left[n] = left_gain;
-            track.block.ramp_right[n] = right_gain;
-            track.playing.meter.add(left_gain * out_left[n], right_gain * out_right[n]);
-            track.block.ramped = ++n;
+            const auto scale = [=](auto gain) noexcept EVENFLOW_REALTIME {
+                for (std::size_t n = 0; n < frames; ++n) {
+                    const double by = gain(n);
+                    left_gains[n] *= by;
+                    right_gains[n] *= by;
+                }
+            };
+            if (volume.steady) {
+                scale([&](std::size_t) noexcept EVENFLOW_REALTIME { return volume.value; });
+            } else {
+                scale([&](std::size_t n) noexcept EVENFLOW_REALTIME { return volume.values[n]; });
+            }
+            if (audible_moves) {
+                scale([&](std::size_t n) noexcept EVENFLOW_REALTIME {
+                    audible.set_target(heard_at(n), audible_frames);
+                    return audible.next();
+                });
+            }
+            track.playing.meter.add_each(
+                frames,
+                [=](std::size_t at) noexcept EVENFLOW_REALTIME {
+                    return left_gains[at] * out_left[at];
+                },
+                [=](std::size_t at) noexcept EVENFLOW_REALTIME {
+                    return right_gains[at] * out_right[at];
+                });
         }
-        track.block.mixed = n;
         track.playing.level.publish(track.playing.meter.take());
     };
     for_each_track(bus.pool, tracks_, render_track);
@@ -335,14 +352,20 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
     for (const TrackNode& track : tracks_) {
         const double* const left = track.block.out_left.data();
         const double* const right = track.block.out_right.data();
-        std::size_t n = 0;
-        for (; n < track.block.ramped; ++n) {
-            bus.left[n] += track.block.ramp_left[n] * left[n];
-            bus.right[n] += track.block.ramp_right[n] * right[n];
-        }
-        for (; n < track.block.mixed; ++n) {
-            bus.left[n] += track.block.settled_left * left[n];
-            bus.right[n] += track.block.settled_right * right[n];
+        switch (track.block.strip) {
+        case TrackBlock::Strip::silent: break;
+        case TrackBlock::Strip::steady:
+            for (std::size_t n = 0; n < frames; ++n) {
+                bus.left[n] += track.block.left_gain * left[n];
+                bus.right[n] += track.block.right_gain * right[n];
+            }
+            break;
+        case TrackBlock::Strip::moving:
+            for (std::size_t n = 0; n < frames; ++n) {
+                bus.left[n] += track.block.left_gains[n] * left[n];
+                bus.right[n] += track.block.right_gains[n] * right[n];
+            }
+            break;
         }
     }
 }
@@ -827,6 +850,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.id = track.id;
         node.volume = destinations_.add(TrackVolumeDestination{track.id},
                                         DestinationRange::volume());
+        node.pan = destinations_.add(TrackPanDestination{track.id}, DestinationRange::pan());
+        node.mute = destinations_.add(TrackMuteDestination{track.id}, DestinationRange::mute());
         node.kind = track.kind;
         // The chain, in order. Every kind of Device is compiled here: one that
         // is missing does not build.

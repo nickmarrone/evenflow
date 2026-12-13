@@ -74,6 +74,18 @@ struct DestinationRange {
         return {.min = 0.0, .max = max_volume_gain, .curve = Curve::volume, .smoothed = true};
     }
 
+    // A pan, from -1 to +1.
+    [[nodiscard]] static constexpr DestinationRange pan() noexcept
+    {
+        return {.min = MixerStrip::min_pan, .max = MixerStrip::max_pan};
+    }
+
+    // A mute: 0, or 1 while muted. What follows it fades, so it need not.
+    [[nodiscard]] static constexpr DestinationRange mute() noexcept
+    {
+        return stepped(0.0, 1.0, 2);
+    }
+
     // A CV level, in volts. CV is not smoothed (CV-5).
     [[nodiscard]] static constexpr DestinationRange cv_level(double span_volts) noexcept
     {

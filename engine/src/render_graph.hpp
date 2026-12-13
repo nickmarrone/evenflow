@@ -348,10 +348,9 @@ struct TrackPlaying {
     TrackNotes notes;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
-    // What pan, mute and solo do to the track's left and right output. Its volume
-    // comes on top, from the graph's DestinationValues.
-    GainRamp left_gain;
-    GainRamp right_gain;
+    // What mute and solo do to the track: 1 while it is heard, 0 while it is not. Its
+    // volume and pan come on top, from the graph's DestinationValues.
+    GainRamp audible;
     // The level of what the track adds to Main, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
@@ -374,17 +373,19 @@ struct TrackBlock {
     // the last run is done, and the input of the next run before that.
     PluginChain chain = PluginChain::none;
     const HostedPlugin* chain_tail = nullptr;
-    // The track's sound before its strip, and the strip's gains for its first
-    // `mixed` frames, the rest being silenced. The gains are `ramp_*` sample by
-    // sample for the first `ramped` frames, then `settled_*`.
+    // The track's sound before its strip, and what the strip makes of it.
     std::vector<double> out_left;
     std::vector<double> out_right;
-    std::vector<double> ramp_left;
-    std::vector<double> ramp_right;
-    double settled_left = 0.0;
-    double settled_right = 0.0;
-    std::size_t ramped = 0;
-    std::size_t mixed = 0;
+    enum class Strip : std::uint8_t {
+        silent, // nothing
+        steady, // the same gains all along: `left_gain` and `right_gain`
+        moving, // a gain for each frame: `left_gains` and `right_gains`
+    };
+    Strip strip = Strip::silent;
+    double left_gain = 0.0;
+    double right_gain = 0.0;
+    std::vector<double> left_gains;
+    std::vector<double> right_gains;
 };
 
 struct TrackNode {
@@ -411,8 +412,10 @@ struct TrackNode {
     std::unique_ptr<PitchGateNode> pitch_gate;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
-    // The track's volume among the graph's DestinationValues (MIX-6).
+    // The track's volume, pan and mute among the graph's DestinationValues (MIX-6).
     DestinationValues::Index volume = 0;
+    DestinationValues::Index pan = 0;
+    DestinationValues::Index mute = 0;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     MixerSettings mixer;
 

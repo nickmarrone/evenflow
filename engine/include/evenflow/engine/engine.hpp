@@ -491,6 +491,9 @@ public:
     // None for a track whose volume is not modulated, or not yet rendered.
     // Call from the UI thread.
     [[nodiscard]] std::optional<double> modulated_volume_db(TrackId track) noexcept;
+    // The same for a track's pan (MIX-6), from -1 to +1, and for its mute.
+    [[nodiscard]] std::optional<double> modulated_pan(TrackId track) noexcept;
+    [[nodiscard]] std::optional<bool> modulated_mute(TrackId track) noexcept;
     // The same for the level of a CV level device, in volts; none too for a
     // device that sends to no CV output there is.
     [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;

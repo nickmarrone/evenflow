@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// An LFO driving a track's volume, rendered offline through the engine
-// (MOD-1, MOD-2, MOD-6, MOD-13, LFO-1, LFO-2, MIX-8, RT-2).
+// An LFO driving a track's volume, pan and mute, rendered offline through the
+// engine (MIX-6, MOD-1, MOD-2, MOD-6, MOD-13, LFO-1, LFO-2, MIX-8, RT-2).
 
 #include "wav_writer.hpp"
 
@@ -233,6 +233,133 @@ TEST_CASE("The LFO carries on through an edit that replaces the render graph",
     mix.project.rename_track(track, "Renamed");
     mix.engine.update(mix.project);
     check_frames(renderer.render(3000), 1000, expected);
+}
+
+TEST_CASE("The rendered pan follows the LFO sample by sample",
+          "[engine][MIX-6][MIX-2][MOD-13][RT-5]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    mix.project.set_track_pan(track, -0.2);
+    const ModulatorId lfo = mix.lfo(track, 5.0);
+    // A quarter of the range each way, which is 2 wide; with the volume moving or not.
+    const bool volume_too = GENERATE(false, true);
+    (void)mix.project.add_offset(lfo, TrackPanDestination{track}, 0.25);
+    if (volume_too) {
+        (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.3);
+    }
+    mix.engine.update(mix.project);
+    CHECK(mix.engine.modulated_pan(track) == std::nullopt); // nothing has played yet
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const auto played = renderer.render(9600);
+
+    const auto pan = [](std::size_t n) { return -0.2 + 0.5 * sine(5.0, n); };
+    for (std::size_t n = 0; n < played[0].size(); ++n) {
+        const double angle = (pan(n) + 1.0) * std::numbers::pi / 4.0;
+        const double travel = volume_travel(-6.0) + (volume_too ? 0.3 * sine(5.0, n) : 0.0);
+        const double sound = static_cast<double>(level) * volume_gain_at(travel);
+        INFO("frame " << n);
+        REQUIRE(static_cast<double>(played[0][n]) == Approx(sound * std::cos(angle)).margin(1e-7));
+        REQUIRE(static_cast<double>(played[1][n]) == Approx(sound * std::sin(angle)).margin(1e-7));
+    }
+    const std::optional<double> shown = mix.engine.modulated_pan(track);
+    REQUIRE(shown);
+    CHECK(*shown == Approx(pan(9599)).margin(1e-9));
+    CHECK(mix.engine.modulated_mute(track) == std::nullopt);
+}
+
+TEST_CASE("A modulated pan stops at the sides, where the far one is silent",
+          "[engine][MIX-6][MOD-1]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(0.0);
+    const ModulatorId lfo = mix.lfo(track, 10.0);
+    (void)mix.project.add_offset(lfo, TrackPanDestination{track}, 1.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const auto played = renderer.render(4800);
+    std::size_t at_side = 0;
+    for (std::size_t n = 0; n < played[0].size(); ++n) {
+        INFO("frame " << n);
+        if (sine(10.0, n) > 0.5001) {
+            REQUIRE(played[0][n] == 0.0f);
+            REQUIRE(played[1][n] == level);
+            ++at_side;
+        } else if (sine(10.0, n) < -0.5001) {
+            REQUIRE(played[0][n] == level);
+            REQUIRE(played[1][n] == 0.0f);
+            ++at_side;
+        }
+    }
+    CHECK(at_side > 3000);
+}
+
+TEST_CASE("An LFO mutes a track and lets it be heard, without a step",
+          "[engine][MIX-6][MOD-8][MIX-3]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(0.0);
+    const bool muted_by_hand = GENERATE(false, true);
+    mix.project.set_track_mute(track, muted_by_hand);
+    const ModulatorId lfo = mix.lfo(track, 4.9);
+    (void)mix.project.add_offset(lfo, TrackMuteDestination{track}, 1.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const auto played = renderer.render(19200);
+
+    const double heard = static_cast<double>(level) * centre;
+    // Muted from halfway up: an unmuted track at the top of the LFO's swing, and a
+    // muted one in all but the bottom of it.
+    const auto muted = [&](std::size_t n) {
+        return (muted_by_hand ? 1.0 : 0.0) + sine(4.9, n) >= 0.5;
+    };
+    std::size_t since = 0; // frames since it last changed
+    std::size_t silent = 0;
+    double largest = 0.0;
+    for (std::size_t n = 1; n < played[0].size(); ++n) {
+        INFO("frame " << n);
+        since = muted(n) == muted(n - 1) ? since + 1 : 0;
+        largest = std::max(largest, std::abs(static_cast<double>(played[0][n] - played[0][n - 1])));
+        if (since > 480) {
+            REQUIRE(static_cast<double>(played[0][n])
+                    == Approx(muted(n) ? 0.0 : heard).margin(1e-7));
+            silent += muted(n) ? std::size_t{1} : std::size_t{0};
+        }
+    }
+    CHECK(largest < 0.01);
+    CHECK(silent > 4000);
+    CHECK(silent < 15000);
+    CHECK(mix.engine.modulated_mute(track) == muted(19199));
+}
+
+TEST_CASE("A Range mapping takes the place of the pan control and of the Mute button",
+          "[engine][MIX-6][MOD-3][MOD-8]")
+{
+    Modulated mix;
+    const TrackId panned = mix.add(0.0);
+    const TrackId muted = mix.add(0.0);
+    const ModulatorId lfo = mix.lfo(panned, 2.0);
+    // Set by hand to what the mappings never are.
+    mix.project.set_track_pan(panned, -1.0);
+    mix.project.set_track_mute(muted, true);
+    mix.project.set_amount_range(mix.project.add_offset(lfo, TrackPanDestination{panned}, 0.5),
+                                 1.0, 1.0);
+    mix.project.set_amount_range(mix.project.add_offset(lfo, TrackMuteDestination{muted}, 0.5),
+                                 0.0, 0.0);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    (void)renderer.render(4800);
+    const auto played = renderer.render(64);
+    const double side = static_cast<double>(level) * centre;
+    CHECK(static_cast<double>(played[0].back()) == Approx(side).margin(1e-7));
+    CHECK(static_cast<double>(played[1].back())
+          == Approx(side + static_cast<double>(level)).margin(1e-7));
+    CHECK(mix.engine.modulated_pan(panned) == 1.0);
+    CHECK(mix.engine.modulated_mute(muted) == false);
 }
 
 TEST_CASE("The modulated volume is clamped to its range at both ends", "[engine][MOD-1][MIX-8]")

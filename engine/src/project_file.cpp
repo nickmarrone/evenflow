@@ -1092,6 +1092,16 @@ private:
         return strength;
     }
 
+    static double number_within(const Value& value, const char* key, double least, double most,
+                                const char* otherwise)
+    {
+        const double found = number(value, key);
+        if (!(found >= least && found <= most)) {
+            invalid(member(value, key), otherwise);
+        }
+        return found;
+    }
+
     // An end of a Range mapping of a voice's pitch.
     static double added_semitones(const Value& value, const char* key)
     {
@@ -1147,6 +1157,10 @@ private:
         if (kind == "track_volume") {
             amount.destination = TrackVolumeDestination{TrackId{whole_number(destination,
                                                                              "track")}};
+        } else if (kind == "track_pan") {
+            amount.destination = TrackPanDestination{TrackId{whole_number(destination, "track")}};
+        } else if (kind == "track_mute") {
+            amount.destination = TrackMuteDestination{TrackId{whole_number(destination, "track")}};
         } else if (kind == "cv_level") {
             amount.destination = CvLevelDestination{DeviceId{whole_number(destination, "device")}};
         } else if (kind == "amount") {
@@ -1164,8 +1178,8 @@ private:
                 DeviceId{whole_number(destination, "device")}, read_voice(destination)};
         } else {
             invalid(member(destination, "kind"),
-                    "a Destination's kind is \"track_volume\", \"cv_level\", \"amount\", "
-                    "\"plugin_parameter\" or \"voice_pitch\"");
+                    "a Destination's kind is \"track_volume\", \"track_pan\", \"track_mute\", "
+                    "\"cv_level\", \"amount\", \"plugin_parameter\" or \"voice_pitch\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1188,6 +1202,13 @@ private:
                 }
                 if (std::holds_alternative<VoicePitchDestination>(amount.destination)) {
                     return added_semitones(value, key);
+                }
+                if (std::holds_alternative<TrackPanDestination>(amount.destination)) {
+                    return number_within(value, key, MixerStrip::min_pan, MixerStrip::max_pan,
+                                         "a pan is from -1 to 1");
+                }
+                if (std::holds_alternative<TrackMuteDestination>(amount.destination)) {
+                    return number_within(value, key, 0.0, 1.0, "a mute's range is within 0 and 1");
                 }
                 return std::holds_alternative<TrackVolumeDestination>(amount.destination)
                            ? decibels(value, key, MixerStrip::max_volume_db)
@@ -1418,6 +1439,12 @@ std::string project_document(const Project& project)
             if (const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("track_volume"));
                 destination.add("track", id_value(volume->track));
+            } else if (const auto* pan = std::get_if<TrackPanDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("track_pan"));
+                destination.add("track", id_value(pan->track));
+            } else if (const auto* mute = std::get_if<TrackMuteDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("track_mute"));
+                destination.add("track", id_value(mute->track));
             } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("cv_level"));
                 destination.add("device", id_value(level->device));
