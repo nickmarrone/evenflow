@@ -33,6 +33,14 @@ std::vector<std::string> words_of(const std::string& text)
     return words;
 }
 
+// `value` as the panel shows it: within the parameter's range.
+double within(const engine::PluginParameter& parameter, double value)
+{
+    const double low = std::min(parameter.min, parameter.max);
+    const double high = std::max(parameter.min, parameter.max);
+    return std::isfinite(value) ? std::clamp(value, low, high) : low;
+}
+
 } // namespace
 
 ParameterSource parameters_of(engine::Engine& engine)
@@ -41,6 +49,10 @@ ParameterSource parameters_of(engine::Engine& engine)
         .list = [&engine](engine::DeviceId device) { return engine.plugin_parameters(device); },
         .set = [&engine](engine::DeviceId device, std::uint32_t id, double value) {
             return engine.set_plugin_parameter(device, id, value);
+        },
+        .value = [&engine](engine::DeviceId device, std::uint32_t id) -> std::optional<double> {
+            const auto found = engine.plugin_parameter(device, id);
+            return found ? std::optional(found->value) : std::nullopt;
         }};
 }
 
@@ -85,9 +97,7 @@ void ParameterPanelModel::load()
         if (info.hidden || info.read_only) {
             continue; // PLG-20
         }
-        const double low = std::min(info.min, info.max);
-        const double high = std::max(info.min, info.max);
-        const double value = std::isfinite(info.value) ? std::clamp(info.value, low, high) : low;
+        const double value = within(info, info.value);
         parameters_.push_back(Parameter{.info = std::move(info), .value = value});
     }
 }
@@ -116,7 +126,7 @@ std::string ParameterPanelModel::set_value(std::uint32_t id, double value)
         return "A Range mapping sets that parameter.";
     }
     const engine::PluginParameter& info = found->info;
-    double clamped = std::clamp(value, std::min(info.min, info.max), std::max(info.min, info.max));
+    double clamped = within(info, value);
     if (info.stepped) {
         clamped = std::round(clamped);
     }
@@ -140,6 +150,13 @@ std::string ParameterPanelModel::reset(std::uint32_t id)
         return "That parameter is not in the panel.";
     }
     return set_value(id, found->info.default_value);
+}
+
+double ParameterPanelModel::value_of(const Parameter& parameter) const
+{
+    const std::optional<double> now =
+        source_.value ? source_.value(device_, parameter.info.id) : std::nullopt;
+    return now ? within(parameter.info, *now) : parameter.value;
 }
 
 ParameterSource::Modulation ParameterPanelModel::modulation_of(std::uint32_t id) const
@@ -187,7 +204,7 @@ ParameterPanelModel::View ParameterPanelModel::view() const
         row.id = parameter.info.id;
         row.name = parameter.info.name;
         row.module = parameter.info.module;
-        row.value = parameter.value;
+        row.value = value_of(parameter);
         row.stepped = parameter.info.stepped;
         const ParameterSource::Modulation modulation = modulation_of(row.id);
         row.modulated = modulation.modulated;

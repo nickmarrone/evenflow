@@ -29,6 +29,7 @@ add_executable(evenflow_tests
     app/output_latency_test.cpp
     app/parameter_panel_model_test.cpp
     app/plugin_catalog_test.cpp
+    app/plugin_editors_model_test.cpp
     app/plugin_locations_test.cpp
     app/plugin_manager_test.cpp
     app/plugin_scan_service_test.cpp

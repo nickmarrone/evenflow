@@ -27,6 +27,7 @@ add_library(evenflow_app_ui
     ui/src/output_latency.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/plugin_catalog.cpp
+    ui/src/plugin_editors_model.cpp
     ui/src/plugin_locations.cpp
     ui/src/plugin_manager.cpp
     ui/src/plugin_scan_service.cpp

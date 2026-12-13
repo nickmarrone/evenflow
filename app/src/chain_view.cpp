@@ -20,14 +20,15 @@ constexpr int left_width = 168;
 constexpr int add_width = 190;
 constexpr int row_height = 24;
 constexpr int parameters_width = 100;
+constexpr int editor_width = 60;
 constexpr int gap = 6;
 constexpr int power_width = 48;
 constexpr int move_width = 28;
-constexpr int instrument_width = 410;
+constexpr int instrument_width = 476;
 constexpr int midi_out_width = 220;
 constexpr int midi_in_width = 270;
 constexpr int channel_width = 64;
-constexpr int effect_width = 360;
+constexpr int effect_width = 426;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
 constexpr int clock_reset_run_width = 360;
@@ -35,6 +36,13 @@ constexpr int pitch_gate_outputs_width = 420;
 constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
+
+// The plugin is loaded, so it can show its parameters and its editor.
+bool runs(const InstrumentStatus& status)
+{
+    using State = InstrumentStatus::State;
+    return status.state == State::ready || status.state == State::scanning;
+}
 
 bool needs_attention(const InstrumentStatus& status)
 {
@@ -52,9 +60,7 @@ void show_parameters_or_reload(juce::TextButton& button, const InstrumentStatus&
     button.setTooltip(crashed ? "Loads the plugin again, with its state from the last save or "
                                 "autosave"
                               : "Lists the plugin's parameters, to search and change them");
-    button.setEnabled(crashed
-                      || (!needs_attention(status)
-                          && status.state != InstrumentStatus::State::loading));
+    button.setEnabled(crashed || runs(status));
 }
 
 // What the cards are built for: the track and its devices, not their values.
@@ -187,6 +193,7 @@ protected:
     {
         owner_.show_parameters(device, title);
     }
+    void show_editor(engine::DeviceId device) { done(owner_.editors_.open(device)); }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     std::function<std::string(const std::optional<std::string>&)> chosen)
@@ -238,6 +245,8 @@ public:
                 show_parameters(device_, plugin_);
             }
         };
+        add_button(editor_, "Opens the Instrument's own window");
+        editor_.onClick = [this] { show_editor(device_); };
         add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
     }
@@ -261,6 +270,7 @@ public:
             crashed_ = false;
             parameters_.setButtonText("Parameters...");
             parameters_.setEnabled(false);
+            editor_.setEnabled(false);
             return;
         }
         if (view.instrument) {
@@ -281,6 +291,7 @@ public:
             parameters_.setButtonText("Parameters...");
             parameters_.setEnabled(false);
         }
+        editor_.setEnabled(view.instrument && runs(*view.instrument));
     }
 
     void resized() override
@@ -293,12 +304,15 @@ public:
         remove_.setBounds(row.removeFromLeft(80));
         row.removeFromLeft(gap);
         parameters_.setBounds(row.removeFromLeft(parameters_width));
+        row.removeFromLeft(gap);
+        editor_.setBounds(row.removeFromLeft(editor_width));
     }
 
 private:
     juce::TextButton pick_{"Choose..."};
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
     engine::DeviceId device_{};
     bool enabled_ = true;
@@ -739,6 +753,8 @@ public:
                 show_parameters(device_, plugin_);
             }
         };
+        add_button(editor_, "Opens the effect's own window");
+        editor_.onClick = [this] { show_editor(device_); };
         add_button(power_, "Switches the effect off: it then passes the audio through and is not run");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
         add_button(earlier_, "Moves the effect earlier in the chain");
@@ -761,6 +777,7 @@ public:
             plugin_ = found->status.text;
             crashed_ = found->status.state == InstrumentStatus::State::crashed;
             show_parameters_or_reload(parameters_, found->status);
+            editor_.setEnabled(runs(found->status));
             earlier_.setEnabled(position_ > 0);
             later_.setEnabled(position_ + 1 < view.effects.size());
         }
@@ -775,6 +792,8 @@ public:
         later_.setBounds(row.removeFromLeft(move_width));
         remove_.setBounds(row.removeFromRight(80));
         row.removeFromRight(gap);
+        editor_.setBounds(row.removeFromRight(editor_width));
+        row.removeFromRight(gap);
         parameters_.setBounds(row.removeFromRight(parameters_width));
     }
 
@@ -782,6 +801,7 @@ private:
     engine::DeviceId device_;
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
     juce::TextButton earlier_{"<"};
     juce::TextButton later_{">"};
@@ -1189,10 +1209,11 @@ private:
 
 // ---- The view ----------------------------------------------------------------
 
-ChainView::ChainView(ChainModel& model, ModulationModel& modulation, const PluginCatalog& catalog,
-                     juce::KeyListener& keys)
+ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors,
+                     const PluginCatalog& catalog, juce::KeyListener& keys)
     : model_(model),
       modulation_(modulation),
+      editors_(editors),
       catalog_(catalog),
       keys_(keys),
       parameters_(modulation.parameter_source()),

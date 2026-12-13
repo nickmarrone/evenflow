@@ -29,6 +29,7 @@
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
+#include <evenflow/app/plugin_editors_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
@@ -116,7 +117,8 @@ public:
 
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
-             NoteEditorModel& notes, const PluginCatalog& plugins, AudioController& audio,
+             NoteEditorModel& notes, PluginEditorsModel& editors, const PluginCatalog& plugins,
+             AudioController& audio,
              juce::KeyListener& keys, std::function<void()> show_plugin_settings,
              std::function<void()> show_midi_ports)
         : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
@@ -124,7 +126,7 @@ public:
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
                             }),
-          chain_(chain, modulation_model_, plugins, keys),
+          chain_(chain, modulation_model_, editors, plugins, keys),
           modulation_(modulation_model_),
           clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(engine, status),
@@ -229,12 +231,13 @@ enum CommandId : juce::CommandID {
     undo_command,
     redo_command,
     history_command,
+    plugin_windows_command,
 };
 
-// The menu bar: File, with Open, Save, Save As and Quit; and Edit, with the
+// The menu bar: File, with Open, Save, Save As and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
 // the window supplies (they depend on the selection, so the menu is built
-// each time it opens).
+// each time it opens); and View, with what hides the plugins' windows (PLG-30).
 class MenuBar final : public juce::MenuBarModel {
 public:
     // The Stretch mode new clips start in (AUD-31) is chosen in the File menu:
@@ -252,7 +255,7 @@ public:
         setApplicationCommandManagerToWatch(&commands_);
     }
 
-    juce::StringArray getMenuBarNames() override { return {"File", "Edit"}; }
+    juce::StringArray getMenuBarNames() override { return {"File", "Edit", "View"}; }
 
     juce::PopupMenu getMenuForIndex(int index, const juce::String&) override
     {
@@ -269,6 +272,10 @@ public:
             menu.addCommandItem(&commands_, delete_command);
             menu.addSeparator();
             grid_items_(menu);
+            return menu;
+        }
+        if (index == 2) {
+            menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
         menu.addCommandItem(&commands_, open_command);
@@ -322,14 +329,15 @@ private:
 class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(engine::Engine& engine, StatusModel& status, ProjectSession& session, ChainModel& chain,
-               ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes, const PluginCatalog& plugins,
+               ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
+               PluginEditorsModel& editors, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_plugin_settings, std::function<void()> show_midi_ports)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), plugins_(plugins), audio_(audio),
+          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()),
           show_plugin_settings_(std::move(show_plugin_settings)),
           show_midi_ports_(std::move(show_midi_ports))
@@ -366,7 +374,8 @@ public:
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
         setContentOwned(new MainView(engine_, status_, session_, session_.grid(),
-                                     session_.mixer(), chain_, clips_, relink_, notes_, plugins_, audio_,
+                                     session_.mixer(), chain_, clips_, relink_, notes_, editors_,
+                                     plugins_, audio_,
                                      keys_, show_plugin_settings_, show_midi_ports_),
                         false);
         show_title();
@@ -377,6 +386,13 @@ public:
     {
         auto* view = dynamic_cast<MainView*>(getContentComponent());
         return view == nullptr ? nullptr : &view->grid();
+    }
+
+    // The window as the desktop knows it, for the plugins' windows to stay above.
+    std::uint64_t desktop_id() const
+    {
+        auto* const peer = getPeer();
+        return peer != nullptr ? reinterpret_cast<std::uintptr_t>(peer->getNativeHandle()) : 0;
     }
 
     void show_title()
@@ -397,6 +413,7 @@ private:
     ClipModel& clips_;
     MediaRelinkModel& relink_;
     NoteEditorModel& notes_;
+    PluginEditorsModel& editors_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
@@ -443,7 +460,7 @@ public:
         [this](bool reference) { choose_reference_media_in_place(reference); });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
-                                               plugins_->catalog(),
+                                               *editors_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
                                                [this] { show_plugin_settings(); },
                                                [this] { show_midi_ports(); });
@@ -452,11 +469,13 @@ public:
             status_.report(preferences_problem, "Using the default preferences: "
                                                     + preferences_trouble);
         }
+        editors_->owner = [this] { return window_ != nullptr ? window_->desktop_id() : 0; };
         startTimer(1000); // autosave checks its interval (PRJ-20)
         upkeep_ = std::make_unique<Upkeep>(engine_, *session_, status_);
         upkeep_timer_.start(upkeep_milliseconds, [this] {
             poll_plugin_scan();
             upkeep_->tick();
+            editors_->follow();
         });
         edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
     }
@@ -484,6 +503,7 @@ public:
         midi_ports_.reset();
         window_.reset();
         menu_.reset();
+        editors_.reset();
         chain_.reset();
         notes_.reset();
         relink_.reset();
@@ -520,7 +540,7 @@ public:
                            play_stop_command,
                            launch_command, duplicate_command, delete_command,
                            plugin_settings_command, undo_command, redo_command,
-                           history_command});
+                           history_command, plugin_windows_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -579,6 +599,14 @@ public:
                          "Edit", 0);
             info.setActive(session_ != nullptr);
             break;
+        case plugin_windows_command: {
+            const bool hides = editors_ != nullptr && editors_->any_shown();
+            info.setInfo(hides ? "Hide Plugin Windows" : "Show Plugin Windows",
+                         "Hides all the plugins' own windows, or shows them again", "View", 0);
+            info.addDefaultKeypress('e', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(editors_ != nullptr && editors_->any_open());
+            break;
+        }
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
@@ -632,6 +660,9 @@ public:
         case history_command:
             show_history();
             return true;
+        case plugin_windows_command:
+            hide_or_show_plugin_windows();
+            return true;
         case launch_command:
         case duplicate_command:
         case delete_command:
@@ -642,6 +673,15 @@ public:
     }
 
 private:
+    // PLG-30. The Grid says if a plugin does not answer.
+    void hide_or_show_plugin_windows()
+    {
+        const std::string message = editors_->hide_or_show();
+        if (!message.empty() && window_->grid() != nullptr) {
+            window_->grid()->show_message(message);
+        }
+    }
+
     // The user's choice of the Stretch mode new clips start in (AUD-31): kept
     // in the preferences at once, so it holds after a restart.
     void choose_default_stretch_mode(engine::StretchMode mode)
@@ -707,6 +747,7 @@ private:
         chain_ = std::make_unique<ChainModel>(
             *session_, engine_, plugins_->catalog(),
             [this] { return device_ports_of(audio_.settings()); });
+        editors_ = std::make_unique<PluginEditorsModel>(*session_, engine_);
         clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
@@ -1100,6 +1141,7 @@ private:
     std::unique_ptr<PluginSettingsModel> plugin_settings_;
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
     std::unique_ptr<ChainModel> chain_;
+    std::unique_ptr<PluginEditorsModel> editors_;
     std::unique_ptr<ClipModel> clips_;
     std::unique_ptr<MediaRelinkModel> relink_;
     std::unique_ptr<NoteEditorModel> notes_;
