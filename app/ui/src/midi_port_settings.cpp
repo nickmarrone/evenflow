@@ -60,7 +60,8 @@ std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::str
 {
     std::vector<engine::MidiInputPort> ports;
     for (const std::string& name : names) {
-        ports.push_back({name, settings.choice(PortDirection::input, name).track});
+        const MidiPortChoice choice = settings.choice(PortDirection::input, name);
+        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0});
     }
     return ports;
 }
@@ -70,7 +71,8 @@ std::vector<engine::MidiOutputPort> engine_midi_outputs(const std::vector<std::s
 {
     std::vector<engine::MidiOutputPort> ports;
     for (const std::string& name : names) {
-        ports.push_back({name, settings.choice(PortDirection::output, name).sync});
+        const MidiPortChoice choice = settings.choice(PortDirection::output, name);
+        ports.push_back({name, choice.sync, choice.offset_tenths_ms / 10.0});
     }
     return ports;
 }

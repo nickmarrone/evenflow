@@ -21,10 +21,10 @@ namespace evenflow::app {
 // them throws. Ports the user set that are not connected now are listed after
 // the connected ones, marked, and keep their choices.
 //
-// An input's Track switch decides whether the MIDI Tracks hear its notes: the
-// owner hands it to the engine when told of a change, and so does an output's
-// Sync switch, whether the port sends clock (SYNC-1). An input's Sync switch and
-// the offsets are only kept for now; applying them is a later ticket.
+// An input's Track switch decides whether the MIDI Tracks hear its notes, and an
+// output's Sync switch whether the port sends clock (SYNC-1): the owner hands
+// them and the offsets to the engine when told of a change. An input's Sync
+// switch is only kept for now; applying it is a later ticket.
 //
 // UI thread only.
 class MidiPortSettingsModel {

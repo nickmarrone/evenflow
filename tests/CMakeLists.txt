@@ -87,6 +87,7 @@ add_executable(evenflow_tests
     engine/midi_clock_test.cpp
     engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp
+    engine/midi_port_offset_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp

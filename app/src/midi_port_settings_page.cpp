@@ -136,8 +136,9 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     keep_focus_away(*this);
     help_.setText("Track sends a port's notes to and from the tracks. Sync sends and follows "
                   "its clock. Offset shifts everything on the port, clock and notes alike, "
-                  "from -100 ms to +100 ms. These choices are saved. An input's Sync and the "
-                  "offsets are not applied yet.",
+                  "from -100 ms to +100 ms; a negative one on an output makes everything else "
+                  "wait, and one on an input cannot play notes before they arrive. An "
+                  "input's Sync is saved, but not applied yet.",
                   juce::dontSendNotification);
     help_.setFont(juce::FontOptions(12.0f));
     help_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);

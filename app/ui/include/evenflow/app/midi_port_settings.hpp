@@ -25,6 +25,7 @@ struct MidiPortChoice {
 };
 
 inline constexpr int max_midi_offset_tenths_ms = 1000;
+static_assert(max_midi_offset_tenths_ms == 10 * engine::max_midi_offset_ms);
 
 // A port nobody has chosen anything for: a new input port has Track on, and
 // everything else is off (SYNC-4).
@@ -61,12 +62,12 @@ private:
 };
 
 // The device's MIDI input ports as the engine takes them
-// (Engine::set_midi_inputs()): each name with its Track switch.
+// (Engine::set_midi_inputs()): each name with its Track switch and offset.
 [[nodiscard]] std::vector<engine::MidiInputPort> engine_midi_inputs(
     const std::vector<std::string>& names, const MidiPortSettings& settings);
 
 // The same for its output ports (Engine::set_midi_outputs()): each name with its
-// Sync switch.
+// Sync switch and offset.
 [[nodiscard]] std::vector<engine::MidiOutputPort> engine_midi_outputs(
     const std::vector<std::string>& names, const MidiPortSettings& settings);
 

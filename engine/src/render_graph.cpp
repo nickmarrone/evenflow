@@ -59,6 +59,16 @@ void RenderGraph::compensate_latency()
     for (const TrackNode& track : tracks_) {
         latency_ = std::max(latency_, track.reported_latency());
     }
+    // A MIDI port can only send earlier than the audio if the audio waits (SYNC-3).
+    for (const MidiOutputNode& port : midi_outputs_) {
+        if (port.used && port.offset < 0) {
+            latency_ = std::max(latency_, static_cast<std::size_t>(-port.offset));
+        }
+    }
+    for (MidiOutputNode& port : midi_outputs_) {
+        port.delay = static_cast<std::size_t>(
+            std::max<std::int64_t>(0, static_cast<std::int64_t>(latency_) + port.offset));
+    }
     for (TrackNode& track : tracks_) {
         track.delay.prepare(latency_ - track.running_latency());
         // Its volume comes after the delay, and a plugin's parameters act on what
@@ -722,7 +732,7 @@ Overloaded(Functions...) -> Overloaded<Functions...>;
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const MidiOutputPort> midi_ports,
-                         std::span<const MidiInputPort> midi_inputs,
+                         std::span<const MidiInputPort> midi_inputs, double sample_rate,
                          const PluginResolver& resolve, const StretcherSelector& stretchers)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
@@ -732,8 +742,17 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
     }
+    const auto frames_of = [&](double milliseconds) {
+        return std::int64_t{std::llround(milliseconds * sample_rate / 1000.0)};
+    };
     for (const MidiOutputPort& port : midi_ports) {
-        sends_clock_.push_back(port.sync);
+        midi_outputs_.push_back({.sends_clock = port.sync,
+                                 .used = port.sync,
+                                 .offset = frames_of(port.offset_ms)});
+    }
+    for (const MidiInputPort& port : midi_inputs) {
+        midi_input_delays_.push_back(
+            static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }
     for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
         const CvOutput& output = cv_outputs[n];
@@ -868,6 +887,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 node.midi_destination = MidiDestination{
                     .port = static_cast<std::int32_t>(port - midi_ports.begin()),
                     .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1)};
+                midi_outputs_[static_cast<std::size_t>(port - midi_ports.begin())].used = true;
             }
         }
         for (std::size_t port = 0; port < midi_inputs.size(); ++port) {
