@@ -250,9 +250,9 @@ TrackId Project::duplicate_track(TrackId track)
         lfo.id = ModulatorId{new_id()};
         lfos.emplace_back(original, lfo.id);
     }
-    // The copy is modulated as the original is: by its own LFOs where the
-    // original's are the Source, and otherwise by the same Source. What the
-    // original's LFOs do to other tracks is not copied, so those stay as they
+    // The copy is modulated as the original is: by its own LFOs and voices where
+    // the original's are the Source, and otherwise by the same Source. What the
+    // original's Sources do to other tracks is not copied, so those stay as they
     // are (MOD-11).
     std::vector<std::pair<AmountId, AmountId>> copied; // likewise
     const auto redirected =
@@ -271,6 +271,12 @@ TrackId Project::duplicate_track(TrackId track)
             const auto device = copy_among(devices, moved->device);
             return device ? std::optional<ModulationDestination>(
                                 PluginParameterDestination{*device, moved->parameter})
+                          : std::nullopt;
+        }
+        if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
+            const auto device = copy_among(devices, pitch->device);
+            return device ? std::optional<ModulationDestination>(
+                                VoicePitchDestination{*device, pitch->voice})
                           : std::nullopt;
         }
         const auto amount = copy_among(copied, std::get<AmountDestination>(destination).amount);
@@ -295,7 +301,11 @@ TrackId Project::duplicate_track(TrackId track)
         if (const std::optional<AmountId> own = copy_among(copied, original.id)) {
             ModulationAmount amount = original;
             amount.id = *own;
-            amount.source = copy_among(lfos, original.source).value_or(original.source);
+            if (auto* const lfo = std::get_if<ModulatorId>(&amount.source)) {
+                *lfo = copy_among(lfos, *lfo).value_or(*lfo);
+            } else if (auto* const voice = std::get_if<VoiceSource>(&amount.source)) {
+                voice->device = copy_among(devices, voice->device).value_or(voice->device);
+            }
             amount.destination = *redirected(original.destination);
             amounts.push_back(amount);
         }
@@ -386,6 +396,34 @@ void Project::remove_lfo(ModulatorId lfo)
     drop_loose_amounts();
 }
 
+namespace {
+
+// Whether there is a pitch and gate device with this id and this voice, from 0.
+bool has_voice(const std::vector<Track>& tracks, DeviceId id, std::size_t voice) noexcept
+{
+    return std::ranges::any_of(tracks, [&](const Track& track) {
+        const Device* const device = track.device(id);
+        const auto* const pitch_gate =
+            device != nullptr ? std::get_if<PitchGateDevice>(device) : nullptr;
+        return pitch_gate != nullptr && voice < pitch_gate->voices.size();
+    });
+}
+
+} // namespace
+
+bool Project::has(const ModulationSource& source) const noexcept
+{
+    if (const auto* const voice = std::get_if<VoiceSource>(&source)) {
+        return has_voice(tracks_, voice->device, voice->voice);
+    }
+    const auto* const modulator = std::get_if<ModulatorId>(&source);
+    const auto holds = [modulator](const std::vector<Lfo>& modulators) {
+        return std::ranges::count(modulators, *modulator, &Lfo::id) > 0;
+    };
+    return modulator != nullptr
+           && (holds(modulators_) || std::ranges::any_of(tracks_, holds, &Track::modulators));
+}
+
 bool Project::has(const ModulationDestination& destination) const noexcept
 {
     if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
@@ -404,6 +442,9 @@ bool Project::has(const ModulationDestination& destination) const noexcept
             return device != nullptr && std::holds_alternative<PluginDevice>(*device);
         });
     }
+    if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
+        return has_voice(tracks_, pitch->device, pitch->voice);
+    }
     const auto* const amount = std::get_if<AmountDestination>(&destination);
     return amount != nullptr
            && std::ranges::count(amounts_, amount->amount, &ModulationAmount::id) > 0;
@@ -412,13 +453,7 @@ bool Project::has(const ModulationDestination& destination) const noexcept
 void Project::drop_loose_amounts()
 {
     const auto loose = [this](const ModulationAmount& amount) {
-        const auto holds_source = [&amount](const std::vector<Lfo>& modulators) {
-            return std::ranges::count(modulators, amount.source, &Lfo::id) > 0;
-        };
-        const bool has_source =
-            holds_source(modulators_) || std::ranges::any_of(tracks_, holds_source,
-                                                             &Track::modulators);
-        return !has_source || !has(amount.destination);
+        return !has(amount.source) || !has(amount.destination);
     };
     // One at a time: each may have been the Destination of others.
     for (auto found = std::ranges::find_if(amounts_, loose); found != amounts_.end();
@@ -446,9 +481,12 @@ ModulationAmount& Project::amount(AmountId amount)
     throw std::out_of_range("Project: no such Amount");
 }
 
-AmountId Project::add_offset(ModulatorId source, ModulationDestination destination, double strength)
+AmountId Project::add_offset(const ModulationSource& source,
+                             const ModulationDestination& destination, double strength)
 {
-    (void)lfo(source); // throws if it is not there
+    if (!has(source)) {
+        throw std::out_of_range("Project: no such Modulation Source");
+    }
     if (!has(destination)) {
         throw std::out_of_range("Project: no such Destination");
     }
@@ -479,6 +517,11 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
         }
         if (std::holds_alternative<AmountDestination>(target.destination)) {
             return checked_strength(value);
+        }
+        if (std::holds_alternative<VoicePitchDestination>(target.destination)
+            && !(std::abs(value) <= VoicePitchDestination::max_semitones)) {
+            throw std::invalid_argument(
+                "Project: modulation moves a voice's pitch by up to 12 semitones");
         }
         if (!std::isfinite(value)) {
             throw std::invalid_argument("Project: a Range mapping's ends are numbers");
@@ -661,6 +704,7 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
     }
     check_settings(changed);
     now = std::move(changed);
+    drop_loose_amounts(); // of the voices it no longer has (CV-17)
 }
 
 void Project::rename_track(TrackId track, std::string name)

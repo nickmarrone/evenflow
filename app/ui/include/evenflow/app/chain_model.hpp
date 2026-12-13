@@ -149,6 +149,10 @@ public:
         CvOutputView pitch;
         CvOutputView gate;
         CvOutputView velocity;
+        // Mappings add to its pitch (CV-17), and what they add now, in semitones,
+        // once the engine has played them.
+        bool pitch_modulated = false;
+        std::optional<double> added_semitones = std::nullopt;
     };
 
     // The pitch and gate device on a MIDI Track (CV-10).

@@ -769,6 +769,14 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.block.ramp_left.assign(frames, 0.0);
             track.block.ramp_right.assign(frames, 0.0);
         }
+        if (track.pitch_gate != nullptr) {
+            for (PitchGateNode::Rendered& voice : track.pitch_gate->rendered) {
+                for (auto* const buffer :
+                     {&voice.pitch_volts, &voice.pitch, &voice.gate, &voice.velocity}) {
+                    buffer->resize(std::max(frames, buffer->size()));
+                }
+            }
+        }
     }
     destinations_.reserve_block(frames);
     // Every line's: an edit can leave modulation fading out on one (RT-1).
@@ -801,9 +809,39 @@ void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body
 
 } // namespace
 
-void RenderGraph::run_modulation(std::size_t frames, double seconds_per_frame,
+void RenderGraph::render_voices(std::size_t first, std::size_t frames,
+                                double seconds_per_frame) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        if (track.pitch_gate == nullptr) {
+            continue;
+        }
+        PitchGateNode& node = *track.pitch_gate;
+        const auto retrigger = static_cast<std::uint32_t>(
+            std::llround(node.settings.retrigger_ms * 1.0e-3 / seconds_per_frame));
+        const std::span<PitchGateVoice> voices = node.voices.voices();
+        for (std::size_t v = 0; v < voices.size(); ++v) {
+            PitchGateNode::Rendered& out = node.rendered[v];
+            voices[v].render(static_cast<std::uint32_t>(first), frames, node.settings, retrigger,
+                             out.pitch_volts.data(), out.gate.data(), out.velocity.data());
+            for (std::size_t n = 0; n < frames; ++n) {
+                out.pitch[n] = std::clamp(out.pitch_volts[n] / VoiceSource::pitch_octaves, -1.0, 1.0);
+            }
+            destinations_.set_output(out.pitch_source, out.pitch.data());
+            destinations_.set_output(out.gate_source, out.gate.data());
+            destinations_.set_output(out.velocity_source, out.velocity.data());
+        }
+    }
+}
+
+void RenderGraph::run_modulation(std::size_t first, std::size_t frames, double seconds_per_frame,
                                  std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
+    // The graph that replaced this one plays the voices on; here they stay where
+    // they were, for what fades out.
+    if (!replaced_) {
+        render_voices(first, frames, seconds_per_frame);
+    }
     for (const TrackNode& track : tracks_) {
         destinations_.set_base(track.volume, track.mixer.gain.load(std::memory_order_relaxed));
         for (const PluginNode& node : track.plugins) {
@@ -1236,14 +1274,26 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
         if (track.pitch_gate == nullptr) {
             continue;
         }
-        PitchGateNode& node = *track.pitch_gate;
-        const auto frames = static_cast<std::uint32_t>(
-            std::llround(node.settings.retrigger_ms * 1.0e-3 / seconds_per_frame));
-        const std::span<PitchGateVoice> voices = node.voices.voices();
-        for (std::size_t v = 0; v < voices.size(); ++v) {
+        const PitchGateNode& node = *track.pitch_gate;
+        for (std::size_t v = 0; v < node.rendered.size(); ++v) {
             const PitchGateNode::VoiceLines& lines = node.lines[v];
-            voices[v].render(static_cast<std::uint32_t>(first), count, node.settings, frames,
-                             scratch(lines.pitch), scratch(lines.gate), scratch(lines.velocity));
+            const PitchGateNode::Rendered& voice = node.rendered[v];
+            if (double* const volts = scratch(lines.pitch)) {
+                const DestinationBlock added = destinations_.at(voice.added_pitch);
+                for (std::size_t n = 0; n < count; ++n) {
+                    volts[n] += voice.pitch_volts[n] + added.at(n) / 12.0;
+                }
+            }
+            if (double* const volts = scratch(lines.gate)) {
+                for (std::size_t n = 0; n < count; ++n) {
+                    volts[n] += voice.gate[n] * node.settings.gate_volts;
+                }
+            }
+            if (double* const volts = scratch(lines.velocity)) {
+                for (std::size_t n = 0; n < count; ++n) {
+                    volts[n] += voice.velocity[n] * node.settings.velocity_max_volts;
+                }
+            }
         }
     }
     // Then through each line's calibration, span and clamp (CV-3, CV-4, CV-5).
@@ -1382,6 +1432,18 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 node.pitch_gate->lines.push_back({.pitch = dynamic_line_of(voice.pitch),
                                                   .gate = dynamic_line_of(voice.gate),
                                                   .velocity = dynamic_line_of(voice.velocity)});
+                const std::size_t v = node.pitch_gate->rendered.size();
+                const auto source = [&](VoiceOutput output) {
+                    return destinations_.add_source(
+                        VoiceSource{.device = device.id, .voice = v, .output = output});
+                };
+                PitchGateNode::Rendered rendered;
+                rendered.pitch_source = source(VoiceOutput::pitch);
+                rendered.gate_source = source(VoiceOutput::gate);
+                rendered.velocity_source = source(VoiceOutput::velocity);
+                rendered.added_pitch = destinations_.add(VoicePitchDestination{device.id, v},
+                                                         DestinationRange::voice_pitch());
+                node.pitch_gate->rendered.push_back(std::move(rendered));
             }
             node.midi_destination = MidiDestination{.pitch_gate = true};
         };
@@ -1546,7 +1608,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
     }
     compensate_latency();
-    // Every Destination is known by now; the Amounts come last.
+    // Every Destination is known by now, and every voice that is a Source; the
+    // Amounts come last.
     for (const Lfo& lfo : project.modulators()) {
         destinations_.add_lfo(lfo);
     }

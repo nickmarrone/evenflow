@@ -64,7 +64,13 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
 
 void DestinationValues::add_lfo(const Lfo& lfo)
 {
-    lfos_.push_back({.id = lfo.id, .rate_hz = lfo.rate_hz});
+    sources_.push_back({.id = lfo.id, .is_lfo = true, .rate_hz = lfo.rate_hz});
+}
+
+DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
+{
+    sources_.push_back({.id = source, .unipolar = is_unipolar(source)});
+    return sources_.size() - 1;
 }
 
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
@@ -99,17 +105,20 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
 
 void DestinationValues::connect_one(const ModulationAmount& amount)
 {
-    const std::size_t source = find_from(lfos_, amount.source, 0);
+    const std::size_t source = find_from(sources_, amount.source, 0);
     const std::size_t place = find_from(destinations_, amount.destination, 0);
-    if (source >= lfos_.size() || place >= destinations_.size()) {
+    if (source >= sources_.size() || place >= destinations_.size()) {
         return;
     }
+    const bool unipolar = sources_[source].unipolar;
     Destination& destination = destinations_[place];
     if (amount.mode == ModulationMode::offset) {
         destination.offsets.push_back(
             {.id = amount.id,
              .source = source,
-             .shape = {.curve = amount.curve, .unipolar = amount.unipolar},
+             .shape = {.curve = amount.curve,
+                       .unipolar = amount.unipolar,
+                       .source_unipolar = unipolar},
              .strength = find_from(destinations_,
                                    ModulationDestination{AmountDestination{amount.id}}, 0)});
         return;
@@ -117,7 +126,9 @@ void DestinationValues::connect_one(const ModulationAmount& amount)
     const DestinationRange& range = destination.range;
     destination.mapping = RangeMapping{.id = amount.id,
                                        .source = source,
-                                       .shape = {.curve = amount.curve, .unipolar = true},
+                                       .shape = {.curve = amount.curve,
+                                                 .unipolar = true,
+                                                 .source_unipolar = unipolar},
                                        .low = range.travel_of_setting(amount.minimum),
                                        .high = range.travel_of_setting(amount.maximum)};
 }
@@ -169,17 +180,17 @@ void DestinationValues::spread_lateness()
         const Destination& destination = destinations_[*index];
         for (const Offset& offset : destination.offsets) {
             destinations_[offset.strength].lateness = destination.lateness;
-            LfoSource& source = lfos_[offset.source];
+            Source& source = sources_[offset.source];
             source.lateness = std::max(source.lateness, destination.lateness);
         }
         if (destination.mapping) {
-            LfoSource& source = lfos_[destination.mapping->source];
+            Source& source = sources_[destination.mapping->source];
             source.lateness = std::max(source.lateness, destination.lateness);
         }
     }
 }
 
-void DestinationValues::LfoSource::reserve_block(std::size_t frames)
+void DestinationValues::Source::reserve_block(std::size_t frames)
 {
     if (output.size() < lateness + frames) {
         output.assign(lateness + frames, 0.0);
@@ -190,8 +201,8 @@ void DestinationValues::LfoSource::reserve_block(std::size_t frames)
 
 void DestinationValues::reserve_block(std::size_t frames)
 {
-    for (LfoSource& lfo : lfos_) {
-        lfo.reserve_block(frames);
+    for (Source& source : sources_) {
+        source.reserve_block(frames);
     }
     for (Destination& destination : destinations_) {
         destination.values.resize(std::max(frames, destination.values.size()));
@@ -205,32 +216,54 @@ void DestinationValues::set_base(Index destination, double value) noexcept EVENF
     destinations_[destination].base = value;
 }
 
-void DestinationValues::LfoSource::run(std::size_t frames, double seconds_per_frame) noexcept
+void DestinationValues::set_output(SourceIndex source, const double* output) noexcept
     EVENFLOW_REALTIME
 {
-    const double step = rate_hz * seconds_per_frame;
-    for (std::size_t n = 0; n < frames; ++n) {
-        output[position] = std::sin(2.0 * std::numbers::pi * phase);
+    sources_[source].given = output;
+}
+
+void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame) noexcept
+    EVENFLOW_REALTIME
+{
+    const auto put = [this](double value) noexcept EVENFLOW_REALTIME {
+        output[position] = value;
         position = position + 1 == output.size() ? 0 : position + 1;
-        phase += step;
-        phase -= std::floor(phase);
+    };
+    if (is_lfo) {
+        const double step = rate_hz * seconds_per_frame;
+        for (std::size_t n = 0; n < frames; ++n) {
+            put(std::sin(2.0 * std::numbers::pi * phase));
+            phase += step;
+            phase -= std::floor(phase);
+        }
+    } else if (given != nullptr) {
+        for (std::size_t n = 0; n < frames; ++n) {
+            put(given[n]);
+        }
+        given = nullptr;
+    } else {
+        const double held = known > 0 ? ago(1) : 0.0;
+        for (std::size_t n = 0; n < frames; ++n) {
+            put(held);
+        }
     }
     known = std::min(known + frames, output.size());
 }
 
-double DestinationValues::LfoSource::ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
+double DestinationValues::Source::ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
 {
     frames = std::min(frames, known);
     return output[position >= frames ? position - frames : position + output.size() - frames];
 }
 
-void DestinationValues::LfoSource::take_over_from(const LfoSource& previous) noexcept
+void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     EVENFLOW_REALTIME
 {
     phase = previous.phase;
-    // What its Destinations will ask for, which is less than its room.
-    known = std::min(previous.known, lateness);
-    position = known;
+    // What its Destinations will ask for, and where it is now, for if it stays
+    // there: no more than its room.
+    known = std::min({previous.known, std::max<std::size_t>(lateness, 1), output.size()});
+    position = known == output.size() ? 0 : known;
     for (std::size_t n = 0; n < known; ++n) {
         output[n] = previous.ago(known - n);
     }
@@ -258,7 +291,7 @@ void DestinationValues::Shape::set_targets(std::size_t ramp_frames) noexcept EVE
 
 double DestinationValues::Shape::next(double output) noexcept EVENFLOW_REALTIME
 {
-    const double one_way = 0.5 * (output + 1.0);
+    const double one_way = source_unipolar ? output : 0.5 * (output + 1.0);
     output += unipolar_ramp.next() * (one_way - output);
     const double bend = curve_ramp.next();
     return bend == 0.0 ? output : bent(output, bend);
@@ -276,8 +309,8 @@ void DestinationValues::run(std::size_t frames, double seconds_per_frame,
     if (frames == 0) {
         return;
     }
-    for (LfoSource& lfo : lfos_) {
-        lfo.run(frames, seconds_per_frame);
+    for (Source& source : sources_) {
+        source.run(frames, seconds_per_frame);
     }
     for (const Index index : order_) {
         Destination& destination = destinations_[index];
@@ -323,7 +356,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     }
     if (destination.mapping) {
         RangeMapping& mapping = *destination.mapping;
-        const LfoSource& source = lfos_[mapping.source];
+        const Source& source = sources_[mapping.source];
         mapping.shape.set_targets(ramp_frames);
         mapping.low_ramp.set_target(mapping.low, ramp_frames);
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
@@ -339,7 +372,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         mapping.added = values[frames - 1] - control;
     }
     for (Offset& offset : destination.offsets) {
-        const LfoSource& source = lfos_[offset.source];
+        const Source& source = sources_[offset.source];
         offset.shape.set_targets(ramp_frames);
         offset.share.set_target(1.0, ramp_frames);
         const Destination& strength = destinations_[offset.strength];
@@ -385,10 +418,10 @@ void DestinationValues::take_over_from(const DestinationValues& previous) noexce
     EVENFLOW_REALTIME
 {
     std::size_t next = 0;
-    for (LfoSource& lfo : lfos_) {
-        const std::size_t place = find_from(previous.lfos_, lfo.id, next);
-        if (place < previous.lfos_.size()) {
-            lfo.take_over_from(previous.lfos_[place]);
+    for (Source& source : sources_) {
+        const std::size_t place = find_from(previous.sources_, source.id, next);
+        if (place < previous.sources_.size()) {
+            source.take_over_from(previous.sources_[place]);
             next = place + 1;
         }
     }

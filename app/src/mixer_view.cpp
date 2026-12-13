@@ -68,7 +68,7 @@ MixerView::Strip::Strip()
     name.setJustificationType(juce::Justification::centred);
     modulated.setJustificationType(juce::Justification::centredRight);
     map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
-    map.setTooltip("Modulates this volume with the LFO picked");
+    map.setTooltip("Modulates this volume with the Source picked");
     map.setMouseClickGrabsKeyboardFocus(false);
 }
 

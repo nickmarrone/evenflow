@@ -33,8 +33,10 @@
 //
 // A MIDI Track's pitch and gate device (CV-10) runs on the audio thread, in
 // the graph, not in a Sandbox: the MIDI player puts its notes into the device's
-// voices on their frames, and render_cv() writes the voltages of their outputs
-// to the CV outputs, through the same lines as the CV level devices. A clock
+// voices on their frames. run_modulation() renders the voices, as they are
+// Modulation Sources (CV-17), and render_cv() writes their voltages, with what
+// modulation adds to their pitch, to the CV outputs, through the same lines as the
+// CV level devices. A clock
 // output device (CV-30) adds its pulses to the same lines, from the transport's
 // ticks.
 //
@@ -585,7 +587,7 @@ struct PluginNode {
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
-// CV lines each voice's outputs go to, and its voices.
+// CV lines each voice's outputs go to, its voices and what they put out.
 struct PitchGateNode {
     // The index in RenderGraph::cv_lines() of the CV output each output is
     // assigned to, or none: unassigned, or an output the settings do not mark
@@ -596,6 +598,19 @@ struct PitchGateNode {
         std::ptrdiff_t gate = no_line;
         std::ptrdiff_t velocity = no_line;
     };
+    // What a voice puts out in the frames being rendered, as PitchGateVoice writes
+    // it, and its places in RenderGraph::destinations_ (CV-17): three Sources and
+    // a Destination, the semitones added to its pitch.
+    struct Rendered {
+        std::vector<double> pitch_volts;
+        std::vector<double> pitch; // as a Source
+        std::vector<double> gate;
+        std::vector<double> velocity;
+        DestinationValues::SourceIndex pitch_source = 0;
+        DestinationValues::SourceIndex gate_source = 0;
+        DestinationValues::SourceIndex velocity_source = 0;
+        DestinationValues::Index added_pitch = 0;
+    };
 
     explicit PitchGateNode(const PitchGateDevice& device)
         : settings(device), voices(device.voices.size(), device.allocation)
@@ -605,6 +620,7 @@ struct PitchGateNode {
     PitchGateDevice settings;
     // One for each voice, in voice order.
     std::vector<VoiceLines> lines;
+    std::vector<Rendered> rendered;
     // Each voice's held notes, gate and retrigger countdown: what this node is
     // doing, which the track's device in the next graph takes over. Not a plain
     // `playing`, because an edit can change how many voices there are.
@@ -958,8 +974,11 @@ public:
 
     // Audio thread, before anything else of the next `frames` frames: runs the
     // modulation and works out every Destination's value for them (MOD-13), which
-    // the functions below then read.
-    void run_modulation(std::size_t frames, double seconds_per_frame,
+    // the functions below then read. They are those of the device block from frame
+    // `first` on, after render_midi(): every pitch and gate device's voices are
+    // rendered for them, whether or not their outputs go anywhere.
+    // `seconds_per_frame` turns the retrigger gap into frames, too.
+    void run_modulation(std::size_t first, std::size_t frames, double seconds_per_frame,
                         std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Any thread: a Destination's value at the last frame run, in its own units,
     // or nothing while no modulation moves it (MOD-6).
@@ -1016,11 +1035,9 @@ public:
     void silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, for each run of `count` frames of a device block from
-    // frame `first` on, after render_midi() and run_modulation(): writes the
+    // frame `first` on, after run_modulation() for the same: writes the
     // dynamic CV lines into `outputs` (indexed by channel), a voltage for each
-    // frame, through the calibration and span (CV-5). Every pitch and gate
-    // device advances, whether or not its outputs go anywhere. `seconds_per_frame`
-    // turns the retrigger gap into frames. `count` is at most what
+    // frame, through the calibration and span (CV-5). `count` is at most what
     // reserve_block() made room for.
     // The clock output devices' pulses (CV-30) are added on the same lines, from
     // the ticks of `transport`.
@@ -1046,6 +1063,10 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // Renders the voices of every pitch and gate device, and hands what they put
+    // out to the modulation (CV-17).
+    void render_voices(std::size_t first, std::size_t frames,
+                       double seconds_per_frame) noexcept EVENFLOW_REALTIME;
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14). CV is not
     // compensated yet, so a CV level is not late.

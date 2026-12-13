@@ -48,8 +48,8 @@ public:
 
         modulated_.setJustificationType(juce::Justification::centredRight);
         addChildComponent(modulated_);
-        // Over the slider while an LFO is picked to map (MOD-10).
-        map_.setTooltip("Modulates this parameter with the LFO picked");
+        // Over the slider while a Source is picked to map (MOD-10).
+        map_.setTooltip("Modulates this parameter with the Source picked");
         map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
         map_.onClick = [this, &panel] { panel.mapped(id_); };
         keep_focus_away(map_);

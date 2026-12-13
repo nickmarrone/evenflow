@@ -20,6 +20,7 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That LFO is no longer in the Project.";
+const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
 const char* const no_strength =
@@ -34,7 +35,7 @@ const engine::Track* track_of(const engine::Project& project, engine::TrackId id
     return found == tracks.end() ? nullptr : &*found;
 }
 
-std::string full_name(const engine::Project& project, engine::ModulatorId id);
+std::string full_name(const engine::Project& project, const engine::ModulationSource& source);
 
 const engine::ModulationAmount* amount_of(const engine::Project& project, engine::AmountId id)
 {
@@ -91,14 +92,40 @@ ControlSpec between(double a, double b)
             .decimals = 2};
 }
 
+// "Voice 1 pitch".
+std::string voice_name(std::size_t voice, engine::VoiceOutput output)
+{
+    const char* const name = output == engine::VoiceOutput::pitch  ? " pitch"
+                             : output == engine::VoiceOutput::gate ? " gate"
+                                                                   : " velocity";
+    return "Voice " + std::to_string(voice + 1) + name;
+}
+
 std::string lfo_name(std::size_t place, bool projects)
 {
     return (projects ? "Project LFO " : "LFO ") + std::to_string(place + 1);
 }
 
-// The LFO's name with its track's, as it is told apart from any other.
-std::string full_name(const engine::Project& project, engine::ModulatorId id)
+// "Bass: Voice 1 pitch"; "?" if the device is gone.
+std::string voice_name(const engine::Project& project, engine::DeviceId device, std::size_t voice,
+                       engine::VoiceOutput output)
 {
+    for (const engine::Track& track : project.tracks()) {
+        const engine::PitchGateDevice* const pitch_gate = track.pitch_gate();
+        if (pitch_gate != nullptr && pitch_gate->id == device) {
+            return track.name + ": " + voice_name(voice, output);
+        }
+    }
+    return "?";
+}
+
+// The Source's name with its track's, as it is told apart from any other.
+std::string full_name(const engine::Project& project, const engine::ModulationSource& source)
+{
+    if (const auto* voice = std::get_if<engine::VoiceSource>(&source)) {
+        return voice_name(project, voice->device, voice->voice, voice->output);
+    }
+    const auto id = std::get<engine::ModulatorId>(source);
     const auto place = [id](const std::vector<engine::Lfo>& lfos) -> std::optional<std::size_t> {
         const auto found = std::ranges::find(lfos, id, &engine::Lfo::id);
         if (found == lfos.end()) {
@@ -161,6 +188,9 @@ std::string ModulationModel::destination_name(
             }
         }
     }
+    if (const auto* pitch = std::get_if<engine::VoicePitchDestination>(&destination)) {
+        return voice_name(project, pitch->device, pitch->voice, engine::VoiceOutput::pitch);
+    }
     if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
         const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
         for (const engine::Track& track : project.tracks()) {
@@ -198,6 +228,10 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
         return Reach{engine::destination_range(*parameter),
                      ParameterPanelModel::control_of(*parameter), parameter->value};
     }
+    if (std::holds_alternative<engine::VoicePitchDestination>(destination)) {
+        // What is added to the notes; there is no control for it, so it is at 0.
+        return Reach{engine::DestinationRange::voice_pitch(), added_pitch_control(), 0.0};
+    }
     const engine::CvLevelDevice* const device =
         level_device(session_.project(), std::get<engine::CvLevelDestination>(destination).device);
     const double span = cv_span_ && device != nullptr ? cv_span_(device->output)
@@ -227,22 +261,22 @@ std::string ModulationModel::missing(const Target& target, engine::ModulatorId i
     return std::ranges::count(*lfos, id, &engine::Lfo::id) == 0 ? lfo_gone : std::string();
 }
 
-const engine::Lfo* ModulationModel::lfo(const Picked& picked) const
+bool ModulationModel::has(const Picked& picked) const
 {
-    if (picked.project != session_.generation()) {
-        return nullptr;
-    }
-    try {
-        return &session_.project().lfo(picked.lfo);
-    } catch (const std::out_of_range&) {
-        return nullptr;
-    }
+    return picked.project == session_.generation() && session_.project().has(picked.source);
 }
 
 ModulationModel::View ModulationModel::view() const
 {
     View view;
     const engine::Project& project = session_.project();
+    const auto list = [&](const engine::ModulationSource& source, const std::string& name) {
+        if (selected_ && selected_->project == session_.generation()
+            && selected_->source == source) {
+            view.selected = source;
+            view.selected_name = name;
+        }
+    };
     const auto add = [&](const Target& target, const std::vector<engine::Lfo>& lfos) {
         for (std::size_t n = 0; n < lfos.size(); ++n) {
             const engine::Lfo& lfo = lfos[n];
@@ -251,10 +285,7 @@ ModulationModel::View ModulationModel::view() const
                                  .name = lfo_name(n, !target.track),
                                  .waveform = "Sine",
                                  .rate_hz = lfo.rate_hz});
-            if (selected_ && selected_->project == session_.generation()
-                && selected_->lfo == lfo.id) {
-                view.selected = lfo.id;
-            }
+            list(lfo.id, view.lfos.back().name);
         }
     };
     view.project = {session_.generation(), std::nullopt};
@@ -269,10 +300,21 @@ ModulationModel::View ModulationModel::view() const
         view.track = Target{session_.generation(), track.id};
         view.track_name = track.name;
         add(*view.track, track.modulators);
+        if (const engine::PitchGateDevice* const device = track.pitch_gate()) {
+            using enum engine::VoiceOutput;
+            for (std::size_t voice = 0; voice < device->voices.size(); ++voice) {
+                for (const engine::VoiceOutput output : {pitch, gate, velocity}) {
+                    view.voices.push_back(
+                        {.source = {.device = device->id, .voice = voice, .output = output},
+                         .name = voice_name(voice, output)});
+                    list(view.voices.back().source, view.voices.back().name);
+                }
+            }
+        }
     }
     if (mapping()) {
-        view.mapping = mapping_->lfo;
-        view.mapping_source = full_name(project, mapping_->lfo);
+        view.mapping = mapping_->source;
+        view.mapping_source = full_name(project, mapping_->source);
     }
     if (!view.selected) {
         return view;
@@ -285,6 +327,7 @@ ModulationModel::View ModulationModel::view() const
                          .destination = destination_name(amount.destination),
                          .curve = amount.curve,
                          .unipolar = amount.unipolar,
+                         .source_unipolar = engine::is_unipolar(amount.source),
                          .mode = amount.mode};
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
@@ -343,7 +386,7 @@ std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorI
     }
     return edit("Remove LFO", [&]() -> std::string {
         session_.project().remove_lfo(id);
-        if (mapping_ && mapping_->lfo == id) {
+        if (mapping_ && mapping_->source == engine::ModulationSource{id}) {
             mapping_.reset();
         }
         return {};
@@ -371,15 +414,15 @@ std::string ModulationModel::set_lfo_rate(const Target& target, engine::Modulato
 
 // ---- Mapping ------------------------------------------------------------------
 
-void ModulationModel::start_mapping(engine::ModulatorId id)
+void ModulationModel::start_mapping(const engine::ModulationSource& source)
 {
-    select(id);
-    mapping_ = Picked{session_.generation(), id};
+    select(source);
+    mapping_ = Picked{session_.generation(), source};
 }
 
 bool ModulationModel::mapping() const
 {
-    return mapping_ && lfo(*mapping_) != nullptr;
+    return mapping_ && has(*mapping_);
 }
 
 std::string ModulationModel::click_track_volume(engine::TrackId track)
@@ -390,6 +433,11 @@ std::string ModulationModel::click_track_volume(engine::TrackId track)
 std::string ModulationModel::click_cv_level(engine::DeviceId device)
 {
     return map_to(engine::CvLevelDestination{device}, device_gone);
+}
+
+std::string ModulationModel::click_voice_pitch(engine::DeviceId device, std::size_t voice)
+{
+    return map_to(engine::VoicePitchDestination{device, voice}, voice_gone);
 }
 
 std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
@@ -442,16 +490,16 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     if (!mapping_) {
         return "Pick a modulator to map first.";
     }
-    const Picked source = *mapping_;
+    const Picked picked = *mapping_;
     mapping_.reset();
-    if (lfo(source) == nullptr) {
-        return lfo_gone;
+    if (!has(picked)) {
+        return std::holds_alternative<engine::ModulatorId>(picked.source) ? lfo_gone : voice_gone;
     }
     if (!session_.project().has(destination)) {
         return gone;
     }
     return edit("Map Modulation", [&]() -> std::string {
-        (void)session_.project().add_offset(source.lfo, destination,
+        (void)session_.project().add_offset(picked.source, destination,
                                             engine::ModulationAmount::default_strength);
         return {};
     });
@@ -472,9 +520,10 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     if (!reach) {
         return not_loaded;
     }
+    const bool one_way = amount->unipolar || engine::is_unipolar(amount->source);
     if (mode == engine::ModulationMode::offset) {
         // A bipolar Source moves it that far either way, a unipolar one once.
-        const double strength = (amount->unipolar ? 1.0 : 0.5)
+        const double strength = (one_way ? 1.0 : 0.5)
                                 * (reach->range.travel_of_setting(amount->maximum)
                                    - reach->range.travel_of_setting(amount->minimum));
         return edit("Change Mapping to Offset", [&]() -> std::string {
@@ -492,7 +541,7 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
         return reach->range.setting_at(std::clamp(middle + strength, 0.0, 1.0));
     };
     return edit("Change Mapping to Range", [&]() -> std::string {
-        session_.project().set_amount_range(id, end(amount->unipolar ? 0.0 : -amount->strength),
+        session_.project().set_amount_range(id, end(one_way ? 0.0 : -amount->strength),
                                             end(amount->strength));
         return {};
     });
@@ -592,6 +641,9 @@ std::string ModulationModel::set_unipolar(engine::AmountId amount, bool unipolar
     if (found->mode != engine::ModulationMode::offset) {
         return "That mapping is a Range mapping: it goes from its minimum to its maximum.";
     }
+    if (engine::is_unipolar(found->source)) {
+        return "A voice's gate and velocity only ever go one way.";
+    }
     if (found->unipolar == unipolar) {
         return {};
     }
@@ -619,6 +671,15 @@ ControlSpec ModulationModel::strength_control()
             .default_value = control_from_strength(engine::ModulationAmount::default_strength),
             .unit = "%",
             .decimals = 1};
+}
+
+ControlSpec ModulationModel::added_pitch_control()
+{
+    return {.min = -engine::VoicePitchDestination::max_semitones,
+            .max = engine::VoicePitchDestination::max_semitones,
+            .default_value = 0.0,
+            .unit = "st",
+            .decimals = 2};
 }
 
 ControlSpec ModulationModel::curve_control()

@@ -2,8 +2,8 @@
 #pragma once
 
 // One voice of the pitch and gate device (CV-10..CV-14, CV-16): one note at a
-// time, turned into the voltages of a pitch, a gate and a velocity output,
-// sample by sample. Which voice plays a note is PitchGateVoices' to say. Audio
+// time, turned into its pitch, gate and velocity, sample by sample: what its CV
+// outputs send and what it puts out as a Modulation Source (CV-17). Which voice plays a note is PitchGateVoices' to say. Audio
 // thread only, once made. It holds no memory of its own beyond fixed arrays, so
 // taking over another's state allocates nothing.
 //
@@ -11,7 +11,7 @@
 // the device block, in order. They change the voice's held notes at once and
 // are kept as segments: the state the voice is in from a frame on. render()
 // then walks the frames of the block, takes each segment on its frame, and
-// writes the voltages.
+// writes what the voice puts out.
 //
 // Last-note priority (CV-16): the notes held are kept in the order they were
 // pressed, and the voice plays the last of them. Releasing it returns to the
@@ -38,10 +38,9 @@ public:
     // (CV-11, CV-12).
     [[nodiscard]] static double pitch_volts(int note, const PitchGateDevice& settings,
                                             double bend) noexcept EVENFLOW_REALTIME;
-    // The velocity's voltage: 1 gives 0 V and 127 the device's maximum (CV-14).
-    [[nodiscard]] static double velocity_volts(std::uint8_t velocity,
-                                               const PitchGateDevice& settings) noexcept
-        EVENFLOW_REALTIME;
+    // How far a velocity is from the lowest to the highest (CV-14): 0 for 1, and 1
+    // for 127.
+    [[nodiscard]] static double velocity_level(std::uint8_t velocity) noexcept EVENFLOW_REALTIME;
 
     // A device block begins: what was not rendered of the last one is dropped.
     void begin_block() noexcept EVENFLOW_REALTIME;
@@ -59,9 +58,9 @@ public:
     // The pitch stays where it was.
     void silence() noexcept EVENFLOW_REALTIME;
 
-    // Adds, to each of `pitch`, `gate` and `velocity` that is not null, the
-    // voltages of frames [first, first + count) of the device block (which
-    // begin_block() began), with the retrigger gap in frames.
+    // Writes frames [first, first + count) of the device block (which
+    // begin_block() began), with the retrigger gap in frames: the pitch in volts,
+    // the gate as 1 while it is high and 0 while it is low, and the velocity_level().
     void render(std::uint32_t first, std::size_t count, const PitchGateDevice& settings,
                 std::uint32_t retrigger_frames, double* pitch, double* gate,
                 double* velocity) noexcept EVENFLOW_REALTIME;

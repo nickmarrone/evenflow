@@ -29,8 +29,12 @@ using evenflow::engine::Engine;
 using evenflow::engine::ModulationAmount;
 using evenflow::engine::ModulationDestination;
 using evenflow::engine::ModulationMode;
+using evenflow::engine::ModulationSource;
 using evenflow::engine::OfflineRenderer;
+using evenflow::engine::PitchGateDevice;
 using evenflow::engine::TrackVolumeDestination;
+using evenflow::engine::VoiceOutput;
+using evenflow::engine::VoiceSource;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -95,7 +99,8 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     CHECK(view.lfos[0].waveform == "Sine");
     // A new LFO is the selected one, whose Amounts the panel lists.
     REQUIRE(view.selected);
-    CHECK(*view.selected == view.lfos[1].id);
+    CHECK(*view.selected == ModulationSource{view.lfos[1].id});
+    CHECK(view.selected_name == "LFO 2");
     CHECK(rig.session.has_unsaved_changes());
 
     // The other track has its own.
@@ -124,7 +129,7 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
 
     REQUIRE(rig.amounts().size() == 1);
     const ModulationAmount& amount = rig.amounts()[0];
-    CHECK(amount.source == lfo);
+    CHECK(amount.source == ModulationSource{lfo});
     CHECK(std::get<TrackVolumeDestination>(amount.destination).track == rig.id(rig.first));
     CHECK(amount.mode == ModulationMode::offset);
     CHECK(amount.strength == ModulationAmount::default_strength);
@@ -159,7 +164,7 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
     REQUIRE(view.lfos.size() == 1);
     CHECK(view.lfos[0].name == "Project LFO 1");
     CHECK(view.lfos[0].target == rig.the_project());
-    CHECK(view.selected == view.lfos[0].id);
+    CHECK(view.selected == ModulationSource{view.lfos[0].id});
     const auto lfo = view.lfos[0].id;
     CHECK(rig.session.history().undo_name() == "Add LFO");
 
@@ -200,12 +205,12 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     // Selecting the other track keeps the Source picked, and says which it is.
     rig.session.grid().select_track(rig.second);
     auto view = rig.modulation.view();
-    CHECK(view.mapping == lfo);
+    CHECK(view.mapping == ModulationSource{lfo});
     CHECK(view.mapping_source == "Drums: LFO 1");
     CHECK(view.lfos.empty());
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
     REQUIRE(rig.amounts().size() == 1);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
 
     rig.session.grid().select_track(rig.first);
     view = rig.modulation.view();
@@ -217,7 +222,7 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     CHECK(rig.amounts().empty());
     REQUIRE(rig.session.undo());
     REQUIRE(rig.amounts().size() == 1);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
 
     // A Project LFO names itself.
     REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
@@ -265,7 +270,7 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
         CHECK_FALSE(rig.modulation.mapping());
     }
     REQUIRE(rig.amounts().size() == 2);
-    CHECK(rig.amounts()[0].source == lfo);
+    CHECK(rig.amounts()[0].source == ModulationSource{lfo});
     CHECK(rig.amounts()[0].destination == ModulationDestination{CvLevelDestination{device}});
     CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
     const auto view = rig.modulation.view();
@@ -667,7 +672,7 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     CHECK_FALSE(rig.modulation.mapping());
     CHECK(rig.session.history().undo_name() == "Map Modulation");
     REQUIRE(rig.amounts().size() == 2);
-    CHECK(rig.amounts()[1].source == other);
+    CHECK(rig.amounts()[1].source == ModulationSource{other});
     CHECK(rig.amounts()[1].destination
           == ModulationDestination{evenflow::engine::AmountDestination{moved}});
     CHECK(rig.modulation.view().amounts.at(0).modulated);
@@ -764,4 +769,119 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     // It has no strength while it is a Range mapping itself, so nothing moves it.
     REQUIRE(rig.modulation.set_mode(moved, ModulationMode::range).empty());
     CHECK_FALSE(shown().driven);
+}
+
+// ---- The voices of a pitch and gate device (CV-17) ------------------------------
+
+namespace {
+
+// With a MIDI Track "Lead" that has a pitch and gate device of two voices, and is
+// the selected one.
+struct VoiceRig : Rig {
+    std::size_t lead = 0;
+    evenflow::engine::DeviceId device{};
+
+    VoiceRig()
+    {
+        lead = session.grid().add_midi_track();
+        session.grid().rename_track(lead, "Lead");
+        device = session.project().add_device(id(lead),
+                                              PitchGateDevice{.voices = {{}, {}}});
+        session.grid().select_track(lead);
+    }
+    [[nodiscard]] VoiceSource source(std::size_t voice, VoiceOutput output) const
+    {
+        return {.device = device, .voice = voice, .output = output};
+    }
+};
+
+} // namespace
+
+TEST_CASE("The voices of the selected track are listed as Sources", "[app][CV-17][UI-5]")
+{
+    VoiceRig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.lead)).empty());
+    auto view = rig.modulation.view();
+    CHECK(view.lfos.size() == 1);
+    REQUIRE(view.voices.size() == 6);
+    CHECK(view.voices[0].name == "Voice 1 pitch");
+    CHECK(view.voices[0].source == rig.source(0, VoiceOutput::pitch));
+    CHECK(view.voices[4].name == "Voice 2 gate");
+    CHECK(view.voices[4].source == rig.source(1, VoiceOutput::gate));
+    CHECK(view.voices[5].name == "Voice 2 velocity");
+
+    rig.modulation.select(rig.source(1, VoiceOutput::gate));
+    view = rig.modulation.view();
+    CHECK(view.selected == ModulationSource{rig.source(1, VoiceOutput::gate)});
+    CHECK(view.selected_name == "Voice 2 gate");
+
+    // The other tracks have none.
+    rig.session.grid().select_track(rig.first);
+    CHECK(rig.modulation.view().voices.empty());
+    CHECK_FALSE(rig.modulation.view().selected);
+}
+
+TEST_CASE("A voice's gate is mapped to a volume as an LFO is", "[app][CV-17][MOD-10][MOD-16]")
+{
+    VoiceRig rig;
+    const ModulationSource gate = rig.source(1, VoiceOutput::gate);
+    rig.modulation.start_mapping(gate);
+    // Also to that of another track, while that one is shown (MOD-11).
+    rig.session.grid().select_track(rig.first);
+    CHECK(rig.modulation.mapping());
+    CHECK(rig.modulation.view().mapping == gate);
+    CHECK(rig.modulation.view().mapping_source == "Lead: Voice 2 gate");
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    REQUIRE(rig.amounts().size() == 1);
+    CHECK(rig.amounts()[0].source == gate);
+
+    rig.session.grid().select_track(rig.lead);
+    const auto view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].destination == "Drums: Volume");
+    // It goes one way as it is, so there is no switch for that.
+    CHECK(view.amounts[0].source_unipolar);
+    CHECK_FALSE(rig.modulation.set_unipolar(view.amounts[0].id, true).empty());
+    CHECK_FALSE(rig.amounts()[0].unipolar);
+}
+
+TEST_CASE("Clicking a voice's pitch maps an LFO to it", "[app][CV-17][MOD-10]")
+{
+    VoiceRig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.lead)).empty());
+    const ModulationSource lfo = *rig.modulation.view().selected;
+    CHECK_FALSE(rig.modulation.click_voice_pitch(rig.device, 0).empty()); // nothing is picked
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_voice_pitch(rig.device, 0).empty());
+    auto view = rig.modulation.view();
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].destination == "Lead: Voice 1 pitch");
+    CHECK_FALSE(view.amounts[0].source_unipolar);
+
+    // A Range mapping is in semitones.
+    REQUIRE(rig.modulation.set_mode(view.amounts[0].id, ModulationMode::range).empty());
+    view = rig.modulation.view();
+    CHECK(view.amounts[0].maximum_control.max == 12.0);
+    CHECK(view.amounts[0].maximum_control.unit == "st");
+    CHECK(view.amounts[0].minimum == Approx(-view.amounts[0].maximum));
+
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_voice_pitch(rig.device, 2).empty()); // there are two
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK(rig.amounts().size() == 1);
+}
+
+TEST_CASE("Mapping from a voice that has gone stops", "[app][CV-17][MOD-10]")
+{
+    VoiceRig rig;
+    rig.modulation.start_mapping(rig.source(1, VoiceOutput::velocity));
+    rig.session.project().change_device<PitchGateDevice>(
+        rig.id(rig.lead), rig.device, [](PitchGateDevice& device) { device.voices.resize(1); });
+    CHECK_FALSE(rig.modulation.mapping());
+    CHECK_FALSE(rig.modulation.view().mapping);
+    CHECK_FALSE(rig.modulation.view().selected);
+    CHECK(rig.modulation.click_track_volume(rig.id(rig.first))
+          == "That voice is no longer in the Project.");
+    CHECK(rig.amounts().empty());
 }

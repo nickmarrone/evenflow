@@ -440,6 +440,10 @@ public:
     // The same for a plugin parameter (PLG-20), in the plugin's own range.
     [[nodiscard]] std::optional<double> modulated_parameter(DeviceId device,
                                                             std::uint32_t parameter) noexcept;
+    // The same for what is added to the pitch of a voice of a pitch and gate device
+    // (CV-17), in semitones. Voices are counted from 0.
+    [[nodiscard]] std::optional<double> modulated_voice_pitch(DeviceId device,
+                                                              std::size_t voice) noexcept;
 
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
