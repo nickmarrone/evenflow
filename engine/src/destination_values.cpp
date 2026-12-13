@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace evenflow::engine {
 
@@ -64,7 +63,7 @@ std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t 
 
 void DestinationValues::add_lfo(const Lfo& lfo)
 {
-    sources_.push_back({.id = lfo.id, .is_lfo = true, .rate_hz = lfo.rate_hz});
+    sources_.push_back({.id = lfo.id, .lfo = lfo});
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
@@ -222,19 +221,23 @@ void DestinationValues::set_output(SourceIndex source, const double* output) noe
     sources_[source].given = output;
 }
 
-void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame) noexcept
-    EVENFLOW_REALTIME
+void DestinationValues::Source::run(std::size_t frames, double seconds_per_frame,
+                                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     const auto put = [this](double value) noexcept EVENFLOW_REALTIME {
         output[position] = value;
         position = position + 1 == output.size() ? 0 : position + 1;
     };
-    if (is_lfo) {
-        const double step = rate_hz * seconds_per_frame;
+    if (lfo) {
+        const double step = lfo->rate_hz * seconds_per_frame;
+        leaving.set_target(0.0, ramp_frames);
         for (std::size_t n = 0; n < frames; ++n) {
-            put(std::sin(2.0 * std::numbers::pi * phase));
+            const double now = lfo_output(*lfo, phase, cycle);
+            put(now + leaving.next() * (left_at - now));
             phase += step;
-            phase -= std::floor(phase);
+            const double ended = std::floor(phase);
+            phase -= ended;
+            cycle += static_cast<std::uint64_t>(ended);
         }
     } else if (given != nullptr) {
         for (std::size_t n = 0; n < frames; ++n) {
@@ -260,6 +263,14 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     EVENFLOW_REALTIME
 {
     phase = previous.phase;
+    cycle = previous.cycle;
+    left_at = previous.left_at;
+    leaving = previous.leaving;
+    if (lfo && previous.lfo && previous.known > 0 && !lfo->same_waveform(*previous.lfo)) {
+        left_at = previous.ago(1);
+        leaving = {};
+        leaving.set_target(1.0, 0);
+    }
     // What its Destinations will ask for, and where it is now, for if it stays
     // there: no more than its room.
     known = std::min({previous.known, std::max<std::size_t>(lateness, 1), output.size()});
@@ -268,20 +279,6 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
         output[n] = previous.ago(known - n);
     }
 }
-
-namespace {
-
-// `output` bent by `curve` (MOD-4): -1, 0 and +1 stay, and half of it becomes
-// `half`. Its slope is finite everywhere, so a smooth Source stays smooth, and
-// the opposite curve undoes it.
-double bent(double output, double curve) noexcept EVENFLOW_REALTIME
-{
-    const double half = 0.5 + 0.4 * curve;
-    const double size = std::abs(output);
-    return output / ((1.0 / half - 2.0) * (1.0 - size) + 1.0);
-}
-
-} // namespace
 
 void DestinationValues::Shape::set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
@@ -310,7 +307,7 @@ void DestinationValues::run(std::size_t frames, double seconds_per_frame,
         return;
     }
     for (Source& source : sources_) {
-        source.run(frames, seconds_per_frame);
+        source.run(frames, seconds_per_frame, ramp_frames);
     }
     for (const Index index : order_) {
         Destination& destination = destinations_[index];

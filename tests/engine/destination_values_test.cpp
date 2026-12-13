@@ -664,6 +664,81 @@ TEST_CASE("A loop goes on across an edit as if there had been none", "[engine][M
     }
 }
 
+TEST_CASE("An LFO plays its waveform, cycle after cycle", "[engine][LFO-2][LFO-4][MOD-1]")
+{
+    // 480 frames a cycle.
+    const Lfo played{.id = ModulatorId{1},
+                     .waveform = GENERATE(LfoWaveform::triangle, LfoWaveform::square,
+                                          LfoWaveform::random),
+                     .rate_hz = 100.0,
+                     .shape = 0.25};
+    One one(ten, 0.0, {played}, {offset(1, 1, 0.5)});
+    (void)one.run(480); // the Amount comes in
+    const std::vector<double> values = one.run(4800);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const std::size_t frame = n % 480;
+        if (frame == 0 || frame == 479 || frame == 300) {
+            continue; // an edge can fall to either side
+        }
+        INFO("frame " << n);
+        REQUIRE(values[n]
+                == Approx(5.0 * lfo_output(played, static_cast<double>(frame) / 480.0,
+                                           1 + n / 480))
+                       .margin(1e-9));
+    }
+}
+
+TEST_CASE("A random LFO goes on across an edit as if there had been none",
+          "[engine][LFO-2][RT-2]")
+{
+    const std::vector<Lfo> lfos{{.id = ModulatorId{1},
+                                 .waveform = LfoWaveform::random,
+                                 .rate_hz = 1000.0}};
+    One straight(ten, 0.0, lfos, {offset(1, 1, 0.5)});
+    One before(ten, 0.0, lfos, {offset(1, 1, 0.5)});
+    (void)straight.run(1000);
+    (void)before.run(1000);
+    One after(ten, 0.0, lfos, {offset(1, 1, 0.5)});
+    after.values.take_over_from(before.values);
+    CHECK(after.run(1000) == straight.run(1000));
+}
+
+TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2][LFO-4][RT-2]")
+{
+    const Lfo plain{.id = ModulatorId{1}, .rate_hz = 1.0};
+    Lfo changed = plain;
+    SECTION("to a square")
+    {
+        changed.waveform = LfoWaveform::square;
+    }
+    SECTION("to steps")
+    {
+        changed.steps = 2;
+    }
+    SECTION("to another shape")
+    {
+        changed.shape = -1.0;
+    }
+    One before(ten, 0.0, {plain}, {offset(1, 1, 0.5)});
+    const double last = before.run(1500).back();
+    One after(ten, 0.0, {changed}, {offset(1, 1, 0.5)});
+    after.values.take_over_from(before.values);
+    std::vector<double> moved = after.run(ramp / 2);
+    // Another edit on the way, which goes back.
+    One back(ten, 0.0, {plain}, {offset(1, 1, 0.5)});
+    back.values.take_over_from(after.values);
+    const std::vector<double> returned = back.run(2 * ramp);
+    moved.insert(moved.begin(), last);
+    moved.insert(moved.end(), returned.begin(), returned.end());
+    CHECK(largest_step(moved) < 5.0 * 2.5 / ramp);
+    CHECK(returned.back() == Approx(5.0 * sine(1.0, 1500 + ramp / 2 + 2 * ramp - 1)));
+
+    One whole(ten, 0.0, {changed}, {offset(1, 1, 0.5)});
+    whole.values.take_over_from(before.values);
+    CHECK(whole.run(ramp + 1).back()
+          == Approx(5.0 * lfo_output(changed, 1600.0 / 48000.0, 0)).margin(1e-9));
+}
+
 TEST_CASE("A Source reaches a Destination as late as the audio does", "[engine][MOD-14]")
 {
     const std::size_t late = GENERATE(std::size_t{1}, std::size_t{100}, std::size_t{1000});
