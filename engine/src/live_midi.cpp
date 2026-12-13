@@ -23,7 +23,8 @@ void LiveMidi::begin_block(std::span<const MidiBuffer* const> ports, std::uint32
         port.taken = 0;
         port.due.clear();
         for (const MidiEvent& event : ports[n]->events()) {
-            if (event.frame < frames) {
+            // Clocks and the like are not for the tracks (SYNC-10).
+            if (event.frame < frames && event.message.is_channel_message()) {
                 port.due.push(event.frame, event.message);
             }
         }

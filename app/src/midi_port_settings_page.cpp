@@ -134,11 +134,11 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     : model_(model), content_(std::make_unique<Content>(*this))
 {
     keep_focus_away(*this);
-    help_.setText("Track sends a port's notes to and from the tracks. Sync sends and follows "
-                  "its clock. Offset shifts everything on the port, clock and notes alike, "
+    help_.setText("Track sends a port's notes to and from the tracks. Sync sends clock to an "
+                  "output, and makes the tempo follow the clock of an input, which can be one at "
+                  "most. Offset shifts everything on the port, clock and notes alike, "
                   "from -100 ms to +100 ms; a negative one on an output makes everything else "
-                  "wait, and one on an input cannot play notes before they arrive. An "
-                  "input's Sync is saved, but not applied yet.",
+                  "wait, and one on an input cannot play notes before they arrive.",
                   juce::dontSendNotification);
     help_.setFont(juce::FontOptions(12.0f));
     help_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -194,7 +194,13 @@ void MidiPortSettingsPage::act(Action&& action)
         message = "Something went wrong.";
     }
     say(message);
-    // The switches and the slider already show the new value: no redraw.
+    // Another row may have changed, or the edit been refused. The control that was
+    // used still is on the stack, so it is drawn anew later.
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MidiPortSettingsPage>(this)] {
+        if (safe != nullptr) {
+            safe->refresh();
+        }
+    });
 }
 
 } // namespace evenflow::app

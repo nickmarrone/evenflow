@@ -17,7 +17,7 @@ namespace evenflow::app {
 
 // The transport bar at the top of the window (UI-1, UI-2): play and stop,
 // the position as bars.beats.ticks, and the tempo, which the user can type
-// or drag (TR-4), the Project's time signature (TR-5), the metronome: on or
+// or drag (TR-4) unless it follows an incoming clock (SYNC-10), the Project's time signature (TR-5), the metronome: on or
 // off, and its volume (TR-7), and the global launch quantization (TR-10,
 // UI-2). It sends commands to the engine's transport and shows the state the
 // audio thread reports. Without audio running, the transport does not move,
@@ -62,6 +62,7 @@ private:
     juce::Label cpu_;
     juce::Label tempo_caption_;
     ValueSlider tempo_;
+    bool follows_clock_ = false; // as the tempo is shown
     juce::Label signature_caption_;
     ValueSlider numerator_;
     juce::Label over_;

@@ -158,3 +158,24 @@ TEST_CASE("Whoever uses the choices is told of every edit", "[app][midi][SYNC-4]
     CHECK_FALSE(model.set_offset_ms(0, 200.0).empty());
     CHECK(told == 1);
 }
+
+TEST_CASE("One input gives the clock, and a port never both gives and gets it",
+          "[app][midi][SYNC-5][SYNC-10]")
+{
+    const TempFolder folder;
+    auto model = make(folder);
+    model.set_ports({"Keys", "Box"}, {"Box"});
+    CHECK(model.set_sync(0, true).empty());
+    CHECK(model.set_sync(1, true).empty());
+    CHECK_FALSE(model.rows()[0].choice.sync);
+    CHECK(model.rows()[1].choice.sync);
+
+    CHECK_THAT(model.set_sync(2, true), ContainsSubstring("already gives the clock"));
+    CHECK_FALSE(model.rows()[2].choice.sync);
+    CHECK(model.set_sync(1, false).empty());
+    CHECK(model.set_sync(2, true).empty());
+    CHECK_THAT(model.set_sync(1, true), ContainsSubstring("already sends clock"));
+    CHECK_FALSE(model.rows()[1].choice.sync);
+    // Other edits of the port go on.
+    CHECK(model.set_offset_ms(1, 3.0).empty());
+}

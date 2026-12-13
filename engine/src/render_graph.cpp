@@ -751,6 +751,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                  .offset = frames_of(port.offset_ms)});
     }
     for (const MidiInputPort& port : midi_inputs) {
+        if (port.sync) {
+            clock_source_ = midi_input_delays_.size();
+        }
         midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }

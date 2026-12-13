@@ -16,7 +16,7 @@ enum class PortDirection { input, output };
 // What the user chose for one MIDI port (SYNC-3, SYNC-4).
 struct MidiPortChoice {
     bool track = false; // notes
-    bool sync = false;  // clock
+    bool sync = false;  // clock: an output sends it, an input is the clock source
     // The port's timing offset in tenths of a millisecond, -1000 to +1000
     // (-100 ms to +100 ms in 0.1 ms steps); whole numbers so nothing drifts.
     int offset_tenths_ms = 0;
@@ -42,7 +42,10 @@ public:
     // The choice for the port: the user's, or the default.
     [[nodiscard]] MidiPortChoice choice(PortDirection direction, std::string_view port) const;
     // Stores the choice. False, changing nothing, if the name is empty or
-    // holds a line break, or the offset is out of range.
+    // holds a line break, the offset is out of range, or it has Sync on and so
+    // does the port of that name in the other direction: none is both the clock
+    // source and a clock destination (SYNC-5). There is one clock source at most
+    // (SYNC-10), so an input with Sync on turns it off for the other inputs.
     bool set_choice(PortDirection direction, std::string_view port, const MidiPortChoice& choice);
 
     struct Entry {
@@ -62,7 +65,8 @@ private:
 };
 
 // The device's MIDI input ports as the engine takes them
-// (Engine::set_midi_inputs()): each name with its Track switch and offset.
+// (Engine::set_midi_inputs()): each name with its Track and Sync switches and
+// offset.
 [[nodiscard]] std::vector<engine::MidiInputPort> engine_midi_inputs(
     const std::vector<std::string>& names, const MidiPortSettings& settings);
 
@@ -75,7 +79,8 @@ private:
     const std::filesystem::path& settings_folder);
 
 // The settings file's text, and the settings it holds. Unknown lines are
-// ignored, so a newer file still loads. Nullopt (and why in *error, when
+// ignored, so a newer file still loads, and of clock choices that rule each
+// other out (see set_choice()) the first is kept. Nullopt (and why in *error, when
 // given) if the text is not valid settings.
 [[nodiscard]] std::string to_text(const MidiPortSettings& settings);
 [[nodiscard]] std::optional<MidiPortSettings> midi_port_settings_from_text(

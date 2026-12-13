@@ -60,6 +60,12 @@ struct MidiMessage {
     [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
     [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
     [[nodiscard]] constexpr bool is_channel_message() const noexcept { return status < 0xF0U; }
+    // Whether a clock source sends it (SYNC-12): clock, Start, Continue, Stop or
+    // Song Position.
+    [[nodiscard]] constexpr bool is_clock_message() const noexcept
+    {
+        return status == 0xF2U || status == 0xF8U || (status >= 0xFAU && status <= 0xFCU);
+    }
     [[nodiscard]] constexpr std::uint8_t channel() const noexcept { return status & 0x0FU; }
 
     friend constexpr bool operator==(const MidiMessage&, const MidiMessage&) noexcept = default;
