@@ -129,6 +129,7 @@ void NoteEditorView::update_toolbar()
         const auto velocity = model_.selected_velocity();
         velocity_field_.setText(velocity ? juce::String(*velocity) : juce::String(),
                                 juce::dontSendNotification);
+        velocity_field_.setEnabled(model_.selected_count() > 0);
     }
 }
 
