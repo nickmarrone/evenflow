@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
+
 #include <evenflow/app/status_model.hpp>
-#include <evenflow/engine/engine.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace evenflow::app {
 
 // The one status area (UI-22): shows the status model's problems, newest last,
 // in the strip at the bottom of the window. It only draws them: Upkeep and
 // whoever else finds a problem list it in the model. It never opens a dialog;
-// click a message to dismiss it.
+// click a message to dismiss it. With more messages than it has room for, it
+// says which it shows, and the wheel moves through them.
 //
-// The engine, which its test button asks for a problem, and the model must
-// outlive the area.
-class StatusArea final : public juce::Component, private juce::Timer {
+// The model must outlive the area.
+class StatusArea final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
-    StatusArea(engine::Engine& engine, StatusModel& model);
+    explicit StatusArea(StatusModel& model);
     ~StatusArea() override;
 
     StatusArea(const StatusArea&) = delete;
@@ -35,18 +38,27 @@ public:
     std::function<void()> on_crash_clicked;
 
     void paint(juce::Graphics& g) override;
-    void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override;
+    // The messages.
+    [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
 
 private:
     void timerCallback() override;
 
+    // A message as it is shown, and where.
+    [[nodiscard]] static juce::String text_of(const StatusModel::Entry& entry);
+    [[nodiscard]] juce::Rectangle<int> row(std::size_t n) const;
+    [[nodiscard]] std::size_t rows() const;
+    // The first message shown.
+    [[nodiscard]] std::size_t first() const;
+
     static constexpr int row_height = 22;
 
-    engine::Engine& engine_;
     StatusModel& model_;
     std::uint64_t drawn_revision_ = 0; // of the model
-    juce::TextButton test_problem_{"Post test problem"};
+    std::size_t scrolled_ = 0;
 };
 
 } // namespace evenflow::app

@@ -9,13 +9,13 @@ namespace evenflow::app {
 
 namespace {
 constexpr int refreshes_per_second = 10;
-}
+constexpr int margin_x = 8;
+constexpr int margin_y = 4;
+constexpr int place_width = 110; // for "3 to 6 of 9"
+} // namespace
 
-StatusArea::StatusArea(engine::Engine& engine, StatusModel& model) : engine_(engine), model_(model)
+StatusArea::StatusArea(StatusModel& model) : model_(model)
 {
-    test_problem_.setTooltip("Has the engine post a test problem, to check this area");
-    test_problem_.onClick = [this] { engine_.request_test_problem(); };
-    addAndMakeVisible(test_problem_);
     startTimerHz(refreshes_per_second);
 }
 
@@ -24,40 +24,84 @@ StatusArea::~StatusArea()
     stopTimer();
 }
 
+juce::String StatusArea::text_of(const StatusModel::Entry& entry)
+{
+    auto text = juce::String::fromUTF8(entry.message.c_str());
+    if (entry.count > 1) {
+        text << " (x" << entry.count << ")";
+    }
+    return text;
+}
+
+std::size_t StatusArea::rows() const
+{
+    return static_cast<std::size_t>(std::max(1, (getHeight() - 2 * margin_y) / row_height));
+}
+
+std::size_t StatusArea::first() const
+{
+    const std::size_t count = model_.entries().size();
+    return std::min(scrolled_, count > rows() ? count - rows() : 0);
+}
+
+juce::Rectangle<int> StatusArea::row(std::size_t n) const
+{
+    auto area = getLocalBounds().reduced(margin_x, margin_y);
+    if (model_.entries().size() > rows()) {
+        area.removeFromRight(place_width);
+    }
+    return area.withHeight(row_height).translated(0, static_cast<int>(n) * row_height);
+}
+
 void StatusArea::paint(juce::Graphics& g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.3f));
     g.setFont(juce::FontOptions(14.0f));
 
-    auto area = getLocalBounds().reduced(8, 4);
-    area.removeFromRight(test_problem_.getWidth() + 8);
-    if (model_.entries().empty()) {
+    const auto& entries = model_.entries();
+    if (entries.empty()) {
         g.setColour(juce::Colours::grey);
-        g.drawText(juce::String(model_.summary()), area.removeFromTop(row_height),
-                   juce::Justification::centredLeft);
+        g.drawText(juce::String(model_.summary()), row(0), juce::Justification::centredLeft);
         return;
     }
+    const std::size_t from = first();
+    const std::size_t to = std::min(entries.size(), from + rows());
     g.setColour(juce::Colours::orange);
-    for (const auto& entry : model_.entries()) {
-        auto text = juce::String(entry.message);
-        if (entry.count > 1) {
-            text << " (x" << entry.count << ")";
-        }
-        g.drawText(text, area.removeFromTop(row_height), juce::Justification::centredLeft);
+    for (std::size_t n = from; n < to; ++n) {
+        g.drawText(text_of(entries[n]), row(n - from), juce::Justification::centredLeft);
+    }
+    if (entries.size() > rows()) {
+        g.setColour(juce::Colours::lightgrey);
+        g.drawText(juce::String(from + 1) + " to " + juce::String(to) + " of "
+                       + juce::String(entries.size()),
+                   row(0).withX(getWidth() - margin_x - place_width).withWidth(place_width),
+                   juce::Justification::centredRight);
     }
 }
 
-void StatusArea::resized()
+std::vector<PaintedPart> StatusArea::painted_parts() const
 {
-    test_problem_.setBounds(getLocalBounds().removeFromRight(150).reduced(6, 4).removeFromTop(24));
+    std::vector<PaintedPart> parts;
+    const auto& entries = model_.entries();
+    for (std::size_t n = first(); n < std::min(entries.size(), first() + rows()); ++n) {
+        PaintedPart line;
+        line.role = "line";
+        line.name = text_of(entries[n]);
+        line.value = line.name;
+        line.bounds = row(n - first());
+        parts.push_back(line);
+    }
+    return parts;
 }
 
 void StatusArea::mouseDown(const juce::MouseEvent& event)
 {
-    const int row = (event.y - 4) / row_height;
-    if (row >= 0 && static_cast<std::size_t>(row) < model_.entries().size()
-        && event.x < test_problem_.getX()) {
-        const auto& entry = model_.entries()[static_cast<std::size_t>(row)];
+    const auto& entries = model_.entries();
+    for (std::size_t n = first(); n < std::min(entries.size(), first() + rows()); ++n) {
+        if (!row(n - first()).contains(event.getPosition())) {
+            continue;
+        }
+        const auto& entry = entries[n];
         const auto& act = entry.problem.kind == engine::ProblemKind::missing_media
                               ? on_media_clicked
                               : on_crash_clicked;
@@ -70,7 +114,20 @@ void StatusArea::mouseDown(const juce::MouseEvent& event)
         // A right-click dismisses those messages too.
         model_.dismiss(entry.id);
         repaint();
+        return;
     }
+}
+
+void StatusArea::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    const std::size_t now = first();
+    if (wheel.deltaY < 0.0f) {
+        scrolled_ = now + 1;
+        scrolled_ = first();
+    } else if (wheel.deltaY > 0.0f && now > 0) {
+        scrolled_ = now - 1;
+    }
+    repaint();
 }
 
 void StatusArea::timerCallback()
