@@ -13,6 +13,7 @@
 #include <X11/keysym.h>
 #include <dlfcn.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -269,6 +270,87 @@ void Desktop::give_keyboard_to_the_top()
             XSync(impl_->display, False);
             return;
         }
+    }
+}
+
+void Desktop::drop_file(const std::filesystem::path& file, Point at)
+{
+    // The XDND protocol, from the side of the program the file comes from.
+    std::uint64_t target = 0;
+    for (const Window& window : windows()) {
+        XWindowAttributes area{};
+        if (!window.title.empty() && XGetWindowAttributes(impl_->display, window.id, &area) != 0
+            && at.x >= area.x && at.y >= area.y && at.x < area.x + area.width
+            && at.y < area.y + area.height) {
+            target = window.id;
+        }
+    }
+    if (target == 0) {
+        throw HarnessError("there is no window to drop the file on");
+    }
+    const ::Window source =
+        XCreateSimpleWindow(impl_->display, impl_->root(), 0, 0, 1, 1, 0, 0, 0);
+    const Atom selection = impl_->atom("XdndSelection");
+    const Atom uris = impl_->atom("text/uri-list");
+    XSetSelectionOwner(impl_->display, selection, source, CurrentTime);
+    const auto tell = [&](const char* what, long one, long two, long three, long four) {
+        XEvent event{};
+        event.xclient.type = ClientMessage;
+        event.xclient.window = target;
+        event.xclient.message_type = impl_->atom(what);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = static_cast<long>(source);
+        event.xclient.data.l[1] = one;
+        event.xclient.data.l[2] = two;
+        event.xclient.data.l[3] = three;
+        event.xclient.data.l[4] = four;
+        XSendEvent(impl_->display, target, False, NoEventMask, &event);
+        XSync(impl_->display, False);
+    };
+    constexpr long version = 3; // the newest JUCE takes
+    move_to(at);
+    tell("XdndEnter", version << 24, static_cast<long>(uris), 0, 0);
+    tell("XdndPosition", 0, (static_cast<long>(at.x) << 16) | at.y, CurrentTime,
+         static_cast<long>(impl_->atom("XdndActionCopy")));
+    bool dropped = false;
+    const std::string list = "file://" + file.string() + "\r\n";
+    const bool taken = support::wait_until(
+        [&] {
+            bool finished = false;
+            while (XPending(impl_->display) > 0) {
+                XEvent event{};
+                XNextEvent(impl_->display, &event);
+                if (event.type == SelectionRequest) {
+                    const XSelectionRequestEvent& asked = event.xselectionrequest;
+                    XChangeProperty(impl_->display, asked.requestor, asked.property, asked.target, 8,
+                                    PropModeReplace,
+                                    reinterpret_cast<const unsigned char*>(list.data()),
+                                    static_cast<int>(list.size()));
+                    XEvent answer{};
+                    answer.xselection.type = SelectionNotify;
+                    answer.xselection.requestor = asked.requestor;
+                    answer.xselection.selection = asked.selection;
+                    answer.xselection.target = asked.target;
+                    answer.xselection.property = asked.property;
+                    answer.xselection.time = asked.time;
+                    XSendEvent(impl_->display, asked.requestor, False, NoEventMask, &answer);
+                    XSync(impl_->display, False);
+                } else if (event.type == ClientMessage
+                           && event.xclient.message_type == impl_->atom("XdndStatus") && !dropped) {
+                    dropped = true;
+                    tell("XdndDrop", 0, CurrentTime, 0, 0);
+                } else if (event.type == ClientMessage
+                           && event.xclient.message_type == impl_->atom("XdndFinished")) {
+                    finished = true;
+                }
+            }
+            return finished;
+        },
+        std::chrono::seconds(5));
+    XDestroyWindow(impl_->display, source);
+    XSync(impl_->display, False);
+    if (!taken) {
+        throw HarnessError("the window took no notice of the file");
     }
 }
 

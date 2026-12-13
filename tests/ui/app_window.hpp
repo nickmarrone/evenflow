@@ -148,6 +148,12 @@ public:
     // Picks from a combo box.
     void choose(const Path& box, const std::string& item);
 
+    // Answers the file chooser with this title: types the path into it and
+    // presses its button. What is chosen can be a folder, or a file to be made.
+    void answer_chooser(const std::string& title, const std::filesystem::path& file);
+    // Drops a file from another program on the part.
+    void drop_file(const std::filesystem::path& file, const Path& path);
+
     // The titles of the app's windows, the lowest first.
     [[nodiscard]] std::vector<std::string> window_titles() const;
     void close_window(const std::string& title);

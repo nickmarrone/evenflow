@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Grid: tracks, Scenes and Slots, worked with the mouse, the menus and the
+// keys (GRID-1 to GRID-10).
+
+#include "app_window.hpp"
+#include "material.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+using namespace evenflow::test::ui;
+
+namespace {
+
+std::vector<std::string> tracks(const AppWindow& app)
+{
+    std::vector<std::string> names;
+    for (const Part& track : app.look().find({"Grid", "track:"})) {
+        names.push_back(track.name);
+    }
+    return names;
+}
+
+using Names = std::vector<std::string>;
+
+void add_midi_track(AppWindow& app)
+{
+    app.click({"Grid", "Add..."});
+    app.pick({"Add MIDI Track"});
+    app.wait_for({"Grid", "track:MIDI 1"});
+}
+
+void wait_tracks(const AppWindow& app, const Names& names)
+{
+    std::string wanted;
+    for (const std::string& name : names) {
+        wanted += (wanted.empty() ? "the tracks " : ", ") + name;
+    }
+    app.wait_until(wanted, [&] { return tracks(app) == names; });
+}
+
+std::string clip_in(const AppWindow& app, const std::string& slot)
+{
+    return app.value({"Grid", "slot:" + slot});
+}
+
+bool is_on(const Part& part)
+{
+    return part.on;
+}
+
+bool is_off(const Part& part)
+{
+    return !part.on;
+}
+
+} // namespace
+
+TEST_CASE("Tracks are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Audio Track"});
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
+
+    // By its menu.
+    app.right_click({"Grid", "track:Audio 2"});
+    app.pick({"Rename track..."});
+    app.wait_until({"Grid", "editor:Name"}, "has the keyboard",
+                   [](const Part& part) { return part.focused; });
+    app.type("Drums");
+    app.press("return");
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Drums"});
+    app.wait_value({"Mixer", "Drums name"}, "Drums");
+
+    // With a double-click: Escape keeps the name, a click elsewhere takes it.
+    app.double_click({"Grid", "track:MIDI 1"});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("Wrong");
+    app.press("escape");
+    app.wait_gone({"Grid", "editor:Name"});
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Drums"});
+    app.double_click({"Grid", "track:MIDI 1"});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("Bass");
+    app.click({"Grid", "track:Drums"});
+    wait_tracks(app, {"Audio 1", "Bass", "Drums"});
+    // Delete and the letters are the field's while it has the keyboard.
+    app.double_click({"Grid", "track:Bass"});
+    app.wait_for({"Grid", "editor:Name"});
+    app.press("delete");
+    app.type("a b");
+    app.press("return");
+    wait_tracks(app, {"Audio 1", "a b", "Drums"});
+
+    app.right_click({"Grid", "track:Drums"});
+    app.pick({"Colour", "Red"});
+    app.wait_until({"Grid", "track:Drums"}, "is red",
+                   [](const Part& part) { return part.colour == "DC3C3C"; });
+    app.right_click({"Grid", "track:Drums"});
+    app.pick({"Colour", "Default"});
+    app.wait_until({"Grid", "track:Drums"}, "has its own colour no more",
+                   [](const Part& part) { return part.colour != "DC3C3C"; });
+
+    app.right_click({"Grid", "track:Drums"});
+    app.wait_for({"menu item:Move right"});
+    CHECK_FALSE(app.part({"menu item:Move right"}).enabled);
+    app.pick({"Move left"});
+    wait_tracks(app, {"Audio 1", "Drums", "a b"});
+    app.right_click({"Grid", "track:Audio 1"});
+    app.pick({"Move right"});
+    wait_tracks(app, {"Drums", "Audio 1", "a b"});
+    app.drag_to({"Grid", "track:a b"}, {"Grid", "track:Drums"});
+    wait_tracks(app, {"a b", "Drums", "Audio 1"});
+
+    app.right_click({"Grid", "track:Drums"});
+    app.pick({"Duplicate track"});
+    app.wait_until("four tracks", [&] { return tracks(app).size() == 4; });
+    CHECK(app.part({"Grid", "track:" + tracks(app)[2]}).selected);
+    app.press("ctrl+d");
+    app.wait_until("five tracks", [&] { return tracks(app).size() == 5; });
+    app.press("delete");
+    app.press("backspace"); // nothing is selected now
+    app.wait_until("four tracks", [&] { return tracks(app).size() == 4; });
+    app.right_click({"Grid", "track:Audio 1"});
+    app.pick({"Delete track"});
+    app.wait_gone({"Grid", "track:Audio 1"});
+    CHECK(tracks(app).size() == 3);
+}
+
+TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")
+{
+    AppWindow app;
+    app.right_click({"Grid", "scene:2"});
+    app.pick({"Rename Scene..."});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("Verse");
+    app.press("return");
+    app.wait_for({"Grid", "scene:2  Verse"});
+    app.double_click({"Grid", "scene:1"});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("Intro");
+    app.press("return");
+    app.wait_for({"Grid", "scene:1  Intro"});
+
+    app.right_click({"Grid", "scene:1  Intro"});
+    app.pick({"Colour", "Blue"});
+    app.wait_until({"Grid", "scene:1  Intro"}, "is blue",
+                   [](const Part& part) { return part.colour == "466ED2"; });
+
+    app.right_click({"Grid", "scene:1  Intro"});
+    app.wait_for({"menu item:Move up"});
+    CHECK_FALSE(app.part({"menu item:Move up"}).enabled);
+    app.pick({"Move down"});
+    app.wait_for({"Grid", "scene:2  Intro"});
+    app.right_click({"Grid", "scene:2  Intro"});
+    app.pick({"Move up"});
+    app.wait_for({"Grid", "scene:1  Intro"});
+    app.drag_to({"Grid", "scene:1  Intro"}, {"Grid", "scene:3"});
+    app.wait_for({"Grid", "scene:3  Intro"});
+    CHECK(app.shows({"Grid", "scene:1  Verse"}));
+
+    app.right_click({"Grid", "scene:1  Verse"});
+    app.pick({"Duplicate Scene"});
+    app.wait_for({"Grid", "scene:4  Intro"});
+    CHECK(app.part({"Grid", "scene:2  Verse"}).selected);
+    app.press("delete");
+    app.wait_for({"Grid", "scene:3  Intro"});
+    app.right_click({"Grid", "scene:3  Intro"});
+    app.pick({"Delete Scene"});
+    app.wait_for({"Grid", "scene:3"});
+
+    // A new one comes last and is scrolled to.
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Scene"});
+    app.wait_gone({"Grid", "scene:1  Verse"});
+}
+
+TEST_CASE("Clips are made, renamed, coloured, moved, copied and deleted", "[ui][GRID-1][GRID-6]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    // A click on an empty Slot, and the Slot's menu.
+    app.click({"Grid", "slot:MIDI 1, 1"});
+    app.wait_value({"Grid", "slot:MIDI 1, 1"}, "MIDI clip");
+    app.right_click({"Grid", "slot:MIDI 1, 2"});
+    app.pick({"New MIDI clip"});
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "MIDI clip");
+
+    app.right_click({"Grid", "slot:MIDI 1, 1"});
+    app.pick({"Rename clip..."});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("Low");
+    app.press("return");
+    app.wait_value({"Grid", "slot:MIDI 1, 1"}, "Low");
+    app.double_click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_for({"Grid", "editor:Name"});
+    app.type("High");
+    app.press("return");
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "High");
+
+    app.right_click({"Grid", "slot:MIDI 1, 1"});
+    app.pick({"Colour", "Teal"});
+    app.wait_until({"Grid", "slot:MIDI 1, 1"}, "is teal",
+                   [](const Part& part) { return part.colour == "32AAAA"; });
+
+    app.right_click({"Grid", "slot:MIDI 1, 1"});
+    app.pick({"Launch quantization", "None"});
+    app.right_click({"Grid", "slot:MIDI 1, 1"});
+    app.pick({"Launch quantization", "Global (1 bar)"});
+
+    // Dragged to move, with Alt or Ctrl to copy.
+    app.drag_to({"Grid", "slot:MIDI 1, 2"}, {"Grid", "slot:MIDI 1, 4"});
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "High");
+    CHECK(clip_in(app, "MIDI 1, 2").empty());
+    app.drag_to({"Grid", "slot:MIDI 1, 4"}, {"Grid", "slot:MIDI 1, 2"}, "ctrl");
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "High");
+    CHECK(clip_in(app, "MIDI 1, 4") == "High");
+    app.drag_to({"Grid", "slot:MIDI 1, 1"}, {"Grid", "slot:MIDI 1, 3"}, "alt");
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "Low");
+    // Not to a track of the other kind, and it says so.
+    app.drag_to({"Grid", "slot:MIDI 1, 3"}, {"Grid", "slot:Audio 1, 3"});
+    app.wait_until({"Grid", "label:Message"}, "says why",
+                   [](const Part& part) { return !part.value.empty(); });
+    CHECK(clip_in(app, "MIDI 1, 3") == "Low");
+    CHECK(clip_in(app, "Audio 1, 3").empty());
+
+    app.click({"Grid", "slot:MIDI 1, 4"});
+    app.press("ctrl+d");
+    app.wait_value({"Grid", "slot:MIDI 1, 5"}, "High");
+    app.right_click({"Grid", "slot:MIDI 1, 4"});
+    app.pick({"Delete clip"});
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
+    app.right_click({"Grid", "slot:MIDI 1, 3"});
+    app.pick({"Duplicate clip"});
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "Low");
+    app.press("delete");
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
+    app.click({"Grid", "slot:MIDI 1, 5"});
+    app.press("backspace");
+    app.wait_value({"Grid", "slot:MIDI 1, 5"}, "");
+}
+
+TEST_CASE("Files are imported into Slots", "[ui][AUD-1][MID-1]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    write_tone(app.home() / "tone.wav");
+    write_midi(app.home() / "tune.mid");
+
+    const std::string audio = "Import an audio file into the Slot";
+    app.click({"Grid", "slot:Audio 1, 1"}); // empty, so it asks for a file
+    app.answer_chooser(audio, app.home() / "tone.wav");
+    app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone");
+    app.right_click({"Grid", "slot:Audio 1, 2"});
+    app.pick({"Import audio file..."});
+    app.wait_for({"window:" + audio});
+    app.click({"window:" + audio, "Cancel"});
+    app.wait_gone({"window:" + audio});
+    CHECK(clip_in(app, "Audio 1, 2").empty());
+
+    app.right_click({"Grid", "slot:MIDI 1, 1"});
+    app.pick({"Import MIDI file..."});
+    app.answer_chooser("Import a MIDI file into the Slot", app.home() / "tune.mid");
+    app.wait_value({"Grid", "slot:MIDI 1, 1"}, "tune");
+
+    // Dropped from a file manager.
+    app.drop_file(app.home() / "tone.wav", {"Grid", "slot:Audio 1, 3"});
+    app.wait_value({"Grid", "slot:Audio 1, 3"}, "tone");
+    app.drop_file(app.home() / "tune.mid", {"Grid", "slot:MIDI 1, 3"});
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "tune");
+    // What cannot be read says why, and leaves the Slot as it is.
+    evenflow::test::write_file(app.home() / "noise.wav", evenflow::test::Bytes{1, 2, 3});
+    app.drop_file(app.home() / "noise.wav", {"Grid", "slot:Audio 1, 4"});
+    app.wait_until({"Grid", "label:Message"}, "says why",
+                   [](const Part& part) { return !part.value.empty(); });
+    CHECK(clip_in(app, "Audio 1, 4").empty());
+}
+
+TEST_CASE("Clips and Scenes are launched and stopped",
+          "[ui][GRID-2][GRID-3][GRID-4][GRID-5][GRID-10][serial]")
+{
+    AppWindow app{{.sound = true}};
+    add_midi_track(app);
+    app.choose({"Transport", "Launch quantization"}, "None");
+    app.click({"Grid", "slot:MIDI 1, 1"});
+    app.wait_value({"Grid", "slot:MIDI 1, 1"}, "MIDI clip");
+    app.click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "MIDI clip");
+    const Path first{"Grid", "slot:MIDI 1, 1"};
+    const Path second{"Grid", "slot:MIDI 1, 2"};
+    const Point launch{10, 15};
+
+    // The left edge launches; it starts the Transport too.
+    app.click_at(first, launch);
+    app.wait_until(first, "plays", is_on);
+    app.wait_until({"Transport", "button:Play"}, "is on", is_on);
+    app.click({"Grid", "Stop MIDI 1"});
+    app.wait_until(first, "has stopped", is_off);
+
+    // Return, the clip's menu, the Scene's edge and its menu.
+    app.click(second);
+    app.press("return");
+    app.wait_until(second, "plays", is_on);
+    app.right_click(first);
+    app.pick({"Launch"});
+    app.wait_until(first, "plays", is_on);
+    app.wait_until(second, "has stopped", is_off);
+    app.click_at({"Grid", "scene:2"}, launch);
+    app.wait_until(second, "plays", is_on);
+    app.right_click({"Grid", "scene:1"});
+    app.pick({"Launch Scene"});
+    app.wait_until(first, "plays", is_on);
+    // A Scene stops the tracks it has no clip for.
+    app.click_at({"Grid", "scene:3"}, launch);
+    app.wait_until(first, "has stopped", is_off);
+
+    // With a bar to wait for, a launch is pending until then.
+    app.choose({"Transport", "Launch quantization"}, "8 bars");
+    app.click_at(second, launch);
+    app.wait_until(second, "waits", [](const Part& part) { return part.pending; });
+    app.click({"Transport", "button:Stop"});
+    app.wait_until({"Transport", "button:Play"}, "is off", is_off);
+}
+
+TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-1]")
+{
+    AppWindow app;
+    for (int n = 2; n <= 9; ++n) {
+        app.click({"Grid", "Add..."});
+        app.pick({"Add Audio Track"});
+        app.wait_for({"Grid", "track:Audio " + std::to_string(n)});
+    }
+    // The last one was scrolled to.
+    CHECK_FALSE(app.shows({"Grid", "track:Audio 1"}));
+    CHECK(app.shows({"Grid", "scroll bar:Tracks"}));
+    app.scroll({"Grid", "slot:Audio 8, 1"}, 20, "shift");
+    app.wait_for({"Grid", "track:Audio 1"});
+    CHECK_FALSE(app.shows({"Grid", "track:Audio 9"}));
+    // The mixer's strips stay under their tracks.
+    CHECK(app.shows({"Mixer", "Audio 1 volume"}));
+    app.scroll({"Grid", "slot:Audio 1, 1"}, -20);
+    app.wait_gone({"Grid", "scene:1"});
+    app.scroll({"Grid", "slot:Audio 1, 8"}, 20);
+    app.wait_for({"Grid", "scene:1"});
+}

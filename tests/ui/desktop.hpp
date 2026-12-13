@@ -66,6 +66,9 @@ public:
     // on top, if no window has it.
     void give_keyboard_to_the_top();
 
+    // Drops a file on the window at the point, as a file manager does.
+    void drop_file(const std::filesystem::path& file, Point at);
+
     // Writes what the screen shows as a PNG.
     void save_picture(const std::filesystem::path& file) const;
 

@@ -717,6 +717,32 @@ std::vector<std::string> AppWindow::window_titles() const
     return titles;
 }
 
+void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
+{
+    // JUCE's own chooser, since there is no other here.
+    const std::string window = "window:" + title;
+    wait_for({window, "label:file:"});
+    const Part label = part({window, "label:file:"});
+    // The field has no name; it is beside its label.
+    click_point({label.x + label.width + 40, label.centre().y}, Button::left, 1, {});
+    press("ctrl+a");
+    type(file.string());
+    std::this_thread::sleep_for(100ms);
+    for (const char* button : {"button:Open", "button:Save"}) {
+        if (shows({window, button})) {
+            click({window, button});
+            wait_gone({window});
+            return;
+        }
+    }
+    FAIL("the chooser has no button to answer it with");
+}
+
+void AppWindow::drop_file(const fs::path& file, const Path& path)
+{
+    desktop_->drop_file(file, part(path).centre());
+}
+
 Desktop::Window AppWindow::find_window(const std::string& title) const
 {
     Desktop::Window found;

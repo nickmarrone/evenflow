@@ -201,6 +201,7 @@ if(EVENFLOW_WITH_JACK)
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
         ui/explore.cpp
+        ui/grid_view_test.cpp
         ui/main_window_test.cpp
         ui/desktop.cpp
         ui/png_writer.cpp
