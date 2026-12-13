@@ -19,8 +19,8 @@ namespace evenflow::app {
 // The audio page of the settings window (UI-10): the device, sample rate and
 // buffer size, the names and stereo pairs of the input and output channels
 // (IO-3, IO-4), the CV outputs and their calibration (CV-1 to CV-3), and the
-// names of the MIDI output ports (TRK-12). It shows how late the sound is heard
-// (LAT-3). It edits a copy of the settings
+// names of the MIDI output ports (TRK-12), and how many threads render (RT-3).
+// It shows how late the sound is heard (LAT-3). It edits a copy of the settings
 // and hands it to `on_apply` when the user presses Apply; it never opens a
 // dialog, and says what is wrong in a line of its own text (device trouble
 // goes to the status area).
@@ -65,6 +65,7 @@ private:
 
     void show_devices();
     void fill_rates_and_buffers();
+    void show_render_threads();
     void reset_to_defaults();
     // A field that edits a list of port names, separated by commas.
     void add_port_names(juce::Label& caption, juce::TextEditor& field,
@@ -90,6 +91,8 @@ private:
     juce::TextEditor midi_outputs_;
     juce::Label midi_inputs_caption_{{}, "MIDI inputs"};
     juce::TextEditor midi_inputs_;
+    juce::Label threads_caption_{{}, "Render threads"};
+    juce::ComboBox threads_;
     juce::Viewport channels_view_;
     std::unique_ptr<ChannelEditor> editor_;
     juce::TextButton apply_{"Apply"};

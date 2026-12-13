@@ -102,12 +102,19 @@ void AudioController::note(const SessionOutcome& outcome)
 
 void AudioController::apply(const AudioSettings& settings)
 {
+    // The threads start when the audio opens again (RT-3). If it stays as it
+    // was, so does their number.
+    if (!settings.problem()) {
+        engine_.set_render_threads(settings.render_threads);
+    }
     const auto outcome = session_.reconfigure(settings);
     note(outcome);
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
         apply_engine_settings(settings_);
         save_settings();
+    } else {
+        engine_.set_render_threads(settings_.render_threads);
     }
     if (page_ != nullptr) {
         page_->set_applied(settings_);

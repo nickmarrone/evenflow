@@ -3,6 +3,7 @@
 #include "audio_settings_page.hpp"
 
 #include <evenflow/app/cv_calibration_flow.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -368,6 +369,11 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                    "The MIDI input ports, separated by commas; a MIDI Track plays what comes in on "
                    "one of them or all (under JACK only)");
     show_midi_ports();
+    addAndMakeVisible(threads_caption_);
+    threads_.setTooltip("How many processor cores render the tracks; fewer leave more for other "
+                        "programs");
+    addAndMakeVisible(threads_);
+    show_render_threads();
 
     editor_ = std::make_unique<ChannelEditor>(
         *this, [this](const juce::String& text) { set_note(text); });
@@ -405,8 +411,11 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     buffer_.onChange = [this] {
         draft_.buffer_frames = static_cast<std::uint32_t>(buffer_.getText().getIntValue());
     };
+    threads_.onChange = [this] {
+        draft_.render_threads = static_cast<std::size_t>(threads_.getSelectedId() - 1);
+    };
     show_devices();
-    setSize(720, 592);
+    setSize(720, 626);
     startTimerHz(4);
 }
 
@@ -538,6 +547,26 @@ void AudioSettingsPage::show_midi_ports()
     show(midi_inputs_, draft_.midi_inputs);
 }
 
+// The default, then every lower number (RT-3), and the one in use if a settings
+// file asks for more. An item's id is its number of threads plus one.
+void AudioSettingsPage::show_render_threads()
+{
+    const std::size_t standard = engine::default_render_threads();
+    threads_.clear(juce::dontSendNotification);
+    threads_.addItem("Default (" + juce::String(standard) + ")", 1);
+    const auto add = [this](std::size_t threads) {
+        threads_.addItem(juce::String(threads), static_cast<int>(threads) + 1);
+    };
+    for (std::size_t threads = 1; threads < standard; ++threads) {
+        add(threads);
+    }
+    if (draft_.render_threads >= standard) {
+        add(draft_.render_threads);
+    }
+    threads_.setSelectedId(static_cast<int>(draft_.render_threads) + 1,
+                           juce::dontSendNotification);
+}
+
 void AudioSettingsPage::reset_to_defaults()
 {
     // Calibrations are measurements, not choices: they stay (CV-3).
@@ -548,6 +577,7 @@ void AudioSettingsPage::reset_to_defaults()
     editor_->rebuild();
     show_devices();
     show_midi_ports();
+    show_render_threads();
     set_note({});
 }
 
@@ -566,6 +596,7 @@ void AudioSettingsPage::resized()
     row(latency_caption_, latency_);
     row(midi_outputs_caption_, midi_outputs_);
     row(midi_inputs_caption_, midi_inputs_);
+    row(threads_caption_, threads_);
     jack_note_.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(gap);
 
