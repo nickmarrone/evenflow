@@ -370,7 +370,7 @@ void Sandbox::unload_deferred_locked() noexcept
             request("unloading a plugin");
         } catch (const SandboxError&) {
             // A Sandbox that cannot unload is ending or broken; the slot is free
-            // either way, and a crash is reported elsewhere (#55).
+            // either way, and the PluginHost notices a crash.
         }
     }
 }
@@ -386,6 +386,25 @@ std::uint32_t Sandbox::latency(SandboxSlot slot) const noexcept
 bool Sandbox::running() noexcept
 {
     return process_running();
+}
+
+bool Sandbox::failed() noexcept
+{
+    return too_late_.load(std::memory_order_relaxed) || !process_running();
+}
+
+void Sandbox::end() noexcept
+{
+    const std::lock_guard lock(process_mutex_);
+    process_.kill();
+}
+
+void Sandbox::count_block(bool late, double seconds) noexcept EVENFLOW_REALTIME
+{
+    late_seconds_ = std::max(0.0, late_seconds_ + (late ? seconds : -seconds));
+    if (late_seconds_ >= max_late_seconds) {
+        too_late_.store(true, std::memory_order_relaxed);
+    }
 }
 
 bool Sandbox::begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME

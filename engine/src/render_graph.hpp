@@ -208,7 +208,7 @@ private:
 struct PluginNode {
     DeviceId id{};
     // Null: missing, or it did not load; the track then plays silence (PLG-50).
-    // Also null while `loading`.
+    // Also null while `loading`, and once it `crashed`.
     std::shared_ptr<HostedPlugin> plugin;
     // Whether it is the track's Instrument.
     bool is_instrument = false;
@@ -218,6 +218,8 @@ struct PluginNode {
     // Still being loaded off the audio thread (PLG-13): until it is ready the
     // device is left out of the chain and its input passes through (TRK-3).
     bool loading = false;
+    // Its Sandbox failed (PLG-12): the track plays silence until it is reloaded.
+    bool crashed = false;
     struct Playing {
         // Whether it was posted as missing: once is enough.
         bool reported = false;
@@ -236,7 +238,8 @@ struct PluginNode {
     [[nodiscard]] bool skipped() const noexcept { return !enabled || loading; }
     // Run in this graph's chain.
     [[nodiscard]] bool runs() const noexcept { return !skipped() && plugin != nullptr; }
-    // Should run but cannot: not installed, or it would not load (PLG-50).
+    // Should run but cannot: not installed, it would not load (PLG-50), or it
+    // crashed (PLG-12).
     [[nodiscard]] bool missing() const noexcept { return !skipped() && plugin == nullptr; }
 };
 

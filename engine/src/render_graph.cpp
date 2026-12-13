@@ -338,8 +338,8 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
     };
     for_each_track(bus.pool, tracks_, render_clips);
 
-    // A chain with a plugin that is missing cannot play (PLG-50); the others
-    // are sent in the rounds that follow.
+    // A chain with a plugin that is missing (PLG-50) or crashed (PLG-12) cannot
+    // play; the others are sent in the rounds that follow.
     for (TrackNode& track : tracks_) {
         if (!track.has_chain()) {
             continue;
@@ -780,6 +780,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                               .is_instrument = is_instrument,
                                               .enabled = device.enabled,
                                               .loading = resolved.loading,
+                                              .crashed = resolved.crashed,
                                               .latency = resolved.latency});
             HostedPlugin* const plugin = node.plugins.back().plugin.get();
             if (plugin != nullptr) {
