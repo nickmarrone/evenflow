@@ -11,6 +11,11 @@
 namespace evenflow::engine {
 namespace {
 
+// Getting a clip in High quality ready (prepare()): about how many steps it
+// takes, and the most frames between two.
+constexpr std::size_t expected_steps = 12;
+constexpr std::size_t longest_between_steps = 1'500;
+
 // A stretched voice (Repitch, AUD-30): it moves through the clip by
 // `ticks_per_frame` a frame, and each frame plays the audio the Anchors put at
 // that tick, read at a fractional position. It loops by going back from the
@@ -254,6 +259,15 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     const AudioData* const audio = node.audio.get();
     const ClipSettings& settings = node.settings;
     stop(fade_frames);
+    if (prepared_.audio != nullptr && prepared_.clip == id && prepared_.audio == audio
+        && prepared_.plan == settings.stretch) {
+        playing_ = prepared_;
+        prepared_ = Voice{};
+        playing_.gain = settings.gain;
+        playing_.gain_target = settings.gain;
+        return;
+    }
+    drop_prepared();
     if (settings.stretch != nullptr && audio != nullptr) {
         // From the clip's start marker, in ticks (AUD-40).
         playing_ = Voice{.audio = audio,
@@ -284,6 +298,70 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
                      .fade_out = settings.declick && end < frames ? fade_frames : 0,
                      .gain = settings.gain,
                      .gain_target = settings.gain};
+}
+
+void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t frames,
+                          std::size_t lead, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const AudioData* const audio = node.audio.get();
+    const StretchPlan* const plan = node.settings.stretch;
+    if (audio == nullptr || plan == nullptr || plan->stretchers == nullptr) {
+        drop_prepared();
+        return; // nothing to get ready
+    }
+    // The steps are spread over the time there is, and no further apart than this:
+    // ready early, the clip can start early if the Transport jumps to it.
+    const auto apart = [&]() noexcept EVENFLOW_REALTIME {
+        return std::clamp<std::size_t>(lead / std::max<std::size_t>(prepare_steps_, 1), 1,
+                                       longest_between_steps);
+    };
+    if (prepared_.audio != audio || prepared_.clip != id || prepared_.plan != plan) {
+        drop_prepared();
+        Stretcher* const stretcher = plan->stretchers->take();
+        if (stretcher == nullptr) {
+            return;
+        }
+        prepared_ = Voice{.audio = audio, .clip = id, .plan = plan};
+        start_high_quality(prepared_, *stretcher, plan->start_tick, false);
+        prepare_steps_ = expected_steps;
+        // A Scene's clips are all asked for at once: each starts at a moment of its
+        // own, so that their steps fall in different blocks.
+        constexpr std::uint64_t golden = 0x9e37'79b9'7f4a'7c15U;
+        const std::uint64_t place = (static_cast<std::uint64_t>(id) * golden) >> 32U;
+        prepare_wait_ = static_cast<std::size_t>((place * apart()) >> 32U);
+    }
+    while (prepare_steps_ != 0 && prepare_wait_ < frames) {
+        if (prepare_high_quality(prepared_, ticks_per_frame)) {
+            prepare_steps_ = 0; // ready
+            return;
+        }
+        prepare_steps_ = std::max<std::size_t>(prepare_steps_ - 1, 1);
+        prepare_wait_ += apart();
+    }
+    prepare_wait_ -= std::min(prepare_wait_, frames);
+}
+
+void AudioPlayer::drop_prepared() noexcept EVENFLOW_REALTIME
+{
+    if (prepared_.audio != nullptr) {
+        clear_voice(prepared_);
+    }
+}
+
+void AudioPlayer::follow_prepared(const AudioClipNode& clip) noexcept EVENFLOW_REALTIME
+{
+    if (prepared_.audio == nullptr) {
+        return;
+    }
+    const StretchPlan* const plan = clip.settings.stretch;
+    if (prepared_.audio == clip.audio.get() && plan != nullptr
+        && prepared_.stretcher->pool == plan->stretchers.get()
+        && prepared_.plan->start_tick == plan->start_tick
+        && prepared_.plan->end_tick == plan->end_tick && prepared_.plan->plays_as(*plan)) {
+        prepared_.plan = plan;
+    } else {
+        drop_prepared();
+    }
 }
 
 void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noexcept
@@ -384,7 +462,13 @@ void AudioPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fa
                      .tick = tick};
     playing_.set_gain_target(settings.gain, fade_frames);
     if (settings.stretch->stretchers != nullptr) {
-        if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
+        Stretcher* stretcher = settings.stretch->stretchers->take();
+        if (stretcher == nullptr) {
+            // What sounds goes before what is yet to.
+            drop_prepared();
+            stretcher = settings.stretch->stretchers->take();
+        }
+        if (stretcher != nullptr) {
             // Led in by the audio before `tick`, as it was playing.
             start_high_quality(playing_, *stretcher, tick, true);
         }

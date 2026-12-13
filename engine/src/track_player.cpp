@@ -9,6 +9,11 @@
 namespace evenflow::engine {
 namespace {
 
+// How long before a launch its clip is got ready: half a second at 48 kHz, many
+// times what that takes, and short enough that the tempo it is got ready for is
+// most likely the one it starts at.
+constexpr double preparation_frames = 24'000.0;
+
 const ClipNode* find_clip(std::span<const ClipNode> clips, ClipId id) noexcept EVENFLOW_REALTIME
 {
     for (const ClipNode& clip : clips) {
@@ -77,6 +82,18 @@ void TrackPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frame
     if (waiting_.kind == Action::Kind::launch && find_active(clips, waiting_.clip) == nullptr) {
         waiting_ = {};
     }
+    const ClipId prepared = audio_.prepared().clip;
+    const ClipNode* const next =
+        waiting_.kind == Action::Kind::launch && waiting_.clip == prepared
+            ? find_active(clips, prepared)
+            : nullptr;
+    const auto* const next_audio =
+        next != nullptr ? std::get_if<AudioClipNode>(&next->content) : nullptr;
+    if (next_audio != nullptr) {
+        audio_.follow_prepared(*next_audio);
+    } else {
+        audio_.drop_prepared();
+    }
     const std::optional<ClipId> clip = playing();
     if (!clip) {
         return;
@@ -93,9 +110,11 @@ void TrackPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frame
 void TrackPlayer::fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     audio_.stop(fade_frames);
+    audio_.drop_prepared();
     now_ = {};
     waiting_ = {};
     due_in_ = not_due;
+    lead_ = not_due;
 }
 
 void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME
@@ -119,6 +138,10 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
         now_ = {};
     }
     due_in_ = not_due;
+    lead_ = not_due;
+    if (waiting_.kind != Action::Kind::launch || waiting_.clip != audio_.prepared().clip) {
+        audio_.drop_prepared();
+    }
     if (waiting_.kind == Action::Kind::none || waiting_.held) {
         return;
     }
@@ -126,6 +149,12 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
         due_in_ = 0; // overdue, which consecutive blocks never allow: at once
     } else if (block.contains(waiting_.tick)) {
         due_in_ = block.sample_offset(waiting_.tick);
+    } else if (waiting_.kind == Action::Kind::launch) {
+        const double lead = static_cast<double>(waiting_.tick - block.end_tick())
+                            / block.rate().ticks_per_sample();
+        if (lead < preparation_frames) {
+            lead_ = static_cast<std::size_t>(lead);
+        }
     }
 }
 
@@ -204,6 +233,14 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
         due_in_ -= frames;
     }
     audio_.render(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
+    if (lead_ != not_due) {
+        const ClipNode* const clip = find_clip(clips, waiting_.clip);
+        const auto* const audio =
+            clip != nullptr ? std::get_if<AudioClipNode>(&clip->content) : nullptr;
+        if (audio != nullptr) {
+            audio_.prepare(clip->id, *audio, frames, lead_, ticks_per_frame);
+        }
+    }
 }
 
 std::optional<ClipId> TrackPlayer::playing() const noexcept EVENFLOW_REALTIME

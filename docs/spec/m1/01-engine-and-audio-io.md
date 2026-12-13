@@ -37,7 +37,8 @@
 ## Performance targets *(proposed)*
 
 - **PERF-1** On the development machine (16 cores) at 48 kHz and 128-frame buffers, 64 stereo Audio Tracks each playing a Rubber Band–stretched clip play without dropouts.
-  - *Detail (proposed).* Measured as no dropout ([RT-4](#real-time-rules)) in 60 seconds of 64 loops, each at a tempo of its own and half of them at 44.1 kHz, all launched at once.
+  - *Detail (proposed).* Measured as no dropout ([RT-4](#real-time-rules)) in 60 seconds of 64 loops, each at a tempo of its own and half of them at 44.1 kHz, all launched together on the next bar.
+  - *Detail (proposed).* A stretched clip must hear a tenth of a second of its audio before it can sound. A clip that waits for its launch quantization ([TR-10](02-transport-and-grid.md#launch-quantization)) does that little by little in the half second before it starts. One launched without quantization, or with the Transport stopped, does it all in the block it starts in, so many of those at once can still cost a dropout at their start.
 - **PERF-2** An LFO driving 256 Destinations at audio rate costs less than 5 % of one core.
   - *Detail (proposed).* Measured as the time a block of a 256-track Project takes with an LFO on every track's volume, less the time it takes without the LFO, on one thread.
 - **PERF-3** Opening a Project with 64 tracks takes under 3 seconds, excluding plugin loading.

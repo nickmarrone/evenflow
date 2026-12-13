@@ -25,6 +25,13 @@ namespace evenflow::engine {
 void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
                         bool lead_with_audio) noexcept EVENFLOW_REALTIME;
 
+// Takes one step, about what a block takes, of what `voice`'s stretcher needs
+// before it gives the voice's first frame, at the Transport's speed. Returns
+// whether it was the last. Whatever is not done when the voice is first rendered
+// is done then. The sound is the same, unless the speed has changed since: then
+// the voice takes that up as it does any change.
+bool prepare_high_quality(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+
 // Adds the next `frames` frames of a high-quality voice to `left` and
 // `right`; `ticks_per_frame` is the Transport's speed. Clears the voice (giving
 // back its stretcher) once it has ended or faded out.

@@ -130,11 +130,12 @@ std::unique_ptr<StretchEngine> make_rubber_band_engine(std::uint32_t sample_rate
     return std::make_unique<RubberBandEngine>(sample_rate, pitch);
 }
 
-StretcherPool::StretcherPool(std::uint32_t sample_rate, PitchSetting pitch)
+StretcherPool::StretcherPool(std::uint32_t sample_rate, PitchSetting pitch,
+                             MakeStretchEngine make_engine)
     : sample_rate_(sample_rate), pitch_(pitch)
 {
     const auto make = [&](Stretcher& stretcher) {
-        stretcher.engine = make_rubber_band_engine(sample_rate, pitch);
+        stretcher.engine = make_engine(sample_rate, pitch);
         stretcher.in_left.assign(StretchEngine::max_push, 0.0f);
         stretcher.in_right.assign(StretchEngine::max_push, 0.0f);
         stretcher.out_left.assign(StretchEngine::max_push, 0.0f);

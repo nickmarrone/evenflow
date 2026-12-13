@@ -8,7 +8,6 @@
 #include "benchmark.hpp"
 
 #include <evenflow/engine/engine.hpp>
-#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/stretch.hpp>
@@ -104,7 +103,6 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     engine::Project project(
         folder.path() / "project", engine::Project::default_scene_count,
         {.cache = std::make_shared<engine::DecodeCache>(folder.path() / "cache")});
-    project.set_launch_quantization(engine::LaunchQuantization::none());
     const engine::SceneId scene = project.scenes().front().id;
     const std::size_t tracks = options.brief ? 4 : track_count;
     for (std::size_t t = 0; t < tracks; ++t) {
@@ -126,9 +124,16 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     engine.transport().set_tempo(project.tempo());
     const PacedDevice device(engine);
     const std::size_t threads = engine.render_threads();
-    // Every clip at once, as a Scene launches them.
+    // Every clip at the next bar, as a Scene launched on stage starts them.
+    if (!engine.transport().play()) {
+        throw std::runtime_error("the engine did not start the transport");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     if (!engine.launch_scene(scene)) {
         throw std::runtime_error("the engine took no launch");
+    }
+    for (int wait = 0; wait < 500 && !device.heard(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     const double seconds = options.brief ? 0.5 : 60.0;
     double load = 0.0;

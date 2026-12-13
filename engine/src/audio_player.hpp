@@ -111,6 +111,7 @@ struct Voice {
     double ratio = 0.0;          // output frames per input frame; 0 until primed
     std::size_t trim = 0;        // output frames still to drop (the start delay)
     bool lead_with_audio = false;
+    bool sounded = false; // it has been rendered: `direct` below is set
     // A stretched voice, in either mode, that runs at exactly its own speed
     // plays its source directly, whole frame by whole frame, so it is
     // bit-identical to the file (AUD-32). Moving in or out of that takes the
@@ -185,6 +186,17 @@ public:
     // out.
     void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
+    // Gets `clip` ready to start() in `lead` frames, after the `frames` frames now
+    // rendered: in High quality, what its stretcher must be fed before it gives
+    // the clip's first sample, a little in each call. The stretcher is the
+    // clip's until it starts, another is got ready, or drop_prepared().
+    void prepare(ClipId id, const AudioClipNode& clip, std::size_t frames, std::size_t lead,
+                 double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    void drop_prepared() noexcept EVENFLOW_REALTIME;
+    // The clip got ready; audio is nullptr if none is.
+    [[nodiscard]] const Voice& prepared() const noexcept { return prepared_; }
+    // After an edit: the clip got ready is now `clip`.
+    void follow_prepared(const AudioClipNode& clip) noexcept EVENFLOW_REALTIME;
     // Fades out the clip playing, if any.
     void stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // After an edit: the clip playing is now `clip`. It takes up the new
@@ -204,7 +216,8 @@ public:
     // How far through the part that plays the clip playing, `clip`, is, 0 to 1:
     // in ticks if it is stretched, else in frames.
     [[nodiscard]] double progress(const AudioClipNode& clip) const noexcept EVENFLOW_REALTIME;
-    // Nothing sounds: rendering adds nothing (SIG-3).
+    // Nothing sounds: rendering adds nothing (SIG-3), though a clip may be got
+    // ready.
     [[nodiscard]] bool idle() const noexcept
     {
         return playing_.audio == nullptr
@@ -221,6 +234,11 @@ private:
 
     Voice playing_;
     std::array<Voice, 3> fading_{};
+    // The clip to start next, silent till then; what is left to do for it, about,
+    // and the frames until the next bit of that.
+    Voice prepared_;
+    std::size_t prepare_steps_ = 0;
+    std::size_t prepare_wait_ = 0;
 };
 
 } // namespace evenflow::engine

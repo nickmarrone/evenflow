@@ -135,8 +135,8 @@ void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 }
 
 // Fills the stretcher with what comes before the voice's tick and sets it to
-// drop its start delay: done on the voice's first render, when the
-// Transport's speed is known.
+// drop its start delay: done when the Transport's speed is known, before the
+// voice's first render or in it.
 void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
@@ -165,6 +165,15 @@ void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
     }
 }
 
+// Drops what the stretcher has ready of its start delay: what it gives before
+// the voice's tick.
+void drop_start_delay(Voice& voice) noexcept EVENFLOW_REALTIME
+{
+    Stretcher& stretcher = *voice.stretcher;
+    voice.trim -= stretcher.engine->pull(stretcher.out_left.data(), stretcher.out_right.data(),
+                                         std::min(voice.trim, StretchEngine::max_push));
+}
+
 } // namespace
 
 double stretched_tick(const Voice& voice) noexcept EVENFLOW_REALTIME
@@ -179,8 +188,25 @@ void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
     voice.tick = wrap_into_loop(*voice.plan, tick);
     voice.elapsed = 0;
     voice.rate = 0.0;
-    voice.ratio = 0.0; // primed on the first render
+    voice.ratio = 0.0; // not primed yet
+    voice.sounded = false;
     voice.lead_with_audio = lead_with_audio;
+}
+
+bool prepare_high_quality(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const StretchEngine& engine = *voice.stretcher->engine;
+    if (voice.ratio == 0.0) {
+        prime(voice, ticks_per_frame);
+        return false;
+    }
+    if (engine.available() == 0) {
+        feed(voice, ticks_per_frame);
+    }
+    while (voice.trim > 0 && engine.available() > 0) {
+        drop_start_delay(voice);
+    }
+    return voice.trim == 0;
 }
 
 void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME
@@ -203,6 +229,9 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     std::size_t hint = 0; // the Anchors' segment at the frame heard
     if (voice.ratio == 0.0) {
         prime(voice, ticks_per_frame);
+    }
+    if (!voice.sounded) {
+        voice.sounded = true;
         // At its own speed, it plays the file from its first frame.
         voice.start_direct(plays_directly(plan, ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, hint)),
                            plan.map.frame_at(voice.tick, hint), fade_frames);
@@ -229,9 +258,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
             continue;
         }
         if (voice.trim > 0) {
-            // The start delay: what the stretcher gives before the voice's tick.
-            voice.trim -= engine.pull(stretcher.out_left.data(), stretcher.out_right.data(),
-                                      std::min(voice.trim, StretchEngine::max_push));
+            drop_start_delay(voice);
             continue;
         }
         const std::size_t got = engine.pull(stretcher.out_left.data(), stretcher.out_right.data(),

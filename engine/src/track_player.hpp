@@ -83,11 +83,12 @@ public:
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
-    // Nothing sounds, and nothing starts in the block begun: render_audio() adds
-    // nothing (SIG-3).
+    // Nothing sounds, and nothing starts in the block begun or so soon after it
+    // that it must be got ready: render_audio() would do nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {
-        return now_.kind == Action::Kind::none && due_in_ == not_due && audio_.idle();
+        return now_.kind == Action::Kind::none && due_in_ == not_due && lead_ == not_due
+               && audio_.idle();
     }
     // The clip playing (not one fading out), and the clip waiting to launch.
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
@@ -126,6 +127,9 @@ private:
     // Frames from here until waiting_ takes effect, or not_due if not in the
     // block begun.
     std::size_t due_in_ = not_due;
+    // Frames from the end of the block begun until waiting_ launches its clip, or
+    // not_due if that is further off than it takes to get ready.
+    std::size_t lead_ = not_due;
 };
 
 } // namespace evenflow::engine
