@@ -281,6 +281,77 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
 
 namespace {
 
+// A JACK client with an audio input that plays what it gets `frames` later,
+// as a sound card does.
+class SlowInput {
+public:
+    explicit SlowInput(jack_nframes_t frames)
+        : frames_(frames),
+          client_(jack_client_open(unique_name("evenflow-slow").c_str(), JackNoStartServer, nullptr))
+    {
+        REQUIRE(client_ != nullptr);
+        port_ = jack_port_register(client_, "in", JACK_DEFAULT_AUDIO_TYPE,
+                                   JackPortIsInput | JackPortIsTerminal, 0);
+        REQUIRE(port_ != nullptr);
+        REQUIRE(jack_set_process_callback(client_, [](jack_nframes_t, void*) { return 0; }, nullptr)
+                == 0);
+        REQUIRE(jack_set_latency_callback(client_, &SlowInput::tell, this) == 0);
+        REQUIRE(jack_activate(client_) == 0);
+    }
+    ~SlowInput() { jack_client_close(client_); }
+    SlowInput(const SlowInput&) = delete;
+    SlowInput& operator=(const SlowInput&) = delete;
+    SlowInput(SlowInput&&) = delete;
+    SlowInput& operator=(SlowInput&&) = delete;
+
+    void connect(const std::string& source)
+    {
+        REQUIRE(jack_connect(client_, source.c_str(), jack_port_name(port_)) == 0);
+        jack_recompute_total_latencies(client_);
+    }
+
+private:
+    static void tell(jack_latency_callback_mode_t mode, void* arg)
+    {
+        auto& self = *static_cast<SlowInput*>(arg);
+        if (mode == JackPlaybackLatency) {
+            jack_latency_range_t range{self.frames_, self.frames_};
+            jack_port_set_latency_range(self.port_, mode, &range);
+        }
+    }
+
+    jack_nframes_t frames_;
+    jack_client_t* client_;
+    jack_port_t* port_ = nullptr;
+};
+
+} // namespace
+
+TEST_CASE("The JACK client tells the longest latency of what its outputs play into",
+          "[app][jack][LAT-3]")
+{
+    if (!Probe().server_reachable()) {
+        SKIP("No JACK server is reachable");
+    }
+    const std::string name = unique_name("evenflow-test");
+    ConstantCallback callback(0.0f);
+    const JackClient client(
+        callback, JackClientOptions{.client_name = name, .output_names = {"Main L", "Main R"}});
+    CHECK(client.output_latency_frames() == 0);
+
+    SlowInput slow(3000);
+    SlowInput slower(4321);
+    slow.connect(name + ":Main L");
+    slower.connect(name + ":Main R");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (client.output_latency_frames() < 4321 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(client.output_latency_frames() == 4321);
+}
+
+namespace {
+
 // Sends a note-on for pitch 60 on the first MIDI port, at frame 5 of every
 // block, and one for pitch 61 at the block's last frame.
 class NoteCallback final : public AudioCallback {

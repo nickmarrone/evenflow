@@ -34,7 +34,7 @@ struct JackClientOptions {
     // already has it, JACK picks a unique variant: see JackClient::name().
     std::string client_name = "Evenflow";
     // One audio port per channel, named after it (IO-4, IO-6).
-    std::vector<std::string> input_names;
+    std::vector<std::string> input_names = {};
     std::vector<std::string> output_names = {"Main L", "Main R"};
     // One JACK MIDI output port for each name (TRK-12, SYNC-6): the engine's
     // MIDI buffers become the port's events, each at its frame in the period.
@@ -74,6 +74,11 @@ public:
 
     // The format the callback was prepared with.
     [[nodiscard]] const engine::AudioFormat& format() const noexcept;
+
+    // How long after it was written a frame is heard, in frames, as JACK knows
+    // it from what the audio outputs are connected to (LAT-3): the longest of
+    // them, 0 while none is connected. Not for the audio thread.
+    [[nodiscard]] std::uint32_t output_latency_frames() const noexcept;
 
 private:
     struct Impl;

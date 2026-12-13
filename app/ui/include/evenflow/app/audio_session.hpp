@@ -2,10 +2,12 @@
 #pragma once
 
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/app/output_latency.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/transport.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -32,6 +34,10 @@ public:
     [[nodiscard]] virtual std::string description() const = 0;
     // The format the callback was prepared with.
     [[nodiscard]] virtual const engine::AudioFormat& format() const noexcept = 0;
+    // How long after the callback wrote it the device plays a frame, in frames,
+    // as far as the device tells (LAT-3). It can change while the audio runs,
+    // as JACK's does with what is connected.
+    [[nodiscard]] virtual std::uint32_t output_latency_frames() const = 0;
 };
 
 // One way to reach audio. `open` prepares and starts the callback, and throws
@@ -106,6 +112,10 @@ public:
     // The settings in use; meaningful while is_open().
     [[nodiscard]] const AudioSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] const AudioBackend* backend() const noexcept { return backend_.get(); }
+    // The device's latency and the engine's, `compensation_frames` of
+    // Engine::compensated_latency() (LAT-3), or nothing while no audio is open.
+    [[nodiscard]] std::optional<OutputLatency>
+    output_latency(std::size_t compensation_frames) const;
 
 private:
     SessionOutcome open_with(const AudioSettings& settings);

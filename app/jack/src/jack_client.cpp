@@ -261,4 +261,15 @@ const engine::AudioFormat& JackClient::format() const noexcept
     return impl_->format;
 }
 
+std::uint32_t JackClient::output_latency_frames() const noexcept
+{
+    std::uint32_t frames = 0;
+    for (jack_port_t* port : impl_->output_ports) {
+        jack_latency_range_t range{};
+        jack_port_get_latency_range(port, JackPlaybackLatency, &range);
+        frames = std::max<std::uint32_t>(frames, range.max);
+    }
+    return frames;
+}
+
 } // namespace evenflow::app

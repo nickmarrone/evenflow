@@ -60,6 +60,10 @@ public:
     }
     [[nodiscard]] std::string description() const override { return "fake device"; }
     [[nodiscard]] const AudioFormat& format() const noexcept override { return format_; }
+    [[nodiscard]] std::uint32_t output_latency_frames() const override
+    {
+        return 2 * format_.max_block_frames;
+    }
 
 private:
     AudioFormat format_;
@@ -183,6 +187,25 @@ TEST_CASE("The session plays through the fallback and prepares the engine", "[ap
 
     engine.transport().play();
     CHECK(wait_for([&] { return engine.transport().state().tick > 0; }));
+}
+
+TEST_CASE("The session tells the latency of the device and the engine together", "[app][LAT-3]")
+{
+    Engine engine;
+    AudioSession session(engine, engine.transport(),
+                         candidates(failing("JACK", "no server"), fake("ALSA")));
+    CHECK_FALSE(session.output_latency(0));
+
+    AudioSettings settings;
+    settings.sample_rate = 48000.0;
+    settings.buffer_frames = 128;
+    REQUIRE(session.start(settings).open);
+    CHECK(session.output_latency(64)
+          == evenflow::app::OutputLatency{
+              .sample_rate = 48000.0, .device_frames = 256, .compensation_frames = 64});
+
+    session.close();
+    CHECK_FALSE(session.output_latency(64));
 }
 
 TEST_CASE("Changing the buffer size while playing stops the transport and keeps state",

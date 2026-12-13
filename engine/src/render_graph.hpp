@@ -59,6 +59,9 @@
 // rest. A skipped plugin counts as reporting its latency though it adds none
 // (TRK-3), so switching it moves nothing. The metronome is as late as the tracks.
 // The strip's gains and the meter come after the delay, so they answer at once.
+// So does a CV output: what its pitch and gate and clock devices put out waits
+// there, and so does what modulation adds to a CV level, but not the level's own
+// control (CV-6). The notes to the MIDI ports wait in the Engine (MidiDelay).
 //
 // The tracks render in parallel on the engine's WorkerPool (RT-3), one task
 // per track: each renders its clips, its strip's gains and its meter into
@@ -83,6 +86,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
+#include <evenflow/engine/voltage_delay.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
@@ -517,6 +521,9 @@ struct CvLine {
     // clock output device sends to it, or modulation moves a CV level on it.
     bool dynamic = false;
     std::vector<double> scratch;
+    // Makes the voltages of the pitch and gate and clock devices as late as the
+    // tracks (CV-6). Prepared only where one of them sends.
+    VoltageDelay delay;
     // In the frames being rendered, modulation asked a CV level for more than
     // the span.
     bool level_clipped = false;
@@ -720,8 +727,7 @@ private:
     void render_voices(std::size_t first, std::size_t frames,
                        double seconds_per_frame) noexcept EVENFLOW_REALTIME;
     // Works out the latency to compensate, gives every path its delay, and tells
-    // the modulation how late the audio is at each Destination (MOD-14). CV is not
-    // compensated yet, so a CV level is not late.
+    // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;

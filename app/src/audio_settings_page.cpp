@@ -347,7 +347,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     : devices_(std::move(devices)), draft_(current), applied_(current),
       on_apply_(std::move(on_apply))
 {
-    for (auto* caption : {&device_caption_, &rate_caption_, &buffer_caption_}) {
+    for (auto* caption : {&device_caption_, &rate_caption_, &buffer_caption_, &latency_caption_}) {
         addAndMakeVisible(*caption);
     }
     addAndMakeVisible(device_);
@@ -358,6 +358,9 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                        juce::dontSendNotification);
     jack_note_.setFont(juce::FontOptions(13.0f));
     addAndMakeVisible(jack_note_);
+    latency_.setTooltip("How long after its time a sound is heard: the device's latency, and that "
+                        "of the plugins, which every track and output waits for");
+    addAndMakeVisible(latency_);
     add_port_names(midi_outputs_caption_, midi_outputs_, &AudioSettings::midi_outputs,
                    "The MIDI output ports, separated by commas; a MIDI Track sends to one by name "
                    "(under JACK only)");
@@ -403,7 +406,8 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
         draft_.buffer_frames = static_cast<std::uint32_t>(buffer_.getText().getIntValue());
     };
     show_devices();
-    setSize(720, 560);
+    setSize(720, 592);
+    startTimerHz(4);
 }
 
 AudioSettingsPage::~AudioSettingsPage()
@@ -414,6 +418,16 @@ AudioSettingsPage::~AudioSettingsPage()
 void AudioSettingsPage::set_note(const juce::String& note)
 {
     note_.setText(note, juce::dontSendNotification);
+}
+
+void AudioSettingsPage::timerCallback()
+{
+    if (!on_ask_latency || !isShowing()) {
+        return;
+    }
+    const auto latency = on_ask_latency();
+    latency_.setText(latency ? juce::String(latency_text(*latency)) : juce::String("No audio"),
+                     juce::dontSendNotification);
 }
 
 void AudioSettingsPage::set_applied(const AudioSettings& applied)
@@ -549,6 +563,7 @@ void AudioSettingsPage::resized()
     row(device_caption_, device_);
     row(rate_caption_, rate_);
     row(buffer_caption_, buffer_);
+    row(latency_caption_, latency_);
     row(midi_outputs_caption_, midi_outputs_);
     row(midi_inputs_caption_, midi_inputs_);
     jack_note_.setBounds(area.removeFromTop(row_height));
