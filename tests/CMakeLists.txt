@@ -177,6 +177,8 @@ target_link_libraries(evenflow_tests PRIVATE
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     target_link_libraries(evenflow_tests PRIVATE X11::X11)
+    target_sources(evenflow_tests PRIVATE support/private_pipewire.cpp support/processes.cpp
+        support/xvfb.cpp)
 endif()
 
 # The JACK client's tests need libjack's headers, and a running JACK server to

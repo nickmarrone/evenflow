@@ -5,11 +5,6 @@
 #include <evenflow/engine/cv.hpp>
 
 #include <dlfcn.h>
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/prctl.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,60 +14,14 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
-#include <string_view>
-#include <thread>
-
-extern char** environ;
 
 namespace evenflow::test::vcv {
 
 namespace fs = std::filesystem;
 using std::chrono::milliseconds;
-
-bool wait_until(const std::function<bool()>& condition, milliseconds timeout)
-{
-    const auto deadline = Clock::now() + timeout;
-    for (;;) {
-        if (condition()) {
-            return true;
-        }
-        if (Clock::now() >= deadline) {
-            return false;
-        }
-        std::this_thread::sleep_for(milliseconds(5));
-    }
-}
+using support::write_file;
 
 namespace {
-
-std::optional<fs::path> find_in_path(const std::string& name)
-{
-    const char* path = std::getenv("PATH");
-    if (path == nullptr) {
-        return std::nullopt;
-    }
-    std::istringstream stream(path);
-    std::string folder;
-    while (std::getline(stream, folder, ':')) {
-        if (folder.empty()) {
-            continue;
-        }
-        const fs::path candidate = fs::path(folder) / name;
-        if (::access(candidate.c_str(), X_OK) == 0 && fs::is_regular_file(candidate)) {
-            return candidate;
-        }
-    }
-    return std::nullopt;
-}
-
-void write_file(const fs::path& path, const std::string& text)
-{
-    std::ofstream out(path);
-    out << text;
-    if (!out) {
-        throw HarnessError("cannot write " + path.string());
-    }
-}
 
 fs::path canonical_or_self(const fs::path& path)
 {
@@ -90,137 +39,6 @@ bool is_inside(const fs::path& folder, const fs::path& parent)
 }
 
 } // namespace
-
-// ---- TempFolder ---------------------------------------------------------------
-
-TempFolder::TempFolder(const std::string& kind)
-{
-    std::string pattern = (fs::temp_directory_path() / ("evenflow-vcv-" + kind + "-XXXXXX")).string();
-    if (::mkdtemp(pattern.data()) == nullptr) {
-        throw HarnessError("cannot make a temporary folder");
-    }
-    path_ = pattern;
-}
-
-TempFolder::~TempFolder()
-{
-    std::error_code error;
-    fs::remove_all(path_, error);
-}
-
-// ---- ChildProcess -------------------------------------------------------------
-
-ChildProcess::ChildProcess(const Spec& spec) : log_(spec.log)
-{
-    std::vector<std::string> args_storage{spec.program.string()};
-    args_storage.insert(args_storage.end(), spec.args.begin(), spec.args.end());
-    std::vector<char*> argv;
-    for (auto& arg : args_storage) {
-        argv.push_back(arg.data());
-    }
-    argv.push_back(nullptr);
-    std::vector<std::string> env_storage = spec.environment;
-    std::vector<char*> envp;
-    for (auto& entry : env_storage) {
-        envp.push_back(entry.data());
-    }
-    envp.push_back(nullptr);
-
-    const int log_fd = ::open(spec.log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (log_fd < 0) {
-        throw HarnessError("cannot open " + spec.log.string());
-    }
-    int pipe_fds[2] = {-1, -1};
-    if (spec.hold_stdin && ::pipe2(pipe_fds, O_CLOEXEC) != 0) {
-        ::close(log_fd);
-        throw HarnessError("cannot make a pipe");
-    }
-    const int null_fd = spec.hold_stdin ? -1 : ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-    const int stdin_source = spec.hold_stdin ? pipe_fds[0] : null_fd;
-    const pid_t parent = ::getpid();
-    const std::string folder = spec.working_folder.string();
-
-    pid_ = ::fork();
-    if (pid_ == 0) {
-        // Only calls that are safe between fork and exec.
-        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-        if (::getppid() != parent) {
-            ::_exit(126);
-        }
-        if (::dup2(stdin_source, 0) < 0 || ::dup2(log_fd, 1) < 0 || ::dup2(log_fd, 2) < 0) {
-            ::_exit(126);
-        }
-        if (!folder.empty() && ::chdir(folder.c_str()) != 0) {
-            ::_exit(126);
-        }
-        ::execve(argv[0], argv.data(), envp.data());
-        ::_exit(127);
-    }
-    ::close(log_fd);
-    if (null_fd >= 0) {
-        ::close(null_fd);
-    }
-    if (spec.hold_stdin) {
-        ::close(pipe_fds[0]);
-        stdin_fd_ = pipe_fds[1];
-    }
-    if (pid_ < 0) {
-        close_stdin();
-        throw HarnessError("fork failed");
-    }
-}
-
-ChildProcess::~ChildProcess()
-{
-    kill_now();
-    close_stdin();
-}
-
-bool ChildProcess::running()
-{
-    if (exit_code_) {
-        return false;
-    }
-    int status = 0;
-    const pid_t done = ::waitpid(pid_, &status, WNOHANG);
-    if (done == pid_) {
-        exit_code_ = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-        return false;
-    }
-    return true;
-}
-
-void ChildProcess::close_stdin()
-{
-    if (stdin_fd_ >= 0) {
-        ::close(stdin_fd_);
-        stdin_fd_ = -1;
-    }
-}
-
-bool ChildProcess::wait_for_exit(milliseconds timeout)
-{
-    return wait_until([this] { return !running(); }, timeout);
-}
-
-void ChildProcess::kill_now()
-{
-    if (pid_ > 0 && running()) {
-        ::kill(pid_, SIGKILL);
-        int status = 0;
-        ::waitpid(pid_, &status, 0);
-        exit_code_ = 128 + SIGKILL;
-    }
-}
-
-std::string ChildProcess::log_tail(std::size_t bytes) const
-{
-    std::ifstream in(log_, std::ios::binary);
-    std::ostringstream all;
-    all << in.rdbuf();
-    const std::string text = all.str();
-    return text.size() > bytes ? text.substr(text.size() - bytes) : text;
-}
 
 // ---- GraphProbe ---------------------------------------------------------------
 
@@ -296,80 +114,6 @@ std::set<std::string> GraphProbe::clients() const
 
 namespace {
 
-// Everything PipeWire's daemon gets: a dummy driver (DRIVER_PACE is replaced by
-// its pace), and only the modules that clients need to connect and make ports. No ALSA, no device, no session
-// manager, nothing that could reach hardware.
-constexpr const char* private_config = R"(context.properties = {
-    core.daemon = true
-    core.name = pipewire-0
-    default.clock.rate = 48000
-    default.clock.quantum = 256
-    default.clock.min-quantum = 32
-    default.clock.max-quantum = 2048
-    link.max-buffers = 16
-    support.dbus = false
-}
-context.spa-libs = {
-    support.* = support/libspa-support
-    audio.convert.* = audioconvert/libspa-audioconvert
-    audio.adapt = audioconvert/libspa-audioconvert
-}
-context.modules = [
-    { name = libpipewire-module-protocol-native }
-    { name = libpipewire-module-access }
-    { name = libpipewire-module-metadata }
-    { name = libpipewire-module-spa-node-factory }
-    { name = libpipewire-module-client-node }
-    { name = libpipewire-module-client-device }
-    { name = libpipewire-module-adapter }
-    { name = libpipewire-module-link-factory }
-]
-context.objects = [
-    { factory = metadata args = { metadata.name = default } }
-    { factory = spa-node-factory
-      args = {
-        factory.name = support.node.driver
-        node.name = Dummy-Driver
-        node.group = pipewire.dummy
-        priority.driver = 20000
-        DRIVER_PACE
-      }
-    }
-]
-)";
-
-// The variables that decide which sound server, device or folder a program
-// uses; the children get none of the user's.
-bool is_dropped_variable(const std::string& entry)
-{
-    static const char* const prefixes[] = {"PIPEWIRE_", "XDG_", "JACK_", "PULSE_", "ALSA_",
-                                           "HOME=",     "DISPLAY=", "WAYLAND_DISPLAY=",
-                                           "DBUS_",     "LD_PRELOAD="};
-    return std::any_of(std::begin(prefixes), std::end(prefixes), [&](const char* prefix) {
-        return entry.rfind(prefix, 0) == 0;
-    });
-}
-
-std::vector<std::string> base_environment()
-{
-    std::vector<std::string> result;
-    for (char** e = environ; *e != nullptr; ++e) {
-        if (!is_dropped_variable(*e)) {
-            result.emplace_back(*e);
-        }
-    }
-    return result;
-}
-
-std::string config_for(Pace pace)
-{
-    static constexpr std::string_view place = "DRIVER_PACE";
-    std::string config = private_config;
-    config.replace(config.find(place), place.size(),
-                   pace == Pace::unbounded ? "node.freewheel = true" : "");
-    return config;
-}
-
 bool libjack_is_pipewires()
 {
     Dl_info info{};
@@ -381,44 +125,16 @@ bool libjack_is_pipewires()
 
 } // namespace
 
-PrivatePipeWire::PrivatePipeWire(Pace pace) : runtime_("pw")
+PrivatePipeWire::PrivatePipeWire(Pace pace)
 {
-    const auto pipewire = find_in_path("pipewire");
-    const auto pw_jack = find_in_path("pw-jack");
-    if (!pipewire) {
-        throw Unavailable("pipewire is not installed");
-    }
-    if (!pw_jack) {
-        throw Unavailable("pw-jack is not installed");
-    }
     if (!libjack_is_pipewires()) {
         throw Unavailable(
             "the test runner does not use PipeWire's libjack (run it through pw-jack)");
     }
-    pw_jack_ = *pw_jack;
-
-    const fs::path socket = runtime_.path() / "pipewire-0";
-    const fs::path config_home = runtime_.path() / "config";
-    fs::create_directories(config_home);
-    write_file(runtime_.path() / "pipewire.conf", config_for(pace));
-
-    environment_ = base_environment();
-    environment_.push_back("XDG_RUNTIME_DIR=" + runtime_.path().string());
-    environment_.push_back("PIPEWIRE_RUNTIME_DIR=" + runtime_.path().string());
-    environment_.push_back("PIPEWIRE_REMOTE=" + socket.string());
-    environment_.push_back("XDG_CONFIG_HOME=" + config_home.string());
-    environment_.push_back("PULSE_SERVER=unix:" + (runtime_.path() / "no-pulse").string());
-
-    daemon_ = std::make_unique<ChildProcess>(ChildProcess::Spec{
-        .program = *pipewire,
-        .args = {"-c", (runtime_.path() / "pipewire.conf").string()},
-        .working_folder = runtime_.path(),
-        .environment = environment_,
-        .log = runtime_.path() / "pipewire.log",
-        .hold_stdin = false});
+    daemon_ = std::make_unique<support::PipeWireDaemon>(pace);
 
     // The test process itself reaches the daemon the same way, until this goes.
-    for (const std::string& entry : environment_) {
+    for (const std::string& entry : daemon_->client_environment()) {
         const std::string name = entry.substr(0, entry.find('='));
         const char* old = std::getenv(name.c_str());
         saved_environment_.emplace_back(name, old == nullptr ? std::nullopt
@@ -426,11 +142,6 @@ PrivatePipeWire::PrivatePipeWire(Pace pace) : runtime_("pw")
         ::setenv(name.c_str(), entry.substr(entry.find('=') + 1).c_str(), 1);
     }
 
-    if (!wait_until([&] { return fs::exists(socket) || !daemon_->running(); },
-                    std::chrono::seconds(10))
-        || !daemon_->running()) {
-        throw HarnessError("the private PipeWire did not start: " + daemon_->log_tail());
-    }
     // Connect (retrying while it comes up), then check what we reached.
     const bool connected = wait_until(
         [&] {
@@ -456,9 +167,7 @@ PrivatePipeWire::PrivatePipeWire(Pace pace) : runtime_("pw")
 PrivatePipeWire::~PrivatePipeWire()
 {
     probe_.reset();
-    if (daemon_) {
-        daemon_->kill_now();
-    }
+    daemon_.reset();
     for (auto it = saved_environment_.rbegin(); it != saved_environment_.rend(); ++it) {
         if (it->second) {
             ::setenv(it->first.c_str(), it->second->c_str(), 1);
@@ -544,7 +253,7 @@ void require_fresh_rack_folder(const fs::path& folder)
         throw HarnessError("the Rack user folder is not an existing folder");
     }
     if (!is_inside(folder, fs::temp_directory_path())
-        || folder.parent_path().filename().string().rfind("evenflow-vcv-rack-", 0) != 0) {
+        || folder.parent_path().filename().string().rfind("evenflow-rack-", 0) != 0) {
         throw HarnessError("the Rack user folder is not one this harness made");
     }
     if (is_inside(folder, users_rack_folder()) || is_inside(users_rack_folder(), folder)) {

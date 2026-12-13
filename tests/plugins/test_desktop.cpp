@@ -4,49 +4,24 @@
 
 #ifdef __linux__
 
+#include "../support/xvfb.hpp"
 #include "host/scoped_log.hpp"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/prctl.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <csignal>
 #include <cstdlib>
-#include <filesystem>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
-#include <vector>
 
 namespace evenflow::test {
 
 namespace {
 
 namespace tp = evenflow::test_plugins;
-
-std::string find_xvfb()
-{
-    if (const char* const named = std::getenv("EVENFLOW_XVFB"); named != nullptr) {
-        return named;
-    }
-    const char* const path = std::getenv("PATH");
-    std::istringstream folders(path != nullptr ? path : "");
-    for (std::string folder; std::getline(folders, folder, ':');) {
-        const std::string program = folder + "/Xvfb";
-        if (::access(program.c_str(), X_OK) == 0) {
-            return program;
-        }
-    }
-    return {};
-}
 
 // A variable that has another value, or none, for now.
 class Changed {
@@ -71,77 +46,11 @@ private:
     std::optional<std::string> old_;
 };
 
-// An X server without a screen, on a display number that is free.
-class Xvfb {
-public:
-    explicit Xvfb(std::string program)
-    {
-        int ready[2] = {-1, -1};
-        if (::pipe2(ready, O_CLOEXEC) != 0) {
-            throw std::runtime_error("no pipe for Xvfb");
-        }
-        std::vector<std::string> words{std::move(program), "-displayfd", std::to_string(reported),
-                                       "-screen",          "0",          "1024x768x24",
-                                       "-nolisten",        "tcp"};
-        std::vector<char*> arguments;
-        for (std::string& word : words) {
-            arguments.push_back(word.data());
-        }
-        arguments.push_back(nullptr);
-        const int quiet = ::open("/dev/null", O_RDWR | O_CLOEXEC);
-        const pid_t parent = ::getpid();
-        process_ = ::fork();
-        if (process_ == 0) {
-            ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-            if (::getppid() == parent && ::dup2(quiet, 0) == 0 && ::dup2(quiet, 1) == 1
-                && ::dup2(quiet, 2) == 2 && ::dup2(ready[1], reported) == reported) {
-                ::execv(arguments[0], arguments.data());
-            }
-            ::_exit(127);
-        }
-        ::close(quiet);
-        ::close(ready[1]);
-        // It writes its number once it takes connections.
-        std::string number;
-        pollfd wait{.fd = ready[0], .events = POLLIN, .revents = 0};
-        char digit = 0;
-        while (process_ > 0 && ::poll(&wait, 1, 20'000) == 1 && ::read(ready[0], &digit, 1) == 1
-               && digit != '\n') {
-            number += digit;
-        }
-        ::close(ready[0]);
-        if (number.empty() || digit != '\n') {
-            stop();
-            throw std::runtime_error("Xvfb did not start");
-        }
-        display_ = ":" + number;
-    }
-    ~Xvfb() { stop(); }
-    Xvfb(const Xvfb&) = delete;
-    Xvfb& operator=(const Xvfb&) = delete;
-
-    [[nodiscard]] const std::string& display() const { return display_; }
-
-private:
-    void stop()
-    {
-        if (process_ > 0) {
-            // Politely, so that it takes its lock file with it.
-            ::kill(process_, SIGTERM);
-            ::waitpid(process_, nullptr, 0);
-        }
-    }
-
-    static constexpr int reported = 3; // its end of the pipe
-    pid_t process_ = -1;
-    std::string display_;
-};
-
 } // namespace
 
 struct TestDesktop::Impl {
     explicit Impl(const std::string& program)
-        : server(program), x11("DISPLAY", server.display()), wayland("WAYLAND_DISPLAY", std::nullopt),
+        : server(program, 1024, 768), x11("DISPLAY", server.display()), wayland("WAYLAND_DISPLAY", std::nullopt),
           display(XOpenDisplay(server.display().c_str()))
     {
         if (display == nullptr) {
@@ -173,7 +82,7 @@ struct TestDesktop::Impl {
         return title;
     }
 
-    Xvfb server;
+    support::Xvfb server;
     Changed x11;
     Changed wayland;
     ::Display* display;
@@ -181,7 +90,7 @@ struct TestDesktop::Impl {
 
 TestDesktop::TestDesktop()
 {
-    const std::string program = find_xvfb();
+    const std::string program = support::Xvfb::find();
     if (program.empty()) {
         SKIP("no Xvfb for the plugin editors' windows");
     }

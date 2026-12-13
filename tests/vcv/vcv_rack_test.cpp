@@ -64,7 +64,7 @@ TEST_CASE("Rack refuses any user folder that is not a fresh temporary one", "[vc
     CHECK_THROWS_AS(require_fresh_rack_folder(real.parent_path()), HarnessError);
     CHECK_THROWS_AS(require_fresh_rack_folder(std::filesystem::temp_directory_path()),
                     HarnessError);
-    CHECK_THROWS_AS(require_fresh_rack_folder("/nonexistent/evenflow-vcv-rack-x/user"),
+    CHECK_THROWS_AS(require_fresh_rack_folder("/nonexistent/evenflow-rack-x/user"),
                     HarnessError);
 
     const TempFolder made("rack");
@@ -82,7 +82,7 @@ TEST_CASE("The private PipeWire has no hardware and no other client", "[vcv][TES
         PrivatePipeWire daemon;
         CHECK(daemon.probe().physical_ports().empty());
         CHECK(daemon.probe().ports().empty());
-        CHECK(daemon.runtime_folder().string().find("evenflow-vcv-") != std::string::npos);
+        CHECK(daemon.runtime_folder().string().find("evenflow-pw-") != std::string::npos);
     } catch (const Unavailable& reason) {
         SKIP(reason.what());
     }
@@ -100,7 +100,7 @@ TEST_CASE("Rack starts, links to the app and stops, and the user's Rack folder i
             CHECK(clients.count(rig.app.name()) == 1);
             CHECK(rig.daemon.probe().physical_ports().empty());
             // Rack ran in the folder made for it.
-            CHECK(rig.rack.user_folder().string().find("evenflow-vcv-rack-") != std::string::npos);
+            CHECK(rig.rack.user_folder().string().find("evenflow-rack-") != std::string::npos);
             CHECK(rig.rack.stop());
             CHECK(rig.rack.process().exit_code() == 0);
         }
