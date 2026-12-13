@@ -46,6 +46,7 @@ Each sanitizer is a Debug build of everything, run with the same tests (`cmake -
 ## Layout
 
 - `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
+- `engine/kernels/`: the `evenflow::kernels` library: vectorised loops over spectra, called by the copy of Rubber Band that we build ([ADR 0015](docs/adr/0015-changed-copy-of-rubber-band.md)). It depends on nothing. Our versions of Rubber Band's files are in `cmake/rubberband/`; after an update of Rubber Band, configuring says which of them to bring up to date.
 - `app/`: the application. The only place JUCE may be used. `app/jack/` is the JACK client (`evenflow::app_jack`, Linux): it talks to libjack directly ([ADR 0011](docs/adr/0011-jack-through-libjack.md)) and stays JUCE-free so the test runner can link it.
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
 - `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-3).
