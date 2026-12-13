@@ -29,9 +29,11 @@ namespace evenflow::app {
 //
 // To map (MOD-10), the user picks a Source with start_mapping() and then clicks
 // a parameter; the view of that parameter calls the click function for it
-// (click_track_volume(), click_cv_level(), click_voice_pitch(), click_amount())
-// while mapping() is true, instead of moving it. The click makes an Offset of ModulationAmount::default_strength
-// and ends the workflow, whether or not it mapped. Until then the user may
+// (click_track_volume(), click_cv_level(), click_voice_pitch(), click_amount()
+// and so on) while mapping() is true, instead of moving it. The click makes an
+// Offset of ModulationAmount::default_strength, or of the greatest strength on a
+// switch, which less would hardly move. It ends the workflow, whether or not it
+// mapped. Until then the user may
 // select other tracks, to get at their parameters (MOD-11). A parameter can also
 // be touched in its plugin's own editor (PLG-21), before or after the Source is
 // picked: the view then names it, for a click here.
@@ -190,6 +192,9 @@ public:
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
+    // The same for its pan and its mute (MIX-6).
+    std::string click_track_pan(engine::TrackId track);
+    std::string click_track_mute(engine::TrackId track);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
     // The same for the pitch of a voice, counted from 0 (CV-17).

@@ -34,8 +34,8 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, cons
     : source(shown)
 {
     name.setClickingTogglesState(false);
-    map.setTooltip("Then click a volume in the mixer, a CV level, a voice's pitch, a plugin's "
-                   "parameter, or the strength of any mapping to modulate it");
+    map.setTooltip("Then click a volume, pan or mute in the mixer, a CV level, a voice's pitch, a "
+                   "plugin's parameter, or the strength of any mapping to modulate it");
     keep_focus_away(name);
     keep_focus_away(map);
     if (const auto* voice = std::get_if<engine::VoiceSource>(&source)) {
@@ -540,14 +540,14 @@ void ModulationView::show_values()
     }
     juce::String panel = "Mappings";
     if (maps_from_elsewhere()) {
-        panel = "Click a volume, a CV level, a voice's pitch, a plugin's parameter or a "
-                "strength to map "
+        panel = "Click a volume, a pan, a mute, a CV level, a voice's pitch, a plugin's "
+                "parameter or a strength to map "
                 + juce::String::fromUTF8(view_.mapping_source.c_str());
     } else if (view_.selected) {
         panel = juce::String(view_.selected_name) + " mappings";
         if (view_.mapping) {
-            panel += ": click a volume, a CV level, a voice's pitch, a plugin's parameter or a "
-                     "strength";
+            panel += ": click a volume, a pan, a mute, a CV level, a voice's pitch, a plugin's "
+                     "parameter or a strength";
         } else if (view_.amounts.empty()) {
             panel += ": none (press Map)";
         }

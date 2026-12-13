@@ -45,6 +45,13 @@ public:
         bool modulated = false;
         bool driven = false;
         std::optional<double> modulated_volume_db;
+        // The same for the pan and the mute (MIX-6).
+        bool pan_modulated = false;
+        bool pan_driven = false;
+        std::optional<double> modulated_pan;
+        bool mute_modulated = false;
+        bool mute_driven = false;
+        std::optional<bool> modulated_mute;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -66,7 +73,7 @@ public:
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Does
     // nothing while a Range mapping drives it (MOD-5).
     void set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
-    // Pan from -1 to +1 (MIX-2).
+    // Pan from -1 to +1 (MIX-2). Like the mute, it stays while driven.
     void set_pan(std::size_t track, double pan, Gesture gesture = {});
     void set_mute(std::size_t track, bool mute);
     // What a Solo button does when pressed: soloes the track if it is not,
@@ -88,10 +95,12 @@ public:
 
     // The controls (UI-21). A volume control's value is in dB from
     // volume_floor_db, where it reads "-inf dB", to +6 dB; a pan control's is
-    // in percent, -100 (left) to +100 (right). The functions convert between a
-    // control's value and the mixer's.
+    // in percent, -100 (left) to +100 (right). A mute is 0, or 1 while muted,
+    // where a mapping's ends are set. The functions convert between a control's
+    // value and the mixer's.
     [[nodiscard]] static ControlSpec volume_control();
     [[nodiscard]] static ControlSpec pan_control();
+    [[nodiscard]] static ControlSpec mute_control();
     [[nodiscard]] static double volume_from_control(double value) noexcept;
     [[nodiscard]] static double control_from_volume(double volume_db) noexcept;
     [[nodiscard]] static double pan_from_control(double value) noexcept { return value / 100.0; }

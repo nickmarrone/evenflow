@@ -44,6 +44,10 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
     const engine::Track& column = project_.tracks().at(track);
     const engine::DestinationAmounts amounts =
         project_.amounts_to(engine::TrackVolumeDestination{column.id});
+    const engine::DestinationAmounts pan =
+        project_.amounts_to(engine::TrackPanDestination{column.id});
+    const engine::DestinationAmounts mute =
+        project_.amounts_to(engine::TrackMuteDestination{column.id});
     StripView view{.name = column.name,
                    .colour = column.colour,
                    .volume_db = column.mixer.volume_db,
@@ -52,9 +56,21 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .solo = column.mixer.solo,
                    .modulated = amounts.offsets,
                    .driven = amounts.range,
-                   .modulated_volume_db = std::nullopt};
+                   .modulated_volume_db = std::nullopt,
+                   .pan_modulated = pan.offsets,
+                   .pan_driven = pan.range,
+                   .modulated_pan = std::nullopt,
+                   .mute_modulated = mute.offsets,
+                   .mute_driven = mute.range,
+                   .modulated_mute = std::nullopt};
     if (amounts.any()) {
         view.modulated_volume_db = engine_.modulated_volume_db(column.id);
+    }
+    if (pan.any()) {
+        view.modulated_pan = engine_.modulated_pan(column.id);
+    }
+    if (mute.any()) {
+        view.modulated_mute = engine_.modulated_mute(column.id);
     }
     return view;
 }
@@ -71,12 +87,18 @@ void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gest
 
 void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 {
+    if (project_.amounts_to(engine::TrackPanDestination{id(track)}).range) {
+        return;
+    }
     editor_.edit(
         "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)
 {
+    if (project_.amounts_to(engine::TrackMuteDestination{id(track)}).range) {
+        return;
+    }
     editor_.edit(
         mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
         {}, Delivery::mixer());
@@ -152,6 +174,11 @@ ControlSpec MixerModel::volume_control()
 ControlSpec MixerModel::pan_control()
 {
     return {.min = -100.0, .max = 100.0, .default_value = 0.0, .unit = "%", .decimals = 0};
+}
+
+ControlSpec MixerModel::mute_control()
+{
+    return {.min = 0.0, .max = 1.0, .default_value = 0.0, .unit = {}, .decimals = 0};
 }
 
 double MixerModel::volume_from_control(double value) noexcept

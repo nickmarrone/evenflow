@@ -34,10 +34,11 @@ namespace evenflow::app {
 // soloes its track alone; with Shift held it adds to the tracks already
 // soloed.
 //
-// A volume that Offsets move shows it (MOD-6): its slider is tinted and the
-// strip shows the value it has now beside the name. While a modulation Source
-// is picked (MOD-10), each strip's volume is covered by a Map button, which
-// maps the Source to it.
+// What Offsets move shows it (MOD-6): a slider is tinted, with the value it has
+// now beside the name for the volume and beside the slider for the pan, and a
+// Mute button is tinted and says whether the track is muted now. While a
+// modulation Source is picked (MOD-10), each strip's volume, pan and Mute
+// button (MIX-6) are covered by Map buttons, which map the Source to them.
 //
 // The models and the scroll must outlive the view.
 class MixerView final : public juce::Component,
@@ -71,8 +72,11 @@ private:
         MeterBar meter;
         // The volume as Offsets move it, when they do.
         juce::Label modulated;
-        // Covers the volume while a modulation Source is picked.
-        juce::TextButton map{"Map here"};
+        juce::Label modulated_pan;
+        // Cover the controls while a modulation Source is picked.
+        juce::TextButton map_volume{"Map volume"};
+        juce::TextButton map_pan{"Map pan"};
+        juce::TextButton map_mute{"Map mute"};
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
@@ -83,6 +87,9 @@ private:
     void show_state();
     void make_strip(Strip& strip, engine::TrackId track);
     void layout(Strip& strip, int column);
+    // The pan's slider makes room for its value while that moves.
+    static void layout_pan(Strip& strip);
+    static void show_mute(Strip& strip, const MixerModel::StripView& view);
     void apply_scroll();
     [[nodiscard]] int view_width() const;
 
