@@ -839,7 +839,10 @@ public:
     [[nodiscard]] const std::vector<Lfo>& modulators() const noexcept { return modulators_; }
     // Removes the LFO and its Amounts (MOD-12).
     void remove_lfo(ModulatorId lfo);
-    // From Lfo::min_rate_hz to Lfo::max_rate_hz.
+    // Gives the LFO with the id of `lfo` its settings, if all are within their
+    // limits (check_settings()).
+    void set_lfo(const Lfo& lfo);
+    // The same, with its rate changed only.
     void set_lfo_rate(ModulatorId lfo, double rate_hz);
     // The track that holds the LFO; nothing if it is the Project's own.
     [[nodiscard]] std::optional<TrackId> lfo_track(ModulatorId lfo) const;

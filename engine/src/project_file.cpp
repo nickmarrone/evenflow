@@ -289,8 +289,8 @@ void add_modulators(Value& value, const std::vector<Lfo>& lfos)
         Value& entry = modulators.push(Value::object(true));
         entry.add("id", id_value(lfo.id));
         entry.add("kind", Value::string("lfo"));
-        entry.add("waveform", Value::string("sine"));
-        entry.add("rate_hz", Value::number(lfo.rate_hz));
+        SettingWriter writer(entry);
+        Lfo::describe(lfo, writer);
     }
 }
 
@@ -1067,13 +1067,8 @@ private:
         if (text(value, "kind") != "lfo") {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\"");
         }
-        if (text(value, "waveform") != "sine") {
-            invalid(member(value, "waveform"), "an LFO's waveform is \"sine\"");
-        }
-        lfo.rate_hz = number(value, "rate_hz");
-        if (!(lfo.rate_hz >= Lfo::min_rate_hz && lfo.rate_hz <= Lfo::max_rate_hz)) {
-            invalid(member(value, "rate_hz"), "an LFO's rate is from 0.01 to 400 Hz");
-        }
+        const SettingReader reader(value);
+        Lfo::describe(lfo, reader);
         return lfo;
     }
 
