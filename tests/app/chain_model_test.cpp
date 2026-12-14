@@ -11,7 +11,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -358,4 +360,128 @@ TEST_CASE("An effect can be moved earlier or later in the chain", "[app][TRK-2]"
     CHECK(ids() == std::vector{original[1], original[2], original[0]});
     CHECK(rig.session.history().undo_name() == "Move Effect");
     CHECK_FALSE(rig.chain.move_effect(target, evenflow::engine::DeviceId{999}, 0).empty());
+}
+
+// ---- The effects that come with Evenflow (FX-1, FX-2) --------------------------
+
+namespace {
+
+constexpr std::size_t sides = evenflow::engine::UtilitySetting::sides;
+constexpr std::size_t phase_left = evenflow::engine::UtilitySetting::phase_left;
+constexpr std::size_t width = evenflow::engine::UtilitySetting::width;
+constexpr std::size_t gain = evenflow::engine::UtilitySetting::gain;
+
+// The chain of the Audio Track, with the utility on it.
+struct UtilityRig : Rig {
+    ChainModel::Target target;
+    evenflow::engine::DeviceId utility{};
+
+    UtilityRig()
+    {
+        session.grid().select_track(0);
+        target = chain.view().target;
+        REQUIRE(chain.add_effect(target, evenflow::engine::EffectKind::utility).empty());
+        utility = chain.view().effects.at(0).id;
+    }
+
+    double stored(std::size_t setting)
+    {
+        return session.project()
+            .tracks()
+            .at(0)
+            .device<evenflow::engine::EffectDevice>(utility)
+            ->values.at(setting);
+    }
+    ChainModel::EffectSettingView shown(std::size_t setting)
+    {
+        return chain.view().effects.at(0).settings.at(setting);
+    }
+};
+
+} // namespace
+
+TEST_CASE("An effect that comes with Evenflow is added with its settings", "[app][FX-1][FX-8]")
+{
+    UtilityRig rig;
+    CHECK(rig.session.history().undo_name() == "Add Effect");
+    const auto effect = rig.chain.view().effects.at(0);
+    CHECK(effect.built_in);
+    CHECK(effect.enabled);
+    CHECK(effect.status.text == "Utility");
+    CHECK(effect.status.state == InstrumentStatus::State::ready);
+    REQUIRE(effect.settings.size() == evenflow::engine::UtilitySetting::count);
+    CHECK(effect.settings[sides].choices
+          == std::vector<std::string>{"Stereo", "Left to both", "Right to both", "Swapped",
+                                      "Mono"});
+    CHECK(effect.settings[width].value == 100.0);
+    CHECK(effect.settings[width].control.unit == "%");
+    CHECK(effect.settings[gain].control.min_text == "-inf");
+    CHECK_FALSE(effect.settings[gain].modulated);
+
+    // A MIDI Track needs an Instrument first, as for a plugin.
+    rig.session.grid().select_track(rig.midi);
+    const auto midi = rig.chain.view().target;
+    CHECK_FALSE(rig.chain.add_effect(midi, evenflow::engine::EffectKind::utility).empty());
+    CHECK(rig.chain.choose_instrument(midi, choice_of(Kind::recorder_instrument)).empty());
+    CHECK(rig.chain.add_effect(midi, evenflow::engine::EffectKind::utility).empty());
+}
+
+TEST_CASE("The settings of an effect that comes with Evenflow are set", "[app][FX-2][UI-21]")
+{
+    UtilityRig rig;
+    const auto set = [&](std::size_t setting, double value, Gesture gesture = {}) {
+        return rig.chain.set_effect_setting(rig.target, rig.utility, setting, value, gesture);
+    };
+    CHECK(set(width, 150.0).empty());
+    CHECK(rig.stored(width) == 150.0);
+    CHECK(rig.session.history().undo_name() == "Change Width");
+    CHECK(set(width, 900.0).empty()); // held to what the control covers
+    CHECK(rig.stored(width) == 200.0);
+    CHECK(set(sides, 2.6).empty()); // the nearest choice
+    CHECK(rig.stored(sides) == 3.0);
+    CHECK(set(phase_left, 1.0).empty());
+    CHECK(rig.shown(phase_left).value == 1.0);
+
+    // The lowest of a level is silence.
+    CHECK(set(gain, rig.shown(gain).control.min).empty());
+    CHECK(rig.stored(gain) == -std::numeric_limits<double>::infinity());
+    CHECK(rig.shown(gain).value == rig.shown(gain).control.min);
+
+    // A drag is one step.
+    const Gesture drag = Gesture::start();
+    CHECK(set(gain, -6.0, drag).empty());
+    CHECK(set(gain, -3.0, drag).empty());
+    REQUIRE(rig.session.undo());
+    CHECK(rig.stored(gain) == -std::numeric_limits<double>::infinity());
+
+    CHECK_FALSE(set(gain, std::nan("")).empty());
+    CHECK_FALSE(set(99, 0.0).empty());
+    CHECK_FALSE(
+        rig.chain.set_effect_setting(rig.target, evenflow::engine::DeviceId{999}, gain, 0.0)
+            .empty());
+}
+
+TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed alike",
+          "[app][FX-1][TRK-2][TRK-3]")
+{
+    UtilityRig rig;
+    REQUIRE(rig.chain.add_effect(rig.target, choice_of(Kind::recorder_effect)).empty());
+    const auto plugin = rig.chain.view().effects.at(1);
+    CHECK_FALSE(plugin.built_in);
+    CHECK(plugin.settings.empty());
+
+    CHECK(rig.chain.move_effect(rig.target, rig.utility, 1).empty());
+    CHECK(rig.chain.view().effects.at(1).id == rig.utility);
+    CHECK(rig.chain.move_effect(rig.target, rig.utility, 0).empty());
+    CHECK(rig.chain.view().effects.at(0).id == rig.utility);
+
+    CHECK(rig.chain.set_device_enabled(rig.target, rig.utility, false).empty());
+    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
+    CHECK(rig.session.history().undo_name() == "Switch Device Off");
+
+    CHECK(rig.chain.remove_effect(rig.target, rig.utility).empty());
+    CHECK(rig.session.history().undo_name() == "Remove Effect");
+    REQUIRE(rig.chain.view().effects.size() == 1);
+    CHECK(rig.chain.view().effects.at(0).id == plugin.id);
+    CHECK_FALSE(rig.chain.remove_effect(rig.target, rig.utility).empty());
 }

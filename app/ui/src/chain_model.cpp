@@ -2,6 +2,8 @@
 
 #include <evenflow/app/chain_model.hpp>
 
+#include <evenflow/app/mixer_model.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -15,6 +17,17 @@ const char* const track_gone = "That track is no longer in the Project.";
 const char* const could_not = "That could not be done to this track.";
 
 const char* const effect_gone = "That effect is no longer in the chain.";
+// Why a track takes no audio effect; empty if it does.
+std::string effects_refused(const engine::Track& track)
+{
+    if (track.kind != engine::TrackKind::midi || track.instrument() != nullptr) {
+        return {};
+    }
+    return track.pitch_gate() != nullptr
+               ? "The pitch and gate device makes no audio for an effect to change."
+               : "Audio effects follow the Instrument: give this MIDI Track one first.";
+}
+
 const char* const no_pitch_gate = "That track has no pitch and gate device.";
 
 std::string quoted(const std::string& name)
@@ -130,6 +143,37 @@ ChainModel::CvOutputView ChainModel::output_among(const DevicePorts& available,
     return output;
 }
 
+ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) const
+{
+    const engine::EffectType& type = engine::effect_type(effect.effect);
+    EffectView view{.id = effect.id,
+                    .status = {InstrumentStatus::State::ready, std::string(type.name)},
+                    .enabled = effect.enabled,
+                    .built_in = true};
+    for (std::size_t n = 0; n < type.settings.size(); ++n) {
+        const engine::EffectSetting& setting = type.settings[n];
+        const engine::EffectSettingDestination destination{effect.id, n};
+        const engine::DestinationAmounts amounts = session_.project().amounts_to(destination);
+        EffectSettingView shown{.name = std::string(setting.name),
+                                .type = setting.type,
+                                .control = effect_setting_control(setting),
+                                .choices = {},
+                                .value = control_from_effect_setting(setting, effect.values[n]),
+                                .modulated = amounts.offsets,
+                                .driven = amounts.range};
+        for (const engine::EffectSettingChoice& choice : setting.choices) {
+            shown.choices.emplace_back(choice.name);
+        }
+        if (amounts.any()) {
+            if (const auto now = engine_.modulated_effect_setting(destination)) {
+                shown.modulated_value = control_from_effect_setting(setting, *now);
+            }
+        }
+        view.settings.push_back(std::move(shown));
+    }
+    return view;
+}
+
 ChainModel::View ChainModel::view() const
 {
     View view;
@@ -214,8 +258,15 @@ ChainModel::View ChainModel::view() const
     view.midi_output_ports = available.midi_outputs;
 
     view.takes_effects = !midi || track.instrument() != nullptr;
-    for (const engine::PluginDevice* const effect : track.effects()) {
-        view.effects.push_back({effect->id, status_of(*effect, missing, loading, crashed), effect->enabled});
+    for (const engine::Device& device : track.devices) {
+        if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
+            view.effects.push_back(view_of(*own));
+        } else if (engine::is_audio_effect(device)) {
+            const auto& plugin = std::get<engine::PluginDevice>(device);
+            view.effects.push_back({.id = plugin.id,
+                                    .status = status_of(plugin, missing, loading, crashed),
+                                    .enabled = plugin.enabled});
+        }
     }
 
     view.takes_cv_devices = !main;
@@ -585,32 +636,105 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
         if (!engine::is_audio_effect(*plugin)) {
             return quoted(choice.name) + " is not an audio effect.";
         }
-        if (track.kind == engine::TrackKind::midi && track.pitch_gate() != nullptr) {
-            return "The pitch and gate device makes no audio for an effect to change.";
-        }
-        if (track.kind == engine::TrackKind::midi && track.instrument() == nullptr) {
-            return "Audio effects follow the Instrument: give this MIDI Track one first.";
+        if (std::string refused = effects_refused(track); !refused.empty()) {
+            return refused;
         }
         (void)session_.project().add_plugin_effect(target.track, *plugin);
         return {};
     });
 }
 
+std::string ChainModel::add_effect(const Target& target, engine::EffectKind kind)
+{
+    return edit(target, "Add Effect", [&](const engine::Track& track) -> std::string {
+        if (std::string refused = effects_refused(track); !refused.empty()) {
+            return refused;
+        }
+        (void)session_.project().add_device(target.track, engine::EffectDevice::of(kind));
+        return {};
+    });
+}
+
+std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceId device,
+                                           std::size_t setting, double value, Gesture gesture)
+{
+    const engine::EffectSettingDestination destination{device, setting};
+    const engine::EffectSetting* const changed = session_.project().effect_setting(destination);
+    if (changed == nullptr) {
+        return effect_gone;
+    }
+    return change_device<engine::EffectDevice>(
+        target, device, "Change " + std::string(changed->name),
+        [&](engine::EffectDevice& effect) -> std::string {
+            if (std::isnan(value)) {
+                return "That is not a value.";
+            }
+            if (session_.project().amounts_to(destination).range) {
+                return "A Range mapping sets that.";
+            }
+            effect.values[setting] = effect_setting_from_control(*changed, value);
+            return {};
+        },
+        effect_gone, gesture, Delivery::mixer());
+}
+
+ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& setting)
+{
+    using Type = engine::EffectSetting::Type;
+    const bool level = setting.type == Type::decibels;
+    return {.min = level ? MixerModel::volume_floor_db : setting.min,
+            .max = setting.max,
+            .default_value = control_from_effect_setting(setting, setting.initial),
+            .unit = std::string(setting.unit),
+            .decimals = setting.decimals,
+            .min_text = level ? "-inf" : ""};
+}
+
+double ChainModel::control_from_effect_setting(const engine::EffectSetting& setting,
+                                               double value) noexcept
+{
+    return setting.type == engine::EffectSetting::Type::decibels
+               ? MixerModel::control_from_volume(value)
+               : value;
+}
+
+double ChainModel::effect_setting_from_control(const engine::EffectSetting& setting,
+                                               double value) noexcept
+{
+    using Type = engine::EffectSetting::Type;
+    if (setting.type == Type::decibels) {
+        return MixerModel::volume_from_control(std::min(value, setting.max));
+    }
+    const double held = std::clamp(value, setting.min, setting.max);
+    return setting.type == Type::number ? held : std::round(held);
+}
+
 std::string ChainModel::remove_effect(const Target& target, engine::DeviceId device)
 {
-    return remove_device<engine::PluginDevice>(target, device, "Remove Effect", effect_gone);
+    return edit(target, "Remove Effect", [&](const engine::Track& track) -> std::string {
+        const engine::Device* const effect = track.device(device);
+        if (effect == nullptr || !engine::is_audio_effect(*effect)) {
+            return effect_gone;
+        }
+        session_.project().remove_device(target.track, device);
+        return {};
+    });
 }
 
 std::string ChainModel::move_effect(const Target& target, engine::DeviceId device,
                                     std::size_t index)
 {
     return edit(target, "Move Effect", [&](const engine::Track& track) -> std::string {
-        const std::vector<const engine::PluginDevice*> effects = track.effects();
-        const auto found = std::ranges::find(effects, device, &engine::PluginDevice::id);
-        if (found == effects.end()) {
+        std::vector<engine::DeviceId> effects;
+        for (const engine::Device& one : track.devices) {
+            if (engine::is_audio_effect(one)) {
+                effects.push_back(engine::id_of(one));
+            }
+        }
+        if (std::ranges::find(effects, device) == effects.end()) {
             return effect_gone;
         }
-        const engine::DeviceId there = effects[std::min(index, effects.size() - 1)]->id;
+        const engine::DeviceId there = effects[std::min(index, effects.size() - 1)];
         if (there == device) {
             return {}; // where it is
         }
@@ -626,12 +750,16 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
 std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceId device,
                                            bool enabled)
 {
-    return change_device<engine::PluginDevice>(
-        target, device, enabled ? "Switch Device On" : "Switch Device Off",
-        [&](engine::PluginDevice& plugin) -> std::string {
-            plugin.enabled = enabled;
-            return {};
-        });
+    const auto switch_it = [enabled](auto& changed) -> std::string {
+        changed.enabled = enabled;
+        return {};
+    };
+    const char* const name = enabled ? "Switch Device On" : "Switch Device Off";
+    const engine::Track* const track = find(target);
+    if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
+        return change_device<engine::EffectDevice>(target, device, name, switch_it);
+    }
+    return change_device<engine::PluginDevice>(target, device, name, switch_it);
 }
 
 std::string ChainModel::reload_plugin(const Target& target, engine::DeviceId device)

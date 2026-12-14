@@ -7,6 +7,7 @@
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -175,12 +176,33 @@ public:
         [[nodiscard]] double value(PitchGateSetting setting) const noexcept;
     };
 
-    // An audio effect on the track.
+    // A setting of an effect that comes with Evenflow (FX-2). Its values are those
+    // its control shows (effect_setting_control()).
+    struct EffectSettingView {
+        using Type = engine::EffectSetting::Type;
+        std::string name;
+        Type type = Type::number;
+        ControlSpec control;
+        // What a list is chosen from: its value is the place in here, from 0.
+        std::vector<std::string> choices;
+        double value = 0.0;
+        // Offsets move it, or a Range mapping sets it in place of the control
+        // (MOD-5, MOD-6); and the value now, once the engine has played it.
+        bool modulated = false;
+        bool driven = false;
+        std::optional<double> modulated_value = std::nullopt;
+    };
+
+    // An audio effect on the track: a plugin, or one that comes with Evenflow.
     struct EffectView {
         engine::DeviceId id{};
         InstrumentStatus status;
         // Switched on (TRK-3). Off, it passes the track's audio through.
         bool enabled = true;
+        // It comes with Evenflow: `status` is its name, and it has these settings,
+        // where a plugin has parameters and an editor.
+        bool built_in = false;
+        std::vector<EffectSettingView> settings = {};
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).
@@ -284,10 +306,25 @@ public:
     // The control of a setting: its range, default and unit (UI-21).
     [[nodiscard]] static ControlSpec pitch_gate_control(PitchGateSetting setting);
 
-    // ---- Audio effects (TRK-1, PLG-4) ---------------------------------------
+    // ---- Audio effects (TRK-1, PLG-4, FX-1) ---------------------------------
 
-    // Adds an audio effect at the end of the track's chain.
+    // Adds a plugin, or an effect that comes with Evenflow, at the end of the
+    // track's chain.
     std::string add_effect(const Target& target, const EffectChoice& choice);
+    std::string add_effect(const Target& target, engine::EffectKind kind);
+    // Sets the setting at this place of an effect that comes with Evenflow, as
+    // its control shows it, held to what the control covers; a switch or a list
+    // goes to the nearest choice. Heard at once, so a drag needs no interval.
+    // Refused while a Range mapping drives it (MOD-5).
+    std::string set_effect_setting(const Target& target, engine::DeviceId device,
+                                   std::size_t setting, double value, Gesture gesture = {});
+    // The control of a setting: its range, default and unit (UI-21), and how its
+    // values stand for the document's: the lowest of a level is silence.
+    [[nodiscard]] static ControlSpec effect_setting_control(const engine::EffectSetting& setting);
+    [[nodiscard]] static double control_from_effect_setting(const engine::EffectSetting& setting,
+                                                            double value) noexcept;
+    [[nodiscard]] static double effect_setting_from_control(const engine::EffectSetting& setting,
+                                                            double value) noexcept;
     std::string remove_effect(const Target& target, engine::DeviceId device);
     // Moves the effect to position `index` of the track's effects (TRK-2);
     // an index past the end is the end. Playing audio goes on while it moves.
@@ -395,6 +432,8 @@ private:
                                              const std::vector<engine::DeviceId>& missing,
                                              const std::vector<engine::DeviceId>& loading,
                                              const std::vector<engine::DeviceId>& crashed) const;
+
+    [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
 
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.

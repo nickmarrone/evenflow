@@ -54,5 +54,7 @@ private:
 // the control disabled, for one that a Range mapping drives (MOD-5). Without
 // either, the label is hidden.
 void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, bool driven);
+// The same for a switch or a list, which has no track to colour.
+void show_modulation(juce::Component& control, juce::Label& value, bool modulated, bool driven);
 
 } // namespace evenflow::app

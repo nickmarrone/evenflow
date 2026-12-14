@@ -266,6 +266,23 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     app.wait_for({"Chain", "component:Voice 1", "Added to the pitch"});
 }
 
+TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD-1][FX-2][FX-8]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings});
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Chain", settings, "Map Gain"}, "Audio 1: Gain (Utility)");
+    app.wait_for({"Chain", settings, "Gain now"});
+    map(app, "LFO 1", {"Chain", settings, "Map Sides"}, "Audio 1: Sides (Utility)", 2);
+    app.wait_for({"Chain", settings, "Sides now"});
+    app.wait_gone({"Chain", settings, "Map Gain"});
+}
+
 TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
           "[ui][PLG-20][PLG-21][MOD-9][serial]")
 {
