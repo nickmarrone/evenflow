@@ -1,0 +1,32 @@
+# Project, window and performance
+
+## Project
+
+- **PRJ-40** A Project made in milestone 1 opens with the same tracks, clips and mappings, and sounds the same. What this milestone adds to the document is optional, and the document's schema version stays as it is.
+- **PRJ-41** Everything this milestone adds is saved, autosaved, undone and redone as the rest is ([Projects, saving and undo](../m1/08-project.md)), save for what its file calls not saved or not an undo step.
+- **PRJ-42** Copying, pasting and duplicating work for devices, Stacks, Layers, Modulators, tracks and Groups, within a Project. Where the thing pasted brings a plugin, it comes with that plugin's state.
+
+## Window
+
+- **UI-30** The Grid shows Groups as columns that can be folded ([GRP-5](02-routing.md)), with their tracks beside them; Returns stand to the right of the tracks, left of Main.
+- **UI-31** Each mixer strip shows the track's Sends, its output, and, on Audio Tracks, its input. Each of these rows can be hidden for all strips at once. Pre-fader Sends look different from post-fader ones.
+- **UI-32** The detail area shows a Stack as a list of its Layers with their strips and zones, the chain of the selected Layer, and the Stack's Macros and Modulators. A path at the top says which Stack in which Stack is shown, and leads back out.
+- **UI-33** Zones of keys, velocities and the Layer Selector are edited by dragging, over a keyboard strip or a ruler, and by typing ([UI-21](../m1/10-ui.md)).
+- **UI-34** Each Modulator has a display of its output over time, with a moving mark; for a per-voice one, a mark for each voice.
+- **UI-35** A Slot shows its clip's launch mode when it is not Trigger, whether it has a Next Action, and its stop mark when it is empty. A playing clip with a Next Action shows how long it is until the action is due.
+- **UI-36** The clip's detail area has a section for launching: mode, quantization, Legato and Next Action. The selected Scene has one for its tempo, time signature and Next Action.
+- **UI-37** The modulation panel shows for each Amount whether it is per voice or mono ([VOX-5](04-modulators.md)), and how late it is, if it is ([FOL-7](04-modulators.md)).
+- **UI-38** As in milestone 1, the window is plain: everything is reachable and legible, and Evenflow's own look comes later. Every action added here can be reached by mouse ([UI-20](../m1/10-ui.md)), and is listed in the [window tests](../../../tests/ui/controls.md).
+
+## Performance
+
+On the development machine of [PERF-1](../m1/01-engine-and-audio-io.md), at 48 kHz and 128 frames:
+
+- **PERF-4** 64 Audio Tracks in 8 Groups, each track with a stretched clip, a parametric EQ and a compressor, and Sends to 4 Returns with a reverb or a delay each, play without dropouts *(proposed)*.
+- **PERF-5** 64 voices with two per-voice envelopes and one per-voice LFO each, every one driving a Destination, cost less than 10 % of one core, not counting the plugin *(proposed)*.
+- **PERF-6** One parametric EQ with eight bands costs less than 0.5 %, a compressor less than 0.3 %, and a reverb less than 2 % of one core *(proposed)*.
+- **PERF-7** With nothing of this milestone in use, a Project costs no more than it did in milestone 1, within 5 %.
+
+## Open points
+
+1. **The schema version** (PRJ-40). An Evenflow of milestone 1 would open a Project with Groups and drop them on saving, without a warning. *Recommendation:* accept that, as there has been no release; raise the version with the first change that an older version would misread, or before the first release.

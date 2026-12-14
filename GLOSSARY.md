@@ -29,6 +29,9 @@ _Avoid_: Clip slot
 A rule for what plays after a clip in the Grid.
 _Avoid_: Follow action
 
+**Run**:
+The unbroken group of filled Slots on one track that a Next Action chooses from.
+
 ### Time
 
 **Transport**:
@@ -70,6 +73,9 @@ An envelope inside a Grid clip that sets a parameter's Base Value while the clip
 An envelope inside a clip that is a Modulation Source, offsetting a parameter while the clip plays.
 _Avoid_: Clip envelope (ambiguous between the two kinds)
 
+**Tap Point**:
+A place in a track where its signal can be taken for use elsewhere: before its effects, after them, or after its strip.
+
 ### Devices
 
 **Device**:
@@ -89,6 +95,14 @@ _Avoid_: Rack
 **Layer**:
 One parallel chain inside a Stack.
 
+**Layer Selector**:
+A Stack's parameter that decides, through a zone on each Layer, which Layers play.
+_Avoid_: Chain selector
+
+**Sidechain**:
+A second signal that a Device or Modulator listens to, to decide what to do with its own.
+_Avoid_: Key input
+
 **Plugin**:
 A third-party Device in VST3, CLAP, AU or LV2 format.
 
@@ -105,6 +119,9 @@ A Modulation Source that generates its own signal: LFO, envelope, follower or st
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.
+
+**Voice**:
+One note played by an Instrument, from its start until its sound has ended. A Modulator that is *per voice* has a copy for each.
 
 **Destination**:
 A parameter, plugin parameter, CV output, the pitch of a voice sent as CV or Modulation Amount that a Modulation Source drives.

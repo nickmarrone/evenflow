@@ -1,0 +1,46 @@
+# Stacks, Layers and Macros
+
+A Stack holds parallel chains, its Layers, and is used in a chain as one item.
+
+## Stacks
+
+- **STK-1** There are two kinds. An *Instrument Stack* stands where an Instrument does: each Layer has MIDI effects, at most one Instrument, and audio effects, as a MIDI Track's chain does ([TRK-1](../m1/05-tracks-and-mixer.md)). An *Effect Stack* stands where an audio effect does, on any track, Group, Return or Main, and its Layers hold audio effects only. CV devices can sit in either kind, but not on Main ([MIX-7](../m1/05-tracks-and-mixer.md)).
+- **STK-2** *Stack these* turns the selected neighbouring devices of a chain into a Stack with one Layer that holds them. The sound and every mapping stay as they were. *Unstack* puts the devices of a Stack with one Layer back into the chain; with several Layers it is not offered *(proposed)*.
+- **STK-3** A Stack goes wherever a device does: it can be moved, copied, switched off ([TRK-3](../m1/05-tracks-and-mixer.md)) and removed, and has a name and a colour. A Layer may hold further Stacks, to any depth.
+- **STK-4** The Layers of a Stack process the same input side by side, may run on different cores ([RT-3](../m1/01-engine-and-audio-io.md)), and their outputs are summed ([SIG-4](../m1/01-engine-and-audio-io.md)). They are lined up with each other when their latencies differ ([LAT-4](02-routing.md)).
+- **STK-5** Layers can be added, removed, duplicated, reordered, named and coloured. Adding a Layer to an Effect Stack adds an empty one, which passes its input through unchanged; that is also how to blend an effect with the dry sound. A Layer without an Instrument in an Instrument Stack is silent. A Stack with no Layers at all passes its input through, and an Instrument Stack without Layers is silent *(proposed)*.
+
+## Layer strips
+
+- **STK-10** Each Layer has volume, pan, mute, solo and a meter, with the ranges and rules of a track's ([MIX-1](../m1/05-tracks-and-mixer.md) to [MIX-8](../m1/05-tracks-and-mixer.md)). Volume, pan and mute are Destinations.
+- **STK-11** Soloing a Layer silences the others in its own Stack and nothing else.
+
+## Which Layers play
+
+- **STK-20** Each Layer of an Instrument Stack has a *key zone* and a *velocity zone*: a lowest and a highest note number, and a lowest and a highest velocity, both included. The whole range by default. A note goes to every Layer whose zones it is in.
+- **STK-21** Each side of a zone may have a *fade*, inside the zone, over which the velocity passed on rises from 1 to the note's own, for crossing from one Layer to the next. Default none *(proposed)*.
+- **STK-22** Every Stack has a *Layer Selector*, a whole number from 0 to 127, default 0, and each Layer a *selector zone* with fades, the whole range by default. A Layer plays while the selector is in its zone. The selector is a Destination, so a Macro or any other Source can move through the Layers.
+- **STK-23** In an Instrument Stack, the selector and the zones decide where a note goes when it starts. A note already sounding plays to its end where it started, and its note-off always goes there too.
+- **STK-24** In an Effect Stack, the selector opens and closes the input of each Layer, with the fade as its level, in a few milliseconds and without a click; a Layer that closes rings out *(proposed)*.
+- **STK-25** A Layer whose input is closed and which has rung out uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
+- **STK-26** *Spread selector zones* gives each Layer an equal part of the range, in order, as one undo step *(proposed)*.
+
+## Macros
+
+- **MAC-1** A Stack has Macros: controls that are unipolar Modulation Sources, from 0 to 100 %. A new Stack has 8, and can have 0 to 16 *(proposed)*.
+- **MAC-2** A Macro has a name, a colour, a value and a default value. Its name is by default that of the first Destination mapped to it.
+- **MAC-3** Mapping a Macro works as mapping any Source does ([MOD-10](../m1/09-modulation.md)), and makes a Range mapping over the Destination's whole range. If the Macro had no mappings yet, it moves to where the Destination's value stays as it is *(proposed)*.
+- **MAC-4** A Macro's value is itself a Destination: a Modulator can move it, and a Macro of an outer Stack can drive one of an inner Stack.
+- **MAC-5** Moving a Macro moves what it drives within the same block, sample by sample and without steps, as a control does.
+- **MAC-6** Macros are shown with their Stack, and on the track's strip area when the Stack is the first one of its track's chain *(proposed)*.
+
+## Modulators in Stacks
+
+- **STK-30** A Stack may have Modulators of its own ([MOD-17](04-modulators.md)). They go with it when it is moved, copied, saved as a preset or removed.
+- **STK-31** Macros and Modulators of a Stack may drive anything in the Project, as any Source may ([MOD-11](../m1/09-modulation.md)). Copying a Stack copies the mappings that stay inside it, to the copies; mappings from it to the outside are not copied, so that a copy never moves something else's controls *(proposed)*.
+
+## Open points
+
+1. **Number of Macros** (MAC-1). *Recommendation:* 8 by default and at most 16; more than fit on a controller are better split over inner Stacks.
+2. **Where a new Macro mapping starts** (MAC-3). *Recommendation:* as written, so mapping never changes the sound. The second Destination of a Macro has to jump, since the Macro already has a value; the jump is undoable.
+3. **Saving several settings of all Macros and moving between them.** Not in the outline. *Recommendation:* not now; the A/B states of [DEV-1](05-devices-and-presets.md) cover the need to compare two.

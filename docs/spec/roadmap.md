@@ -17,6 +17,8 @@ A plain UI on Linux, Grid only. Detailed in [m1/](m1/README.md).
 
 ## Milestone 2: mixing and devices
 
+Detailed in [m2/](m2/README.md), for review.
+
 - Groups, Returns, Sends, sidechain inputs, track output routing to hardware outputs.
 - Stacks with Layers and Macros.
 - The remaining Modulators: envelope, follower, step sequencer; per-voice modulation.
