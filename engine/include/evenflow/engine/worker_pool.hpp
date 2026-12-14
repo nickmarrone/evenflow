@@ -17,6 +17,11 @@
 // blocks. A run wakes only workers the thread limit lets in.
 // No task outlives its run, so a render graph can be swapped or freed, and
 // the engine stopped, between any two runs.
+//
+// The audio thread can also leave the workers tasks to do while it goes on
+// (leave()), such as work the next block will need (ADR 0016). They are a job
+// of their own beside the runs', and a worker takes a run's tasks before them.
+// The audio thread never waits for one that has not begun: it takes them back.
 
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -50,7 +55,8 @@ public:
     // system cannot give the workers a wake-up (macOS before 14.4), the pool
     // has no workers and every task runs on the calling thread.
     explicit WorkerPool(std::size_t threads);
-    // Stops and joins the workers. No run() may be in progress.
+    // Stops and joins the workers, once they are done with what they were left
+    // and have begun. No run() may be in progress.
     ~WorkerPool();
     WorkerPool(const WorkerPool&) = delete;
     WorkerPool& operator=(const WorkerPool&) = delete;
@@ -99,6 +105,24 @@ public:
              .context = &waits});
     }
 
+    // Audio thread: leaves the workers `body(index)` for each index below
+    // `count` and returns at once; this thread does none of them. A task may
+    // never be begun: with no workers, or where there is no time before
+    // take_back(), and nothing beyond the first 65535 is. `body` must stay valid
+    // until wait_for_left(). What was left before is taken back and waited for.
+    template <typename Body>
+    void leave(std::size_t count, Body& body) noexcept EVENFLOW_REALTIME
+    {
+        leave(count, &call<Body>, &body);
+    }
+    // Audio thread: has the workers begin none of the tasks that were left and that
+    // they have not begun, and returns at once.
+    void take_back() noexcept EVENFLOW_REALTIME;
+    // Audio thread: takes back what was left, and returns once the workers are done
+    // with what they had begun. Then none of them touches anything that was left.
+    // Also from the thread that prepares or stops the engine, while no block runs.
+    void wait_for_left() noexcept EVENFLOW_REALTIME;
+
 private:
     // Told when the calling thread is out of tasks; `call` may be null.
     struct Waiting {
@@ -122,26 +146,43 @@ private:
     // published in parts.
     static constexpr std::size_t job_capacity = 0xffff;
 
+    // A job as the workers see it: its tasks are taken one by one through one
+    // atomic word.
+    struct Offer {
+        // (number of the job << 32) | (count << 16) | next task. Only the audio
+        // thread publishes a job; anyone takes a task by moving `next` on.
+        alignas(64) std::atomic<std::uint64_t> claim{0};
+        // Tasks of the job published that are done.
+        alignas(64) std::atomic<std::uint32_t> done{0};
+        // Written by the audio thread before it publishes, read only by whoever
+        // took a task of that job; never rewritten while one is being run.
+        Job job;
+        std::uint32_t jobs = 0; // audio thread
+
+        // Publishes `next_job`. Every task taken of the last one must be done.
+        void publish(const Job& next_job, std::size_t count) noexcept EVENFLOW_REALTIME;
+        // Takes the next task, if any is left, and runs it.
+        bool take_one() noexcept EVENFLOW_REALTIME;
+        // Lets no more tasks be taken. Returns how many were.
+        std::size_t close() noexcept EVENFLOW_REALTIME;
+        // Whether there is a task nobody has taken.
+        [[nodiscard]] bool work_left() const noexcept;
+        // Waits, without a system call, until `count` tasks are done.
+        void wait_for(std::size_t count) const noexcept EVENFLOW_REALTIME;
+    };
+
     void run(std::size_t count, Task task, void* context, Waiting waiting) noexcept
         EVENFLOW_REALTIME;
+    void leave(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME;
     void run_part(std::size_t offset, std::size_t count, Task task, void* context,
                   Waiting waiting) noexcept EVENFLOW_REALTIME;
-    // Takes the next task of the job published, if any is left, and runs it.
-    bool take_one() noexcept EVENFLOW_REALTIME;
-    // Whether the job published has a task nobody has taken.
-    [[nodiscard]] bool work_left() const noexcept;
+    // Wakes those of the first `helpers` workers that sleep.
+    void wake(std::size_t helpers) noexcept EVENFLOW_REALTIME;
     // A worker's life: `index` is its place among the workers, from 0.
     void work(std::size_t index) noexcept;
 
-    // (run << 32) | (count << 16) | next task. Only the audio thread
-    // publishes a job; anyone takes a task by moving `next` on.
-    alignas(64) std::atomic<std::uint64_t> claim_{0};
-    // Tasks of the job published that are done.
-    alignas(64) std::atomic<std::uint32_t> done_{0};
-    // Written by the audio thread before it publishes, read only by whoever
-    // took a task of that job; never rewritten while one is being run.
-    Job job_;
-    std::uint32_t runs_ = 0; // audio thread
+    Offer run_;  // the run in progress
+    Offer left_; // what the workers were left with
     alignas(64) std::atomic<std::size_t> active_{1};
     std::atomic<bool> stopping_{false};
     // How long a block lasts, for the priority asked for; 0 for none.

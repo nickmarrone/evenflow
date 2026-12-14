@@ -3,15 +3,13 @@
 #include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
+#include "spin_pause.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
-
-#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86) || defined(_M_ARM64))
-#include <intrin.h>
-#endif
 
 namespace evenflow::engine {
 
@@ -19,25 +17,10 @@ namespace {
 
 constexpr std::uint64_t field_mask = 0xffff;
 
-constexpr std::uint64_t pack(std::uint32_t run, std::size_t count, std::size_t next) noexcept
+constexpr std::uint64_t pack(std::uint32_t job, std::size_t count, std::size_t next) noexcept
 {
-    return (std::uint64_t{run} << 32U) | (static_cast<std::uint64_t>(count) << 16U)
+    return (std::uint64_t{job} << 32U) | (static_cast<std::uint64_t>(count) << 16U)
            | static_cast<std::uint64_t>(next);
-}
-
-// Tells the processor this thread is spinning, so a sibling hyperthread gets
-// the core meanwhile. A hint only.
-inline void spin_pause() noexcept EVENFLOW_REALTIME
-{
-#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-    _mm_pause();
-#elif defined(_MSC_VER) && defined(_M_ARM64)
-    __yield();
-#elif defined(__x86_64__) || defined(__i386__)
-    __builtin_ia32_pause();
-#elif defined(__aarch64__) || defined(__arm__)
-    __asm__ __volatile__("yield");
-#endif
 }
 
 // How long a sleeping worker waits before it looks at the stop flag again.
@@ -84,6 +67,7 @@ WorkerPool::WorkerPool(std::size_t threads)
 
 WorkerPool::~WorkerPool()
 {
+    wait_for_left();
     stopping_.store(true, std::memory_order_release);
     for (std::size_t n = 0; n < workers_.size(); ++n) {
         sleepers_[n].wake.post();
@@ -129,12 +113,40 @@ void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void
         }
         return;
     }
-    // Every task of the last job is done (that run waited for them), so
-    // nobody reads job_ now: a task is taken only through claim_, and it
-    // offers none until the store below.
-    job_ = Job{.task = task, .context = context, .offset = offset};
-    done_.store(0, std::memory_order_relaxed);
-    claim_.store(pack(++runs_, count, 0), std::memory_order_seq_cst);
+    run_.publish(Job{.task = task, .context = context, .offset = offset}, count);
+    wake(helpers);
+    while (run_.take_one()) {
+    }
+    if (waiting.call != nullptr) {
+        waiting.call(waiting.context);
+    }
+    // What is left is being run by workers that took it.
+    run_.wait_for(count);
+}
+
+void WorkerPool::leave(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME
+{
+    wait_for_left();
+    const std::size_t helpers = std::min(active_.load(std::memory_order_relaxed) - 1, count);
+    if (helpers == 0) {
+        return;
+    }
+    left_.publish(Job{.task = task, .context = context}, std::min(count, job_capacity));
+    wake(helpers);
+}
+
+void WorkerPool::take_back() noexcept EVENFLOW_REALTIME
+{
+    (void)left_.close();
+}
+
+void WorkerPool::wait_for_left() noexcept EVENFLOW_REALTIME
+{
+    left_.wait_for(left_.close());
+}
+
+void WorkerPool::wake(std::size_t helpers) noexcept EVENFLOW_REALTIME
+{
     // The first `helpers` workers are the ones the limit lets in. Only those
     // asleep need waking; one awake finds the job by itself (see work()).
     for (std::size_t n = 0; n < helpers; ++n) {
@@ -142,21 +154,20 @@ void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void
             sleepers_[n].wake.post();
         }
     }
-    while (take_one()) {
-    }
-    if (waiting.call != nullptr) {
-        waiting.call(waiting.context);
-    }
-    // What is left is being run by workers that took it: wait for them,
-    // without a system call.
-    while (done_.load(std::memory_order_acquire) != count) {
-        spin_pause();
-    }
 }
 
-bool WorkerPool::take_one() noexcept EVENFLOW_REALTIME
+void WorkerPool::Offer::publish(const Job& next_job, std::size_t count) noexcept EVENFLOW_REALTIME
 {
-    std::uint64_t state = claim_.load(std::memory_order_acquire);
+    // Every task of the last job is done, so nobody reads `job` now: a task is
+    // taken only through `claim`, and it offers none until the store below.
+    job = next_job;
+    done.store(0, std::memory_order_relaxed);
+    claim.store(pack(++jobs, count, 0), std::memory_order_seq_cst);
+}
+
+bool WorkerPool::Offer::take_one() noexcept EVENFLOW_REALTIME
+{
+    std::uint64_t state = claim.load(std::memory_order_acquire);
     std::uint64_t next = 0;
     for (;;) {
         next = state & field_mask;
@@ -165,23 +176,45 @@ bool WorkerPool::take_one() noexcept EVENFLOW_REALTIME
             return false;
         }
         // Succeeds only if the job is still the one read, with this task
-        // still free: then job_ holds its task, and keeps it until done_
+        // still free: then `job` holds its task, and keeps it until `done`
         // counts it.
-        if (claim_.compare_exchange_weak(state, state + 1, std::memory_order_acq_rel,
-                                         std::memory_order_acquire)) {
+        if (claim.compare_exchange_weak(state, state + 1, std::memory_order_acq_rel,
+                                        std::memory_order_acquire)) {
             break;
         }
     }
-    const Job& job = job_;
     job.task(job.context, job.offset + static_cast<std::size_t>(next));
-    done_.fetch_add(1, std::memory_order_release);
+    done.fetch_add(1, std::memory_order_release);
     return true;
 }
 
-bool WorkerPool::work_left() const noexcept
+std::size_t WorkerPool::Offer::close() noexcept EVENFLOW_REALTIME
 {
-    const std::uint64_t state = claim_.load(std::memory_order_seq_cst);
+    // The count becomes the tasks taken so far, so closing again says the same.
+    std::uint64_t state = claim.load(std::memory_order_acquire);
+    for (;;) {
+        const std::uint64_t taken = state & field_mask;
+        const std::uint64_t closed =
+            pack(static_cast<std::uint32_t>(state >> 32U), taken, taken);
+        if (state == closed
+            || claim.compare_exchange_weak(state, closed, std::memory_order_acq_rel,
+                                           std::memory_order_acquire)) {
+            return static_cast<std::size_t>(taken);
+        }
+    }
+}
+
+bool WorkerPool::Offer::work_left() const noexcept
+{
+    const std::uint64_t state = claim.load(std::memory_order_seq_cst);
     return (state & field_mask) < ((state >> 16U) & field_mask);
+}
+
+void WorkerPool::Offer::wait_for(std::size_t count) const noexcept EVENFLOW_REALTIME
+{
+    while (done.load(std::memory_order_acquire) != count) {
+        spin_pause();
+    }
 }
 
 void WorkerPool::work(std::size_t index) noexcept
@@ -205,16 +238,17 @@ void WorkerPool::work(std::size_t index) noexcept
         // stays out.
         const bool taking = index + 1 < active_.load(std::memory_order_relaxed);
         if (taking) {
-            while (take_one()) {
+            // A run has the audio thread waiting, so its tasks go first.
+            while (run_.take_one() || left_.take_one()) {
             }
         }
-        // Marked asleep before it looks for a job one last time, and
-        // run_part() publishes a job before it looks for sleepers: so either
-        // this sees the job or the run wakes it (both seq_cst).
+        // Marked asleep before it looks for a job one last time, and a job is
+        // published before wake() looks for sleepers: so either this sees the
+        // job or wake() sees it asleep (both seq_cst).
         Sleeper& sleeper = sleepers_[index];
         sleeper.sleeping.store(true, std::memory_order_seq_cst);
         const Clock::time_point idle = Clock::now();
-        if (!taking || !work_left()) {
+        if (!taking || !(run_.work_left() || left_.work_left())) {
             (void)sleeper.wake.wait_for(idle_wait);
         }
         sleeper.sleeping.store(false, std::memory_order_seq_cst);
