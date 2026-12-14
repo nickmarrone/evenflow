@@ -31,6 +31,11 @@ public:
         }
     }
 
+    void effect(std::string_view, EffectKind, const std::vector<double>& values) noexcept
+    {
+        bytes += values.capacity() * sizeof(double);
+    }
+
     // The rest are held in the Device.
     template <typename... Rest>
     void number(const Rest&...) const noexcept {}

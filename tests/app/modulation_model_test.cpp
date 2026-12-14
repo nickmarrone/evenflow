@@ -293,6 +293,48 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
     CHECK(rig.amounts().size() == 2);
 }
 
+TEST_CASE("Clicking a setting of Evenflow's own effect maps an Offset to it",
+          "[app][MOD-10][FX-2]")
+{
+    Rig rig;
+    using evenflow::engine::EffectDevice;
+    using evenflow::engine::EffectKind;
+    using evenflow::engine::EffectSettingDestination;
+    using evenflow::engine::UtilitySetting;
+    evenflow::engine::Project& project = rig.session.project();
+    const auto bass = project.add_device(rig.id(rig.second), EffectDevice::of(EffectKind::utility));
+    const auto main =
+        project.add_device(evenflow::engine::main_track, EffectDevice::of(EffectKind::utility));
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_effect_setting(bass, UtilitySetting::gain).empty());
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_effect_setting(main, UtilitySetting::phase_left).empty());
+
+    auto amounts = rig.modulation.view().amounts;
+    REQUIRE(amounts.size() == 2);
+    CHECK(amounts[0].destination == "Bass: Gain (Utility)");
+    CHECK(amounts[1].destination == "Main: Phase Left (Utility)");
+    // A switch moves only over its whole travel.
+    CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
+    CHECK(rig.amounts()[1].strength == 1.0);
+
+    // A Range mapping of a level is set in dB, down to silence.
+    const auto range = evenflow::engine::ModulationMode::range;
+    REQUIRE(rig.modulation.set_mode(amounts[0].id, range).empty());
+    amounts = rig.modulation.view().amounts;
+    CHECK(amounts[0].minimum_control.unit == "dB");
+    CHECK(amounts[0].minimum_control.max == 24.0);
+    REQUIRE(rig.modulation.set_minimum(amounts[0].id, -12.0).empty());
+    CHECK(rig.modulation.view().amounts[0].minimum == -12.0);
+
+    project.remove_device(rig.id(rig.second), bass);
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_effect_setting(bass, UtilitySetting::gain).empty());
+}
+
 TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-5][MOD-2]")
 {
     Rig rig;

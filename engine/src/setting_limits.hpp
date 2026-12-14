@@ -5,6 +5,7 @@
 // one and whoever reads one from a document refuse the same values in the same
 // words. Internal.
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include "json.hpp"
@@ -97,6 +98,25 @@ public:
         count(key, items.size(), most);
         for (const Item& item : items) {
             Item::describe(item, *this);
+        }
+    }
+
+    void effect(std::string_view key, EffectKind effect, const std::vector<double>& values) const
+    {
+        const EffectType& type = effect_type(effect);
+        if (values.size() != type.settings.size()) {
+            refuse_(key, quoted(key) + " must have a value for each of its settings");
+        }
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            value(type.settings[n], values[n]);
+        }
+    }
+
+    // One value of an effect's setting.
+    void value(const EffectSetting& setting, double value) const
+    {
+        if (const auto refused = setting.refusal(value)) {
+            refuse_(setting.key, *refused);
         }
     }
 

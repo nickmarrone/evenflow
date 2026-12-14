@@ -79,6 +79,9 @@ add_executable(evenflow_tests
     engine/delay_line_test.cpp
     engine/destination_values_test.cpp
     engine/devices_test.cpp
+    engine/effect_document_test.cpp
+    engine/utility_effect_test.cpp
+    engine/effect_playback_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/graphs_in_play_test.cpp
@@ -152,6 +155,7 @@ add_executable(evenflow_tests
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp
     plugins/latency_compensation_test.cpp
+    plugins/effect_chain_test.cpp
     plugins/main_effects_playback_test.cpp
     plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp

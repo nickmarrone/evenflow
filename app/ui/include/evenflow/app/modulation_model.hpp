@@ -199,6 +199,9 @@ public:
     std::string click_track_send(engine::TrackId track, engine::TrackId to);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
+    // The same for the setting at this place of an effect that comes with
+    // Evenflow (FX-2).
+    std::string click_effect_setting(engine::DeviceId device, std::size_t setting);
     // The same for the pitch of a voice, counted from 0 (CV-17).
     std::string click_voice_pitch(engine::DeviceId device, std::size_t voice);
     // The same for a plugin's parameter, by the plugin's id for it. Refused on one

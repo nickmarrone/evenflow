@@ -15,6 +15,8 @@ add_library(evenflow_engine
     src/destination_values.cpp
     src/devices.cpp
     src/durable_file.cpp
+    src/effects.cpp
+    src/effect_node.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/high_quality_voice.cpp
@@ -60,6 +62,7 @@ add_library(evenflow_engine
     src/track_notes.cpp
     src/track_player.cpp
     src/transport.cpp
+    src/utility_effect.cpp
     src/version.cpp
     src/waveform_overview.cpp
     src/worker_pool.cpp

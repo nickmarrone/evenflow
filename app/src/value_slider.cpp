@@ -39,7 +39,7 @@ double ValueSlider::getValueFromText(const juce::String& text)
     return parsed.value();
 }
 
-void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, bool driven)
+void show_modulation(juce::Component& control, juce::Label& value, bool modulated, bool driven)
 {
     value.setVisible(modulated || driven);
     value.setColour(juce::Label::textColourId,
@@ -48,6 +48,11 @@ void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, b
                             : "The value now, as its modulation moves it");
     control.setEnabled(!driven);
     control.setAlpha(driven ? 0.55f : 1.0f);
+}
+
+void show_modulation(ValueSlider& control, juce::Label& value, bool modulated, bool driven)
+{
+    show_modulation(static_cast<juce::Component&>(control), value, modulated, driven);
     control.setColour(juce::Slider::trackColourId,
                       driven      ? juce::Colours::darkviolet
                       : modulated ? juce::Colours::darkcyan

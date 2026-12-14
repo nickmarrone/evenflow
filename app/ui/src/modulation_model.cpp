@@ -81,9 +81,15 @@ const engine::CvLevelDevice* level_device(const engine::Project& project, engine
 
 // A volume's control has a lowest value that stands for silence, a pan's and a
 // strength's are in percent, and a mute's is 0 or 1; a level's value is the
-// voltage itself.
-double control_from_setting(const engine::ModulationDestination& destination, double setting)
+// voltage itself. An effect's settings say for themselves.
+double control_from_setting(const engine::Project& project,
+                            const engine::ModulationDestination& destination, double setting)
 {
+    if (const auto* const of = std::get_if<engine::EffectSettingDestination>(&destination)) {
+        const engine::EffectSetting* const found = project.effect_setting(*of);
+        return found != nullptr ? ChainModel::control_from_effect_setting(*found, setting)
+                                : setting;
+    }
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
         return MixerModel::control_from_volume(setting);
     }
@@ -99,8 +105,13 @@ double control_from_setting(const engine::ModulationDestination& destination, do
     return setting;
 }
 
-double setting_from_control(const engine::ModulationDestination& destination, double value)
+double setting_from_control(const engine::Project& project,
+                            const engine::ModulationDestination& destination, double value)
 {
+    if (const auto* const of = std::get_if<engine::EffectSettingDestination>(&destination)) {
+        const engine::EffectSetting* const found = project.effect_setting(*of);
+        return found != nullptr ? ChainModel::effect_setting_from_control(*found, value) : value;
+    }
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
         return MixerModel::volume_from_control(value);
     }
@@ -250,6 +261,15 @@ std::string ModulationModel::destination_name(
     if (const auto* pitch = std::get_if<engine::VoicePitchDestination>(&destination)) {
         return voice_name(project, pitch->device, pitch->voice, engine::VoiceOutput::pitch);
     }
+    if (const auto* set = std::get_if<engine::EffectSettingDestination>(&destination)) {
+        const engine::EffectSetting* const setting = project.effect_setting(*set);
+        const engine::Track* const track = project.track_with(set->device);
+        if (setting != nullptr && track != nullptr) {
+            const auto kind = track->device<engine::EffectDevice>(set->device)->effect;
+            return track->name + ": " + std::string(setting->name) + " ("
+                   + std::string(engine::effect_type(kind).name) + ")";
+        }
+    }
     if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
         const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
         const engine::Track* const track = project.track_with(moved->device);
@@ -287,6 +307,15 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
                      session_.project().has(destination)
                          ? session_.project().send(send->track, send->to).level_db
                          : -std::numeric_limits<double>::infinity()};
+    }
+    if (const auto* set = std::get_if<engine::EffectSettingDestination>(&destination)) {
+        const engine::Track* const track = session_.project().track_with(set->device);
+        if (const engine::EffectSetting* const setting = session_.project().effect_setting(*set);
+            setting != nullptr && track != nullptr) {
+            return Reach{setting->range(), ChainModel::effect_setting_control(*setting),
+                         track->device<engine::EffectDevice>(set->device)->values[set->setting]};
+        }
+        return std::nullopt;
     }
     if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
         const engine::ModulationAmount* const amount = find(strength->amount);
@@ -418,8 +447,8 @@ ModulationModel::View ModulationModel::view() const
                 shown.modulated_strength = engine_.modulated_strength(amount.id);
             }
         } else {
-            shown.minimum = control_from_setting(amount.destination, amount.minimum);
-            shown.maximum = control_from_setting(amount.destination, amount.maximum);
+            shown.minimum = control_from_setting(project, amount.destination, amount.minimum);
+            shown.maximum = control_from_setting(project, amount.destination, amount.maximum);
             const auto reach = reach_of(amount.destination);
             // Of a plugin that is not loaded only the two ends are known.
             shown.minimum_control = shown.maximum_control =
@@ -636,6 +665,11 @@ std::string ModulationModel::click_cv_level(engine::DeviceId device)
     return map_to(engine::CvLevelDestination{device}, device_gone);
 }
 
+std::string ModulationModel::click_effect_setting(engine::DeviceId device, std::size_t setting)
+{
+    return map_to(engine::EffectSettingDestination{device, setting}, device_gone);
+}
+
 std::string ModulationModel::click_voice_pitch(engine::DeviceId device, std::size_t voice)
 {
     return map_to(engine::VoicePitchDestination{device, voice}, voice_gone);
@@ -781,7 +815,7 @@ std::string ModulationModel::set_end(engine::AmountId id, double engine::Modulat
     }
     engine::ModulationAmount changed = *amount;
     changed.*end =
-        setting_from_control(amount->destination,
+        setting_from_control(session_.project(), amount->destination,
                              std::clamp(value, reach->control.min, reach->control.max));
     return edit(
         "Change Mapping Range",

@@ -96,6 +96,43 @@ TEST_CASE("Effects are added, moved, switched off and removed",
     CHECK(caption(app, "Effect 1") == "Effect: " + latent);
 }
 
+TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Utility");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path sides{"Chain", settings, "choice:Sides"};
+    const Path left{"Chain", settings, "toggle:Phase Left"};
+    const Path width{"Chain", settings, "slider:Width"};
+    const Path gain{"Chain", settings, "slider:Gain"};
+    app.wait_value(sides, "Stereo");
+    app.choose(sides, "Mono");
+    app.wait_value(sides, "Mono");
+    app.click(left);
+    wait_on(app, left);
+    CHECK_FALSE(app.part({"Chain", settings, "toggle:Phase Right"}).on);
+    app.set(width, "150");
+    app.wait_value(width, "150%");
+    app.set(gain, "-6.5");
+    app.wait_value(gain, "-6.5 dB");
+    app.set(gain, "-100");
+    app.wait_value(gain, "-inf dB");
+    app.press("ctrl+z");
+    app.wait_value(gain, "-6.5 dB");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Utility (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {

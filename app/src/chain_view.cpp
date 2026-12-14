@@ -34,6 +34,10 @@ constexpr int midi_out_width = 220;
 constexpr int midi_in_width = 270;
 constexpr int channel_width = 64;
 constexpr int effect_width = 426;
+constexpr int built_in_effect_width = 240;
+constexpr int effect_setting_width = 280;
+constexpr int effect_setting_label_width = 76;
+constexpr int effect_setting_now_width = 60;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
 constexpr int clock_reset_run_width = 360;
@@ -798,8 +802,9 @@ private:
 // An audio effect (PLG-4).
 class EffectCard final : public Card {
 public:
-    EffectCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
-        : Card(owner, target), device_(device)
+    EffectCard(ChainView& owner, const ChainModel::Target& target,
+               const ChainModel::EffectView& effect)
+        : Card(owner, target), device_(effect.id), built_in_(effect.built_in)
     {
         add_button(remove_, "Takes this effect out of the chain");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
@@ -821,9 +826,12 @@ public:
         earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
         add_button(later_, "Moves the effect later in the chain", "Move later");
         later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
+        // An effect of Evenflow's own has its settings on the card beside this one.
+        parameters_.setVisible(!built_in_);
+        editor_.setVisible(!built_in_);
     }
 
-    int width() const override { return effect_width; }
+    int width() const override { return built_in_ ? built_in_effect_width : effect_width; }
 
     void update(const ChainModel::View& view) override
     {
@@ -859,6 +867,7 @@ public:
 
 private:
     engine::DeviceId device_;
+    bool built_in_;
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
     juce::TextButton editor_{"Editor"};
@@ -869,6 +878,191 @@ private:
     std::size_t position_ = 0;
     bool crashed_ = false;
     std::string plugin_;
+};
+
+// The settings of an effect that comes with Evenflow (FX-8), in two rows: a
+// slider, a switch or a list for each, made from the effect's table.
+class EffectSettingsCard final : public Card {
+public:
+    EffectSettingsCard(ChainView& owner, const ChainModel::Target& target,
+                       const ChainModel::EffectView& effect)
+        : Card(owner, target), device_(effect.id)
+    {
+        for (std::size_t n = 0; n < effect.settings.size(); ++n) {
+            controls_.push_back(std::make_unique<Control>());
+            set_up(*controls_.back(), n, effect.settings[n]);
+        }
+    }
+
+    int width() const override
+    {
+        return static_cast<int>(columns()) * (effect_setting_width + gap) - gap + 2 * 6;
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found == view.effects.end()) {
+            return;
+        }
+        for (std::size_t n = 0; n < controls_.size() && n < found->settings.size(); ++n) {
+            show(*controls_[n], found->settings[n]);
+        }
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(6, 3);
+        auto top = area.removeFromTop(row_height);
+        auto bottom = area.removeFromBottom(row_height);
+        for (std::size_t n = 0; n < controls_.size(); ++n) {
+            auto& row = n < columns() ? top : bottom;
+            auto cell = row.removeFromLeft(effect_setting_width);
+            row.removeFromLeft(gap);
+            controls_[n]->area = cell;
+            lay_out(*controls_[n]);
+        }
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
+
+private:
+    using Setting = ChainModel::EffectSettingView;
+
+    struct Control {
+        juce::Rectangle<int> area;
+        juce::Label label;
+        // The one the setting's type calls for.
+        std::unique_ptr<ValueSlider> slider;
+        std::unique_ptr<juce::ToggleButton> toggle;
+        std::unique_ptr<ChoiceBox> list;
+        juce::Label now;
+        juce::TextButton map{"Map here"};
+
+        [[nodiscard]] juce::Component& part() const
+        {
+            return slider   ? static_cast<juce::Component&>(*slider)
+                   : toggle ? static_cast<juce::Component&>(*toggle)
+                            : static_cast<juce::Component&>(*list);
+        }
+    };
+
+    [[nodiscard]] std::size_t columns() const { return (controls_.size() + 1) / 2; }
+
+    void set_up(Control& control, std::size_t setting, const Setting& shown)
+    {
+        const juce::String name(shown.name);
+        control.label.setText(name, juce::dontSendNotification);
+        control.label.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(control.label);
+        switch (shown.type) {
+        case Setting::Type::flag:
+            control.toggle = std::make_unique<juce::ToggleButton>();
+            control.toggle->onClick = [this, &control, setting] {
+                set(setting, control.toggle->getToggleState() ? 1.0 : 0.0, {});
+            };
+            break;
+        case Setting::Type::list:
+            control.list = std::make_unique<ChoiceBox>();
+            for (std::size_t n = 0; n < shown.choices.size(); ++n) {
+                control.list->addItem(juce::String(shown.choices[n]), static_cast<int>(n) + 1);
+            }
+            control.list->on_choice = [this, &control, setting] {
+                set(setting, control.list->getSelectedId() - 1, {});
+            };
+            break;
+        case Setting::Type::number:
+        case Setting::Type::decibels:
+            control.slider = std::make_unique<ValueSlider>(shown.control);
+            control.slider->setSliderStyle(juce::Slider::LinearHorizontal);
+            control.slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
+            control.slider->setTooltip(name + "; double-click for the default");
+            control.slider->onValueChange = [this, &control, setting] {
+                set(setting, control.slider->getValue(), control.slider->gesture());
+            };
+            break;
+        }
+        control.part().setTitle(name);
+        keep_focus_away(control.part());
+        addAndMakeVisible(control.part());
+
+        control.now.setTitle(name + " now");
+        control.now.setJustificationType(juce::Justification::centredRight);
+        addChildComponent(control.now);
+
+        // Over the control while a Source is picked to map (MOD-10).
+        add_button(control.map, "Modulates this setting with the Source picked", "Map " + name);
+        control.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.map.onClick = [this, setting] {
+            done(modulation().click_effect_setting(device_, setting));
+        };
+        control.map.setVisible(false);
+    }
+
+    void set(std::size_t setting, double value, Gesture gesture)
+    {
+        const std::string message =
+            model().set_effect_setting(target_, device_, setting, value, gesture);
+        if (message != said_) {
+            said_ = message;
+            done(message);
+        }
+    }
+
+    void show(Control& control, const Setting& shown)
+    {
+        const bool was_visible = control.now.isVisible();
+        if (control.slider) {
+            control.slider->follow(shown.value);
+            show_modulation(*control.slider, control.now, shown.modulated, shown.driven);
+        } else {
+            if (control.toggle) {
+                control.toggle->setToggleState(shown.value >= 0.5, juce::dontSendNotification);
+            } else {
+                control.list->follow(static_cast<int>(shown.value) + 1);
+            }
+            show_modulation(control.part(), control.now, shown.modulated, shown.driven);
+        }
+        if (control.now.isVisible()) {
+            control.now.setText(shown.modulated_value ? text_of(control, shown) : "~",
+                                juce::dontSendNotification);
+        }
+        if (control.now.isVisible() != was_visible) {
+            lay_out(control); // the label takes its room from the control
+        }
+        control.map.setVisible(modulation().mapping());
+    }
+
+    // What the setting's value is now, in words.
+    static juce::String text_of(Control& control, const Setting& shown)
+    {
+        const double value = *shown.modulated_value;
+        if (control.slider) {
+            return control.slider->getTextFromValue(value);
+        }
+        if (control.toggle) {
+            return value >= 0.5 ? "On" : "Off";
+        }
+        const auto choice = static_cast<std::size_t>(std::max(value, 0.0));
+        return choice < shown.choices.size() ? juce::String(shown.choices[choice])
+                                             : juce::String();
+    }
+
+    static void lay_out(Control& control)
+    {
+        auto cell = control.area;
+        control.label.setBounds(cell.removeFromLeft(effect_setting_label_width));
+        control.map.setBounds(cell);
+        if (control.now.isVisible()) {
+            control.now.setBounds(cell.removeFromRight(effect_setting_now_width));
+        }
+        control.part().setBounds(cell);
+    }
+
+    engine::DeviceId device_;
+    std::vector<std::unique_ptr<Control>> controls_;
+    std::string said_;
 };
 
 // A CV level device (CV-20): the CV output and the level in volts (UI-21).
@@ -1208,7 +1402,12 @@ public:
                          "How long the gate drops when a note follows another; 0 turns it off"}});
             }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
-                add<EffectCard>(numbered("Effect", n), owner, view.target, view.effects[n].id);
+                const auto title = numbered("Effect", n);
+                add<EffectCard>(title, owner, view.target, view.effects[n]);
+                if (view.effects[n].built_in) {
+                    add<EffectSettingsCard>(title + " settings", owner, view.target,
+                                            view.effects[n]);
+                }
             }
             for (std::size_t n = 0; n < view.cv_devices.size(); ++n) {
                 add<CvCard>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
@@ -1570,10 +1769,23 @@ void ChainView::show_effects(juce::Component& under)
     if (!view_.shown || !view_.takes_effects) {
         return;
     }
+    // The effects that come with Evenflow (FX-1), ahead of the plugins.
+    juce::Component::SafePointer<ChainView> self(this);
+    const auto own = [self, target = view_.target](juce::PopupMenu& menu) {
+        for (const engine::EffectType& type : engine::effect_types()) {
+            menu.addItem(juce::String(std::string(type.name)), [self, target, kind = type.kind] {
+                if (self != nullptr) {
+                    self->done(self->model_.add_effect(target, kind));
+                }
+            });
+        }
+        menu.addSeparator();
+    };
     show_plugins(under, view_.target, catalog_.effects(), catalog_.effect_groups(), {},
                  [model = &model_](const ChainModel::Target& target, const PluginChoice& choice) {
                      return model->add_effect(target, choice);
-                 });
+                 },
+                 own);
 }
 
 void ChainView::show_names(juce::Component& under, const std::vector<std::string>& names,
