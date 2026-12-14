@@ -68,6 +68,9 @@ jobs:
           key: linux-${{ matrix.preset }}
           max-size: 500M
           evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Tool versions
         run: |
@@ -113,6 +116,9 @@ jobs:
           key: windows-${{ matrix.preset }}
           max-size: 500M
           evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Tool versions
         run: |
@@ -148,6 +154,9 @@ jobs:
           key: macos-${{ matrix.preset }}
           max-size: 500M
           evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Tool versions
         run: |
