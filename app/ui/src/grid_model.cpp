@@ -91,6 +91,11 @@ bool GridModel::is_group(std::size_t track) const
     return project_.tracks().at(track).kind == engine::TrackKind::group;
 }
 
+bool GridModel::is_return(std::size_t track) const
+{
+    return project_.tracks().at(track).kind == engine::TrackKind::return_track;
+}
+
 std::vector<std::size_t> GridModel::groups_over(std::size_t track) const
 {
     std::vector<std::size_t> groups;
@@ -203,6 +208,9 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
 {
     if (is_group(track)) {
         return "A Group holds no clips: put the file on a track.";
+    }
+    if (is_return(track)) {
+        return "A Return holds no clips: put the file on a track.";
     }
     try {
         editor_.edit("Import File", [&] {
@@ -390,26 +398,38 @@ std::string GridModel::unused_track_name(const std::string& prefix) const
 
 std::size_t GridModel::add_audio_track(const std::string& name)
 {
+    engine::TrackId added{};
     editor_.edit("Add Audio Track", [&] {
-        (void)project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
+        added = project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
     });
-    return project_.tracks().size() - 1;
+    return track_position(added).value();
 }
 
 std::size_t GridModel::add_midi_track(const std::string& name)
 {
+    engine::TrackId added{};
     editor_.edit("Add MIDI Track", [&] {
-        (void)project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
+        added = project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
     });
-    return project_.tracks().size() - 1;
+    return track_position(added).value();
 }
 
 std::size_t GridModel::add_group(const std::string& name)
 {
+    engine::TrackId added{};
     editor_.edit("Add Group", [&] {
-        (void)project_.add_group(name.empty() ? unused_track_name("Group") : name);
+        added = project_.add_group(name.empty() ? unused_track_name("Group") : name);
     });
-    return project_.tracks().size() - 1;
+    return track_position(added).value();
+}
+
+std::size_t GridModel::add_return(const std::string& name)
+{
+    engine::TrackId added{};
+    editor_.edit("Add Return", [&] {
+        added = project_.add_return(name.empty() ? unused_track_name("Return") : name);
+    });
+    return track_position(added).value();
 }
 
 void GridModel::remove_track(std::size_t track)
@@ -492,10 +512,18 @@ GridModel::track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoin
 {
     using Part = grid_layout::ColumnPart;
     const auto& tracks = project_.tracks();
-    if (!point || point->column >= tracks.size()) {
-        return TrackDrop{std::nullopt, std::nullopt, tracks.size()};
+    const std::vector<engine::TrackId> moved = dragged_with(dragged);
+    const bool with_return = std::ranges::any_of(moved, [this](engine::TrackId track) {
+        return is_return(track_position(track).value());
+    });
+    const std::size_t end = with_return ? tracks.size() : project_.first_return();
+    if (!point || point->column >= end) {
+        return TrackDrop{std::nullopt, std::nullopt, end};
     }
     const auto [column, part] = *point;
+    if (with_return && !is_return(column)) {
+        return std::nullopt;
+    }
     if (column == dragged && part == Part::middle) {
         return std::nullopt;
     }
@@ -512,11 +540,10 @@ GridModel::track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoin
         // After it: before the next in that Group, if there is one.
         drop = {into ? under.id : under.group, std::nullopt,
                 into ? column + 1 : project_.track_end(column)};
-        if (drop.position < tracks.size() && tracks[drop.position].group == drop.group) {
+        if (drop.position < end && tracks[drop.position].group == drop.group) {
             drop.before = tracks[drop.position].id;
         }
     }
-    const std::vector<engine::TrackId> moved = dragged_with(dragged);
     for (auto around = drop.group; around; around = project_.track(*around).group) {
         if (std::ranges::find(moved, *around) != moved.end()) {
             return std::nullopt;
@@ -537,16 +564,19 @@ void GridModel::drop_track(std::size_t dragged, std::optional<grid_layout::Colum
 
 bool GridModel::can_move_left(std::size_t track) const
 {
-    // The first in a Group comes straight after it.
+    // The first in a Group comes straight after it, and the first Return after
+    // the tracks.
     const auto& tracks = project_.tracks();
-    return track > 0 && tracks.at(track).group != tracks.at(track - 1).id;
+    return track > 0 && tracks.at(track).group != tracks.at(track - 1).id
+           && is_return(track) == is_return(track - 1);
 }
 
 bool GridModel::can_move_right(std::size_t track) const
 {
     const auto& tracks = project_.tracks();
     const std::size_t next = project_.track_end(track);
-    return next < tracks.size() && tracks[next].group == tracks[track].group;
+    return next < tracks.size() && tracks[next].group == tracks[track].group
+           && is_return(next) == is_return(track);
 }
 
 std::size_t GridModel::add_scene(const std::string& name)
@@ -758,12 +788,18 @@ bool GridModel::is_track_selected(std::size_t track) const
     return std::ranges::binary_search(selected_tracks(), track);
 }
 
+bool GridModel::can_group() const
+{
+    const std::vector<std::size_t> tracks = selected_tracks();
+    return !tracks.empty() && !is_return(tracks.back());
+}
+
 bool GridModel::group_selection()
 {
-    const std::vector<engine::TrackId> tracks = selected_track_ids();
-    if (tracks.empty()) {
+    if (!can_group()) {
         return false;
     }
+    const std::vector<engine::TrackId> tracks = selected_track_ids();
     engine::TrackId group{};
     editor_.edit(tracks.size() > 1 ? "Group Tracks" : "Group Track",
                  [&] { group = project_.group_tracks(tracks, unused_track_name("Group")); });
