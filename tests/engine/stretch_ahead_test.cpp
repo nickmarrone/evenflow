@@ -4,16 +4,25 @@
 // the time after the block before it, for any thread to do (PERF-1, ADR 0016).
 
 #include "stretch_rig.hpp"
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/stretch.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <memory>
 #include <numeric>
 #include <span>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -51,6 +60,73 @@ void play_session(Rig& rig)
     rig.play(150, [&](Tick now) { rig.player.stop(now, 0); });
     rig.play(slow_bar_blocks, [&](Tick now) { rig.launch(0, now); });
     rig.play(900);
+}
+
+// What a Project's Engine plays at a device's pace, with time between its blocks.
+struct Played {
+    std::vector<float> left;
+    double load_ahead = 0.0;
+};
+
+// Loops in High quality on an Engine with `threads` render threads, with a pause
+// after each block. The tempo changes, edits take the graph and then tracks away,
+// the device stops and starts with other blocks, and it all ends in mid-play.
+Played play_project(std::size_t threads)
+{
+    constexpr std::uint32_t rate = 48000;
+    constexpr std::size_t track_count = 6;
+    const evenflow::test::TempFolder sources;
+    const evenflow::test::TempFolder folder;
+    Project project{folder.path()};
+    project.set_launch_quantization(LaunchQuantization::none());
+    std::vector<float> loop(48000);
+    for (std::size_t n = 0; n < loop.size(); ++n) {
+        loop[n] = 0.1F * std::sin(0.03F * static_cast<float>(n));
+    }
+    const auto file = sources.write("loop.wav", evenflow::test::float_wav_file(rate, {loop}));
+    std::vector<TrackId> tracks;
+    std::vector<ClipId> clips;
+    for (std::size_t t = 0; t < track_count; ++t) {
+        tracks.push_back(project.add_audio_track("Loop " + std::to_string(t)));
+        clips.push_back(project.import_audio_clip(tracks.back(), 0, file, true).id);
+        project.set_clip_stretch_mode(tracks.back(), 0, StretchMode::high_quality);
+    }
+
+    Played played;
+    const auto engine = std::make_unique<Engine>();
+    engine->set_render_threads(threads);
+    engine->transport().set_tempo(Tempo::from_bpm(101.0));
+    engine->update(project);
+    const auto play = [&](std::size_t blocks, std::uint32_t frames) {
+        std::array<float, 256> left{};
+        std::array<float, 256> right{};
+        std::array<float*, 2> outputs{left.data(), right.data()};
+        for (std::size_t n = 0; n < blocks; ++n) {
+            engine->process(AudioBlock{.inputs = {}, .outputs = outputs, .frames = frames});
+            played.left.insert(played.left.end(), left.begin(), left.begin() + frames);
+            std::this_thread::sleep_for(std::chrono::microseconds(n % 8 == 0 ? 2000 : 50));
+        }
+        played.load_ahead = std::max(played.load_ahead, engine->performance().load_ahead());
+    };
+    engine->prepare(AudioFormat{.sample_rate = rate, .max_block_frames = 256});
+    REQUIRE(engine->render_threads() == threads);
+    for (std::size_t t = 0; t < track_count; ++t) {
+        REQUIRE(engine->launch_clip(tracks[t], clips[t]));
+    }
+    play(150, 128);
+    engine->transport().set_tempo(Tempo::from_bpm(87.0));
+    play(50, 128);
+    project.set_clip_stretch_mode(tracks[0], 0, StretchMode::repitch);
+    engine->update(project);
+    play(50, 128);
+    project.remove_track(tracks[1]);
+    project.remove_track(tracks[2]);
+    engine->update(project);
+    play(50, 128);
+    engine->release();
+    engine->prepare(AudioFormat{.sample_rate = rate, .max_block_frames = 64});
+    play(100, 64);
+    return played;
 }
 
 } // namespace
@@ -162,4 +238,15 @@ TEST_CASE("A change of tempo reaches a stretched clip a block later at most",
         INFO("changed after " << 200 + moment << " blocks");
         CHECK(blocks <= 3);
     }
+}
+
+TEST_CASE("The Engine has its render threads work ahead between blocks",
+          "[engine][PERF-1][RT-3][RT-4]")
+{
+    const Played alone = play_project(1);
+    const Played helped = play_project(4);
+    CHECK(std::ranges::any_of(alone.left, [](float sample) { return sample != 0.0F; }));
+    CHECK(helped.left == alone.left);
+    CHECK(alone.load_ahead == 0.0); // there is nobody to do it
+    CHECK(helped.load_ahead > 0.0);
 }

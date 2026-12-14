@@ -782,6 +782,15 @@ void RenderGraph::plugins_late(std::size_t stage, std::uint32_t round,
     }
 }
 
+std::size_t RenderGraph::steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
+{
+    std::size_t count = 0;
+    for (const TrackNode& track : tracks_) {
+        count += track.playing.player.steps_left(into.subspan(count));
+    }
+    return count;
+}
+
 bool RenderGraph::prepare_main(const MixBus& bus, std::size_t frames,
                                std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {

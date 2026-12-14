@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -84,6 +85,9 @@ void run_rounds(BlockSandboxes& sandboxes, PluginWait& wait, Send&& send, Late&&
 
 void BlockRenderer::prepare(const Format& format)
 {
+    if (pool_ != nullptr) {
+        pool_->wait_for_left(); // the last device's last block may have left some
+    }
     const double rate = format.sample_rate;
     seconds_per_frame_ = 1.0 / rate;
     fade_frames_ = format.fade_frames;
@@ -126,6 +130,9 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     EVENFLOW_REALTIME
 {
     performance_.end_phase(BlockPhase::rest);
+    if (pool_ != nullptr) {
+        pool_->take_back();
+    }
     std::fill_n(left, frames, 0.0);
     std::fill_n(right, frames, 0.0);
 
@@ -206,7 +213,33 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         current->finish_main(bus, frames, fade_frames_);
         performance_.end_phase(BlockPhase::main);
     }
+    if (pool_ != nullptr) {
+        // The tracks have waited for theirs. This is for what a clip that has yet
+        // to start left: its graph may go once this block is over.
+        pool_->wait_for_left();
+    }
     return count_late(frames);
+}
+
+void BlockRenderer::work_ahead(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFLOW_REALTIME
+{
+    performance_.begin_ahead();
+    if (pool_ == nullptr || pool_->active_threads() == 1) {
+        return;
+    }
+    std::size_t count = 0;
+    graphs.for_each([&](const RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        count += graph.steps_left(std::span(ahead_.steps).subspan(count));
+    });
+    if (count != 0) {
+        pool_->leave(count, ahead_);
+    }
+}
+
+void BlockRenderer::StepAhead::operator()(std::size_t index) const noexcept EVENFLOW_REALTIME
+{
+    steps[index]->do_step();
+    performance.ended_ahead();
 }
 
 void BlockRenderer::route_mix(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFLOW_REALTIME

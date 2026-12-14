@@ -128,6 +128,7 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     // A block that overruns is counted and nothing more (RT-4).
     const std::int64_t begin = performance_.begin_block();
     process_block(block);
+    block_renderer_->work_ahead(graphs_);
     performance_.end_block(begin, block.frames);
 }
 

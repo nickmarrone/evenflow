@@ -782,6 +782,9 @@ public:
     // Audio thread, before the first stage of a block: finds out which tracks solo
     // lets be heard (TrackBlock::in_solo).
     void follow_solo() noexcept EVENFLOW_REALTIME;
+    // After a block: what its tracks' clips left to do before the next, as
+    // TrackPlayer::steps_left().
+    std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
 
     // UI thread, while the graph is not played or before it is handed over:
     // makes room in every track for blocks of up to `frames` frames.
