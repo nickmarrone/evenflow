@@ -83,10 +83,10 @@ resize Untitled - Evenflow to 2960,1800
 scroll Chain > component:Effect 1 by 30
 picture chain.png of Chain
 resize Untitled - Evenflow to 2560,1800
-click Chain > component:Effect 1 > Parameters...
+click Chain > component:Instrument > Parameters...
 wait window:Parameters > Name
 picture parameters.png of window:Parameters
-close Parameters
+close Lead: Evenflow Test Recorder Instrument
 
 # An LFO that moves the Pad's volume
 click Grid > track:Pad
@@ -104,7 +104,8 @@ set Mixer > slider:Drums volume = -3
 set Mixer > slider:Drums pan = -20
 click Grid > scene:2  Verse
 press return
-wait Transport > button:Play
+click Grid > track:Pad
+wait Modulation > button:LFO 1
 pause 2500
 picture window-song.png of window:Untitled - Evenflow
 picture grid.png of Grid

@@ -3,7 +3,6 @@
 # with: SOUND CV
 click Settings...
 wait window:Settings
-parts window:Settings
 picture settings-audio.png of window:Settings
 click window:Settings > button:MIDI
 picture settings-midi.png of window:Settings
