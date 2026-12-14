@@ -68,7 +68,7 @@ void add_chain(Project& project, TrackId to, const std::string& chain)
     }
 }
 
-RenderedChannels played(TrackId on, const std::string& chain)
+RenderedChannels played(bool on_main, const std::string& chain)
 {
     TempFolder sources;
     TempFolder folder;
@@ -77,7 +77,7 @@ RenderedChannels played(TrackId on, const std::string& chain)
     const TrackId track = project.add_audio_track("Audio");
     const auto file = sources.write("clip.wav", float_wav_file(48000, test_clip(length)));
     const ClipId clip = project.import_audio_clip(track, 0, file).id;
-    const TrackId at = on == main_track ? main_track : track;
+    const TrackId at = on_main ? main_track : track;
     add_chain(project, at, chain);
 
     Engine engine;
@@ -98,9 +98,9 @@ RenderedChannels played(TrackId on, const std::string& chain)
 TEST_CASE("Plugins and Evenflow's own effects in one chain play in its order",
           "[engine][FX-1][TRK-1][PLG-11][test_plugins][TEST-5]")
 {
-    const TrackId on = GENERATE(TrackId{}, main_track);
+    const bool on_main = GENERATE(false, true);
     const std::string own = GENERATE("ls", "sl", "lds", "sdl");
-    const RenderedChannels expected = played(on, own);
+    const RenderedChannels expected = played(on_main, own);
 
     // A plugin in every place, and in several.
     std::vector<std::string> chains;
@@ -116,7 +116,7 @@ TEST_CASE("Plugins and Evenflow's own effects in one chain play in its order",
     chains.push_back(between);
     for (const std::string& chain : chains) {
         INFO(chain << " beside " << own);
-        const RenderedChannels heard = played(on, chain);
+        const RenderedChannels heard = played(on_main, chain);
         CHECK(same_bits(heard[0], expected[0]));
         CHECK(same_bits(heard[1], expected[1]));
     }
@@ -126,9 +126,10 @@ TEST_CASE("Plugins and Evenflow's own effects in one chain play in its order",
 TEST_CASE("A chain with a plugin that is not installed is silent whatever else it holds",
           "[engine][FX-1][PLG-50][test_plugins][TEST-5]")
 {
+    const bool on_main = GENERATE(false, true);
     const std::string chain = GENERATE("lm", "ml", "lpmsp", "pmls");
-    INFO(chain);
-    for (const std::vector<float>& side : played(TrackId{}, chain)) {
+    INFO(chain << (on_main ? " on Main" : " on a track"));
+    for (const std::vector<float>& side : played(on_main, chain)) {
         CHECK(std::ranges::all_of(side, [](float sample) { return sample == 0.0f; }));
     }
 }

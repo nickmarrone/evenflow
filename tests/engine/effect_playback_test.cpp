@@ -195,9 +195,9 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
         GENERATE(std::pair{UtilitySetting::gain, -12.0}, std::pair{UtilitySetting::width, 0.0},
                  std::pair{UtilitySetting::phase_left, 1.0},
                  std::pair{UtilitySetting::sides, static_cast<double>(UtilitySides::mono)});
-    const TrackId on = GENERATE(TrackId{}, main_track);
+    const bool on_main = GENERATE(false, true);
     Song song(steady(0.5f, -0.5f));
-    const TrackId at = on == main_track ? main_track : song.track;
+    const TrackId at = on_main ? main_track : song.track;
     const DeviceId utility = song.add_utility(at);
     song.play();
     const double before = song.settled().first;
@@ -211,9 +211,9 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
 
 TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")
 {
-    const TrackId on = GENERATE(TrackId{}, main_track);
+    const bool on_main = GENERATE(false, true);
     Song song(steady(0.5f, 0.0f));
-    const TrackId at = on == main_track ? main_track : song.track;
+    const TrackId at = on_main ? main_track : song.track;
     const DeviceId utility = song.add_utility(at);
     const ModulatorId lfo = song.project.add_lfo();
     song.project.set_lfo_rate(lfo, 5.0);
@@ -241,9 +241,9 @@ TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][M
 
 TEST_CASE("Switching an effect off lets its input through, and fades", "[engine][FX-6][TRK-3]")
 {
-    const TrackId on = GENERATE(TrackId{}, main_track);
+    const bool on_main = GENERATE(false, true);
     Song song(steady(0.5f, -0.5f));
-    const TrackId at = on == main_track ? main_track : song.track;
+    const TrackId at = on_main ? main_track : song.track;
     const DeviceId utility = song.add_utility(at);
     song.project.set_effect_setting(at, utility, UtilitySetting::gain, -12.0);
     song.play();
