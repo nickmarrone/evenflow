@@ -318,6 +318,19 @@ void add_source(Value& amount, const ModulationSource& source)
     add_voice(value, voice.device, voice.voice);
 }
 
+// The Devices of a track or of Main in chain order (TRK-1), only when it has
+// some.
+void add_chain(Value& value, const std::vector<Device>& devices)
+{
+    if (devices.empty()) {
+        return;
+    }
+    Value& chain = value.add("chain", Value::array());
+    for (const Device& device : devices) {
+        fill_device(chain.push(Value::object(true)), device);
+    }
+}
+
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
@@ -330,13 +343,7 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
     mixer.add("pan", Value::number(track.mixer.pan));
     mixer.add("mute", Value::boolean(track.mixer.mute));
     mixer.add("solo", Value::boolean(track.mixer.solo));
-    // The track's Devices in chain order (TRK-1), only when it has some.
-    if (!track.devices.empty()) {
-        Value& chain = value.add("chain", Value::array());
-        for (const Device& device : track.devices) {
-            fill_device(chain.push(Value::object(true)), device);
-        }
-    }
+    add_chain(value, track.devices);
     // A MIDI Track's output, only when it has one (TRK-12).
     if (track.midi_output) {
         Value& output = value.add("midi_output", Value::object(true));
@@ -879,8 +886,9 @@ struct ProjectFileAccess {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
         project.launch_quantization_ = *quantization(root, "launch_quantization");
-        project.main_volume_db_ =
-            decibels(member(root, "main"), "volume_db", MixerStrip::max_volume_db);
+        const Value& main = member(root, "main");
+        project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
+        read_devices(main, project.main_, ids);
 
         for (const Value& scene : array(root, "scenes")) {
             project.scenes_.push_back(Scene{.id = SceneId{ids.take(scene)},
@@ -1013,7 +1021,7 @@ private:
         return track;
     }
 
-    // The track's Devices. Each kind had a key of its own before the chain had
+    // The Devices of a track, or of Main. Each kind had a key of its own before the chain had
     // one: "instrument", "pitch_gate", "plugin_effects", "cv_levels" and
     // "clocks" are still read, and never written.
     static void read_devices(const Value& value, Track& track, Ids& ids)
@@ -1026,6 +1034,9 @@ private:
                     std::remove_cvref_t<decltype(kind)>::describe(kind, reader);
                 },
                 device);
+            if (track.id == main_track && !goes_on_main(device)) {
+                invalid(entry, "only audio effects go on Main");
+            }
             if (takes_instrument_position(device)) {
                 if (track.kind != TrackKind::midi) {
                     invalid(entry, "only a MIDI Track has an Instrument");
@@ -1413,8 +1424,9 @@ std::string project_document(const Project& project)
     root.add("tempo", tempo_value(project.tempo()));
     root.add("time_signature", time_signature_value(project.time_signature()));
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
-    Value& main = root.add("main", Value::object(true));
+    Value& main = root.add("main", Value::object(project.main().devices.empty()));
     main.add("volume_db", decibels_value(project.main_volume_db()));
+    add_chain(main, project.main().devices);
     Value& scenes = root.add("scenes", Value::array());
     for (const Scene& scene : project.scenes()) {
         Value& value = scenes.push(Value::object(true));
@@ -1550,11 +1562,15 @@ Project read_project_document(std::string_view document, std::filesystem::path f
 std::vector<DeviceId> plugin_devices(const Project& project)
 {
     std::vector<DeviceId> ids;
-    for (const Track& track : project.tracks()) {
+    const auto add = [&ids](const Track& track) {
         for (const PluginDevice* const plugin : track.devices_of<PluginDevice>()) {
             ids.push_back(plugin->id);
         }
+    };
+    for (const Track& track : project.tracks()) {
+        add(track);
     }
+    add(project.main());
     return ids;
 }
 
