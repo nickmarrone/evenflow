@@ -1,0 +1,23 @@
+# Devices, presets and plugin panels
+
+## Comparing and presets
+
+- **DEV-1** Every built-in device and every plugin has two *states*, A and B. Both start out the same. A switch goes from one to the other, and *Copy to the other* makes them equal. Both are saved with the Project. Going from one to the other is an undo step, and for a built-in device is heard without a click *(proposed)*.
+- **DEV-2** Mappings belong to the device, not to a state, so they are the same in A and B *(proposed)*.
+- **DEV-3** A *preset* is a file that holds the settings of one device, plugin, Stack or Modulator. The user saves one under a name, loads one onto a device of the same kind, or adds a device from it. Loading one is one undo step.
+- **DEV-4** A plugin's preset holds its whole state and its panel (PLG-70). A Stack's holds its Layers with everything in them, its Macros, its Modulators, and the mappings that stay inside it. Mappings from or to anything outside are left out of a preset, and so are media files.
+- **DEV-5** Presets are in a folder of the user's, one subfolder for each kind of device, in the same form as the Project ([ADR 0008](../../adr/0008-project-folder-json.md)): a JSON document, with each plugin state beside it as its own file. They can be renamed, copied and deleted as files. A preset that cannot be read is listed as such and changes nothing.
+- **DEV-6** *Save as default* makes the present settings those a new device of this kind, or a new instance of this plugin, starts with. *Forget the default* goes back to Evenflow's or the plugin's own.
+- **DEV-7** Evenflow comes with a few presets of its own for each built-in effect, made for it *(proposed)*. They cannot be overwritten.
+- **DEV-8** A preset made by a newer Evenflow is refused with a clear message; one made by an older version opens ([PRJ-2](../m1/08-project.md)).
+
+## A plugin's panel
+
+- **PLG-70** The user can choose which of a plugin's parameters its generic panel shows, and in what order. Parameters can be added by touching them in the plugin's editor ([PLG-21](../m1/06-plugins.md)). Until the user chooses, every parameter is listed ([PLG-20](../m1/06-plugins.md)).
+- **PLG-71** The full, searchable list stays within reach, and a parameter left out of the panel is still a Destination. A parameter that is modulated or driven is shown even if it was left out *(proposed)*.
+- **PLG-72** The choice is saved with the instance, and *Save as default* (DEV-6) makes it the choice for new instances.
+
+## Decided in review
+
+1. **States A and B for plugins** (DEV-1). Each switch loads the plugin's whole state, which some plugins do slowly or with a click. *Decided:* offer it, off the audio thread ([PLG-13](../m1/06-plugins.md)), with the old state playing until the new one is loaded, and do not promise that it is free of clicks.
+2. **Reading presets in the plugin formats' own files.** *Decided:* with the browser in milestone 5; until then the plugin's own editor does it.
