@@ -294,20 +294,15 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
         }
         // A plugin that cannot play (PLG-50), once.
-        const auto report_missing = [&](std::span<PluginNode> plugins) noexcept EVENFLOW_REALTIME {
-            for (PluginNode& plugin : plugins) {
-                if (plugin.plugin == nullptr && !plugin.loading && !plugin.crashed
-                    && !plugin.playing.reported) {
-                    plugin.playing.reported = true;
-                    post_problem({ProblemKind::missing_plugin,
-                                  static_cast<std::uint32_t>(plugin.id), 0});
-                }
+        const auto report_missing = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
+            while (const std::optional<DeviceId> plugin = chain.take_missing()) {
+                post_problem({ProblemKind::missing_plugin, static_cast<std::uint32_t>(*plugin), 0});
             }
         };
         for (TrackNode& track : current->tracks()) {
-            report_missing(track.plugins);
+            report_missing(track.chain);
         }
-        report_missing(current->main_plugins());
+        report_missing(current->main_node().chain);
     }
 
     if (capacity != 0) {

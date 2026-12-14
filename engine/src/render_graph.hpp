@@ -108,9 +108,7 @@
 #include <evenflow/engine/voltage_delay.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
-#include "block_sandboxes.hpp"
-#include "effect_node.hpp"
-#include "instrument_notes.hpp"
+#include "chain.hpp"
 #include "mix_routes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
@@ -155,45 +153,6 @@ struct MixBus {
     WorkerPool* pool = nullptr;
     PerformanceMonitor& performance;
     std::size_t meter_slot_frames = 1;
-};
-
-// A plugin in a track's chain (TRK-1), or in Main's.
-struct PluginNode {
-    DeviceId id{};
-    // Null: missing, or it did not load; the track then plays silence (PLG-50).
-    // Also null while `loading`, and once it `crashed`.
-    std::shared_ptr<HostedPlugin> plugin;
-    // Whether it is the track's Instrument.
-    bool is_instrument = false;
-    // Switched off (TRK-3): it is given no block, and its input passes through.
-    // The instance stays loaded and held, so switching it on needs no load.
-    bool enabled = true;
-    // Still being loaded off the audio thread (PLG-13): until it is ready the
-    // device is left out of the chain and its input passes through (TRK-3).
-    bool loading = false;
-    // Its Sandbox failed (PLG-12): the track plays silence until it is reloaded.
-    bool crashed = false;
-    struct Playing {
-        // Whether it was posted as missing: once is enough.
-        bool reported = false;
-    };
-    Playing playing{};
-    // Which run of its track's chain it is in (see the top of this file): the
-    // runs are numbered from 0, in chain order. Only plugins that run have one.
-    std::uint32_t run = 0;
-    // Its parameters that are Destinations.
-    std::vector<PluginParameters::Modulated> modulated{};
-    // What it reports, in frames, skipped or not (PLG-40).
-    std::uint32_t latency = 0;
-
-    // Not run in this graph: switched off, or not loaded yet. Its input
-    // passes through unchanged.
-    [[nodiscard]] bool skipped() const noexcept { return !enabled || loading; }
-    // Run in this graph's chain.
-    [[nodiscard]] bool runs() const noexcept { return !skipped() && plugin != nullptr; }
-    // Should run but cannot: not installed, it would not load (PLG-50), or it
-    // crashed (PLG-12).
-    [[nodiscard]] bool missing() const noexcept { return !skipped() && plugin == nullptr; }
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
@@ -283,13 +242,6 @@ private:
         EVENFLOW_REALTIME;
 };
 
-// Where a track's sound comes from in the block being rendered.
-enum class PluginChain : std::uint8_t {
-    none,   // it has no plugins running in this graph: its clips, as they are
-    sent,   // its clips or notes went to the Sandbox; the sound is the chain's output
-    silent, // its chain cannot play: a missing plugin, or a late Sandbox
-};
-
 // What a track is doing: all that goes on across an edit (RT-2), apart from
 // what its devices hold themselves.
 struct TrackPlaying {
@@ -326,11 +278,6 @@ struct TrackPlaying {
 // the longest block (RenderGraph::reserve_block()). Only the thread rendering
 // the track writes it; the sum it goes into takes it from there (add_inputs()).
 struct TrackBlock {
-    // Where the sound comes from, and the last plugin of the chain sent to its
-    // Sandbox so far (PluginChain::sent), whose output is the track's sound once
-    // the last run is done, and the input of the next run before that.
-    PluginChain chain = PluginChain::none;
-    const HostedPlugin* chain_tail = nullptr;
     // The track's sound before its strip, and what the strip makes of it.
     std::vector<double> out_left;
     std::vector<double> out_right;
@@ -378,19 +325,11 @@ struct TrackNode {
     // when that is (TRK-10, TRK-11).
     HeardMidi midi_input;
     MidiMonitor midi_monitor = MidiMonitor::automatic;
-    // The track's plugins, in chain order (TRK-1, PLG-11): a MIDI Track's
-    // Instrument, then the effects. A MIDI Track without one has none.
-    std::vector<PluginNode> plugins;
-    // How many runs the chain has (PluginNode::run): 0 if nothing of it runs.
-    std::uint32_t plugin_runs = 0;
-    // The effects of the chain that come with Evenflow, in chain order.
-    std::vector<EffectNode> effects;
-    // The notes on their way to the Instrument, plugins.front(): null without
-    // one, or if it did not load. Kept while the Instrument is switched off
-    // (its notes are then dropped, and the ends owed to it wait).
-    std::unique_ptr<InstrumentNotes> instrument_notes;
+    // A MIDI Track's Instrument, then the effects (TRK-1). A MIDI Track without an
+    // Instrument has none.
+    Chain chain;
     // A MIDI Track's pitch and gate device, in place of an Instrument (CV-10):
-    // null without one. It has no plugin, so the track has no chain.
+    // null without one. The track then has no chain.
     std::unique_ptr<PitchGateNode> pitch_gate;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
@@ -413,9 +352,6 @@ struct TrackNode {
     // same sum (LAT-1).
     DelayLine<2> delay;
 
-    // Whether this graph runs the plugins: a newer graph that takes the track
-    // over runs them from then on, so no instance runs twice in a block.
-    bool plugins_live = true;
     // An edit took the Instrument away, or the track while its sound was held
     // back, so this graph, being replaced, fades the track out (RT-2).
     bool leaving = false;
@@ -437,69 +373,6 @@ struct TrackNode {
     [[nodiscard]] TrackId output() const noexcept EVENFLOW_REALTIME
     {
         return group != nullptr ? group->id : main_track;
-    }
-
-    // What its plugins report together, and how much of that the ones that run
-    // add themselves, in frames.
-    [[nodiscard]] std::size_t reported_latency() const noexcept
-    {
-        std::size_t frames = 0;
-        for (const PluginNode& plugin : plugins) {
-            frames += plugin.latency;
-        }
-        return frames;
-    }
-    [[nodiscard]] std::size_t running_latency() const noexcept
-    {
-        std::size_t frames = 0;
-        for (const PluginNode& plugin : plugins) {
-            frames += plugin.runs() ? plugin.latency : 0;
-        }
-        return frames;
-    }
-
-    // Whether this graph runs something in the Sandbox for the track: it holds
-    // the plugins (plugins_live) and at least one of them is not skipped. A
-    // track whose plugins are all switched off or still loading plays its
-    // clips as they are.
-    [[nodiscard]] bool has_chain() const noexcept
-    {
-        if (!plugins_live) {
-            return false;
-        }
-        for (const PluginNode& plugin : plugins) {
-            if (!plugin.skipped()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // UI thread, once its chain is complete: cuts it into runs (PLG-11), and finds
-    // out which each effect comes before.
-    void number_runs();
-    // Audio thread: puts a sound through the effects that come before that run
-    // (EffectNode::before_run).
-    void run_effects(std::uint32_t run, const DestinationValues& values, double* left,
-                     double* right, std::size_t frames,
-                     std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    // Audio thread: whether an effect still sounds of what went in before (FX-5).
-    [[nodiscard]] bool effects_ring() const noexcept EVENFLOW_REALTIME
-    {
-        return std::any_of(effects.begin(), effects.end(),
-                           [](const EffectNode& effect) { return effect.rings(); });
-    }
-    // Audio thread: what the chain's last run so far put out, into `left` and
-    // `right` (PluginChain::sent).
-    void take_output(double* left, double* right, std::size_t frames) const noexcept
-        EVENFLOW_REALTIME;
-    // Audio thread: RenderGraph::plugins_late() for its chain.
-    void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
-    // Whether no plugin of its chain is missing (PLG-50) or crashed (PLG-12).
-    [[nodiscard]] bool can_play() const noexcept
-    {
-        return std::none_of(plugins.begin(), plugins.end(),
-                            [](const PluginNode& plugin) { return plugin.missing(); });
     }
 
     // Audio thread: whether it has a sound to start from in this block: what a Group
@@ -646,8 +519,6 @@ public:
     bool routed_alone = false;
     // Main, as the end of the routes.
     [[nodiscard]] TrackNode& main_node() noexcept EVENFLOW_REALTIME { return main_; }
-    // Main's effects, in chain order.
-    [[nodiscard]] std::span<PluginNode> main_plugins() noexcept { return main_.plugins; }
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
@@ -756,59 +627,53 @@ public:
     [[nodiscard]] std::optional<double>
     modulated_setting(const EffectSettingDestination& setting) const noexcept;
 
-    // Audio thread: renders `frames` frames of every track of `stage`, in parallel
-    // on `bus.pool` (none: on this thread), and works out what its strip's volume,
+    // Audio thread: renders the `frames` frames of the device block from frame
+    // `first` on of every track of `stage`, in parallel on `bus.pool` (none: on this
+    // thread), and works out what its strip's volume,
     // pan, mute and solo make of them (`any_solo` is the answer for the graph in
     // play). What they go into adds them after that (add_inputs()); nothing is
     // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's level,
     // as it adds to the sum, is measured and published (MIX-5). `frames` is at
     // most what reserve_block() made room for.
-    void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t frames, bool any_solo,
-                    std::size_t fade_frames, std::size_t ramp_frames,
+    void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
+                    bool any_solo, std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread, once a block, before mix_tracks() of the same stage: renders the
-    // next `frames` frames of each track there with plugins into its own buffers,
-    // in parallel on `bus.pool` (RT-3), and decides whose chain can play: one
-    // with a missing plugin cannot, and plays silence (its notes are dropped).
-    // A MIDI Track's clips play nothing here: its Instrument gets silence.
-    // Returns whether any chain is to be sent.
-    bool prepare_plugins(std::size_t stage, const MixBus& bus, std::size_t frames,
-                         std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread, after prepare_plugins(), for round 0, 1, 2... of the stage:
-    // adds the `round`-th run of each chain there that is still to play to its
-    // Sandbox's block, opened through `sandboxes` for the device block's frames
-    // from `first` on, with the plugins' parameter values and modulation (PLG-23). Round 0 hands over the chain's audio, or the notes for
-    // its Instrument; a later round takes the output of the run before, which
-    // the last round's wait has made ready. A chain whose Sandbox is late plays
-    // silence (PLG-12). Returns whether any chain has more runs for a later
-    // round.
-    bool send_plugins(std::size_t stage, std::uint32_t round, BlockSandboxes& sandboxes,
-                      std::size_t first, std::size_t frames,
-                      std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    // Audio thread: `sandbox` missed the block in `round` of `stage`, so the chains
-    // that had a run in it then play silence (PLG-12). The others play on.
-    void plugins_late(std::size_t stage, std::uint32_t round, const Sandbox& sandbox) noexcept
-        EVENFLOW_REALTIME;
-
-    // Main's chain of effects (MIX-7), once all that goes into Main is added up, on
-    // the graph in play only. prepare_main() takes the sum in `bus` and
-    // returns whether the chain is to be sent; send_main() and main_late() are to
-    // it as send_plugins() and plugins_late() to the tracks' chains, in rounds of
-    // their own from 0; finish_main() puts what the chain made of the sum in its
-    // place, silence if it cannot play (PLG-50, PLG-12). It is for every block,
-    // sent or not, as it also holds the sum back by what switched-off effects
-    // report (TRK-3).
-    bool prepare_main(const MixBus& bus, std::size_t frames, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
-    bool send_main(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
-                   std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
-    void main_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
-    void finish_main(const MixBus& bus, std::size_t frames, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
+    // Audio thread, before mix_tracks() for the same frames: begins the chain of each
+    // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
+    // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their
+    // rounds are then for the caller, and mix_tracks() finishes them. The clips play
+    // on whatever becomes of their sound, so the track is where it should be when
+    // its chain plays again.
+    bool begin_chains(std::size_t stage, const MixBus& bus, std::size_t first,
+                      std::size_t frames, std::size_t fade_frames,
+                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread: calls `body` with the chain of every track of `stage`.
+    template <typename Body>
+    void for_each_chain(std::size_t stage, Body& body) noexcept EVENFLOW_REALTIME
+    {
+        for (TrackNode& track : tracks_) {
+            if (track.place.stage == stage) {
+                body(track.chain);
+            }
+        }
+    }
+    // Audio thread: what a chain of this graph plays in the frames that
+    // run_modulation() was last called for, from `left` and `right`.
+    [[nodiscard]] ChainBlock chain_block(double* left, double* right, std::size_t first,
+                                         std::size_t frames,
+                                         std::size_t fade_frames) const noexcept EVENFLOW_REALTIME
+    {
+        return {.left = left,
+                .right = right,
+                .first = first,
+                .frames = frames,
+                .fade_frames = fade_frames,
+                .values = &destinations_};
+    }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
-    // ticks of `block` into `ports` (SYNC-6), or to their Instruments with the
-    // block's send_plugins() (PLG-24), with those of `live`, what came in, that
+    // ticks of `block` into `ports` (SYNC-6), or to their Instruments'
+    // chains (PLG-24), with those of `live`, what came in, that
     // each track hears while `selected` is the selected track (MID-40). A
     // stopped transport ends the clips' notes.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
@@ -864,22 +729,13 @@ private:
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
-    // The same for the parameters of a chain's plugins, whose input is `late`
-    // frames late.
-    void compensate_parameters(const TrackNode& node, std::size_t late);
-    // Gives the modulation the Base Values of a chain's parameters and settings.
-    void set_device_bases(const TrackNode& node) noexcept EVENFLOW_REALTIME;
-    // send_plugins() for one chain.
-    bool send_chain(TrackNode& node, std::uint32_t round, BlockSandboxes& sandboxes,
-                    std::size_t first, std::size_t frames,
-                    std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
-    // Main as far as it is like a track: only its plugins, its delay, its place in
-    // the mix and the sound in its block are used.
+    // Main as far as it is like a track: only its chain, its delay and its place in
+    // the mix are used.
     TrackNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;

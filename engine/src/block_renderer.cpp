@@ -26,21 +26,19 @@ struct PluginWait {
     std::chrono::nanoseconds after_late;
 };
 
-// Plays chains of plugins round by round (see render_graph.hpp): `send(round)`
-// hands every chain's run of the round to its Sandbox and returns whether a
-// later round has work; every Sandbox with work in a round is begun and handed
-// its blocks before any is waited for, so they run at once. Then each is waited
-// for against one deadline for all the rounds, `wait.left` from the first submit;
-// `late(round, sandbox)` is told of one that misses it. `wait` is then what is
-// left for further chains in the block.
+// Takes chains from Chain::begin() to where they can finish(), in rounds:
+// `for_each(body)` calls `body` with each of them. In a round every chain hands its
+// next run of plugins to their Sandbox, and every Sandbox with work in it is begun and
+// handed its blocks before any is waited for, so they run at once. Then each is waited
+// for against one deadline for all the rounds, `wait.left` from the first submit; the
+// chains are told of one that misses it. `wait` is then what is left for further
+// chains in the block.
 //
-// A chain in one Sandbox is done in the first round; one across Sandboxes takes a
-// round for each run of consecutive plugins in one Sandbox, so a block costs the
-// longest chain's rounds, never a block of latency. The set of Sandboxes is
-// gathered in a fixed array as the chains ask for them: nothing here allocates
-// (RT-1).
-template <class Send, class Late>
-void run_rounds(BlockSandboxes& sandboxes, PluginWait& wait, Send&& send, Late&& late) noexcept
+// So a block costs the rounds of the longest chain, one for each run, never a block of
+// latency. The set of Sandboxes is gathered in a fixed array as the chains ask for
+// them: nothing here allocates (RT-1).
+template <class ForEach>
+void run_rounds(BlockSandboxes& sandboxes, PluginWait& wait, ForEach&& for_each) noexcept
     EVENFLOW_REALTIME
 {
     using Clock = std::chrono::steady_clock;
@@ -50,15 +48,18 @@ void run_rounds(BlockSandboxes& sandboxes, PluginWait& wait, Send&& send, Late&&
                                                                              - Clock::now()),
                         std::chrono::nanoseconds::zero());
     };
-    for (std::uint32_t round = 0;; ++round) {
+    for (bool more = true, first = true; more; first = false) {
         sandboxes.begin_round();
-        const bool more = send(round);
+        more = false;
+        for_each([&](Chain& chain) noexcept EVENFLOW_REALTIME {
+            more = chain.send_next(sandboxes) || more;
+        });
         for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
             if (turn.open) {
                 turn.sandbox->submit();
             }
         }
-        if (round == 0) {
+        if (first) {
             deadline = Clock::now() + wait.left;
         }
         bool any_late = false;
@@ -67,18 +68,17 @@ void run_rounds(BlockSandboxes& sandboxes, PluginWait& wait, Send&& send, Late&&
                 // Silence from the chains that ran in it, not a stalled block (PLG-12).
                 turn.late = true;
                 any_late = true;
-                late(round, *turn.sandbox);
+                for_each([&](Chain& chain) noexcept EVENFLOW_REALTIME {
+                    chain.late(*turn.sandbox);
+                });
             }
         }
         if (any_late) {
             deadline = std::max(deadline, Clock::now() + wait.after_late);
             wait.after_late = std::chrono::nanoseconds::zero();
         }
-        if (!more) {
-            wait.left = left();
-            return;
-        }
     }
+    wait.left = left();
 }
 
 } // namespace
@@ -166,51 +166,39 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // A Group needs the sound of what is in it, so the tracks take their turns
     // (GRP-1). A graph being replaced plays on only what is fading out in it.
     for (std::size_t stage = 0; stage < mix_stages_; ++stage) {
-        // The tracks' clips render, and each chain is told whether it can play.
+        // The tracks with a chain that needs rounds go through those first.
         bool any = false;
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            any = graph.prepare_plugins(stage, bus, frames, fade_frames_, ticks_per_frame) || any;
+            any = graph.begin_chains(stage, bus, first, frames, fade_frames_, ticks_per_frame)
+                  || any;
         });
         if (any) {
-            run_rounds(
-                sandboxes_, wait,
-                [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                    bool more = false;
-                    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                        more = graph.send_plugins(stage, round, sandboxes_, first, frames,
-                                                  fade_frames_)
-                               || more;
-                    });
-                    return more;
-                },
-                [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
-                    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                        graph.plugins_late(stage, round, late);
-                    });
+            run_rounds(sandboxes_, wait, [&](auto body) noexcept EVENFLOW_REALTIME {
+                graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                    graph.for_each_chain(stage, body);
                 });
+            });
             performance_.end_phase(BlockPhase::plugins);
         }
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            graph.mix_tracks(stage, bus, frames, any_solo, fade_frames_, ramp_frames_,
+            graph.mix_tracks(stage, bus, first, frames, any_solo, fade_frames_, ramp_frames_,
                              ticks_per_frame);
         });
     }
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
-        add_inputs(current->main_node(), bus.left, bus.right, frames);
-        if (current->prepare_main(bus, frames, fade_frames_)) {
+        TrackNode& main = current->main_node();
+        add_inputs(main, left, right, frames);
+        main.chain.begin(current->chain_block(left, right, first, frames, fade_frames_));
+        if (main.chain.needs_rounds()) {
             performance_.end_phase(BlockPhase::main);
-            run_rounds(
-                sandboxes_, wait,
-                [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                    return current->send_main(round, sandboxes_, first, frames, fade_frames_);
-                },
-                [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
-                    current->main_late(round, late);
-                });
+            run_rounds(sandboxes_, wait, [&](auto body) noexcept EVENFLOW_REALTIME {
+                body(main.chain);
+            });
             performance_.end_phase(BlockPhase::plugins);
         }
-        current->finish_main(bus, frames, fade_frames_);
+        main.chain.finish();
+        main.delay.process({left, right}, frames, fade_frames_);
         performance_.end_phase(BlockPhase::main);
     }
     if (pool_ != nullptr) {
