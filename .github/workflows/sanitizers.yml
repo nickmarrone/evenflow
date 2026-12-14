@@ -16,17 +16,27 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# CMake runs the compiler through ccache. The compiler counts by its contents,
+# since a runner may install it anew.
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_COMPILERCHECK: content
+
 jobs:
   gcc:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ matrix.part && format(' {0}/2', matrix.part) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { preset: asan, name: AddressSanitizer }
+          # The slow ones run every second test each on two runners.
+          - { preset: asan, name: AddressSanitizer, part: 1 }
+          - { preset: asan, name: AddressSanitizer, part: 2 }
           - { preset: ubsan, name: UndefinedBehaviorSanitizer }
-          - { preset: tsan, name: ThreadSanitizer }
+          - { preset: tsan, name: ThreadSanitizer, part: 1 }
+          - { preset: tsan, name: ThreadSanitizer, part: 2 }
     env:
       CC: gcc-14
       CXX: g++-14
@@ -59,14 +69,31 @@ jobs:
       - name: Lower address-space randomisation
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-${{ matrix.preset }}
+          max-size: 500M
+          evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' && matrix.part != 2 }}
+
       - name: Tool versions
         run: |
           cmake --version
           ninja --version
           "$CXX" --version
 
-      - name: Configure, build and test
-        run: cmake --workflow --preset ${{ matrix.preset }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} ${{ matrix.part && format('-I {0},,2', matrix.part) }}
 
       # What the window showed and the app's log, for each test of the window that
       # failed (docs/testing-the-window.md).
@@ -74,7 +101,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-failures-${{ matrix.preset }}
+          name: ui-failures-${{ matrix.preset }}${{ matrix.part }}
           path: build/${{ matrix.preset }}/ui-failures
           if-no-files-found: ignore
 
@@ -111,6 +138,17 @@ jobs:
           libxcomposite-dev libxrender-dev libxi-dev
           libasound2-dev libgl-dev libjack-jackd2-dev xvfb libxtst6
           pipewire pipewire-jack
+
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-rtsan
+          max-size: 500M
+          evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Tool versions
         run: |

@@ -303,9 +303,11 @@ TEST_CASE("A 4-bar loop at 95 BPM stays in time at 120 BPM for 64 bars in High q
     grid.engine.transport().set_tempo(Tempo::from_bpm(120.0));
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
 
-    // How far from its beat each burst starts.
-    constexpr std::size_t passes = 64 / 4;
+    // A sanitizer finds no more in 64 bars than in 16, and takes minutes.
+    constexpr std::size_t bars = EVENFLOW_SANITIZED ? 16 : 64;
+    constexpr std::size_t passes = bars / 4;
     grid.take(passes * beats * beat_frames);
+    // How far from its beat each burst starts.
     const auto late = [&](std::size_t pass, std::size_t beat) {
         const std::size_t at = (pass * beats + beat) * beat_frames;
         const std::size_t from = at < 200 ? 0 : at - 200;
