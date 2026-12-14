@@ -152,6 +152,12 @@ private:
     void drag_scroll();
     [[nodiscard]] juce::Point<int> body_point(juce::Point<int> point) const;
 
+    // How many columns and rows there are to paint and to click on. An edit made
+    // elsewhere, such as an undo, reaches the layout with the next refresh; until
+    // then the view may have room for tracks and Scenes that have just gone.
+    [[nodiscard]] std::size_t tracks_shown() const;
+    [[nodiscard]] std::size_t scenes_shown() const;
+
     // Hit testing, in the content's own coordinates.
     [[nodiscard]] juce::Rectangle<int> slot_bounds(Cell cell) const;
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;

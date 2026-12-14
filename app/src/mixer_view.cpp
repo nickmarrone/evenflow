@@ -39,7 +39,12 @@ public:
             }
             g.setColour(juce::Colours::grey.withAlpha(0.4f));
             g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
-            if (const auto colour = model.strip(track).colour) {
+            // A track deleted since the last refresh still has its strip.
+            const auto position = model.track_position(owner_.ids_[track]);
+            if (!position) {
+                continue;
+            }
+            if (const auto colour = model.strip(*position).colour) {
                 g.setColour(juce::Colour(colour->red, colour->green, colour->blue));
                 g.fillRect(frame.getX() + 3, frame.getY() + 1, frame.getWidth() - 6, 3);
             }
@@ -156,6 +161,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     s.solo.onClick = [this, position] {
         if (const auto at = position()) {
             model_.toggle_solo(*at, juce::ModifierKeys::currentModifiers.isShiftDown());
+            sync_strips();
             show_state(); // the others' Solo buttons follow at once
         }
     };
