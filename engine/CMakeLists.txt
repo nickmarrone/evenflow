@@ -61,6 +61,7 @@ add_library(evenflow_engine
     src/track_notes.cpp
     src/track_player.cpp
     src/transport.cpp
+    src/utility_effect.cpp
     src/version.cpp
     src/waveform_overview.cpp
     src/worker_pool.cpp

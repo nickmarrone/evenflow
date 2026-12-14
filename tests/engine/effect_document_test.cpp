@@ -101,7 +101,8 @@ TEST_CASE("Every effect's table says what each setting can be", "[engine][FX-1][
     }
 }
 
-TEST_CASE("A utility starts with settings that change nothing", "[engine][UTL-1][UTL-2][UTL-3][UTL-4]")
+TEST_CASE("A utility starts with settings that change nothing",
+          "[engine][UTL-1][UTL-2][UTL-3][UTL-4]")
 {
     const Fixture fixture;
     CHECK(fixture.value(UtilitySetting::sides) == static_cast<double>(UtilitySides::stereo));
@@ -232,7 +233,8 @@ TEST_CASE("A document with an Amount on a setting that is not there is refused",
     fixture.project.set_amount_range(amount, 10.0, 20.0);
     const std::string document = project_document(fixture.project);
     for (const auto& [from, to, message] :
-         {std::tuple{"\"setting\": \"width\"", "\"setting\": \"depth\"", "has no setting \"depth\""},
+         {std::tuple{"\"setting\": \"width\"", "\"setting\": \"depth\"",
+                     "has no setting \"depth\""},
           std::tuple{"\"maximum\": 20", "\"maximum\": 201", "within the setting's range"}}) {
         CHECK_THROWS_WITH(
             read_project_document(changed(document, from, to), fixture.project.folder()),
