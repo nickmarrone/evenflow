@@ -27,6 +27,6 @@ On the development machine of [PERF-1](../m1/01-engine-and-audio-io.md), at 48 k
 - **PERF-6** One parametric EQ with eight bands costs less than 0.5 %, a compressor less than 0.3 %, and a reverb less than 2 % of one core *(proposed)*.
 - **PERF-7** With nothing of this milestone in use, a Project costs no more than it did in milestone 1, within 5 %.
 
-## Open points
+## Decided in review
 
-1. **The schema version** (PRJ-40). An Evenflow of milestone 1 would open a Project with Groups and drop them on saving, without a warning. *Recommendation:* accept that, as there has been no release; raise the version with the first change that an older version would misread, or before the first release.
+1. **The schema version** (PRJ-40). An Evenflow of milestone 1 would open a Project with Groups and drop them on saving, without a warning. *Decided:* accept that, as there has been no release; raise the version with the first change that an older version would misread, or before the first release.

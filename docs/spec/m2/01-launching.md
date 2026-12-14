@@ -69,10 +69,10 @@ A Next Action says what a track does after a clip has played for a while, withou
 - **NEXT-13** A Scene's Next Action is dropped when another Scene is launched, when all clips are stopped, or when the transport stops. Launching single clips does not drop it.
 - **NEXT-14** When the same Project is played from the start twice in the same way, its random choices come out the same, as a random LFO's values do ([LFO-2](../m1/09-modulation.md)) *(proposed)*.
 
-## Open points
+## Decided in review
 
-1. **How chances are expressed** (NEXT-2). One percentage, or a weight for each choice. *Recommendation:* one percentage; two weights can say the same thing in many ways, and *Play on* covers "sometimes do nothing".
-2. **Quantizing Next Actions** (NEXT-6). *Recommendation:* never quantize them. A linked action falls on the clip's own end, and a fixed one is already in bars and beats; waiting for a boundary would leave a gap in clips with odd lengths, which are the reason to use them.
-3. **Gate and Scenes** (GRID-35). A Scene's launch control could be held too, with its Gate clips stopping on release. *Recommendation:* not in this milestone; it makes the effect of a Scene depend on how long a mouse button is held.
-4. **A Scene's tempo as a change to the Project** (GRID-46). It could instead last only until the transport stops. *Recommendation:* as written: what the transport bar shows is always the Project's tempo, with no second, hidden one.
-5. **Launch velocity scaling the clip's volume** is in the outline for this milestone. *Recommendation:* move it to milestone 5: until then nothing launches a clip with a velocity, since MIDI mapping comes there.
+1. **How chances are expressed** (NEXT-2). One percentage, or a weight for each choice. *Decided:* one percentage; two weights can say the same thing in many ways, and *Play on* covers "sometimes do nothing".
+2. **Quantizing Next Actions** (NEXT-6). *Decided:* never quantize them. A linked action falls on the clip's own end, and a fixed one is already in bars and beats; waiting for a boundary would leave a gap in clips with odd lengths, which are the reason to use them.
+3. **Gate and Scenes** (GRID-35). A Scene's launch control could be held too, with its Gate clips stopping on release. *Decided:* not in this milestone; it makes the effect of a Scene depend on how long a mouse button is held.
+4. **A Scene's tempo as a change to the Project** (GRID-46). It could instead last only until the transport stops. *Decided:* as written: what the transport bar shows is always the Project's tempo, with no second, hidden one.
+5. **Launch velocity scaling the clip's volume** is in the outline for this milestone. *Decided:* move it to milestone 5: until then nothing launches a clip with a velocity, since MIDI mapping comes there.

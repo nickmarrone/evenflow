@@ -66,9 +66,9 @@ One *voice* is one note played by an Instrument, from its start until its sound 
 - **VOX-9** Per-voice modulation reaches a plugin on the sample its note starts, with the note, so the first sound already has it, and then as [PLG-23](../m1/06-plugins.md) has it.
 - **VOX-10** Notes that clips, live input and other tracks send at the same pitch at the same time are separate voices, and each keeps its own modulation.
 
-## Open points
+## Decided in review
 
-1. **Following the most recent note after it ends** (VOX-4). *Recommendation:* as written: an envelope's release would otherwise be cut off at each note-off, which is the part one hears.
-2. **Per-note modulation in VST3.** The format has a few per-note controls (such as volume, pan and tuning), which plugins may or may not offer, and no per-note form of ordinary parameters. *Recommendation:* leave them for milestone 5, with MPE, which needs the same work; until then VST3 parameters are mono.
-3. **Synced envelope times.** *Recommendation:* not now; a synced step sequencer with glide, or an LFO, does that job.
-4. **One more Modulator the user draws freely.** Not in the outline. *Recommendation:* wait for Clip Modulation in milestone 3, whose curve editor it would share.
+1. **Following the most recent note after it ends** (VOX-4). *Decided:* as written: an envelope's release would otherwise be cut off at each note-off, which is the part one hears.
+2. **Per-note modulation in VST3.** The format has a few per-note controls (such as volume, pan and tuning), which plugins may or may not offer, and no per-note form of ordinary parameters. *Decided:* leave them for milestone 5, with MPE, which needs the same work; until then VST3 parameters are mono.
+3. **Synced envelope times.** *Decided:* not now; a synced step sequencer with glide, or an LFO, does that job.
+4. **One more Modulator the user draws freely.** Not in the outline. *Decided:* wait for Clip Modulation in milestone 3, whose curve editor it would share.

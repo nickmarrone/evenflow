@@ -76,9 +76,9 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **RVB-6** *Freeze*: the tail goes on without decaying or taking in anything new until it is switched off.
 - **RVB-7** The tail of an impulse has no echo or ring that stands out: after the first 100 ms, no partial of it decays more than one and a half times as slowly as *Decay* and the damping say *(proposed)*.
 
-## Open points
+## Decided in review
 
-1. **The filter's own envelope and LFO** (FLT-4, FLT-5), when Modulators do the same for any device. *Recommendation:* keep them, as the outline has them: they are the one place where the sides can move apart, and a filter with both is quick to use.
-2. **Oversampling in the filter's drive** (FLT-3). *Recommendation:* oversample by two whenever drive is above 0, with a filter of no latency; judge by ear and by measuring aliases against a limit of −80 dB at 1 kHz and +12 dB of drive.
-3. **How the reverb sounds** can be bounded by measurements, not settled by them. *Recommendation:* build two candidates of different structure early and have a person choose between them on drums, voice and synth.
-4. **Linear-phase EQ.** Not in the outline. *Recommendation:* not now; it costs latency and few mixes need it.
+1. **The filter's own envelope and LFO** (FLT-4, FLT-5), when Modulators do the same for any device. *Decided:* keep them, as the outline has them: they are the one place where the sides can move apart, and a filter with both is quick to use.
+2. **Oversampling in the filter's drive** (FLT-3). *Decided:* oversample by two whenever drive is above 0, with a filter of no latency; judge by ear and by measuring aliases against a limit of −80 dB at 1 kHz and +12 dB of drive.
+3. **How the reverb sounds** can be bounded by measurements, not settled by them. *Decided:* build two candidates of different structure early and have a person choose between them on drums, voice and synth.
+4. **Linear-phase EQ.** Not in the outline. *Decided:* not now; it costs latency and few mixes need it.

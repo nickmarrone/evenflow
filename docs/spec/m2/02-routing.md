@@ -73,10 +73,10 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 - **LAT-4** Compensation covers every path of this file: Groups, Returns, Sends, sidechains, tap points, a track's own hardware outputs, and the parallel Layers of a Stack. Two copies of one signal that go different ways to Main arrive on the same sample. Only a path that closes a loop is left as late as its loop makes it.
 - **LAT-5** The delay in a loop of Sends is one block of the audio device, so its length depends on the buffer size. It never depends on the number of cores or on the order in which tracks were rendered.
 
-## Open points
+## Decided in review
 
-1. **Pre- or post-fader per Send or per Return** (SEND-4). *Recommendation:* per Send. Per Return is simpler to look at, but makes a headphone mix and an effect need separate Returns even for one track.
-2. **Muting and pre-fader Sends** (SEND-5). Some mixers keep them open, for headphone mixes. *Recommendation:* as written; a mute that leaves the reverb of a track running surprises more people than it helps, and cue outputs come later.
-3. **Loops outside Sends and sidechains** (TRK-27). *Recommendation:* not offered; a loop is hardly ever meant there, and Sends can make any that is.
-4. **The length of the delay in a loop** (LAT-5). It could be fixed, so that feedback sounds the same at each buffer size. *Recommendation:* one block, as [ADR 0010](../../adr/0010-modulation-offset-and-range.md) has it for modulation. The delay effect's own feedback ([DLY-4](06-effects.md)) is exact, and is the better tool where the time matters.
-5. **Cue output and crossfader** stay after this milestone, as in the outline. *Recommendation:* milestone 5, with MIDI mapping.
+1. **Pre- or post-fader per Send or per Return** (SEND-4). *Decided:* per Send. Per Return is simpler to look at, but makes a headphone mix and an effect need separate Returns even for one track.
+2. **Muting and pre-fader Sends** (SEND-5). Some mixers keep them open, for headphone mixes. *Decided:* as written; a mute that leaves the reverb of a track running surprises more people than it helps, and cue outputs come later.
+3. **Loops outside Sends and sidechains** (TRK-27). *Decided:* not offered; a loop is hardly ever meant there, and Sends can make any that is.
+4. **The length of the delay in a loop** (LAT-5). It could be fixed, so that feedback sounds the same at each buffer size. *Decided:* one block, as [ADR 0010](../../adr/0010-modulation-offset-and-range.md) has it for modulation. The delay effect's own feedback ([DLY-4](06-effects.md)) is exact, and is the better tool where the time matters.
+5. **Cue output and crossfader** stay after this milestone, as in the outline. *Decided:* milestone 5, with MIDI mapping.

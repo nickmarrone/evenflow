@@ -17,7 +17,7 @@
 - **PLG-71** The full, searchable list stays within reach, and a parameter left out of the panel is still a Destination. A parameter that is modulated or driven is shown even if it was left out *(proposed)*.
 - **PLG-72** The choice is saved with the instance, and *Save as default* (DEV-6) makes it the choice for new instances.
 
-## Open points
+## Decided in review
 
-1. **States A and B for plugins** (DEV-1). Each switch loads the plugin's whole state, which some plugins do slowly or with a click. *Recommendation:* offer it, off the audio thread ([PLG-13](../m1/06-plugins.md)), with the old state playing until the new one is loaded, and do not promise that it is free of clicks.
-2. **Reading presets in the plugin formats' own files.** *Recommendation:* with the browser in milestone 5; until then the plugin's own editor does it.
+1. **States A and B for plugins** (DEV-1). Each switch loads the plugin's whole state, which some plugins do slowly or with a click. *Decided:* offer it, off the audio thread ([PLG-13](../m1/06-plugins.md)), with the old state playing until the new one is loaded, and do not promise that it is free of clicks.
+2. **Reading presets in the plugin formats' own files.** *Decided:* with the browser in milestone 5; until then the plugin's own editor does it.

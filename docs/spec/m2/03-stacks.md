@@ -39,8 +39,8 @@ A Stack holds parallel chains, its Layers, and is used in a chain as one item.
 - **STK-30** A Stack may have Modulators of its own ([MOD-17](04-modulators.md)). They go with it when it is moved, copied, saved as a preset or removed.
 - **STK-31** Macros and Modulators of a Stack may drive anything in the Project, as any Source may ([MOD-11](../m1/09-modulation.md)). Copying a Stack copies the mappings that stay inside it, to the copies; mappings from it to the outside are not copied, so that a copy never moves something else's controls *(proposed)*.
 
-## Open points
+## Decided in review
 
-1. **Number of Macros** (MAC-1). *Recommendation:* 8 by default and at most 16; more than fit on a controller are better split over inner Stacks.
-2. **Where a new Macro mapping starts** (MAC-3). *Recommendation:* as written, so mapping never changes the sound. The second Destination of a Macro has to jump, since the Macro already has a value; the jump is undoable.
-3. **Saving several settings of all Macros and moving between them.** Not in the outline. *Recommendation:* not now; the A/B states of [DEV-1](05-devices-and-presets.md) cover the need to compare two.
+1. **Number of Macros** (MAC-1). *Decided:* 8 by default and at most 16; more than fit on a controller are better split over inner Stacks.
+2. **Where a new Macro mapping starts** (MAC-3). *Decided:* as written, so mapping never changes the sound. The second Destination of a Macro has to jump, since the Macro already has a value; the jump is undoable.
+3. **Saving several settings of all Macros and moving between them.** Not in the outline. *Decided:* not now; the A/B states of [DEV-1](05-devices-and-presets.md) cover the need to compare two.

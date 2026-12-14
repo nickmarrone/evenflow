@@ -1,6 +1,6 @@
 # Milestone 2: mixing and devices
 
-**For review.** Nothing here is settled yet. It adds to [milestone 1](../m1/README.md), whose rules stay as they are except where a file here says otherwise.
+Reviewed and agreed on 2026-12-13. It adds to [milestone 1](../m1/README.md), whose rules stay as they are except where a file here says otherwise.
 
 Groups, Returns, Sends, sidechains and free routing to hardware outputs; Stacks with Layers and Macros; envelope, follower and step sequencer beside the LFO, and modulation that differs from note to note; seven built-in effects; launch modes and Next Actions in the Grid.
 
@@ -15,9 +15,9 @@ Groups, Returns, Sends, sidechains and free routing to hardware outputs; Stacks 
 | [Project, window and performance](07-project-ui-and-performance.md) | PRJ-40 on, UI-30 on, PERF-4 on |
 | [Acceptance](08-acceptance.md) | TEST-6 on, scenarios 11 on |
 
-## Settle first
+## Decided in review
 
-Each file ends with its open points, each with a recommendation. These matter most, because much code depends on them or they are hard to change later:
+Each file ends with what was decided about it and why. These matter most, because much code depends on them or they are hard to change later:
 
 1. Sends are pre- or post-fader each, not per Return, and a muted track sends nothing ([routing](02-routing.md), points 1 and 2).
 2. Next Actions happen exactly when they are due, with one percentage between two choices ([launching](01-launching.md), points 1 and 2).
@@ -25,10 +25,12 @@ Each file ends with its open points, each with a recommendation. These matter mo
 4. Per-voice modulation reaches CLAP plugins and CV voices now; VST3 plugins get it from the most recent note until milestone 5 ([modulators](04-modulators.md), point 2).
 5. Two reverbs are built early and a person chooses by ear ([effects](06-effects.md), point 3).
 
+Values marked *(proposed)* throughout were accepted as starting points, and may still change once they can be heard and used.
+
 ## Changes to the outline
 
-- Launch velocity moves to milestone 5, where MIDI mapping gives launches a velocity ([launching](01-launching.md), point 5).
-- Cue output and the crossfader, which the outline puts after this milestone, get a place: milestone 5 ([routing](02-routing.md), point 5).
+- Launch velocity moved to milestone 5, where MIDI mapping gives launches a velocity ([launching](01-launching.md), point 5).
+- Cue output and the crossfader, which the outline puts after this milestone, got a place: milestone 5 ([routing](02-routing.md), point 5).
 
 ## Order of work
 
