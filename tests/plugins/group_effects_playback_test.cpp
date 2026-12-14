@@ -7,6 +7,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
+#include "process_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -35,7 +36,9 @@ namespace tp = evenflow::test_plugins;
 using Catch::Approx;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
+using evenflow::test::kill_process;
 using evenflow::test::problems_of;
+using evenflow::test::same_bits;
 using evenflow::test::TempFolder;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
@@ -45,15 +48,44 @@ namespace {
 constexpr std::size_t block = 512;
 // What the latent effect reports unless told otherwise.
 constexpr std::size_t latency = 256;
+const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
 
-PluginInfo recorder_effect()
+PluginInfo recorder_effect(tp::Format format = tp::Format::clap)
 {
-    return found_plugin(tp::Kind::recorder_effect);
+    return found_plugin(tp::Kind::recorder_effect, format);
 }
 
 PluginInfo latent_effect()
 {
     return found_plugin(tp::Kind::latent_effect);
+}
+
+PluginHosting hosting(SandboxMode mode = SandboxMode::shared, std::chrono::nanoseconds wait = 10s)
+{
+    return PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                         .plugins = {recorder_effect(), recorder_effect(tp::Format::vst3),
+                                     latent_effect()},
+                         .wait = wait,
+                         .loading = PluginLoading::blocking,
+                         .sandbox_mode = mode};
+}
+
+// The process of each instance of the recorder effect in `format`, in the order
+// they were opened.
+std::vector<std::int64_t> processes_of(const tp::ScopedLog& log, tp::Format format)
+{
+    std::vector<std::int64_t> processes;
+    for (const auto& event : tp::events_of_kind(tp::read_recorder_log(log.path()), "open")) {
+        if (event.text("format") == (format == tp::Format::clap ? "clap" : "vst3")) {
+            processes.push_back(event.integer("pid"));
+        }
+    }
+    return processes;
+}
+
+bool silent(const std::vector<float>& samples)
+{
+    return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
 }
 
 // Four Audio Tracks, each playing the same clip with a pan of its own: one in no
@@ -75,11 +107,7 @@ struct Session {
     explicit Session(const std::vector<std::vector<float>>& clip)
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {recorder_effect(), latent_effect()},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking,
-                                                .sandbox_mode = SandboxMode::shared});
+        engine.set_plugin_hosting(hosting());
         const auto file = sources.write("clip.wav", float_wav_file(48000, clip));
         const auto add = [&](std::optional<TrackId> group, double pan) {
             tracks.push_back(project.add_audio_track("track"));
@@ -308,4 +336,73 @@ TEST_CASE("Edits around a Group's effects while it plays make no click",
     CHECK(after.back() > 0.1f);
     CHECK((after.back() == Approx(before).epsilon(1.0e-5)) == same_level);
     CHECK(largest_step(heard, 4 * block) < 0.02f);
+}
+
+TEST_CASE("Plugins late on a track, a Group and Main cost one deadline in a block, not one each",
+          "[engine][GRP-3][MIX-7][PLG-12][RT-1][test_plugins][TEST-5]")
+{
+    const tp::ScopedLog log;
+    Session session(test_clip(8 * block));
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    (void)session.project.add_plugin_effect(session.in_inner, recorder_effect());
+    (void)session.project.add_plugin_effect(session.inner, recorder_effect());
+    (void)session.project.add_plugin_effect(main_track, recorder_effect());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    CHECK_FALSE(silent(renderer.render(block)[0]));
+
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 300ms));
+    const auto processes = processes_of(log, tp::Format::clap);
+    REQUIRE(processes.size() == 3);
+    for (const std::int64_t process : processes) {
+        kill_process(process);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const RenderedChannels late = renderer.render(block);
+    const auto took = std::chrono::steady_clock::now() - start;
+    // Each is waited for after the one before, against the same 300 ms.
+    CHECK(took < 550ms);
+    CHECK(silent(late[0]));
+    CHECK(silent(late[1]));
+    CHECK(problems_of(session.engine).size() == 3);
+}
+
+TEST_CASE("A Sandbox that dies on a Group silences what is in the Group and nothing else",
+          "[engine][GRP-3][PLG-10][PLG-12][RT-1][test_plugins][TEST-5]")
+{
+    constexpr std::size_t before = 2 * block;
+    constexpr std::size_t after = 3 * block;
+    const auto clip = test_clip(8 * block);
+    // What the track outside the Groups plays on its own.
+    RenderedChannels outside;
+    {
+        Session session(clip);
+        session.project.set_track_mute(session.outer, true);
+        outside = session.play(before + after);
+    }
+
+    const tp::ScopedLog log;
+    Session session(clip);
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    (void)session.project.add_plugin_effect(session.alone, recorder_effect(tp::Format::vst3));
+    (void)session.project.add_plugin_effect(session.outer, recorder_effect());
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    CHECK_FALSE(same_bits(renderer.render(before)[0],
+                          {outside[0].begin(), outside[0].begin() + before}));
+
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 500ms));
+    const auto processes = processes_of(log, tp::Format::clap);
+    REQUIRE(processes.size() == 1);
+    kill_process(processes.front());
+    // The track's own plugin, in another Sandbox, is done before the Group's begins.
+    const RenderedChannels heard = renderer.render(after);
+    for (std::size_t side = 0; side < 2; ++side) {
+        CHECK(same_bits(heard[side], {outside[side].begin() + before, outside[side].end()}));
+    }
+    const auto problems = problems_of(session.engine);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::sandbox_late);
 }
