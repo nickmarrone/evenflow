@@ -35,6 +35,7 @@
 - **AUD-31** New clips use High quality by default *(proposed)*; the default is a setting.
 - **AUD-32** When a clip's stretch ratio is exactly 1 and it is not transposed, it plays its source directly, so the output is bit-identical to the file.
 - **AUD-33** Changing the Project tempo re-times every stretched clip at once, while playing, without clicks. Returning to the original tempo leaves no lasting change.
+  - *Detail (proposed).* A clip in High quality may take a new tempo up one block later than the others, and is back in time within its next steps.
 - **AUD-34** The stretcher's own latency is compensated, so a stretched clip starts exactly on its launch time.
 
 ## Clip properties

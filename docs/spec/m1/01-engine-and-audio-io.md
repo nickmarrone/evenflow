@@ -15,7 +15,9 @@
 - **RT-2** Edits reach the audio thread as a newly compiled render graph swapped in atomically ([ADR 0007](../../adr/0007-one-process-immutable-render-graph.md)). An edit never causes a click: removed parts fade out over a few milliseconds, added parts fade in.
 - **RT-3** The render graph runs on a worker pool, by default one thread per core less one left for the UI *(proposed)*; the user can lower it. Tracks with no dependency on each other process in parallel.
   - *Detail (proposed).* While a device plays, the pool's threads ask the system for real-time priority, below the device's own audio thread, so that other programs do not make a block late. On Linux, where the user may not raise priorities, they ask RealtimeKit. Without it they run at ordinary priority.
+  - *Detail (proposed).* Between two blocks the pool's threads already do the heavy steps of stretching that the next block needs ([ADR 0016](../../adr/0016-stretch-ahead-between-blocks.md)). It adds no latency, and the sound is the same whether they get to it or not.
 - **RT-4** A buffer that misses its deadline is counted and shown to the user (dropout counter); the engine never stops itself because of one.
+  - *Detail (proposed).* The CPU load ([UI-2](10-ui.md)) is the share of each block's time that was used, counting the work done ahead between blocks.
 - **RT-5** Every parameter accepts a new value at any sample within a block; internal devices apply modulation at audio rate.
 
 ## Signal
