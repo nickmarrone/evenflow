@@ -16,6 +16,7 @@
 // limit (PLG-12).
 
 #include <evenflow/engine/graphs_in_play.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/transport.hpp>
 #include <evenflow/engine/worker_pool.hpp>
@@ -41,6 +42,9 @@ public:
         std::size_t fade_frames = 1;
         std::size_t ramp_frames = 1;
     };
+
+    // Tells `performance`, which outlives it, what a block's time goes on.
+    explicit BlockRenderer(PerformanceMonitor& performance) : performance_(performance) {}
 
     // ---- UI thread ------------------------------------------------------------
 
@@ -75,6 +79,7 @@ private:
     // how many missed them and had not been late before.
     [[nodiscard]] std::size_t count_late(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
+    PerformanceMonitor& performance_;
     std::unique_ptr<WorkerPool> pool_; // none before prepare()
     std::size_t asked_threads_ = 0;    // 0: the default
     // In nanoseconds; -1 for half the block.

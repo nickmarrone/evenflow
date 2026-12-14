@@ -19,6 +19,7 @@
 #include <memory>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 namespace evenflow::benchmark {
 
@@ -148,6 +149,7 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
         progress.update(0.2 + 0.8 * at / seconds);
     }
     const std::uint64_t dropouts = engine.performance().dropouts();
+    const engine::BlockTiming slowest = engine.performance().slowest_block();
     if (!device.heard()) {
         throw std::runtime_error("the clips did not play");
     }
@@ -158,6 +160,19 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
              << 100.0 * load << " %, at most " << 100.0 * highest_load << " %; slowest block "
              << std::setprecision(2) << device.slowest_ms() << " of "
              << 1000.0 * block_frames / sample_rate << " ms";
+    measured << " (";
+    const char* separator = "";
+    for (const auto& [phase, name] :
+         {std::pair{engine::BlockPhase::modulation, "modulation"},
+          std::pair{engine::BlockPhase::tracks, "its own tracks"},
+          std::pair{engine::BlockPhase::threads, "waiting for other threads"},
+          std::pair{engine::BlockPhase::plugins, "plugins"},
+          std::pair{engine::BlockPhase::main, "Main"},
+          std::pair{engine::BlockPhase::rest, "the rest"}}) {
+        measured << separator << name << ' ' << 1000.0 * slowest.in(phase);
+        separator = ", ";
+    }
+    measured << ")";
     return {.passed = dropouts == 0, .measured = measured.str()};
 }
 

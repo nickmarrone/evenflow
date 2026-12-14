@@ -125,12 +125,14 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                                   std::size_t frames, double* left, double* right) noexcept
     EVENFLOW_REALTIME
 {
+    performance_.end_phase(BlockPhase::rest);
     std::fill_n(left, frames, 0.0);
     std::fill_n(right, frames, 0.0);
 
     const MixBus bus{.left = left,
                      .right = right,
                      .pool = pool_.get(),
+                     .performance = performance_,
                      .meter_slot_frames = meter_slot_frames_};
     // How far stretched clips move on in their clips with each frame (AUD-10).
     const double ticks_per_frame = transport.rate().ticks_per_sample();
@@ -139,6 +141,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
         graph.follow_solo();
     });
+    performance_.end_phase(BlockPhase::modulation);
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
@@ -178,6 +181,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                         graph.plugins_late(stage, round, late);
                     });
                 });
+            performance_.end_phase(BlockPhase::plugins);
         }
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
             graph.mix_tracks(stage, bus, frames, any_solo, fade_frames_, ramp_frames_,
@@ -188,6 +192,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     if (current != nullptr) {
         add_inputs(current->main_node(), bus.left, bus.right, frames);
         if (current->prepare_main(bus, frames, fade_frames_)) {
+            performance_.end_phase(BlockPhase::main);
             run_rounds(
                 sandboxes_, wait,
                 [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
@@ -196,8 +201,10 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                 [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
                     current->main_late(round, late);
                 });
+            performance_.end_phase(BlockPhase::plugins);
         }
         current->finish_main(bus, frames, fade_frames_);
+        performance_.end_phase(BlockPhase::main);
     }
     return count_late(frames);
 }

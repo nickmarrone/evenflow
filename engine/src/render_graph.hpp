@@ -101,6 +101,7 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/published.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/transport.hpp>
@@ -143,13 +144,15 @@ struct MixerSettings {
 };
 
 // Where a mix is built: Main's 64-bit accumulators, each holding at least
-// `frames` samples, and the threads that render the tracks (RT-3).
+// `frames` samples, the threads that render the tracks (RT-3), and who is told
+// what the audio thread's time goes on.
 // `meter_slot_frames` is the RMS window's slot length for the device's rate
 // (LevelMeter).
 struct MixBus {
     double* left = nullptr;
     double* right = nullptr;
     WorkerPool* pool = nullptr;
+    PerformanceMonitor& performance;
     std::size_t meter_slot_frames = 1;
 };
 

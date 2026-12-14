@@ -22,14 +22,14 @@
 namespace evenflow::engine {
 
 Engine::Engine()
-    : block_renderer_(std::make_unique<BlockRenderer>()),
+    : block_renderer_(std::make_unique<BlockRenderer>(performance_)),
       live_midi_(std::make_unique<LiveMidi>())
 {
 }
 
 Engine::Engine(PerformanceMonitor::Clock clock)
     : performance_(clock),
-      block_renderer_(std::make_unique<BlockRenderer>()),
+      block_renderer_(std::make_unique<BlockRenderer>(performance_)),
       live_midi_(std::make_unique<LiveMidi>())
 {
 }

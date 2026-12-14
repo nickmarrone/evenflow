@@ -303,10 +303,10 @@ void RenderGraph::reserve_block(std::size_t frames)
 
 namespace {
 
-// Runs `body(track)` for every track of `tracks` in `stage`, in parallel on `pool`
-// when there is one and they are several.
+// Runs `body(track)` for every track of `tracks` in `stage`, in parallel on
+// `bus.pool` when there is one and they are several.
 template <typename Body>
-void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, std::size_t stage,
+void for_each_track(const MixBus& bus, std::vector<TrackNode>& tracks, std::size_t stage,
                     Body& body) noexcept EVENFLOW_REALTIME
 {
     auto task = [&tracks, stage, &body](std::size_t index) noexcept EVENFLOW_REALTIME {
@@ -318,12 +318,17 @@ void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, std::size_
     for (const TrackNode& track : tracks) {
         in_stage += track.place.stage == stage ? 1 : 0;
     }
-    if (pool != nullptr && in_stage > 1) {
-        pool->run(tracks.size(), task);
+    if (bus.pool != nullptr && in_stage > 1) {
+        auto waits = [&bus]() noexcept EVENFLOW_REALTIME {
+            bus.performance.end_phase(BlockPhase::tracks);
+        };
+        bus.pool->run(tracks.size(), task, waits);
+        bus.performance.end_phase(BlockPhase::threads);
     } else {
         for (std::size_t n = 0; n < tracks.size(); ++n) {
             task(n);
         }
+        bus.performance.end_phase(BlockPhase::tracks);
     }
 }
 
@@ -546,7 +551,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         }
         track.playing.level.publish(track.playing.meter.take());
     };
-    for_each_track(bus.pool, tracks_, stage, render_track);
+    for_each_track(bus, tracks_, stage, render_track);
 }
 
 bool RenderGraph::prepare_plugins(std::size_t stage, const MixBus& bus, std::size_t frames,
@@ -576,7 +581,7 @@ bool RenderGraph::prepare_plugins(std::size_t stage, const MixBus& bus, std::siz
                               track.block.out_right.data(), frames, fade_frames);
         }
     };
-    for_each_track(bus.pool, tracks_, stage, render_clips);
+    for_each_track(bus, tracks_, stage, render_clips);
 
     // A chain with a plugin that is missing (PLG-50) or crashed (PLG-12) cannot
     // play; the others are sent in the rounds that follow.
