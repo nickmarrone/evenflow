@@ -200,11 +200,12 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
 
 void MixerView::sync_strips()
 {
-    const auto tracks = model_.track_ids();
+    const auto tracks = model_.shown_track_ids();
     if (tracks == ids_ && strips_.size() == tracks.size()) {
         return;
     }
-    // Each strip stays with its track; new tracks get one, gone ones lose it.
+    // Each strip stays with its track; one gets its strip when it gets a column
+    // in the Grid, and loses it with that (GRP-5).
     std::vector<std::unique_ptr<Strip>> strips;
     for (const engine::TrackId track : tracks) {
         const auto old = std::ranges::find(ids_, track);
@@ -341,9 +342,14 @@ void MixerView::timerCallback()
 
 void MixerView::show_state()
 {
-    for (std::size_t track = 0; track < strips_.size(); ++track) {
-        const auto view = model_.strip(track);
-        Strip& strip = *strips_[track];
+    for (std::size_t n = 0; n < strips_.size(); ++n) {
+        const auto position = model_.track_position(ids_[n]);
+        if (!position) {
+            continue; // deleted since the last refresh
+        }
+        const auto view = model_.strip(*position);
+        Strip& strip = *strips_[n];
+        strip.meter.show(model_.track_meter(*position));
         const auto name = juce::String::fromUTF8(view.name.c_str());
         strip.name.setText(name, juce::dontSendNotification);
         name_controls(strip, name);
@@ -383,9 +389,6 @@ void MixerView::show_state()
                                 juce::dontSendNotification);
     main_->volume.setValue(MixerModel::control_from_volume(model_.main_volume_db()),
                            juce::dontSendNotification);
-    for (std::size_t track = 0; track < strips_.size(); ++track) {
-        strips_[track]->meter.show(model_.track_meter(track));
-    }
     main_->meter.show(model_.main_meter());
 }
 

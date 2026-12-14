@@ -41,6 +41,9 @@ namespace evenflow::app {
 //     (GRID-4); the rest of them selects, which is where dragging starts, so
 //     moving a clip does not launch it. Clicking an empty Slot makes a MIDI
 //     clip there, or asks for an audio file (drop one on a Slot too).
+//   - The triangle on a Group's name folds it to its one column, and unfolds it
+//     (GRP-5). A Group's Slot launches those of its tracks from its left edge,
+//     and its Stop button stops them (GRP-6); it holds no clip.
 //   - Selecting is by click; Delete, Duplicate and Launch act on the
 //     selection (see the window's Edit menu for their shortcuts).
 //
@@ -98,6 +101,7 @@ public:
     std::function<void(const std::filesystem::path&)> link_file;
 
 private:
+    class FoldButton;
     class Header;
     class Body;
     class Scenes;
@@ -106,7 +110,7 @@ private:
     friend class Scenes;
 
     struct Cell {
-        std::size_t track = 0;
+        std::size_t track = 0; // its position, not its column: see columns()
         std::size_t scene = 0;
     };
 
@@ -144,6 +148,9 @@ private:
 
     // Structure and layout.
     void sync_structure();
+    [[nodiscard]] std::unique_ptr<FoldButton> take_fold_button(engine::TrackId group);
+    void toggle_fold(engine::TrackId group);
+    void name_buttons();
     void update_layout();
     void apply_scroll();
     [[nodiscard]] int view_width() const;
@@ -157,11 +164,18 @@ private:
     // How many columns and rows there are to paint and to click on. An edit made
     // elsewhere, such as an undo, reaches the layout with the next refresh; until
     // then the view may have room for tracks and Scenes that have just gone.
-    [[nodiscard]] std::size_t tracks_shown() const;
+    //
+    // A folded Group's tracks have no column (GRP-5), so a track's column is
+    // not its position: these are the columns' tracks, by position.
+    [[nodiscard]] std::vector<std::size_t> columns() const;
+    [[nodiscard]] std::optional<std::size_t> column_of(std::size_t track) const;
     [[nodiscard]] std::size_t scenes_shown() const;
 
     // Hit testing, in the content's own coordinates.
-    [[nodiscard]] juce::Rectangle<int> slot_bounds(Cell cell) const;
+    [[nodiscard]] static juce::Rectangle<int> slot_bounds(std::size_t column, std::size_t scene);
+    [[nodiscard]] std::optional<juce::Rectangle<int>> bounds_of(Cell cell) const;
+    // Where the mouse is among the columns, as a track's position.
+    [[nodiscard]] std::optional<grid_layout::ColumnPoint> track_point(int x) const;
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;
     [[nodiscard]] std::optional<std::size_t> track_at(int x) const;
     [[nodiscard]] std::optional<std::size_t> scene_at(int y) const;
@@ -184,7 +198,7 @@ private:
     GridModel& model_;
     SharedScroll& shared_;
     int scroll_y_ = 0;
-    std::vector<engine::TrackId> tracks_;
+    std::vector<engine::TrackId> tracks_; // those with a column
     std::vector<engine::SceneId> scenes_;
 
     juce::Component header_clip_;
@@ -197,7 +211,9 @@ private:
     juce::ScrollBar hbar_{false};
     juce::ScrollBar vbar_{true};
     juce::Label message_;
+    // One per column, and one per Group's column.
     std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> stop_buttons_;
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> fold_buttons_;
 
     Drag drag_;
     RenameTarget rename_;
