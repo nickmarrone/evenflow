@@ -106,6 +106,7 @@
 #include "instrument_notes.hpp"
 #include "mix_routes.hpp"
 #include "pitch_gate_voices.hpp"
+#include "send_node.hpp"
 #include "track_notes.hpp"
 #include "track_player.hpp"
 
@@ -396,6 +397,14 @@ struct TrackBlock {
     // The track's sound before its strip, and what the strip makes of it.
     std::vector<double> out_left;
     std::vector<double> out_right;
+    // Whether there may be any: if not, the buffers are not written.
+    bool sounds = false;
+    // The same before the delay that comes ahead of the strip, where Sends take it
+    // (SendNode): the buffers above, or those below if there is such a delay.
+    const double* tap_left = nullptr;
+    const double* tap_right = nullptr;
+    std::vector<double> early_left;
+    std::vector<double> early_right;
     enum class Strip : std::uint8_t {
         silent, // nothing
         steady, // the same gains all along: `left_gain` and `right_gain`
@@ -406,6 +415,11 @@ struct TrackBlock {
     double right_gain = 0.0;
     std::vector<double> left_gains;
     std::vector<double> right_gains;
+    // What of these mute and solo make, the same on both sides: `audible`, or
+    // while `audible_moves` one for each frame. Not for a `silent` one.
+    bool audible_moves = false;
+    double audible = 0.0;
+    std::vector<double> audibles;
     // While the track moves from one sum to another (TrackPlaying::moved): how much
     // of it has, for each frame.
     bool moving = false;
@@ -447,12 +461,14 @@ struct TrackNode {
     DestinationValues::Index mute = 0;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     MixerSettings mixer;
+    // Its Sends, in the order of the Returns: only those in use (SEND-7).
+    std::vector<SendNode> sends;
 
     TrackPlaying playing;
     TrackBlock block;
     MixPlace place;
-    // How many frames late the sound is that it starts from: what a Group or Main
-    // takes in (LAT-1).
+    // How many frames late the sound is that it starts from: what a Group, a Return
+    // or Main takes in (LAT-1).
     std::size_t input_latency = 0;
     // Holds the track's sound back until it is as late as all that goes into the
     // same sum (LAT-1).
@@ -532,11 +548,20 @@ struct TrackNode {
     }
 
     // Audio thread: whether it has a sound to start from in this block: what a Group
-    // takes in, or clips.
+    // or a Return takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
+    // Audio thread: whether a Send still holds some of its sound back.
+    [[nodiscard]] bool sends_wait() const noexcept EVENFLOW_REALTIME
+    {
+        return std::any_of(sends.begin(), sends.end(), [](const SendNode& send) {
+            return !send.delay.drained();
+        });
+    }
     // Audio thread: puts that into its block.
     void render_sound(std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread: in place of that, while there is none.
+    void skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, after each block: publishes which clips play and wait.
     void publish_clips() noexcept EVENFLOW_REALTIME;
@@ -724,6 +749,8 @@ public:
     // only stores to atomics. A track the graph does not have is skipped (it
     // needs a new graph first, see Engine::update()).
     void set_mixer(const Project& project) noexcept;
+    // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
+    [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
     // Audio thread: whether any track is soloed (MIX-4).
     [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
     // Audio thread, before the first stage of a block: finds out which tracks solo
@@ -865,6 +892,11 @@ private:
     // out to the modulation (CV-17).
     void render_voices(std::size_t first, std::size_t frames,
                        double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+    // Finds the Sends that close a loop of Returns (SEND-6).
+    void find_loops();
+    // Whether what goes into the Return `from` goes on into `to`, by the Sends that
+    // close no loop.
+    [[nodiscard]] bool leads_to(TrackId from, TrackId to) const;
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();

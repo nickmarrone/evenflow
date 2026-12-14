@@ -790,13 +790,25 @@ void Engine::compile(const Project& project)
     graphs_.offer(std::move(graph));
 }
 
-void Engine::update_mixer(const Project& project) noexcept
+void Engine::update_mixer(const Project& project)
 {
     // The copy a new device rate recompiles from (prepare()) keeps up too.
     if (compiled_project_) {
         compiled_project_->take_mixer_from(project);
     }
-    graphs_.for_each_latest([&](RenderGraph& graph) { graph.set_mixer(project); });
+    // The first visited is the one that will play, if not yet.
+    const RenderGraph* latest = nullptr;
+    bool complete = true;
+    graphs_.for_each_latest([&](RenderGraph& graph) {
+        graph.set_mixer(project);
+        if (latest == nullptr) {
+            latest = &graph;
+            complete = !compiled_project_ || graph.has_sends_of(*compiled_project_);
+        }
+    });
+    if (!complete) {
+        compile(*compiled_project_);
+    }
 }
 
 bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
@@ -877,6 +889,14 @@ std::optional<double> Engine::modulated_pan(TrackId track) noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->modulated(TrackPanDestination{track}) : std::nullopt;
+}
+
+std::optional<double> Engine::modulated_send_db(TrackId track, TrackId to) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    const std::optional<double> gain =
+        graph != nullptr ? graph->modulated(SendLevelDestination{track, to}) : std::nullopt;
+    return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
 }
 
 std::optional<bool> Engine::modulated_mute(TrackId track) noexcept
