@@ -36,7 +36,8 @@ namespace evenflow::app {
 // Volume and pan are ValueSliders, so they take typed values, reset on a
 // double-click and show their value while dragged (UI-21). A Solo button
 // soloes its track alone; with Shift held it adds to the tracks already
-// soloed.
+// soloed. A Return's, with Ctrl (Cmd on a Mac) held, makes it solo safe, or
+// not any more, and says so (MIX-13).
 //
 // Under these a track's strip has a Send to each Return (UI-31), by the
 // Return's name: its level, and a button that makes it pre-fader and then is
@@ -131,6 +132,7 @@ private:
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);
     static void show_mute(Strip& strip, const MixerModel::StripView& view);
+    static void show_solo(Strip& strip, const MixerModel::StripView& view);
     void apply_scroll();
     void height_changed();
     [[nodiscard]] int view_width() const;

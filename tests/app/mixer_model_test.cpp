@@ -103,6 +103,25 @@ TEST_CASE("Solo is exclusive, and adds with the modifier", "[app][MIX-4]")
     CHECK(mixer.strip(0).solo);
 }
 
+TEST_CASE("A Return is made solo safe, and no other track", "[app][MIX-13]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    (void)app.project.add_return("Room");
+    REQUIRE(mixer.track_count() == 3);
+    CHECK_FALSE(mixer.strip(0).solo_safe.has_value());
+    CHECK(mixer.strip(2).solo_safe == false);
+    mixer.toggle_solo_safe(2);
+    CHECK(mixer.strip(2).solo_safe == true);
+    CHECK_FALSE(mixer.strip(2).solo);
+    CHECK(editor.history().undo_name() == "Make Return Solo Safe");
+    mixer.toggle_solo_safe(2);
+    CHECK(mixer.strip(2).solo_safe == false);
+    CHECK(editor.history().undo_name() == "Make Return Not Solo Safe");
+    CHECK_THROWS_AS(mixer.toggle_solo_safe(0), std::invalid_argument);
+}
+
 TEST_CASE("The volume control runs from -inf dB to +6 dB and resets to 0 dB",
           "[app][UI-21][MIX-1]")
 {

@@ -66,6 +66,33 @@ TEST_CASE("Mute and Solo work from the strips", "[ui][MIX-3][MIX-4]")
     wait_off(app, solo_2);
 }
 
+TEST_CASE("Solo makes a Return solo safe with Ctrl", "[ui][MIX-13]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    const Path track{"Mixer", "Audio 1 solo"};
+    const Path solo{"Mixer", "Return 1 solo"};
+    app.wait_value(solo, "Solo");
+    app.click(solo, "ctrl");
+    app.wait_value(solo, "Solo safe");
+    wait_off(app, solo);
+    // Apart from being soloed.
+    app.click(solo);
+    wait_on(app, solo);
+    app.click(track);
+    wait_on(app, track);
+    wait_off(app, solo);
+    app.wait_value(solo, "Solo safe");
+    app.click(solo, "ctrl");
+    app.wait_value(solo, "Solo");
+    wait_on(app, track);
+    // A track has no such thing: Ctrl changes nothing there.
+    app.click(track, "ctrl");
+    wait_off(app, track);
+    app.wait_value(track, "Solo");
+}
+
 TEST_CASE("The meters show what plays, and keep a clip until it is cleared",
           "[ui][MIX-5][SIG-2][serial]")
 {

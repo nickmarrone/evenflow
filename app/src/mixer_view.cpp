@@ -81,7 +81,6 @@ MixerView::Strip::Strip()
     mute.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkorange);
     mute.setTooltip("Silences this track");
     solo.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
-    solo.setTooltip("Plays only this track; Shift-click adds to the tracks soloed");
     // Space plays and stops the Transport even after a click on these.
     mute.setMouseClickGrabsKeyboardFocus(false);
     solo.setMouseClickGrabsKeyboardFocus(false);
@@ -235,7 +234,12 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     };
     s.solo.onClick = [this, position] {
         if (const auto at = position()) {
-            model_.toggle_solo(*at, juce::ModifierKeys::currentModifiers.isShiftDown());
+            const auto held = juce::ModifierKeys::currentModifiers;
+            if (held.isCommandDown() && model_.strip(*at).solo_safe) {
+                model_.toggle_solo_safe(*at);
+            } else {
+                model_.toggle_solo(*at, held.isShiftDown());
+            }
             sync_strips();
             show_state(); // the others' Solo buttons follow at once
         }
@@ -437,6 +441,17 @@ void MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
     strip.mute.setColour(juce::TextButton::buttonColourId, tint);
 }
 
+void MixerView::show_solo(Strip& strip, const MixerModel::StripView& view)
+{
+    strip.solo.setToggleState(view.solo, juce::dontSendNotification);
+    strip.solo.setButtonText(view.solo_safe.value_or(false) ? "Solo safe" : "Solo");
+    const juce::String tip = "Plays only this track; Shift-click adds to the tracks soloed";
+    strip.solo.setTooltip(
+        view.solo_safe ? tip + ". Ctrl-click (Cmd on a Mac) keeps this Return heard whatever is "
+                               "soloed"
+                       : tip);
+}
+
 void MixerView::resized()
 {
     clip_.setBounds(0, 0, view_width(), getHeight());
@@ -537,7 +552,7 @@ void MixerView::show_state()
                               juce::dontSendNotification);
         strip.pan.setValue(MixerModel::control_from_pan(view.pan), juce::dontSendNotification);
         show_mute(strip, view);
-        strip.solo.setToggleState(view.solo, juce::dontSendNotification);
+        show_solo(strip, view);
         // MOD-6: the mark, and the value moving.
         show_modulation(strip.volume, strip.modulated, view.modulated, view.driven);
         if (strip.modulated.isVisible()) {
