@@ -152,6 +152,7 @@ add_executable(evenflow_tests
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
+    plugins/send_latency_test.cpp
     plugins/group_effects_playback_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
