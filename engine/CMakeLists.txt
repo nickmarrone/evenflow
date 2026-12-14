@@ -11,6 +11,7 @@ add_library(evenflow_engine
     src/audio_file.cpp
     src/audio_player.cpp
     src/block_renderer.cpp
+    src/chain.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_values.cpp

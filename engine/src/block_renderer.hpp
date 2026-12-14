@@ -9,8 +9,10 @@
 // not say (see render_graph.hpp for each step):
 //  1. the modulation, for all that the rest reads;
 //  2. the tracks, stage after stage (mix_routes.hpp): their clips, then their
-//     plugins in rounds, then their strips;
-//  3. Main's effects, on the whole sum.
+//     Chains (chain.hpp), then their strips;
+//  3. Main's Chain, on the whole sum.
+// The Chains of a stage with plugins to run go through their steps together, in
+// rounds, so that all their Sandboxes work at the same time.
 // After a block, its threads use the time until the next to do the heavy steps
 // that the stretched clips will need in it (ADR 0016). A step that is not begun by
 // then is done in the block, and one that is not finished is waited for by its

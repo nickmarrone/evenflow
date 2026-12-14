@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// An effect that comes with Evenflow, in a track's chain in the render graph
-// (TRK-1, FX-1), or in Main's.
-//
-// It runs in the engine, between the plugins, which run in their Sandboxes in
-// rounds: it ends the run before it, and takes its turn before the next one is sent
-// (`before_run`). Those before the first run and after the last go with the track's
-// own sound, so in parallel with other tracks' (RT-3); one between two runs
-// is the audio thread's.
+// An effect that comes with Evenflow, in a chain (chain.hpp, TRK-1, FX-1). It runs in
+// the engine, between the plugins, which run in their Sandboxes.
 //
 // Switched off, it costs nothing: what goes in comes out (FX-6, TRK-3). Switching
 // fades between the two. Nor does it cost anything on silence, once nothing is left
@@ -24,16 +18,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <vector>
 
 namespace evenflow::engine {
 
 struct EffectNode {
-    // After the last run of the chain.
-    static constexpr std::uint32_t after_runs = std::numeric_limits<std::uint32_t>::max();
-
     // UI thread. Its settings join `destinations`.
     EffectNode(const EffectDevice& device, double device_rate, DestinationValues& destinations);
 
@@ -41,10 +31,6 @@ struct EffectNode {
     const EffectType* type = nullptr;
     bool enabled = true;
     double sample_rate = 0.0;
-    // How many of the chain's plugins come before it, and the run it comes before
-    // (TrackNode::number_runs()).
-    std::size_t plugins_before = 0;
-    std::uint32_t before_run = after_runs;
     // Its settings among the graph's DestinationValues, and what each is set to, by
     // the UI thread at any time (RenderGraph::set_mixer()).
     std::vector<DestinationValues::Index> settings;

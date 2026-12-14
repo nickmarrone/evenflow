@@ -30,12 +30,13 @@ namespace evenflow::engine {
 
 class RenderGraph;
 struct SendNode;
+struct MixPlace;
 struct TrackNode;
 
 // One track's way into a sum, as an entry in the list of what that takes in.
 struct MixRoute {
     const TrackNode* from = nullptr;
-    TrackNode* to = nullptr; // null while it leads nowhere
+    MixPlace* to = nullptr; // a Group's or Main's; null while it leads nowhere
     const MixRoute* next = nullptr;
 };
 
@@ -61,11 +62,11 @@ struct MixPlace {
 [[nodiscard]] std::size_t
 connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME;
 
-// Whether anything that goes into `into`, a Group, made a sound in this block.
-[[nodiscard]] bool takes_in_sound(const TrackNode& into) noexcept EVENFLOW_REALTIME;
+// Whether anything that goes into `into`, a Group's place, made a sound in this block.
+[[nodiscard]] bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME;
 // Adds all that goes into `into` to `left` and `right`, after each one's strip, in
 // 64 bits (SIG-4).
-void add_inputs(const TrackNode& into, double* left, double* right, std::size_t frames) noexcept
+void add_inputs(const MixPlace& into, double* left, double* right, std::size_t frames) noexcept
     EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

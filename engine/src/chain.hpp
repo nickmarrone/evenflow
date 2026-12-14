@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The chain of a track (TRK-1), or of Main (MIX-7): its Instrument and its effects,
+// plugins and those that come with Evenflow, in one order, and what they make of a
+// sound.
+//
+// Plugins run in Sandboxes (PLG-10, PLG-11), Evenflow's own effects
+// (effect_node.hpp) here. So a chain plays a block in steps:
+//  - begin() takes the sound, and runs our effects up to the first plugin;
+//  - send_next() hands the next run of plugins to their Sandbox: as many as follow
+//    each other in one Sandbox, so that they cost one round trip. An effect of ours
+//    ends a run, and takes its turn before the next is sent. Who calls it waits for
+//    that Sandbox before calling it again (BlockRenderer), and says late() if it
+//    is not done in time;
+//  - finish() gives the sound back, with the effects after the last plugin.
+// All of it is within the block, so a chain across Sandboxes adds no latency. Each
+// chain keeps its own place, so many can go through their steps together, and their
+// Sandboxes work at the same time. A chain with nothing for a Sandbox to do
+// (needs_rounds()) needs only begin() and finish().
+//
+// A chain is silent if it cannot play: a plugin of it is missing (PLG-50) or
+// crashed (PLG-12), or a Sandbox is late. Its own effects go on all the same, so that
+// they are where they should be when it plays again.
+//
+// A plugin that is switched off (TRK-3) or still loading (PLG-13) is left out:
+// what reaches it goes on to the next, unchanged. It counts as reporting its latency
+// all the same, so switching it moves nothing (LAT-1). Delaying the sound by the
+// difference is for who holds the chain.
+//
+// With an Instrument, the chain has the notes on their way to it (PLG-24), and gives
+// them to its Sandbox with the block or drops them.
+
+#include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/plugin_host.hpp>
+#include <evenflow/engine/plugin_parameters.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/sandbox.hpp>
+
+#include "block_sandboxes.hpp"
+#include "effect_node.hpp"
+#include "instrument_notes.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
+
+namespace evenflow::engine {
+
+// What a chain plays in one go: `frames` frames of a device block, from frame `first`
+// on.
+struct ChainBlock {
+    // The sound that goes in, and what the chain makes of it in its place.
+    double* left = nullptr;
+    double* right = nullptr;
+    std::size_t first = 0;
+    std::size_t frames = 0;
+    // How long switching an effect fades.
+    std::size_t fade_frames = 1;
+    // Where the chain's settings and parameters are in these frames.
+    const DestinationValues* values = nullptr;
+};
+
+class Chain {
+public:
+    // ---- UI thread, to compile it ---------------------------------------------
+
+    // Adds a Device at the end. Its settings, or those of its parameters that
+    // `amounts` move, join `destinations`.
+    void add(const PluginDevice& device, ResolvedPlugin resolved,
+             const std::vector<ModulationAmount>& amounts, DestinationValues& destinations);
+    void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations);
+    // Makes room for blocks of up to `frames` frames. Allocates.
+    void reserve_block(std::size_t frames);
+    // What its plugins report together, and how much of that the ones that run
+    // add themselves, in frames (LAT-1).
+    [[nodiscard]] std::size_t reported_latency() const noexcept;
+    [[nodiscard]] std::size_t running_latency() const noexcept;
+    // Tells `destinations` how late the sound is at each of its settings and
+    // parameters, if it goes in `late` frames late (MOD-14).
+    void set_lateness(DestinationValues& destinations, std::size_t late) const;
+
+    // ---- UI thread, at any time -----------------------------------------------
+
+    // Sets its effects as the track's of the same ids are.
+    void set(const Track& track) noexcept;
+    // The kind of one of its effects that come with Evenflow; null if it has none
+    // with that id.
+    [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
+
+    // ---- Audio thread ---------------------------------------------------------
+
+    // The notes on their way to its Instrument: null without one, or if that did
+    // not load. Those of one that is switched off are dropped, and the ends owed to
+    // it wait.
+    [[nodiscard]] InstrumentNotes* notes() const noexcept EVENFLOW_REALTIME
+    {
+        return notes_.get();
+    }
+    // The next of its plugins that cannot play (PLG-50) and was not told of yet, by
+    // this or by the chain it took over from.
+    [[nodiscard]] std::optional<DeviceId> take_missing() noexcept EVENFLOW_REALTIME;
+
+    // Before the values of a block are worked out: gives them the Base Values.
+    void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
+    // Whether a plugin of it has a turn in a block, so that there is more to do
+    // between begin() and finish().
+    [[nodiscard]] bool needs_rounds() const noexcept EVENFLOW_REALTIME;
+    // What `block` points to stays where it is until finish().
+    void begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME;
+    // Adds the next run to the block of its Sandbox, opened through `sandboxes`, if
+    // there is one. What the last call sent is done by now. Returns whether there
+    // is more after this.
+    [[nodiscard]] bool send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME;
+    // `sandbox` did not do in time what it was last sent.
+    void late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
+    void finish() noexcept EVENFLOW_REALTIME;
+
+    // Whether silence that goes in may come out as a sound of one of our effects
+    // (FX-5). If not, and nothing needs_rounds(), skip() does for a block of silence.
+    [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
+    void skip(const DestinationValues& values, std::size_t frames,
+              std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+
+    // Goes on from where the same chain is in the graph being replaced (RT-2), whose
+    // plugins then are this one's to run. False if that cannot be: it has an
+    // Instrument that may sound, and none of its plugins is in this one. Then
+    // `old` plays on, to be faded out, and this one's effects begin anew.
+    [[nodiscard]] bool take_over_from(Chain& old) noexcept EVENFLOW_REALTIME;
+
+private:
+    struct Plugin {
+        DeviceId id{};
+        // Null: missing, or it did not load (PLG-50). Also null while `loading`, and
+        // once it `crashed`.
+        std::shared_ptr<HostedPlugin> hosted;
+        bool is_instrument = false;
+        // Switched off, the instance stays loaded and held, so switching it on needs
+        // no load.
+        bool enabled = true;
+        bool loading = false;
+        bool crashed = false;
+        // What it reports, in frames (PLG-40).
+        std::uint32_t latency = 0;
+        // Its parameters that are Destinations.
+        std::vector<PluginParameters::Modulated> modulated{};
+        // It was told of as missing.
+        bool reported = false;
+
+        // Left out of the chain.
+        [[nodiscard]] bool skipped() const noexcept EVENFLOW_REALTIME
+        {
+            return !enabled || loading;
+        }
+        [[nodiscard]] bool runs() const noexcept EVENFLOW_REALTIME
+        {
+            return !skipped() && hosted != nullptr;
+        }
+        // Should run but cannot.
+        [[nodiscard]] bool missing() const noexcept EVENFLOW_REALTIME
+        {
+            return !skipped() && hosted == nullptr;
+        }
+    };
+    using Entry = std::variant<Plugin, EffectNode>;
+    // Where it is in a block.
+    enum class State : std::uint8_t {
+        idle,    // not in one
+        playing,
+        silent,  // it cannot play
+    };
+
+    [[nodiscard]] bool has_missing() const noexcept EVENFLOW_REALTIME;
+    // The first plugin from entry `from` on that runs: entries_.size() if none does.
+    [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
+    // Puts the block's sound through our effects from place_ up to entry `end`, which
+    // is the next place.
+    void run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME;
+    // The output of the last plugin sent becomes the block's sound.
+    void take_output() noexcept EVENFLOW_REALTIME;
+    // Silence from here on; drops the notes, if the Instrument has not been sent them.
+    void fall_silent() noexcept EVENFLOW_REALTIME;
+
+    // In order. What one is made of never moves once the graph is compiled.
+    std::vector<Entry> entries_;
+    std::unique_ptr<InstrumentNotes> notes_;
+    // Whether the plugins are this chain's to run: once a newer graph has taken it
+    // over they are not, so no instance runs twice in a block.
+    bool live_ = true;
+
+    // The block being played.
+    State state_ = State::idle;
+    ChainBlock block_{};
+    std::size_t place_ = 0; // the next entry to have its turn
+    const HostedPlugin* tail_ = nullptr; // the last plugin sent, if any was
+    const Sandbox* in_ = nullptr;        // which Sandbox the last call sent to
+};
+
+} // namespace evenflow::engine
