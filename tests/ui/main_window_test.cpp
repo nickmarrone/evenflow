@@ -2,6 +2,7 @@
 
 // The main window: its parts, its menus and its shortcuts (UI-1, UI-2, UI-20).
 
+#include "../support/processes.hpp"
 #include "app_window.hpp"
 #include "material.hpp"
 #include "steps.hpp"
@@ -257,6 +258,37 @@ TEST_CASE("The window scales with the display", "[ui][UI-23]")
     app.pick_from_menu({"File", "Settings..."});
     app.wait_for({"window:Settings"});
     CHECK(app.part({"window:Settings", "button:Apply"}).height >= 2 * 20);
+}
+
+TEST_CASE("Without a screen to open a window on, the app says so and ends", "[ui][UI-1]")
+{
+    namespace support = evenflow::test::support;
+    const support::TempFolder folder("no-screen");
+    std::vector<std::string> environment = support::clean_environment();
+    std::erase_if(environment, [](const std::string& entry) {
+        return entry.starts_with("XAUTHORITY=") || entry.starts_with("XDG_CONFIG_HOME=")
+               || entry.starts_with("TMPDIR=");
+    });
+    environment.push_back("HOME=" + folder.path().string());
+    environment.push_back("TMPDIR=" + folder.path().string());
+    environment.push_back("DISPLAY=:9999"); // where no X server is
+    support::ChildProcess app(support::ChildProcess::Spec{
+        .program = EVENFLOW_APP,
+        .args = {},
+        .working_folder = folder.path(),
+        .environment = environment,
+        .log = folder.path() / "app.log",
+        .hold_stdin = false});
+    REQUIRE(app.wait_for_exit(std::chrono::seconds(30)));
+    INFO(app.log_tail());
+    CHECK(app.exit_code() == 1);
+    const std::string said = app.log_tail();
+    CHECK(said.find("no screen") != std::string::npos);
+    CHECK(said.find("DISPLAY is \":9999\"") != std::string::npos);
+    CHECK(said.find("XAUTHORITY is not set") != std::string::npos);
+    CHECK(said.find("Assertion failure") == std::string::npos);
+    // It ended before it looked for plugins or kept any setting.
+    CHECK_FALSE(std::filesystem::exists(folder.path() / ".config" / "Evenflow"));
 }
 
 TEST_CASE("The window answers within a frame while the engine plays", "[ui][UI-23][serial]")
