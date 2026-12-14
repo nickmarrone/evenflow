@@ -73,9 +73,16 @@ void fill_input(const Voice& voice, Stretcher& stretcher, std::int64_t first, st
     }
 }
 
-// Feeds the stretcher, which has no output ready, what it needs to make more,
-// up to the loop's end, at the ratio that keeps its output on the voice's tick.
-void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+// What fill_next() put into the stretcher's input.
+struct NextInput {
+    std::size_t frames = 0;
+    bool whole_window = false; // it completes the window, so pushing it takes a step
+};
+
+// Puts what the stretcher, which has no output ready, needs next into its input, up to
+// the loop's end, and sets the ratio that keeps its output on the voice's tick. It
+// is for the caller to push.
+NextInput fill_next(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
@@ -105,11 +112,13 @@ void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
     double ratio = nominal_ratio(voice, ticks_per_frame,
                                  plan.map.frames_per_tick_at(in_clip, voice.anchor_hint));
     if (ticks_per_frame > 0.0) {
-        // When that is heard, and the tick the voice will be at then.
+        // When that is heard, after the output put aside, and the tick the voice
+        // will be at then.
         const double ahead =
             static_cast<double>(engine.start_delay()) - static_cast<double>(voice.trim);
-        const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate
-                            + ahead * ticks_per_frame;
+        const std::size_t elapsed = voice.elapsed + stretcher.output_aside();
+        const double tick =
+            voice.tick + static_cast<double>(elapsed) * voice.rate + ahead * ticks_per_frame;
         const double late = (tick - middle_tick) / ticks_per_frame;
         if (std::abs(late) > dead_zone_frames) {
             ratio *= 1.0 - std::clamp(late / correction_frames, -max_correction, max_correction);
@@ -125,13 +134,36 @@ void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
     const std::int64_t limit = plan.loop ? std::numeric_limits<std::int64_t>::max()
                                          : whole_frame(source_frame(plan, plan.end_tick));
     fill_input(voice, stretcher, voice.feed_frame, count, limit);
-    engine.push(stretcher.in_left.data(), stretcher.in_right.data(), count);
     voice.feed_frame += static_cast<std::int64_t>(count);
     if (plan.loop && voice.feed_frame >= loop_end) {
         voice.feed_frame = whole_frame(source_frame(plan, plan.loop_start_tick));
         voice.feed_offset += plan.loop_end_tick - plan.loop_start_tick;
     }
     voice.feed_tick = plan.map.tick_at(static_cast<double>(voice.feed_frame)) + voice.feed_offset;
+    return {.frames = count, .whole_window = count == wanted};
+}
+
+// Feeds the stretcher, which has no output ready.
+void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    Stretcher& stretcher = *voice.stretcher;
+    const NextInput next = fill_next(voice, ticks_per_frame);
+    stretcher.engine->push(stretcher.in_left.data(), stretcher.in_right.data(), next.frames);
+}
+
+// Feeds the stretcher, which has no output ready, up to the push that completes
+// its next window, and leaves that one (Stretcher::leave_step()).
+void leave_next_step(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    Stretcher& stretcher = *voice.stretcher;
+    for (int pushes = 0; pushes < max_pushes; ++pushes) {
+        const NextInput next = fill_next(voice, ticks_per_frame);
+        if (next.whole_window) {
+            stretcher.leave_step(next.frames);
+            return;
+        }
+        stretcher.engine->push(stretcher.in_left.data(), stretcher.in_right.data(), next.frames);
+    }
 }
 
 // Fills the stretcher with what comes before the voice's tick and sets it to
@@ -142,6 +174,7 @@ void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
     StretchEngine& engine = *stretcher.engine;
+    stretcher.drop_step();
     engine.reset();
 
     voice.feed_frame = whole_frame(source_frame(plan, voice.tick));
@@ -169,9 +202,7 @@ void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 // the voice's tick.
 void drop_start_delay(Voice& voice) noexcept EVENFLOW_REALTIME
 {
-    Stretcher& stretcher = *voice.stretcher;
-    voice.trim -= stretcher.engine->pull(stretcher.out_left.data(), stretcher.out_right.data(),
-                                         std::min(voice.trim, StretchEngine::max_push));
+    voice.trim -= voice.stretcher->take_output(voice.trim).frames;
 }
 
 } // namespace
@@ -193,20 +224,47 @@ void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
     voice.lead_with_audio = lead_with_audio;
 }
 
-bool prepare_high_quality(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
-    const StretchEngine& engine = *voice.stretcher->engine;
+    if (voice.stretcher == nullptr || voice.ratio == 0.0) {
+        return;
+    }
+    const StretchPlan& plan = *voice.plan;
+    Stretcher& stretcher = *voice.stretcher;
+    if (stretcher.step_left() || stretcher.output_aside() != 0) {
+        return; // it has one already
+    }
+    const std::size_t ready = stretcher.output_ready();
+    if (ready >= frames || ready > StretchEngine::max_push) {
+        return;
+    }
+    // Nor for a voice that is over before it would be heard.
+    const double tick = voice.tick + static_cast<double>(voice.elapsed + ready) * voice.rate;
+    if ((voice.fade_length != 0 && voice.fade_left <= ready)
+        || (!plan.loop && tick >= plan.end_tick)) {
+        return;
+    }
+    stretcher.put_output_aside();
+    leave_next_step(voice, ticks_per_frame);
+}
+
+bool prepare_high_quality(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
+{
     if (voice.ratio == 0.0) {
         prime(voice, ticks_per_frame);
         return false;
     }
-    if (engine.available() == 0) {
-        feed(voice, ticks_per_frame);
-    }
-    while (voice.trim > 0 && engine.available() > 0) {
+    while (voice.trim > 0 && voice.stretcher->output_ready() > 0) {
         drop_start_delay(voice);
     }
-    return voice.trim == 0;
+    if (voice.trim > 0) {
+        leave_next_step(voice, ticks_per_frame);
+        return false;
+    }
+    feed_ahead(voice, frames, ticks_per_frame);
+    return true;
 }
 
 void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME
@@ -221,7 +279,6 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
 {
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
-    StretchEngine& engine = *stretcher.engine;
     const AudioData& audio = *voice.audio;
     const float* source_left = audio.channel(0).data();
     const float* source_right = audio.channel(audio.channel_count() - 1).data();
@@ -250,7 +307,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     bool finished = false;
     int pushes = 0;
     while (n < count && !finished) {
-        if (engine.available() == 0) {
+        if (stretcher.output_ready() == 0) {
             if (pushes++ == max_pushes) {
                 break; // never with a working stretcher; silence rather than a hang
             }
@@ -261,9 +318,8 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
             drop_start_delay(voice);
             continue;
         }
-        const std::size_t got = engine.pull(stretcher.out_left.data(), stretcher.out_right.data(),
-                                            std::min(count - n, StretchEngine::max_push));
-        for (std::size_t i = 0; i < got; ++i, ++n, ++voice.elapsed) {
+        const Stretcher::Output got = stretcher.take_output(count - n);
+        for (std::size_t i = got.first; i < got.first + got.frames; ++i, ++n, ++voice.elapsed) {
             const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate;
             if (!plan.loop && tick >= plan.end_tick) {
                 finished = true;

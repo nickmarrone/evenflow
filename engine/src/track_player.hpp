@@ -82,6 +82,11 @@ public:
     void render_audio(std::span<const ClipNode> clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // What that left to do before the next call (see AudioPlayer::steps_left()).
+    std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
+    {
+        return audio_.steps_left(into);
+    }
 
     // Nothing sounds, and nothing starts in the block begun or so soon after it
     // that it must be got ready: render_audio() would do nothing (SIG-3).

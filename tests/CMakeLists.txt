@@ -88,6 +88,7 @@ add_executable(evenflow_tests
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
     engine/launch_preparation_test.cpp
+    engine/stretch_ahead_test.cpp
     engine/launch_quantization_test.cpp
     engine/live_midi_input_test.cpp
     engine/live_tempo_test.cpp

@@ -233,6 +233,7 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
         due_in_ -= frames;
     }
     audio_.render(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
+    audio_.feed_ahead(frames, ticks_per_frame);
     if (lead_ != not_due) {
         const ClipNode* const clip = find_clip(clips, waiting_.clip);
         const auto* const audio =

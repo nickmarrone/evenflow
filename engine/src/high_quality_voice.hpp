@@ -25,12 +25,23 @@ namespace evenflow::engine {
 void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
                         bool lead_with_audio) noexcept EVENFLOW_REALTIME;
 
-// Takes one step, about what a block takes, of what `voice`'s stretcher needs
-// before it gives the voice's first frame, at the Transport's speed. Returns
-// whether it was the last. Whatever is not done when the voice is first rendered
-// is done then. The sound is the same, unless the speed has changed since: then
-// the voice takes that up as it does any change.
-bool prepare_high_quality(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+// Goes one step on, about what a block takes, with what `voice`'s stretcher needs
+// before it gives the voice's first frame, at the Transport's speed: it leaves the
+// step to be done after the block (Stretcher::leave_step()) and finishes the one
+// before. Returns whether it is ready, for blocks of `frames` frames. Whatever is
+// not done when the voice is first rendered is done then. The sound is the same,
+// unless the speed has changed since: then the voice takes that up as it does any
+// change.
+bool prepare_high_quality(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME;
+
+// After a block: where a high-quality voice has less than `frames` frames ready for the
+// next, leaves the step that makes more (Stretcher::leave_step()), at the
+// Transport's speed now. At most one is left at a time, and whether one is depends
+// on nothing but where the voice is, so the sound does not depend on who does it or
+// when (ADR 0016). Does nothing for any other voice.
+void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME;
 
 // Adds the next `frames` frames of a high-quality voice to `left` and
 // `right`; `ticks_per_frame` is the Transport's speed. Clears the voice (giving
