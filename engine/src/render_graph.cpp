@@ -6,6 +6,7 @@
 #include <cmath>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace evenflow::engine {
@@ -59,6 +60,7 @@ void RenderGraph::set_mixer(const Project& project) noexcept
                 node.mixer.pan.store(track.mixer.pan, std::memory_order_relaxed);
                 node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
+                node.mixer.solo_safe.store(track.mixer.solo_safe, std::memory_order_relaxed);
                 for (SendNode& send : node.sends) {
                     const auto set = std::ranges::find(track.sends, send.to, &Send::to);
                     if (set != track.sends.end()) {
@@ -84,25 +86,68 @@ bool RenderGraph::has_sends_of(const Project& project) const noexcept
     });
 }
 
-bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
+bool RenderGraph::read_solo() noexcept EVENFLOW_REALTIME
 {
-    return std::any_of(tracks_.begin(), tracks_.end(), [](const TrackNode& track) {
-        return track.mixer.solo.load(std::memory_order_relaxed);
-    });
+    bool any = false;
+    for (TrackNode& track : tracks_) {
+        // A Group comes before what it holds.
+        track.block.soloed = track.mixer.solo.load(std::memory_order_relaxed)
+                             || (track.group != nullptr && track.group->block.soloed);
+        any = any || track.block.soloed;
+    }
+    return any;
 }
 
-void RenderGraph::follow_solo() noexcept EVENFLOW_REALTIME
+void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
 {
-    // A Group comes before what it holds. So forwards, what a soloed track holds is
-    // heard; and backwards, what holds one is.
     for (TrackNode& track : tracks_) {
-        track.block.in_solo = track.mixer.solo.load(std::memory_order_relaxed)
-                              || (track.group != nullptr && track.group->block.in_solo);
+        track.block.from_solo = track.block.soloed;
+        track.block.to_solo = track.block.soloed;
     }
-    for (std::size_t n = tracks_.size(); n-- > 0;) {
-        const TrackNode& track = tracks_[n];
-        if (track.group != nullptr && track.block.in_solo) {
-            track.group->block.in_solo = true;
+    // A way can lead through several tracks, so each is looked for until nothing
+    // more is found on it.
+    const auto mark = [](bool& found) noexcept EVENFLOW_REALTIME {
+        return !std::exchange(found, true);
+    };
+    for (bool more = any_solo; more;) {
+        more = false;
+        for (TrackNode& track : tracks_) {
+            if (!track.block.from_solo) {
+                continue;
+            }
+            more = (track.group != nullptr && mark(track.group->block.from_solo)) || more;
+            for (const SendNode& send : track.sends) {
+                more = mark(send.target->block.from_solo) || more;
+            }
+        }
+    }
+    // What is on the way from a soloed track is not also on the way to one: it would
+    // bring there what is to be heard nowhere else.
+    for (bool more = any_solo; more;) {
+        more = false;
+        for (TrackNode& track : tracks_) {
+            if (track.block.from_solo || track.block.to_solo) {
+                continue;
+            }
+            bool leads = track.group != nullptr && track.group->block.to_solo;
+            for (const SendNode& send : track.sends) {
+                leads = leads || send.target->block.to_solo;
+            }
+            track.block.to_solo = leads;
+            more = more || leads;
+        }
+    }
+    for (TrackNode& track : tracks_) {
+        const bool all = !any_solo || track.block.from_solo;
+        const bool safe = track.mixer.solo_safe.load(std::memory_order_relaxed);
+        track.block.output_open =
+            all || (track.group != nullptr ? track.group->block.to_solo : safe);
+        for (SendNode& send : track.sends) {
+            // Solo-safe Returns go on sending to each other, or to themselves, so that
+            // what is left in a loop of them does not stop short.
+            send.open = all || send.target->block.to_solo
+                        || (safe
+                            && send.target->mixer.solo_safe.load(std::memory_order_relaxed));
         }
     }
 }
@@ -129,6 +174,7 @@ void RenderGraph::find_loops()
     // the Returns, each unless it closes a loop with those before it.
     for (TrackNode& track : tracks_) {
         for (SendNode& send : track.sends) {
+            send.target = find(send.to);
             send.closes_loop = track.kind == TrackKind::return_track;
         }
     }
@@ -160,7 +206,7 @@ void RenderGraph::compensate_latency()
                       || changed;
             for (const SendNode& send : track.sends) {
                 if (!send.closes_loop) {
-                    changed = arrive(find(send.to)->input_latency, late) || changed;
+                    changed = arrive(send.target->input_latency, late) || changed;
                 }
             }
         }
@@ -190,7 +236,7 @@ void RenderGraph::compensate_latency()
         for (SendNode& send : track.sends) {
             // One that closes a loop is as late as the loop makes it (LAT-4).
             const std::size_t tap = track.input_latency + track.chain.running_latency();
-            const std::size_t there = send.closes_loop ? tap : find(send.to)->input_latency;
+            const std::size_t there = send.closes_loop ? tap : send.target->input_latency;
             send.delay.prepare(there - tap);
             destinations_.set_lateness(send.level, there);
             for (const DestinationValues::Index reading : send.strip_readings) {
@@ -384,7 +430,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
 }
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
-                             std::size_t frames, bool any_solo, std::size_t fade_frames,
+                             std::size_t frames, std::size_t fade_frames,
                              std::size_t ramp_frames, double ticks_per_frame) noexcept
     EVENFLOW_REALTIME
 {
@@ -400,8 +446,8 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 block.moved[n] = moved.next();
             }
         }
-        block.hearing = {.let = !track.leaving && !silenced(false, block.in_solo, any_solo),
-                         .ramp_frames = track.leaving ? fade_frames : ramp_frames};
+        block.ramp_frames = track.leaving ? fade_frames : ramp_frames;
+        const StripGains::Hearing hearing = track.hearing(block.output_open);
 
         track.playing.meter.configure(bus.meter_slot_frames);
         double* const out_left = block.out_left.data();
@@ -417,7 +463,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             track.skip_sound(frames, fade_frames);
             track.chain.skip(destinations_, frames, fade_frames);
             track.delay.skip(frames);
-            track.strip.skip(frames, block.hearing);
+            track.strip.skip(frames, hearing);
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
             return;
@@ -439,7 +485,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         // The strip's gains, and the level the track adds with them, in 64 bits (SIG-4).
         // The sum it goes into applies them (add_inputs()), and the Sends what they need
         // of them.
-        track.strip.work_out(frames, block.hearing);
+        track.strip.work_out(frames, hearing);
         if (track.strip.state() == StripGains::State::silent) {
             track.playing.meter.add_silence(frames); // the track plays on, unheard
         }

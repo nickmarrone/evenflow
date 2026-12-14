@@ -139,13 +139,6 @@ namespace detail {
             .right = at_left ? 0.0 : at_right ? 1.0 : right};
 }
 
-// Whether a track is silent: muted (MIX-3), or not soloed while some track is
-// (MIX-4). Mute wins over solo.
-[[nodiscard]] constexpr bool silenced(bool mute, bool solo, bool any_solo) noexcept
-{
-    return mute || (any_solo && !solo);
-}
-
 // A gain that moves to each new target along a straight line over a fixed
 // number of frames, so a fader, a mute or a solo never steps the signal. It
 // reaches the target exactly. The first target is taken at once.

@@ -30,9 +30,9 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
   - every track on the way from a soloed one to its hardware output or Main: the Groups around it, the tracks it goes to, the Returns it sends to;
   - if a Group is soloed, every track in it;
   - if a Return is soloed, every track that sends to it, through those Sends only.
-- **MIX-11** A Return or a Group heard only because it is on the way carries only what comes from the soloed tracks.
+- **MIX-11** A Return or a Group heard only because it is on the way carries only what comes from the soloed tracks. This holds too where it goes on to a soloed Return: that Return gets from it only what comes from the soloed tracks *(proposed)*.
 - **MIX-12** Soloing never changes a sidechain: a track that is silent because another is soloed still drives the effects that listen to it (SIDE-4). Muting does not change one either unless it listens after the strip *(proposed)*.
-- **MIX-13** A modified click on a Return's solo makes it *solo safe*: it is never silenced by another track's solo. Off by default; saved with the Project *(proposed)*.
+- **MIX-13** A modified click on a Return's solo makes it *solo safe*: it is never silenced by another track's solo. Off by default; saved with the Project *(proposed)*. It goes on putting out what it still holds, such as the rest of an echo, and what solo-safe Returns send to each other; a track silent because another is soloed sends nothing to it (SEND-5) *(proposed)*.
 
 ## Where a track's audio goes
 

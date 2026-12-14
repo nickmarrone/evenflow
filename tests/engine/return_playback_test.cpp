@@ -276,9 +276,9 @@ TEST_CASE("A muted track sends nothing, before or after its fader", "[engine][SE
     mix.project.set_track_mute(track, false);
     CHECK(mix.after_mixer_move() == heard);
     // Silenced by another's solo, it sends nothing either, though the Return is
-    // heard.
+    // never silenced.
+    mix.project.set_solo_safe(to, true);
     mix.project.set_track_solo(other, true);
-    mix.project.set_track_solo(to, true);
     CHECK(mix.after_mixer_move() == 0.0);
 }
 
