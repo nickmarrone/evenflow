@@ -331,11 +331,27 @@ void add_chain(Value& value, const std::vector<Device>& devices)
     }
 }
 
+constexpr TrackKind track_kinds[] = {TrackKind::audio, TrackKind::midi, TrackKind::group};
+
+constexpr std::string_view kind_name(TrackKind kind) noexcept
+{
+    switch (kind) {
+    case TrackKind::audio: return "audio";
+    case TrackKind::midi: return "midi";
+    case TrackKind::group: return "group";
+    }
+    return {};
+}
+
 Value track_value(const Track& track, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
     value.add("id", id_value(track.id));
-    value.add("kind", Value::string(track.kind == TrackKind::audio ? "audio" : "midi"));
+    value.add("kind", Value::string(std::string(kind_name(track.kind))));
+    // The Group it is in, only when it is in one (GRP-1).
+    if (track.group) {
+        value.add("group", id_value(*track.group));
+    }
     value.add("name", Value::string(track.name));
     value.add("colour", colour_value(track.colour));
     Value& mixer = value.add("mixer", Value::object(true));
@@ -897,6 +913,7 @@ struct ProjectFileAccess {
         }
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
+            check_group(track, project.tracks_);
         }
         read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
@@ -925,17 +942,40 @@ struct ProjectFileAccess {
     }
 
 private:
+    // Whether the last of `tracks`, read from `value`, stands where its Group, if
+    // it is in one, has what it holds (Track::group).
+    static void check_group(const Value& value, const std::vector<Track>& tracks)
+    {
+        const std::optional<TrackId> held = tracks.back().group;
+        if (!held) {
+            return;
+        }
+        // It follows the Group, or something that is in it.
+        const Track* before = tracks.size() > 1 ? &tracks[tracks.size() - 2] : nullptr;
+        while (before != nullptr && before->id != *held) {
+            const auto outer = before->group
+                                   ? std::ranges::find(tracks, *before->group, &Track::id)
+                                   : tracks.end();
+            before = outer == tracks.end() ? nullptr : &*outer;
+        }
+        if (before == nullptr || before->kind != TrackKind::group) {
+            invalid(member(value, "group"),
+                    "a track stands in its Group, after it or another track there");
+        }
+    }
+
     static Track read_track(const Value& value, const std::vector<Scene>& scenes, Ids& ids)
     {
         Track track;
         track.id = TrackId{ids.take(value)};
-        const std::string& kind = text(value, "kind");
-        if (kind == "audio") {
-            track.kind = TrackKind::audio;
-        } else if (kind == "midi") {
-            track.kind = TrackKind::midi;
-        } else {
-            invalid(member(value, "kind"), "a track's kind is \"audio\" or \"midi\"");
+        const auto kind = std::ranges::find(track_kinds, text(value, "kind"), kind_name);
+        if (kind == std::end(track_kinds)) {
+            invalid(member(value, "kind"),
+                    "a track's kind is \"audio\", \"midi\" or \"group\"");
+        }
+        track.kind = *kind;
+        if (value.find("group") != nullptr) {
+            track.group = TrackId{whole_number(value, "group")};
         }
         track.name = text(value, "name");
         track.colour = colour(value, "colour");
@@ -1001,6 +1041,9 @@ private:
 
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
+            if (track.kind == TrackKind::group) {
+                invalid(clip, "a Group has no clips");
+            }
             const std::uint64_t scene = whole_number(clip, "scene");
             std::size_t row = 0;
             while (row < scenes.size() && scenes[row].id != SceneId{scene}) {
@@ -1034,8 +1077,11 @@ private:
                     std::remove_cvref_t<decltype(kind)>::describe(kind, reader);
                 },
                 device);
-            if (track.id == main_track && !goes_on_main(device)) {
+            if (track.id == main_track && !is_audio_effect(device)) {
                 invalid(entry, "only audio effects go on Main");
+            }
+            if (track.kind == TrackKind::group && !is_audio_effect(device)) {
+                invalid(entry, "only audio effects go on a Group");
             }
             if (takes_instrument_position(device)) {
                 if (track.kind != TrackKind::midi) {

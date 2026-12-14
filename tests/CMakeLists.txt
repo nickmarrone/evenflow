@@ -121,6 +121,8 @@ add_executable(evenflow_tests
     engine/path_text_test.cpp
     engine/performance_monitor_test.cpp
     engine/plugin_effect_test.cpp
+    engine/group_playback_test.cpp
+    engine/group_test.cpp
     engine/main_effects_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
@@ -142,6 +144,7 @@ add_executable(evenflow_tests
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
+    plugins/group_effects_playback_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
     plugins/plugin_editor_test.cpp

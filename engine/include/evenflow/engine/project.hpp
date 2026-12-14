@@ -271,7 +271,8 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
-enum class TrackKind : std::uint8_t { audio, midi };
+// A Group holds other tracks and sums what they put out (GRP-1).
+enum class TrackKind : std::uint8_t { audio, midi, group };
 
 // Whether a clip of audio may sit on a track of this kind (GRID-1).
 [[nodiscard]] constexpr bool accepts_audio_clips(TrackKind kind) noexcept
@@ -320,10 +321,14 @@ struct MidiInputSource {
 
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
-// without one, out of its MIDI output if it has one (TRK-12).
+// without one, out of its MIDI output if it has one (TRK-12). A Group holds no
+// clips, so its Slots stay empty, and no Devices but audio effects (GRP-3).
 struct Track {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
+    // The Group the track is in, if it is in one (GRP-1). Project::tracks() has
+    // a Group right before everything that it holds.
+    std::optional<TrackId> group{};
     std::string name;
     std::optional<Colour> colour{};
     std::vector<Slot> slots;
@@ -385,8 +390,9 @@ struct Track {
 // Main's id (MIX-7), which no track has: ids start at 1. It names Main where a
 // Device is concerned (Project::add_device() and so on) and nowhere else.
 inline constexpr TrackId main_track{0};
-// Whether a Device may go on Main: audio effects alone.
-[[nodiscard]] bool goes_on_main(const Device& device) noexcept;
+// Whether a Device is an audio effect: nothing else goes on a Group (GRP-3) or
+// on Main (MIX-7).
+[[nodiscard]] bool is_audio_effect(const Device& device) noexcept;
 
 // A row of the Grid (GRID-12). Its number is its position.
 struct Scene {
@@ -595,19 +601,36 @@ public:
     TrackId add_audio_track(std::string name);
     // Adds a MIDI Track the same way. It takes MIDI clips and no audio clips.
     TrackId add_midi_track(std::string name);
+    // Adds a Group that holds nothing yet the same way (GRP-1).
+    TrackId add_group(std::string name);
+
+    // Puts `track`, with what it holds if it is a Group, into `group`, after
+    // everything there; without one takes it out of every Group, to stand after
+    // the outermost it was in. Nothing changes if it is there already. Throws
+    // std::out_of_range for a track that does not exist, and
+    // std::invalid_argument if `group` is not a Group, is the track itself or
+    // is in it.
+    void set_track_group(TrackId track, std::optional<TrackId> group);
+    // One past the position of the last track that the one at `position` holds,
+    // to any depth: the next position if it is no Group, or an empty one.
+    [[nodiscard]] std::size_t track_end(std::size_t position) const;
 
     // Track editing (GRID-6). Each throws std::out_of_range for a track that
     // does not exist.
     //
-    // Deletes the track and its clips.
+    // Deletes the track and its clips, and what it holds if it is a Group
+    // (GRP-2).
     void remove_track(TrackId track);
     // Adds a copy after `track`, named "<name> copy", with copies of its
-    // clips (new ids, sharing the audio); returns its id.
+    // clips (new ids, sharing the audio); returns its id. A Group's copy holds
+    // copies of what it holds (GRP-7), with the names they have.
     TrackId duplicate_track(TrackId track);
     void rename_track(TrackId track, std::string name);
     void set_track_colour(TrackId track, std::optional<Colour> colour);
-    // Moves the track to position `index` (clamped to the last), shifting
-    // the others.
+    // Moves the track to where the track at position `index` (clamped to the
+    // last) is, shifting the others. A Group takes what it holds along. The
+    // track stays in the Group it is in, at the end of it nearest to `index` if
+    // that is elsewhere, and passes a Group beside it whole.
     void move_track(TrackId track, std::size_t index);
 
     // ---- MIDI output and MIDI clips (TRK-12, MID-1..3, MID-10) ----------------
@@ -914,6 +937,11 @@ private:
     Slot& slot(TrackId track, std::size_t scene);
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
+    // Where the track is in tracks(); throws std::out_of_range if it is not.
+    [[nodiscard]] std::size_t position_of(TrackId track) const;
+    // Moves the tracks from position `from` up to `end` to before the one at
+    // `to`, which is none of them; returns the first one's new position.
+    std::size_t move_tracks(std::size_t from, std::size_t end, std::size_t to);
     // The Devices of a track, or of Main; throws if there is no such track.
     std::vector<Device>& devices_on(TrackId track);
     [[nodiscard]] const std::vector<Device>& devices_on(TrackId track) const;

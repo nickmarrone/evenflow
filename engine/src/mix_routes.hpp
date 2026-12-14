@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Which sound goes into which sum: every track's into the Group it is in, or
+// into Main (GRP-1), across all the graphs that sound.
+//
+// What a sum takes in must be rendered before it, so the tracks render in
+// stages: those that take nothing in first, then each Group one stage after the
+// last of what goes into it. Those of one stage do not depend on each other, and
+// so render at the same time (RT-3).
+//
+// The routes between the tracks of one graph are made when it is compiled. While
+// an edit fades out (RT-2) they also lead from one graph to another, and are made
+// again for each block:
+//  - a track that the edit removed goes on into the Group it was in, which is now
+//    in the graph in play;
+//  - a track that it moved to another Group fades from the old one to the new one
+//    (TrackPlaying::moved), and the old one may be in a graph being replaced.
+
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+#include <span>
+
+namespace evenflow::engine {
+
+class RenderGraph;
+struct TrackNode;
+
+// One track's way into a sum, as an entry in the list of what that takes in.
+struct MixRoute {
+    const TrackNode* from = nullptr;
+    TrackNode* to = nullptr; // null while it leads nowhere
+    const MixRoute* next = nullptr;
+};
+
+// A node's place in the mix.
+struct MixPlace {
+    // Its ways out: where its sound goes, and where it went until an edit moved it.
+    MixRoute output;
+    MixRoute former_output;
+    // What it takes in, if it is a Group or Main, in the order it is summed: the
+    // tracks' order, then that of the graphs being replaced.
+    const MixRoute* first_input = nullptr;
+    MixRoute* last_input = nullptr;
+    // When it renders: 0 for a track with a sound of its own.
+    std::size_t stage = 0;
+};
+
+// Makes the routes between the tracks of `graphs`: first the one in play, whose
+// Main they all end in, then those being replaced. Returns how many stages there
+// are.
+[[nodiscard]] std::size_t
+connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME;
+
+// Whether anything that goes into `into` made a sound in this block.
+[[nodiscard]] bool takes_in_sound(const TrackNode& into) noexcept EVENFLOW_REALTIME;
+// Adds all that goes into `into` to `left` and `right`, after each one's strip, in
+// 64 bits (SIG-4).
+void add_inputs(const TrackNode& into, double* left, double* right, std::size_t frames) noexcept
+    EVENFLOW_REALTIME;
+
+} // namespace evenflow::engine

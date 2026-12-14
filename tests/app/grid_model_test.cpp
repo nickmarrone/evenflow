@@ -395,6 +395,67 @@ TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their
     CHECK_FALSE(app.project.tracks()[1].midi_output);
 }
 
+TEST_CASE("A Group is added to the Grid, and takes no clips", "[app][GRP-1][GRP-3][GRID-6]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    (void)grid.add_midi_track();
+    REQUIRE(grid.add_group() == 2);
+    REQUIRE(grid.add_group() == 3);
+    CHECK(grid.track_name(2) == "Group 1");
+    CHECK(grid.track_name(3) == "Group 2");
+    CHECK(grid.is_group(2));
+    CHECK_FALSE(grid.is_midi_track(2));
+    CHECK_FALSE(grid.is_group(0));
+    CHECK_FALSE(grid.is_group(1));
+
+    // Each way to a clip says why there is none.
+    const auto sound = app.sources.write(
+        "sound.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
+    CHECK_THAT(grid.import_file(2, 0, sound), ContainsSubstring("Group"));
+    CHECK_FALSE(grid.create_midi_clip(2, 0).empty());
+    REQUIRE(grid.import_file(0, 0, sound).empty());
+    REQUIRE(grid.create_midi_clip(1, 0).empty());
+    for (const std::size_t track : {std::size_t{0}, std::size_t{1}}) {
+        CHECK_THAT(grid.move_clip(track, 0, 2, 0), ContainsSubstring("Group"));
+        CHECK_THAT(grid.copy_clip(track, 0, 2, 0), ContainsSubstring("Group"));
+        CHECK(grid.slot(track, 0).filled);
+    }
+    CHECK_FALSE(grid.slot(2, 0).filled);
+}
+
+TEST_CASE("A track moved right passes a Group whole, and stays in its own", "[app][GRP-1][GRID-6]")
+{
+    App app; // one Audio Track
+    const auto group = app.project.add_group("Group");
+    const auto first = app.project.add_audio_track("First");
+    const auto second = app.project.add_audio_track("Second");
+    app.project.set_track_group(first, group);
+    app.project.set_track_group(second, group);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const auto lone = grid.track_id(0);
+
+    CHECK_FALSE(grid.can_move_left(0));
+    CHECK(grid.can_move_right(0));
+    CHECK_FALSE(grid.can_move_left(*grid.track_position(first)));
+    CHECK(grid.can_move_right(*grid.track_position(first)));
+    CHECK(grid.can_move_left(*grid.track_position(second)));
+    CHECK_FALSE(grid.can_move_right(*grid.track_position(second)));
+    CHECK_FALSE(grid.can_move_right(*grid.track_position(group)));
+
+    CHECK(grid.move_track_right(0) == 3);
+    CHECK(grid.track_ids() == std::vector{group, first, second, lone});
+    CHECK(grid.move_track_right(0) == 1);
+    CHECK(grid.track_ids() == std::vector{lone, group, first, second});
+    CHECK(grid.move_track_left(1) == 0);
+    CHECK(grid.track_ids() == std::vector{group, first, second, lone});
+    CHECK(grid.move_track_right(1) == 2);
+    CHECK(grid.move_track_left(3) == 0);
+    CHECK(grid.track_ids() == std::vector{lone, group, second, first});
+}
+
 TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[app][GRID-6][GRID-12]")
 {
     App app;

@@ -4,11 +4,13 @@
 
 #include <evenflow/engine/resample.hpp>
 
+#include "mix_routes.hpp"
 #include "plugin_state.hpp"
 #include "render_graph.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -1069,6 +1071,7 @@ void Engine::render(const TransportBlock& transport, std::size_t first,
     // What modulates, and every value it moves, before anything uses one.
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
+        graph.follow_solo();
     });
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
@@ -1082,33 +1085,39 @@ void Engine::render(const TransportBlock& transport, std::size_t first,
     const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;
     std::chrono::nanoseconds wait{limit >= 0 ? limit : std::llround(half_block)};
 
-    // The tracks' clips render, and each chain is told whether it can play.
-    bool any = false;
-    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        any = graph.prepare_plugins(bus, frames, fade_frames_, ticks_per_frame_) || any;
-    });
-    if (any) {
-        wait = run_rounds(
-            sandboxes, wait,
-            [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                bool more = false;
-                graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                    more = graph.send_plugins(round, sandboxes, first, frames) || more;
+    route_mix();
+    // A Group needs the sound of what is in it, so the tracks take their turns
+    // (GRP-1). A graph being replaced plays on only what is fading out in it.
+    for (std::size_t stage = 0; stage < mix_stages_; ++stage) {
+        // The tracks' clips render, and each chain is told whether it can play.
+        bool any = false;
+        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            any = graph.prepare_plugins(stage, bus, frames, fade_frames_, ticks_per_frame_) || any;
+        });
+        if (any) {
+            wait = run_rounds(
+                sandboxes, wait,
+                [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
+                    bool more = false;
+                    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                        more = graph.send_plugins(stage, round, sandboxes, first, frames) || more;
+                    });
+                    return more;
+                },
+                [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
+                    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                        graph.plugins_late(stage, round, late);
+                    });
                 });
-                return more;
-            },
-            [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
-                graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                    graph.plugins_late(round, late);
-                });
-            });
+        }
+        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            graph.mix_tracks(stage, bus, frames, any_solo, fade_frames_, ramp_frames_,
+                             ticks_per_frame_);
+        });
     }
-    // A graph being replaced plays on only what is fading out in it.
-    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.mix_tracks(bus, frames, any_solo, fade_frames_, ramp_frames_, ticks_per_frame_);
-    });
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
+        add_inputs(current->main_node(), bus.left, bus.right, frames);
         if (current->prepare_main(bus, frames)) {
             (void)run_rounds(
                 sandboxes, wait,
@@ -1123,6 +1132,20 @@ void Engine::render(const TransportBlock& transport, std::size_t first,
     }
     report_sandboxes(frames);
     graphs_.rendered(frames);
+}
+
+void Engine::route_mix() noexcept EVENFLOW_REALTIME
+{
+    std::array<RenderGraph*, GraphsInPlay<RenderGraph>::replaced_capacity + 1> graphs{};
+    std::size_t count = 0;
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graphs[count++] = &graph;
+    });
+    if (count == 0 || (count == 1 && graphs[0]->routed_alone)) {
+        return; // the routes within one graph never change
+    }
+    mix_stages_ = connect_mix({graphs.data(), count});
+    graphs[0]->routed_alone = count == 1;
 }
 
 void Engine::report_sandboxes(std::size_t frames) noexcept EVENFLOW_REALTIME

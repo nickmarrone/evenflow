@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -64,14 +65,14 @@ AudioClip& filled(Slot& slot)
 void require_audio_track(const Track& track)
 {
     if (!accepts_audio_clips(track.kind)) {
-        throw IncompatibleSlot("Project: an audio clip cannot go on a MIDI Track");
+        throw IncompatibleSlot("Project: an audio clip goes on an Audio Track only");
     }
 }
 
 void require_midi_track(const Track& track)
 {
     if (!accepts_midi_clips(track.kind)) {
-        throw IncompatibleSlot("Project: a MIDI clip cannot go on an Audio Track");
+        throw IncompatibleSlot("Project: a MIDI clip goes on a MIDI Track only");
     }
 }
 
@@ -175,11 +176,76 @@ TrackId Project::add_midi_track(std::string name)
     return add_track(TrackKind::midi, std::move(name));
 }
 
+TrackId Project::add_group(std::string name)
+{
+    return add_track(TrackKind::group, std::move(name));
+}
+
+std::size_t Project::position_of(TrackId track) const
+{
+    return static_cast<std::size_t>(&find_track(tracks_, track) - tracks_.data());
+}
+
+std::size_t Project::track_end(std::size_t position) const
+{
+    // What a Group holds comes right after it, so it ends at the first track
+    // that is in no Group from `position` on.
+    std::size_t end = position + 1;
+    while (end < tracks_.size() && tracks_[end].group
+           && position_of(*tracks_[end].group) >= position) {
+        ++end;
+    }
+    return end;
+}
+
+std::size_t Project::move_tracks(std::size_t from, std::size_t end, std::size_t to)
+{
+    const auto at = [this](std::size_t n) {
+        return tracks_.begin() + static_cast<std::ptrdiff_t>(n);
+    };
+    if (to >= end) {
+        std::rotate(at(from), at(end), at(to));
+        return to - (end - from);
+    }
+    std::rotate(at(to), at(from), at(end));
+    return to;
+}
+
+void Project::set_track_group(TrackId track, std::optional<TrackId> group)
+{
+    const std::size_t from = position_of(track);
+    const std::size_t end = track_end(from);
+    if (tracks_[from].group == group) {
+        return;
+    }
+    std::size_t to = 0;
+    if (group) {
+        const std::size_t into = position_of(*group);
+        if (tracks_[into].kind != TrackKind::group) {
+            throw std::invalid_argument("Project: only a Group holds tracks");
+        }
+        if (into >= from && into < end) {
+            throw std::invalid_argument("Project: a Group cannot be in itself");
+        }
+        to = track_end(into);
+    } else {
+        std::size_t outermost = from;
+        while (tracks_[outermost].group) {
+            outermost = position_of(*tracks_[outermost].group);
+        }
+        to = track_end(outermost);
+    }
+    // Already at the end of it, as the last of a Group in it is.
+    const std::size_t now = to == end ? from : move_tracks(from, end, to);
+    tracks_[now].group = group;
+}
+
 TrackId Project::add_track(TrackKind kind, std::string name)
 {
     const TrackId id{new_id()};
     tracks_.push_back(Track{.id = id,
                             .kind = kind,
+                            .group = std::nullopt,
                             .name = std::move(name),
                             .colour = std::nullopt,
                             .slots = std::vector<Slot>(scenes_.size()),
@@ -207,8 +273,9 @@ MidiClip Project::copy_of(const MidiClip& clip)
 
 void Project::remove_track(TrackId track)
 {
-    const auto& found = find_track(tracks_, track);
-    tracks_.erase(tracks_.begin() + (&found - tracks_.data()));
+    const std::size_t from = position_of(track);
+    tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
+                  tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(from)));
     drop_loose_amounts();
 }
 
@@ -226,33 +293,46 @@ std::optional<Id> copy_among(const std::vector<std::pair<Id, Id>>& copies, Id or
 
 TrackId Project::duplicate_track(TrackId track)
 {
-    // Copied first: adding to tracks_ may move the original.
-    Track copy = find_track(tracks_, track);
-    copy.id = TrackId{new_id()};
-    copy.name += " copy";
-    // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
-    copy.mixer.solo = false;
-    for (Slot& slot : copy.slots) {
-        if (slot.clip) {
-            slot.clip = copy_of(*slot.clip);
+    const std::size_t from = position_of(track);
+    const std::size_t end = track_end(from);
+    // Copied first: adding to tracks_ may move the originals.
+    std::vector<Track> copies(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
+                              tracks_.begin() + static_cast<std::ptrdiff_t>(end));
+    std::vector<std::pair<TrackId, TrackId>> tracks;    // each original, and its copy
+    std::vector<std::pair<DeviceId, DeviceId>> devices; // likewise
+    std::vector<std::pair<ModulatorId, ModulatorId>> lfos;
+    for (Track& copy : copies) {
+        const TrackId original = copy.id;
+        copy.id = TrackId{new_id()};
+        tracks.emplace_back(original, copy.id);
+        // A Group comes before what it holds, so it has its copy by now. The
+        // first copy stays in the Group that its original is in.
+        if (copy.group) {
+            copy.group = copy_among(tracks, *copy.group).value_or(*copy.group);
         }
-        if (slot.midi_clip) {
-            slot.midi_clip = copy_of(*slot.midi_clip);
+        // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
+        copy.mixer.solo = false;
+        for (Slot& slot : copy.slots) {
+            if (slot.clip) {
+                slot.clip = copy_of(*slot.clip);
+            }
+            if (slot.midi_clip) {
+                slot.midi_clip = copy_of(*slot.midi_clip);
+            }
+        }
+        for (Device& device : copy.devices) {
+            const DeviceId copied = id_of(device);
+            set_id(device, DeviceId{new_id()});
+            devices.emplace_back(copied, id_of(device));
+        }
+        for (Lfo& lfo : copy.modulators) {
+            const ModulatorId copied = lfo.id;
+            lfo.id = ModulatorId{new_id()};
+            lfos.emplace_back(copied, lfo.id);
         }
     }
-    std::vector<std::pair<DeviceId, DeviceId>> devices; // the original's, and its copy
-    for (Device& device : copy.devices) {
-        const DeviceId original = id_of(device);
-        set_id(device, DeviceId{new_id()});
-        devices.emplace_back(original, id_of(device));
-    }
-    std::vector<std::pair<ModulatorId, ModulatorId>> lfos; // likewise
-    for (Lfo& lfo : copy.modulators) {
-        const ModulatorId original = lfo.id;
-        lfo.id = ModulatorId{new_id()};
-        lfos.emplace_back(original, lfo.id);
-    }
-    // The copy is modulated as the original is: by its own LFOs and voices where
+    copies.front().name += " copy";
+    // A copy is modulated as its original is: by its own LFOs and voices where
     // the original's are the Source, and otherwise by the same Source. What the
     // original's Sources do to other tracks is not copied, so those stay as they
     // are (MOD-11).
@@ -260,19 +340,19 @@ TrackId Project::duplicate_track(TrackId track)
     const auto redirected =
         [&](const ModulationDestination& destination) -> std::optional<ModulationDestination> {
         if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
-            return volume->track == track
-                       ? std::optional<ModulationDestination>(TrackVolumeDestination{copy.id})
-                       : std::nullopt;
+            const auto copy = copy_among(tracks, volume->track);
+            return copy ? std::optional<ModulationDestination>(TrackVolumeDestination{*copy})
+                        : std::nullopt;
         }
         if (const auto* const pan = std::get_if<TrackPanDestination>(&destination)) {
-            return pan->track == track
-                       ? std::optional<ModulationDestination>(TrackPanDestination{copy.id})
-                       : std::nullopt;
+            const auto copy = copy_among(tracks, pan->track);
+            return copy ? std::optional<ModulationDestination>(TrackPanDestination{*copy})
+                        : std::nullopt;
         }
         if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
-            return mute->track == track
-                       ? std::optional<ModulationDestination>(TrackMuteDestination{copy.id})
-                       : std::nullopt;
+            const auto copy = copy_among(tracks, mute->track);
+            return copy ? std::optional<ModulationDestination>(TrackMuteDestination{*copy})
+                        : std::nullopt;
         }
         if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
             const auto device = copy_among(devices, level->device);
@@ -323,9 +403,9 @@ TrackId Project::duplicate_track(TrackId track)
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
-    const TrackId id = copy.id;
-    const auto position = &find_track(tracks_, track) - tracks_.data();
-    tracks_.insert(tracks_.begin() + position + 1, std::move(copy));
+    const TrackId id = copies.front().id;
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(end),
+                   std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
     return id;
 }
 
@@ -634,7 +714,7 @@ bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 
 } // namespace
 
-bool goes_on_main(const Device& device) noexcept
+bool is_audio_effect(const Device& device) noexcept
 {
     const auto* const plugin = std::get_if<PluginDevice>(&device);
     return plugin != nullptr && plugin->role == PluginRole::effect;
@@ -689,8 +769,12 @@ DeviceId Project::add_device(TrackId track, Device device)
     check_settings(device);
     const bool as_instrument = takes_instrument_position(device);
     if (track == main_track) {
-        if (!goes_on_main(device)) {
+        if (!is_audio_effect(device)) {
             throw std::invalid_argument("Project: only audio effects go on Main");
+        }
+    } else if (find_track(tracks_, track).kind == TrackKind::group) {
+        if (!is_audio_effect(device)) {
+            throw std::invalid_argument("Project: only audio effects go on a Group");
         }
     } else if (as_instrument && find_track(tracks_, track).kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
@@ -782,8 +866,22 @@ void Project::set_track_colour(TrackId track, std::optional<Colour> colour)
 
 void Project::move_track(TrackId track, std::size_t index)
 {
-    move_within(tracks_, static_cast<std::size_t>(&find_track(tracks_, track) - tracks_.data()),
-                index);
+    const std::size_t from = position_of(track);
+    const std::size_t end = track_end(from);
+    // The part of the list that holds the track: all of it, or its Group's.
+    const std::optional<TrackId> group = tracks_[from].group;
+    const std::size_t first = group ? position_of(*group) + 1 : 0;
+    const std::size_t last = group ? track_end(first - 1) : tracks_.size();
+    index = std::clamp(index, first, last - 1);
+    if (index >= from && index < end) {
+        return;
+    }
+    // The track beside it that is there, or holds what is there.
+    std::size_t place = first;
+    while (track_end(place) <= index) {
+        place = track_end(place);
+    }
+    (void)move_tracks(from, end, place < from ? place : track_end(place));
 }
 
 Scene& Project::scene_at(std::size_t scene)
@@ -1632,11 +1730,12 @@ namespace {
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, name, colour, slots, mixer, devices, midi_output, midi_input,
+    const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
                  modulators] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
+                 .group = group,
                  .name = name,
                  .colour = colour,
                  .slots = {},

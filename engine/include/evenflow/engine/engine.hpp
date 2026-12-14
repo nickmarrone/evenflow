@@ -570,6 +570,9 @@ private:
     // `first`: where in the device block the frames begin.
     void render(const TransportBlock& transport, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
+    // Makes the routes between the tracks of all the graphs that sound, unless they
+    // are still as they were (mix_routes.hpp).
+    void route_mix() noexcept EVENFLOW_REALTIME;
     // Counts the `frames` frames for every Sandbox that had work in them, and
     // posts the ones that missed them.
     void report_sandboxes(std::size_t frames) noexcept EVENFLOW_REALTIME;
@@ -637,6 +640,8 @@ private:
     // What update() compiled, on its way to the audio thread, playing, and on its
     // way back.
     GraphsInPlay<RenderGraph> graphs_;
+    // How many stages the tracks render in (mix_routes.hpp).
+    std::size_t mix_stages_ = 0;
 
     // Audio thread only (and prepare(), while no block is processed).
     // Launches that arrived in a block where the transport was stopped, kept

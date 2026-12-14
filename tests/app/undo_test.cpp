@@ -132,6 +132,7 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         // The Grid.
         {"Add Audio Track", [&] { spare = rig.grid().track_id(rig.grid().add_audio_track()); }},
         {"Add MIDI Track", [&] { midi = rig.grid().track_id(rig.grid().add_midi_track()); }},
+        {"Add Group", [&] { (void)rig.grid().add_group(); }},
         {"Rename Track",
          [&] {
              audio = rig.grid().track_id(0);

@@ -53,16 +53,21 @@
 // chains do; a chain across k runs costs k rounds, in the block, with no added
 // latency. The mix then takes those tracks' sound from the Sandboxes' output.
 //
+// A Group (GRP-1) is a track whose sound is the sum of the tracks in it, so it
+// needs them done first. The tracks therefore render in stages (mix_routes.hpp),
+// and each of these steps is for the tracks of one stage: the next begins when
+// their sound is there, its chains in rounds of their own.
+//
 // The effects on Main (MIX-7) are one more chain, whose input is the sum of the
-// tracks: once they are mixed, it plays in rounds of its own (prepare_main(),
+// tracks in no Group: once they are done, it plays in rounds of its own (prepare_main(),
 // send_main()), and its output takes the sum's place (finish_main()). It is held
 // as a TrackNode that has only a chain. Only the graph in play runs it, on what
 // all graphs add to the sum, so what an edit removed fades out through it.
 //
-// Every track's sound arrives as late as that of the chain with the most latency
-// (LAT-1), fixed when the graph is compiled: a chain's plugins are late by what
-// they report, and a delay line between the chain and the strip makes up the
-// rest. A skipped plugin counts as reporting its latency though it adds none
+// All that goes into one sum, a Group's or Main's, arrives there as late as the
+// latest of it (LAT-1), fixed when the graph is compiled: a chain's plugins are
+// late by what they report, which a Group's adds to what it takes in, and a delay
+// line between the chain and the strip makes up the rest. A skipped plugin counts as reporting its latency though it adds none
 // (TRK-3), so switching it moves nothing. What Main's chain reports comes on top,
 // with a delay line of its own after it. The metronome, which does not go through
 // that chain, is as late as Main.
@@ -73,9 +78,10 @@
 //
 // The tracks render in parallel on the engine's WorkerPool (RT-3), one task
 // per track: each renders its clips, its strip's gains and its meter into
-// buffers of its own, touching nothing another track uses. The audio thread
-// then adds the tracks into Main in track order, so the mix is the same sample
-// for sample however many threads rendered it (SIG-4). Everything that touches
+// buffers of its own, touching nothing that another of its stage writes. A Group's
+// task adds its tracks in track order, and so does the audio thread for Main, so
+// the mix is the same sample for sample however many threads rendered it (SIG-4).
+// Everything that touches
 // the Sandbox, the MIDI ports or the graph as a whole stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
@@ -98,6 +104,7 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "instrument_notes.hpp"
+#include "mix_routes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "track_notes.hpp"
 #include "track_player.hpp"
@@ -359,7 +366,12 @@ struct TrackPlaying {
     // What mute and solo do to the track: 1 while it is heard, 0 while it is not. Its
     // volume and pan come on top, from the graph's DestinationValues.
     GainRamp audible;
-    // The level of what the track adds to Main, after its strip (MIX-5): the
+    // Where its sound went until the last edit that moved it to another Group, or
+    // out of one, and how much of it has moved since: 0 to 1. Settled at any other
+    // time.
+    TrackId former_output = main_track;
+    GainRamp moved;
+    // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
 
@@ -374,7 +386,7 @@ struct TrackPlaying {
 
 // A track's part of the block being rendered, each buffer at least as long as
 // the longest block (RenderGraph::reserve_block()). Only the thread rendering
-// the track writes it; the audio thread adds it into Main afterwards.
+// the track writes it; the sum it goes into takes it from there (add_inputs()).
 struct TrackBlock {
     // Where the sound comes from, and the last plugin of the chain sent to its
     // Sandbox so far (PluginChain::sent), whose output is the track's sound once
@@ -394,11 +406,20 @@ struct TrackBlock {
     double right_gain = 0.0;
     std::vector<double> left_gains;
     std::vector<double> right_gains;
+    // While the track moves from one sum to another (TrackPlaying::moved): how much
+    // of it has, for each frame.
+    bool moving = false;
+    std::vector<double> moved;
+    // Whether solo lets it be heard: it is soloed, or in a Group that is, or a
+    // Group that holds a track that is.
+    bool in_solo = false;
 };
 
 struct TrackNode {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
+    // The Group it is in, in the same graph: null if in none.
+    TrackNode* group = nullptr;
     std::vector<ClipNode> clips;
     // Where a MIDI Track sends its notes (TRK-12).
     MidiDestination midi_destination;
@@ -429,8 +450,12 @@ struct TrackNode {
 
     TrackPlaying playing;
     TrackBlock block;
-    // Holds the track's sound back until it is as late as the latest chain's
-    // (LAT-1).
+    MixPlace place;
+    // How many frames late the sound is that it starts from: what a Group or Main
+    // takes in (LAT-1).
+    std::size_t input_latency = 0;
+    // Holds the track's sound back until it is as late as all that goes into the
+    // same sum (LAT-1).
     DelayLine<2> delay;
 
     // Whether this graph runs the plugins: a newer graph that takes the track
@@ -439,6 +464,14 @@ struct TrackNode {
     // An edit took the Instrument away, or the track while its sound was held
     // back, so this graph, being replaced, fades the track out (RT-2).
     bool leaving = false;
+    // The track goes on in a newer graph: here it is silent, unless it is `leaving`.
+    bool gone_on = false;
+
+    // Where its sound goes: the Group it is in, or Main.
+    [[nodiscard]] TrackId output() const noexcept EVENFLOW_REALTIME
+    {
+        return group != nullptr ? group->id : main_track;
+    }
 
     // What its plugins report together, and how much of that the ones that run
     // add themselves, in frames.
@@ -486,6 +519,13 @@ struct TrackNode {
         return std::none_of(plugins.begin(), plugins.end(),
                             [](const PluginNode& plugin) { return plugin.missing(); });
     }
+
+    // Audio thread: whether it has a sound to start from in this block: what a Group
+    // takes in, or clips.
+    [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
+    // Audio thread: puts that into its block.
+    void render_sound(std::size_t frames, std::size_t fade_frames,
+                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, after each block: publishes which clips play and wait.
     void publish_clips() noexcept EVENFLOW_REALTIME;
@@ -611,6 +651,10 @@ public:
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
+    bool routed_alone = false;
+    // Main, as the end of the routes.
+    [[nodiscard]] TrackNode& main_node() noexcept EVENFLOW_REALTIME { return main_; }
     // Main's effects, in chain order.
     [[nodiscard]] std::span<PluginNode> main_plugins() noexcept { return main_.plugins; }
     // One for each CV output, in the order the outputs were given (CV-1).
@@ -667,6 +711,9 @@ public:
     void set_mixer(const Project& project) noexcept;
     // Audio thread: whether any track is soloed (MIX-4).
     [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
+    // Audio thread, before the first stage of a block: finds out which tracks solo
+    // lets be heard (TrackBlock::in_solo).
+    void follow_solo() noexcept EVENFLOW_REALTIME;
 
     // UI thread, while the graph is not played or before it is handed over:
     // makes room in every track for blocks of up to `frames` frames.
@@ -705,41 +752,41 @@ public:
         return destinations_.modulated(destination);
     }
 
-    // Audio thread: renders `frames` frames of every track, in parallel on
-    // `bus.pool` (none: on this thread), and adds them to `bus.left` and
-    // `bus.right`, each through its strip's volume, pan, mute and solo
-    // (`any_solo` is the answer for the graph in play). The tracks are added
-    // in order, each product and sum in 64 bits (SIG-4); nothing is limited
-    // (SIG-2). Gains change over `ramp_frames` frames. Each track's level, as
-    // it adds to the sum, is measured and published (MIX-5). `frames` is at
+    // Audio thread: renders `frames` frames of every track of `stage`, in parallel
+    // on `bus.pool` (none: on this thread), and works out what its strip's volume,
+    // pan, mute and solo make of them (`any_solo` is the answer for the graph in
+    // play). What they go into adds them after that (add_inputs()); nothing is
+    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's level,
+    // as it adds to the sum, is measured and published (MIX-5). `frames` is at
     // most what reserve_block() made room for.
-    void mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
+    void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t frames, bool any_solo,
                     std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread, once a block, before mix_tracks(): renders the next
-    // `frames` frames of each track with plugins into the track's own buffers,
+    // Audio thread, once a block, before mix_tracks() of the same stage: renders the
+    // next `frames` frames of each track there with plugins into its own buffers,
     // in parallel on `bus.pool` (RT-3), and decides whose chain can play: one
     // with a missing plugin cannot, and plays silence (its notes are dropped).
     // A MIDI Track's clips play nothing here: its Instrument gets silence.
     // Returns whether any chain is to be sent.
-    bool prepare_plugins(const MixBus& bus, std::size_t frames, std::size_t fade_frames,
-                         double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // Audio thread, after prepare_plugins(), for round 0, 1, 2... of the block:
-    // adds the `round`-th run of each chain that is still to play to its
+    bool prepare_plugins(std::size_t stage, const MixBus& bus, std::size_t frames,
+                         std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread, after prepare_plugins(), for round 0, 1, 2... of the stage:
+    // adds the `round`-th run of each chain there that is still to play to its
     // Sandbox's block, opened through `sandboxes` for the device block's frames
     // from `first` on, with the plugins' parameter values and modulation (PLG-23). Round 0 hands over the chain's audio, or the notes for
     // its Instrument; a later round takes the output of the run before, which
     // the last round's wait has made ready. A chain whose Sandbox is late plays
     // silence (PLG-12). Returns whether any chain has more runs for a later
     // round.
-    bool send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
-                      std::size_t frames) noexcept EVENFLOW_REALTIME;
-    // Audio thread: `sandbox` missed the block in `round`, so the chains that
-    // had a run in it then play silence (PLG-12). The others play on.
-    void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
+    bool send_plugins(std::size_t stage, std::uint32_t round, BlockSandboxes& sandboxes,
+                      std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: `sandbox` missed the block in `round` of `stage`, so the chains
+    // that had a run in it then play silence (PLG-12). The others play on.
+    void plugins_late(std::size_t stage, std::uint32_t round, const Sandbox& sandbox) noexcept
+        EVENFLOW_REALTIME;
 
-    // Main's chain of effects (MIX-7), after mix_tracks() of every graph that
-    // sounds, on the graph in play only. prepare_main() takes the sum in `bus` and
+    // Main's chain of effects (MIX-7), once all that goes into Main is added up, on
+    // the graph in play only. prepare_main() takes the sum in `bus` and
     // returns whether the chain is to be sent; send_main() and main_late() are to
     // it as send_plugins() and plugins_late() to the tracks' chains, in rounds of
     // their own from 0; finish_main() puts what the chain made of the sum in its
@@ -815,8 +862,8 @@ private:
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
-    // Main as far as it is like a track: only its plugins, its delay and the
-    // sound in its block are used.
+    // Main as far as it is like a track: only its plugins, its delay, its place in
+    // the mix and the sound in its block are used.
     TrackNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
@@ -835,8 +882,7 @@ private:
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
-    std::size_t tracks_latency_ = 0; // how late every track is when it joins the sum
-    std::size_t latency_ = 0;        // and how late the sum leaves Main's chain
+    std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.

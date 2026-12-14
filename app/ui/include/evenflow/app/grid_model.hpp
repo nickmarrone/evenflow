@@ -76,6 +76,8 @@ public:
     [[nodiscard]] std::size_t scene_count() const noexcept { return project_.scene_count(); }
     [[nodiscard]] std::string track_name(std::size_t track) const;
     [[nodiscard]] bool is_midi_track(std::size_t track) const;
+    // A Group holds other tracks, and no clips (GRP-1, GRP-3).
+    [[nodiscard]] bool is_group(std::size_t track) const;
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;
     [[nodiscard]] std::optional<engine::Colour> scene_colour(std::size_t scene) const;
@@ -155,6 +157,7 @@ public:
     // is called "Audio 2", "MIDI 1" and so on: the first number not in use.
     std::size_t add_audio_track(const std::string& name = {});
     std::size_t add_midi_track(const std::string& name = {});
+    std::size_t add_group(const std::string& name = {});
     void remove_track(std::size_t track);
     // Adds the copy after the track and returns its position.
     std::size_t duplicate_track(std::size_t track);
@@ -162,6 +165,13 @@ public:
     void set_track_colour(std::size_t track, std::optional<engine::Colour> colour);
     // Moves a track to position `to`.
     void move_track(std::size_t track, std::size_t to);
+    // Moves a track past the one beside it, within the Group it is in. A Group
+    // takes what it holds along, and is passed whole. Return the track's
+    // position after it, which is unchanged where there is none to pass.
+    std::size_t move_track_left(std::size_t track);
+    std::size_t move_track_right(std::size_t track);
+    [[nodiscard]] bool can_move_left(std::size_t track) const;
+    [[nodiscard]] bool can_move_right(std::size_t track) const;
 
     // Adds an empty Scene at the end and returns its position.
     std::size_t add_scene(const std::string& name = {});
