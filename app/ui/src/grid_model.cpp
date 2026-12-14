@@ -472,6 +472,11 @@ void GridModel::select_slot(std::size_t track, std::size_t scene)
     select(Target::slot);
 }
 
+void GridModel::select_main() noexcept
+{
+    select(Target::main);
+}
+
 void GridModel::clear_selection() noexcept
 {
     select(Target::none);
@@ -508,6 +513,8 @@ GridModel::Selection GridModel::selection() const
                     *track, *scene};
         }
         break;
+    case Target::main:
+        return {Selection::Kind::main, 0, 0};
     case Target::none:
         break;
     }
@@ -528,6 +535,7 @@ bool GridModel::delete_selection()
         remove_clip(selected.track, selected.scene);
         return true; // the Slot stays selected
     case Selection::Kind::empty_slot:
+    case Selection::Kind::main:
     case Selection::Kind::none:
         return false;
     }
@@ -554,6 +562,7 @@ bool GridModel::duplicate_selection()
         return true;
     }
     case Selection::Kind::empty_slot:
+    case Selection::Kind::main:
     case Selection::Kind::none:
         return false;
     }

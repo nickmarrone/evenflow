@@ -125,7 +125,7 @@ public:
           chain_(chain, modulation_model_, editors, plugins, keys),
           modulation_(modulation_model_),
           clip_(clips, notes), detail_(grid, chain_, modulation_, clip_),
-          mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
+          mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })

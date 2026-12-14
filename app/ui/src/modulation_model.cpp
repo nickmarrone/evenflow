@@ -241,15 +241,13 @@ std::string ModulationModel::destination_name(
     }
     if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
         const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
-        for (const engine::Track& track : project.tracks()) {
-            for (const auto* const plugin : track.devices_of<engine::PluginDevice>()) {
-                if (plugin->id == moved->device) {
-                    return track.name + ": "
-                           + (parameter ? parameter->name
-                                        : "Parameter " + std::to_string(moved->parameter))
-                           + " (" + plugin->name + ")";
-                }
-            }
+        const engine::Track* const track = project.track_with(moved->device);
+        if (const auto* const plugin =
+                track != nullptr ? track->device<engine::PluginDevice>(moved->device) : nullptr) {
+            return track->name + ": "
+                   + (parameter ? parameter->name
+                                : "Parameter " + std::to_string(moved->parameter))
+                   + " (" + plugin->name + ")";
         }
     }
     return "?";

@@ -974,6 +974,7 @@ void GridView::populate_menu(juce::PopupMenu& menu)
 
     switch (selected.kind) {
     case Kind::none:
+    case Kind::main:
         break;
     case Kind::track: {
         const engine::TrackId id = model_.track_id(selected.track);

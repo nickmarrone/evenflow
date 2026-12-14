@@ -73,6 +73,7 @@ says "None:" and why.
 | `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
+| `Main` | Effects are put on Main from the mixer |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)

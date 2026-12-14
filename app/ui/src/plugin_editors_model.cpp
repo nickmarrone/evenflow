@@ -15,12 +15,10 @@ PluginEditorsModel::PluginEditorsModel(ProjectSession& session, engine::Engine& 
 
 std::string PluginEditorsModel::title_of(engine::DeviceId device) const
 {
-    for (const engine::Track& track : session_.project().tracks()) {
-        if (const auto* const plugin = track.device<engine::PluginDevice>(device)) {
-            return track.name + " – " + plugin->name;
-        }
-    }
-    return {};
+    const engine::Track* const track = session_.project().track_with(device);
+    const auto* const plugin =
+        track != nullptr ? track->device<engine::PluginDevice>(device) : nullptr;
+    return plugin != nullptr ? track->name + " – " + plugin->name : std::string();
 }
 
 std::string PluginEditorsModel::open(engine::DeviceId device)
@@ -28,7 +26,7 @@ std::string PluginEditorsModel::open(engine::DeviceId device)
     try {
         std::string title = title_of(device);
         if (title.empty()) {
-            return "That device is no longer on the track.";
+            return "That device is no longer in the chain.";
         }
         engine_.open_plugin_editor(device, title, owner ? owner() : 0);
         titles_.insert_or_assign(device, std::move(title));

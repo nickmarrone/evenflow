@@ -423,6 +423,16 @@ bool has_voice(const std::vector<Track>& tracks, DeviceId id, std::size_t voice)
 
 } // namespace
 
+const Track* Project::track_with(DeviceId device) const noexcept
+{
+    if (main_.device(device) != nullptr) {
+        return &main_;
+    }
+    const auto found = std::ranges::find_if(
+        tracks_, [device](const Track& track) { return track.device(device) != nullptr; });
+    return found == tracks_.end() ? nullptr : &*found;
+}
+
 bool Project::has(const ModulationSource& source) const noexcept
 {
     if (const auto* const voice = std::get_if<VoiceSource>(&source)) {
@@ -458,10 +468,8 @@ bool Project::has(const ModulationDestination& destination) const noexcept
     }
     // The plugin alone knows its parameters, and it may not be installed here.
     if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
-        const auto holds = [moved](const Track& track) {
-            return track.device<PluginDevice>(moved->device) != nullptr;
-        };
-        return holds(main_) || std::ranges::any_of(tracks_, holds);
+        const Track* const track = track_with(moved->device);
+        return track != nullptr && track->device<PluginDevice>(moved->device) != nullptr;
     }
     if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
         return has_voice(tracks_, pitch->device, pitch->voice);

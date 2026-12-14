@@ -14,9 +14,10 @@
 namespace evenflow::app {
 
 // The area at the bottom of the window (UI-4): either the selected clip, or the
-// selected track's chain with the LFOs and their mappings under it. Selecting a
-// clip shows the clip and selecting a track shows its chain, a second click on
-// what is selected already included; the two buttons at the top switch by hand.
+// selected track's or Main's chain with the LFOs and their mappings under it.
+// Selecting a clip shows the clip and selecting a track or Main shows its chain,
+// a second click on what is selected already included; the two buttons at the top
+// switch by hand.
 //
 // The Grid's model and the views must outlive the area.
 class DetailArea final : public juce::Component, private juce::Timer {

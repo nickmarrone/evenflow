@@ -59,11 +59,11 @@ public:
     };
 
     // What is selected, as positions at this moment (an edit can move it, see
-    // selection()). The detail area shows the clip, or the selected track's
-    // chain, from this.
+    // selection()). The detail area shows the clip, or the selected track's or
+    // Main's chain, from this.
     struct Selection {
         // A Slot is a clip or an empty Slot.
-        enum class Kind { none, track, scene, clip, empty_slot };
+        enum class Kind { none, track, scene, clip, empty_slot, main };
         Kind kind = Kind::none;
         std::size_t track = 0; // for track, clip and empty_slot
         std::size_t scene = 0; // for scene, clip and empty_slot
@@ -200,13 +200,15 @@ public:
     void select_scene(std::size_t scene);
     // Selects the Slot, and its clip if it holds one.
     void select_slot(std::size_t track, std::size_t scene);
+    // Selects Main (MIX-7), which none of the edits below change.
+    void select_main() noexcept;
     void clear_selection() noexcept;
     [[nodiscard]] Selection selection() const;
     // Goes up with every selection made, so that a view can tell that what was
     // selected already was selected again.
     [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
     // Deletes the selected clip, track or Scene (the selection is then none).
-    // Returns false if nothing is selected.
+    // Returns false if nothing of the Grid is selected.
     bool delete_selection();
     // Duplicates the selected clip (into the next empty Slot below it: false
     // with nothing changed if there is none), track or Scene, and selects the
@@ -243,7 +245,7 @@ private:
     bool reference_media_in_place_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
 
-    enum class Target { none, track, scene, slot };
+    enum class Target { none, track, scene, slot, main };
     // Every change of the selection goes through this: it tells the engine which
     // track is selected, for a monitor on Auto (TRK-11).
     void select(Target target) noexcept;

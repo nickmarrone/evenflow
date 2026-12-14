@@ -580,6 +580,8 @@ public:
     // audio effects that the sum of the tracks goes through before that volume.
     // It is none of tracks(), and nothing else of it is ever set.
     [[nodiscard]] const Track& main() const noexcept { return main_; }
+    // The track with this Device in its chain, or Main; null if none has it.
+    [[nodiscard]] const Track* track_with(DeviceId device) const noexcept;
     // Main's volume in dB, 0 dB until set; limited as a track's.
     [[nodiscard]] double main_volume_db() const noexcept { return main_.mixer.volume_db; }
     void set_main_volume(double volume_db);

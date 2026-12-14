@@ -53,14 +53,15 @@ enum class PitchGateSetting : std::uint8_t {
 };
 
 // What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
-// PLG-4, CV-10, CV-20): the selected track's chain, and the edits that put
-// devices in it. Without widgets.
+// PLG-4, CV-10, CV-20): the selected track's chain, or Main's (MIX-7), and the
+// edits that put devices in it. Without widgets.
 //
 // The chain shows, in signal order, a MIDI Track's Instrument (a plugin, or
 // the pitch and gate device, CV-10) or, when it has none, where it sends its
 // notes (TRK-12); then the audio effects (an Audio Track holds nothing else,
 // TRK-1, and the pitch and gate device makes no audio for them); then the CV
-// level devices (CV-20), which either kind of track takes.
+// level devices (CV-20), which either kind of track takes. Main takes audio
+// effects only.
 //
 // Every edit goes to the Project, which counts as an unsaved change (UI-20),
 // and is handed to the engine at once, so it plays from then on (PLG-13). Each
@@ -87,7 +88,8 @@ public:
     ChainModel(ProjectSession& session, engine::Engine& engine, const PluginCatalog& catalog,
                PortsSource ports = {});
 
-    // A track, by identity, in the Project that was open when it was made.
+    // A track, or Main (`main_track`), by identity, in the Project that was open
+    // when it was made.
     struct Target {
         std::uint64_t project = 0;
         engine::TrackId track{};
@@ -203,7 +205,8 @@ public:
     };
 
     struct View {
-        // False when no track is selected: there is no chain to show.
+        // False when neither a track nor Main is selected: there is no chain to
+        // show.
         bool shown = false;
         Target target;
         std::string track_name;
@@ -228,6 +231,8 @@ public:
         // Instrument takes none (TRK-1); an Audio Track always does.
         bool takes_effects = false;
         std::vector<EffectView> effects;
+        // Any track takes CV level devices and clocks; Main does not.
+        bool takes_cv_devices = false;
         std::vector<CvDeviceView> cv_devices;
         std::vector<ClockView> clock_devices;
 
@@ -237,8 +242,8 @@ public:
         std::vector<std::string> midi_input_ports;
     };
 
-    // The chain of the selected track: of the clip's or Slot's track too,
-    // while there is no editor for the clip itself.
+    // The chain of the selected track, or of Main: of the clip's or Slot's
+    // track too, while there is no editor for the clip itself.
     [[nodiscard]] View view() const;
 
     // ---- Instrument (TRK-1, PLG-4) ------------------------------------------
@@ -395,7 +400,7 @@ private:
                      Delivery delivery = {});
     // Edits the track's Device of this kind: `change` is given a copy to change
     // and returns a message if it will not. Without the device, `gone` is said.
-    static constexpr const char* device_gone = "That device is no longer on the track.";
+    static constexpr const char* device_gone = "That device is no longer in the chain.";
     template <class Kind, class Change>
     std::string change_device(const Target& target, engine::DeviceId device, std::string name,
                               Change&& change, const char* gone = device_gone,
