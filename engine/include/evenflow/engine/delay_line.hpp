@@ -52,6 +52,10 @@ public:
         return !fading_ && quiet_ >= std::max(delay_, wanted_);
     }
 
+    // Whether what comes out went in since the line began, rather than being the
+    // silence it had then.
+    [[nodiscard]] bool filled() const noexcept EVENFLOW_REALTIME { return known_ >= wanted_; }
+
     // Whether it has no room, so that process() leaves everything as it is.
     [[nodiscard]] bool passes_through() const noexcept EVENFLOW_REALTIME { return ring_.empty(); }
 

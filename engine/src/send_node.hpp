@@ -86,6 +86,9 @@ struct SendNode {
         // The same of what comes out of the loop's delay: an edit that takes it away
         // does so there, as what goes in would still be heard a block later.
         GainRamp late_share;
+        // It came in, and the sound it is to bring is still held back (LAT-4): it
+        // fades in once there is some.
+        bool waits = false;
         // The last frame it brought, and what is left of that where it had to stop.
         double last_left = 0.0;
         double last_right = 0.0;
@@ -153,7 +156,11 @@ struct SendNode {
     // stops, smoothed, and this one's fades in.
     void take_over_from(SendNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: an edit added it to a track that plays on, so it fades in.
-    void come_in() noexcept EVENFLOW_REALTIME { playing.share.set_target(0.0, 0); }
+    void come_in() noexcept EVENFLOW_REALTIME
+    {
+        playing.share.set_target(0.0, 0);
+        playing.waits = true;
+    }
     void leave(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: its sound cannot fade out with what it comes from, so it stops,
     // smoothed.

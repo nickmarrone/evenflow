@@ -172,6 +172,15 @@ std::vector<std::size_t> heard_at(const std::vector<float>& samples)
     return frames;
 }
 
+float largest_step(const std::vector<float>& samples)
+{
+    float largest = 0.0f;
+    for (std::size_t n = 1; n < samples.size(); ++n) {
+        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
+    }
+    return largest;
+}
+
 void append(RenderedChannels& to, const RenderedChannels& more)
 {
     to.resize(more.size());
@@ -267,4 +276,30 @@ TEST_CASE("A plugin that changes its latency while it plays lines up every way a
     const RenderedChannels dry = Session(clip).play(mix[0].size());
     CHECK(same_sound(mix[0], dry[0], total, settled));
     CHECK(same_sound(mix[1], dry[1], total, settled));
+}
+
+TEST_CASE("A Send that is turned up while its sound is held back comes in without a click",
+          "[engine][LAT-4][SEND-7][RT-2][test_plugins][TEST-5]")
+{
+    Session session(constant(100 * block, 0.25f));
+    // All else that goes into the Return is later than this by more than a fade.
+    (void)session.make_late(session.sending, 4);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    (void)renderer.render(8 * block);
+    std::vector<float> heard = renderer.render(block)[0];
+    const float before = heard.back();
+    session.project.set_send_level(session.direct, session.second, 0.0);
+    session.engine.update(session.project);
+    if (GENERATE(false, true)) { // an edit comes before its sound does
+        const std::vector<float> between = renderer.render(block)[0];
+        heard.insert(heard.end(), between.begin(), between.end());
+        (void)session.project.add_return("another");
+        session.engine.update(session.project);
+    }
+    const std::vector<float> after = renderer.render(12 * block)[0];
+    heard.insert(heard.end(), after.begin(), after.end());
+    CHECK(after.back() > before + 0.05f);
+    CHECK(largest_step(heard) < 0.01f);
 }

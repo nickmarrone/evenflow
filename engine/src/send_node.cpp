@@ -42,7 +42,9 @@ bool SendNode::sounds() const noexcept EVENFLOW_REALTIME
 void SendNode::aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing.pre.set_target(pre_fader.load(std::memory_order_relaxed) ? 1.0 : 0.0, fade_frames);
-    playing.share.set_target(leaving && !closes_loop ? 0.0 : 1.0, fade_frames);
+    playing.waits = playing.waits && !delay.filled();
+    const bool there = !playing.waits && (closes_loop || !leaving);
+    playing.share.set_target(there ? 1.0 : 0.0, fade_frames);
 }
 
 void SendNode::skip(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
@@ -130,9 +132,9 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
         std::fill_n(left.data(), frames, 0.0);
         std::fill_n(right.data(), frames, 0.0);
     }
+    aim(fade_frames); // by what the delay has heard before this block
     delay.process({left.data(), right.data()}, frames, fade_frames);
 
-    aim(fade_frames);
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
     if (block.strip == TrackBlock::Strip::silent) {
