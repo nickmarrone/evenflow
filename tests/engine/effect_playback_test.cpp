@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The effects that come with Evenflow in the chains the engine plays (FX-1..6):
+// wherever an audio effect goes, following their controls and modulation, switched
+// and edited while they play. What each does to the sound is measured in a test of
+// its own (utility_effect_test.cpp); chains that also hold plugins are in
+// tests/plugins/effect_chain_test.cpp.
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <numbers>
+#include <optional>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+using Catch::Approx;
+using namespace evenflow::engine;
+using evenflow::test::float_wav_file;
+using evenflow::test::TempFolder;
+
+namespace {
+
+const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+// Long enough for any ramp or fade to have finished.
+constexpr std::size_t settled_after = 2880; // 60 ms
+const double centre = pan_gains(0.0).left;
+
+using Channels = std::vector<std::vector<float>>;
+
+Channels noise()
+{
+    std::mt19937 source(7);
+    Channels sides(2, std::vector<float>(48000));
+    for (std::vector<float>& side : sides) {
+        for (float& sample : side) {
+            sample = static_cast<float>(source()) / 8589934592.0f;
+        }
+    }
+    return sides;
+}
+Channels steady(float left, float right)
+{
+    return {std::vector<float>(96000, left), std::vector<float>(96000, right)};
+}
+
+// A track with a clip, and an engine playing it at once.
+struct Song {
+    TempFolder sources;
+    TempFolder folder;
+    Project project{folder.path()};
+    Engine engine;
+    OfflineRenderer renderer{engine, stereo};
+    TrackId track{};
+    ClipId clip{};
+
+    explicit Song(const Channels& sound)
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+        track = project.add_audio_track("Audio");
+        const auto file = sources.write("sound.wav", float_wav_file(48000, sound));
+        clip = project.import_audio_clip(track, 0, file).id;
+    }
+    DeviceId add_utility(TrackId to)
+    {
+        return project.add_device(to, EffectDevice::of(EffectKind::utility));
+    }
+    void play()
+    {
+        engine.update(project);
+        REQUIRE(engine.launch_clip(track, clip));
+    }
+    RenderedChannels render(std::size_t frames) { return renderer.render(frames); }
+    // What each side settles at.
+    std::pair<double, double> settled()
+    {
+        (void)render(settled_after);
+        const RenderedChannels heard = render(64);
+        return {static_cast<double>(heard[0].back()), static_cast<double>(heard[1].back())};
+    }
+};
+
+float largest_step(const RenderedChannels& heard)
+{
+    float largest = 0.0f;
+    for (const std::vector<float>& side : heard) {
+        for (std::size_t n = 1; n < side.size(); ++n) {
+            largest = std::max(largest, std::abs(side[n] - side[n - 1]));
+        }
+    }
+    return largest;
+}
+
+// Where an effect can be, and how to make the place in a Song.
+struct Place {
+    const char* name;
+    std::function<TrackId(Song&)> make;
+};
+const std::vector<Place> places{
+    {"an Audio Track", [](Song& song) { return song.track; }},
+    {"a Group", [](Song& song) { return song.project.group_tracks({song.track}, "Group"); }},
+    {"a Return",
+     [](Song& song) {
+         const TrackId to = song.project.add_return("Return");
+         song.project.set_send_level(song.track, to, -6.0);
+         return to;
+     }},
+    {"Main", [](Song&) { return main_track; }},
+};
+
+} // namespace
+
+TEST_CASE("An effect with neutral settings changes nothing, bit for bit, wherever it is",
+          "[engine][FX-1][FX-3][TRK-1][MIX-7]")
+{
+    for (const Place& place : places) {
+        INFO(place.name);
+        RenderedChannels heard[2];
+        for (const bool with : {false, true}) {
+            Song song(noise());
+            const TrackId at = place.make(song);
+            if (with) {
+                (void)song.add_utility(at);
+                (void)song.add_utility(at);
+            }
+            song.play();
+            heard[with ? 1 : 0] = song.render(9600);
+        }
+        CHECK(heard[0] == heard[1]);
+        CHECK(largest_step(heard[0]) > 0.01f);
+    }
+}
+
+TEST_CASE("An effect works on the sound of where it is", "[engine][FX-1][TRK-1][MIX-7]")
+{
+    for (const Place& place : places) {
+        INFO(place.name);
+        Song song(steady(0.4f, 0.1f));
+        const TrackId at = place.make(song);
+        song.play();
+        const auto [left, right] = song.settled();
+
+        const DeviceId utility = song.add_utility(at);
+        song.project.set_effect_setting(at, utility, UtilitySetting::sides,
+                                        static_cast<double>(UtilitySides::swapped));
+        song.engine.update(song.project);
+        const auto [left_then, right_then] = song.settled();
+        if (at == main_track || song.project.track(at).kind != TrackKind::return_track) {
+            CHECK(left_then == Approx(right));
+            CHECK(right_then == Approx(left));
+        } else {
+            // The track itself goes on beside its Return.
+            const double own = 0.3 * centre;
+            CHECK(left_then - right_then == Approx(own - (left - right - own)));
+        }
+    }
+}
+
+TEST_CASE("A chain's effects work one after the other", "[engine][TRK-1][TRK-2]")
+{
+    Song song(steady(0.4f, 0.1f));
+    const DeviceId first = song.add_utility(song.track);
+    const DeviceId second = song.add_utility(song.track);
+    song.project.set_effect_setting(song.track, first, UtilitySetting::sides,
+                                    static_cast<double>(UtilitySides::left));
+    song.project.set_effect_setting(song.track, second, UtilitySetting::sides,
+                                    static_cast<double>(UtilitySides::swapped));
+    song.play();
+    CHECK(song.settled().first == Approx(0.4 * centre));
+    song.project.move_device(song.track, second, 0);
+    song.engine.update(song.project);
+    CHECK(song.settled().first == Approx(0.1 * centre));
+}
+
+TEST_CASE("A control of an effect moves without a new graph and without clicks",
+          "[engine][FX-2][RT-2]")
+{
+    const auto [setting, value] =
+        GENERATE(std::pair{UtilitySetting::gain, -12.0}, std::pair{UtilitySetting::width, 0.0},
+                 std::pair{UtilitySetting::phase_left, 1.0},
+                 std::pair{UtilitySetting::sides, static_cast<double>(UtilitySides::mono)});
+    const TrackId on = GENERATE(TrackId{}, main_track);
+    Song song(steady(0.5f, -0.5f));
+    const TrackId at = on == main_track ? main_track : song.track;
+    const DeviceId utility = song.add_utility(at);
+    song.play();
+    const double before = song.settled().first;
+
+    song.project.set_effect_setting(at, utility, setting, value);
+    song.engine.update_mixer(song.project);
+    const RenderedChannels heard = song.render(settled_after);
+    CHECK(std::abs(static_cast<double>(heard[0].back()) - before) > 0.1);
+    CHECK(largest_step(heard) < 0.005f);
+}
+
+TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")
+{
+    const TrackId on = GENERATE(TrackId{}, main_track);
+    Song song(steady(0.5f, 0.0f));
+    const TrackId at = on == main_track ? main_track : song.track;
+    const DeviceId utility = song.add_utility(at);
+    const ModulatorId lfo = song.project.add_lfo();
+    song.project.set_lfo_rate(lfo, 5.0);
+    (void)song.project.add_offset(
+        lfo, EffectSettingDestination{.device = utility, .setting = UtilitySetting::width}, 0.5);
+    song.play();
+    const RenderedChannels heard = song.render(9600);
+    for (std::size_t n = settled_after; n < heard[0].size(); ++n) {
+        // From 0 to 200 %: all of one side's sound, and what of it goes to the other.
+        const double width =
+            1.0 + std::sin(2.0 * std::numbers::pi * 5.0 * static_cast<double>(n) / 48000.0);
+        INFO("frame " << n);
+        REQUIRE(static_cast<double>(heard[0][n])
+                == Approx(0.5 * centre * (1.0 + width) / 2.0).margin(1e-6));
+        REQUIRE(static_cast<double>(heard[1][n])
+                == Approx(0.5 * centre * (1.0 - width) / 2.0).margin(1e-6));
+    }
+    const std::optional<double> shown = song.engine.modulated_effect_setting(
+        EffectSettingDestination{.device = utility, .setting = UtilitySetting::width});
+    REQUIRE(shown);
+    CHECK(*shown == Approx(100.0).margin(1.0));
+    CHECK_FALSE(song.engine.modulated_effect_setting(
+        EffectSettingDestination{.device = utility, .setting = UtilitySetting::gain}));
+}
+
+TEST_CASE("Switching an effect off lets its input through, and fades", "[engine][FX-6][TRK-3]")
+{
+    const TrackId on = GENERATE(TrackId{}, main_track);
+    Song song(steady(0.5f, -0.5f));
+    const TrackId at = on == main_track ? main_track : song.track;
+    const DeviceId utility = song.add_utility(at);
+    song.project.set_effect_setting(at, utility, UtilitySetting::gain, -12.0);
+    song.play();
+    const double turned_down = song.settled().first;
+    CHECK(turned_down == Approx(0.5 * centre * db_to_gain(-12.0)));
+
+    for (const bool enabled : {false, true}) {
+        song.project.set_device(at, utility, &EffectDevice::enabled, enabled);
+        song.engine.update(song.project);
+        const RenderedChannels heard = song.render(settled_after);
+        CHECK(static_cast<double>(heard[0].back())
+              == Approx(enabled ? turned_down : 0.5 * centre));
+        CHECK(largest_step(heard) < 0.005f);
+    }
+}
+
+TEST_CASE("An effect plays on through an edit elsewhere, and a new one fades in",
+          "[engine][RT-2][FX-2]")
+{
+    Song song(steady(0.5f, -0.5f));
+    const DeviceId utility = song.add_utility(song.track);
+    song.project.set_effect_setting(song.track, utility, UtilitySetting::phase_left, 1.0);
+    song.play();
+    const double before = song.settled().first;
+
+    SECTION("an edit elsewhere")
+    {
+        (void)song.project.add_audio_track("Another");
+        song.engine.update(song.project);
+        CHECK(largest_step(song.render(settled_after)) == 0.0f);
+        CHECK(song.settled().first == before);
+    }
+    SECTION("an edit in the middle of a change")
+    {
+        song.project.set_effect_setting(song.track, utility, UtilitySetting::phase_left, 0.0);
+        song.engine.update_mixer(song.project);
+        (void)song.render(192);
+        (void)song.project.add_audio_track("Another");
+        song.engine.update(song.project);
+        CHECK(largest_step(song.render(settled_after)) < 0.005f);
+        CHECK(song.settled().first == Approx(-before));
+    }
+    SECTION("a new effect")
+    {
+        EffectDevice quiet = EffectDevice::of(EffectKind::utility);
+        quiet.values[UtilitySetting::gain] = -20.0;
+        (void)song.project.add_device(song.track, quiet);
+        song.engine.update(song.project);
+        CHECK(largest_step(song.render(settled_after)) < 0.005f);
+        CHECK(song.settled().first == Approx(before * db_to_gain(-20.0)));
+    }
+}
+
+TEST_CASE("An effect is made anew for another device rate", "[engine][FX-1][IO-3]")
+{
+    Song song(steady(0.5f, -0.5f));
+    const DeviceId utility = song.add_utility(song.track);
+    song.project.set_effect_setting(song.track, utility, UtilitySetting::gain, -12.0);
+    song.play();
+    (void)song.settled();
+    OfflineRenderer other(song.engine, AudioFormat{.sample_rate = 96000.0,
+                                                   .max_block_frames = 128,
+                                                   .output_channels = 2});
+    REQUIRE(song.engine.launch_clip(song.track, song.clip));
+    (void)other.render(2 * settled_after);
+    CHECK(static_cast<double>(other.render(64)[0].back())
+          == Approx(0.5 * centre * db_to_gain(-12.0)).epsilon(1e-4));
+}

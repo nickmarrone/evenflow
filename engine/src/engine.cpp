@@ -927,6 +927,13 @@ std::optional<double> Engine::modulated_parameter(DeviceId device,
                             : std::nullopt;
 }
 
+std::optional<double>
+Engine::modulated_effect_setting(const EffectSettingDestination& setting) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulated_setting(setting) : std::nullopt;
+}
+
 std::optional<double> Engine::modulated_voice_pitch(DeviceId device, std::size_t voice) noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
@@ -1132,7 +1139,9 @@ void Engine::render(const TransportBlock& transport, std::size_t first,
                 [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
                     bool more = false;
                     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                        more = graph.send_plugins(stage, round, sandboxes, first, frames) || more;
+                        more = graph.send_plugins(stage, round, sandboxes, first, frames,
+                                                  fade_frames_)
+                               || more;
                     });
                     return more;
                 },
@@ -1150,11 +1159,11 @@ void Engine::render(const TransportBlock& transport, std::size_t first,
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
         add_inputs(current->main_node(), bus.left, bus.right, frames);
-        if (current->prepare_main(bus, frames)) {
+        if (current->prepare_main(bus, frames, fade_frames_)) {
             (void)run_rounds(
                 sandboxes, wait,
                 [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                    return current->send_main(round, sandboxes, first, frames);
+                    return current->send_main(round, sandboxes, first, frames, fade_frames_);
                 },
                 [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
                     current->main_late(round, late);

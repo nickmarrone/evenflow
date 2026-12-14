@@ -53,6 +53,10 @@
 // chains do; a chain across k runs costs k rounds, in the block, with no added
 // latency. The mix then takes those tracks' sound from the Sandboxes' output.
 //
+// The effects that come with Evenflow take their place in those chains too
+// (effect_node.hpp), but run here, between the runs of plugins. Their settings are
+// atomics, like the mixer's.
+//
 // A Group (GRP-1) is a track whose sound is the sum of the tracks in it, so it
 // needs them done first. The tracks therefore render in stages (mix_routes.hpp),
 // and each of these steps is for the tracks of one stage: the next begins when
@@ -103,6 +107,7 @@
 #include <evenflow/engine/voltage_delay.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
+#include "effect_node.hpp"
 #include "instrument_notes.hpp"
 #include "mix_routes.hpp"
 #include "pitch_gate_voices.hpp"
@@ -446,6 +451,8 @@ struct TrackNode {
     std::vector<PluginNode> plugins;
     // How many runs the chain has (PluginNode::run): 0 if nothing of it runs.
     std::uint32_t plugin_runs = 0;
+    // The effects of the chain that come with Evenflow, in chain order.
+    std::vector<EffectNode> effects;
     // The notes on their way to the Instrument, plugins.front(): null without
     // one, or if it did not load. Kept while the Instrument is switched off
     // (its notes are then dropped, and the ends owed to it wait).
@@ -536,8 +543,24 @@ struct TrackNode {
         return false;
     }
 
-    // UI thread, once its chain is complete: cuts it into runs (PLG-11).
+    // UI thread, once its chain is complete: cuts it into runs (PLG-11), and finds
+    // out which each effect comes before.
     void number_runs();
+    // Audio thread: puts a sound through the effects that come before that run
+    // (EffectNode::before_run).
+    void run_effects(std::uint32_t run, const DestinationValues& values, double* left,
+                     double* right, std::size_t frames,
+                     std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: whether an effect still sounds of what went in before (FX-5).
+    [[nodiscard]] bool effects_ring() const noexcept EVENFLOW_REALTIME
+    {
+        return std::any_of(effects.begin(), effects.end(),
+                           [](const EffectNode& effect) { return effect.rings(); });
+    }
+    // Audio thread: what the chain's last run so far put out, into `left` and
+    // `right` (PluginChain::sent).
+    void take_output(double* left, double* right, std::size_t frames) const noexcept
+        EVENFLOW_REALTIME;
     // Audio thread: RenderGraph::plugins_late() for its chain.
     void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
     // Whether no plugin of its chain is missing (PLG-50) or crashed (PLG-12).
@@ -794,6 +817,10 @@ public:
         return destinations_.modulated(destination);
     }
 
+    // The same for a setting of an effect, in the unit the setting is in.
+    [[nodiscard]] std::optional<double>
+    modulated_setting(const EffectSettingDestination& setting) const noexcept;
+
     // Audio thread: renders `frames` frames of every track of `stage`, in parallel
     // on `bus.pool` (none: on this thread), and works out what its strip's volume,
     // pan, mute and solo make of them (`any_solo` is the answer for the graph in
@@ -821,7 +848,8 @@ public:
     // silence (PLG-12). Returns whether any chain has more runs for a later
     // round.
     bool send_plugins(std::size_t stage, std::uint32_t round, BlockSandboxes& sandboxes,
-                      std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+                      std::size_t first, std::size_t frames,
+                      std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: `sandbox` missed the block in `round` of `stage`, so the chains
     // that had a run in it then play silence (PLG-12). The others play on.
     void plugins_late(std::size_t stage, std::uint32_t round, const Sandbox& sandbox) noexcept
@@ -835,9 +863,10 @@ public:
     // place, silence if it cannot play (PLG-50, PLG-12). It is for every block,
     // sent or not, as it also holds the sum back by what switched-off effects
     // report (TRK-3).
-    bool prepare_main(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    bool prepare_main(const MixBus& bus, std::size_t frames, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
     bool send_main(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
-                   std::size_t frames) noexcept EVENFLOW_REALTIME;
+                   std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void main_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
     void finish_main(const MixBus& bus, std::size_t frames, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
@@ -903,11 +932,12 @@ private:
     // The same for the parameters of a chain's plugins, whose input is `late`
     // frames late.
     void compensate_parameters(const TrackNode& node, std::size_t late);
-    // Gives the modulation the Base Values of a chain's parameters.
-    void set_parameter_bases(const TrackNode& node) noexcept EVENFLOW_REALTIME;
+    // Gives the modulation the Base Values of a chain's parameters and settings.
+    void set_device_bases(const TrackNode& node) noexcept EVENFLOW_REALTIME;
     // send_plugins() for one chain.
     bool send_chain(TrackNode& node, std::uint32_t round, BlockSandboxes& sandboxes,
-                    std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+                    std::size_t first, std::size_t frames,
+                    std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
 

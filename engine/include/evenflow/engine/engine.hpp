@@ -529,6 +529,10 @@ public:
     // The same for a plugin parameter (PLG-20), in the plugin's own range.
     [[nodiscard]] std::optional<double> modulated_parameter(DeviceId device,
                                                             std::uint32_t parameter) noexcept;
+    // The same for a setting of an effect that comes with Evenflow (FX-2), in the
+    // unit the setting is in.
+    [[nodiscard]] std::optional<double>
+    modulated_effect_setting(const EffectSettingDestination& setting) noexcept;
     // The same for what is added to the pitch of a voice of a pitch and gate device
     // (CV-17), in semitones. Voices are counted from 0.
     [[nodiscard]] std::optional<double> modulated_voice_pitch(DeviceId device,
