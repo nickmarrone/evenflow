@@ -7,9 +7,10 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/path_text.hpp>
 
-
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +35,15 @@ inline std::string display_name(const std::filesystem::path& path)
 {
     fail(path, "has " + std::to_string(channels)
                    + " channels. Evenflow imports mono and stereo files only.");
+}
+
+// A floating-point sample of a file as Evenflow holds it. One that is no number, is
+// infinite or is too large for a float is silent, so that no Device is taken to have
+// put it out (SIG-5); any other is kept, however loud (SIG-2).
+[[nodiscard]] inline float finite_sample(double sample) noexcept
+{
+    constexpr double largest{std::numeric_limits<float>::max()};
+    return std::abs(sample) <= largest ? static_cast<float>(sample) : 0.0f;
 }
 
 // Each decodes a whole file held in memory, `path` serving for messages only.

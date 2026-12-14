@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -195,6 +196,25 @@ TEST_CASE("AIFF samples are big-endian and scaled to -1..1", "[engine][AUD-1]")
         be32(a.samples, std::bit_cast<std::uint32_t>(2.0f)); // beyond full scale, kept
         CHECK(channel_of(read_audio_file(folder.write("a.aifc", aiff_file(a))), 0)
               == std::vector<float>{0.75f, 2.0f});
+    }
+    SECTION("AIFF-C floating point that is no number, infinite or too large to hold is silent")
+    {
+        Aiff a{.channels = 1, .sample_rate = 44100, .bits = 32, .compression = "fl32", .frames = 3};
+        be32(a.samples, std::bit_cast<std::uint32_t>(std::numeric_limits<float>::quiet_NaN()));
+        be32(a.samples, std::bit_cast<std::uint32_t>(std::numeric_limits<float>::infinity()));
+        be32(a.samples, std::bit_cast<std::uint32_t>(0.75f));
+        CHECK(channel_of(read_audio_file(folder.write("a.aifc", aiff_file(a))), 0)
+              == std::vector<float>{0.0f, 0.0f, 0.75f});
+        a.bits = 64;
+        a.compression = "fl64";
+        a.samples.clear();
+        for (const double value : {std::numeric_limits<double>::quiet_NaN(), -1e39, 0.75}) {
+            const auto bits = std::bit_cast<std::uint64_t>(value);
+            be32(a.samples, static_cast<std::uint32_t>(bits >> 32));
+            be32(a.samples, static_cast<std::uint32_t>(bits & 0xffffffffu));
+        }
+        CHECK(channel_of(read_audio_file(folder.write("b.aifc", aiff_file(a))), 0)
+              == std::vector<float>{0.0f, 0.0f, 0.75f});
     }
 }
 

@@ -153,6 +153,32 @@ TEST_CASE("Floating-point WAV samples are kept as they are, even above full scal
     }
 }
 
+TEST_CASE("WAV samples that are no number, infinite or too large to hold are silent",
+          "[engine][AUD-1][SIG-5]")
+{
+    TempFolder folder;
+    const auto read = [&](std::uint32_t bits, const Bytes& data) {
+        const WavFormat format{.format_tag = evenflow::test::wave_format_float,
+                               .channels = 1,
+                               .bits_per_sample = bits};
+        return samples(read_audio_file(folder.write("a.wav", wav_file(format, data))), 0);
+    };
+    using Float = std::numeric_limits<float>;
+    using Double = std::numeric_limits<double>;
+    Bytes narrow;
+    for (const float value : {0.5f, Float::quiet_NaN(), Float::infinity(), -Float::infinity(),
+                              Float::max(), -0.5f}) {
+        append_f32(narrow, value);
+    }
+    CHECK(read(32, narrow) == std::vector<float>{0.5f, 0.0f, 0.0f, 0.0f, Float::max(), -0.5f});
+    Bytes wide;
+    for (const double value :
+         {0.5, Double::quiet_NaN(), -Double::infinity(), 1e39, Double::lowest(), -0.5}) {
+        append_f64(wide, value);
+    }
+    CHECK(read(64, wide) == std::vector<float>{0.5f, 0.0f, 0.0f, 0.0f, 0.0f, -0.5f});
+}
+
 TEST_CASE("Extensible WAV files are read by their sub-format", "[engine][AUD-1]")
 {
     TempFolder folder;

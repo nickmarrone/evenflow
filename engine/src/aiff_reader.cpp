@@ -121,10 +121,10 @@ float decode(const std::uint8_t* b, const Format& format) noexcept
 {
     if (format.encoding == Encoding::floating_point) {
         if (format.container_bytes == 4) {
-            return std::bit_cast<float>(be32(b));
+            return finite_sample(double{std::bit_cast<float>(be32(b))});
         }
         const std::uint64_t bits = (std::uint64_t{be32(b)} << 32) | be32(b + 4);
-        return static_cast<float>(std::bit_cast<double>(bits));
+        return finite_sample(std::bit_cast<double>(bits));
     }
     // Samples are left-justified in containers of whole bytes: gather them
     // into the top of 32 bits, then scale by the container, not the bit depth.
