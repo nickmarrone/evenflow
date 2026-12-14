@@ -611,6 +611,22 @@ public:
     // std::invalid_argument if `group` is not a Group, is the track itself or
     // is in it.
     void set_track_group(TrackId track, std::optional<TrackId> group);
+    // Puts the tracks, in the order they have, into `group`, or into none: before
+    // `before`, which is directly in it, or after everything there. A track
+    // that is in another of them stays in it. Throws as set_track_group()
+    // does, and std::invalid_argument if `before` is elsewhere.
+    void place_tracks(const std::vector<TrackId>& tracks, std::optional<TrackId> group,
+                      std::optional<TrackId> before);
+    // Puts the tracks into a new Group where the first of them is (GRP-2), as
+    // place_tracks() does; returns its id. Throws std::out_of_range for a track
+    // that does not exist, and std::invalid_argument for no tracks.
+    TrackId group_tracks(const std::vector<TrackId>& tracks, std::string name);
+    // Removes the Group alone, and leaves what it holds in its place (GRP-2).
+    // Throws std::out_of_range for a track that does not exist, and
+    // std::invalid_argument for one that is not a Group.
+    void ungroup(TrackId group);
+    // Those of the tracks that are in no other of them, in order.
+    [[nodiscard]] std::vector<TrackId> outermost(const std::vector<TrackId>& tracks) const;
     // One past the position of the last track that the one at `position` holds,
     // to any depth: the next position if it is no Group, or an empty one.
     [[nodiscard]] std::size_t track_end(std::size_t position) const;

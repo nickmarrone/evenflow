@@ -174,6 +174,118 @@ TEST_CASE("Moving a track keeps it in its Group, and what it holds with it", "[e
     }
 }
 
+TEST_CASE("Tracks are put into a new Group where the first of them was", "[engine][GRP-2]")
+{
+    Nested nested;
+    Project& project = nested.project;
+
+    SECTION("at the top, with a Group among them")
+    {
+        const TrackId group =
+            project.group_tracks({nested.bass, nested.hat, nested.drums}, "Rhythm");
+        CHECK(project.track(group).kind == TrackKind::group);
+        CHECK(outline(project)
+              == Outline{"kick", "Rhythm", ".Drums", "..snare", "..Hats", "...hat", ".bass"});
+    }
+    SECTION("within a Group, with one from outside")
+    {
+        (void)project.group_tracks({nested.hat, nested.bass}, "Both");
+        CHECK(outline(project)
+              == Outline{"kick", "Drums", ".snare", ".Hats", "..Both", "...hat", "...bass"});
+    }
+    SECTION("one alone")
+    {
+        (void)project.group_tracks({nested.snare}, "One");
+        CHECK(outline(project)
+              == Outline{"kick", "Drums", ".One", "..snare", ".Hats", "..hat", "bass"});
+    }
+    SECTION("some apart from each other")
+    {
+        (void)project.group_tracks({nested.bass, nested.kick}, "Low");
+        CHECK(outline(project)
+              == Outline{"Low", ".kick", ".bass", "Drums", ".snare", ".Hats", "..hat"});
+    }
+    CHECK_THROWS_AS(project.group_tracks({}, "None"), std::invalid_argument);
+    CHECK_THROWS_AS(project.group_tracks({TrackId{9999}}, "None"), std::out_of_range);
+    CHECK(project_document(reopened(project)) == project_document(project));
+}
+
+TEST_CASE("Ungrouping puts the tracks back in the Group's place", "[engine][GRP-2]")
+{
+    Nested nested;
+    Project& project = nested.project;
+    const ModulatorId lfo = project.add_lfo(nested.drums);
+    (void)project.add_offset(lfo, TrackVolumeDestination{nested.bass}, 0.5);
+
+    SECTION("an outer one")
+    {
+        project.ungroup(nested.drums);
+        CHECK(outline(project) == Outline{"kick", "snare", "Hats", ".hat", "bass"});
+        CHECK(project.amounts().empty()); // its Modulators went with it
+    }
+    SECTION("an inner one")
+    {
+        project.ungroup(nested.hats);
+        CHECK(outline(project) == Outline{"kick", "Drums", ".snare", ".hat", "bass"});
+        CHECK(project.amounts().size() == 1);
+    }
+    SECTION("what was grouped, as it was")
+    {
+        const auto before = outline(project);
+        project.ungroup(project.group_tracks({nested.snare, nested.hats}, "Again"));
+        CHECK(outline(project) == before);
+    }
+    CHECK_THROWS_AS(project.ungroup(nested.bass), std::invalid_argument);
+    CHECK(project_document(reopened(project)) == project_document(project));
+}
+
+TEST_CASE("Tracks are placed in a Group and out of it", "[engine][GRP-1][GRP-2]")
+{
+    Nested nested;
+    Project& project = nested.project;
+
+    SECTION("before one of those in a Group")
+    {
+        project.place_tracks({nested.bass, nested.kick}, nested.drums, nested.hats);
+        CHECK(outline(project)
+              == Outline{"Drums", ".snare", ".kick", ".bass", ".Hats", "..hat"});
+    }
+    SECTION("at the end of a Group")
+    {
+        project.place_tracks({nested.kick, nested.snare}, nested.hats, std::nullopt);
+        CHECK(outline(project)
+              == Outline{"Drums", ".Hats", "..hat", "..kick", "..snare", "bass"});
+    }
+    SECTION("out of a Group, at the start and at the end")
+    {
+        project.place_tracks({nested.hats}, std::nullopt, nested.kick);
+        CHECK(outline(project) == Outline{"Hats", ".hat", "kick", "Drums", ".snare", "bass"});
+        project.place_tracks({nested.hat, nested.snare}, std::nullopt, std::nullopt);
+        CHECK(outline(project) == Outline{"Hats", "kick", "Drums", "bass", "hat", "snare"});
+    }
+    SECTION("before one that moves too")
+    {
+        project.place_tracks({nested.kick, nested.drums}, std::nullopt, nested.drums);
+        CHECK(outline(project)
+              == Outline{"kick", "Drums", ".snare", ".Hats", "..hat", "bass"});
+        project.place_tracks({nested.drums, nested.bass}, std::nullopt, nested.kick);
+        CHECK(outline(project)
+              == Outline{"Drums", ".snare", ".Hats", "..hat", "bass", "kick"});
+    }
+    SECTION("nowhere, when that makes no sense")
+    {
+        const std::string before = project_document(project);
+        CHECK_THROWS_AS(project.place_tracks({nested.drums}, nested.hats, std::nullopt),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(project.place_tracks({nested.kick}, nested.bass, std::nullopt),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(project.place_tracks({nested.kick}, nested.drums, nested.hat),
+                        std::invalid_argument);
+        CHECK(project_document(project) == before);
+    }
+    CHECK(project_document(reopened(project)) == project_document(project));
+}
+
 TEST_CASE("Deleting a Group deletes what it holds", "[engine][GRP-2]")
 {
     Nested nested;

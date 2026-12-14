@@ -214,30 +214,104 @@ std::size_t Project::move_tracks(std::size_t from, std::size_t end, std::size_t 
 void Project::set_track_group(TrackId track, std::optional<TrackId> group)
 {
     const std::size_t from = position_of(track);
-    const std::size_t end = track_end(from);
     if (tracks_[from].group == group) {
         return;
     }
-    std::size_t to = 0;
+    std::optional<TrackId> before;
+    if (!group) {
+        std::size_t around = from;
+        while (tracks_[around].group) {
+            around = position_of(*tracks_[around].group);
+        }
+        if (const std::size_t next = track_end(around); next < tracks_.size()) {
+            before = tracks_[next].id;
+        }
+    }
+    place_tracks({track}, group, before);
+}
+
+std::vector<TrackId> Project::outermost(const std::vector<TrackId>& tracks) const
+{
+    std::vector<std::size_t> positions;
+    for (const TrackId track : tracks) {
+        positions.push_back(position_of(track));
+    }
+    std::ranges::sort(positions);
+    std::vector<TrackId> found;
+    std::size_t end = 0;
+    for (const std::size_t position : positions) {
+        if (position >= end) {
+            found.push_back(tracks_[position].id);
+            end = track_end(position);
+        }
+    }
+    return found;
+}
+
+void Project::place_tracks(const std::vector<TrackId>& tracks, std::optional<TrackId> group,
+                           std::optional<TrackId> before)
+{
+    const std::vector<TrackId> moved = outermost(tracks);
     if (group) {
         const std::size_t into = position_of(*group);
         if (tracks_[into].kind != TrackKind::group) {
             throw std::invalid_argument("Project: only a Group holds tracks");
         }
-        if (into >= from && into < end) {
-            throw std::invalid_argument("Project: a Group cannot be in itself");
+        for (const TrackId track : moved) {
+            const std::size_t from = position_of(track);
+            if (into >= from && into < track_end(from)) {
+                throw std::invalid_argument("Project: a Group cannot be in itself");
+            }
         }
-        to = track_end(into);
-    } else {
-        std::size_t outermost = from;
-        while (tracks_[outermost].group) {
-            outermost = position_of(*tracks_[outermost].group);
-        }
-        to = track_end(outermost);
     }
-    // Already at the end of it, as the last of a Group in it is.
-    const std::size_t now = to == end ? from : move_tracks(from, end, to);
-    tracks_[now].group = group;
+    if (before && tracks_[position_of(*before)].group != group) {
+        throw std::invalid_argument("Project: the track to go before is in another Group");
+    }
+    // One that moves itself marks the place of the next that stays.
+    while (before && std::ranges::find(moved, *before) != moved.end()) {
+        const std::size_t next = track_end(position_of(*before));
+        before = next < tracks_.size() && tracks_[next].group == group
+                     ? std::optional(tracks_[next].id)
+                     : std::nullopt;
+    }
+    for (const TrackId track : moved) {
+        const std::size_t from = position_of(track);
+        const std::size_t end = track_end(from);
+        const std::size_t to = before  ? position_of(*before)
+                               : group ? track_end(position_of(*group))
+                                       : tracks_.size();
+        const std::size_t now = to == end ? from : move_tracks(from, end, to);
+        tracks_[now].group = group;
+    }
+}
+
+TrackId Project::group_tracks(const std::vector<TrackId>& tracks, std::string name)
+{
+    const std::vector<TrackId> held = outermost(tracks);
+    if (held.empty()) {
+        throw std::invalid_argument("Project: no tracks to group");
+    }
+    const TrackId first = held.front();
+    const TrackId group = add_group(std::move(name));
+    place_tracks({group}, tracks_[position_of(first)].group, first);
+    place_tracks(held, group, std::nullopt);
+    return group;
+}
+
+void Project::ungroup(TrackId group)
+{
+    const std::size_t position = position_of(group);
+    if (tracks_[position].kind != TrackKind::group) {
+        throw std::invalid_argument("Project: only a Group can be ungrouped");
+    }
+    const std::optional<TrackId> around = tracks_[position].group;
+    for (Track& track : tracks_) {
+        if (track.group == group) {
+            track.group = around;
+        }
+    }
+    tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(position));
+    drop_loose_amounts();
 }
 
 TrackId Project::add_track(TrackKind kind, std::string name)
