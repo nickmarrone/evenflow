@@ -19,6 +19,9 @@ struct ControlSpec {
     // is silence; empty for the number. It is shown in place of the number
     // (with the unit) and accepted when typed.
     std::string min_text{};
+    // The value is a MIDI note, shown by its name ("C4") and typed as that or
+    // as its number.
+    bool notes = false;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

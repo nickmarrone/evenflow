@@ -6,6 +6,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <tuple>
+#include <vector>
 
 using evenflow::app::ControlModel;
 using evenflow::app::ControlSpec;
@@ -192,4 +194,28 @@ TEST_CASE("A control's lowest value can be shown and typed as a word", "[app][UI
     // Without it, "-inf" is not a value, as before.
     ControlModel plain(gain());
     CHECK_FALSE(plain.set_text("-inf"));
+}
+
+TEST_CASE("A control of a note shows its name, and takes a name or a number", "[app][UI-21]")
+{
+    ControlModel note({.min = 0.0, .max = 127.0, .default_value = 60.0, .unit = {}, .decimals = 0,
+                       .min_text = {}, .notes = true});
+    CHECK(note.display() == "C4");
+    for (const auto& [typed, value, shown] :
+         std::vector<std::tuple<const char*, double, const char*>>{{"C3", 48, "C3"},
+                                                                   {" f#2 ", 42, "F#2"},
+                                                                   {"Bb4", 70, "A#4"},
+                                                                   {"b3", 59, "B3"},
+                                                                   {"C-1", 0, "C-1"},
+                                                                   {"G9", 127, "G9"},
+                                                                   {"61", 61, "C#4"}}) {
+        INFO(typed);
+        CHECK(note.set_text(typed));
+        CHECK(note.value() == value);
+        CHECK(note.display() == shown);
+    }
+    for (const char* typed : {"H3", "G#9", "Cb-1", "C", "C#", "C4x", "C44"}) {
+        INFO(typed);
+        CHECK_FALSE(note.set_text(typed));
+    }
 }

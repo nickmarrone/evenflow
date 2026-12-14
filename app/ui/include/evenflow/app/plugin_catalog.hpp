@@ -41,6 +41,7 @@ struct InstrumentStatus {
         no_host,   // the Sandbox program is missing, so no plugin can play
         not_loaded, // installed, but it would not load (PLG-50)
         loading,   // installed, and the engine is still loading it (PLG-13)
+        no_audio,  // installed, and loaded once there is an audio device
         crashed,   // its Sandbox failed: silent until it is reloaded (PLG-12)
     };
     State state = State::scanning;

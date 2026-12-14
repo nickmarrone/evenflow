@@ -3,6 +3,14 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 # Test-only CLAP and VST3 plugins, and the glue that loads them.
 add_subdirectory(test_plugins)
 
+# What every CTest test of the runner gets.
+set(evenflow_test_properties "")
+if(EVENFLOW_SANITIZER)
+    # Leaks in system libraries that are not ours to fix (see the file).
+    set(evenflow_test_properties
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+endif()
+
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     app/audio_session_test.cpp
@@ -45,6 +53,7 @@ add_executable(evenflow_tests
     app/unsaved_changes_guard_test.cpp
     app/upkeep_test.cpp
     app/waveform_trace_test.cpp
+    app/window_controls_test.cpp
     engine/audio_file_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
@@ -153,6 +162,7 @@ add_executable(evenflow_tests
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    EVENFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
     EVENFLOW_TEST_PROBE="$<TARGET_FILE:evenflow_test_plugin_probe>"
     EVENFLOW_PLUGIN_SCANNER="$<TARGET_FILE:evenflow_plugin_scanner>"
@@ -177,6 +187,8 @@ target_link_libraries(evenflow_tests PRIVATE
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     target_link_libraries(evenflow_tests PRIVATE X11::X11)
+    target_sources(evenflow_tests PRIVATE support/private_pipewire.cpp support/processes.cpp
+        support/xvfb.cpp)
 endif()
 
 # The JACK client's tests need libjack's headers, and a running JACK server to
@@ -194,6 +206,30 @@ if(EVENFLOW_WITH_JACK)
             -DSANDBOX=evenflow-sandbox${CMAKE_EXECUTABLE_SUFFIX}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_app_programs.cmake")
     set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
+
+    # The tests that work the app through its window (docs/testing-the-window.md).
+    target_sources(evenflow_tests PRIVATE
+        ui/app_window.cpp
+        ui/chain_view_test.cpp
+        ui/clip_view_test.cpp
+        ui/desktop.cpp
+        ui/explore.cpp
+        ui/grid_view_test.cpp
+        ui/main_window_test.cpp
+        ui/mixer_view_test.cpp
+        ui/modulation_view_test.cpp
+        ui/note_editor_test.cpp
+        ui/png_writer.cpp
+        ui/project_files_test.cpp
+        ui/settings_window_test.cpp
+        ui/status_area_test.cpp
+        ui/transport_bar_test.cpp
+    )
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_APP="$<TARGET_FILE:evenflow_app>"
+        EVENFLOW_UI_FAILURES="${CMAKE_BINARY_DIR}/ui-failures")
+    target_link_libraries(evenflow_tests PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(evenflow_tests evenflow_app)
 
     # The VCV Rack tests (TEST-3) start real processes (a private PipeWire and a
     # headless Rack) and skip where those are missing. They are CTest tests of
@@ -215,7 +251,8 @@ if(EVENFLOW_WITH_JACK)
         add_test(NAME ${name}
             COMMAND ${EVENFLOW_PW_JACK} "$<TARGET_FILE:evenflow_tests>" "${spec}")
         set_tests_properties(${name} PROPERTIES
-            LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4)
+            LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4
+            ${evenflow_test_properties})
     endfunction()
     evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]" "")
     evenflow_add_vcv_test(vcv.calibrated-chord "[vcv][chord]" "CV-3;CV-6;CV-10;CV-11;CV-13")
@@ -224,12 +261,6 @@ endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
-set(evenflow_test_properties "")
-if(EVENFLOW_SANITIZER)
-    # Leaks in system libraries that are not ours to fix (see the file).
-    set(evenflow_test_properties
-        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
-endif()
 # Tests tagged [serial] measure real time, so they run alone: with the rest of
 # the suite running beside them on every core, a busy machine makes them fail.
 catch_discover_tests(evenflow_tests

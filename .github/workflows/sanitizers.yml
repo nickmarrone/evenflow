@@ -44,13 +44,15 @@ jobs:
           sudo apt-get install -y ninja-build
 
       # JUCE (#5) builds a helper tool while configuring, which needs these
-      # headers. Xvfb is the desktop of the plugin editors' tests.
+      # headers. Xvfb, libxtst6 and PipeWire are the desktop, the mouse and the
+      # sound server of the tests of the window and the plugin editors.
       - name: Install JUCE build dependencies
         run: >
           sudo apt-get install -y libfreetype-dev libfontconfig1-dev
           libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
           libxcomposite-dev libxrender-dev libxi-dev
-          libasound2-dev libgl-dev libjack-jackd2-dev xvfb
+          libasound2-dev libgl-dev libjack-jackd2-dev xvfb libxtst6
+          pipewire pipewire-jack
 
       # The runner's default address-space randomisation is wider than
       # ThreadSanitizer and AddressSanitizer can map.
@@ -65,6 +67,16 @@ jobs:
 
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
+
+      # What the window showed and the app's log, for each test of the window that
+      # failed (docs/testing-the-window.md).
+      - name: Keep what the failed tests of the window saw
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-failures-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/ui-failures
+          if-no-files-found: ignore
 
   realtime:
     name: RealtimeSanitizer
@@ -90,13 +102,15 @@ jobs:
           sudo ln -sf "$(command -v "clang++-$LLVM_VERSION")" /usr/local/bin/clang++
 
       # JUCE (#5) builds a helper tool while configuring, which needs these
-      # headers. Xvfb is the desktop of the plugin editors' tests.
+      # headers. Xvfb, libxtst6 and PipeWire are the desktop, the mouse and the
+      # sound server of the tests of the window and the plugin editors.
       - name: Install JUCE build dependencies
         run: >
           sudo apt-get install -y libfreetype-dev libfontconfig1-dev
           libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
           libxcomposite-dev libxrender-dev libxi-dev
-          libasound2-dev libgl-dev libjack-jackd2-dev xvfb
+          libasound2-dev libgl-dev libjack-jackd2-dev xvfb libxtst6
+          pipewire pipewire-jack
 
       - name: Tool versions
         run: |
@@ -106,3 +120,13 @@ jobs:
 
       - name: Configure, build and test
         run: cmake --workflow --preset rtsan
+
+      # What the window showed and the app's log, for each test of the window that
+      # failed (docs/testing-the-window.md).
+      - name: Keep what the failed tests of the window saw
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-failures-rtsan
+          path: build/rtsan/ui-failures
+          if-no-files-found: ignore

@@ -4,6 +4,8 @@
 
 #include <evenflow/engine/musical_time.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 
@@ -33,8 +35,8 @@ juce::String format_cpu_load(double load)
 } // namespace
 
 TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid)
-    : engine_(engine), session_(session), project_(session.project()), transport_(engine.transport()),
-      performance_(engine.performance()),
+    : engine_(engine), session_(session), project_(session.project()), grid_(grid),
+      transport_(engine.transport()), performance_(engine.performance()),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
@@ -62,13 +64,16 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
                                         juce::Font::plain));
     position_.setJustificationType(juce::Justification::centred);
     position_.setTooltip("Position: bar.beat.tick");
+    position_.setTitle("Position");
     addAndMakeVisible(position_);
 
     dropouts_.setJustificationType(juce::Justification::centredRight);
     dropouts_.setTooltip("Buffers that missed their deadline");
+    dropouts_.setTitle("Dropouts");
     addAndMakeVisible(dropouts_);
     cpu_.setJustificationType(juce::Justification::centredRight);
     cpu_.setTooltip("CPU load: time used over time available per buffer");
+    cpu_.setTitle("CPU load");
     addAndMakeVisible(cpu_);
 
     tempo_caption_.setText("Tempo", juce::dontSendNotification);
@@ -89,6 +94,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         // one undo step.
         session_.set_tempo(engine::Tempo::from_bpm(tempo_.getValue()), tempo_.gesture());
     };
+    tempo_.setTitle("Tempo");
     addAndMakeVisible(tempo_);
 
     // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
@@ -102,6 +108,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     numerator_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 28);
     numerator_.setValue(project_.time_signature().numerator, juce::dontSendNotification);
     numerator_.onValueChange = [this] { change_time_signature(); };
+    numerator_.setTitle("Beats in a bar");
     addAndMakeVisible(numerator_);
     over_.setText("/", juce::dontSendNotification);
     over_.setJustificationType(juce::Justification::centred);
@@ -109,8 +116,9 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     for (const int denominator : {1, 2, 4, 8, 16}) {
         denominator_.addItem(juce::String(denominator), denominator);
     }
-    denominator_.setSelectedId(project_.time_signature().denominator, juce::dontSendNotification);
-    denominator_.onChange = [this] { change_time_signature(); };
+    denominator_.follow(project_.time_signature().denominator);
+    denominator_.on_choice = [this] { change_time_signature(); };
+    denominator_.setTitle("Beat length");
     addAndMakeVisible(denominator_);
 
     // Metronome (TR-7): on or off, and its own volume.
@@ -125,6 +133,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     metronome_volume_.onValueChange = [this] {
         engine_.metronome().set_volume(metronome_volume_.getValue() / 100.0);
     };
+    metronome_volume_.setTitle("Metronome volume");
     addAndMakeVisible(metronome_volume_);
 
     // The global launch quantization (TR-10); clips follow it unless given
@@ -132,22 +141,20 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     quantization_caption_.setText("Launch", juce::dontSendNotification);
     quantization_caption_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(quantization_caption_);
-    const auto choices = launch_quantization_choices();
-    for (std::size_t i = 0; i < choices.size(); ++i) {
-        const std::string name = launch_quantization_name(choices[i]);
+    quantizations_ = launch_quantization_choices();
+    for (std::size_t i = 0; i < quantizations_.size(); ++i) {
+        const std::string name = launch_quantization_name(quantizations_[i]);
         // ComboBox ids start at 1.
         quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
-        if (choices[i] == grid.launch_quantization()) {
-            quantization_.setSelectedId(static_cast<int>(i) + 1, juce::dontSendNotification);
-        }
     }
     quantization_.setTooltip("Global launch quantization");
-    quantization_.onChange = [this, &grid, choices] {
+    quantization_.on_choice = [this] {
         const int id = quantization_.getSelectedId();
-        if (id >= 1 && static_cast<std::size_t>(id) <= choices.size()) {
-            grid.set_launch_quantization(choices[static_cast<std::size_t>(id) - 1]);
+        if (id >= 1 && static_cast<std::size_t>(id) <= quantizations_.size()) {
+            grid_.set_launch_quantization(quantizations_[static_cast<std::size_t>(id) - 1]);
         }
     };
+    quantization_.setTitle("Launch quantization");
     addAndMakeVisible(quantization_);
 
     show_state();
@@ -227,9 +234,9 @@ void TransportBar::show_state()
     tempo_.follow(bpm);
     const engine::TimeSignature signature = project_.time_signature();
     numerator_.follow(signature.numerator);
-    if (denominator_.getSelectedId() != signature.denominator && !denominator_.isPopupActive()) {
-        denominator_.setSelectedId(signature.denominator, juce::dontSendNotification);
-    }
+    denominator_.follow(signature.denominator);
+    const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
+    quantization_.follow(static_cast<int>(chosen - quantizations_.begin()) + 1);
 }
 
 void TransportBar::change_time_signature()

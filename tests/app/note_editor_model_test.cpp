@@ -7,6 +7,7 @@
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/note_editor_model.hpp>
+#include <evenflow/app/pitch_names.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -276,8 +277,8 @@ TEST_CASE("The keyboard strip has a row for each pitch in view", "[app][MID-20]"
     REQUIRE(c_sharp != rows.end());
     CHECK(c_sharp->black);
     CHECK(c_sharp->label.empty());
-    CHECK(NoteEditorModel::pitch_name(0) == "C-1");
-    CHECK(NoteEditorModel::pitch_name(127) == "G9");
+    CHECK(evenflow::app::pitch_name(0) == "C-1");
+    CHECK(evenflow::app::pitch_name(127) == "G9");
     int blacks = 0;
     for (int pitch = 0; pitch < 12; ++pitch) {
         blacks += NoteEditorModel::black_key(pitch) ? 1 : 0;

@@ -21,6 +21,14 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
       clock_(clock ? std::move(clock) : Clock([] { return engine::Autosaver::Time::clock::now(); })),
       autosaver_(autosave_worker_, clock_())
 {
+    show_new(std::move(scratch_folder), launch_quantization);
+}
+
+ProjectSession::~ProjectSession() = default;
+
+void ProjectSession::show_new(std::filesystem::path scratch_folder,
+                              engine::LaunchQuantization launch_quantization)
+{
     auto project = std::make_unique<engine::Project>(std::move(scratch_folder),
                                                      engine::Project::default_scene_count,
                                                      services_);
@@ -31,7 +39,16 @@ ProjectSession::ProjectSession(engine::Engine& engine, std::filesystem::path scr
     history().mark_saved();
 }
 
-ProjectSession::~ProjectSession() = default;
+void ProjectSession::start_new(std::filesystem::path scratch_folder,
+                               engine::LaunchQuantization launch_quantization)
+{
+    autosaver_.unwatch();
+    stop_and_rewind();
+    recovered_ = false;
+    migrated_from_.reset();
+    untitled_ = true;
+    show_new(std::move(scratch_folder), launch_quantization);
+}
 
 std::string ProjectSession::title() const
 {
@@ -101,13 +118,18 @@ void ProjectSession::open_recovered(const std::filesystem::path& folder)
     migrated_from_ = engine::older_schema_version(saved_document_);
 }
 
+// Stop, then return to the start (TR-2), so nothing of the old Project plays on
+// in the new one.
+void ProjectSession::stop_and_rewind()
+{
+    (void)engine_.transport().stop();
+    (void)engine_.transport().stop();
+}
+
 void ProjectSession::install(std::unique_ptr<engine::Project> project, bool recovered)
 {
     recovered_ = recovered;
-    // Stop, then return to the start (TR-2), so nothing of the old Project
-    // plays on in the new one.
-    (void)engine_.transport().stop();
-    (void)engine_.transport().stop();
+    stop_and_rewind();
     show(std::move(project));
     untitled_ = false;
     watch_for_autosave();

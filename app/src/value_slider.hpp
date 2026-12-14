@@ -20,6 +20,9 @@ class ValueSlider final : public juce::Slider {
 public:
     explicit ValueSlider(ControlSpec spec);
 
+    // Makes it control something else, at its default.
+    void set_spec(ControlSpec spec);
+
     // The slider's value and text come from here.
     [[nodiscard]] const ControlModel& model() const noexcept { return model_; }
 

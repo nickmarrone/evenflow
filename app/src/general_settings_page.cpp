@@ -66,8 +66,8 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
               preferences_.default_launch_quantization = quantization;
               on_change_(preferences_);
           });
-    quantization_.setTooltip("What a new Project starts with, from the next start of Evenflow; "
-                             "the open Project's is in the transport bar");
+    quantization_.setTooltip("What a new Project starts with; the open Project's is in the "
+                             "transport bar");
 
     offer(stretch_, std::array{engine::StretchMode::high_quality, engine::StretchMode::repitch},
           preferences_.default_stretch_mode,
@@ -90,6 +90,10 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
           });
     imports_.setTooltip("Where the audio files you import from now on are kept");
 
+    autosave_.setTitle(autosave_caption_.getText());
+    quantization_.setTitle(quantization_caption_.getText());
+    stretch_.setTitle(stretch_caption_.getText());
+    imports_.setTitle(imports_caption_.getText());
     for (auto* child : std::initializer_list<juce::Component*>{
              &autosave_caption_, &autosave_, &quantization_caption_, &quantization_,
              &stretch_caption_, &stretch_, &imports_caption_, &imports_}) {

@@ -1,0 +1,808 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "app_window.hpp"
+
+#include "host/plugin_paths.hpp"
+
+#include <evenflow/app/plugin_settings.hpp>
+
+#include <catch2/catch_test_case_info.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/reporters/catch_reporter_event_listener.hpp>
+#include <catch2/reporters/catch_reporter_registrars.hpp>
+
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string_view>
+#include <thread>
+#include <utility>
+
+namespace evenflow::test::ui {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+using support::HarnessError;
+using support::Unavailable;
+
+namespace {
+
+// How long a test waits for anything the app should do. Long, for a busy machine
+// and the sanitizers; only a failing test waits for all of it.
+constexpr auto patience = 30s;
+
+// The app being worked, for keep_evidence().
+AppWindow* current = nullptr;
+
+std::string unescaped(std::string_view text)
+{
+    std::string plain;
+    for (std::size_t n = 0; n < text.size(); ++n) {
+        if (text[n] == '\\' && n + 1 < text.size()) {
+            const char next = text[++n];
+            plain += next == 't' ? '\t' : next == 'n' ? '\n' : next;
+        } else {
+            plain += text[n];
+        }
+    }
+    return plain;
+}
+
+// The roles a name in a path can start with.
+constexpr std::string_view roles[] = {
+    "button", "toggle", "radio", "choice", "slider", "label", "text", "editor", "menu item",
+    "menu bar", "menu", "list", "list item", "row", "cell", "group", "dialog", "window",
+    "scroll bar", "component", "image", "table", "progress", "ignored",
+    // What views paint themselves (painted_parts()).
+    "slot", "track", "scene", "note", "meter", "line", "handle", "key", "time", "notes",
+    "lane", "velocity", "wave", "marker", "anchor"};
+
+bool answers_to(const Part& part, const std::string& wanted)
+{
+    const std::size_t colon = wanted.find(':');
+    if (colon != std::string::npos) {
+        const std::string_view role = std::string_view(wanted).substr(0, colon);
+        if (std::ranges::find(roles, role) != std::end(roles)) {
+            const std::string name = wanted.substr(colon + 1);
+            return part.role == role && (name.empty() || part.name == name);
+        }
+    }
+    return part.name == wanted;
+}
+
+std::string words(const Path& path)
+{
+    std::string text;
+    for (const std::string& name : path) {
+        text += (text.empty() ? "\"" : " > \"") + name + "\"";
+    }
+    return text;
+}
+
+// What the probe at `socket` tells; none if the app does not answer.
+std::optional<std::string> ask(const fs::path& socket)
+{
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    const std::string path = socket.string();
+    if (path.size() >= sizeof(address.sun_path)) {
+        throw HarnessError("the path of the probe's socket is too long: " + path);
+    }
+    std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
+    const int connection = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const timeval limit{.tv_sec = std::chrono::seconds(patience).count(), .tv_usec = 0};
+    (void)::setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    std::optional<std::string> told;
+    if (::connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) {
+        std::string text;
+        char buffer[16'384];
+        ssize_t got = 0;
+        while ((got = ::read(connection, buffer, sizeof(buffer))) > 0) {
+            text.append(buffer, static_cast<std::size_t>(got));
+        }
+        if (got == 0) {
+            told = std::move(text);
+        }
+    }
+    ::close(connection);
+    return told;
+}
+
+// A program that writes down what it is asked to open.
+void write_opener(const fs::path& program, const fs::path& list)
+{
+    support::write_file(program, "#!/bin/sh\necho \"$1\" >> '" + list.string() + "'\n");
+    ::chmod(program.c_str(), 0700);
+}
+
+std::string key_name(const std::string& key)
+{
+    static const std::map<std::string, std::string> names{
+        {"ctrl", "Control_L"}, {"shift", "Shift_L"}, {"alt", "Alt_L"},
+        {"space", "space"}, {"return", "Return"}, {"escape", "Escape"},
+        {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
+        {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
+        {"home", "Home"}, {"end", "End"}, {"comma", "comma"}, {"plus", "plus"},
+        {"minus", "minus"}};
+    const auto found = names.find(key);
+    if (found != names.end()) {
+        return found->second;
+    }
+    if (key.size() == 1) {
+        return key;
+    }
+    throw HarnessError("no key is called " + key);
+}
+
+std::vector<std::string> split_keys(const std::string& keys)
+{
+    std::vector<std::string> names;
+    std::istringstream in(keys);
+    for (std::string key; std::getline(in, key, '+');) {
+        names.push_back(key_name(key));
+    }
+    return names;
+}
+
+// Keeps the evidence at the moment a check fails, before the test unwinds.
+class EvidenceKeeper final : public Catch::EventListenerBase {
+public:
+    using EventListenerBase::EventListenerBase;
+
+    void testCaseStarting(const Catch::TestCaseInfo& info) override
+    {
+        test_ = info.name;
+        kept_ = false;
+    }
+    void assertionEnded(const Catch::AssertionStats& stats) override
+    {
+        if (!kept_ && !stats.assertionResult.isOk()) {
+            kept_ = true;
+            AppWindow::keep_evidence(test_);
+        }
+    }
+
+private:
+    std::string test_;
+    bool kept_ = false;
+};
+
+CATCH_REGISTER_LISTENER(EvidenceKeeper)
+
+} // namespace
+
+// ---- Look ------------------------------------------------------------------------
+
+Look::Look(const std::string& told)
+{
+    std::istringstream lines(told);
+    std::vector<std::size_t> open; // the part at each depth, down to the last one
+    for (std::string line; std::getline(lines, line);) {
+        std::vector<std::string> fields;
+        std::istringstream in(line);
+        for (std::string field; std::getline(in, field, '\t');) {
+            fields.push_back(unescaped(field));
+        }
+        fields.resize(11);
+        const auto flag = [&fields](char letter) {
+            return fields[4].find(letter) != std::string::npos;
+        };
+        Part part{.role = fields[1], .name = fields[2], .value = fields[3], .tip = fields[9],
+                  .colour = fields[10],
+                  .enabled = flag('e'), .on = flag('o'), .focused = flag('f'),
+                  .selected = flag('s'), .pending = flag('p'), .covered = flag('c'),
+                  .blocked = flag('b'), .x = std::stoi(fields[5]), .y = std::stoi(fields[6]),
+                  .width = std::stoi(fields[7]), .height = std::stoi(fields[8]),
+                  .depth = std::stoi(fields[0]), .inside = std::nullopt};
+        const auto depth = static_cast<std::size_t>(part.depth);
+        open.resize(std::min(open.size(), depth));
+        if (!open.empty()) {
+            part.inside = open.back();
+        }
+        open.push_back(parts_.size());
+        parts_.push_back(std::move(part));
+    }
+}
+
+std::vector<Part> Look::find(const Path& path) const
+{
+    std::vector<Part> found;
+    for (std::size_t n = 0; n < parts_.size(); ++n) {
+        if (fits(n, path)) {
+            found.push_back(parts_[n]);
+        }
+    }
+    return found;
+}
+
+bool Look::fits(std::size_t part, const Path& path) const
+{
+    if (path.empty() || !answers_to(parts_[part], path.back())) {
+        return false;
+    }
+    std::size_t left = path.size() - 1;
+    for (auto at = parts_[part].inside; at && left > 0; at = parts_[*at].inside) {
+        if (answers_to(parts_[*at], path[left - 1])) {
+            --left;
+        }
+    }
+    return left == 0;
+}
+
+std::string Look::text(const Path& path) const
+{
+    std::ostringstream out;
+    int under = path.empty() ? -1 : 1000; // the depth of the part being told
+    for (std::size_t n = 0; n < parts_.size(); ++n) {
+        const Part& part = parts_[n];
+        if (part.depth <= under) {
+            under = path.empty() || fits(n, path) ? part.depth : 1000;
+            if (under == 1000) {
+                continue;
+            }
+        } else if (under == 1000) {
+            continue;
+        }
+        out << std::string(static_cast<std::size_t>(part.depth) * 2, ' ') << part.role << " \""
+            << part.name << '"';
+        if (!part.value.empty() && part.value != part.name) {
+            out << " = \"" << part.value << '"';
+        }
+        out << " (" << part.x << ',' << part.y << ' ' << part.width << 'x' << part.height << ')'
+            << (part.enabled ? "" : " disabled") << (part.on ? " on" : "")
+            << (part.focused ? " focused" : "") << (part.selected ? " selected" : "")
+            << (part.pending ? " pending" : "") << (part.covered ? " covered" : "")
+            << (part.blocked ? " blocked" : "");
+        if (!part.colour.empty()) {
+            out << " #" << part.colour;
+        }
+        if (!part.tip.empty()) {
+            out << " tip \"" << part.tip << '"';
+        }
+        out << '\n';
+    }
+    return out.str();
+}
+
+// ---- The app ---------------------------------------------------------------------
+
+AppWindow::AppWindow() : AppWindow(Options{}) {}
+
+AppWindow::AppWindow(Options options)
+    : options_(std::move(options)),
+      home_(folder_.path() / "home"),
+      settings_(home_ / ".config" / "Evenflow"),
+      temporary_(folder_.path() / "tmp"),
+      probe_(folder_.path() / "probe"),
+      log_(folder_.path() / "app.log")
+{
+    try {
+        desktop_ = std::make_unique<Desktop>(options_.scale);
+        if (options_.sound) {
+            sound_ = std::make_unique<support::PipeWireDaemon>();
+        }
+    } catch (const Unavailable& reason) {
+        SKIP(reason.what());
+    }
+    for (const fs::path& folder : {settings_, temporary_, folder_.path() / "bin"}) {
+        fs::create_directories(folder);
+    }
+    write_opener(folder_.path() / "bin" / "xdg-open", folder_.path() / "opened");
+    support::write_file(folder_.path() / "alsa.conf", "");
+
+    // The plugins installed on this machine are none of the test's business.
+    namespace tp = evenflow::test_plugins;
+    app::PluginSettings plugins;
+    engine::ScanEnvironment machine;
+    machine.home = home_;
+    const auto standard = engine::standard_plugin_folders(machine);
+    for (const engine::ScanFolder& folder : standard) {
+        plugins.set_standard_enabled(folder.path, false);
+    }
+    if (options_.test_plugins) {
+        for (const tp::Format format : {tp::Format::clap, tp::Format::vst3}) {
+            plugins.add_folder(tp::plugin_bundle(format, "recorder-effect").parent_path(),
+                               standard);
+        }
+    }
+    if (!app::save_plugin_settings(app::plugin_settings_file(settings_), plugins)) {
+        FAIL("the plugin settings cannot be written");
+    }
+    if (options_.prepare) {
+        options_.prepare(*this);
+    }
+    start();
+    current = this;
+}
+
+AppWindow::~AppWindow()
+{
+    current = nullptr;
+    if (app_ != nullptr && std::uncaught_exceptions() == 0) {
+        CHECK(log_is_clean());
+    }
+}
+
+bool AppWindow::log_is_clean() const
+{
+    const std::string log = app_->log_tail(1'000'000);
+    const std::size_t found = log.find("JUCE Assertion failure");
+    if (found != std::string::npos) {
+        UNSCOPED_INFO(log.substr(found, 400));
+    }
+    return found == std::string::npos;
+}
+
+void AppWindow::start()
+{
+    std::vector<std::string> environment =
+        sound_ ? sound_->client_environment() : support::clean_environment();
+    std::erase_if(environment, [](const std::string& entry) {
+        return entry.starts_with("PATH=") || entry.starts_with("TMPDIR=")
+               || entry.starts_with("XDG_CONFIG_HOME=") || entry.starts_with("LD_LIBRARY_PATH=")
+               || entry.starts_with("CLAP_PATH=");
+    });
+    environment.push_back("PATH=" + (folder_.path() / "bin").string());
+    environment.push_back("TMPDIR=" + temporary_.string());
+    environment.push_back("HOME=" + home_.string());
+    environment.push_back("XDG_CONFIG_HOME=" + (home_ / ".config").string());
+    environment.push_back("DISPLAY=" + desktop_->display());
+    environment.push_back("ALSA_CONFIG_PATH=" + (folder_.path() / "alsa.conf").string());
+    environment.push_back("EVENFLOW_WINDOW_PROBE=" + probe_.string());
+    environment.push_back("EVENFLOW_TEST_PLUGIN_LOG=" + (folder_.path() / "plugins.log").string());
+    if (!options_.plugin_editor.empty()) {
+        environment.push_back("EVENFLOW_TEST_PLUGIN_EDITOR=" + options_.plugin_editor);
+    }
+    if (!options_.plugin_scan.empty()) {
+        environment.push_back("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR=" + options_.plugin_scan);
+    }
+    if (!sound_) {
+        // No server is started, nor any of the user's found.
+        environment.push_back("JACK_NO_START_SERVER=1");
+        environment.push_back("XDG_RUNTIME_DIR=" + folder_.path().string());
+    }
+    std::error_code ignored;
+    fs::remove(probe_, ignored); // one that crashed leaves it
+    const fs::path program = EVENFLOW_APP;
+    app_ = std::make_unique<support::ChildProcess>(support::ChildProcess::Spec{
+        .program = sound_ ? sound_->pw_jack() : program,
+        .args = sound_ ? std::vector<std::string>{program.string()} : std::vector<std::string>{},
+        .working_folder = home_,
+        .environment = environment,
+        .log = log_,
+        .hold_stdin = false});
+    const bool shown = support::wait_until(
+        [this] {
+            return !app_->running() || (fs::exists(probe_) && !look().find({"Transport"}).empty());
+        },
+        patience);
+    if (!shown || !app_->running()) {
+        FAIL("the app did not show its window: " << app_->log_tail());
+    }
+}
+
+void AppWindow::crash_and_restart()
+{
+    app_->kill_now();
+    start();
+}
+
+void AppWindow::restart_after_quit()
+{
+    if (!app_->wait_for_exit(patience)) {
+        FAIL("the app did not quit");
+    }
+    REQUIRE(app_->exit_code() == 0);
+    REQUIRE(log_is_clean());
+    start();
+}
+
+void AppWindow::keep_evidence(const std::string& test)
+{
+    if (current == nullptr) {
+        return;
+    }
+    std::string name;
+    for (const char c : test) {
+        name += std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '-';
+    }
+    try {
+        const fs::path folder = fs::path(EVENFLOW_UI_FAILURES) / name;
+        fs::create_directories(folder);
+        current->save_picture(folder / "screen.png");
+        fs::copy_file(current->log_, folder / "app.log", fs::copy_options::overwrite_existing);
+        support::write_file(folder / "parts.txt",
+                            Look(ask(current->probe_).value_or(std::string{})).text());
+        UNSCOPED_INFO("the screen is in " << folder.string());
+    } catch (const std::exception&) {
+        // The failure itself is what matters.
+    }
+}
+
+// ---- Looking -----------------------------------------------------------------------
+
+Look AppWindow::look() const
+{
+    if (const auto told = ask(probe_)) {
+        return Look(*told);
+    }
+    return Look({});
+}
+
+bool AppWindow::shows(const Path& path) const
+{
+    return !look().find(path).empty();
+}
+
+Part AppWindow::part(const Path& path) const
+{
+    std::vector<Part> found;
+    std::vector<Part> before;
+    const bool still = support::wait_until(
+        [&] {
+            before = std::exchange(found, look().find(path));
+            std::this_thread::sleep_for(15ms);
+            return found.size() == 1 && before.size() == 1 && found[0].x == before[0].x
+                   && found[0].y == before[0].y && found[0].width == before[0].width
+                   && found[0].height == before[0].height;
+        },
+        patience);
+    if (!still) {
+        FAIL((found.empty() ? "nothing is " : "more than one thing, or a moving one, is ")
+             << words(path) << (app_->running() ? "" : " (the app has gone)"));
+    }
+    return found.front();
+}
+
+void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
+{
+    if (!support::wait_until(condition, patience)) {
+        FAIL("waited in vain: " << what
+                                << (app_->running() ? "" : " (the app has gone)"));
+    }
+}
+
+void AppWindow::wait_until(const Path& path, const std::string& what,
+                           const std::function<bool(const Part&)>& condition) const
+{
+    wait_until(words(path) + " " + what, [&] {
+        const auto found = look().find(path);
+        return found.size() == 1 && condition(found.front());
+    });
+}
+
+void AppWindow::wait_for(const Path& path) const
+{
+    wait_until(words(path) + " shows", [&] { return shows(path); });
+}
+
+void AppWindow::wait_gone(const Path& path) const
+{
+    wait_until(words(path) + " goes", [&] { return !shows(path); });
+}
+
+void AppWindow::wait_value(const Path& path, const std::string& value) const
+{
+    std::string last;
+    const bool reached = support::wait_until(
+        [&] {
+            const auto found = look().find(path);
+            last = found.size() == 1 ? found.front().value : "(not there)";
+            return last == value;
+        },
+        patience);
+    if (!reached) {
+        FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"');
+    }
+}
+
+Part AppWindow::ready(const Path& path) const
+{
+    Part found = part(path);
+    if (!found.covered && !found.blocked) {
+        desktop_->activate_window_at(found.centre());
+    }
+    const bool workable = support::wait_until(
+        [&] {
+            found = part(path);
+            return !found.covered && !found.blocked && found.enabled;
+        },
+        patience);
+    if (!workable) {
+        FAIL(words(path) << " cannot be clicked: it is "
+                         << (!found.enabled  ? "disabled"
+                             : found.blocked ? "behind a dialog"
+                                             : "covered"));
+    }
+    return found;
+}
+
+// ---- Doing -------------------------------------------------------------------------
+
+void AppWindow::hold(const std::string& keys, bool down)
+{
+    for (const std::string& key : split_keys(keys)) {
+        down ? desktop_->key_down(key) : desktop_->key_up(key);
+    }
+}
+
+void AppWindow::click_point(Point at, Button button, int times, const std::string& held)
+{
+    // Two clicks meant as two are not a double-click.
+    if (at == last_click_) {
+        std::this_thread::sleep_until(last_click_time_ + 600ms);
+    }
+    desktop_->move_to(at);
+    std::this_thread::sleep_for(30ms);
+    hold(held, true);
+    for (int n = 0; n < times; ++n) {
+        desktop_->press(button);
+        std::this_thread::sleep_for(20ms);
+        desktop_->release(button);
+        std::this_thread::sleep_for(20ms);
+    }
+    hold(held, false);
+    last_click_ = at;
+    last_click_time_ = std::chrono::steady_clock::now();
+}
+
+void AppWindow::click(const Path& path, const std::string& held)
+{
+    click_point(ready(path).centre(), Button::left, 1, held);
+}
+
+void AppWindow::right_click(const Path& path)
+{
+    click_point(ready(path).centre(), Button::right, 1, {});
+}
+
+void AppWindow::double_click(const Path& path)
+{
+    click_point(ready(path).centre(), Button::left, 2, {});
+}
+
+void AppWindow::click_at(const Path& path, Point offset, const std::string& held)
+{
+    const Part target = ready(path);
+    click_point({target.x + offset.x, target.y + offset.y}, Button::left, 1, held);
+}
+
+void AppWindow::double_click_at(const Path& path, Point offset)
+{
+    const Part target = ready(path);
+    click_point({target.x + offset.x, target.y + offset.y}, Button::left, 2, {});
+}
+
+void AppWindow::right_click_at(const Path& path, Point offset)
+{
+    const Part target = ready(path);
+    click_point({target.x + offset.x, target.y + offset.y}, Button::right, 1, {});
+}
+
+void AppWindow::drag_points(Point from, Point to, const std::string& held)
+{
+    if (from == last_click_) {
+        std::this_thread::sleep_until(last_click_time_ + 600ms);
+    }
+    desktop_->move_to(from);
+    std::this_thread::sleep_for(30ms);
+    hold(held, true);
+    desktop_->press(Button::left);
+    std::this_thread::sleep_for(30ms);
+    constexpr int steps = 12;
+    for (int n = 1; n <= steps; ++n) {
+        desktop_->move_to(
+            {from.x + (to.x - from.x) * n / steps, from.y + (to.y - from.y) * n / steps});
+        std::this_thread::sleep_for(12ms);
+    }
+    std::this_thread::sleep_for(60ms);
+    desktop_->release(Button::left);
+    std::this_thread::sleep_for(20ms);
+    hold(held, false);
+    last_click_ = to;
+    last_click_time_ = std::chrono::steady_clock::now();
+}
+
+void AppWindow::drag(const Path& path, int dx, int dy, const std::string& held)
+{
+    const Point from = ready(path).centre();
+    drag_points(from, {from.x + dx, from.y + dy}, held);
+}
+
+void AppWindow::drag_at(const Path& path, Point from, Point to, const std::string& held)
+{
+    const Part target = ready(path);
+    drag_points({target.x + from.x, target.y + from.y}, {target.x + to.x, target.y + to.y}, held);
+}
+
+void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held)
+{
+    const Point end = part(to).centre();
+    drag_points(ready(from).centre(), end, held);
+}
+
+void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)
+{
+    desktop_->move_to(ready(path).centre());
+    std::this_thread::sleep_for(30ms);
+    hold(held, true);
+    for (int n = 0; n < std::abs(notches_up); ++n) {
+        desktop_->turn_wheel(notches_up > 0);
+        std::this_thread::sleep_for(20ms);
+    }
+    hold(held, false);
+}
+
+void AppWindow::hover(const Path& path)
+{
+    desktop_->move_to(part(path).centre());
+}
+
+void AppWindow::wait_for_keyboard()
+{
+    desktop_->give_keyboard_to_the_top();
+    // A window just opened takes a moment to get it. A plugin's window, which
+    // the app knows nothing of, may have it for longer.
+    (void)support::wait_until(
+        [this] {
+            const Look now = look();
+            return std::ranges::any_of(now.parts(), &Part::focused);
+        },
+        500ms);
+}
+
+void AppWindow::press(const std::string& keys)
+{
+    wait_for_keyboard();
+    const std::vector<std::string> names = split_keys(keys);
+    for (const std::string& key : names) {
+        desktop_->key_down(key);
+        std::this_thread::sleep_for(10ms);
+    }
+    for (auto key = names.rbegin(); key != names.rend(); ++key) {
+        desktop_->key_up(*key);
+    }
+    std::this_thread::sleep_for(20ms);
+}
+
+void AppWindow::type(const std::string& text)
+{
+    wait_for_keyboard();
+    for (const char character : text) {
+        desktop_->type(character);
+        std::this_thread::sleep_for(5ms);
+    }
+}
+
+void AppWindow::enter(const Path& field, const std::string& text)
+{
+    click(field);
+    std::this_thread::sleep_for(50ms);
+    press("ctrl+a");
+    if (text.empty()) {
+        press("delete");
+    } else {
+        type(text);
+    }
+    press("return");
+}
+
+void AppWindow::set(const Path& slider, const std::string& text)
+{
+    Path box = slider;
+    box.emplace_back("ignored:");
+    enter(box, text);
+}
+
+void AppWindow::pick(const std::vector<std::string>& items)
+{
+    for (const std::string& item : items) {
+        const Path path{"menu item:" + item};
+        wait_for(path);
+        // A menu takes no notice of a click in its first moments.
+        std::this_thread::sleep_for(300ms);
+        click(path);
+    }
+}
+
+void AppWindow::pick_from_menu(const std::vector<std::string>& items)
+{
+    click({"menu bar:", "menu item:" + items.front()});
+    pick({items.begin() + 1, items.end()});
+}
+
+void AppWindow::choose(const Path& box, const std::string& item)
+{
+    click(box);
+    pick({item});
+}
+
+// ---- Windows -----------------------------------------------------------------------
+
+std::vector<std::string> AppWindow::window_titles() const
+{
+    std::vector<std::string> titles;
+    for (const auto& window : desktop_->windows()) {
+        if (!window.title.empty()) {
+            titles.push_back(window.title);
+        }
+    }
+    return titles;
+}
+
+void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
+{
+    // JUCE's own chooser, since there is no other here.
+    const std::string window = "window:" + title;
+    wait_for({window, "label:file:"});
+    const Part label = part({window, "label:file:"});
+    // The field has no name; it is beside its label.
+    click_point({label.x + label.width + 40, label.centre().y}, Button::left, 1, {});
+    press("ctrl+a");
+    type(file.string());
+    std::this_thread::sleep_for(100ms);
+    for (const char* button : {"button:Open", "button:Save"}) {
+        if (shows({window, button})) {
+            click({window, button});
+            wait_gone({window});
+            return;
+        }
+    }
+    FAIL("the chooser has no button to answer it with");
+}
+
+void AppWindow::drop_file(const fs::path& file, const Path& path)
+{
+    desktop_->drop_file(file, part(path).centre());
+}
+
+Desktop::Window AppWindow::find_window(const std::string& title) const
+{
+    Desktop::Window found;
+    wait_until("a window titled \"" + title + '"', [&] {
+        for (const auto& window : desktop_->windows()) {
+            if (window.title == title) {
+                found = window;
+                return true;
+            }
+        }
+        return false;
+    });
+    return found;
+}
+
+void AppWindow::close_window(const std::string& title)
+{
+    desktop_->ask_to_close(find_window(title).id);
+}
+
+void AppWindow::move_window(const std::string& title, Point to)
+{
+    desktop_->move_window(find_window(title).id, to);
+}
+
+void AppWindow::resize_window(const std::string& title, Point size)
+{
+    desktop_->resize_window(find_window(title).id, size);
+}
+
+std::string AppWindow::opened_outside() const
+{
+    std::ifstream in(folder_.path() / "opened");
+    std::ostringstream all;
+    all << in.rdbuf();
+    return all.str();
+}
+
+} // namespace evenflow::test::ui

@@ -2,6 +2,8 @@
 #pragma once
 
 #include "note_editor_view.hpp"
+#include "painted_parts.hpp"
+#include "typing.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -22,8 +24,7 @@ namespace evenflow::app {
 // The selected clip in the detail area (UI-4): its properties at the left
 // and, for an audio clip, its waveform at the right with the part that plays
 // and the loop marked. A MIDI clip has its two rows of properties above the
-// note editor (MID-20), which takes the full width, so it needs more height:
-// wanted_height().
+// note editor (MID-20), which takes the full width and the rest of the height.
 //
 // The view only draws and forwards; ClipModel decides. A field being typed in
 // and an open menu are about the clip they were opened for, whatever is
@@ -31,15 +32,10 @@ namespace evenflow::app {
 // (UI-22).
 //
 // The model must outlive the view.
-class ClipView final : public juce::Component, private juce::Timer {
+class ClipView final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
     // The least height that shows every property.
     static constexpr int preferred_height = 194;
-
-    // The height of the detail area while a MIDI clip is selected: tall enough
-    // for the note editor (a ruler, a dozen or so rows of pitch, the velocity
-    // lane).
-    static constexpr int midi_height = 344;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;
@@ -51,14 +47,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::vector<PaintedPart> painted_parts() const override;
 
-    // How tall the detail area would like to be for what is selected. When it
-    // changes, on_wanted_height_changed is called, for the window to lay out.
-    [[nodiscard]] int wanted_height() const noexcept
-    {
-        return view_.shown && view_.midi ? midi_height : preferred_height;
-    }
-    std::function<void()> on_wanted_height_changed;
     // A clip whose file is missing (AUD-50) shows why over its waveform, with
     // two buttons: choose the file for the clip's missing file, or search a
     // folder for every missing file. The window sets these.
@@ -73,12 +63,13 @@ private:
     // beat; Ctrl-Shift-drag is free); double-click between them to add one;
     // right-click for a menu to add or delete one, set the downbeat or fit
     // to bars.
-    class Waveform final : public juce::Component {
+    class Waveform final : public juce::Component, public PaintsParts {
     public:
         explicit Waveform(ClipView& owner) : owner_(owner) {}
         // Shows the clip's, repainting only what differs from before.
         void show(const ClipModel::View& view);
         void paint(juce::Graphics& g) override;
+        std::vector<PaintedPart> painted_parts() const override;
         void mouseDown(const juce::MouseEvent& event) override;
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
@@ -117,20 +108,24 @@ private:
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
         juce::Label caption;
-        juce::Label text;
+        TypingLabel text;
         // The clip the editor was opened for.
         ClipModel::Target target;
     };
 
     void timerCallback() override;
     void refresh();
-    void add_field(TextField& field, const juce::String& caption, const juce::String& tooltip,
+    // `title` is what a screen reader calls the field.
+    void add_field(TextField& field, const juce::String& caption, const juce::String& title,
+                   const juce::String& tooltip,
                    std::function<std::string(const ClipModel::Target&, const std::string&)> set);
     void add_button(juce::Button& button, const juce::String& tooltip);
     void show_text(TextField& field, const std::string& text);
     // What an edit said.
     void done(std::string message);
 
+    // On the button: the clip's colour, and its name.
+    void show_colour();
     void show_colours();
     void show_signatures();
     void show_quantizations();

@@ -45,8 +45,9 @@ jobs:
           libxcomposite-dev libxrender-dev libxi-dev
           libasound2-dev libgl-dev
 
-      - name: Install the desktop of the plugin editors' tests
-        run: sudo apt-get install -y xvfb
+      # A desktop, its mouse and keyboard, and a sound server of their own.
+      - name: Install what the tests of the window and the plugin editors need
+        run: sudo apt-get install -y xvfb libxtst6 pipewire pipewire-jack
 
       # Headers and libjack only: CI has no JACK server, so the JACK client's
       # tests skip.
@@ -61,6 +62,16 @@ jobs:
 
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
+
+      # What the window showed and the app's log, for each test of the window that
+      # failed (docs/testing-the-window.md).
+      - name: Keep what the failed tests of the window saw
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-failures-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/ui-failures
+          if-no-files-found: ignore
 
   windows-msvc:
     name: Windows MSVC ${{ matrix.preset }}

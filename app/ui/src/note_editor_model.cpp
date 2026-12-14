@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/note_editor_model.hpp>
+#include <evenflow/app/pitch_names.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -419,13 +420,6 @@ bool NoteEditorModel::black_key(int pitch) noexcept
     default:
         return false;
     }
-}
-
-std::string NoteEditorModel::pitch_name(int pitch)
-{
-    static constexpr const char* names[] = {"C",  "C#", "D",  "D#", "E",  "F",
-                                            "F#", "G",  "G#", "A",  "A#", "B"};
-    return std::string(names[pitch % 12]) + std::to_string(pitch / 12 - 1);
 }
 
 std::vector<NoteEditorModel::KeyRow> NoteEditorModel::key_rows() const

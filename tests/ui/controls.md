@@ -1,0 +1,191 @@
+# What the window's tests cover
+
+Every view, dialog, menu item, button and shortcut of the app, and the test that
+works it through the real window (see [docs/testing-the-window.md](../../docs/testing-the-window.md)).
+The test "Every control of the window has a test" reads this file and the app's
+sources, and fails when a control is not in the table of its source file, or when
+a test named here does not exist. It finds a control by its name in the source, so
+a gesture (a drag, a double-click) has to be added here by whoever adds it.
+
+A control's names are in backticks, as they are in the source; what changes with
+the Project is in angle brackets. Where no test works a control, the second column
+says "None:" and why.
+
+## The main window, its menus and dialogs (`main`)
+
+| Control | Test |
+| --- | --- |
+| `Transport`, `Grid`, `Mixer`, `Audio status`, `Problems` | The window has its parts where the spec says |
+| `Chain`, `Modulation`, `Clip` | The detail area shows what is selected |
+| The window's size | The window can be made smaller and larger |
+| The windows that stay above it | A click in the main window leaves the other windows above it |
+| `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
+| `Settings...` in the menu and in the window, `Ctrl+,` | The device, rate, buffer, threads and MIDI ports are set; The menus hold every command |
+| The menus File, Edit and View | The menus hold every command |
+| `New`, `Ctrl+N` | A new Project replaces the open one |
+| `Open...`, `Ctrl+O`, `Open a Project folder` | A Project is saved as a new folder, saved again and opened; What cannot be opened is refused with a message |
+| `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
+| `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
+| `Collect Files Into Project` | Files referenced in place are collected into the Project |
+| Quit, `Ctrl+Q`, and the window's close button | Quitting asks about unsaved changes |
+| Saving, quitting or closing while a number is typed | A number still being typed counts when the user saves or quits |
+| `Save changes?`: `Save`, `Don't save`, `Cancel` | Quitting asks about unsaved changes; A new Project replaces the open one |
+| `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
+| `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
+| Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
+| `History...` | The history list jumps to any step |
+| `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
+| `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted |
+| `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
+| Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
+
+## The transport bar (`transport_bar`)
+
+| Control | Test |
+| --- | --- |
+| `Play`, `Stop`, `Position` | Play and Stop move the position |
+| `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
+| `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
+| `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
+| `Launch quantization` | The global launch quantization is chosen, and undone |
+| `Dropouts`, `CPU load` | The window has its parts where the spec says |
+
+## The Grid (`grid_view`)
+
+| Control | Test |
+| --- | --- |
+| `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
+| `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
+| `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
+| `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
+| `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |
+| `Launch`, `Launch Scene`, `Stop <track>`, the launch edge of a Slot and of a Scene | Clips and Scenes are launched and stopped |
+| `Tracks` and `Scenes`, the scroll bars, and the wheel | The Grid scrolls |
+| `Link the missing file...` | A clip's menu links its missing file |
+| `Message`, the line under the Grid | Missing files are searched for in a folder |
+
+## The mixer (`mixer_view`)
+
+| Control | Test |
+| --- | --- |
+| Volume and pan: typed, dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
+| `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
+| The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
+| The strips' names and order | The strips follow the tracks |
+| `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
+
+## The detail area (`detail_area`)
+
+| Control | Test |
+| --- | --- |
+| `Show the chain` (`Chain`), `Show the clip` (`Clip`) | The detail area shows what is selected |
+
+## The chain (`chain_view`)
+
+| Control | Test |
+| --- | --- |
+| An Instrument's `Choose...`, `On`, `Remove` | An Instrument is chosen, switched off, replaced and removed |
+| `+ Effect...`; an Effect's `On`, `<`, `>`, `Remove` | Effects are added, moved, switched off and removed |
+| `Looking for plugins...` | A scan that takes long shows how far it is |
+| `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
+| `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
+| `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
+| Reload, after a crash | A plugin that crashes is listed and reloaded |
+| `Pitch and gate device (CV)`: `1 voice`, `Rotate`, `Pitch`, `Gate`, `Velocity` | The pitch and gate device has voices, outputs and settings |
+| `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
+| `+ CV level`: `Level`; `+ Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset`, `Reset width`, `Run`; `x` removes either | CV level devices and clocks are set up |
+| `All ports`, `All ch`, `Auto`, `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| A long chain scrolls | A device just added is in sight |
+
+## The clip (`clip_view`)
+
+| Control | Test |
+| --- | --- |
+| Name, `Colour` (`Track's colour`), `Active`, `Declick`, `Launch quantization` (`Global`) | A clip's name, colour and launch settings are set |
+| Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
+| `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
+| Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
+| `Waveform`: its markers dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here`, zooming and scrolling | Anchors are added, slid, moved and deleted on the waveform |
+| `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
+| `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
+
+## The note editor (`note_editor_view`)
+
+| Control | Test |
+| --- | --- |
+| A double-click adds a note or deletes it; Delete and Backspace | Notes are added and deleted in the note editor |
+| A click, a rectangle, Shift, Ctrl+A, Escape | Notes are selected by clicks, a rectangle and the keys |
+| Notes dragged, copied by a drag with Ctrl, and moved by the arrow keys | Notes are moved and copied |
+| `Snap`, and Alt | Snapping is ignored for one drag, or switched off |
+| A note's edges dragged | A note's edges are dragged |
+| `Velocity`, and the velocity lane | Velocities are dragged, typed and changed together |
+| `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
+| `Preview` | Notes are heard as they are worked on, once preview is on |
+
+## Modulation (`modulation_view`)
+
+| Control | Test |
+| --- | --- |
+| `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | LFOs are added to a track and to the Project, and removed |
+| `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | An LFO's settings are set from its row and its panel |
+| `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
+| `Touched parameter` | The parameter touched in a plugin's window is mapped |
+
+## A plugin's parameters (`parameter_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Parameters`, `Search`, `Refresh`, `Name`, `Value`, `Value now`, `Map` (`Map here`), `Message` | A plugin's parameters are set and mapped in a window of their own |
+
+## The history (`history_window`)
+
+| Control | Test |
+| --- | --- |
+| The steps, and `Note` | The history list jumps to any step |
+
+## The status area (`status_area`)
+
+| Control | Test |
+| --- | --- |
+| A click, or a right-click, dismisses a message | A message is dismissed with a click |
+| The wheel, and which messages are shown | The status area scrolls when it lists more than it can show |
+| A click on a plugin's crash | A plugin that crashes is listed and reloaded |
+
+## Missing media (`media_link_actions`)
+
+| Control | Test |
+| --- | --- |
+| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the status area |
+| `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"` | Missing files are searched for in a folder |
+| `Stop searching for missing media` | None: a search of a test's few folders is over before the menu opens; "A search can be cancelled" tests it without the window |
+
+## Settings: audio (`audio_settings_page`)
+
+| Control | Test |
+| --- | --- |
+| Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
+| Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
+| `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
+
+## Settings: MIDI (`midi_port_settings_page`)
+
+| Control | Test |
+| --- | --- |
+| A port's switches and offset, `Note` | A MIDI port's switches and offset are set |
+
+## Settings: plugins (`plugin_settings_page`)
+
+| Control | Test |
+| --- | --- |
+| `Add folder...`, `Add a plugin folder`, `Remove <folder>`, `Rescan`, `Clean rescan`, `Scan`, `Note` | Plugin folders are added, switched off and removed, and scanned |
+| `Scanning` | A scan that takes long shows how far it is |
+| `Run plugins in`: `One shared process`, `A process for each vendor`, `A process for each plugin`; a plugin alone | Plugins share a process, or run alone |
+| `Enable <plugin file>` | A plugin that crashes the scan twice is listed, and enabled again |
+
+## Settings: general (`general_settings_page`)
+
+| Control | Test |
+| --- | --- |
+| Autosave interval, Stretch mode, launch quantization, imported files | The general preferences are kept, and new Projects start with them |

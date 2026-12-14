@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/pitch_names.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -107,6 +108,12 @@ void ControlModel::set_value(double value) noexcept
 bool ControlModel::set_text(std::string_view text)
 {
     text = trim(text);
+    if (spec_.notes) {
+        if (const auto pitch = pitch_named(text)) {
+            set_value(*pitch);
+            return true;
+        }
+    }
     if (!spec_.min_text.empty() && text.size() >= spec_.min_text.size()
         && equal_ignoring_case(text.substr(0, spec_.min_text.size()), spec_.min_text)) {
         // The lowest value's name, alone or with the unit.
@@ -147,6 +154,9 @@ bool ControlModel::set_text(std::string_view text)
 
 std::string ControlModel::display(double value) const
 {
+    if (spec_.notes) {
+        return pitch_name(static_cast<int>(std::lround(std::clamp(value, 0.0, 127.0))));
+    }
     if (!spec_.min_text.empty() && value <= spec_.min) {
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "typing.hpp"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -10,8 +12,9 @@
 namespace evenflow::app {
 
 // A window of its own for one Page: a settings page, the history, a plugin's
-// parameters. Not a dialog: it does not block the main window or playback.
-// Closing it only hides it, and bring_forward() shows it, the first time too.
+// parameters. It stays above the window of `over` but is not a dialog: it does
+// not block the main window or playback. Closing it only hides it, and
+// bring_forward() shows it, the first time too.
 // Keys the window does not use go to `keys`, so Space still plays and stops,
 // and Undo and Redo still work, from here.
 template <class Page>
@@ -19,11 +22,12 @@ class ToolWindow final : public juce::DocumentWindow {
 public:
     // The Page sets its own size when it is made from `arguments`.
     template <class... Arguments>
-    ToolWindow(const juce::String& title, juce::KeyListener& keys, Arguments&&... arguments)
+    ToolWindow(const juce::String& title, juce::Component& over, juce::KeyListener& keys,
+               Arguments&&... arguments)
         : DocumentWindow(title,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
-                         DocumentWindow::closeButton)
+                         DocumentWindow::closeButton, false)
     {
         auto page = std::make_unique<Page>(std::forward<Arguments>(arguments)...);
         page_ = page.get();
@@ -31,6 +35,8 @@ public:
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         addKeyListener(&keys);
+        setAssociatedComponent(&over);
+        addToDesktop();
         centreWithSize(getWidth(), getHeight());
     }
 
@@ -47,6 +53,7 @@ public:
 
     void closeButtonPressed() override
     {
+        finish_typing();
         if (on_closed) {
             on_closed();
         }

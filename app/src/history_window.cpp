@@ -26,6 +26,7 @@ HistoryList::HistoryList(HistoryModel& model, std::function<void()> jumped)
     addAndMakeVisible(list_);
     problem_.setJustificationType(juce::Justification::centredLeft);
     problem_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    problem_.setTitle("Note");
     addAndMakeVisible(problem_);
     setSize(preferred_width, preferred_height);
     refresh();
@@ -70,6 +71,16 @@ void HistoryList::paintListBoxItem(int row, juce::Graphics& g, int width, int he
         g.setFont(juce::FontOptions(static_cast<float>(height) * 0.5f));
         g.drawText("saved", width - pad - tag_width, 0, tag_width, height, juce::Justification::centredRight);
     }
+}
+
+juce::String HistoryList::getNameForRow(int row)
+{
+    if (row < 0 || static_cast<std::size_t>(row) >= model_.rows().size()) {
+        return {};
+    }
+    const auto& entry = model_.rows()[static_cast<std::size_t>(row)];
+    return juce::String(entry.name) + (entry.current ? ", current" : "")
+           + (entry.done ? "" : ", undone") + (entry.saved ? ", saved" : "");
 }
 
 void HistoryList::listBoxItemClicked(int row, const juce::MouseEvent&)

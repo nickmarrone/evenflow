@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
+
 #include <evenflow/app/meter_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -15,7 +18,8 @@ namespace evenflow::app {
 // when a level went above 0 dBFS (SIG-2); clicking the meter clears it.
 //
 // The drawing only; what the bars show is worked out by MeterModel.
-class MeterBar final : public juce::Component, public juce::SettableTooltipClient {
+class MeterBar final : public juce::Component, public juce::SettableTooltipClient,
+                       public PaintsParts {
 public:
     MeterBar();
 
@@ -27,6 +31,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    // The peak, and on once it has clipped.
+    [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
 
 private:
     MeterModel::View view_;

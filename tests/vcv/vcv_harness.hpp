@@ -24,103 +24,35 @@
 // channel of Rack's audio output, scaled, only if Rack ran it. The scenarios'
 // patches are described in vcv_scenarios_test.cpp.
 
+#include "../support/private_pipewire.hpp"
+#include "../support/processes.hpp"
+
 #include <evenflow/app/jack_client.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/engine.hpp>
 
 #include <jack/jack.h>
-#include <sys/types.h>
 
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::test::vcv {
 
-// What the suite needs is not here (Rack, pipewire, pw-jack, PipeWire's
-// libjack): the message says what, and the test skips.
-class Unavailable : public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
-
-// Something went wrong that must fail the test, such as a graph with hardware.
-class HarnessError : public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
-
-using Clock = std::chrono::steady_clock;
-
-// Calls `condition` every few milliseconds until it is true (true) or
-// `timeout` has passed (false). The only way the suite waits.
-[[nodiscard]] bool wait_until(const std::function<bool()>& condition,
-                              std::chrono::milliseconds timeout);
-
-// A folder made by mkdtemp under the system's temporary folder, with the name
-// `evenflow-vcv-` and removed with everything in it when this goes.
-class TempFolder {
-public:
-    explicit TempFolder(const std::string& kind);
-    ~TempFolder();
-    TempFolder(const TempFolder&) = delete;
-    TempFolder& operator=(const TempFolder&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
-// A process this object started and holds the id of. Its destructor kills it
-// (and only it) if it still runs; it is also killed if the test process dies.
-class ChildProcess {
-public:
-    struct Spec {
-        std::filesystem::path program;
-        std::vector<std::string> args;
-        std::filesystem::path working_folder;
-        // The whole environment of the child, as NAME=value.
-        std::vector<std::string> environment;
-        // Where its standard output and error go.
-        std::filesystem::path log;
-        // Keeps a pipe to its standard input open until close_stdin().
-        bool hold_stdin = false;
-    };
-
-    explicit ChildProcess(const Spec& spec);
-    ~ChildProcess();
-    ChildProcess(const ChildProcess&) = delete;
-    ChildProcess& operator=(const ChildProcess&) = delete;
-
-    [[nodiscard]] pid_t pid() const noexcept { return pid_; }
-    // True until the process has been reaped as exited.
-    [[nodiscard]] bool running();
-    void close_stdin();
-    // Waits up to `timeout` for it to exit (true if it did).
-    [[nodiscard]] bool wait_for_exit(std::chrono::milliseconds timeout);
-    // SIGKILL by the id held, then reaps it. No-op if it has exited.
-    void kill_now();
-    // The exit code, or 128 + signal; nullopt while it runs.
-    [[nodiscard]] std::optional<int> exit_code() const noexcept { return exit_code_; }
-    // The end of the log, for failure messages.
-    [[nodiscard]] std::string log_tail(std::size_t bytes = 1500) const;
-
-private:
-    pid_t pid_ = -1;
-    int stdin_fd_ = -1;
-    std::optional<int> exit_code_;
-    std::filesystem::path log_;
-};
+using support::ChildProcess;
+using support::HarnessError;
+using support::TempFolder;
+using support::Unavailable;
+using support::wait_until;
+using support::Pace;
 
 // A look at the JACK graph from a plain client of its own.
 class GraphProbe {
@@ -145,12 +77,6 @@ private:
     jack_client_t* client_ = nullptr;
 };
 
-// How fast the private daemon runs its clients: frame by frame they do the same.
-enum class Pace {
-    real_time,
-    unbounded, // each block as soon as every client is done with the last
-};
-
 // A private PipeWire daemon for the suite, and the environment that points
 // clients at it.
 class PrivatePipeWire {
@@ -165,24 +91,21 @@ public:
     // The environment variables that make a client use this daemon.
     [[nodiscard]] const std::vector<std::string>& client_environment() const noexcept
     {
-        return environment_;
+        return daemon_->client_environment();
     }
     [[nodiscard]] const std::filesystem::path& runtime_folder() const noexcept
     {
-        return runtime_.path();
+        return daemon_->runtime_folder();
     }
     [[nodiscard]] GraphProbe& probe() noexcept { return *probe_; }
-    [[nodiscard]] const std::filesystem::path& pw_jack() const noexcept { return pw_jack_; }
+    [[nodiscard]] const std::filesystem::path& pw_jack() const noexcept { return daemon_->pw_jack(); }
 
     // Throws HarnessError if any port of hardware is in the graph.
     void require_no_hardware() const;
 
 private:
-    TempFolder runtime_;
-    std::vector<std::string> environment_;
     std::vector<std::pair<std::string, std::optional<std::string>>> saved_environment_;
-    std::filesystem::path pw_jack_;
-    std::unique_ptr<ChildProcess> daemon_;
+    std::unique_ptr<support::PipeWireDaemon> daemon_;
     std::unique_ptr<GraphProbe> probe_;
 };
 

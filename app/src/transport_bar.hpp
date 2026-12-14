@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/project_session.hpp>
@@ -12,6 +13,8 @@
 #include <evenflow/engine/transport.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <vector>
 
 namespace evenflow::app {
 
@@ -26,8 +29,8 @@ namespace evenflow::app {
 //
 // It also shows the dropout counter and CPU load (UI-2, RT-4).
 //
-// Tempo and time signature edits go through the session, so they are undo
-// steps (PRJ-30), and the bar shows them again after an undo.
+// Edits of the tempo, the time signature and the launch quantization are undo
+// steps (PRJ-30), and the bar shows what they are after an undo.
 //
 // The engine, the session (with its Project) and the Grid model must outlive
 // the bar.
@@ -53,6 +56,7 @@ private:
     engine::Engine& engine_;
     ProjectSession& session_;
     engine::Project& project_;
+    GridModel& grid_;
     engine::Transport& transport_;
     const engine::PerformanceMonitor& performance_;
     juce::TextButton play_{"Play"};
@@ -66,11 +70,12 @@ private:
     juce::Label signature_caption_;
     ValueSlider numerator_;
     juce::Label over_;
-    juce::ComboBox denominator_;
+    ChoiceBox denominator_;
     juce::ToggleButton metronome_{"Metronome"};
     ValueSlider metronome_volume_;
     juce::Label quantization_caption_;
-    juce::ComboBox quantization_;
+    ChoiceBox quantization_;
+    std::vector<engine::LaunchQuantization> quantizations_; // as the box lists them
 };
 
 } // namespace evenflow::app

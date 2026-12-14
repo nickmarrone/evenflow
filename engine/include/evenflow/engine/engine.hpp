@@ -300,6 +300,10 @@ public:
     // before it renders, and for tests; the UI never calls it.
     bool wait_for_plugin_loads(std::chrono::milliseconds timeout);
 
+    // Whether a device has been given to it: before that no plugin is loaded,
+    // since none can be told its sample rate. UI thread.
+    [[nodiscard]] bool prepared() const noexcept { return device_rate_ != 0; }
+
     // The devices of the Project last handed over that are still loading
     // (PLG-13): their place in the chain passes audio through until they are
     // ready.

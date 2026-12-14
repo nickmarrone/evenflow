@@ -29,7 +29,13 @@ public:
     Row(const ParameterPanelModel::Row& row, ParameterPanel& panel)
         : id_(row.id), range_(row.control), slider_(row.control)
     {
-        name_.setText(juce::String(row.name), juce::dontSendNotification);
+        const juce::String title(row.name);
+        setTitle(title);
+        name_.setTitle("Name");
+        slider_.setTitle("Value");
+        modulated_.setTitle("Value now");
+        map_.setTitle("Map");
+        name_.setText(title, juce::dontSendNotification);
         name_.setTooltip(row.module.empty() ? juce::String(row.name)
                                             : juce::String(row.module + ": " + row.name));
         name_.setMinimumHorizontalScale(0.8f);
@@ -111,6 +117,9 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
         model_.set_search(search_.getText().toStdString());
         update();
     };
+    search_.setTitle("Search");
+    said_.setTitle("Message");
+    list_.setTitle("Parameters");
     addAndMakeVisible(search_);
 
     refresh_.setTooltip("Reads the plugin's values again");
@@ -168,6 +177,13 @@ void ParameterPanel::follow()
 int ParameterPanel::getNumRows()
 {
     return static_cast<int>(view_.rows.size());
+}
+
+juce::String ParameterPanel::getNameForRow(int row)
+{
+    return row >= 0 && static_cast<std::size_t>(row) < view_.rows.size()
+               ? juce::String(view_.rows[static_cast<std::size_t>(row)].name)
+               : juce::String();
 }
 
 juce::Component* ParameterPanel::refreshComponentForRow(int row, bool, juce::Component* existing)

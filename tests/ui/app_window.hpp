@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// The harness of the window's tests: the Evenflow app itself, on a desktop
+// nobody sees, worked with the mouse and the keyboard as its user does, and read
+// through the probe it has for this (app/src/window_probe.hpp). See
+// docs/testing-the-window.md.
+//
+// What isolates a run: an X server of its own, a home, settings and temporary
+// folder that go with it, an ALSA configuration without devices, a PATH with
+// nothing of the user's on it, and, when a test asks for sound, a private
+// PipeWire with a dummy driver.
+//
+// A test says what to work by its names, outermost first, each inside the one
+// before:
+//
+//   app.click({"Mixer", "Audio 1", "button:Mute"});
+//
+// A name can start with its role ("button:", "slot:", "menu item:"), and a role
+// alone fits any name. A path must fit one thing only. Every step waits for what
+// it needs, and fails the test if that does not come; then the screen, the parts
+// on it and the app's log are kept in the build's ui-failures folder.
+
+#include "../support/private_pipewire.hpp"
+#include "../support/processes.hpp"
+#include "desktop.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace evenflow::test::ui {
+
+// Something on the app's windows, as the probe tells it.
+struct Part {
+    std::string role;
+    std::string name;
+    std::string value;
+    std::string tip;
+    std::string colour; // six hexadecimal digits, or none
+    bool enabled = false;
+    bool on = false;
+    bool focused = false;
+    bool selected = false;
+    bool pending = false;
+    bool covered = false;
+    bool blocked = false;
+    int x = 0; // the part in sight, on the screen
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int depth = 0;
+    std::optional<std::size_t> inside; // the part it is in
+
+    [[nodiscard]] Point centre() const { return {x + width / 2, y + height / 2}; }
+};
+
+using Path = std::vector<std::string>;
+
+// Everything there was at one moment.
+class Look {
+public:
+    explicit Look(const std::string& told);
+
+    [[nodiscard]] const std::vector<Part>& parts() const noexcept { return parts_; }
+    // The parts the path fits.
+    [[nodiscard]] std::vector<Part> find(const Path& path) const;
+    // As text, indented by what is in what: all, or only what the path fits.
+    [[nodiscard]] std::string text(const Path& path = {}) const;
+
+private:
+    [[nodiscard]] bool fits(std::size_t part, const Path& path) const;
+
+    std::vector<Part> parts_;
+};
+
+class AppWindow {
+public:
+    struct Options {
+        bool sound = false; // a JACK server to play through, else there is none
+        int scale = 1; // the display's: pixels to a point
+        bool test_plugins = false; // a scan finds the test plugins, and only those
+        // What the test plugins' own windows do, if they have any
+        // (EVENFLOW_TEST_PLUGIN_EDITOR, recorder_log.hpp).
+        std::string plugin_editor{};
+        // What the crash plugin does when it is scanned: "crash" or "hang".
+        std::string plugin_scan{};
+        // Puts files in place before the app starts.
+        std::function<void(const AppWindow&)> prepare{};
+    };
+
+    // Returns once the main window shows. Skips the test, saying why, where
+    // something it needs is missing.
+    AppWindow();
+    explicit AppWindow(Options options);
+    // Fails the test if the app had an assertion fail.
+    ~AppWindow();
+    AppWindow(const AppWindow&) = delete;
+    AppWindow& operator=(const AppWindow&) = delete;
+
+    // ---- Looking ----------------------------------------------------------------
+
+    [[nodiscard]] Look look() const;
+    // The part, once it is there and stands still.
+    [[nodiscard]] Part part(const Path& path) const;
+    [[nodiscard]] std::string value(const Path& path) const { return part(path).value; }
+    // Whether it is there now.
+    [[nodiscard]] bool shows(const Path& path) const;
+
+    // Wait for it to be so, and fail the test if that takes too long.
+    void wait_for(const Path& path) const;
+    void wait_gone(const Path& path) const;
+    void wait_value(const Path& path, const std::string& value) const;
+    void wait_until(const Path& path, const std::string& what,
+                    const std::function<bool(const Part&)>& condition) const;
+    void wait_until(const std::string& what, const std::function<bool()>& condition) const;
+
+    // ---- Doing ------------------------------------------------------------------
+
+    // Keys held are named as in press(): "shift", "ctrl+shift".
+    void click(const Path& path, const std::string& held = {});
+    void right_click(const Path& path);
+    void double_click(const Path& path);
+    // A click at a place in the part, from its top left corner.
+    void click_at(const Path& path, Point offset, const std::string& held = {});
+    void double_click_at(const Path& path, Point offset);
+    void right_click_at(const Path& path, Point offset);
+    // Drags the part's middle by so much, or to the middle of another.
+    void drag(const Path& path, int dx, int dy, const std::string& held = {});
+    void drag_at(const Path& path, Point from, Point to, const std::string& held = {});
+    void drag_to(const Path& from, const Path& to, const std::string& held = {});
+    // Turns the wheel over the part; up is away from the user.
+    void scroll(const Path& path, int notches_up, const std::string& held = {});
+    void hover(const Path& path);
+
+    // A shortcut, such as "ctrl+shift+s", "space" or "delete".
+    void press(const std::string& keys);
+    void type(const std::string& text);
+    // Puts text in a field in place of what it has, and presses Return.
+    void enter(const Path& field, const std::string& text);
+
+    // The same for the text box of a slider.
+    void set(const Path& slider, const std::string& text);
+
+    // Picks an item from the menu bar: {"File", "Save"}.
+    void pick_from_menu(const std::vector<std::string>& items);
+    // Picks from the menu that is open.
+    void pick(const std::vector<std::string>& items);
+    // Picks from a combo box.
+    void choose(const Path& box, const std::string& item);
+
+    // Answers the file chooser with this title: types the path into it and
+    // presses its button. What is chosen can be a folder, or a file to be made.
+    void answer_chooser(const std::string& title, const std::filesystem::path& file);
+    // Drops a file from another program on the part.
+    void drop_file(const std::filesystem::path& file, const Path& path);
+
+    // The titles of the app's windows, the lowest first.
+    [[nodiscard]] std::vector<std::string> window_titles() const;
+    void close_window(const std::string& title);
+    void move_window(const std::string& title, Point to);
+    void resize_window(const std::string& title, Point size);
+
+    // ---- Around the app ---------------------------------------------------------
+
+    [[nodiscard]] const std::filesystem::path& home() const noexcept { return home_; }
+    // The app's settings folder.
+    [[nodiscard]] const std::filesystem::path& settings() const noexcept { return settings_; }
+    [[nodiscard]] const std::filesystem::path& temporary() const noexcept { return temporary_; }
+    // What the app gave the desktop to open, a line each.
+    [[nodiscard]] std::string opened_outside() const;
+    [[nodiscard]] support::ChildProcess& process() noexcept { return *app_; }
+    // Ends the app at once, as a crash would, and starts it again.
+    void crash_and_restart();
+    // Waits until the app has quit by itself and starts it again.
+    void restart_after_quit();
+    void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
+
+    // Keeps the screen, the parts and the log of the app running now, if any, for
+    // the test that failed.
+    static void keep_evidence(const std::string& test);
+
+private:
+    void start();
+    [[nodiscard]] Desktop::Window find_window(const std::string& title) const;
+    // Where the part is once it can be worked.
+    [[nodiscard]] Part ready(const Path& path) const;
+    void wait_for_keyboard();
+    void click_point(Point at, Button button, int times, const std::string& held);
+    void hold(const std::string& keys, bool down);
+    void drag_points(Point from, Point to, const std::string& held);
+    [[nodiscard]] bool log_is_clean() const;
+
+    Options options_;
+    support::TempFolder folder_{"ui"};
+    std::filesystem::path home_;
+    std::filesystem::path settings_;
+    std::filesystem::path temporary_;
+    std::filesystem::path probe_;
+    std::filesystem::path log_;
+    std::unique_ptr<Desktop> desktop_;
+    std::unique_ptr<support::PipeWireDaemon> sound_;
+    std::unique_ptr<support::ChildProcess> app_;
+    Point last_click_{-1, -1};
+    std::chrono::steady_clock::time_point last_click_time_;
+};
+
+} // namespace evenflow::test::ui

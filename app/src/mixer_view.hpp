@@ -11,7 +11,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace evenflow::app {
@@ -56,6 +58,10 @@ public:
     MixerView(MixerView&&) = delete;
     MixerView& operator=(MixerView&&) = delete;
 
+    // Told why a click did nothing, or nothing (empty) when it did. The window
+    // sets it.
+    std::function<void(const std::string&)> on_message;
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseWheelMove(const juce::MouseEvent& event,
@@ -86,6 +92,7 @@ private:
     void sync_strips();
     void show_state();
     void make_strip(Strip& strip, engine::TrackId track);
+    static void name_controls(Strip& strip, const juce::String& track);
     void layout(Strip& strip, int column);
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);

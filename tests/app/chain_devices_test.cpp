@@ -547,8 +547,9 @@ TEST_CASE("An audio effect is added to an Audio Track, in order, and removed",
     CHECK(rig.changed());
     auto view = rig.chain.view();
     REQUIRE(view.effects.size() == 2);
-    CHECK(view.effects[0].status.state == InstrumentStatus::State::ready);
-    CHECK(view.effects[0].status.text == "Evenflow Test Recorder Effect");
+    CHECK(view.effects[0].status.state == InstrumentStatus::State::no_audio);
+    CHECK(view.effects[0].status.text
+          == "Evenflow Test Recorder Effect (not loaded: there is no audio device)");
     CHECK(view.effects[0].id != view.effects[1].id);
 
     const auto first = view.effects[0].id;
@@ -1137,8 +1138,8 @@ TEST_CASE("The CV levels, effects and MIDI output are there after saving and ope
     CHECK(view.cv_devices[0].output.name == "Mod");
     CHECK(view.cv_devices[0].level_volts == -0.25);
     REQUIRE(view.effects.size() == 1);
-    CHECK(view.effects[0].status.state == InstrumentStatus::State::ready);
-    CHECK(view.effects[0].status.text == "Evenflow Test Recorder Effect");
+    CHECK(view.effects[0].status.state == InstrumentStatus::State::no_audio);
+    CHECK(view.effects[0].status.text.starts_with("Evenflow Test Recorder Effect"));
     rig.select_midi();
     view = rig.chain.view();
     CHECK(view.midi_output.target == MidiOutputTarget{"Drums", 12});

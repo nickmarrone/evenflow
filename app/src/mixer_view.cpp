@@ -39,7 +39,12 @@ public:
             }
             g.setColour(juce::Colours::grey.withAlpha(0.4f));
             g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
-            if (const auto colour = model.strip(track).colour) {
+            // A track deleted since the last refresh still has its strip.
+            const auto position = model.track_position(owner_.ids_[track]);
+            if (!position) {
+                continue;
+            }
+            if (const auto colour = model.strip(*position).colour) {
                 g.setColour(juce::Colour(colour->red, colour->green, colour->blue));
                 g.fillRect(frame.getX() + 3, frame.getY() + 1, frame.getWidth() - 6, 3);
             }
@@ -88,6 +93,7 @@ MixerView::MixerView(MixerModel& model, ModulationModel& modulation, SharedScrol
     main_ = std::make_unique<Strip>();
     main_->name.setText("Main", juce::dontSendNotification);
     main_->volume.setTooltip("Main volume (double-click to reset to 0 dB)");
+    name_controls(*main_, "Main");
     main_->volume.onValueChange = [this] {
         model_.set_main_volume_db(MixerModel::volume_from_control(main_->volume.getValue()),
                                   main_->volume.gesture());
@@ -114,6 +120,23 @@ int MixerView::view_width() const
     return std::max(0, getWidth() - layout::side_width);
 }
 
+void MixerView::name_controls(Strip& strip, const juce::String& track)
+{
+    // The strips stand side by side with the same controls: what a screen
+    // reader says of one must name its track.
+    strip.name.setTitle(track + " name");
+    strip.meter.setTitle(track + " level");
+    strip.volume.setTitle(track + " volume");
+    strip.pan.setTitle(track + " pan");
+    strip.mute.setTitle(track + " mute");
+    strip.solo.setTitle(track + " solo");
+    strip.modulated.setTitle(track + " volume now");
+    strip.modulated_pan.setTitle(track + " pan now");
+    strip.map_volume.setTitle("Map " + track + " volume");
+    strip.map_pan.setTitle("Map " + track + " pan");
+    strip.map_mute.setTitle("Map " + track + " mute");
+}
+
 void MixerView::make_strip(Strip& s, engine::TrackId track)
 {
     // The strip is for a track, not a position: each control looks the
@@ -138,6 +161,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     s.solo.onClick = [this, position] {
         if (const auto at = position()) {
             model_.toggle_solo(*at, juce::ModifierKeys::currentModifiers.isShiftDown());
+            sync_strips();
             show_state(); // the others' Solo buttons follow at once
         }
     };
@@ -146,19 +170,14 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
             model_.reset_clip(*at);
         }
     };
-    const auto map = [this, track](std::string (ModulationModel::*click)(engine::TrackId)) {
-        return [this, track, click] {
-            const std::string message = (modulation_.*click)(track);
-            if (!message.empty()) {
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
-                                                       "Modulation",
-                                                       juce::String::fromUTF8(message.c_str()));
-            }
-        };
+    const auto told = [this](const std::string& message) {
+        if (on_message) {
+            on_message(message);
+        }
     };
-    s.map_volume.onClick = map(&ModulationModel::click_track_volume);
-    s.map_pan.onClick = map(&ModulationModel::click_track_pan);
-    s.map_mute.onClick = map(&ModulationModel::click_track_mute);
+    s.map_volume.onClick = [this, track, told] { told(modulation_.click_track_volume(track)); };
+    s.map_pan.onClick = [this, track, told] { told(modulation_.click_track_pan(track)); };
+    s.map_mute.onClick = [this, track, told] { told(modulation_.click_track_mute(track)); };
     content_->addAndMakeVisible(s.name);
     content_->addAndMakeVisible(s.meter);
     content_->addAndMakeVisible(s.volume);
@@ -318,7 +337,9 @@ void MixerView::show_state()
     for (std::size_t track = 0; track < strips_.size(); ++track) {
         const auto view = model_.strip(track);
         Strip& strip = *strips_[track];
-        strip.name.setText(juce::String::fromUTF8(view.name.c_str()), juce::dontSendNotification);
+        const auto name = juce::String::fromUTF8(view.name.c_str());
+        strip.name.setText(name, juce::dontSendNotification);
+        name_controls(strip, name);
         strip.volume.setValue(MixerModel::control_from_volume(view.volume_db),
                               juce::dontSendNotification);
         strip.pan.setValue(MixerModel::control_from_pan(view.pan), juce::dontSendNotification);

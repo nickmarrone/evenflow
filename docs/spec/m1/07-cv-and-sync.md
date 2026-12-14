@@ -19,6 +19,7 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 
 - **CV-10** It has N voices, 1 to 16, default 1. Each voice has a pitch output and a gate output; each may also have a velocity output. Each is assigned to a CV output; an unassigned output is simply not sent.
 - **CV-11** Pitch is 1 V per octave. A *reference note* produces 0 V; default MIDI note 60, configurable per device. Transpose (±48 semitones) and fine tune (±100 cents) offset the pitch.
+  - *Detail (proposed).* The reference note is shown by its name (60 is "C4"), and typed as a name or a number.
 - **CV-12** Pitch bend moves the pitch of every voice by up to a configurable range, default ±2 semitones.
 - **CV-13** A gate is high (default +5 V, configurable 1–10 V) while its note is held and 0 V otherwise. When a voice moves straight from one note to another, its gate drops for a *retrigger gap* (default 2 ms *(proposed)*, 0 disables) so envelopes retrigger.
 - **CV-14** Velocity, when used, maps 1–127 onto 0 V to a configurable maximum, default +5 V *(proposed)*.

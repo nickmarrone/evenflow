@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Settings window: audio, calibration, MIDI ports, plugins and the general
+// preferences.
+
+#include "app_window.hpp"
+#include "material.hpp"
+#include "steps.hpp"
+
+#include <evenflow/app/app_preferences.hpp>
+#include <evenflow/app/audio_settings.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+
+namespace {
+
+using namespace evenflow::test::ui;
+namespace app_ui = evenflow::app;
+
+Path in_settings(const std::string& part)
+{
+    return {"window:Settings", part};
+}
+
+void open_settings(AppWindow& app, const std::string& page)
+{
+    app.pick_from_menu({"File", "Settings..."});
+    app.click(in_settings("button:" + page));
+    wait_on(app, in_settings("button:" + page));
+}
+
+const Path status = {"Audio status", "State"};
+const Path note = in_settings("label:Note");
+
+void wait_status(const AppWindow& app, const std::string& text)
+{
+    app.wait_until(status, "says " + text, [&text](const Part& part) {
+        return part.value.find(text) != std::string::npos;
+    });
+}
+
+void quit_and_start_again(AppWindow& app)
+{
+    app.close_window("Settings");
+    app.wait_gone({"window:Settings"});
+    app.pick_from_menu({"File", "Quit"});
+    app.restart_after_quit();
+}
+
+bool exists(const AppWindow& app, const Path& path)
+{
+    const Look look = app.look();
+    return !look.find(path).empty();
+}
+
+} // namespace
+
+TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO-6][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+
+    app.choose(in_settings("choice:Outputs count"), "4 channels");
+    app.enter(in_settings("editor:Out 3 name"), "Phones L");
+    app.enter(in_settings("editor:Out 4 name"), "Main L"); // taken
+    app.wait_value(note, "Channel names must not be empty and must differ from every other name");
+    app.wait_value(in_settings("editor:Out 4 name"), "Out 4");
+    app.enter(in_settings("editor:Out 4 name"), "Phones R");
+    app.click(in_settings("Out 3+4 stereo"));
+    app.wait_value(in_settings("editor:Out 3+4 name"), "Stereo 1");
+    app.enter(in_settings("editor:Out 3+4 name"), "Phones");
+    app.choose(in_settings("choice:Inputs count"), "1 channel");
+    app.wait_gone(in_settings("In 2 name"));
+    app.enter(in_settings("editor:In 1 name"), "Guitar");
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "Playing through JACK");
+
+    // Both lists follow the names, and what was applied is there next time.
+    app.choose(in_settings("choice:Main output"), "Phones");
+    app.choose(in_settings("choice:Metronome"), "Main R");
+    app.click(in_settings("button:Apply"));
+    app.wait_until("the settings are saved", [&] {
+        const auto saved = app_ui::load_audio_settings(app.settings() / "audio.conf");
+        return saved && saved->main_output.left == 2;
+    });
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("choice:Inputs count")) == "1 channel");
+    CHECK(app.value(in_settings("editor:In 1 name")) == "Guitar");
+    CHECK(app.value(in_settings("choice:Outputs count")) == "4 channels");
+    CHECK(app.value(in_settings("editor:Out 3+4 name")) == "Phones");
+    CHECK(app.value(in_settings("choice:Main output")) == "Phones");
+    CHECK(app.value(in_settings("choice:Metronome")) == "Main R");
+
+    app.click(in_settings("Out 3+4 stereo")); // Main goes back to the first two
+    app.wait_gone(in_settings("Out 3+4 name"));
+    app.wait_value(in_settings("choice:Main output"), "Main");
+
+    app.click(in_settings("button:Reset to defaults"));
+    app.wait_value(in_settings("choice:Outputs count"), "2 channels");
+    app.wait_value(in_settings("choice:Inputs count"), "2 channels");
+    CHECK(app.value(in_settings("choice:Metronome")) == "Into Main");
+}
+
+TEST_CASE("The device, rate, buffer, threads and MIDI ports are set",
+          "[ui][IO-1][IO-3][IO-5][RT-3][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.press("space");
+    wait_on(app, {"Transport", "Play"});
+    open_settings(app, "Audio");
+
+    app.choose(in_settings("choice:Device"), "System default");
+    app.choose(in_settings("choice:Sample rate"), "96.0 kHz");
+    app.choose(in_settings("choice:Buffer size"), "512 frames");
+    app.choose(in_settings("choice:Render threads"), "1");
+    app.enter(in_settings("editor:MIDI outputs"), "Synth, Drums");
+    app.enter(in_settings("editor:MIDI inputs"), "Keys");
+    app.click(in_settings("button:Apply"));
+
+    // Applying stops the Transport; under JACK the server keeps its rate.
+    wait_off(app, {"Transport", "Play"});
+    wait_status(app, "at 48000 Hz, 256 frames");
+
+    app.click(in_settings("button:MIDI"));
+    app.wait_for(in_settings("label:Synth"));
+    app.wait_for(in_settings("label:Drums"));
+    app.wait_for(in_settings("label:Keys"));
+
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("choice:Sample rate")) == "96.0 kHz");
+    CHECK(app.value(in_settings("choice:Buffer size")) == "512 frames");
+    CHECK(app.value(in_settings("choice:Render threads")) == "1");
+    CHECK(app.value(in_settings("editor:MIDI outputs")) == "Synth, Drums");
+    CHECK(app.value(in_settings("editor:MIDI inputs")) == "Keys");
+}
+
+TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-3][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    CHECK_FALSE(exists(app, in_settings("Out 1 CV"))); // Main's
+
+    app.choose(in_settings("choice:Outputs count"), "3 channels");
+    app.click(in_settings("Out 3 CV"));
+    app.wait_value(in_settings("Out 3 span"), "10");
+    app.click(in_settings("Calibrate Out 3"));
+    app.wait_value(note, "Apply the settings first, then calibrate");
+    app.enter(in_settings("Out 3 span"), "0");
+    app.wait_value(note, "A span is a number of volts above 0");
+    app.wait_value(in_settings("Out 3 span"), "10");
+    app.enter(in_settings("Out 3 span"), "5");
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "Playing through JACK");
+
+    // Two levels are held, and the meter's readings typed.
+    app.click(in_settings("Calibrate Out 3"));
+    const Path reading = in_settings("editor:Meter reading");
+    app.wait_until(reading, "has the keyboard", [](const Part& part) { return part.focused; });
+    app.click(in_settings("button:Next"));
+    app.wait_value(note, "Type the voltage the meter reads");
+    app.enter(reading, "0.1");
+    app.wait_for(in_settings("button:Finish"));
+    app.enter(reading, "0.1");
+    app.wait_value(note, "The meter must read more at the high level than at the low one");
+    app.enter(reading, "4.5");
+    app.wait_value(note, "\"Out 3\" is calibrated");
+    app.wait_value(in_settings("Out 3 calibration"), "Calibrated");
+
+    // A cancelled one changes nothing, and a reset keeps the measurement.
+    app.click(in_settings("Calibrate Out 3"));
+    app.wait_for(reading);
+    app.click(in_settings("button:Cancel"));
+    app.wait_gone(reading);
+    CHECK(app.value(in_settings("Out 3 calibration")) == "Calibrated");
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("Out 3 span")) == "5");
+    CHECK(app.value(in_settings("Out 3 calibration")) == "Calibrated");
+}
+
+TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-21][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "MIDI");
+    CHECK(app.part(in_settings("MIDI In track")).on);
+    CHECK_FALSE(app.part(in_settings("MIDI Out track")).on);
+
+    app.click(in_settings("MIDI In track"));
+    wait_off(app, in_settings("MIDI In track"));
+    app.click(in_settings("MIDI Out track"));
+    wait_on(app, in_settings("MIDI Out track"));
+    app.click(in_settings("MIDI Out sync"));
+    wait_on(app, in_settings("MIDI Out sync"));
+    app.set(in_settings("slider:MIDI Out offset"), "-12.5");
+    app.wait_value(in_settings("slider:MIDI Out offset"), "-12.5");
+
+    quit_and_start_again(app);
+    open_settings(app, "MIDI");
+    CHECK_FALSE(app.part(in_settings("MIDI In track")).on);
+    CHECK(app.part(in_settings("MIDI Out track")).on);
+    CHECK(app.part(in_settings("MIDI Out sync")).on);
+    CHECK(app.value(in_settings("slider:MIDI Out offset")) == "-12.5");
+
+    // With an input's clock to follow, the tempo waits for it.
+    app.click(in_settings("MIDI In sync"));
+    wait_on(app, in_settings("MIDI In sync"));
+    app.wait_until({"Transport", "slider:Tempo"}, "is off",
+                   [](const Part& part) { return !part.enabled; });
+}
+
+TEST_CASE("Plugin folders are added, switched off and removed, and scanned",
+          "[ui][PLG-1][PLG-3][serial]")
+{
+    AppWindow app{{.test_plugins = true}};
+    open_settings(app, "Plugins");
+    const Path scan = in_settings("label:Scan");
+    app.wait_until(scan, "found the plugins", [](const Part& part) {
+        return part.value.starts_with("Found ");
+    });
+
+    // A folder of the user's own.
+    const std::filesystem::path folder = app.temporary() / "more plugins";
+    std::filesystem::create_directory(folder);
+    app.click(in_settings("button:Add folder..."));
+    app.answer_chooser("Add a plugin folder", folder);
+    const Path added = in_settings("toggle:" + folder.string());
+    wait_on(app, added);
+    app.click(in_settings("button:Rescan"));
+    app.wait_until(scan, "skipped what it knows", [](const Part& part) {
+        return part.value.find("(0 scanned") != std::string::npos;
+    });
+    app.click(in_settings("button:Clean rescan"));
+    app.wait_until(scan, "scanned all again", [](const Part& part) {
+        return part.value.find(", 0 from the cache)") != std::string::npos;
+    });
+
+    app.click(added);
+    wait_off(app, added);
+    app.wait_until(scan, "asks for a scan", [](const Part& part) {
+        return part.value.find("Folders or plugins changed: rescan to apply.") != std::string::npos;
+    });
+    app.click(in_settings("button:Remove " + folder.string()));
+    app.wait_gone(added);
+}
+
+TEST_CASE("Plugins share a process, or run alone", "[ui][PLG-10][serial]")
+{
+    AppWindow app{{.test_plugins = true}};
+    open_settings(app, "Plugins");
+    app.wait_until(in_settings("label:Scan"), "found the plugins",
+                   [](const Part& part) { return part.value.starts_with("Found "); });
+    app.scroll(in_settings("label:Folders scanned"), -60);
+    const Path mode = in_settings("choice:Run plugins in");
+    app.choose(mode, "A process for each vendor");
+    app.wait_value(mode, "A process for each vendor");
+    app.choose(mode, "A process for each plugin");
+    app.wait_value(mode, "A process for each plugin");
+    app.choose(mode, "One shared process");
+    app.wait_value(mode, "One shared process");
+
+    const Path alone = in_settings("toggle:" + test_effect + " (CLAP) alone");
+    app.click(alone);
+    wait_on(app, alone);
+    app.click(alone);
+    wait_off(app, alone);
+}
+
+TEST_CASE("A plugin that crashes the scan twice is listed, and enabled again",
+          "[ui][PLG-2][UI-10][serial]")
+{
+    AppWindow app{{.test_plugins = true, .plugin_scan = "crash"}};
+    open_settings(app, "Plugins");
+    const Path none = in_settings(
+        "None. A plugin file that crashes or hangs the scan twice is listed here.");
+    const Path scan = in_settings("label:Scan");
+    app.wait_until(scan, "found the plugins",
+                   [](const Part& part) { return part.value.starts_with("Found "); });
+    CHECK(app.shows(none));
+    app.click(in_settings("button:Rescan"));
+    app.wait_gone(none);
+    const Look look = app.look();
+    const auto& parts = look.parts();
+    const auto enable = std::ranges::find_if(parts, [](const Part& part) {
+        return part.name.starts_with("Enable ") && part.name.ends_with("evenflow-test-crash.clap");
+    });
+    REQUIRE(enable != parts.end());
+    app.click(in_settings("button:" + enable->name));
+    app.wait_for(none);
+    app.wait_until(scan, "asks for a scan", [](const Part& part) {
+        return part.value.find("rescan to apply") != std::string::npos;
+    });
+}
+
+TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][serial]")
+{
+    // One plugin file never answers, and is given up after half a minute.
+    AppWindow app{{.test_plugins = true, .plugin_scan = "hang"}};
+    add_midi_track(app);
+    app.click({"Chain", "Instrument", "Choose"});
+    app.wait_for({"menu:", "menu item:Looking for plugins..."});
+    CHECK_FALSE(app.part({"menu:", "menu item:Looking for plugins..."}).enabled);
+    app.press("escape");
+    app.wait_gone({"menu:"});
+    open_settings(app, "Plugins");
+    app.wait_for(in_settings("Scanning"));
+    CHECK_FALSE(app.part(in_settings("button:Rescan")).enabled);
+    CHECK_FALSE(app.part(in_settings("button:Clean rescan")).enabled);
+}
+
+TEST_CASE("The general preferences are kept, and new Projects start with them",
+          "[ui][AUD-2][TR-10][AUD-31][serial]")
+{
+    AppWindow app{{}};
+    open_settings(app, "General");
+    app.choose(in_settings("choice:Autosave every"), "15 seconds");
+    app.choose(in_settings("choice:Launch quantization of a new Project"), "2 bars");
+    app.choose(in_settings("choice:Stretch mode of new clips"), "Repitch");
+    app.choose(in_settings("choice:Imported files"), "Reference in place");
+    CHECK(app.value({"Transport", "choice:Launch quantization"}) == "1 bar"); // this one's own
+
+    quit_and_start_again(app);
+    app.wait_value({"Transport", "choice:Launch quantization"}, "2 bars");
+    open_settings(app, "General");
+    CHECK(app.value(in_settings("choice:Autosave every")) == "15 seconds");
+    CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Repitch");
+    CHECK(app.value(in_settings("choice:Imported files")) == "Reference in place");
+    app.close_window("Settings");
+    app.wait_gone({"window:Settings"});
+
+    write_tone(app.temporary() / "tone.wav");
+    import_file(app, app.temporary() / "tone.wav", "Audio 1, 1");
+    app.wait_value({"component:Clip", "Stretch mode"}, "Repitch");
+}

@@ -148,6 +148,10 @@ public:
     // (save_project_as()). Throws as save_project_as() does; the Project is
     // then unchanged.
     void save_as(const std::filesystem::path& folder);
+    // Puts a new, untitled Project in place of this one, kept in `scratch_folder`
+    // until its first Save As, as the one the session starts with is.
+    void start_new(std::filesystem::path scratch_folder,
+                   engine::LaunchQuantization launch_quantization = {});
     // Opens the Project in `folder` in place of this one
     // (open_project_migrating()). Throws engine::ProjectFileError if it
     // cannot, and engine::NewerProjectError, naming both versions, for a
@@ -188,6 +192,9 @@ public:
 
 private:
     void show(std::unique_ptr<engine::Project> project);
+    void show_new(std::filesystem::path scratch_folder,
+                  engine::LaunchQuantization launch_quantization);
+    void stop_and_rewind();
     void install(std::unique_ptr<engine::Project> project, bool recovered);
     // Where the plugins of the Project find their state (PRJ-13): the saved
     // state, and, for a restored recovery copy, its own first (PRJ-22).

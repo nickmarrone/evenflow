@@ -24,6 +24,7 @@ add_library(evenflow_app_ui
     ui/src/mixer_model.cpp
     ui/src/modulation_model.cpp
     ui/src/note_editor_model.cpp
+    ui/src/pitch_names.cpp
     ui/src/output_latency.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/plugin_catalog.cpp
@@ -104,6 +105,7 @@ if(EVENFLOW_WITH_JACK)
         src/audio_settings_page.cpp
         src/chain_view.cpp
         src/clip_view.cpp
+        src/detail_area.cpp
         src/note_editor_view.cpp
         src/parameter_panel.cpp
         src/midi_port_settings_page.cpp
@@ -120,6 +122,7 @@ if(EVENFLOW_WITH_JACK)
         src/modulation_view.cpp
         src/status_area.cpp
         src/transport_bar.cpp
+        src/typing.cpp
         src/value_slider.cpp
     )
     target_link_libraries(evenflow_app PRIVATE
@@ -129,6 +132,11 @@ if(EVENFLOW_WITH_JACK)
         evenflow::app_jack
     )
     evenflow_target_defaults(evenflow_app)
+    # The tests of the window ask the app what it shows (docs/testing-the-window.md).
+    if(EVENFLOW_BUILD_TESTS)
+        target_sources(evenflow_app PRIVATE src/window_probe.cpp)
+        target_compile_definitions(evenflow_app PRIVATE EVENFLOW_HAS_WINDOW_PROBE=1)
+    endif()
 
     # The app finds the plugin scanner and the Sandbox beside its own
     # executable (app/ui/.../plugin_locations.hpp): on macOS that is inside the

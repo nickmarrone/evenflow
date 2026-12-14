@@ -238,6 +238,34 @@ TEST_CASE("A new Project starts with the default launch quantization, an opened 
     CHECK(session.grid().launch_quantization() == LaunchQuantization{});
 }
 
+TEST_CASE("A new Project replaces the open one", "[app][PRJ-1][PRJ-20][TR-10][UI-20]")
+{
+    App app;
+    app.session.save_as(app.elsewhere.path() / "Song");
+    app.session.set_tempo(Tempo::from_bpm(97.5));
+    (void)app.session.grid().add_audio_track();
+    app.session.save();
+    const auto generation = app.session.generation();
+
+    const auto quarter = LaunchQuantization{.grid = QuantizationGrid::quarter_note};
+    app.session.start_new(app.scratch.path() / "Untitled 2", quarter);
+    CHECK(app.session.untitled());
+    CHECK(app.session.title() == "Untitled");
+    CHECK(app.session.generation() != generation);
+    CHECK(app.session.project().folder() == app.scratch.path() / "Untitled 2");
+    CHECK(app.session.project().tracks().size() == 1);
+    CHECK(app.session.grid().launch_quantization() == quarter);
+    CHECK(app.session.project().tempo() == Tempo::from_bpm(120.0));
+    CHECK_FALSE(app.session.has_unsaved_changes());
+    CHECK_FALSE(app.session.undo());
+    CHECK_THROWS_AS(app.session.save(), std::logic_error);
+
+    // The one before is as it was saved.
+    app.session.open(app.elsewhere.path() / "Song");
+    CHECK(app.session.project().tempo() == Tempo::from_bpm(97.5));
+    CHECK(app.session.project().tracks().size() == 2);
+}
+
 TEST_CASE("A Project has unsaved changes once it differs from what was last saved or opened",
           "[app][PRJ-20][UI-20]")
 {

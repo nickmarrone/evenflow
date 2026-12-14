@@ -2,8 +2,12 @@
 
 #include "chain_view.hpp"
 
+#include "choice_box.hpp"
 #include "keyboard_focus.hpp"
+#include "painted_parts.hpp"
 #include "value_slider.hpp"
+
+#include <evenflow/app/grid_layout.hpp>
 
 #include <algorithm>
 #include <array>
@@ -48,7 +52,8 @@ bool needs_attention(const InstrumentStatus& status)
 {
     using State = InstrumentStatus::State;
     return status.state == State::not_found || status.state == State::no_host
-           || status.state == State::not_loaded || status.state == State::crashed;
+           || status.state == State::not_loaded || status.state == State::crashed
+           || status.state == State::no_audio;
 }
 
 // The button that opens a plugin's parameters reloads one that crashed, which
@@ -61,6 +66,30 @@ void show_parameters_or_reload(juce::TextButton& button, const InstrumentStatus&
                                 "autosave"
                               : "Lists the plugin's parameters, to search and change them");
     button.setEnabled(crashed || runs(status));
+}
+
+// What a screen reader calls a device: its kind, and which of them it is.
+juce::String numbered(const juce::String& kind, std::size_t index)
+{
+    return kind + " " + juce::String(index + 1);
+}
+
+// The card of the device that one view of a track has more than the one before.
+juce::String added_card(const ChainModel::View& before, const ChainModel::View& after)
+{
+    if (after.pitch_gate && !before.pitch_gate) {
+        return "Pitch and gate";
+    }
+    if (after.effects.size() > before.effects.size()) {
+        return numbered("Effect", after.effects.size() - 1);
+    }
+    if (after.cv_devices.size() > before.cv_devices.size()) {
+        return numbered("CV level", after.cv_devices.size() - 1);
+    }
+    if (after.clock_devices.size() > before.clock_devices.size()) {
+        return numbered("Clock", after.clock_devices.size() - 1);
+    }
+    return {};
 }
 
 // What the cards are built for: the track and its devices, not their values.
@@ -94,7 +123,10 @@ std::string structure_of(const ChainModel::View& view)
 class CvOutputButton final : public juce::TextButton {
 public:
     // `label` goes before the output's name ("Gate: CV 2"), if there is one.
-    explicit CvOutputButton(juce::String label = {}) : label_(std::move(label)) {}
+    explicit CvOutputButton(juce::String label = {}) : label_(std::move(label))
+    {
+        setTitle(label_.isEmpty() ? juce::String("Output") : label_ + " output");
+    }
 
     void update(const ChainModel::CvOutputView& output, const std::vector<CvOutputChoice>& choices)
     {
@@ -125,7 +157,7 @@ private:
 // ---- The cards ---------------------------------------------------------------
 
 // One device in the row: a rounded panel with a line of text above its controls.
-class ChainView::Card : public juce::Component {
+class ChainView::Card : public juce::Component, public PaintsParts {
 public:
     Card(ChainView& owner, const ChainModel::Target& target) : owner_(owner), target_(target) {}
 
@@ -140,6 +172,18 @@ public:
         g.setFont(juce::FontOptions(13.0f));
         g.setColour(warning_ ? juce::Colours::orange : juce::Colours::lightgrey);
         g.drawText(caption_, caption_area(), juce::Justification::centredLeft, true);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        if (caption_.isEmpty()) {
+            return {};
+        }
+        return {{.role = "text",
+                 .name = "Caption",
+                 .value = caption_,
+                 .bounds = caption_area(),
+                 .colour = warning_ ? juce::Colours::orange : juce::Colours::lightgrey}};
     }
 
     [[nodiscard]] virtual int width() const = 0;
@@ -166,8 +210,13 @@ protected:
         }
     }
 
-    void add_button(juce::TextButton& button, const juce::String& tooltip)
+    // `title` is what a screen reader calls a button whose text is its value.
+    void add_button(juce::TextButton& button, const juce::String& tooltip,
+                    const juce::String& title = {})
     {
+        if (title.isNotEmpty()) {
+            button.setTitle(title);
+        }
         button.setTooltip(tooltip);
         keep_focus_away(button);
         addAndMakeVisible(button);
@@ -230,7 +279,7 @@ class InstrumentCard final : public Card {
 public:
     InstrumentCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
-        add_button(pick_, "Picks the Instrument this MIDI Track plays through");
+        add_button(pick_, "Picks the Instrument this MIDI Track plays through", "Choose");
         pick_.onClick = [this] { show_instruments(pick_); };
         add_button(remove_, "Takes the Instrument off this MIDI Track");
         remove_.onClick = [this] {
@@ -247,7 +296,8 @@ public:
         };
         add_button(editor_, "Opens the Instrument's own window");
         editor_.onClick = [this] { show_editor(device_); };
-        add_button(power_, "Switches the Instrument off: it then plays nothing and is not run");
+        add_button(power_, "Switches the Instrument off: it then plays nothing and is not run",
+                   "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
     }
 
@@ -327,14 +377,16 @@ public:
     MidiInCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
         add_button(port_, "The MIDI input port this track plays from; name ports in the audio "
-                          "settings");
+                          "settings",
+                   "Port");
         port_.onClick = [this] {
             show_names(port_, ports_, current_.port, "All ports",
                        [chain = &model(), target = target_](const std::optional<std::string>& port) {
                            return chain->set_midi_input_port(target, port);
                        });
         };
-        add_button(channel_, "The MIDI channel this track plays, 1 to 16, or all of them");
+        add_button(channel_, "The MIDI channel this track plays, 1 to 16, or all of them",
+                   "Channel");
         channel_.onClick = [this] {
             show_names(channel_, channel_names(),
                        current_.channel ? std::optional(std::to_string(*current_.channel))
@@ -347,7 +399,8 @@ public:
                        });
         };
         add_button(monitor_, "When what comes in is heard. Auto: while the track is selected. "
-                             "On: always. Off: never");
+                             "On: always. Off: never",
+                   "Monitor");
         monitor_.onClick = [this] {
             std::vector<std::string> names;
             for (const auto& [monitor, name] : monitors) {
@@ -418,14 +471,14 @@ class MidiOutCard final : public Card {
 public:
     MidiOutCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
-        add_button(port_, "The MIDI output port this track's notes are sent to");
+        add_button(port_, "The MIDI output port this track's notes are sent to", "Port");
         port_.onClick = [this] {
             show_names(port_, ports_, current_port_, "None: send nowhere",
                        [chain = &model(), target = target_](const std::optional<std::string>& port) {
                            return chain->set_midi_port(target, port);
                        });
         };
-        add_button(channel_, "The MIDI channel, 1 to 16");
+        add_button(channel_, "The MIDI channel, 1 to 16", "Channel");
         channel_.onClick = [this] {
             show_names(channel_, channel_names(), std::to_string(current_channel_), {},
                        [chain = &model(), target = target_](const std::optional<std::string>& channel) {
@@ -479,7 +532,8 @@ public:
     PitchGateVoicesCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
         add_button(count_, "How many notes the device plays at once, each on outputs of its own; "
-                           "one voice plays the last note held");
+                           "one voice plays the last note held",
+                   "Voices");
         count_.onClick = [this] {
             std::vector<std::string> counts;
             for (std::size_t count = 1; count <= engine::PitchGateDevice::max_voices; ++count) {
@@ -495,7 +549,8 @@ public:
         };
         add_button(allocation_, "Which free voice plays a new note. Rotate: the next in turn. "
                                 "Reuse: the one that last played the same pitch. Lowest: the "
-                                "lowest numbered");
+                                "lowest numbered",
+                   "Voice allocation");
         allocation_.onClick = [this] {
             std::vector<std::string> names;
             for (const auto& [allocation, name] : allocations) {
@@ -575,6 +630,7 @@ public:
                "the velocity is sent to; none sends no velocity");
         added_.setJustificationType(juce::Justification::centredRight);
         added_.setColour(juce::Label::textColourId, juce::Colours::cyan);
+        added_.setTitle("Added to the pitch");
         added_.setTooltip("What modulation adds to the pitch, in semitones");
         addChildComponent(added_);
         // Over the pitch's button while a Source is picked to map (MOD-10).
@@ -672,6 +728,7 @@ public:
             added.label.setTooltip(entry.tip);
             added.label.setInterceptsMouseClicks(false, false);
             addAndMakeVisible(added.label);
+            added.slider.setTitle(entry.label);
             added.slider.setSliderStyle(juce::Slider::LinearHorizontal);
             added.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
             keep_focus_away(added.slider);
@@ -755,11 +812,13 @@ public:
         };
         add_button(editor_, "Opens the effect's own window");
         editor_.onClick = [this] { show_editor(device_); };
-        add_button(power_, "Switches the effect off: it then passes the audio through and is not run");
+        add_button(power_,
+                   "Switches the effect off: it then passes the audio through and is not run",
+                   "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
-        add_button(earlier_, "Moves the effect earlier in the chain");
+        add_button(earlier_, "Moves the effect earlier in the chain", "Move earlier");
         earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
-        add_button(later_, "Moves the effect later in the chain");
+        add_button(later_, "Moves the effect later in the chain", "Move later");
         later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
     }
 
@@ -818,6 +877,7 @@ public:
            const ChainModel::CvDeviceView& device)
         : Card(owner, target), device_(device.id), level_(device.control)
     {
+        modulated_.setTitle("Level now");
         modulated_.setJustificationType(juce::Justification::centredRight);
         addChildComponent(modulated_);
         add_output_button(output_, "this device sends its level to",
@@ -825,9 +885,10 @@ public:
                            id = device.id](const std::optional<std::string>& output) {
                               return chain->set_cv_output(target, id, output);
                           });
-        add_button(remove_, "Takes this device off the track");
+        add_button(remove_, "Takes this device off the track", "Remove");
         remove_.onClick = [this] { done(model().remove_cv_level_device(target_, device_)); };
 
+        level_.setTitle("Level");
         level_.setSliderStyle(juce::Slider::LinearHorizontal);
         level_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
         keep_focus_away(level_);
@@ -843,7 +904,7 @@ public:
         addAndMakeVisible(level_);
 
         // Over the slider while a Source is picked to map (MOD-10).
-        add_button(map_, "Modulates this level with the Source picked");
+        add_button(map_, "Modulates this level with the Source picked", "Map level");
         map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
         map_.onClick = [this] { done(modulation().click_cv_level(device_)); };
         map_.setVisible(false);
@@ -920,26 +981,28 @@ public:
                               return chain->set_clock_output(target, id,
                                                              &engine::ClockDevice::output, output);
                           });
-        add_button(remove_, "Takes this device off the track");
+        add_button(remove_, "Takes this device off the track", "Remove");
         remove_.onClick = [this] { done(model().remove_clock_device(target_, device_)); };
 
         for (const std::uint8_t rate : engine::ClockDevice::rates) {
             rate_.addItem(juce::String(rate) + " PPQ", rate);
         }
+        rate_.setTitle("Rate");
         rate_.setTooltip("Pulses per quarter note");
         keep_focus_away(rate_);
-        rate_.onChange = [this] {
+        rate_.on_choice = [this] {
             if (!updating_) {
                 done(model().set_clock_rate(target_, device_, rate_.getSelectedId()));
             }
         };
         addAndMakeVisible(rate_);
 
+        mode_.setTitle("Pulse width unit");
         mode_.addItem("%", 1);
         mode_.addItem("ms", 2);
         mode_.setTooltip("Pulse width as a share of the pulse period, or as a fixed time");
         keep_focus_away(mode_);
-        mode_.onChange = [this] {
+        mode_.on_choice = [this] {
             if (!updating_) {
                 done(model().set_clock_width_mode(target_, device_,
                                                   mode_.getSelectedId() == 2
@@ -949,6 +1012,7 @@ public:
         };
         addAndMakeVisible(mode_);
 
+        width_.setTitle("Pulse width");
         width_.setSliderStyle(juce::Slider::LinearHorizontal);
         width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
         keep_focus_away(width_);
@@ -979,13 +1043,11 @@ public:
         set_caption("Clock", found->clipping);
         output_.update(found->output, view.cv_outputs);
         updating_ = true;
-        rate_.setSelectedId(found->pulses_per_quarter, juce::dontSendNotification);
+        rate_.follow(found->pulses_per_quarter);
         const bool percent = found->width_mode == engine::ClockWidthMode::percent;
-        mode_.setSelectedId(percent ? 1 : 2, juce::dontSendNotification);
-        const ControlSpec& spec = found->width_control;
-        if (width_.getMinimum() != spec.min || width_.getMaximum() != spec.max) {
-            width_.setRange(spec.min, spec.max, spec.decimals == 0 ? 1.0 : 0.1);
-            width_.setTextValueSuffix(percent ? " %" : " ms");
+        mode_.follow(percent ? 1 : 2);
+        if (width_.model().spec().unit != found->width_control.unit) {
+            width_.set_spec(found->width_control);
         }
         const double value = percent ? found->width_percent : found->width_ms;
         width_.follow(value);
@@ -1017,8 +1079,8 @@ private:
     engine::DeviceId device_;
     CvOutputButton output_;
     juce::TextButton remove_{"x"};
-    juce::ComboBox rate_;
-    juce::ComboBox mode_;
+    ChoiceBox rate_;
+    ChoiceBox mode_;
     ValueSlider width_;
     std::string said_;
     bool updating_ = false;
@@ -1036,9 +1098,9 @@ public:
                "while playing");
         set_up(run_, &engine::ClockDevice::run_output, "that is high while the transport runs");
 
+        width_.setTitle("Reset width");
         width_.setSliderStyle(juce::Slider::LinearHorizontal);
         width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        width_.setTextValueSuffix(" ms");
         keep_focus_away(width_);
         width_.setTooltip("The width of the reset pulse; double-click for the default");
         width_.onValueChange = [this] {
@@ -1105,7 +1167,7 @@ private:
 } // namespace
 
 // The cards side by side, as wide as they need, in a viewport.
-class ChainView::Strip final : public juce::Component {
+class ChainView::Strip final : public juce::Component, public PaintsParts {
 public:
     void rebuild(ChainView& owner, const ChainModel::View& view)
     {
@@ -1113,19 +1175,18 @@ public:
         removeAllChildren();
         if (view.shown) {
             if (view.takes_instrument) {
-                cards_.push_back(std::make_unique<MidiInCard>(owner, view.target));
-                cards_.push_back(std::make_unique<InstrumentCard>(owner, view.target));
-                cards_.push_back(std::make_unique<MidiOutCard>(owner, view.target));
+                add<MidiInCard>("MIDI in", owner, view.target);
+                add<InstrumentCard>("Instrument", owner, view.target);
+                add<MidiOutCard>("MIDI out", owner, view.target);
             }
             if (view.pitch_gate) {
-                cards_.push_back(std::make_unique<PitchGateVoicesCard>(owner, view.target));
+                add<PitchGateVoicesCard>("Pitch and gate", owner, view.target);
                 for (std::size_t voice = 0; voice < view.pitch_gate->voices.size(); ++voice) {
-                    cards_.push_back(
-                        std::make_unique<PitchGateOutputsCard>(owner, view.target, voice));
+                    add<PitchGateOutputsCard>(numbered("Voice", voice), owner, view.target, voice);
                 }
                 using Entry = PitchGateSettingsCard::Entry;
-                cards_.push_back(std::make_unique<PitchGateSettingsCard>(
-                    owner, view.target,
+                add<PitchGateSettingsCard>(
+                    "Pitch settings", owner, view.target,
                     std::vector<Entry>{
                         {PitchGateSetting::reference_note, "Ref note",
                          "The MIDI note that sends 0 V"},
@@ -1134,27 +1195,28 @@ public:
                         {PitchGateSetting::fine_tune, "Fine tune",
                          "Moves the pitch by cents, up to 100 either way"},
                         {PitchGateSetting::bend_range, "Bend range",
-                         "How far pitch bend moves the pitch, in semitones either way"}}));
-                cards_.push_back(std::make_unique<PitchGateSettingsCard>(
-                    owner, view.target,
+                         "How far pitch bend moves the pitch, in semitones either way"}});
+                add<PitchGateSettingsCard>(
+                    "Gate settings", owner, view.target,
                     std::vector<Entry>{
                         {PitchGateSetting::gate_volts, "Gate level",
                          "The voltage of the gate while a note is held, 1 to 10 V"},
                         {PitchGateSetting::velocity_max_volts, "Vel max",
                          "The voltage velocity 127 sends; velocity 1 sends 0 V"},
                         {PitchGateSetting::retrigger_ms, "Retrigger",
-                         "How long the gate drops when a note follows another; 0 turns it off"}}));
+                         "How long the gate drops when a note follows another; 0 turns it off"}});
             }
-            for (const auto& effect : view.effects) {
-                cards_.push_back(std::make_unique<EffectCard>(owner, view.target, effect.id));
+            for (std::size_t n = 0; n < view.effects.size(); ++n) {
+                add<EffectCard>(numbered("Effect", n), owner, view.target, view.effects[n].id);
             }
-            for (const auto& device : view.cv_devices) {
-                cards_.push_back(std::make_unique<CvCard>(owner, view.target, device));
+            for (std::size_t n = 0; n < view.cv_devices.size(); ++n) {
+                add<CvCard>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
             }
-            for (const auto& device : view.clock_devices) {
-                cards_.push_back(std::make_unique<ClockCard>(owner, view.target, device));
-                cards_.push_back(
-                    std::make_unique<ClockResetRunCard>(owner, view.target, device.id));
+            for (std::size_t n = 0; n < view.clock_devices.size(); ++n) {
+                const auto title = numbered("Clock", n);
+                const ChainModel::ClockView& device = view.clock_devices[n];
+                add<ClockCard>(title, owner, view.target, device);
+                add<ClockResetRunCard>(title + " reset and run", owner, view.target, device.id);
             }
         }
         for (auto& card : cards_) {
@@ -1183,6 +1245,20 @@ public:
         setSize(std::max(at_least, x), card_height + 2);
     }
 
+    // Where a device's cards are: the one with this title, and those that say more
+    // after it. Empty if there is none.
+    [[nodiscard]] juce::Rectangle<int> bounds_of(const juce::String& title) const
+    {
+        juce::Rectangle<int> bounds;
+        for (const auto& card : cards_) {
+            if (title.isNotEmpty()
+                && (card->getTitle() == title || card->getTitle().startsWith(title + " "))) {
+                bounds = bounds.getUnion(card->getBounds());
+            }
+        }
+        return bounds;
+    }
+
     void paint(juce::Graphics& g) override
     {
         if (empty_) {
@@ -1191,6 +1267,14 @@ public:
             g.drawText(hint_, getLocalBounds().reduced(8, 0), juce::Justification::centredLeft,
                        true);
         }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        if (!empty_ || hint_.isEmpty()) {
+            return {};
+        }
+        return {{.role = "text", .name = "Hint", .value = hint_, .bounds = getLocalBounds()}};
     }
 
     void set_hint(const juce::String& hint)
@@ -1202,6 +1286,13 @@ public:
     }
 
 private:
+    template <class Kind, class... Arguments>
+    void add(const juce::String& title, Arguments&&... arguments)
+    {
+        cards_.push_back(std::make_unique<Kind>(std::forward<Arguments>(arguments)...));
+        cards_.back()->setTitle(title);
+    }
+
     std::vector<std::unique_ptr<Card>> cards_;
     juce::String hint_;
     bool empty_ = true;
@@ -1278,8 +1369,11 @@ void ChainView::done(std::string message)
 void ChainView::refresh()
 {
     ChainModel::View view = model_.view();
+    juce::String added;
     if (view.shown != view_.shown || view.target != view_.target) {
         message_.clear(); // what was said was about another track
+    } else {
+        added = added_card(view_, view);
     }
     view_ = std::move(view);
     add_effect_.setEnabled(view_.shown && view_.takes_effects);
@@ -1294,10 +1388,23 @@ void ChainView::refresh()
     if (structure != structure_) {
         structure_ = structure;
         strip_->rebuild(*this, view_);
+        show_card(added);
     } else {
         strip_->update(view_);
     }
     repaint();
+}
+
+void ChainView::show_card(const juce::String& title)
+{
+    const auto card = strip_->bounds_of(title);
+    if (card.isEmpty()) {
+        return;
+    }
+    viewport_.setViewPosition(grid_layout::scroll_to_reveal(viewport_.getViewPositionX(),
+                                                            viewport_.getMaximumVisibleWidth(),
+                                                            card.getX(), card.getRight()),
+                              0);
 }
 
 void ChainView::resized()
@@ -1341,6 +1448,29 @@ void ChainView::paint(juce::Graphics& g)
     }
 }
 
+std::vector<PaintedPart> ChainView::painted_parts() const
+{
+    auto area = getLocalBounds().reduced(8, 4).withWidth(left_width - 12);
+    if (!view_.shown) {
+        return {{.role = "text",
+                 .name = "Hint",
+                 .value = "Select a track to see its chain.",
+                 .bounds = area}};
+    }
+    std::vector<PaintedPart> parts;
+    parts.push_back({.role = "text",
+                     .name = "Track",
+                     .value = juce::String(view_.track_name),
+                     .bounds = area.removeFromTop(row_height)});
+    if (!message_.empty()) {
+        parts.push_back({.role = "text",
+                         .name = "Message",
+                         .value = juce::String(message_),
+                         .bounds = area});
+    }
+    return parts;
+}
+
 // ---- Menus -------------------------------------------------------------------
 
 void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& target,
@@ -1351,11 +1481,14 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
     juce::Component::SafePointer<ChainView> self(this);
     const auto item = [&](juce::PopupMenu& menu, const PluginChoice& choice) {
         const bool current = !current_id.empty() && choice.id == current_id;
-        menu.addItem(juce::String(choice.name), true, current, [self, target, choice, chosen] {
-            if (self != nullptr) {
-                self->done(chosen(target, choice));
-            }
-        });
+        // A plugin may be installed in both formats, under one name.
+        const bool clap = choice.format == engine::PluginFormat::clap;
+        menu.addItem(juce::String::fromUTF8(choice.name.c_str()) + (clap ? " (CLAP)" : " (VST3)"),
+                     true, current, [self, target, choice, chosen] {
+                         if (self != nullptr) {
+                             self->done(chosen(target, choice));
+                         }
+                     });
     };
 
     juce::PopupMenu menu;
@@ -1412,7 +1545,7 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
     try {
         if (parameter_window_ == nullptr) {
             parameter_window_ =
-                std::make_unique<ParameterWindow>("Parameters", keys_, parameters_);
+                std::make_unique<ParameterWindow>("Parameters", *this, keys_, parameters_);
         }
         const std::string track = view_.shown ? view_.track_name + ": " : std::string{};
         parameters_.open(device, track + title);

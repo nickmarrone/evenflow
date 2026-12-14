@@ -36,6 +36,7 @@ public:
 
 private:
     int getNumRows() override;
+    juce::String getNameForRow(int row) override;
     void paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected) override;
     void listBoxItemClicked(int row, const juce::MouseEvent&) override;
     void timerCallback() override;

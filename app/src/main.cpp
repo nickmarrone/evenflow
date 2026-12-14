@@ -8,6 +8,7 @@
 #include "audio_controller.hpp"
 #include "chain_view.hpp"
 #include "clip_view.hpp"
+#include "detail_area.hpp"
 #include "grid_view.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
@@ -19,6 +20,10 @@
 #include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
+#include "typing.hpp"
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+#include "window_probe.hpp"
+#endif
 
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/chain_model.hpp>
@@ -62,15 +67,19 @@ const juce::String application_name = "Evenflow";
 // One line saying whether audio is running, and the button for the settings.
 class StatusView final : public juce::Component {
 public:
-    explicit StatusView(juce::String status) : status_(std::move(status))
+    explicit StatusView(const juce::String& status)
     {
+        line_.setTitle("State");
+        line_.setFont(juce::FontOptions(14.0f));
+        line_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        set_status(status);
+        addAndMakeVisible(line_);
         addAndMakeVisible(settings_);
     }
 
-    void set_status(juce::String status)
+    void set_status(const juce::String& status)
     {
-        status_ = std::move(status);
-        repaint();
+        line_.setText(status, juce::dontSendNotification);
     }
 
     juce::TextButton& settings_button() { return settings_; }
@@ -79,19 +88,16 @@ public:
     {
         auto area = getLocalBounds();
         settings_.setBounds(area.removeFromRight(160).reduced(2));
+        line_.setBounds(area);
     }
 
     void paint(juce::Graphics& g) override
     {
         g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
-        g.setColour(juce::Colours::lightgrey);
-        g.setFont(juce::FontOptions(14.0f));
-        g.drawFittedText(status_, getLocalBounds().reduced(8, 2),
-                         juce::Justification::centredLeft, 1);
     }
 
 private:
-    juce::String status_;
+    juce::Label line_;
     juce::TextButton settings_{"Settings..."};
 };
 
@@ -101,9 +107,9 @@ private:
 // and the problems status area (UI-22) at the bottom.
 class MainView final : public juce::Component {
 public:
-    static constexpr int status_area_height = 90;
+    static constexpr int status_area_height = 52; // two messages
     static constexpr int audio_status_height = 28;
-    // The Grid keeps at least this much when the detail area grows.
+    // The Grid keeps at least this much, as long as the detail area has its own least.
     static constexpr int min_grid_height = 180;
 
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
@@ -118,16 +124,24 @@ public:
                             }),
           chain_(chain, modulation_model_, editors, plugins, keys),
           modulation_(modulation_model_),
-          clip_(clips, notes), mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
-          problems_(engine, status),
+          clip_(clips, notes), detail_(grid, chain_, modulation_, clip_),
+          mixer_(mixer, modulation_model_, scroll_), status_(audio.status_line()),
+          problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
+        // What a screen reader calls the parts of the window.
+        transport_bar_.setTitle("Transport");
+        grid_.setTitle("Grid");
+        mixer_.setTitle("Mixer");
+        chain_.setTitle("Chain");
+        modulation_.setTitle("Modulation");
+        clip_.setTitle("Clip");
+        status_.setTitle("Audio status");
+        problems_.setTitle("Problems");
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
-        addAndMakeVisible(chain_);
-        addAndMakeVisible(modulation_);
-        addAndMakeVisible(clip_);
+        addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addAndMakeVisible(problems_);
@@ -139,6 +153,7 @@ public:
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
+        mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         problems_.on_media_clicked = [this] {
             juce::PopupMenu menu;
             media_.add_menu_items(menu);
@@ -147,8 +162,6 @@ public:
         // Plugins that crashed (PLG-12): reloaded together here, one by one on
         // their track's chain.
         problems_.on_crash_clicked = [&session] { (void)session.reload_crashed_plugins(); };
-        // The detail area is taller for a MIDI clip's note editor.
-        clip_.on_wanted_height_changed = [this] { resized(); };
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
@@ -164,15 +177,10 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
-        const int fixed = ChainView::preferred_height + ModulationView::preferred_height
-                          + MixerView::preferred_height;
-        // The detail area takes what it wants, but leaves the Grid some rows.
-        const int clip_height = std::clamp(clip_.wanted_height(), ClipView::preferred_height,
-                                           std::max(ClipView::preferred_height,
-                                                    area.getHeight() - fixed - min_grid_height));
-        clip_.setBounds(area.removeFromBottom(clip_height));
-        modulation_.setBounds(area.removeFromBottom(ModulationView::preferred_height));
-        chain_.setBounds(area.removeFromBottom(ChainView::preferred_height));
+        // The Grid and the detail area share what the mixer leaves.
+        const int shared = area.getHeight() - MixerView::preferred_height;
+        detail_.setBounds(area.removeFromBottom(std::max(
+            DetailArea::min_height, std::min(shared * 11 / 20, shared - min_grid_height))));
         mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
         grid_.setBounds(area);
     }
@@ -199,6 +207,7 @@ private:
     ChainView chain_;
     ModulationView modulation_;
     ClipView clip_;
+    DetailArea detail_; // shows the three above
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
@@ -220,9 +229,10 @@ enum CommandId : juce::CommandID {
     redo_command,
     history_command,
     plugin_windows_command,
+    new_command,
 };
 
-// The menu bar: File, with Open, Save, Save As and Quit; Edit, with the
+// The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
 // the window supplies (they depend on the selection, so the menu is built
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
@@ -258,6 +268,7 @@ public:
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
+        menu.addCommandItem(&commands_, new_command);
         menu.addCommandItem(&commands_, open_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
@@ -347,7 +358,10 @@ public:
 
     void show_title()
     {
-        setName(juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name);
+        const auto title =
+            juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name;
+        setName(title);
+        setTitle(title); // for screen readers
     }
 
     void closeButtonPressed() override
@@ -381,11 +395,8 @@ public:
 
     void initialise(const juce::String&) override
     {
-        // Until its first Save As, the new Project keeps the media it imports
-        // (AUD-2) in a new folder in the temporary directory.
-        scratch_folder_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                              .getNonexistentChildFile("Evenflow Project", "", false);
-        (void)scratch_folder_.createDirectory();
+        juce::LookAndFeel::setDefaultLookAndFeel(&look_);
+        scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
         std::string preferences_trouble;
@@ -424,6 +435,9 @@ public:
             editors_->follow();
         });
         edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+        probe_ = std::make_unique<WindowProbe>();
+#endif
     }
 
     void shutdown() override
@@ -431,6 +445,9 @@ public:
         // Stops the audio thread and releases the engine before anything else
         // goes away.
         stopTimer();
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+        probe_.reset();
+#endif
         edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
         upkeep_.reset();
@@ -463,6 +480,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }
 
     // Quitting, from the menu, the window's close button or the system, asks
@@ -470,6 +488,7 @@ public:
     // answered.
     void systemRequestedQuit() override
     {
+        finish_typing();
         (void)guard_->request([this] {
             quit_confirmed_ = true;
             quit();
@@ -481,7 +500,7 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({open_command, save_command, save_as_command, collect_command,
+        commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
                            launch_command, duplicate_command, delete_command,
                            settings_command, undo_command, redo_command,
@@ -495,6 +514,10 @@ public:
                                    : GridModel::Selection::Kind::none;
         using Kind = GridModel::Selection::Kind;
         switch (id) {
+        case new_command:
+            info.setInfo("New", "Starts a new Project", "File", 0);
+            info.addDefaultKeypress('n', command);
+            break;
         case open_command:
             info.setInfo("Open...", "Opens a Project folder", "File", 0);
             info.addDefaultKeypress('o', command);
@@ -577,7 +600,22 @@ public:
 
     bool perform(const InvocationInfo& info) override
     {
+        // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
+        case new_command:
+        case open_command:
+        case save_command:
+        case save_as_command:
+        case collect_command:
+            finish_typing();
+            break;
+        default:
+            break;
+        }
+        switch (info.commandID) {
+        case new_command:
+            (void)guard_->request([this] { start_new(); });
+            return true;
         case open_command:
             choose_project_to_open();
             return true;
@@ -726,7 +764,7 @@ private:
             if (settings_window_ == nullptr) {
                 update_midi_ports();
                 settings_window_ = std::make_unique<SettingsWindow>(
-                    "Settings", *commands_.getKeyMappings(), audio_.make_settings_page(),
+                    "Settings", *window_, *commands_.getKeyMappings(), audio_.make_settings_page(),
                     std::make_unique<MidiPortSettingsPage>(*midi_ports_),
                     std::make_unique<PluginSettingsPage>(*plugin_settings_),
                     std::make_unique<GeneralSettingsPage>(
@@ -774,7 +812,7 @@ private:
             if (history_window_ == nullptr) {
                 history_model_ = std::make_unique<HistoryModel>(*session_);
                 history_window_ = std::make_unique<HistoryWindow>(
-                    "History", *commands_.getKeyMappings(), *history_model_,
+                    "History", *window_, *commands_.getKeyMappings(), *history_model_,
                     [this] { commands_.commandStatusChanged(); });
             }
             history_window_->bring_forward();
@@ -912,6 +950,33 @@ private:
         return file_of(session_->project().folder()).getParentDirectory();
     }
 
+    // Until its first Save As, a new Project keeps the media it imports (AUD-2)
+    // in a new folder in the temporary directory.
+    static juce::File make_scratch_folder()
+    {
+        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getNonexistentChildFile("Evenflow Project", "", false);
+        (void)folder.createDirectory();
+        return folder;
+    }
+
+    // File > New, once nothing of the open Project can be lost.
+    void start_new()
+    {
+        window_->hide_project();
+        std::string error;
+        try {
+            const juce::File folder = make_scratch_folder();
+            session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            // The last one's media are of a Project given up, or saved elsewhere.
+            (void)std::exchange(scratch_folder_, folder).deleteRecursively();
+        } catch (const std::exception& problem) {
+            error = std::string("Could not start a new Project: ") + problem.what();
+        }
+        window_->show_project();
+        report_project_error(error);
+    }
+
     void choose_project_to_open()
     {
         chooser_ = std::make_unique<juce::FileChooser>("Open a Project folder", start_folder(),
@@ -984,9 +1049,7 @@ private:
         }
         // The opened Project, or, if it could not be opened, the one before.
         window_->show_project();
-        if (!error.empty()) {
-            report_project_error(error);
-        }
+        report_project_error(error);
     }
 
     void save()
@@ -1068,6 +1131,8 @@ private:
     static constexpr int edits_milliseconds = 30;
     static constexpr engine::Problem preferences_problem{engine::ProblemKind::preferences, 0, 0};
 
+    // Before everything that shows, which uses it.
+    AppLookAndFeel look_;
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
@@ -1102,6 +1167,9 @@ private:
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+    std::unique_ptr<WindowProbe> probe_;
+#endif
     // Who waits for save_chooser_'s folder; empty when nobody does.
     std::function<void(std::optional<std::filesystem::path>)> folder_reply_;
 };
