@@ -164,17 +164,14 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
             model_.reset_clip(*at);
         }
     };
-    const auto map = [this, track](std::string (ModulationModel::*click)(engine::TrackId)) {
-        return [this, track, click] {
-            const std::string message = (modulation_.*click)(track);
-            if (on_message) {
-                on_message(message);
-            }
-        };
+    const auto told = [this](const std::string& message) {
+        if (on_message) {
+            on_message(message);
+        }
     };
-    s.map_volume.onClick = map(&ModulationModel::click_track_volume);
-    s.map_pan.onClick = map(&ModulationModel::click_track_pan);
-    s.map_mute.onClick = map(&ModulationModel::click_track_mute);
+    s.map_volume.onClick = [this, track, told] { told(modulation_.click_track_volume(track)); };
+    s.map_pan.onClick = [this, track, told] { told(modulation_.click_track_pan(track)); };
+    s.map_mute.onClick = [this, track, told] { told(modulation_.click_track_mute(track)); };
     content_->addAndMakeVisible(s.name);
     content_->addAndMakeVisible(s.meter);
     content_->addAndMakeVisible(s.volume);
