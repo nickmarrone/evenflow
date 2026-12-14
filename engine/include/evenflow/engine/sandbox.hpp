@@ -274,7 +274,9 @@ public:
     [[nodiscard]] bool begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
     // Runs `slot` in this block, after the slots added before it: on its own
     // input, or, `chained`, on the output of the slot added just before.
-    void add_to_block(SandboxSlot slot, bool chained) noexcept EVENFLOW_REALTIME;
+    // `reset` has the plugin forget what it heard before, as after silence.
+    void add_to_block(SandboxSlot slot, bool chained,
+                      bool reset = false) noexcept EVENFLOW_REALTIME;
     // Where `slot`'s input goes for this block: `channel` 0 (left) or 1
     // (right), max_block_frames floats. Write the block's frames before
     // submit().
@@ -294,6 +296,12 @@ public:
     // frames as the block.
     [[nodiscard]] const float* output(SandboxSlot slot, std::size_t channel) const noexcept
         EVENFLOW_REALTIME;
+
+    // How many times the plugin in `slot` has begun to put out a signal that is not a
+    // number, or infinite (SIG-5): each such block is silent and the plugin is reset,
+    // and those that follow one another count as one. Only grows, whatever is loaded
+    // in the slot, and wraps. As of the last block that is done.
+    [[nodiscard]] std::uint32_t times_broken(SandboxSlot slot) const noexcept EVENFLOW_REALTIME;
 
     // A mark for the owner of the audio thread: whether it has said, as a
     // problem, that this Sandbox is late and has not caught up since. The

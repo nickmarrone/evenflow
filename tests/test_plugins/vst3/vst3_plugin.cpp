@@ -128,7 +128,17 @@ public:
             core_.deactivate();
         }
         active_ = state != 0;
+        stopped_ = false;
         return AudioEffect::setActive(state);
+    }
+
+    tresult PLUGIN_API setProcessing(Steinberg::TBool state) SMTG_OVERRIDE
+    {
+        if (state != 0 && stopped_) {
+            core_.reset();
+        }
+        stopped_ = state == 0;
+        return Steinberg::kResultOk;
     }
 
     Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE { return core_.latency(); }
@@ -287,6 +297,7 @@ private:
     double sample_rate_ = 44100.0;
     std::uint32_t max_frames_ = 0;
     bool active_ = false;
+    bool stopped_ = false; // it processed since it was activated, and does not now
 };
 
 #ifdef __linux__

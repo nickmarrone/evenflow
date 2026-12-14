@@ -21,6 +21,7 @@
 
 #include "clap_plugin.hpp"
 #include "editor_window.hpp"
+#include "finite.hpp"
 #include "plugin_editor.hpp"
 #include "plugin_instance.hpp"
 #include "sandbox_protocol.hpp"
@@ -109,6 +110,7 @@ public:
         active_ = true;
         sample_rate_ = sample_rate;
         max_frames_ = max_frames;
+        broken_ = false;
         missed_.clear();
         missed_.reserve(Sandbox::event_capacity);
         plugin_ = std::move(plugin);
@@ -326,27 +328,32 @@ public:
     }
 
     // Runs one block from `in` into `out` (two channels each, `frames` long)
-    // with `events`, or writes silence if the plugin is not ready.
-    void process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const PluginEvent* events, std::uint32_t event_count) noexcept
+    // with `events`, or writes silence if the plugin is not ready. With `reset`, the
+    // plugin first forgets what it heard. If what it puts out is not finite, the block
+    // is silent and the plugin is reset (SIG-5); returns whether that is so and was
+    // not in the block before.
+    bool process(std::uint32_t frames, float* const in[2], float* const out[2],
+                 const PluginEvent* events, std::uint32_t event_count, bool reset) noexcept
     {
         std::fill_n(out[0], frames, 0.0f);
         std::fill_n(out[1], frames, 0.0f);
         if (!ready_.load(std::memory_order_acquire)) {
-            return;
+            return false;
         }
         if (pause_requested_.load(std::memory_order_acquire)) {
-            miss(events, event_count);
-            return;
+            miss(events, event_count); // activated again, it is as good as reset
+            return false;
         }
         if (frames == 0 || frames > max_frames_) {
-            return;
+            return false;
         }
         if (!processing_) {
             if (!plugin_->start_processing()) {
-                return;
+                return false;
             }
             processing_ = true;
+        } else if (reset) {
+            plugin_->reset();
         }
         if (!missed_.empty()) {
             // What it missed comes first, at the start of the block.
@@ -355,9 +362,17 @@ public:
             plugin_->process(frames, in, out, missed_.data(),
                              static_cast<std::uint32_t>(missed_.size()));
             missed_.clear();
-            return;
+        } else {
+            plugin_->process(frames, in, out, events, event_count);
         }
-        plugin_->process(frames, in, out, events, event_count);
+        const bool was_broken = broken_;
+        broken_ = !all_finite(out[0], frames) || !all_finite(out[1], frames);
+        if (broken_) {
+            std::fill_n(out[0], frames, 0.0f);
+            std::fill_n(out[1], frames, 0.0f);
+            plugin_->reset();
+        }
+        return broken_ && !was_broken;
     }
 
 private:
@@ -416,6 +431,7 @@ private:
     std::atomic<bool> paused_{false};
     bool active_ = false;      // main thread
     bool processing_ = false;  // audio thread
+    bool broken_ = false;      // audio thread: its last block was not finite
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
     // Audio thread while the plugin is ready: see miss().
@@ -809,8 +825,11 @@ private:
             float* const in[2] = {chained ? previous[0] : slot.input[0],
                                   chained ? previous[1] : slot.input[1]};
             float* const out[2] = {slot.output[0], slot.output[1]};
-            instances_[entry.slot]->process(frames, in, out, slot.events,
-                                            std::min(slot.event_count, Sandbox::event_capacity));
+            const std::uint32_t events = std::min(slot.event_count, Sandbox::event_capacity);
+            if (instances_[entry.slot]->process(frames, in, out, slot.events, events,
+                                                entry.reset != 0)) {
+                shared_.broken[entry.slot].fetch_add(1, std::memory_order_release);
+            }
             previous[0] = out[0];
             previous[1] = out[1];
         }

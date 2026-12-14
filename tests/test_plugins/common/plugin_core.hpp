@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -74,6 +75,7 @@ public:
                 channel.at = 0;
             }
         }
+        mended_ = value(param_break);
         log_.event("activate", {{"sample_rate", sample_rate},
                                 {"max_frames", static_cast<std::int64_t>(max_frames)}});
         log_.flush();
@@ -81,6 +83,18 @@ public:
     void deactivate()
     {
         log_.event("deactivate", {});
+        log_.flush();
+    }
+
+    // The host wants it to forget all that it has heard. Audio thread.
+    void reset()
+    {
+        voices_.fill({});
+        for (DelayedChannel& channel : delayed_) {
+            std::fill(channel.sound.begin(), channel.sound.end(), 0.0f);
+        }
+        mended_ = value(param_break);
+        log_.event("reset", {});
         log_.flush();
     }
 
@@ -136,6 +150,18 @@ public:
     // in and out may be the same buffer.
     void render_effect(std::size_t channel, const float* in, float* out, std::uint32_t count)
     {
+        const double breaks = value(param_break);
+        mended_ = breaks < break_once ? 0.0 : mended_;
+        if (breaks >= break_always || (breaks >= break_once && mended_ != breaks)) {
+            // On one side, and late in the block, so a host has to look at all of it.
+            const float broken = breaks >= break_always ? std::numeric_limits<float>::infinity()
+                                                        : std::numeric_limits<float>::quiet_NaN();
+            std::copy_n(in, count, out);
+            if (channel == 1 && count > 0) {
+                out[count - 1] = broken;
+            }
+            return;
+        }
         const auto gain = static_cast<float>(gain_linear());
         DelayedChannel& delayed = delayed_[channel];
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -204,6 +230,8 @@ private:
     std::array<Voice, 128> voices_{};
     std::array<DelayedChannel, 2> delayed_{};
     std::uint32_t latency_ = 0;
+    // What Break was at as it was last reset or activated: it does that no more.
+    double mended_ = 0.0;
     double sample_rate_ = 44100.0;
 };
 

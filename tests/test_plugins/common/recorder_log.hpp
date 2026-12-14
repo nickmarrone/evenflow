@@ -25,6 +25,8 @@
 //     close
 //     activate      sample_rate, max_frames
 //     deactivate
+//     reset         the host had it forget what it heard: CLAP's reset(), or VST3's
+//                   setProcessing() off and on again while it stays active
 //     note_on       offset note_id port channel key velocity
 //     note_off      offset note_id port channel key velocity
 //     note_choke    offset note_id port channel key              (CLAP)
