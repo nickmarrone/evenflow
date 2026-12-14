@@ -261,13 +261,11 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
         if (track.block.out_left.size() < frames) {
             track.block.out_left.assign(frames, 0.0);
             track.block.out_right.assign(frames, 0.0);
-            track.block.left_gains.assign(frames, 0.0);
-            track.block.right_gains.assign(frames, 0.0);
             track.block.moved.assign(frames, 0.0);
-            track.block.audibles.assign(frames, 0.0);
             track.block.early_left.assign(frames, 0.0);
             track.block.early_right.assign(frames, 0.0);
         }
+        track.strip.reserve_block(frames);
         for (SendNode& send : track.sends) {
             send.reserve_block(frames, device_frames);
         }
@@ -391,7 +389,6 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     // its own buffers (RT-3).
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
-        block.strip = TrackBlock::Strip::silent;
         block.sounds = true;
         GainRamp& moved = track.playing.moved;
         block.moving = !moved.settled();
@@ -400,20 +397,9 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 block.moved[n] = moved.next();
             }
         }
-        // What the strip asks for, this block.
-        const DestinationBlock volume = destinations_.at(track.volume);
-        const DestinationBlock pan = destinations_.at(track.pan);
-        const DestinationBlock mute = destinations_.at(track.mute);
-        const auto heard_at = [&](std::size_t frame) noexcept EVENFLOW_REALTIME {
-            return track.leaving || silenced(mute.at(frame) >= 0.5, block.in_solo, any_solo)
-                       ? 0.0
-                       : 1.0;
-        };
-        const std::size_t audible_frames = track.leaving ? fade_frames : ramp_frames;
-        GainRamp& audible = track.playing.audible;
-        audible.set_target(heard_at(0), audible_frames);
-        // Whether the mute, or a ramp after it, changes anything within the block.
-        const bool audible_moves = !audible.settled() || !mute.steady;
+        const StripGains::Hearing hearing{
+            .let = !track.leaving && !silenced(false, block.in_solo, any_solo),
+            .ramp_frames = track.leaving ? fade_frames : ramp_frames};
 
         track.playing.meter.configure(bus.meter_slot_frames);
         double* const out_left = block.out_left.data();
@@ -429,14 +415,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             track.skip_sound(frames, fade_frames);
             track.chain.skip(destinations_, frames, fade_frames);
             track.delay.skip(frames);
-            if (mute.steady) {
-                audible.advance(frames);
-            } else {
-                for (std::size_t n = 0; n < frames; ++n) {
-                    audible.set_target(heard_at(n), audible_frames);
-                    (void)audible.next();
-                }
-            }
+            track.strip.skip(frames, hearing);
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
             return;
@@ -455,71 +434,23 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             track.delay.process({out_left, out_right}, frames, fade_frames);
         }
 
-        // The strip's gains, the volume's times the pan's, sample by sample while
-        // any of them moves (MOD-13), and the level the track adds, in 64 bits
-        // (SIG-4). The sum it goes into applies them (add_inputs()), and the Sends
-        // what they need of them.
-        block.audible_moves = audible_moves;
-        block.audible = audible.value();
-        if (!audible_moves && audible.value() == 0.0) {
-            // Silenced: the track plays on, unheard.
-            track.playing.meter.add_silence(frames);
-        } else if (!audible_moves && volume.steady && pan.steady) {
-            const PanGains sides = pan_gains(pan.value);
-            const double left_gain = sides.left * volume.value;
-            const double right_gain = sides.right * volume.value;
-            block.strip = TrackBlock::Strip::steady;
-            block.left_gain = left_gain;
-            block.right_gain = right_gain;
-            track.playing.meter.add_each(
-                frames,
-                [=](std::size_t at) noexcept EVENFLOW_REALTIME { return left_gain * out_left[at]; },
-                [=](std::size_t at) noexcept EVENFLOW_REALTIME {
-                    return right_gain * out_right[at];
-                });
-        } else {
-            block.strip = TrackBlock::Strip::moving;
-            double* const left_gains = block.left_gains.data();
-            double* const right_gains = block.right_gains.data();
-            if (pan.steady) {
-                const PanGains sides = pan_gains(pan.value);
-                std::fill_n(left_gains, frames, sides.left);
-                std::fill_n(right_gains, frames, sides.right);
-            } else {
-                for (std::size_t n = 0; n < frames; ++n) {
-                    const PanGains sides = pan_gains(pan.values[n]);
-                    left_gains[n] = sides.left;
-                    right_gains[n] = sides.right;
-                }
-            }
-            const auto scale = [=](auto gain) noexcept EVENFLOW_REALTIME {
-                for (std::size_t n = 0; n < frames; ++n) {
-                    const double by = gain(n);
-                    left_gains[n] *= by;
-                    right_gains[n] *= by;
-                }
-            };
-            if (volume.steady) {
-                scale([&](std::size_t) noexcept EVENFLOW_REALTIME { return volume.value; });
-            } else {
-                scale([&](std::size_t n) noexcept EVENFLOW_REALTIME { return volume.values[n]; });
-            }
-            if (audible_moves) {
-                scale([&](std::size_t n) noexcept EVENFLOW_REALTIME {
-                    audible.set_target(heard_at(n), audible_frames);
-                    block.audibles[n] = audible.next();
-                    return block.audibles[n];
-                });
-            }
+        // The strip's gains, and the level the track adds with them, in 64 bits (SIG-4).
+        // The sum it goes into applies them (add_inputs()), and the Sends what they need
+        // of them.
+        track.strip.work_out(frames, hearing);
+        if (track.strip.state() == StripGains::State::silent) {
+            track.playing.meter.add_silence(frames); // the track plays on, unheard
+        }
+        track.strip.apply([&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
             track.playing.meter.add_each(
                 frames,
                 [=](std::size_t at) noexcept EVENFLOW_REALTIME {
-                    return left_gains[at] * out_left[at];
+                    return left_gain(at) * out_left[at];
                 },
                 [=](std::size_t at) noexcept EVENFLOW_REALTIME {
-                    return right_gains[at] * out_right[at];
+                    return right_gain(at) * out_right[at];
                 });
-        }
+        });
         track.playing.level.publish(track.playing.meter.take());
     };
     for_each_track(bus, tracks_, stage, render_track);
@@ -983,6 +914,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                         DestinationRange::volume());
         node.pan = destinations_.add(TrackPanDestination{track.id}, DestinationRange::pan());
         node.mute = destinations_.add(TrackMuteDestination{track.id}, DestinationRange::mute());
+        node.strip.follow(destinations_, node.volume, node.pan, node.mute);
         // One that is at -inf and stays there is not there at all (SEND-7).
         std::vector<TrackId> sent_to;
         for (const Send& send : track.sends) {
@@ -1327,6 +1259,7 @@ void take_over_each(std::vector<Node>& nodes, std::vector<Node>& before) noexcep
 void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = std::move(old.playing);
+    strip.take_over_from(old.strip);
     old.playing.player = {};
     old.playing.previews = {};
     old.playing.notes = {};

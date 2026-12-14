@@ -173,7 +173,7 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_f
 bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME
 {
     for (const MixRoute* input = into.first_input; input != nullptr; input = input->next) {
-        if (input->from->block.strip != TrackBlock::Strip::silent) {
+        if (input->from->strip.state() != StripGains::State::silent) {
             return true;
         }
     }
@@ -208,21 +208,7 @@ void add_inputs(const MixPlace& into, double* left, double* right, std::size_t f
                 right[n] += part * right_gain(n) * in_right[n];
             }
         };
-        switch (block.strip) {
-        case TrackBlock::Strip::silent: break;
-        case TrackBlock::Strip::steady:
-            add([gain = block.left_gain](std::size_t) noexcept EVENFLOW_REALTIME { return gain; },
-                [gain = block.right_gain](std::size_t) noexcept EVENFLOW_REALTIME { return gain; });
-            break;
-        case TrackBlock::Strip::moving:
-            add([gains = block.left_gains.data()](std::size_t n) noexcept EVENFLOW_REALTIME {
-                    return gains[n];
-                },
-                [gains = block.right_gains.data()](std::size_t n) noexcept EVENFLOW_REALTIME {
-                    return gains[n];
-                });
-            break;
-        }
+        input->from->strip.apply(add);
     }
 }
 

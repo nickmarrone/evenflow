@@ -137,33 +137,32 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
-    if (block.strip == TrackBlock::Strip::silent) {
+    const StripGains& strip = from->strip;
+    if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);
         return;
     }
     const DestinationBlock sent = values->at(level);
     if (sent.steady && pre.settled() && share.settled()
-        && block.strip == TrackBlock::Strip::steady) {
+        && strip.state() == StripGains::State::steady) {
+        const StripGains::Gains gains = strip.at(0);
         const bool before = pre.value() == 1.0;
         const double by = sent.value * share.value();
-        const double left_gain = by * (before ? block.audible : block.left_gain);
-        const double right_gain = by * (before ? block.audible : block.right_gain);
+        const double left_gain = by * (before ? gains.audible : gains.left);
+        const double right_gain = by * (before ? gains.audible : gains.right);
         for (std::size_t n = 0; n < frames; ++n) {
             to_left[n] += left_gain * left[n];
             to_right[n] += right_gain * right[n];
         }
         return;
     }
-    const bool steady = block.strip == TrackBlock::Strip::steady;
     for (std::size_t n = 0; n < frames; ++n) {
         const double by = sent.at(n) * share.next();
         const double part = pre.next();
-        const double audible = block.audible_moves ? block.audibles[n] : block.audible;
-        const double left_strip = steady ? block.left_gain : block.left_gains[n];
-        const double right_strip = steady ? block.right_gain : block.right_gains[n];
-        to_left[n] += by * (part * audible + (1.0 - part) * left_strip) * left[n];
-        to_right[n] += by * (part * audible + (1.0 - part) * right_strip) * right[n];
+        const StripGains::Gains gains = strip.at(n);
+        to_left[n] += by * (part * gains.audible + (1.0 - part) * gains.left) * left[n];
+        to_right[n] += by * (part * gains.audible + (1.0 - part) * gains.right) * right[n];
     }
 }
 
