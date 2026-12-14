@@ -4,13 +4,12 @@
 
 #include <evenflow/engine/resample.hpp>
 
-#include "mix_routes.hpp"
+#include "block_renderer.hpp"
 #include "plugin_state.hpp"
 #include "render_graph.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -23,15 +22,15 @@
 namespace evenflow::engine {
 
 Engine::Engine()
-    : live_midi_(std::make_unique<LiveMidi>()),
-      block_sandboxes_(std::make_unique<BlockSandboxes>())
+    : block_renderer_(std::make_unique<BlockRenderer>()),
+      live_midi_(std::make_unique<LiveMidi>())
 {
 }
 
 Engine::Engine(PerformanceMonitor::Clock clock)
     : performance_(clock),
-      live_midi_(std::make_unique<LiveMidi>()),
-      block_sandboxes_(std::make_unique<BlockSandboxes>())
+      block_renderer_(std::make_unique<BlockRenderer>()),
+      live_midi_(std::make_unique<LiveMidi>())
 {
 }
 
@@ -78,16 +77,11 @@ void Engine::prepare(const AudioFormat& format)
         graph.clear_delays();
     });
     // The render threads start, or more of them, if more are asked for.
-    const std::size_t threads = render_threads_ != 0 ? render_threads_ : default_render_threads();
-    if (pool_ == nullptr || pool_->threads() < threads) {
-        pool_.reset();
-        pool_ = std::make_unique<WorkerPool>(threads);
-    }
-    pool_->limit(threads);
-    if (format.realtime) {
-        pool_->make_realtime(std::chrono::nanoseconds(std::llround(
-            1.0e9 * static_cast<double>(std::max(format.max_block_frames, 1U)) / rate)));
-    }
+    block_renderer_->prepare({.sample_rate = rate,
+                              .block_frames = format.max_block_frames,
+                              .realtime = format.realtime,
+                              .fade_frames = fade_frames_,
+                              .ramp_frames = ramp_frames_});
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {
@@ -97,15 +91,12 @@ void Engine::prepare(const AudioFormat& format)
 
 void Engine::set_render_threads(std::size_t threads)
 {
-    render_threads_ = std::min(threads, WorkerPool::max_threads);
-    if (pool_ != nullptr) {
-        pool_->limit(render_threads_ != 0 ? render_threads_ : default_render_threads());
-    }
+    block_renderer_->set_render_threads(threads);
 }
 
 std::size_t Engine::render_threads() const noexcept
 {
-    return pool_ != nullptr ? pool_->active_threads() : 1;
+    return block_renderer_->render_threads();
 }
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
@@ -179,8 +170,6 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     // The transport runs whether or not anything plays (TR-1).
     const TransportBlock transport =
         transport_.process(block.frames, follow_clock(block, current));
-    // How far stretched clips move on in their clips with each frame (AUD-10).
-    ticks_per_frame_ = transport.rate().ticks_per_sample();
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -236,7 +225,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             capacity == 0 ? std::size_t{block.frames} - done
                           : std::min(capacity, std::size_t{block.frames} - done);
         if (capacity != 0) {
-            render(transport, done, count);
+            std::size_t late = block_renderer_->render(graphs_, transport, done, count,
+                                                       left_.data(), right_.data());
+            for (; late != 0; --late) {
+                post_problem({ProblemKind::sandbox_late, 0, 0});
+            }
+            graphs_.rendered(count);
             // The metronome follows the signature of the graph in play (TR-5).
             metronome_.render(transport,
                               current != nullptr ? current->time_signature() : TimeSignature{},
@@ -675,7 +669,7 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 
 void Engine::set_plugin_hosting(PluginHosting hosting)
 {
-    plugin_wait_.store(hosting.wait ? hosting.wait->count() : -1, std::memory_order_relaxed);
+    block_renderer_->set_plugin_wait(hosting.wait);
     plugins_.set_hosting(std::move(hosting));
     if (compiled_project_) {
         compile(*compiled_project_);
@@ -1041,165 +1035,6 @@ void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
     while (const auto lfo = retriggers_.try_pop()) {
         if (RenderGraph* const graph = graphs_.playing()) {
             graph->retrigger(*lfo);
-        }
-    }
-}
-
-namespace {
-
-// Plays chains of plugins round by round (see render_graph.hpp): `send(round)`
-// hands every chain's run of the round to its Sandbox and returns whether a
-// later round has work; every Sandbox with work in a round is begun and handed
-// its blocks before any is waited for, so they run at once. Then each is waited
-// for against one deadline for all the rounds, `wait` from the first submit;
-// `late(round, sandbox)` is told of one that misses it. Returns what is left of
-// `wait`, for further chains in the block.
-//
-// A chain in one Sandbox is done in the first round; one across Sandboxes takes a
-// round for each run of consecutive plugins in one Sandbox, so a block costs the
-// longest chain's rounds, never a block of latency. The set of Sandboxes is
-// gathered in a fixed array as the chains ask for them: nothing here allocates
-// (RT-1).
-template <class Send, class Late>
-std::chrono::nanoseconds run_rounds(BlockSandboxes& sandboxes, std::chrono::nanoseconds wait,
-                                    Send&& send, Late&& late) noexcept EVENFLOW_REALTIME
-{
-    using Clock = std::chrono::steady_clock;
-    Clock::time_point deadline{};
-    const auto left = [&]() noexcept EVENFLOW_REALTIME {
-        return std::max(std::chrono::duration_cast<std::chrono::nanoseconds>(deadline
-                                                                             - Clock::now()),
-                        std::chrono::nanoseconds::zero());
-    };
-    for (std::uint32_t round = 0;; ++round) {
-        sandboxes.begin_round();
-        const bool more = send(round);
-        for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
-            if (turn.open) {
-                turn.sandbox->submit();
-            }
-        }
-        if (round == 0) {
-            deadline = Clock::now() + wait;
-        }
-        for (BlockSandboxes::Turn& turn : sandboxes.turns()) {
-            if (turn.open && !turn.sandbox->wait(left())) {
-                // Silence from the chains that ran in it, not a stalled block (PLG-12).
-                turn.late = true;
-                late(round, *turn.sandbox);
-            }
-        }
-        if (!more) {
-            return left();
-        }
-    }
-}
-
-} // namespace
-
-void Engine::render(const TransportBlock& transport, std::size_t first,
-                    std::size_t frames) noexcept EVENFLOW_REALTIME
-{
-    std::fill_n(left_.data(), frames, 0.0);
-    std::fill_n(right_.data(), frames, 0.0);
-
-    const MixBus bus{.left = left_.data(),
-                     .right = right_.data(),
-                     .pool = pool_.get(),
-                     .meter_slot_frames = meter_slot_frames_};
-    // What modulates, and every value it moves, before anything uses one.
-    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
-        graph.follow_solo();
-    });
-    // Solo is decided by the graph in play; a track that an edit removed fades
-    // out in a replaced graph with the mute and solo it had.
-    RenderGraph* const current = graphs_.playing();
-    const bool any_solo = current != nullptr && current->any_solo();
-
-    // The plugins are waited for at most this long in the block, all together.
-    BlockSandboxes& sandboxes = *block_sandboxes_;
-    sandboxes.begin_block(static_cast<std::uint32_t>(frames));
-    const std::int64_t limit = plugin_wait_.load(std::memory_order_relaxed);
-    const double half_block = 0.5e9 * static_cast<double>(frames) * seconds_per_frame_;
-    std::chrono::nanoseconds wait{limit >= 0 ? limit : std::llround(half_block)};
-
-    route_mix();
-    // A Group needs the sound of what is in it, so the tracks take their turns
-    // (GRP-1). A graph being replaced plays on only what is fading out in it.
-    for (std::size_t stage = 0; stage < mix_stages_; ++stage) {
-        // The tracks' clips render, and each chain is told whether it can play.
-        bool any = false;
-        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            any = graph.prepare_plugins(stage, bus, frames, fade_frames_, ticks_per_frame_) || any;
-        });
-        if (any) {
-            wait = run_rounds(
-                sandboxes, wait,
-                [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                    bool more = false;
-                    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                        more = graph.send_plugins(stage, round, sandboxes, first, frames,
-                                                  fade_frames_)
-                               || more;
-                    });
-                    return more;
-                },
-                [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
-                    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                        graph.plugins_late(stage, round, late);
-                    });
-                });
-        }
-        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            graph.mix_tracks(stage, bus, frames, any_solo, fade_frames_, ramp_frames_,
-                             ticks_per_frame_);
-        });
-    }
-    // Main's effects need the whole sum, so they come after it (MIX-7).
-    if (current != nullptr) {
-        add_inputs(current->main_node(), bus.left, bus.right, frames);
-        if (current->prepare_main(bus, frames, fade_frames_)) {
-            (void)run_rounds(
-                sandboxes, wait,
-                [&](std::uint32_t round) noexcept EVENFLOW_REALTIME {
-                    return current->send_main(round, sandboxes, first, frames, fade_frames_);
-                },
-                [&](std::uint32_t round, const Sandbox& late) noexcept EVENFLOW_REALTIME {
-                    current->main_late(round, late);
-                });
-        }
-        current->finish_main(bus, frames, fade_frames_);
-    }
-    report_sandboxes(frames);
-    graphs_.rendered(frames);
-}
-
-void Engine::route_mix() noexcept EVENFLOW_REALTIME
-{
-    std::array<RenderGraph*, GraphsInPlay<RenderGraph>::replaced_capacity + 1> graphs{};
-    std::size_t count = 0;
-    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graphs[count++] = &graph;
-    });
-    if (count == 0 || (count == 1 && graphs[0]->routed_alone)) {
-        return; // the routes within one graph never change
-    }
-    mix_stages_ = connect_mix({graphs.data(), count});
-    graphs[0]->routed_alone = count == 1;
-}
-
-void Engine::report_sandboxes(std::size_t frames) noexcept EVENFLOW_REALTIME
-{
-    // Each Sandbox is reported once as late, until it has caught up.
-    const double seconds = static_cast<double>(frames) * seconds_per_frame_;
-    for (const BlockSandboxes::Turn& turn : block_sandboxes_->turns()) {
-        turn.sandbox->count_block(turn.late, seconds);
-        if (!turn.late) {
-            turn.sandbox->set_late_reported(false);
-        } else if (!turn.sandbox->late_reported()) {
-            turn.sandbox->set_late_reported(true);
-            post_problem({ProblemKind::sandbox_late, 0, 0});
         }
     }
 }
