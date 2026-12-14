@@ -18,7 +18,6 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
-#include <evenflow/engine/worker_pool.hpp>
 
 #include <array>
 #include <atomic>
@@ -36,7 +35,7 @@ namespace evenflow::engine {
 
 class RenderGraph;
 class LiveMidi;
-class BlockSandboxes;
+class BlockRenderer;
 class StretcherPool;
 struct PitchSetting;
 struct TrackNode;
@@ -580,15 +579,6 @@ private:
     void apply_retriggers() noexcept EVENFLOW_REALTIME;
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
-    // `first`: where in the device block the frames begin.
-    void render(const TransportBlock& transport, std::size_t first, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
-    // Makes the routes between the tracks of all the graphs that sound, unless they
-    // are still as they were (mix_routes.hpp).
-    void route_mix() noexcept EVENFLOW_REALTIME;
-    // Counts the `frames` frames for every Sandbox that had work in them, and
-    // posts the ones that missed them.
-    void report_sandboxes(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;
@@ -644,17 +634,14 @@ private:
     // Set by set_plugin_state_folders(); empty: the Project's own.
     std::vector<std::filesystem::path> plugin_state_folders_;
     std::vector<DeviceId> plugin_state_failures_;
-    // The longest wait for the Sandbox in a block, in nanoseconds; -1 for half
-    // the block (PluginHosting::wait).
-    std::atomic<std::int64_t> plugin_wait_{-1};
 
     std::size_t compensated_latency_ = 0; // UI thread
 
     // What update() compiled, on its way to the audio thread, playing, and on its
     // way back.
     GraphsInPlay<RenderGraph> graphs_;
-    // How many stages the tracks render in (mix_routes.hpp).
-    std::size_t mix_stages_ = 0;
+    // Renders them into left_ and right_, a block at a time.
+    std::unique_ptr<BlockRenderer> block_renderer_;
 
     // Audio thread only (and prepare(), while no block is processed).
     // Launches that arrived in a block where the transport was stopped, kept
@@ -666,7 +653,6 @@ private:
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;
-    // Audio thread: the Sandboxes with work in the device block being rendered.
     // Audio thread only once prepared: what came in on the MIDI input ports.
     std::unique_ptr<LiveMidi> live_midi_;
     // Audio thread only once prepared: what each MIDI output port is still to
@@ -680,18 +666,10 @@ private:
     // Its messages in the block, as late as the port's offset makes them (SYNC-3).
     MidiBuffer clock_messages_;
     MidiDelay clock_delay_;
-    std::unique_ptr<BlockSandboxes> block_sandboxes_;
-    // Audio thread: the ticks one frame lasts at the tempo of the block being
-    // rendered.
-    double ticks_per_frame_ = 0.0;
-    std::vector<double> left_;
+    std::vector<double> left_; // Main's sum
     std::vector<double> right_;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
-    // The threads the tracks render on (RT-3), started by prepare(); the
-    // count asked for by set_render_threads() (0: the default).
-    std::unique_ptr<WorkerPool> pool_;
-    std::size_t render_threads_ = 0;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;

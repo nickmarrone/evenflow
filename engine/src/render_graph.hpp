@@ -44,7 +44,7 @@
 // Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
 // MIDI Track's Instrument and the effects after it. Each block, every track
 // with a chain of plugins hands it its audio, or its Instrument its notes
-// (PLG-24), first (prepare_plugins()); the engine then runs the chains in
+// (PLG-24), first (prepare_plugins()); the BlockRenderer then runs the chains in
 // rounds (send_plugins()). A chain is cut into runs of consecutive plugins in
 // one Sandbox, fixed when the graph is compiled; round n hands the n-th run of
 // every chain to its Sandbox, every Sandbox with work in the round is submitted
