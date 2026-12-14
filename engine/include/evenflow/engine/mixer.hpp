@@ -31,6 +31,8 @@ struct MixerStrip {
     double pan = 0.0;
     bool mute = false; // MIX-3
     bool solo = false; // MIX-4
+    // A Return's: it is not silenced by another track's solo (MIX-13).
+    bool solo_safe = false;
 
     friend bool operator==(const MixerStrip&, const MixerStrip&) = default;
 };
