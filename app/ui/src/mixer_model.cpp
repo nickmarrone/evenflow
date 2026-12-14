@@ -29,6 +29,15 @@ std::vector<engine::TrackId> MixerModel::track_ids() const
     return ids;
 }
 
+std::vector<engine::TrackId> MixerModel::shown_track_ids() const
+{
+    std::vector<engine::TrackId> ids;
+    for (const std::size_t position : project_.shown_tracks()) {
+        ids.push_back(project_.tracks()[position].id);
+    }
+    return ids;
+}
+
 std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) const
 {
     const auto& tracks = project_.tracks();

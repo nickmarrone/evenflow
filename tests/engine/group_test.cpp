@@ -393,6 +393,57 @@ TEST_CASE("A Project with Groups saves and reopens identically", "[engine][GRP-1
     CHECK(project_document(project) == document);
 }
 
+TEST_CASE("A folded Group hides what it holds, and stays folded in the document",
+          "[engine][GRP-5][PRJ-2]")
+{
+    Nested nested;
+    Project& project = nested.project;
+    using Shown = std::vector<std::size_t>;
+    CHECK(project.shown_tracks() == Shown{0, 1, 2, 3, 4, 5});
+    const std::string unfolded = project_document(project);
+    const ProjectSnapshot snapshot = project.snapshot();
+
+    project.set_folded(nested.hats, true);
+    CHECK(project.is_folded(nested.hats));
+    CHECK(project.shown_tracks() == Shown{0, 1, 2, 3, 5});
+    project.set_folded(nested.drums, true);
+    CHECK(project.shown_tracks() == Shown{0, 1, 5});
+
+    // It is how the Project is looked at: undo leaves it alone.
+    CHECK(project.snapshot() == snapshot);
+    project.remove_track(nested.drums);
+    CHECK(project.shown_tracks() == Shown{0, 1});
+    project.restore(snapshot);
+    CHECK(project.shown_tracks() == Shown{0, 1, 5});
+
+    const Project opened = reopened(project);
+    CHECK(opened.is_folded(nested.hats));
+    CHECK(opened.shown_tracks() == Shown{0, 1, 5});
+    CHECK(project_document(opened) == project_document(project));
+
+    // The copy of a folded Group is folded as it is, and so is one in it.
+    const TrackId copy = project.duplicate_track(nested.drums);
+    CHECK(project.shown_tracks() == Shown{0, 1, 5, 9});
+    project.set_folded(copy, false);
+    CHECK(project.shown_tracks() == Shown{0, 1, 5, 6, 7, 9});
+    project.remove_track(copy);
+
+    project.set_folded(nested.drums, false);
+    project.set_folded(nested.hats, false);
+    CHECK_FALSE(project.is_folded(nested.drums));
+    CHECK_THAT(project_document(project), !ContainsSubstring("folded"));
+
+    CHECK_THROWS_AS(project.set_folded(nested.kick, true), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_folded(TrackId{999}, true), std::out_of_range);
+    std::string document = unfolded;
+    const std::size_t at = document.find("\"name\": \"kick\"");
+    REQUIRE(at != std::string::npos);
+    document.insert(at, "\"folded\": true, ");
+    CHECK_THROWS_MATCHES(read_project_document(document, project.folder()), std::runtime_error,
+                         MessageMatches(ContainsSubstring("line ")
+                                        && ContainsSubstring("only a Group is folded")));
+}
+
 TEST_CASE("A document whose Groups make no sense is refused, naming the line", "[engine][GRP-1]")
 {
     Nested nested;

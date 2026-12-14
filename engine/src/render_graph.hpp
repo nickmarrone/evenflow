@@ -467,6 +467,17 @@ struct TrackNode {
     // The track goes on in a newer graph: here it is silent, unless it is `leaving`.
     bool gone_on = false;
 
+    // Whether it is that track, or in that Group, or in one that is.
+    [[nodiscard]] bool is_or_is_in(TrackId track) const noexcept EVENFLOW_REALTIME
+    {
+        for (const TrackNode* node = this; node != nullptr; node = node->group) {
+            if (node->id == track) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Where its sound goes: the Group it is in, or Main.
     [[nodiscard]] TrackId output() const noexcept EVENFLOW_REALTIME
     {
@@ -699,11 +710,15 @@ public:
     // for an id the graph does not have.
     void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
-    // With the Project's launch quantization (GRID-3).
+    // With the Project's launch quantization (GRID-3). A Group's tracks too
+    // (GRP-6).
     void stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // As one action (GRID-10, GRID-11): every launch and stop waits for the same
     // boundary, with the Project's launch quantization.
     void launch_scene(SceneId scene, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
+    // Only of the tracks in this Group (GRP-6).
+    void launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -828,6 +843,10 @@ public:
     // volume (MIX-7).
     void apply_main_volume(double* left, double* right, std::size_t frames,
                            std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+
+    // Launches the Scene's row, or with `group` what it has of that Group's tracks.
+    void launch_row(SceneId scene, std::optional<TrackId> group,
+                    std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;

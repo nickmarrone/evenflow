@@ -6,6 +6,7 @@
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -707,6 +708,151 @@ TEST_CASE("Tracks are dragged within a Group, into one and out of it", "[app][GR
         CHECK(project_document(rig.app.project) == before);
         CHECK_FALSE(rig.editor->history().can_undo());
     }
+}
+
+TEST_CASE("A folded Group hides its tracks, which is no edit and changes nothing heard",
+          "[app][GRP-5][UI-30]")
+{
+    using evenflow::app::grid_layout::ColumnPart;
+    using evenflow::app::grid_layout::ColumnPoint;
+    using Kind = GridModel::Selection::Kind;
+    using Shown = std::vector<std::size_t>;
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    evenflow::app::MixerModel mixer(*rig.editor, rig.app.engine);
+    CHECK(grid.shown_tracks() == Shown{0, 1, 2, 3, 4, 5});
+    CHECK(grid.groups_over(rig.at(rig.hat)) == Shown{1, 3});
+    CHECK(grid.groups_over(rig.at(rig.drums)) == Shown{1});
+    CHECK(grid.groups_over(rig.at(rig.bass)).empty());
+
+    grid.fold(rig.at(rig.drums), true);
+    CHECK(grid.is_folded(rig.at(rig.drums)));
+    CHECK_FALSE(grid.is_folded(rig.at(rig.hats)));
+    CHECK(grid.shown_tracks() == Shown{0, 1, 5});
+    CHECK(mixer.shown_track_ids() == std::vector{rig.audio, rig.drums, rig.bass});
+    CHECK_FALSE(rig.editor->history().can_undo());
+
+    SECTION("what was selected in it gives way to the Group")
+    {
+        grid.fold(rig.at(rig.drums), false);
+        grid.select_slot(rig.at(rig.hat), 2);
+        grid.fold(rig.at(rig.hats), true);
+        CHECK(grid.selection() == GridModel::Selection{Kind::empty_slot, rig.at(rig.hats), 2});
+        rig.select({rig.kick, rig.audio});
+        grid.fold(rig.at(rig.drums), true);
+        CHECK(grid.selected_tracks() == Shown{0, 1});
+        rig.select({rig.bass});
+        grid.fold(rig.at(rig.drums), true);
+        CHECK(grid.selected_tracks() == Shown{5});
+    }
+    SECTION("from one track to another, what is hidden is not selected by itself")
+    {
+        grid.select_track(rig.at(rig.audio));
+        grid.select_tracks_to(rig.at(rig.bass));
+        CHECK(grid.selected_tracks() == Shown{0, 1, 5});
+    }
+    SECTION("a track dropped after it goes past what it holds, and one into it is hidden")
+    {
+        const ColumnPoint after{rig.at(rig.drums), ColumnPart::right_edge};
+        CHECK(grid.track_drop(rig.at(rig.audio), after)->position == 5);
+        grid.drop_track(rig.at(rig.audio), after);
+        CHECK(rig.outline() == Outline{"Drums", ".Kick", ".Hats", "..Hat", "Audio 1", "Bass"});
+        grid.select_track(rig.at(rig.audio));
+        grid.drop_track(rig.at(rig.audio), ColumnPoint{rig.at(rig.drums), ColumnPart::middle});
+        CHECK(rig.outline() == Outline{"Drums", ".Kick", ".Hats", "..Hat", ".Audio 1", "Bass"});
+        CHECK(grid.selected_tracks() == Shown{rig.at(rig.drums)});
+        (void)rig.editor->undo();
+        CHECK(grid.is_folded(rig.at(rig.drums)));
+    }
+    SECTION("only a Group folds")
+    {
+        grid.fold(rig.at(rig.bass), true);
+        CHECK_FALSE(grid.is_folded(rig.at(rig.bass)));
+        CHECK(grid.shown_tracks() == Shown{0, 1, 5});
+    }
+}
+
+TEST_CASE("Folding a Group changes nothing that is heard", "[app][GRP-5]")
+{
+    const auto render = [](bool fold) {
+        Grouped rig;
+        GridModel& grid = rig.grid();
+        const auto file = rig.app.sources.write(
+            "level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+        REQUIRE(grid.import_file(rig.at(rig.kick), 0, file).empty());
+        OfflineRenderer renderer(rig.app.engine, stereo);
+        grid.launch(rig.at(rig.drums), 0);
+        auto samples = renderer.render(640)[0];
+        if (fold) {
+            grid.fold(rig.at(rig.drums), true);
+        }
+        const auto after = renderer.render(640)[0];
+        samples.insert(samples.end(), after.begin(), after.end());
+        return samples;
+    };
+    const auto samples = render(true);
+    CHECK(samples.back() > 0.1f);
+    CHECK(samples == render(false));
+}
+
+TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops them",
+          "[app][GRP-6][UI-20]")
+{
+    using Kind = GridModel::Selection::Kind;
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const auto file = rig.app.sources.write(
+        "level.wav", float_wav_file(48000, {std::vector<float>(480'000, 0.5f)}));
+    const std::size_t kick = rig.at(rig.kick);
+    const std::size_t hat = rig.at(rig.hat);
+    const std::size_t drums = rig.at(rig.drums);
+    const std::size_t hats = rig.at(rig.hats);
+    REQUIRE(grid.import_file(kick, 0, file).empty());
+    REQUIRE(grid.create_midi_clip(hat, 0).empty());
+    REQUIRE(grid.import_file(kick, 1, file).empty());
+    REQUIRE(grid.import_file(rig.at(rig.audio), 2, file).empty());
+    grid.set_track_colour(drums, evenflow::engine::Colour{1, 2, 3});
+
+    CHECK(grid.slot(drums, 0).filled);
+    CHECK(grid.slot(drums, 0).name == "2 clips");
+    CHECK(grid.slot(drums, 0).colour == evenflow::engine::Colour{1, 2, 3});
+    CHECK(grid.slot(hats, 0).name == "1 clip");
+    CHECK(grid.slot(drums, 1).filled);
+    CHECK_FALSE(grid.slot(hats, 1).filled);
+    CHECK_FALSE(grid.slot(drums, 2).filled);
+
+    OfflineRenderer renderer(rig.app.engine, stereo);
+    grid.launch(drums, 0);
+    (void)renderer.render(640);
+    CHECK(grid.slot(kick, 0).playing);
+    CHECK(grid.slot(hat, 0).playing);
+    CHECK(grid.slot(drums, 0).playing);
+    CHECK(grid.slot(hats, 0).playing);
+    CHECK_FALSE(grid.slot(drums, 1).playing);
+
+    // An empty Slot among them stops its track, as a Scene does.
+    grid.launch(drums, 1);
+    (void)renderer.render(1000);
+    CHECK_FALSE(grid.slot(drums, 0).playing);
+    CHECK(grid.slot(drums, 1).playing);
+    CHECK_FALSE(grid.slot(hat, 0).playing);
+
+    // Where they wait for a boundary, so does the Group's.
+    grid.set_launch_quantization({.grid = QuantizationGrid::eight_bars});
+    grid.select_slot(drums, 0);
+    CHECK(grid.selection().kind == Kind::empty_slot); // it holds no clip to edit
+    CHECK(grid.launch_selection());
+    (void)renderer.render(64);
+    CHECK(grid.slot(drums, 0).pending);
+    CHECK(grid.slot(drums, 1).playing);
+    CHECK_FALSE(grid.delete_selection());
+    CHECK_FALSE(grid.duplicate_selection());
+
+    grid.set_launch_quantization(LaunchQuantization::none());
+    grid.stop(drums);
+    (void)renderer.render(1000);
+    CHECK_FALSE(grid.slot(kick, 0).pending);
+    CHECK_FALSE(grid.slot(kick, 1).playing);
 }
 
 TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[app][GRID-6][GRID-12]")

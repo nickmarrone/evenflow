@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -20,7 +21,13 @@ namespace {
 namespace layout = grid_layout;
 
 constexpr int refreshes_per_second = 30;
-constexpr int header_top = 4;
+// The bars of the Groups that a column is in come above its name: the outermost
+// at the top, and as many as there is room for.
+constexpr int header_top = 12;
+constexpr int bar_top = 2;
+constexpr int bar_step = 3;
+constexpr std::size_t bars_shown = 3;
+constexpr int fold_width = 20;
 constexpr int name_height = 24;
 constexpr int stop_height = 26;
 constexpr int header_height = header_top + name_height + layout::gap + stop_height + layout::gap;
@@ -58,6 +65,43 @@ juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour
 
 } // namespace
 
+// Folds a Group and unfolds it: a triangle, which points down at what is shown
+// and to the right when that is folded away.
+class GridView::FoldButton final : public juce::Button {
+public:
+    FoldButton() : juce::Button("Fold") {}
+
+    void show(const juce::String& group, bool folded)
+    {
+        const juce::String title = (folded ? "Unfold " : "Fold ") + group;
+        if (title != getTitle()) {
+            setTitle(title);
+            setTooltip(folded ? "Shows the tracks in this Group" : "Hides the tracks in this Group");
+        }
+        if (std::exchange(folded_, folded) != folded) {
+            repaint();
+        }
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto box = getLocalBounds().toFloat().withSizeKeepingCentre(10.0f, 10.0f);
+        juce::Path triangle;
+        if (folded_) {
+            triangle.addTriangle(box.getTopLeft(), box.getBottomLeft(),
+                                 {box.getRight(), box.getCentreY()});
+        } else {
+            triangle.addTriangle(box.getTopLeft(), box.getTopRight(),
+                                 {box.getCentreX(), box.getBottom()});
+        }
+        g.setColour(juce::Colours::white.withAlpha(over || down ? 1.0f : 0.75f));
+        g.fillPath(triangle);
+    }
+
+    bool folded_ = false;
+};
+
 // ---- The three scrolled parts ----------------------------------------------
 
 // The track names and Stop controls.
@@ -69,12 +113,18 @@ public:
     {
         const auto clip = g.getClipBounds();
         g.setFont(juce::FontOptions(14.0f));
-        for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
-            const auto cell = juce::Rectangle<int>(layout::column_x(track), header_top,
+        const auto columns = owner_.columns();
+        for (std::size_t column = 0; column < columns.size(); ++column) {
+            const std::size_t track = columns[column];
+            const auto cell = juce::Rectangle<int>(layout::column_x(column), header_top,
                                                    layout::column_width, name_height);
-            if (!cell.intersects(clip)) {
+            if (!cell.withTop(0).withWidth(cell.getWidth() + layout::gap).intersects(clip)) {
                 continue;
             }
+            const auto next = column + 1 < columns.size()
+                                  ? owner_.model_.groups_over(columns[column + 1])
+                                  : std::vector<std::size_t>{};
+            paint_groups(g, column, owner_.model_.groups_over(track), next);
             g.setColour(colour_or(owner_.model_.track_colour(track), juce::Colours::dimgrey));
             g.fillRoundedRectangle(cell.toFloat(), 3.0f);
             if (owner_.model_.is_track_selected(track)) {
@@ -83,6 +133,9 @@ public:
             }
             g.setColour(juce::Colours::white);
             auto text = cell.reduced(6, 0);
+            if (owner_.model_.is_group(track)) {
+                text.setLeft(cell.getX() + fold_width); // its fold button is there
+            }
             g.setColour(juce::Colours::white.withAlpha(0.65f));
             g.setFont(juce::FontOptions(11.0f));
             g.drawText(kind_of(owner_.model_, track), text.removeFromRight(36),
@@ -104,18 +157,21 @@ public:
         if (!from) {
             return;
         }
-        const auto drop = owner_.model_.track_drop(
-            *from, layout::column_point(owner_.body_point(drag.pointer).x, owner_.tracks_.size()));
+        const auto drop =
+            owner_.model_.track_drop(*from, owner_.track_point(owner_.body_point(drag.pointer).x));
         if (!drop) {
             return;
         }
         // The line where it goes, and the Group that it goes into.
         g.setColour(juce::Colours::yellow);
-        g.fillRect(layout::column_x(drop->position) - layout::gap, header_top, layout::gap,
+        const auto before = static_cast<std::size_t>(std::ranges::count_if(
+            owner_.columns(), [&](std::size_t track) { return track < drop->position; }));
+        g.fillRect(layout::column_x(before) - layout::gap, header_top, layout::gap,
                    header_height - header_top);
         if (drop->group) {
-            if (const auto group = owner_.model_.track_position(*drop->group)) {
-                g.drawRoundedRectangle(juce::Rectangle<int>(layout::column_x(*group), header_top,
+            const auto group = owner_.model_.track_position(*drop->group);
+            if (const auto column = group ? owner_.column_of(*group) : std::nullopt) {
+                g.drawRoundedRectangle(juce::Rectangle<int>(layout::column_x(*column), header_top,
                                                             layout::column_width, name_height)
                                            .toFloat()
                                            .reduced(1.0f),
@@ -128,12 +184,15 @@ public:
     {
         const GridModel& model = owner_.model_;
         std::vector<PaintedPart> parts;
-        for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
+        const auto columns = owner_.columns();
+        for (std::size_t column = 0; column < columns.size(); ++column) {
+            const std::size_t track = columns[column];
             PaintedPart part;
             part.role = "track";
             part.name = text_of(model.track_name(track));
             part.value = kind_of(model, track);
-            part.bounds = {layout::column_x(track), header_top, layout::column_width, name_height};
+            part.bounds = {layout::column_x(column), header_top, layout::column_width,
+                           name_height};
             part.colour = colour_of_part(model.track_colour(track));
             part.selected = model.is_track_selected(track);
             parts.push_back(part);
@@ -205,6 +264,19 @@ public:
     }
 
 private:
+    // A bar for each Group that the column is in, on to the next column if that
+    // is in it too: what belongs together is under one bar (GRP-5).
+    void paint_groups(juce::Graphics& g, std::size_t column, const std::vector<std::size_t>& groups,
+                      const std::vector<std::size_t>& next) const
+    {
+        for (std::size_t n = 0; n < std::min(groups.size(), bars_shown); ++n) {
+            const bool goes_on = n < next.size() && next[n] == groups[n];
+            g.setColour(colour_or(owner_.model_.track_colour(groups[n]), juce::Colours::lightgrey));
+            g.fillRect(layout::column_x(column), bar_top + static_cast<int>(n) * bar_step,
+                       layout::column_width + (goes_on ? layout::gap : 0), bar_step - 1);
+        }
+    }
+
     GridView& owner_;
     bool pressed_among_several_ = false;
 };
@@ -221,13 +293,16 @@ public:
         const auto selection = owner_.model_.selection();
         // A launched clip blinks until its boundary (GRID-5, UI-3).
         const bool blink_on = juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0;
-        for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
-            if (layout::column_x(track) + layout::column_width < clip.getX()
-                || layout::column_x(track) > clip.getRight()) {
+        const auto columns = owner_.columns();
+        for (std::size_t column = 0; column < columns.size(); ++column) {
+            if (layout::column_x(column) + layout::column_width < clip.getX()
+                || layout::column_x(column) > clip.getRight()) {
                 continue;
             }
+            const std::size_t track = columns[column];
+            const bool group = owner_.model_.is_group(track);
             for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
-                const auto cell = owner_.slot_bounds({track, scene});
+                const auto cell = slot_bounds(column, scene);
                 if (!cell.intersects(clip)) {
                     continue;
                 }
@@ -240,11 +315,19 @@ public:
                 if (!slot.filled) {
                     g.setColour(juce::Colours::grey.withAlpha(0.5f));
                     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+                    if (group) {
+                        // Its left edge stops the tracks (GRP-6).
+                        g.drawRect(bounds.withWidth(static_cast<float>(launch_zone))
+                                       .withSizeKeepingCentre(9.0f, 9.0f),
+                                   1.0f);
+                    }
                 } else {
                     // A clip whose file is missing is drained of colour and
                     // outlined in red, so it is not taken for one that plays
                     // (AUD-50, UI-22).
-                    const auto base = colour_or(slot.colour, juce::Colours::steelblue);
+                    // A Group's, which holds no clip itself, is fainter than one.
+                    const auto base = colour_or(slot.colour, juce::Colours::steelblue)
+                                          .withMultipliedAlpha(group ? 0.6f : 1.0f);
                     g.setColour((slot.offline ? base.withSaturation(0.1f).darker(0.4f) : base)
                                     .withMultipliedBrightness(slot.playing ? 1.25f : 0.9f));
                     g.fillRoundedRectangle(bounds, 3.0f);
@@ -267,7 +350,7 @@ public:
                         g.setColour(juce::Colours::seagreen);
                         g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
                     }
-                    if (slot.playing) {
+                    if (slot.playing && !group) {
                         // How far through the clip (UI-3).
                         const auto bar = bounds.reduced(3.0f).removeFromBottom(3.0f);
                         g.setColour(juce::Colours::white.withAlpha(0.8f));
@@ -301,12 +384,13 @@ public:
             return;
         }
         const auto point = owner_.body_point(drag.pointer);
-        if (const auto target = owner_.cell_at(point)) {
+        const auto target = owner_.cell_at(point);
+        if (const auto bounds = target ? owner_.bounds_of(*target) : std::nullopt) {
             const bool fits = !owner_.model_.is_group(target->track)
                               && owner_.model_.is_midi_track(target->track)
                                      == owner_.model_.is_midi_track(*from_track);
             g.setColour(fits ? juce::Colours::yellow : juce::Colours::red);
-            g.drawRoundedRectangle(owner_.slot_bounds(*target).toFloat(), 3.0f, 2.0f);
+            g.drawRoundedRectangle(bounds->toFloat(), 3.0f, 2.0f);
         }
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
@@ -328,7 +412,9 @@ public:
         const bool slot_selected =
             selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
         std::vector<PaintedPart> parts;
-        for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
+        const auto columns = owner_.columns();
+        for (std::size_t column = 0; column < columns.size(); ++column) {
+            const std::size_t track = columns[column];
             for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
                 const auto slot = model.slot(track, scene);
                 PaintedPart part;
@@ -339,7 +425,7 @@ public:
                     part.value = text_of(slot.name) + (slot.offline ? " (offline)" : "");
                     part.colour = colour_of_part(slot.colour);
                 }
-                part.bounds = owner_.slot_bounds({track, scene});
+                part.bounds = slot_bounds(column, scene);
                 part.on = slot.playing;
                 part.pending = slot.pending;
                 part.selected =
@@ -368,15 +454,19 @@ public:
             owner_.show_selection_menu();
             return;
         }
-        if (model.slot(cell->track, cell->scene).filled) {
-            if (event.x - owner_.slot_bounds(*cell).getX() < launch_zone) {
+        if (model.is_group(cell->track)) {
+            // Nothing goes in a Group's Slot (GRP-3), but its tracks' clips are
+            // launched from there (GRP-6).
+            if (on_launch_zone(*cell, event.x)) {
+                model.launch(cell->track, cell->scene);
+            }
+        } else if (model.slot(cell->track, cell->scene).filled) {
+            if (on_launch_zone(*cell, event.x)) {
                 model.launch(cell->track, cell->scene);
             } else {
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
             }
-        } else if (model.is_group(cell->track)) {
-            // Nothing goes in a Group's Slot (GRP-3).
         } else if (model.is_midi_track(cell->track)) {
             // An empty Slot of a MIDI Track makes an empty clip; the menu imports a file.
             owner_.make_midi_clip(*cell);
@@ -412,14 +502,21 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
         const auto cell = owner_.cell_at(event.getPosition());
-        if (cell && !event.mods.isPopupMenu() && owner_.model_.slot(cell->track, cell->scene).filled
-            && event.x - owner_.slot_bounds(*cell).getX() >= launch_zone) {
+        if (cell && !event.mods.isPopupMenu() && !owner_.model_.is_group(cell->track)
+            && owner_.model_.slot(cell->track, cell->scene).filled
+            && !on_launch_zone(*cell, event.x)) {
             owner_.begin_rename({RenameTarget::Kind::clip, owner_.model_.track_id(cell->track),
                                  owner_.model_.scene_id(cell->scene)});
         }
     }
 
 private:
+    [[nodiscard]] bool on_launch_zone(Cell cell, int x) const
+    {
+        const auto bounds = owner_.bounds_of(cell);
+        return bounds && x - bounds->getX() < launch_zone;
+    }
+
     GridView& owner_;
 };
 
@@ -605,15 +702,31 @@ juce::Colour GridView::colour_of(const engine::Colour& colour)
     return {colour.red, colour.green, colour.blue};
 }
 
-juce::Rectangle<int> GridView::slot_bounds(Cell cell) const
+juce::Rectangle<int> GridView::slot_bounds(std::size_t column, std::size_t scene)
 {
-    return {layout::column_x(cell.track), layout::row_y(cell.scene), layout::column_width,
+    return {layout::column_x(column), layout::row_y(scene), layout::column_width,
             layout::slot_height};
 }
 
-std::size_t GridView::tracks_shown() const
+std::optional<juce::Rectangle<int>> GridView::bounds_of(Cell cell) const
 {
-    return std::min(tracks_.size(), model_.track_count());
+    const auto column = column_of(cell.track);
+    return column ? std::optional(slot_bounds(*column, cell.scene)) : std::nullopt;
+}
+
+std::vector<std::size_t> GridView::columns() const
+{
+    auto shown = model_.shown_tracks();
+    shown.resize(std::min(shown.size(), tracks_.size()));
+    return shown;
+}
+
+std::optional<std::size_t> GridView::column_of(std::size_t track) const
+{
+    const auto shown = columns();
+    const auto found = std::ranges::find(shown, track);
+    return found == shown.end() ? std::nullopt
+                                : std::optional(static_cast<std::size_t>(found - shown.begin()));
 }
 
 std::size_t GridView::scenes_shown() const
@@ -623,7 +736,7 @@ std::size_t GridView::scenes_shown() const
 
 std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 {
-    const auto track = layout::column_at(point.x, tracks_shown());
+    const auto track = track_at(point.x);
     const auto scene = layout::row_at(point.y, scenes_shown());
     if (!track || !scene) {
         return std::nullopt;
@@ -633,7 +746,19 @@ std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 
 std::optional<std::size_t> GridView::track_at(int x) const
 {
-    return layout::column_at(x, tracks_shown());
+    const auto shown = columns();
+    const auto column = layout::column_at(x, shown.size());
+    return column ? std::optional(shown[*column]) : std::nullopt;
+}
+
+std::optional<layout::ColumnPoint> GridView::track_point(int x) const
+{
+    const auto shown = columns();
+    auto point = layout::column_point(x, shown.size());
+    if (point) {
+        point->column = shown.at(point->column);
+    }
+    return point;
 }
 
 std::optional<std::size_t> GridView::scene_at(int y) const
@@ -679,6 +804,11 @@ void GridView::update_layout()
     for (std::size_t n = 0; n < stop_buttons_.size(); ++n) {
         stop_buttons_[n].second->setBounds(layout::column_x(n), header_top + name_height + layout::gap,
                                            layout::column_width, stop_height);
+    }
+    for (const auto& [group, button] : fold_buttons_) {
+        const auto column = std::ranges::find(tracks_, group) - tracks_.begin();
+        button->setBounds(layout::column_x(static_cast<std::size_t>(column)), header_top, fold_width,
+                          name_height);
     }
 
     scroll_y_ = layout::clamp_scroll(scroll_y_, content_h, body_h);
@@ -749,9 +879,14 @@ void GridView::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWh
 
 void GridView::reveal_track(std::size_t track)
 {
+    const auto column = column_of(track);
+    if (!column) {
+        return; // it is in a folded Group
+    }
+    const int x = layout::column_x(*column);
     shared_.set_x(layout::clamp_scroll(
-        layout::scroll_to_reveal(scroll_x(), view_width(), layout::column_x(track) - layout::margin,
-                                 layout::column_x(track) + layout::column_width + layout::gap),
+        layout::scroll_to_reveal(scroll_x(), view_width(), x - layout::margin,
+                                 x + layout::column_width + layout::gap),
         layout::content_width(tracks_.size()), view_width()));
 }
 
@@ -764,23 +899,73 @@ void GridView::reveal_scene(std::size_t scene)
     apply_scroll();
 }
 
+std::unique_ptr<GridView::FoldButton> GridView::take_fold_button(engine::TrackId group)
+{
+    const auto old =
+        std::ranges::find(fold_buttons_, group, &decltype(fold_buttons_)::value_type::first);
+    if (old != fold_buttons_.end()) {
+        return std::move(old->second);
+    }
+    auto button = std::make_unique<FoldButton>();
+    keep_focus_away(*button);
+    button->onClick = [this, group] { toggle_fold(group); };
+    header_->addAndMakeVisible(*button);
+    return button;
+}
+
+void GridView::toggle_fold(engine::TrackId group)
+{
+    finish_rename(false);
+    end_drag();
+    if (const auto position = model_.track_position(group)) {
+        model_.fold(*position, !model_.is_folded(*position));
+        edited();
+        reveal_track(*position);
+    }
+}
+
+void GridView::name_buttons()
+{
+    // What a screen reader says of them follows the track's name.
+    for (const auto& [id, button] : stop_buttons_) {
+        if (const auto track = model_.track_position(id)) {
+            button->setTitle("Stop " + text_of(model_.track_name(*track)));
+        }
+    }
+    for (const auto& [id, button] : fold_buttons_) {
+        if (const auto track = model_.track_position(id)) {
+            button->show(text_of(model_.track_name(*track)), model_.is_folded(*track));
+        }
+    }
+}
+
 void GridView::sync_structure()
 {
-    const auto tracks = model_.track_ids();
+    std::vector<engine::TrackId> tracks;
+    for (const std::size_t track : model_.shown_tracks()) {
+        tracks.push_back(model_.track_id(track));
+    }
     const auto scenes = model_.scene_ids();
     if (tracks == tracks_ && scenes == scenes_) {
         return;
     }
-    // The Stop buttons stay with their tracks; new tracks get one, gone ones lose it.
+    model_.select_shown();
+    // The buttons stay with their tracks; new columns get theirs, gone ones lose them.
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> folds;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> buttons;
     for (const engine::TrackId id : tracks) {
+        const bool group = model_.is_group(model_.track_position(id).value());
+        if (group) {
+            folds.emplace_back(id, take_fold_button(id));
+        }
         const auto old = std::ranges::find(stop_buttons_, id, &decltype(stop_buttons_)::value_type::first);
         if (old != stop_buttons_.end()) {
             buttons.push_back(std::move(*old));
             continue;
         }
         auto button = std::make_unique<juce::TextButton>("Stop");
-        button->setTooltip("Stops this track's clip");
+        button->setTooltip(group ? "Stops the clips of this Group's tracks"
+                                 : "Stops this track's clip");
         keep_focus_away(*button);
         // By id, so it stops the track it was made for whatever has moved.
         button->onClick = [this, id] {
@@ -792,6 +977,7 @@ void GridView::sync_structure()
         buttons.emplace_back(id, std::move(button));
     }
     stop_buttons_ = std::move(buttons);
+    fold_buttons_ = std::move(folds);
     tracks_ = tracks;
     scenes_ = scenes;
 
@@ -813,16 +999,14 @@ void GridView::sync_structure()
 void GridView::edited()
 {
     sync_structure();
+    name_buttons();
     repaint();
 }
 
 void GridView::timerCallback()
 {
     sync_structure();
-    // What a screen reader says of a Stop button follows the track's name.
-    for (std::size_t track = 0; track < stop_buttons_.size(); ++track) {
-        stop_buttons_[track].second->setTitle("Stop " + text_of(model_.track_name(track)));
-    }
+    name_buttons();
     drag_scroll();
     repaint();
 }
@@ -867,7 +1051,7 @@ void GridView::finish_drag(juce::Point<int> point)
     case Drag::Kind::track: {
         const auto from = model_.track_position(drag.track);
         if (from) {
-            model_.drop_track(*from, layout::column_point(point.x, tracks_shown()));
+            model_.drop_track(*from, track_point(point.x));
             if (const auto to = model_.track_position(drag.track)) {
                 reveal_track(*to);
             }
@@ -1028,6 +1212,15 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         menu.addItem("Group tracks", with_selection(&GridView::group_selected));
         menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
                      with_selection(&GridView::ungroup_selected));
+        if (const auto group = selected.track;
+            model_.is_group(group) && model_.selected_tracks().size() == 1) {
+            menu.addItem(model_.is_folded(group) ? "Unfold Group" : "Fold Group",
+                         [self, id = model_.track_id(group)] {
+                             if (self != nullptr) {
+                                 self->toggle_fold(id);
+                             }
+                         });
+        }
         menu.addSeparator();
         if (model_.selected_tracks().size() > 1) {
             menu.addItem("Duplicate tracks", with_selection(&GridView::duplicate_selected));
@@ -1162,7 +1355,11 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             menu.addSeparator();
         }
         if (model_.is_group(selected.track)) {
-            break; // it has no clips (GRP-3)
+            // It has no clips (GRP-3), but launches those of its tracks (GRP-6).
+            menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
+                             view.model_.launch(cell.track, cell.scene);
+                         }));
+            break;
         }
         if (midi) {
             // Not on a filled Slot, where it would replace the clip.
@@ -1254,10 +1451,11 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
         return std::nullopt;
     case RenameTarget::Kind::track: {
         const auto track = model_.track_position(rename_.track);
-        if (!track) {
+        const auto column = track ? column_of(*track) : std::nullopt;
+        if (!column) {
             return std::nullopt;
         }
-        return juce::Rectangle<int>(layout::column_x(*track), header_top, layout::column_width,
+        return juce::Rectangle<int>(layout::column_x(*column), header_top, layout::column_width,
                                     name_height)
             .translated(header_clip_.getX() - scroll_x(), header_clip_.getY());
     }
@@ -1273,11 +1471,11 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
     case RenameTarget::Kind::clip: {
         const auto track = model_.track_position(rename_.track);
         const auto scene = model_.scene_position(rename_.scene);
-        if (!track || !scene) {
+        const auto bounds = track && scene ? bounds_of({*track, *scene}) : std::nullopt;
+        if (!bounds) {
             return std::nullopt;
         }
-        return slot_bounds({*track, *scene})
-            .translated(body_clip_.getX() - scroll_x(), body_clip_.getY() - scroll_y_);
+        return bounds->translated(body_clip_.getX() - scroll_x(), body_clip_.getY() - scroll_y_);
     }
     }
     return std::nullopt;

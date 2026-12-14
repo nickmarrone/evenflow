@@ -625,6 +625,16 @@ public:
     // Throws std::out_of_range for a track that does not exist, and
     // std::invalid_argument for one that is not a Group.
     void ungroup(TrackId group);
+
+    // Whether a Group is folded: shown without what it holds (GRP-5). It is
+    // saved with the Project, and is no part of what snapshot() keeps: how the
+    // Project is looked at is nothing to undo. Setting it throws
+    // std::out_of_range for a track there is not and std::invalid_argument for
+    // one that is not a Group.
+    void set_folded(TrackId group, bool folded);
+    [[nodiscard]] bool is_folded(TrackId group) const;
+    // The positions of the tracks that are in no folded Group, in order.
+    [[nodiscard]] std::vector<std::size_t> shown_tracks() const;
     // Those of the tracks that are in no other of them, in order.
     [[nodiscard]] std::vector<TrackId> outermost(const std::vector<TrackId>& tracks) const;
     // One past the position of the last track that the one at `position` holds,
@@ -998,6 +1008,9 @@ private:
 
     // The next id, saved with the document as more than any id in it; an undo
     // puts it back with the document.
+    // The Groups that are folded, in no order. One that is gone may be among
+    // them, for when an undo brings it back.
+    std::vector<TrackId> folded_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

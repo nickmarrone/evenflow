@@ -606,9 +606,9 @@ public:
             break;
         }
         case launch_command:
-            info.setInfo("Launch Selection", "Launches the selected clip or Scene", "Edit", 0);
+            info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
-            info.setActive(kind == Kind::clip || kind == Kind::scene);
+            info.setActive(session_ && session_->grid().can_launch_selection());
             break;
         case duplicate_command:
             info.setInfo("Duplicate", "Duplicates the selected clip, tracks or Scene", "Edit", 0);
