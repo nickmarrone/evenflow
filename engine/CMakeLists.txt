@@ -57,6 +57,7 @@ add_library(evenflow_engine
     src/plugin_state.cpp
     src/sandbox.cpp
     src/stretch.cpp
+    src/stretcher.cpp
     src/sha256.cpp
     src/project.cpp
     src/project_file.cpp

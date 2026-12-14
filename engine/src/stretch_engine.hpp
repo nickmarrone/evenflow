@@ -7,6 +7,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -77,6 +78,12 @@ using MakeStretchEngine = std::unique_ptr<StretchEngine> (*)(std::uint32_t sampl
 class StretcherPool;
 
 // A StretchEngine and room for one voice to feed it and fetch from it.
+//
+// Pushing a whole window is the heavy step of stretching. The voice can leave it
+// to whoever comes first (leave_step()): another thread in the time between two
+// blocks, or the voice itself once it needs what comes of it (ADR 0016). Until
+// the step is done the engine is not the voice's: output_ready(), finish_step()
+// or drop_step() come before anything else it does with it.
 struct Stretcher {
     std::unique_ptr<StretchEngine> engine;
     std::vector<float> in_left;
@@ -85,13 +92,59 @@ struct Stretcher {
     std::vector<float> out_right;
     StretcherPool* pool = nullptr;
     bool taken = false;
+
+    // ---- The voice, on the audio thread or a worker rendering its track -------
+
+    // Leaves pushing the first `frames` frames of in_left and in_right.
+    void leave_step(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Whether it left a step and has not finished or dropped it since, whoever has
+    // done it by now: this does not depend on them.
+    [[nodiscard]] bool step_due() const noexcept { return due_; }
+    // Does the step that was left, or waits for who is at it.
+    void finish_step() noexcept EVENFLOW_REALTIME;
+    // Forgets the step that was left, waiting for who is at it if it has begun,
+    // and the output put aside.
+    void drop_step() noexcept EVENFLOW_REALTIME;
+
+    // Puts the engine's output aside, which must be at most max_push frames, so
+    // that the engine has none and can say what it wants next. With none put
+    // aside before. It stays in out_left and out_right until taken.
+    void put_output_aside() noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::size_t output_aside() const noexcept { return aside_; }
+    // The frames ready to take, after finishing the step that was left unless
+    // there is output put aside from before it.
+    [[nodiscard]] std::size_t output_ready() noexcept EVENFLOW_REALTIME;
+    // Up to `frames` of those, in out_left and out_right from `first` on.
+    struct Output {
+        std::size_t first = 0;
+        std::size_t frames = 0;
+    };
+    [[nodiscard]] Output take_output(std::size_t frames) noexcept EVENFLOW_REALTIME;
+
+    // ---- Any thread -----------------------------------------------------------
+
+    // Whether a step is left that nobody has begun.
+    [[nodiscard]] bool step_left() const noexcept EVENFLOW_REALTIME
+    {
+        return step_.load(std::memory_order_acquire) == Step::left;
+    }
+    // Does that step, if there is one.
+    void do_step() noexcept EVENFLOW_REALTIME;
+
+private:
+    enum class Step : std::uint8_t { none, left, begun };
+    std::atomic<Step> step_{Step::none};
+    std::size_t step_frames_ = 0;
+    bool due_ = false; // the voice's, like all below
+    std::size_t aside_first_ = 0;
+    std::size_t aside_ = 0;
 };
 
 // The stretchers of one track for one pitch setting: one for each voice its
 // player can sound at once (the clip playing and three fading out). Made on the UI thread for the
 // device's sample rate, and shared by every render graph that plays the track,
 // so a voice carried into a newer graph keeps its stretcher. Only the audio
-// thread takes and gives back.
+// thread takes and gives back, with which a step that was left is dropped.
 class StretcherPool {
 public:
     static constexpr std::size_t size = 4;

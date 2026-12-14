@@ -35,8 +35,8 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | IO-6 | `app/jack_client_test.cpp` |
 | RT-1 | RealtimeSanitizer, in every test CI runs with the `rtsan` preset; for one, `plugins/plugin_effect_playback_test.cpp`, `plugins/sandbox_modes_test.cpp`, `plugins/sandbox_test.cpp` |
 | RT-2 | `engine/clip_playback_test.cpp`, `engine/destination_values_test.cpp`, `engine/graphs_in_play_test.cpp` |
-| RT-3 | `engine/parallel_render_test.cpp`, `engine/realtime_priority_test.cpp`, `engine/worker_pool_test.cpp` |
-| RT-4 | `engine/performance_monitor_test.cpp` |
+| RT-3 | `engine/parallel_render_test.cpp`, `engine/realtime_priority_test.cpp`, `engine/stretch_ahead_test.cpp`, `engine/worker_pool_test.cpp` |
+| RT-4 | `engine/performance_monitor_test.cpp`, `engine/stretch_ahead_test.cpp` |
 | RT-5 | `engine/modulation_playback_test.cpp` |
 | SIG-1 | By design: the engine's buffers are `float`; its sums and its time keeping are `double`. |
 | SIG-4 | `engine/meter_test.cpp`, `engine/mixer_playback_test.cpp`, `engine/parallel_render_test.cpp` |
@@ -45,7 +45,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | LAT-1 | `engine/delay_line_test.cpp`, `engine/midi_delay_test.cpp`, `plugins/latency_compensation_test.cpp` |
 | LAT-2 | `engine/delay_line_test.cpp`, `engine/midi_delay_test.cpp`, `engine/voltage_delay_test.cpp` |
 | LAT-3 | `app/audio_session_test.cpp`, `app/jack_client_test.cpp`, `app/output_latency_test.cpp` |
-| PERF-1 | `evenflow-benchmarks stretched-tracks` on the development machine, and for what keeps it fast: `engine/kernels/median_test.cpp`, `engine/kernels/phase_test.cpp`, `engine/launch_preparation_test.cpp` |
+| PERF-1 | `evenflow-benchmarks stretched-tracks` on the development machine, and for what keeps it fast: `engine/kernels/median_test.cpp`, `engine/kernels/phase_test.cpp`, `engine/launch_preparation_test.cpp`, `engine/performance_monitor_test.cpp`, `engine/stretch_ahead_test.cpp`, `engine/worker_pool_test.cpp` |
 | PERF-2 | `evenflow-benchmarks lfo-destinations` on the development machine, and for the values it computes: `engine/destination_values_test.cpp` |
 | PERF-3 | `evenflow-benchmarks open-project` on the development machine. |
 | PLAT-1 | By hand: run the app under PipeWire, in an X11 or a Wayland session. |
@@ -98,8 +98,8 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | AUD-30 | `app/clip_model_test.cpp`, `engine/high_quality_stretch_test.cpp`, `engine/transpose_test.cpp` |
 | AUD-31 | `app/app_preferences_test.cpp`, `app/grid_model_test.cpp`, `app/project_session_test.cpp` |
 | AUD-32 | `engine/clip_properties_test.cpp`, `engine/live_tempo_test.cpp`, `engine/transpose_test.cpp` |
-| AUD-33 | `engine/high_quality_stretch_test.cpp`, `engine/live_tempo_test.cpp`, `engine/stretch_playback_test.cpp` |
-| AUD-34 | `engine/high_quality_stretch_test.cpp`, `engine/launch_preparation_test.cpp` |
+| AUD-33 | `engine/high_quality_stretch_test.cpp`, `engine/live_tempo_test.cpp`, `engine/stretch_ahead_test.cpp`, `engine/stretch_playback_test.cpp` |
+| AUD-34 | `engine/high_quality_stretch_test.cpp`, `engine/launch_preparation_test.cpp`, `engine/stretch_ahead_test.cpp` |
 | AUD-40 | `app/clip_model_test.cpp`, `app/clip_region_test.cpp`, `engine/clip_properties_test.cpp` |
 | AUD-41 | `app/clip_model_test.cpp`, `app/clip_region_test.cpp`, `engine/high_quality_stretch_test.cpp` |
 | AUD-42 | `app/clip_model_test.cpp`, `app/engine_hand_over_test.cpp`, `engine/clip_properties_test.cpp` |

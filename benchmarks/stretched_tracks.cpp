@@ -149,6 +149,7 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
         progress.update(0.2 + 0.8 * at / seconds);
     }
     const std::uint64_t dropouts = engine.performance().dropouts();
+    const double ahead = engine.performance().load_ahead();
     const engine::BlockTiming slowest = engine.performance().slowest_block();
     if (!device.heard()) {
         throw std::runtime_error("the clips did not play");
@@ -157,7 +158,8 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
     std::ostringstream measured;
     measured << std::fixed << std::setprecision(1) << dropouts << " dropouts in " << seconds
              << " s of " << tracks << " tracks on " << threads << " threads (target: none); load "
-             << 100.0 * load << " %, at most " << 100.0 * highest_load << " %; slowest block "
+             << 100.0 * load << " %, at most " << 100.0 * highest_load << " %, "
+             << 100.0 * ahead << " % ahead between blocks; slowest block "
              << std::setprecision(2) << device.slowest_ms() << " of "
              << 1000.0 * block_frames / sample_rate << " ms";
     measured << " (";

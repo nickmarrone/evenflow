@@ -38,8 +38,10 @@ struct BlockTiming {
 // the time its frames last is a dropout, and the CPU load is the share of
 // that time used, smoothed over about half a second. A device that detects
 // xruns itself reports them with report_xrun(). In between, end_phase() says what
-// the time went on, and the slowest block is kept with that. Results are atomics, read from
-// any thread. Nothing here ever stops or mutes the engine.
+// the time went on, and the slowest block is kept with that. Work for the next
+// block that other threads do after a block (ADR 0016) counts in the load, so that
+// this still says how much room is left, but makes no dropout. Results are atomics,
+// read from any thread. Nothing here ever stops or mutes the engine.
 class PerformanceMonitor {
 public:
     // Where the time comes from: nanoseconds from any steady origin. Replace it
@@ -65,7 +67,13 @@ public:
     // What passed since the last call, or since the block began, was `phase`. What is
     // left at the end of the block is the rest.
     void end_phase(BlockPhase phase) noexcept EVENFLOW_REALTIME;
+    // In a block, once what could be done ahead of the next is known, and everything
+    // left by the block before is done: what is done from now on is for the next.
+    void begin_ahead() noexcept EVENFLOW_REALTIME;
     void end_block(std::int64_t begin, std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+
+    // Any thread, real-time safe: a piece of the work ahead is done.
+    void ended_ahead() noexcept EVENFLOW_REALTIME;
 
     // Any thread, real-time safe: the device saw a buffer it missed.
     void report_xrun() noexcept EVENFLOW_REALTIME
@@ -82,6 +90,12 @@ public:
     // Time used over time available, smoothed; 1.0 is a block that just made
     // its deadline. 0 before any block.
     [[nodiscard]] double cpu_load() const noexcept { return load_.load(std::memory_order_relaxed); }
+    // The part of that which is work done ahead between the blocks, also over the
+    // time available.
+    [[nodiscard]] double load_ahead() const noexcept
+    {
+        return load_ahead_.load(std::memory_order_relaxed);
+    }
 
     // The slowest block since prepare(), against the time it had.
     [[nodiscard]] BlockTiming slowest_block() const noexcept;
@@ -93,6 +107,10 @@ private:
     double sample_rate_ = 48000.0;
     // Audio thread only.
     double smoothed_ = 0.0;
+    double smoothed_ahead_ = 0.0;
+    std::int64_t block_begin_ = 0;
+    std::int64_t ahead_begin_ = 0; // when the work ahead of the next block began
+    std::int64_t ahead_ns_ = 0;    // how long that ahead of this block took
     std::int64_t phase_begin_ = 0;
     std::array<std::int64_t, block_phase_count> phases_{}; // of this block, in nanoseconds
     double slowest_share_ = 0.0;
@@ -108,6 +126,8 @@ private:
     Slowest slowest_;
     std::atomic<std::uint64_t> dropouts_{0};
     std::atomic<double> load_{0.0};
+    std::atomic<double> load_ahead_{0.0};
+    std::atomic<std::int64_t> ahead_end_{0}; // when the last piece of work ahead was done
 };
 
 } // namespace evenflow::engine

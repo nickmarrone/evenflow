@@ -163,6 +163,61 @@ TEST_CASE("The engine says what each part of a block took", "[engine][RT-4]")
     CHECK(slowest.in(BlockPhase::plugins) == 0.0); // it has none
 }
 
+TEST_CASE("What is done ahead between blocks counts in the load, not as a dropout",
+          "[engine][RT-4][PERF-1]")
+{
+    FakeClock fake;
+    PerformanceMonitor monitor(fake.clock());
+    monitor.prepare(48000.0);
+
+    // 480 frames last 10 ms. Each block takes 3 ms, and the work left after it is
+    // over `ahead` later, in two parts; the next block begins 10 ms after the last.
+    const auto blocks = [&](int count, std::int64_t ahead) {
+        for (int n = 0; n < count; ++n) {
+            const std::int64_t next = fake.now + 10'000'000;
+            const std::int64_t begin = monitor.begin_block();
+            fake.now += 3'000'000;
+            monitor.begin_ahead();
+            monitor.end_block(begin, 480);
+            if (ahead != 0) {
+                fake.now += ahead / 2;
+                monitor.ended_ahead();
+                fake.now += ahead - ahead / 2;
+                monitor.ended_ahead();
+            }
+            fake.now = std::max(fake.now, next);
+        }
+    };
+    blocks(500, 0);
+    CHECK(monitor.cpu_load() == Catch::Approx(0.3).margin(0.005));
+    CHECK(monitor.load_ahead() == 0.0);
+    blocks(500, 2'000'000);
+    CHECK(monitor.cpu_load() == Catch::Approx(0.5).margin(0.005));
+    CHECK(monitor.load_ahead() == Catch::Approx(0.2).margin(0.005));
+    CHECK(monitor.dropouts() == 0);
+    CHECK(monitor.slowest_block().seconds == Catch::Approx(0.003));
+    blocks(500, 0);
+    CHECK(monitor.load_ahead() == Catch::Approx(0.0).margin(0.005));
+
+    // What is still going on when the next block begins counts up to there: from
+    // then on, it is that block that waits for it.
+    for (int n = 0; n < 500; ++n) {
+        const std::int64_t begin = monitor.begin_block();
+        fake.now += 1'000'000;
+        monitor.ended_ahead(); // of the block before
+        fake.now += 2'000'000;
+        monitor.begin_ahead();
+        monitor.end_block(begin, 480);
+        fake.now += 7'000'000;
+    }
+    CHECK(monitor.load_ahead() == Catch::Approx(0.7).margin(0.005));
+    CHECK(monitor.cpu_load() == Catch::Approx(1.0).margin(0.005));
+    CHECK(monitor.dropouts() == 0);
+
+    monitor.prepare(48000.0);
+    CHECK(monitor.load_ahead() == 0.0);
+}
+
 TEST_CASE("Xruns the device reports join the dropout count", "[engine][RT-4]")
 {
     PerformanceMonitor monitor;

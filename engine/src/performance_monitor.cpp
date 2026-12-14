@@ -30,7 +30,12 @@ void PerformanceMonitor::prepare(double sample_rate) noexcept
 {
     sample_rate_ = sample_rate > 0.0 ? sample_rate : 48000.0;
     smoothed_ = 0.0;
+    smoothed_ahead_ = 0.0;
     load_.store(0.0, std::memory_order_relaxed);
+    load_ahead_.store(0.0, std::memory_order_relaxed);
+    ahead_begin_ = 0;
+    ahead_ns_ = 0;
+    ahead_end_.store(0, std::memory_order_relaxed);
     slowest_share_ = 0.0;
     publish_slowest({});
 }
@@ -38,7 +43,9 @@ void PerformanceMonitor::prepare(double sample_rate) noexcept
 std::int64_t PerformanceMonitor::begin_block() noexcept EVENFLOW_REALTIME
 {
     phases_.fill(0);
+    ahead_ns_ = 0;
     phase_begin_ = clock_.now(clock_.context);
+    block_begin_ = phase_begin_;
     return phase_begin_;
 }
 
@@ -49,7 +56,27 @@ void PerformanceMonitor::end_phase(BlockPhase phase) noexcept EVENFLOW_REALTIME
     phase_begin_ = now;
 }
 
-void PerformanceMonitor::end_block(std::int64_t begin, std::uint32_t frames) noexcept EVENFLOW_REALTIME
+void PerformanceMonitor::begin_ahead() noexcept EVENFLOW_REALTIME
+{
+    // What was done ahead of this block, until it began: from then on it is the
+    // block that takes the time.
+    const std::int64_t end = ahead_end_.load(std::memory_order_relaxed);
+    ahead_ns_ = std::max<std::int64_t>(0, std::min(end, block_begin_) - ahead_begin_);
+    ahead_end_.store(0, std::memory_order_relaxed);
+    ahead_begin_ = clock_.now(clock_.context);
+}
+
+void PerformanceMonitor::ended_ahead() noexcept EVENFLOW_REALTIME
+{
+    const std::int64_t now = clock_.now(clock_.context);
+    std::int64_t last = ahead_end_.load(std::memory_order_relaxed);
+    while (last < now
+           && !ahead_end_.compare_exchange_weak(last, now, std::memory_order_relaxed)) {
+    }
+}
+
+void PerformanceMonitor::end_block(std::int64_t begin, std::uint32_t frames) noexcept
+    EVENFLOW_REALTIME
 {
     end_phase(BlockPhase::rest);
     const std::int64_t used_ns = phase_begin_ - begin;
@@ -62,8 +89,11 @@ void PerformanceMonitor::end_block(std::int64_t begin, std::uint32_t frames) noe
         dropouts_.fetch_add(1, std::memory_order_relaxed);
     }
     const double alpha = std::min(1.0, available / smoothing_seconds);
-    smoothed_ += alpha * (used / available - smoothed_);
+    const double ahead = static_cast<double>(ahead_ns_) * 1e-9;
+    smoothed_ += alpha * ((used + ahead) / available - smoothed_);
+    smoothed_ahead_ += alpha * (ahead / available - smoothed_ahead_);
     load_.store(smoothed_, std::memory_order_relaxed);
+    load_ahead_.store(smoothed_ahead_, std::memory_order_relaxed);
     if (used / available > slowest_share_) {
         slowest_share_ = used / available;
         BlockTiming block{.seconds = used, .available = available, .phases = {}};

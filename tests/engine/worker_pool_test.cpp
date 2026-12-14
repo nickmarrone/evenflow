@@ -155,3 +155,118 @@ TEST_CASE("A pool stops promptly, idle or right after a run", "[engine][RT-3]")
     }
     CHECK(Clock::now() - begin < std::chrono::seconds(2));
 }
+
+TEST_CASE("The workers do what they are left with while the calling thread goes on",
+          "[engine][RT-3][PERF-1]")
+{
+    WorkerPool pool(4);
+    constexpr std::size_t tasks = 40;
+    std::vector<std::atomic<int>> done(tasks);
+    std::atomic<int> here{0};
+    const std::thread::id caller = std::this_thread::get_id();
+    auto task = [&](std::size_t index) noexcept EVENFLOW_REALTIME {
+        if (std::this_thread::get_id() == caller) {
+            here.fetch_add(1);
+        }
+        done[index].fetch_add(1);
+    };
+    const auto all_done = [&] {
+        return std::ranges::all_of(done, [](const std::atomic<int>& n) { return n.load() == 1; });
+    };
+    pool.leave(tasks, task);
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    while (!all_done() && Clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    CHECK(all_done());
+    CHECK(here.load() == 0);
+    pool.wait_for_left();
+}
+
+TEST_CASE("Work taken back is not begun, and what was begun is waited for",
+          "[engine][RT-3][PERF-1]")
+{
+    WorkerPool pool(3);
+    for (int round = 0; round < 500; ++round) {
+        constexpr std::size_t tasks = 64;
+        std::atomic<int> begun{0};
+        std::atomic<int> ended{0};
+        auto task = [&](std::size_t) noexcept EVENFLOW_REALTIME {
+            begun.fetch_add(1);
+            for (int n = 0; n < 200; ++n) {
+                (void)ended.load();
+            }
+            ended.fetch_add(1);
+        };
+        pool.leave(tasks, task);
+        // A run in between is not held up by it, nor mixed up with it.
+        std::atomic<int> ran{0};
+        auto count = [&](std::size_t) noexcept EVENFLOW_REALTIME { ran.fetch_add(1); };
+        pool.run(8, count);
+        REQUIRE(ran.load() == 8);
+        pool.wait_for_left();
+        const int after = ended.load();
+        REQUIRE(begun.load() == after);
+        REQUIRE(after <= static_cast<int>(tasks));
+        pool.run(8, count);
+        REQUIRE(begun.load() == after);
+    }
+}
+
+TEST_CASE("Taking work back does not wait for what was begun", "[engine][RT-3][PERF-1]")
+{
+    WorkerPool pool(2);
+    std::atomic<bool> go_on{false};
+    std::atomic<int> begun{0};
+    auto slow = [&](std::size_t) noexcept EVENFLOW_REALTIME {
+        begun.fetch_add(1);
+        const auto deadline = Clock::now() + std::chrono::seconds(5);
+        while (!go_on.load() && Clock::now() < deadline) {
+        }
+    };
+    pool.leave(8, slow);
+    while (begun.load() == 0) {
+        std::this_thread::yield();
+    }
+    pool.take_back();
+    CHECK_FALSE(go_on.load()); // it is back while the worker is still at the first
+    go_on.store(true);
+    pool.wait_for_left();
+    CHECK(begun.load() == 1); // and the others were never begun
+}
+
+TEST_CASE("A run has workers though others are still at what they were left",
+          "[engine][RT-3][PERF-1]")
+{
+    WorkerPool pool(4);
+    std::atomic<bool> go_on{false};
+    std::atomic<int> begun{0};
+    auto slow = [&](std::size_t) noexcept EVENFLOW_REALTIME {
+        begun.fetch_add(1);
+        const auto deadline = Clock::now() + std::chrono::seconds(5);
+        while (!go_on.load() && Clock::now() < deadline) {
+        }
+    };
+    pool.leave(1, slow);
+    while (begun.load() == 0) {
+        std::this_thread::yield();
+    }
+    // Two tasks that meet: the second needs a worker, and one is busy.
+    Meeting meeting;
+    meeting.wanted = 2;
+    pool.run(2, meeting);
+    CHECK(meeting.met.load() == 2);
+    CHECK_FALSE(go_on.load());
+    go_on.store(true);
+    pool.wait_for_left();
+}
+
+TEST_CASE("A pool of one thread begins nothing it is left with", "[engine][RT-3][PERF-1]")
+{
+    WorkerPool pool(1);
+    int calls = 0;
+    auto task = [&](std::size_t) noexcept EVENFLOW_REALTIME { ++calls; };
+    pool.leave(5, task);
+    pool.wait_for_left();
+    CHECK(calls == 0);
+}

@@ -211,6 +211,14 @@ public:
     void render(double* left, double* right, std::size_t frames, std::size_t fade_frames,
                 double ticks_per_frame) noexcept EVENFLOW_REALTIME;
 
+    // After a block: has each clip in High quality leave the step of its stretcher that the next
+    // block of `frames` frames needs, if it needs one (high_quality_voice.hpp).
+    void feed_ahead(std::size_t frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Puts the stretchers with a step left to do, as many as there is room for,
+    // into `into`. Returns how many. Any thread may then do them
+    // (Stretcher::do_step()) until the next block.
+    std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
+
     // The clip playing (not fading out); audio is nullptr if none.
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
     // How far through the part that plays the clip playing, `clip`, is, 0 to 1:

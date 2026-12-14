@@ -11,6 +11,10 @@
 //  2. the tracks, stage after stage (mix_routes.hpp): their clips, then their
 //     plugins in rounds, then their strips;
 //  3. Main's effects, on the whole sum.
+// After a block, its threads use the time until the next to do the heavy steps
+// that the stretched clips will need in it (ADR 0016). A step that is not begun by
+// then is done in the block, and one that is not finished is waited for by its
+// own track only.
 // It has the threads that the tracks render on (RT-3), and waits for the
 // Sandboxes: once for each round, and for all of them in the block against one
 // limit (PLG-12).
@@ -23,6 +27,7 @@
 
 #include "render_graph.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -71,7 +76,21 @@ public:
                                      std::size_t frames, double* left, double* right) noexcept
         EVENFLOW_REALTIME;
 
+    // At the end of a block, once all of it is rendered: has the other threads
+    // begin on the next, while this one returns to the device.
+    void work_ahead(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFLOW_REALTIME;
+
 private:
+    // The most steps left to the other threads after a block. Any more are done in
+    // the next.
+    static constexpr std::size_t most_steps_ahead = 1024;
+    // Does one of them, on another thread.
+    struct StepAhead {
+        PerformanceMonitor& performance;
+        std::array<Stretcher*, most_steps_ahead> steps{};
+        void operator()(std::size_t index) const noexcept EVENFLOW_REALTIME;
+    };
+
     // Makes the routes between the tracks of all the graphs, unless they are still
     // as they were (mix_routes.hpp).
     void route_mix(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFLOW_REALTIME;
@@ -80,6 +99,7 @@ private:
     [[nodiscard]] std::size_t count_late(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     PerformanceMonitor& performance_;
+    StepAhead ahead_{performance_};    // what the pool was left, so it outlives that
     std::unique_ptr<WorkerPool> pool_; // none before prepare()
     std::size_t asked_threads_ = 0;    // 0: the default
     // In nanoseconds; -1 for half the block.

@@ -331,7 +331,7 @@ void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t fram
         prepare_wait_ = static_cast<std::size_t>((place * apart()) >> 32U);
     }
     while (prepare_steps_ != 0 && prepare_wait_ < frames) {
-        if (prepare_high_quality(prepared_, ticks_per_frame)) {
+        if (prepare_high_quality(prepared_, frames, ticks_per_frame)) {
             prepare_steps_ = 0; // ready
             return;
         }
@@ -483,6 +483,31 @@ void AudioPlayer::render(double* left, double* right, std::size_t frames,
     for (Voice& voice : fading_) {
         render_voice(voice, left, right, frames, fade_frames, ticks_per_frame);
     }
+}
+
+void AudioPlayer::feed_ahead(std::size_t frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
+{
+    engine::feed_ahead(playing_, frames, ticks_per_frame);
+    for (Voice& voice : fading_) {
+        engine::feed_ahead(voice, frames, ticks_per_frame);
+    }
+}
+
+std::size_t AudioPlayer::steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
+{
+    std::size_t count = 0;
+    const auto add = [&](const Voice& voice) noexcept EVENFLOW_REALTIME {
+        if (voice.stretcher != nullptr && voice.stretcher->step_left() && count < into.size()) {
+            into[count++] = voice.stretcher;
+        }
+    };
+    add(playing_);
+    for (const Voice& voice : fading_) {
+        add(voice);
+    }
+    add(prepared_);
+    return count;
 }
 
 double AudioPlayer::progress(const AudioClipNode& clip) const noexcept EVENFLOW_REALTIME

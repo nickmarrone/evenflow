@@ -193,6 +193,7 @@ Stretcher* StretcherPool::take() noexcept EVENFLOW_REALTIME
 void StretcherPool::give_back(Stretcher* stretcher) noexcept EVENFLOW_REALTIME
 {
     if (stretcher != nullptr) {
+        stretcher->drop_step();
         stretcher->taken = false;
     }
 }
