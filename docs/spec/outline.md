@@ -1,12 +1,11 @@
 # Outline: after milestone 1
 
-Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 spec](m1/README.md). Each section becomes a detailed spec before its milestone starts. The milestone for each is in the [roadmap](roadmap.md).
+Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 spec](m1/README.md). Milestone 2 has its [own spec](m2/README.md) now, which counts where the two differ. Each section becomes a detailed spec before its milestone starts. The milestone for each is in the [roadmap](roadmap.md).
 
 ## Grid and launching (milestone 2)
 
 - Launch modes: *gate* (plays while held), *toggle* (press to start, press to stop), *repeat* (retriggers every quantization step while held).
 - *Legato*: a newly launched clip takes over the replaced clip's position, keeping sync.
-- Launch velocity scaling clip volume, 0–100 %.
 - Empty Slots that do not stop their track when their Scene launches; cancelling a pending Scene; selecting the next Scene on launch; capturing the playing clips into a new Scene.
 - Scene tempo and time signature, applied when the Scene launches.
 - Nudging and scrubbing a playing clip by quantization steps.
@@ -20,7 +19,6 @@ Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 sp
 - Track outputs to hardware outputs, to other tracks, or to Sends only; track inputs from other tracks at chosen tap points; multi-output and multi-timbral plugins.
 - Sidechain inputs for effects and plugins: source, gain, mix and listen.
 - Track delay in milliseconds or samples.
-- Cue output and a crossfader (later than milestone 2).
 
 ## Devices and modulation (milestone 2)
 
@@ -61,6 +59,8 @@ Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 sp
 ## Performance and control (milestone 5)
 
 - MIDI mapping of any parameter, with takeover modes so a knob does not make a value jump.
+- Launching clips from pads, with launch velocity scaling the clip's volume, 0–100 %.
+- Cue output and a crossfader.
 - Grooves: timing and velocity templates applied to clips, committed or live.
 - Tunings: loading scale and keyboard mapping files; reaching plugins through per-note tuning expressions where supported, otherwise pitch bend per note on separate channels; CV pitch outputs apply tunings directly.
 - MPE input, editing and output.
