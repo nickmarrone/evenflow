@@ -107,7 +107,7 @@ says "None:" and why.
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
-| `Waveform`: its markers dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here`, zooming and scrolling | Anchors are added, slid, moved and deleted on the waveform |
+| `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 
