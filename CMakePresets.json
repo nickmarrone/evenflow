@@ -9,7 +9,8 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "EVENFLOW_WARNINGS_AS_ERRORS": "ON"
+        "EVENFLOW_WARNINGS_AS_ERRORS": "ON",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>"
       }
     },
     {

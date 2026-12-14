@@ -12,6 +12,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# CMake runs the compiler through ccache. The compiler counts by its contents,
+# since a runner may install it anew.
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_COMPILERCHECK: content
+
 jobs:
   linux-gcc:
     name: Linux gcc ${{ matrix.preset }}
@@ -54,6 +61,14 @@ jobs:
       - name: Install JACK development files
         run: sudo apt-get install -y libjack-jackd2-dev
 
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-${{ matrix.preset }}
+          max-size: 500M
+          evict-old-files: job
+
       - name: Tool versions
         run: |
           cmake --version
@@ -91,6 +106,14 @@ jobs:
         with:
           arch: x64
 
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: windows-${{ matrix.preset }}
+          max-size: 500M
+          evict-old-files: job
+
       - name: Tool versions
         run: |
           cmake --version
@@ -117,6 +140,14 @@ jobs:
 
       - name: Install Ninja
         run: brew install ninja
+
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: macos-${{ matrix.preset }}
+          max-size: 500M
+          evict-old-files: job
 
       - name: Tool versions
         run: |

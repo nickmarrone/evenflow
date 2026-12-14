@@ -16,6 +16,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# CMake runs the compiler through ccache. The compiler counts by its contents,
+# since a runner may install it anew.
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_COMPILERCHECK: content
+
 jobs:
   gcc:
     name: ${{ matrix.name }}
@@ -58,6 +65,14 @@ jobs:
       # ThreadSanitizer and AddressSanitizer can map.
       - name: Lower address-space randomisation
         run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-${{ matrix.preset }}
+          max-size: 500M
+          evict-old-files: job
 
       - name: Tool versions
         run: |
@@ -111,6 +126,14 @@ jobs:
           libxcomposite-dev libxrender-dev libxi-dev
           libasound2-dev libgl-dev libjack-jackd2-dev xvfb libxtst6
           pipewire pipewire-jack
+
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-rtsan
+          max-size: 500M
+          evict-old-files: job
 
       - name: Tool versions
         run: |
