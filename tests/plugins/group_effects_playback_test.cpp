@@ -338,7 +338,7 @@ TEST_CASE("Edits around a Group's effects while it plays make no click",
     CHECK(largest_step(heard, 4 * block) < 0.02f);
 }
 
-TEST_CASE("Plugins late on a track, a Group and Main cost one deadline in a block, not one each",
+TEST_CASE("Plugins late on a track, a Group and Main share a bounded wait in a block",
           "[engine][GRP-3][MIX-7][PLG-12][RT-1][test_plugins][TEST-5]")
 {
     const tp::ScopedLog log;
@@ -361,8 +361,9 @@ TEST_CASE("Plugins late on a track, a Group and Main cost one deadline in a bloc
     const auto start = std::chrono::steady_clock::now();
     const RenderedChannels late = renderer.render(block);
     const auto took = std::chrono::steady_clock::now() - start;
-    // Each is waited for after the one before, against the same 300 ms.
-    CHECK(took < 550ms);
+    // Each is waited for after the one before: 300 ms, half as long again, and not
+    // at all, rather than 300 ms each.
+    CHECK(took < 750ms);
     CHECK(silent(late[0]));
     CHECK(silent(late[1]));
     CHECK(problems_of(session.engine).size() == 3);
@@ -405,4 +406,52 @@ TEST_CASE("A Sandbox that dies on a Group silences what is in the Group and noth
     const auto problems = problems_of(session.engine);
     REQUIRE(problems.size() == 1);
     CHECK(problems[0].kind == ProblemKind::sandbox_late);
+}
+
+TEST_CASE("A Sandbox that dies on a track leaves the plugins that come after it time to play",
+          "[engine][GRP-3][MIX-7][PLG-10][PLG-12][RT-1][test_plugins][TEST-5]")
+{
+    constexpr std::size_t before = 2 * block;
+    constexpr std::size_t after = 3 * block;
+    const auto clip = test_clip(8 * block);
+    const auto add_healthy = [](Session& session) {
+        // A second round of the tracks', a Group's and Main's, each in a Sandbox
+        // of its own.
+        (void)session.project.add_plugin_effect(session.alone, recorder_effect(tp::Format::vst3));
+        (void)session.project.add_plugin_effect(session.alone, recorder_effect(tp::Format::vst3));
+        (void)session.project.add_plugin_effect(session.outer, recorder_effect(tp::Format::vst3));
+        (void)session.project.add_plugin_effect(main_track, recorder_effect(tp::Format::vst3));
+    };
+    // What plays without the track.
+    RenderedChannels others;
+    {
+        Session session(clip);
+        session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+        add_healthy(session);
+        session.project.set_track_mute(session.in_inner, true);
+        others = session.play(before + after);
+    }
+    REQUIRE_FALSE(silent({others[0].begin() + before, others[0].begin() + before + block}));
+
+    const tp::ScopedLog log;
+    Session session(clip);
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    (void)session.project.add_plugin_effect(session.in_inner, recorder_effect());
+    add_healthy(session);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    CHECK_FALSE(same_bits(renderer.render(before)[0],
+                          {others[0].begin(), others[0].begin() + before}));
+
+    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 1s));
+    const auto processes = processes_of(log, tp::Format::clap);
+    REQUIRE(processes.size() == 1);
+    kill_process(processes.front());
+    // It uses up the block's wait, and the others still get their turn.
+    const RenderedChannels heard = renderer.render(after);
+    for (std::size_t side = 0; side < 2; ++side) {
+        CHECK(same_bits(heard[side], {others[side].begin() + before, others[side].end()}));
+    }
+    CHECK(problems_of(session.engine).size() == 1);
 }

@@ -51,8 +51,8 @@ public:
     void set_render_threads(std::size_t threads);
     // How many it uses now: 1 before prepare().
     [[nodiscard]] std::size_t render_threads() const noexcept;
-    // The longest a block waits for its plugins, all together; nothing for half as
-    // long as the block lasts.
+    // How long a block waits for its plugins, all together; nothing for half as long
+    // as the block lasts. Once one is late, those after it get half of that again.
     void set_plugin_wait(std::optional<std::chrono::nanoseconds> wait) noexcept;
 
     // ---- Audio thread ---------------------------------------------------------
