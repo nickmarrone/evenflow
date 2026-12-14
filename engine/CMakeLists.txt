@@ -44,6 +44,7 @@ add_library(evenflow_engine
     src/plugin_scan.cpp
     src/process.cpp
     src/realtime_priority.cpp
+    src/mix_routes.cpp
     src/render_graph.cpp
     src/resample.cpp
     src/rubber_band_engine.cpp

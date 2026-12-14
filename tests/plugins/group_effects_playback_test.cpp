@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The effects on a Group as the engine plays them (GRP-3): on the sum of what is
+// in it, before its strip, with the latency of everything on the way to a sum
+// compensated there (LAT-1). Groups without effects are in
+// tests/engine/group_playback_test.cpp.
+
+#include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include "common/plugin_spec.hpp"
+#include "host/recorder_log_reader.hpp"
+#include "host/scoped_log.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace evenflow::engine;
+namespace tp = evenflow::test_plugins;
+using Catch::Approx;
+using evenflow::test::float_wav_file;
+using evenflow::test::found_plugin;
+using evenflow::test::problems_of;
+using evenflow::test::TempFolder;
+using evenflow::test::test_clip;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::size_t block = 512;
+// What the latent effect reports unless told otherwise.
+constexpr std::size_t latency = 256;
+
+PluginInfo recorder_effect()
+{
+    return found_plugin(tp::Kind::recorder_effect);
+}
+
+PluginInfo latent_effect()
+{
+    return found_plugin(tp::Kind::latent_effect);
+}
+
+// Four Audio Tracks, each playing the same clip with a pan of its own: one in no
+// Group, one in `outer` and two in `inner`, which is in `outer`. Launches take
+// effect at once.
+struct Session {
+    TempFolder sources;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    Engine engine;
+    TrackId alone{};
+    TrackId outer{};
+    TrackId in_outer{};
+    TrackId inner{};
+    TrackId in_inner{};
+    std::vector<TrackId> tracks;
+    std::vector<ClipId> clips;
+
+    explicit Session(const std::vector<std::vector<float>>& clip)
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+        engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                .plugins = {recorder_effect(), latent_effect()},
+                                                .wait = 10s,
+                                                .loading = PluginLoading::blocking,
+                                                .sandbox_mode = SandboxMode::shared});
+        const auto file = sources.write("clip.wav", float_wav_file(48000, clip));
+        const auto add = [&](std::optional<TrackId> group, double pan) {
+            tracks.push_back(project.add_audio_track("track"));
+            clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
+            project.set_track_group(tracks.back(), group);
+            project.set_track_pan(tracks.back(), pan);
+            return tracks.back();
+        };
+        alone = add({}, 0.25);
+        outer = project.add_group("outer");
+        in_outer = add(outer, -0.5);
+        inner = project.add_group("inner");
+        project.set_track_group(inner, outer);
+        in_inner = add(inner, 0.75);
+        (void)add(inner, -0.125);
+    }
+
+    void launch_all()
+    {
+        for (std::size_t n = 0; n < tracks.size(); ++n) {
+            REQUIRE(engine.launch_clip(tracks[n], clips[n]));
+        }
+    }
+
+    // All from the start.
+    RenderedChannels play(std::size_t frames, std::uint32_t block_frames = block)
+    {
+        OfflineRenderer renderer(engine, {.sample_rate = 48000.0,
+                                          .max_block_frames = block_frames,
+                                          .output_channels = 2});
+        engine.update(project);
+        launch_all();
+        return renderer.render(frames);
+    }
+};
+
+std::vector<std::vector<float>> constant(std::size_t frames, float value)
+{
+    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
+}
+
+// Whether `late` is `samples`, `frames` later, but for the rounding to 32 bits on
+// the way through a plugin.
+bool same_sound(const std::vector<float>& late, const std::vector<float>& samples,
+                std::size_t frames = 0)
+{
+    for (std::size_t n = 0; n < late.size(); ++n) {
+        if (std::abs(late[n] - (n < frames ? 0.0f : samples[n - frames])) > 2.0e-6f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+float largest_step(const std::vector<float>& samples, std::size_t from = 1)
+{
+    float largest = 0.0f;
+    for (std::size_t n = from; n < samples.size(); ++n) {
+        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
+    }
+    return largest;
+}
+
+} // namespace
+
+TEST_CASE("An effect on a Group processes the sum of what is in it within the block",
+          "[engine][GRP-3][PLG-11][RT-1][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 6 * block;
+    const auto clip = test_clip(8 * block);
+    const RenderedChannels dry = Session(clip).play(frames);
+    REQUIRE(largest_step(dry[0]) > 0.0f);
+
+    const tp::ScopedLog log;
+    Session session(clip);
+    // One after the other through one Sandbox: each needs the one before.
+    (void)session.project.add_plugin_effect(session.in_inner, recorder_effect());
+    (void)session.project.add_plugin_effect(session.inner, recorder_effect());
+    (void)session.project.add_plugin_effect(session.outer, recorder_effect());
+    (void)session.project.add_plugin_effect(session.outer, recorder_effect());
+    (void)session.project.add_plugin_effect(main_track, recorder_effect());
+    const RenderedChannels wet = session.play(frames);
+    CHECK(same_sound(wet[0], dry[0]));
+    CHECK(same_sound(wet[1], dry[1]));
+    CHECK(problems_of(session.engine).empty());
+    CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "activate").size() == 5);
+}
+
+TEST_CASE("A Group's effect acts on everything in it and on nothing else",
+          "[engine][GRP-3][PLG-20][test_plugins][TEST-5]")
+{
+    const auto level = [](auto edit) {
+        Session session(constant(40 * block, 0.25f));
+        const DeviceId effect = session.project.add_plugin_effect(session.outer, recorder_effect());
+        OfflineRenderer renderer(session.engine, {.sample_rate = 48000.0,
+                                                  .max_block_frames = block,
+                                                  .output_channels = 2});
+        session.engine.update(session.project);
+        session.launch_all();
+        edit(session, effect);
+        return static_cast<double>(renderer.render(16 * block)[0].back());
+    };
+    const double all = level([](Session&, DeviceId) {});
+    const double alone = level([](Session& session, DeviceId) {
+        session.project.set_track_mute(session.outer, true);
+        session.engine.update_mixer(session.project);
+    });
+    REQUIRE(all > alone);
+    const double turned_down = level([](Session& session, DeviceId effect) {
+        REQUIRE(session.engine.set_plugin_parameter(effect, tp::param_gain, -20.0));
+    });
+    CHECK(turned_down == Approx(alone + 0.1 * (all - alone)).epsilon(1.0e-4));
+}
+
+TEST_CASE("All that goes into a sum arrives there at once, whatever Groups it went through",
+          "[engine][GRP-3][LAT-1][PLG-40][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 10 * block;
+    const auto clip = test_clip(6 * block);
+    const RenderedChannels dry = Session(clip).play(frames);
+
+    Session session(clip);
+    Project& project = session.project;
+    const auto late = [&](TrackId track) {
+        (void)project.add_plugin_effect(track, latent_effect());
+    };
+    std::size_t total = 0;
+    SECTION("on a track in a Group")
+    {
+        late(session.in_inner);
+        total = 1;
+    }
+    SECTION("on a Group")
+    {
+        late(session.inner);
+        total = 1;
+    }
+    SECTION("on each on the way")
+    {
+        late(session.in_inner);
+        late(session.inner);
+        late(session.outer);
+        late(main_track);
+        total = 4;
+    }
+    SECTION("more beside the Group than in it")
+    {
+        late(session.alone);
+        late(session.alone);
+        late(session.alone);
+        late(session.in_outer);
+        late(session.inner);
+        late(session.outer);
+        total = 3;
+    }
+    const RenderedChannels wet = session.play(frames);
+    CHECK(session.engine.compensated_latency() == total * latency);
+    CHECK(same_sound(wet[0], dry[0], total * latency));
+    CHECK(same_sound(wet[1], dry[1], total * latency));
+}
+
+TEST_CASE("An LFO moves what is on a Group in time with the audio there",
+          "[engine][GRP-3][LAT-1][MOD-14][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 8 * block;
+    const bool strip = GENERATE(false, true);
+    CAPTURE(strip);
+    // With `before` latent effects on a track in the Group.
+    const auto play = [&](std::size_t before) {
+        Session session(constant(frames, 0.5f));
+        for (std::size_t n = 0; n < before; ++n) {
+            (void)session.project.add_plugin_effect(session.in_inner, latent_effect());
+        }
+        const DeviceId moved = session.project.add_plugin_effect(session.outer, latent_effect());
+        const ModulatorId lfo = session.project.add_lfo();
+        session.project.set_lfo_rate(lfo, 20.0);
+        if (strip) {
+            (void)session.project.add_offset(lfo, TrackVolumeDestination{session.outer}, -0.3);
+        } else {
+            (void)session.project.add_offset(
+                lfo, PluginParameterDestination{moved, tp::param_gain}, 0.1);
+        }
+        // Blocks as long as the latency, so a parameter's points fall on the same
+        // frames of the sound.
+        return session.play(frames, latency)[0];
+    };
+    const std::vector<float> on_time = play(0);
+    REQUIRE(largest_step(on_time, 2 * latency) > 0.0f); // it moves
+    CHECK(same_sound(play(1), on_time, latency));
+}
+
+TEST_CASE("Edits around a Group's effects while it plays make no click",
+          "[engine][GRP-3][RT-2][LAT-2][test_plugins][TEST-5]")
+{
+    Session session(constant(60 * block, 0.25f));
+    const DeviceId effect = session.project.add_plugin_effect(session.outer, latent_effect());
+    OfflineRenderer renderer(session.engine, {.sample_rate = 48000.0,
+                                              .max_block_frames = block,
+                                              .output_channels = 2});
+    session.engine.update(session.project);
+    session.launch_all();
+    std::vector<float> heard = renderer.render(8 * block)[0];
+    const float before = heard.back();
+    bool same_level = false;
+    SECTION("removing the effect")
+    {
+        session.project.remove_device(session.outer, effect);
+        same_level = true;
+    }
+    SECTION("removing the Group and all in it")
+    {
+        session.project.remove_track(session.outer);
+    }
+    SECTION("moving a track out")
+    {
+        session.project.set_track_group(session.in_inner, std::nullopt);
+    }
+    SECTION("moving the inner Group out, and removing the other")
+    {
+        session.project.set_track_group(session.inner, std::nullopt);
+        session.project.remove_track(session.outer);
+    }
+    session.engine.update(session.project);
+    const std::vector<float> after = renderer.render(8 * block)[0];
+    heard.insert(heard.end(), after.begin(), after.end());
+    CHECK(after.back() > 0.1f);
+    CHECK((after.back() == Approx(before).epsilon(1.0e-5)) == same_level);
+    CHECK(largest_step(heard, 4 * block) < 0.02f);
+}

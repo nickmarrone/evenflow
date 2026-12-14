@@ -54,35 +54,56 @@ bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
     });
 }
 
+void RenderGraph::follow_solo() noexcept EVENFLOW_REALTIME
+{
+    // A Group comes before what it holds. So forwards, what a soloed track holds is
+    // heard; and backwards, what holds one is.
+    for (TrackNode& track : tracks_) {
+        track.block.in_solo = track.mixer.solo.load(std::memory_order_relaxed)
+                              || (track.group != nullptr && track.group->block.in_solo);
+    }
+    for (std::size_t n = tracks_.size(); n-- > 0;) {
+        const TrackNode& track = tracks_[n];
+        if (track.group != nullptr && track.block.in_solo) {
+            track.group->block.in_solo = true;
+        }
+    }
+}
+
 void RenderGraph::compensate_latency()
 {
-    for (const TrackNode& track : tracks_) {
-        tracks_latency_ = std::max(tracks_latency_, track.reported_latency());
+    // What a Group holds comes after it, so from the last track on, all that goes
+    // into one is known when its turn comes.
+    for (std::size_t n = tracks_.size(); n-- > 0;) {
+        const TrackNode& track = tracks_[n];
+        std::size_t& into = (track.group != nullptr ? *track.group : main_).input_latency;
+        into = std::max(into, track.input_latency + track.reported_latency());
     }
     const std::size_t on_main = main_.reported_latency();
     // A MIDI port can only send earlier than the audio if the audio waits (SYNC-3).
     for (const MidiOutputNode& port : midi_outputs_) {
         const auto ahead = static_cast<std::size_t>(port.offset < 0 ? -port.offset : 0);
         if (port.used && ahead > on_main) {
-            tracks_latency_ = std::max(tracks_latency_, ahead - on_main);
+            main_.input_latency = std::max(main_.input_latency, ahead - on_main);
         }
     }
-    latency_ = tracks_latency_ + on_main;
+    latency_ = main_.input_latency + on_main;
     for (MidiOutputNode& port : midi_outputs_) {
         port.delay = static_cast<std::size_t>(
             std::max<std::int64_t>(0, static_cast<std::int64_t>(latency_) + port.offset));
     }
     for (TrackNode& track : tracks_) {
-        track.delay.prepare(tracks_latency_ - track.running_latency());
+        const std::size_t late = (track.group != nullptr ? *track.group : main_).input_latency;
+        track.delay.prepare(late - track.input_latency - track.running_latency());
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
-            destinations_.set_lateness(strip, tracks_latency_);
+            destinations_.set_lateness(strip, late);
         }
-        compensate_parameters(track, 0);
+        compensate_parameters(track, track.input_latency);
     }
     main_.delay.prepare(on_main - main_.running_latency());
-    compensate_parameters(main_, tracks_latency_);
+    compensate_parameters(main_, main_.input_latency);
     click_delay_.prepare(latency_);
     for (const CvLevelNode& node : cv_levels_) {
         destinations_.set_lateness(node.level, latency_);
@@ -131,6 +152,7 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.block.out_right.assign(frames, 0.0);
             track.block.left_gains.assign(frames, 0.0);
             track.block.right_gains.assign(frames, 0.0);
+            track.block.moved.assign(frames, 0.0);
         }
         if (track.pitch_gate != nullptr) {
             for (PitchGateNode::Rendered& voice : track.pitch_gate->rendered) {
@@ -156,16 +178,22 @@ void RenderGraph::reserve_block(std::size_t frames)
 
 namespace {
 
-// Runs `body(track)` for every track of `tracks`, in parallel on `pool` when
-// there is one.
+// Runs `body(track)` for every track of `tracks` in `stage`, in parallel on `pool`
+// when there is one and they are several.
 template <typename Body>
-void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, Body& body) noexcept
-    EVENFLOW_REALTIME
+void for_each_track(WorkerPool* pool, std::vector<TrackNode>& tracks, std::size_t stage,
+                    Body& body) noexcept EVENFLOW_REALTIME
 {
-    auto task = [&tracks, &body](std::size_t index) noexcept EVENFLOW_REALTIME {
-        body(tracks[index]);
+    auto task = [&tracks, stage, &body](std::size_t index) noexcept EVENFLOW_REALTIME {
+        if (tracks[index].place.stage == stage) {
+            body(tracks[index]);
+        }
     };
-    if (pool != nullptr) {
+    std::size_t in_stage = 0;
+    for (const TrackNode& track : tracks) {
+        in_stage += track.place.stage == stage ? 1 : 0;
+    }
+    if (pool != nullptr && in_stage > 1) {
         pool->run(tracks.size(), task);
     } else {
         for (std::size_t n = 0; n < tracks.size(); ++n) {
@@ -242,8 +270,8 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
                       ramp_frames);
 }
 
-void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_solo,
-                             std::size_t fade_frames, std::size_t ramp_frames,
+void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t frames,
+                             bool any_solo, std::size_t fade_frames, std::size_t ramp_frames,
                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     // Each track on a thread of its own: its clips, its strip, its meter, into
@@ -251,13 +279,21 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
         block.strip = TrackBlock::Strip::silent;
+        GainRamp& moved = track.playing.moved;
+        block.moving = !moved.settled();
+        if (block.moving) {
+            for (std::size_t n = 0; n < frames; ++n) {
+                block.moved[n] = moved.next();
+            }
+        }
         // What the strip asks for, this block.
         const DestinationBlock volume = destinations_.at(track.volume);
         const DestinationBlock pan = destinations_.at(track.pan);
         const DestinationBlock mute = destinations_.at(track.mute);
-        const bool solo = track.mixer.solo.load(std::memory_order_relaxed);
         const auto heard_at = [&](std::size_t frame) noexcept EVENFLOW_REALTIME {
-            return track.leaving || silenced(mute.at(frame) >= 0.5, solo, any_solo) ? 0.0 : 1.0;
+            return track.leaving || silenced(mute.at(frame) >= 0.5, block.in_solo, any_solo)
+                       ? 0.0
+                       : 1.0;
         };
         const std::size_t audible_frames = track.leaving ? fade_frames : ramp_frames;
         GainRamp& audible = track.playing.audible;
@@ -278,7 +314,7 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         } else if (track.block.chain == PluginChain::silent) {
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
-        } else if (track.playing.player.idle() && track.delay.drained()) {
+        } else if (!track.has_sound() && track.delay.drained()) {
             // A track with nothing to play, and nothing held back, adds nothing
             // (SIG-3); its gains still move on with the clock, and its meter falls
             // silent.
@@ -295,16 +331,13 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
             track.playing.level.publish(track.playing.meter.take());
             return;
         } else {
-            std::fill_n(out_left, frames, 0.0);
-            std::fill_n(out_right, frames, 0.0);
-            track.playing.player.render_audio(track.clips, out_left, out_right, frames,
-                                              fade_frames, ticks_per_frame);
+            track.render_sound(frames, fade_frames, ticks_per_frame);
         }
         track.delay.process({out_left, out_right}, frames, fade_frames);
 
         // The strip's gains, the volume's times the pan's, sample by sample while
         // any of them moves (MOD-13), and the level the track adds, in 64 bits
-        // (SIG-4). The sum below applies them.
+        // (SIG-4). The sum it goes into applies them (add_inputs()).
         if (!audible_moves && audible.value() == 0.0) {
             // Silenced: the track plays on, unheard.
             track.playing.meter.add_silence(frames);
@@ -365,40 +398,22 @@ void RenderGraph::mix_tracks(const MixBus& bus, std::size_t frames, bool any_sol
         }
         track.playing.level.publish(track.playing.meter.take());
     };
-    for_each_track(bus.pool, tracks_, render_track);
-
-    // Then the sum, track by track in order, in 64-bit accumulators (SIG-4):
-    // the same however many threads rendered the tracks.
-    for (const TrackNode& track : tracks_) {
-        const double* const left = track.block.out_left.data();
-        const double* const right = track.block.out_right.data();
-        switch (track.block.strip) {
-        case TrackBlock::Strip::silent: break;
-        case TrackBlock::Strip::steady:
-            for (std::size_t n = 0; n < frames; ++n) {
-                bus.left[n] += track.block.left_gain * left[n];
-                bus.right[n] += track.block.right_gain * right[n];
-            }
-            break;
-        case TrackBlock::Strip::moving:
-            for (std::size_t n = 0; n < frames; ++n) {
-                bus.left[n] += track.block.left_gains[n] * left[n];
-                bus.right[n] += track.block.right_gains[n] * right[n];
-            }
-            break;
-        }
-    }
+    for_each_track(bus.pool, tracks_, stage, render_track);
 }
 
-bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::size_t fade_frames,
-                                  double ticks_per_frame) noexcept EVENFLOW_REALTIME
+bool RenderGraph::prepare_plugins(std::size_t stage, const MixBus& bus, std::size_t frames,
+                                  std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
     // The clips of every track with plugins render first, in parallel (RT-3).
     // They play on whatever becomes of their sound, so the track is where it
     // should be when its chain plays again. A MIDI Track's play nothing here:
-    // its Instrument gets silence.
+    // its Instrument gets silence. A Group's chain gets what the Group takes in.
     bool any = false;
     for (TrackNode& track : tracks_) {
+        if (track.place.stage != stage) {
+            continue;
+        }
         track.block.chain = PluginChain::none;
         track.block.chain_tail = nullptr;
         any = any || track.has_chain();
@@ -407,21 +422,16 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
         return false;
     }
     auto render_clips = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
-        if (!track.has_chain()) {
-            return;
+        if (track.has_chain()) {
+            track.render_sound(frames, fade_frames, ticks_per_frame);
         }
-        std::fill_n(track.block.out_left.data(), frames, 0.0);
-        std::fill_n(track.block.out_right.data(), frames, 0.0);
-        track.playing.player.render_audio(track.clips, track.block.out_left.data(),
-                                          track.block.out_right.data(), frames, fade_frames,
-                                          ticks_per_frame);
     };
-    for_each_track(bus.pool, tracks_, render_clips);
+    for_each_track(bus.pool, tracks_, stage, render_clips);
 
     // A chain with a plugin that is missing (PLG-50) or crashed (PLG-12) cannot
     // play; the others are sent in the rounds that follow.
     for (TrackNode& track : tracks_) {
-        if (!track.has_chain()) {
+        if (track.place.stage != stage || !track.has_chain()) {
             continue;
         }
         track.block.chain = track.can_play() ? PluginChain::sent : PluginChain::silent;
@@ -429,12 +439,14 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
     return true;
 }
 
-bool RenderGraph::send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
-                               std::size_t frames) noexcept EVENFLOW_REALTIME
+bool RenderGraph::send_plugins(std::size_t stage, std::uint32_t round, BlockSandboxes& sandboxes,
+                               std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     bool more = false;
     for (TrackNode& track : tracks_) {
-        more = send_chain(track, round, sandboxes, first, frames) || more;
+        if (track.place.stage == stage) {
+            more = send_chain(track, round, sandboxes, first, frames) || more;
+        }
     }
     return more;
 }
@@ -515,6 +527,25 @@ bool RenderGraph::send_chain(TrackNode& node, std::uint32_t round, BlockSandboxe
     return round + 1 < node.plugin_runs;
 }
 
+bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
+{
+    return kind == TrackKind::group ? takes_in_sound(*this) : !playing.player.idle();
+}
+
+void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
+                             double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    double* const left = block.out_left.data();
+    double* const right = block.out_right.data();
+    std::fill_n(left, frames, 0.0);
+    std::fill_n(right, frames, 0.0);
+    if (kind == TrackKind::group) {
+        add_inputs(*this, left, right, frames);
+    } else {
+        playing.player.render_audio(clips, left, right, frames, fade_frames, ticks_per_frame);
+    }
+}
+
 void TrackNode::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept
     EVENFLOW_REALTIME
 {
@@ -526,11 +557,13 @@ void TrackNode::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexce
     }
 }
 
-void RenderGraph::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept
-    EVENFLOW_REALTIME
+void RenderGraph::plugins_late(std::size_t stage, std::uint32_t round,
+                               const Sandbox& sandbox) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        track.plugins_late(round, sandbox);
+        if (track.place.stage == stage) {
+            track.plugins_late(round, sandbox);
+        }
     }
 }
 
@@ -948,12 +981,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.pan = destinations_.add(TrackPanDestination{track.id}, DestinationRange::pan());
         node.mute = destinations_.add(TrackMuteDestination{track.id}, DestinationRange::mute());
         node.kind = track.kind;
+        // It comes earlier in the Project, so it is compiled by now.
+        node.group = track.group ? find(*track.group) : nullptr;
         // The chain, in order. Every kind of Device is compiled here: one that
         // is missing does not build.
         const auto add_plugin = [&](const PluginDevice& device) {
             // A MIDI Track without an Instrument has no audio to put through
             // an effect.
-            if (device.role == PluginRole::instrument || track.kind == TrackKind::audio
+            if (device.role == PluginRole::instrument || track.kind != TrackKind::midi
                 || track.instrument() != nullptr) {
                 add_to_chain(node, device);
             }
@@ -1265,6 +1300,15 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.previews = {};
     old.playing.notes = {};
     old.playing.hearing = {};
+    old.gone_on = true;
+    if (old.output() != output()) {
+        // Into another sum: from the one it was in, over a fade (RT-2). A move that
+        // was still fading is done at once.
+        playing.former_output = old.output();
+        playing.moved = {};
+        playing.moved.set_target(0.0, 0);
+        playing.moved.set_target(1.0, fade_frames);
+    }
     playing.player.follow(clips, fade_frames);
     take_over_each(plugins, old.plugins);
     take_over_each(clocks, old.clocks);
@@ -1326,9 +1370,12 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     // Tracks the edit removed fade out in the old graph: their clips do, and at
-    // the strip what comes after them, an Instrument or sound that is late.
+    // the strip what comes after them, an Instrument, a Group's effects or sound that
+    // is late.
     for (TrackNode& old : previous.tracks()) {
-        if ((old.instrument_notes || previous.tracks_latency_ != 0) && find(old.id) == nullptr) {
+        const bool sounds_on = old.instrument_notes || previous.main_.input_latency != 0
+                               || (old.kind == TrackKind::group && old.has_chain());
+        if (sounds_on && find(old.id) == nullptr) {
             old.leaving = true;
         }
         old.playing.player.fade_out(fade_frames);
