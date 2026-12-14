@@ -312,3 +312,27 @@ TEST_CASE("An effect is made anew for another device rate", "[engine][FX-1][IO-3
     CHECK(static_cast<double>(other.render(64)[0].back())
           == Approx(0.5 * centre * db_to_gain(-12.0)).epsilon(1e-4));
 }
+
+TEST_CASE("An effect before a plugin that is missing plays on, though nothing is heard",
+          "[engine][FX-2][PLG-50][MIX-7]")
+{
+    const bool on_main = GENERATE(false, true);
+    Song song(steady(0.5f, -0.5f));
+    const TrackId at = on_main ? main_track : song.track;
+    const DeviceId utility = song.add_utility(at);
+    song.play();
+    const double before = song.settled().first;
+
+    const DeviceId missing = song.project.add_device(
+        at, PluginDevice{.plugin_id = "org.example.delay", .name = "Delay"});
+    song.project.set_effect_setting(at, utility, UtilitySetting::phase_left, 1.0);
+    song.engine.update(song.project);
+    CHECK(song.settled().first == 0.0);
+
+    // Its change is long done when the chain is heard again.
+    song.project.remove_device(at, missing);
+    song.engine.update(song.project);
+    const RenderedChannels heard = song.render(64);
+    CHECK(static_cast<double>(heard[0].front()) == Approx(-before));
+    CHECK(static_cast<double>(heard[0].back()) == Approx(-before));
+}

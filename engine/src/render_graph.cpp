@@ -799,16 +799,14 @@ bool RenderGraph::prepare_main(const MixBus& bus, std::size_t frames,
     if (!main_.has_chain()) {
         return false;
     }
-    main_.block.chain = main_.can_play() ? PluginChain::sent : PluginChain::silent;
-    if (main_.block.chain == PluginChain::silent) {
-        return false;
-    }
     double* const left = main_.block.out_left.data();
     double* const right = main_.block.out_right.data();
     std::copy_n(bus.left, frames, left);
     std::copy_n(bus.right, frames, right);
+    // As on a track, these play on whatever becomes of their sound.
     main_.run_effects(0, destinations_, left, right, frames, fade_frames);
-    return true;
+    main_.block.chain = main_.can_play() ? PluginChain::sent : PluginChain::silent;
+    return main_.block.chain == PluginChain::sent;
 }
 
 bool RenderGraph::send_main(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
