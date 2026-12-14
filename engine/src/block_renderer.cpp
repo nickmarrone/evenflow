@@ -185,6 +185,10 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                              ticks_per_frame);
         });
     }
+    // What goes round a loop of Sends is heard in a block to come (SEND-6).
+    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.close_loops(frames, fade_frames_);
+    });
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
         MainNode& main = current->main();
@@ -240,7 +244,7 @@ void BlockRenderer::route_mix(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFL
     if (count == 0 || (count == 1 && sounding[0]->routed_alone)) {
         return; // the routes within one graph never change
     }
-    mix_stages_ = connect_mix({sounding.data(), count});
+    mix_stages_ = connect_mix({sounding.data(), count}, fade_frames_);
     sounding[0]->routed_alone = count == 1;
 }
 

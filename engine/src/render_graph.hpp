@@ -590,9 +590,10 @@ public:
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
 
     // UI thread, while the graph is not played or before it is handed over:
-    // makes room in every track for blocks of up to `frames` frames.
-    // Allocates.
-    void reserve_block(std::size_t frames);
+    // makes room in every track for blocks of up to `frames` frames, and gives the
+    // loops of Sends their delay: `device_frames`, the longest block of the device,
+    // which may be rendered in several (LAT-5). Allocates.
+    void reserve_block(std::size_t frames, std::size_t device_frames);
 
     // UI thread, while the graph is not played: silences what its delay lines
     // hold.
@@ -641,6 +642,9 @@ public:
     void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
                     bool any_solo, std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // Audio thread, once every stage has rendered: takes what goes round each loop of
+    // Sends, for a block to come (SEND-6).
+    void close_loops(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
     // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their

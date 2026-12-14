@@ -668,6 +668,8 @@ private:
     MidiDelay clock_delay_;
     std::vector<double> left_; // Main's sum
     std::vector<double> right_;
+    // The device's longest block, which is rendered in parts if it is longer than those.
+    std::size_t device_block_frames_ = 1;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
     std::size_t meter_slot_frames_ = 1;

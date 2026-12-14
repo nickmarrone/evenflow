@@ -48,7 +48,7 @@ void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGr
     send.from = nullptr;
     send.into = nullptr;
     send.next = nullptr;
-    if (send.closes_loop || send.gone_on || send.has_left()) {
+    if (send.gone_on || send.has_left()) {
         return;
     }
     TrackNode* const from =
@@ -124,7 +124,7 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
                     }
                 }
                 for (const SendNode& send : nodes[n].sends) {
-                    if (send.from != nullptr) {
+                    if (send.from != nullptr && send.needs_source()) {
                         put_after(send.from->place, send.into->place);
                     }
                 }
@@ -139,20 +139,21 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
 
 } // namespace
 
-std::size_t connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
+std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
 {
     connect_all(graphs);
     if (!find_stages(graphs)) {
         // Two edits at once turned Groups inside out: one that still fades out of
         // another now holds it; or the Sends between two Returns. Such tracks move,
-        // and the Sends that an edit took away go, at once.
+        // and the Sends that an edit took away stop, at once.
         constexpr std::size_t to_the_end = std::numeric_limits<std::size_t>::max();
         for (RenderGraph* const graph : graphs) {
             for (TrackNode& track : graph->tracks()) {
                 track.playing.moved.advance(to_the_end);
                 for (SendNode& send : track.sends) {
-                    if (send.leaving) {
-                        send.playing.share.advance(to_the_end);
+                    if (send.leaving && send.needs_source()) {
+                        send.stop(fade_frames);
                     }
                 }
             }

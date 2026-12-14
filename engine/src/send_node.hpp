@@ -12,12 +12,19 @@
 // as all that goes into the Return (LAT-4). Then come the gains: the Send's level,
 // and the track's strip, or for a pre-fader Send only what mute and solo do to it
 // (SEND-4, SEND-5). Those answer at once, as they do on the track's way to Main.
+//
+// Where Sends would lead round in a circle, one of them closes the loop: what it
+// brings went through all of this one block of the audio device before (SEND-6,
+// LAT-5). Once all tracks have rendered, close_loop() puts it into a LoopDelay, from
+// which add_to() takes it in the next block.
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+
+#include "loop_delay.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -27,9 +34,36 @@ namespace evenflow::engine {
 
 struct TrackNode;
 
+// Smooths a sound that stops dead: from where it was, down to silence (RT-2).
+class StepFade {
+public:
+    // The sound was last at `left` and `right`. What still fades goes on from there.
+    void begin(double left, double right, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+    {
+        left_ = left;
+        right_ = right;
+        share_.set_target(1.0, 0);
+        share_.set_target(0.0, fade_frames);
+    }
+    [[nodiscard]] bool over() const noexcept EVENFLOW_REALTIME { return share_.settled(); }
+    void add_to(double* left, double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
+    {
+        for (std::size_t n = 0; n < frames && !over(); ++n) {
+            const double share = share_.next();
+            left[n] += share * left_;
+            right[n] += share * right_;
+        }
+    }
+
+private:
+    double left_ = 0.0;
+    double right_ = 0.0;
+    GainRamp share_;
+};
+
 struct SendNode {
     TrackId to{};
-    // Its sound would go round: it is not sent.
+    // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     std::atomic<double> gain{0.0};
@@ -42,13 +76,24 @@ struct SendNode {
     struct Playing {
         GainRamp pre;   // 1 while it is pre-fader, 0 while it is post-fader
         GainRamp share; // how much of it an edit has let in, or left
+        // The same of what comes out of the loop's delay: an edit that takes it away
+        // does so there, as what goes in would still be heard a block later.
+        GainRamp late_share;
+        // The last frame it brought, and what is left of that where it had to stop.
+        double last_left = 0.0;
+        double last_right = 0.0;
+        StepFade stopped;
     };
     Playing playing;
     DelayLine<2> delay;
+    LoopDelay loop; // in use where it closes one
     // It goes on in a newer graph.
     bool gone_on = false;
     // An edit took it away: here it fades out.
     bool leaving = false;
+    // An edit did, and what it brings cannot be rendered any more: only `stopped`
+    // fades.
+    bool cut = false;
 
     // Its way, made with those of the mix (connect_mix()): null while it has none.
     // It can lead from one graph to another while an edit fades.
@@ -60,6 +105,22 @@ struct SendNode {
     std::vector<double> left;
     std::vector<double> right;
 
+    // Scratch for what goes into the loop's delay, of the same length.
+    std::vector<double> late_left;
+    std::vector<double> late_right;
+
+    // UI thread: makes room for blocks of at most `frames` frames, on a device whose
+    // blocks have `device_frames`.
+    void reserve_block(std::size_t frames, std::size_t device_frames);
+    // UI thread, while it is not played: forgets the sound it holds back.
+    void clear_delays() noexcept;
+
+    // Whether what it brings in a block depends on what it comes from in that block,
+    // which then has to render first.
+    [[nodiscard]] bool needs_source() const noexcept EVENFLOW_REALTIME
+    {
+        return !closes_loop && !cut;
+    }
     // Audio thread, once what it comes from has rendered: whether it brings a sound.
     [[nodiscard]] bool sounds() const noexcept EVENFLOW_REALTIME;
     // Adds what it brings to `to_left` and `to_right`. A change between pre- and
@@ -68,20 +129,31 @@ struct SendNode {
                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Moves on as that does, while it brings no sound.
     void skip(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread, once every track has rendered the block: where it closes a loop,
+    // takes what it is to bring a block later.
+    void close_loop(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: goes on from the same Send in the graph being replaced.
-    void take_over_from(SendNode& old) noexcept EVENFLOW_REALTIME;
+    // Where one of the two closes a loop and the other does not, the old one's sound
+    // stops, smoothed, and this one's fades in.
+    void take_over_from(SendNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: an edit added it to a track that plays on, so it fades in.
     void come_in() noexcept EVENFLOW_REALTIME { playing.share.set_target(0.0, 0); }
     void leave(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: its sound cannot fade out with what it comes from, so it stops,
+    // smoothed.
+    void stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Whether an edit took it away and nothing is left of it.
-    [[nodiscard]] bool has_left() const noexcept EVENFLOW_REALTIME
-    {
-        return leaving && playing.share.settled();
-    }
+    [[nodiscard]] bool has_left() const noexcept EVENFLOW_REALTIME;
 
 private:
     void aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Adds what it makes of this block's sound of the track it comes from.
+    void add_block(double* to_left, double* to_right, std::size_t frames,
+                   std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Moves on as that does, while there is none.
+    void skip_block(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool block_sounds() const noexcept EVENFLOW_REALTIME;
 };
 
 } // namespace evenflow::engine

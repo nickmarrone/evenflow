@@ -67,13 +67,14 @@ void Engine::prepare(const AudioFormat& format)
     const std::size_t capacity =
         std::clamp<std::uint32_t>(format.max_block_frames, 1, Sandbox::max_block_frames);
     const bool capacity_changed = capacity != left_.size();
+    device_block_frames_ = std::max<std::size_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
     graphs_.for_each_held([&](RenderGraph& graph) {
-        graph.reserve_block(capacity);
+        graph.reserve_block(capacity, device_block_frames_);
         graph.clear_delays();
     });
     // The render threads start, or more of them, if more are asked for.
@@ -765,7 +766,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
-    graph->reserve_block(left_.size());
+    graph->reserve_block(left_.size(), device_block_frames_);
     // Stretchers no clip plays through now go (the graphs still playing them
     // keep them alive until the audio thread is done).
     std::erase_if(stretchers_, [](const Stretchers& entry) { return !entry.used; });
