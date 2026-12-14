@@ -10,6 +10,7 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -31,6 +32,8 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::QuantizationGrid;
+using evenflow::engine::TrackId;
+using evenflow::engine::project_document;
 using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
@@ -454,6 +457,256 @@ TEST_CASE("A track moved right passes a Group whole, and stays in its own", "[ap
     CHECK(grid.move_track_right(1) == 2);
     CHECK(grid.move_track_left(3) == 0);
     CHECK(grid.track_ids() == std::vector{lone, group, second, first});
+}
+
+namespace {
+
+// "Audio 1", Drums {Kick, Hats {Hat}}, Bass
+struct Grouped {
+    App app;
+    TrackId audio = app.project.tracks()[0].id;
+    TrackId drums = app.project.add_group("Drums");
+    TrackId kick = app.project.add_audio_track("Kick");
+    TrackId hats = app.project.add_group("Hats");
+    TrackId hat = app.project.add_midi_track("Hat");
+    TrackId bass = app.project.add_midi_track("Bass");
+    std::optional<ProjectEditor> editor;
+    std::optional<GridModel> model;
+
+    Grouped()
+    {
+        app.project.set_track_group(kick, drums);
+        app.project.set_track_group(hats, drums);
+        app.project.set_track_group(hat, hats);
+        editor.emplace(app.project, app.engine);
+        model.emplace(*editor, app.engine);
+    }
+    GridModel& grid() { return *model; }
+    std::size_t at(TrackId track) { return grid().track_position(track).value(); }
+    void select(const std::vector<TrackId>& tracks)
+    {
+        grid().clear_selection();
+        for (const TrackId track : tracks) {
+            grid().toggle_track(at(track));
+        }
+    }
+    // The names in order, each after as many dots as there are Groups around it.
+    std::vector<std::string> outline() const
+    {
+        std::vector<std::string> lines;
+        for (const auto& track : app.project.tracks()) {
+            std::string line = track.name;
+            for (auto group = track.group; group; group = app.project.track(*group).group) {
+                line.insert(line.begin(), '.');
+            }
+            lines.push_back(line);
+        }
+        return lines;
+    }
+    // That the last edit was one step of this name, which is taken back whole.
+    void check_undo(const std::string& step, const std::string& before)
+    {
+        CHECK(editor->history().undo_name() == step);
+        (void)editor->undo();
+        CHECK(project_document(app.project) == before);
+        CHECK_FALSE(editor->history().can_undo());
+    }
+};
+
+using Outline = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("Several tracks are selected one by one, or from one to another", "[app][GRP-2]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    using Kind = GridModel::Selection::Kind;
+    using Positions = std::vector<std::size_t>;
+    CHECK(grid.selected_tracks().empty());
+
+    grid.select_track(4);
+    CHECK(grid.selected_tracks() == Positions{4});
+    grid.toggle_track(1);
+    CHECK(grid.selected_tracks() == Positions{1, 4});
+    CHECK(grid.selection().track == 1); // the one whose chain is shown
+    CHECK(grid.is_track_selected(4));
+    CHECK_FALSE(grid.is_track_selected(2));
+    grid.pick_track(4);
+    CHECK(grid.selected_tracks() == Positions{1, 4});
+    CHECK(grid.selection().track == 4);
+    grid.toggle_track(4);
+    CHECK(grid.selection().track == 1);
+    grid.toggle_track(1);
+    CHECK(grid.selection().kind == Kind::none);
+    CHECK(grid.selected_tracks().empty());
+
+    grid.select_tracks_to(3); // from nothing
+    CHECK(grid.selected_tracks() == Positions{3});
+    grid.select_tracks_to(5);
+    CHECK(grid.selected_tracks() == Positions{3, 4, 5});
+    grid.select_tracks_to(1); // from the same one again
+    CHECK(grid.selected_tracks() == Positions{1, 2, 3});
+    CHECK(grid.selection().track == 3);
+    grid.pick_track(5);
+    CHECK(grid.selected_tracks() == Positions{5});
+
+    // One that is gone is selected no more, and a Slot is no track.
+    grid.select_tracks_to(4);
+    grid.remove_track(4);
+    CHECK(grid.selected_tracks() == Positions{4});
+    grid.select_slot(0, 0);
+    CHECK(grid.selected_tracks().empty());
+    grid.toggle_track(1);
+    CHECK(grid.selected_tracks() == Positions{1});
+}
+
+TEST_CASE("The selected tracks are put into a Group, and a Group is removed",
+          "[app][GRP-2][PRJ-30]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::string before = project_document(rig.app.project);
+    CHECK_FALSE(grid.group_selection());
+    CHECK_FALSE(grid.ungroup_selection());
+
+    SECTION("a Group of several")
+    {
+        rig.select({rig.bass, rig.audio});
+        CHECK_FALSE(grid.can_ungroup());
+        CHECK_FALSE(grid.ungroup_selection());
+        CHECK(grid.group_selection());
+        CHECK(rig.outline()
+              == Outline{"Group 1", ".Audio 1", ".Bass", "Drums", ".Kick", ".Hats", "..Hat"});
+        CHECK(grid.selected_tracks() == std::vector<std::size_t>{0});
+        CHECK(grid.can_ungroup());
+        rig.check_undo("Group Tracks", before);
+    }
+    SECTION("a Group of one")
+    {
+        rig.select({rig.hat});
+        CHECK(grid.group_selection());
+        CHECK(rig.outline()
+              == Outline{"Audio 1", "Drums", ".Kick", ".Hats", "..Group 1", "...Hat", "Bass"});
+        rig.check_undo("Group Track", before);
+    }
+    SECTION("a Group removed")
+    {
+        rig.select({rig.drums, rig.bass});
+        CHECK(grid.can_ungroup());
+        CHECK(grid.ungroup_selection());
+        CHECK(rig.outline() == Outline{"Audio 1", "Kick", "Hats", ".Hat", "Bass"});
+        CHECK(grid.selected_tracks() == std::vector<std::size_t>{1, 2});
+        CHECK(grid.selection().track == 1);
+        rig.check_undo("Ungroup", before);
+    }
+    SECTION("a Group removed, and one in it")
+    {
+        rig.select({rig.hats, rig.drums});
+        CHECK(grid.ungroup_selection());
+        CHECK(rig.outline() == Outline{"Audio 1", "Kick", "Hat", "Bass"});
+        CHECK(grid.selected_tracks() == std::vector<std::size_t>{1, 2});
+        rig.check_undo("Ungroup", before);
+    }
+}
+
+TEST_CASE("Several selected tracks are copied and deleted in one step",
+          "[app][GRP-2][GRP-7][PRJ-30]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::string before = project_document(rig.app.project);
+    rig.select({rig.bass, rig.hat, rig.hats});
+
+    SECTION("copied")
+    {
+        CHECK(grid.duplicate_selection());
+        CHECK(rig.outline()
+              == Outline{"Audio 1", "Drums", ".Kick", ".Hats", "..Hat", ".Hats copy", "..Hat",
+                         "Bass", "Bass copy"});
+        CHECK(grid.selected_tracks() == std::vector<std::size_t>{5, 8});
+        rig.check_undo("Duplicate Tracks", before);
+    }
+    SECTION("deleted")
+    {
+        CHECK(grid.delete_selection());
+        CHECK(rig.outline() == Outline{"Audio 1", "Drums", ".Kick"});
+        CHECK(grid.selection().kind == GridModel::Selection::Kind::none);
+        rig.check_undo("Delete Tracks", before);
+    }
+}
+
+TEST_CASE("Tracks are dragged within a Group, into one and out of it", "[app][GRP-2][PRJ-30]")
+{
+    using evenflow::app::grid_layout::ColumnPart;
+    using evenflow::app::grid_layout::ColumnPoint;
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::string before = project_document(rig.app.project);
+    // Drops the track there; the line was shown before the column `line`.
+    const auto drop = [&](TrackId track, TrackId on, ColumnPart part, std::size_t line) {
+        const ColumnPoint point{rig.at(on), part};
+        const auto place = grid.track_drop(rig.at(track), point);
+        REQUIRE(place.has_value());
+        CHECK(place->position == line);
+        grid.drop_track(rig.at(track), point);
+    };
+
+    SECTION("into a Group, at its end")
+    {
+        drop(rig.audio, rig.drums, ColumnPart::middle, 5);
+        CHECK(rig.outline() == Outline{"Drums", ".Kick", ".Hats", "..Hat", ".Audio 1", "Bass"});
+        rig.check_undo("Move Track", before);
+    }
+    SECTION("into a Group, at its start")
+    {
+        drop(rig.bass, rig.drums, ColumnPart::right_edge, 2);
+        CHECK(rig.outline() == Outline{"Audio 1", "Drums", ".Bass", ".Kick", ".Hats", "..Hat"});
+    }
+    SECTION("in the place of one in a Group, from either side")
+    {
+        drop(rig.bass, rig.kick, ColumnPart::middle, 2);
+        CHECK(rig.outline() == Outline{"Audio 1", "Drums", ".Bass", ".Kick", ".Hats", "..Hat"});
+        drop(rig.audio, rig.kick, ColumnPart::middle, 4);
+        CHECK(rig.outline() == Outline{"Drums", ".Bass", ".Kick", ".Audio 1", ".Hats", "..Hat"});
+    }
+    SECTION("after the last in a Group")
+    {
+        drop(rig.audio, rig.hat, ColumnPart::right_edge, 5);
+        CHECK(rig.outline() == Outline{"Drums", ".Kick", ".Hats", "..Hat", "..Audio 1", "Bass"});
+    }
+    SECTION("out of a Group, before it and after it")
+    {
+        drop(rig.hat, rig.drums, ColumnPart::left_edge, 1);
+        CHECK(rig.outline() == Outline{"Audio 1", "Hat", "Drums", ".Kick", ".Hats", "Bass"});
+        drop(rig.kick, rig.bass, ColumnPart::left_edge, 5);
+        CHECK(rig.outline() == Outline{"Audio 1", "Hat", "Drums", ".Hats", "Kick", "Bass"});
+    }
+    SECTION("past the last column")
+    {
+        CHECK(grid.track_drop(rig.at(rig.hats), std::nullopt)->position == 6);
+        grid.drop_track(rig.at(rig.hats), std::nullopt);
+        CHECK(rig.outline() == Outline{"Audio 1", "Drums", ".Kick", "Bass", "Hats", ".Hat"});
+    }
+    SECTION("with the others that are selected")
+    {
+        rig.select({rig.audio, rig.bass});
+        drop(rig.bass, rig.hats, ColumnPart::middle, 5);
+        CHECK(rig.outline() == Outline{"Drums", ".Kick", ".Hats", "..Hat", "..Audio 1", "..Bass"});
+        rig.check_undo("Move Tracks", before);
+    }
+    SECTION("not where they are, nor into themselves")
+    {
+        for (const auto part :
+             {ColumnPart::left_edge, ColumnPart::middle, ColumnPart::right_edge}) {
+            grid.drop_track(rig.at(rig.kick), ColumnPoint{rig.at(rig.kick), part});
+            grid.drop_track(rig.at(rig.drums), ColumnPoint{rig.at(rig.hats), part});
+            CHECK_FALSE(grid.track_drop(rig.at(rig.drums), ColumnPoint{rig.at(rig.hats), part}));
+        }
+        CHECK_FALSE(grid.track_drop(rig.at(rig.bass), ColumnPoint{5, ColumnPart::middle}));
+        CHECK(project_document(rig.app.project) == before);
+        CHECK_FALSE(rig.editor->history().can_undo());
+    }
 }
 
 TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[app][GRID-6][GRID-12]")

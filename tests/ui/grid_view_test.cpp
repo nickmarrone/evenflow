@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -148,6 +149,91 @@ TEST_CASE("A Group is added, with a strip and a chain and no clips", "[ui][GRP-1
     wait_tracks(app, {"Audio 1"});
     app.press("ctrl+shift+z");
     wait_tracks(app, {"Audio 1", "Group 1"});
+}
+
+TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped",
+          "[ui][GRP-1][GRP-2]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Audio Track"});
+    app.click({"Grid", "Add..."});
+    app.pick({"Add MIDI Track"});
+    wait_tracks(app, {"Audio 1", "Audio 2", "MIDI 1"});
+    const auto selected = [&app](const std::string& track) {
+        return app.part({"Grid", "track:" + track}).selected;
+    };
+    const auto wait_selected = [&](const std::vector<std::string>& tracks_selected) {
+        app.wait_until("the tracks are selected", [&] {
+            const auto all = tracks(app);
+            return std::ranges::all_of(all, [&](const std::string& track) {
+                return selected(track)
+                       == (std::ranges::find(tracks_selected, track) != tracks_selected.end());
+            });
+        });
+    };
+
+    // With Ctrl one at a time, with Shift all from one to another.
+    app.click({"Grid", "track:MIDI 1"});
+    app.click({"Grid", "track:Audio 1"}, "shift");
+    wait_selected({"Audio 1", "Audio 2", "MIDI 1"});
+    app.click({"Grid", "track:Audio 2"}, "ctrl");
+    wait_selected({"Audio 1", "MIDI 1"});
+    app.press("ctrl+g");
+    wait_tracks(app, {"Group 1", "Audio 1", "MIDI 1", "Audio 2"});
+    wait_selected({"Group 1"});
+    app.press("ctrl+shift+g");
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
+    wait_selected({"Audio 1", "MIDI 1"});
+    app.right_click({"Grid", "track:MIDI 1"});
+    app.pick({"Group tracks"});
+    wait_tracks(app, {"Group 1", "Audio 1", "MIDI 1", "Audio 2"});
+
+    // Into the Group, then out of it before it: the Group moves without them.
+    app.drag_to({"Grid", "track:Audio 2"}, {"Grid", "track:Group 1"});
+    app.right_click({"Grid", "track:Audio 2"});
+    app.pick({"Move left"}); // past one track: outside it would pass the Group
+    wait_tracks(app, {"Group 1", "Audio 1", "Audio 2", "MIDI 1"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Grid", "track:MIDI 1"}, "ctrl");
+    const Part group = app.part({"Grid", "track:Group 1"});
+    const Part midi = app.part({"Grid", "track:MIDI 1"});
+    app.drag({"Grid", "track:MIDI 1"}, group.x + 10 - midi.centre().x, 0);
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
+    wait_selected({"Audio 1", "MIDI 1"});
+    // A plain click selects one of them alone.
+    app.click({"Grid", "track:Audio 1"});
+    wait_selected({"Audio 1"});
+
+    // Several at once, from the menu.
+    app.click({"Grid", "track:MIDI 1"}, "ctrl");
+    app.right_click({"Grid", "track:Audio 1"});
+    app.pick({"Duplicate tracks"});
+    wait_tracks(app,
+                {"Audio 1", "Audio 1 copy", "MIDI 1", "MIDI 1 copy", "Group 1", "Audio 2"});
+    wait_selected({"Audio 1 copy", "MIDI 1 copy"});
+    app.right_click({"Grid", "track:MIDI 1 copy"});
+    app.pick({"Delete tracks"});
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
+
+    // The Edit menu does the same as the keys, and each was one step.
+    app.right_click({"Grid", "track:MIDI 1"});
+    app.wait_for({"menu item:Ungroup tracks"});
+    CHECK_FALSE(app.part({"menu item:Ungroup tracks"}).enabled);
+    app.press("escape");
+    app.click({"Grid", "track:Group 1"});
+    app.pick_from_menu({"Edit", "Ungroup"});
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
+    app.press("ctrl+z");
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
+    app.right_click({"Grid", "track:Group 1"});
+    app.pick({"Ungroup tracks"});
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
+    app.click({"Grid", "track:MIDI 1"});
+    app.pick_from_menu({"Edit", "Group"});
+    wait_tracks(app, {"Audio 1", "Group 1", "MIDI 1", "Audio 2"});
+    app.press("delete");
+    wait_tracks(app, {"Audio 1", "Audio 2"}); // with what it holds
 }
 
 TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")

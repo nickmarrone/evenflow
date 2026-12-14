@@ -36,6 +36,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
@@ -57,6 +58,7 @@ says "None:" and why.
 | --- | --- |
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
+| `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
