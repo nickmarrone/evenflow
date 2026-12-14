@@ -40,21 +40,31 @@ double DestinationRange::setting_at(double travel) const noexcept
 
 namespace {
 
-// Where the item of `items` with this id is, or items.size(). Two graphs hold
+// Where the first item of `items` that `is_it` is, or items.size(). Two graphs hold
 // mostly the same things in the same order, so the search starts at `from`,
 // after the item found last.
-template <typename Item, typename Id>
-std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t from) noexcept
-    EVENFLOW_REALTIME
+template <typename Item, typename Test>
+std::size_t find_if_from(const std::vector<Item>& items, std::size_t from,
+                         const Test& is_it) noexcept EVENFLOW_REALTIME
 {
     const std::size_t count = items.size();
     for (std::size_t n = 0; n < count; ++n) {
         const std::size_t place = (from + n) % count;
-        if (items[place].id == id) {
+        if (is_it(items[place])) {
             return place;
         }
     }
     return count;
+}
+
+// The same for the one with this id.
+template <typename Item, typename Id>
+std::size_t find_from(const std::vector<Item>& items, const Id& id, std::size_t from) noexcept
+    EVENFLOW_REALTIME
+{
+    return find_if_from(items, from, [&id](const Item& item) noexcept EVENFLOW_REALTIME {
+        return item.id == id;
+    });
 }
 
 // Clamps each of `travel` to [0, 1], a NaN to 0; whether any was beyond it.
@@ -90,9 +100,29 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
                                                 const DestinationRange& range)
 {
-    destinations_.push_back({.id = destination, .range = range});
+    destinations_.push_back(
+        {.id = destination, .range = range, .control = destinations_.size()});
     order_.push_back(destinations_.size() - 1);
     return order_.back();
+}
+
+DestinationValues::Index DestinationValues::add_reading(Index destination, std::uint64_t reading)
+{
+    // By value: adding may move the one it is made from.
+    const ModulationDestination id = destinations_[destination].id;
+    const DestinationRange range = destinations_[destination].range;
+    const Index added = add(id, range);
+    destinations_[added].control = destination;
+    destinations_[added].reading = reading;
+    return added;
+}
+
+DestinationValues::Index DestinationValues::find_reading(const ModulationDestination& id,
+                                                         std::uint64_t reading) const noexcept
+{
+    return find_if_from(destinations_, 0, [&](const Destination& destination) {
+        return destination.reading == reading && destination.id == id;
+    });
 }
 
 void DestinationValues::set_lateness(Index destination, std::size_t frames)
@@ -111,32 +141,48 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
         }
     }
     for (const ModulationAmount& amount : amounts) {
-        connect_one(amount);
+        const Index destination = find_reading(amount.destination, 0);
+        if (destination < destinations_.size()) {
+            connect_to(destination, amount);
+        }
+    }
+    // A further reading needs the strengths in its time, so connecting it adds
+    // readings of those, which get their turn here too.
+    for (Index n = 0; n < destinations_.size(); ++n) {
+        for (const ModulationAmount& amount : amounts) {
+            if (destinations_[n].reading != 0 && amount.destination == destinations_[n].id) {
+                connect_to(n, amount);
+            }
+        }
     }
     put_in_order();
     spread_lateness();
 }
 
-void DestinationValues::connect_one(const ModulationAmount& amount)
+void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
 {
     const std::size_t source = find_from(sources_, amount.source, 0);
-    const std::size_t place = find_from(destinations_, amount.destination, 0);
-    if (source >= sources_.size() || place >= destinations_.size()) {
+    if (source >= sources_.size()) {
         return;
     }
     const bool unipolar = sources_[source].unipolar;
-    Destination& destination = destinations_[place];
     if (amount.mode == ModulationMode::offset) {
-        destination.offsets.push_back(
+        const std::uint64_t reading = destinations_[place].reading;
+        const ModulationDestination id{AmountDestination{amount.id}};
+        Index strength = find_reading(id, reading);
+        if (strength == destinations_.size()) {
+            strength = add_reading(find_reading(id, 0), reading);
+        }
+        destinations_[place].offsets.push_back(
             {.id = amount.id,
              .source = source,
              .shape = {.curve = amount.curve,
                        .unipolar = amount.unipolar,
                        .source_unipolar = unipolar},
-             .strength = find_from(destinations_,
-                                   ModulationDestination{AmountDestination{amount.id}}, 0)});
+             .strength = strength});
         return;
     }
+    Destination& destination = destinations_[place];
     const DestinationRange& range = destination.range;
     destination.mapping = RangeMapping{.id = amount.id,
                                        .source = source,
@@ -350,7 +396,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     GainRamp& leaving = destination.leaving;
     const DestinationRange& range = destination.range;
     double* const values = destination.values.data();
-    base.set_target(destination.base, range.smoothed ? ramp_frames : 0);
+    base.set_target(destinations_[destination.control].base, range.smoothed ? ramp_frames : 0);
     leaving.set_target(0.0, ramp_frames);
 
     if (destination.offsets.empty() && !destination.mapping && leaving.settled()) {
@@ -482,6 +528,11 @@ DestinationBlock DestinationValues::at(Index destination) const noexcept EVENFLO
     return destinations_[destination].block;
 }
 
+double DestinationValues::last(Index destination) const noexcept EVENFLOW_REALTIME
+{
+    return destinations_[destination].last;
+}
+
 // ---- Across an edit -------------------------------------------------------------
 
 void DestinationValues::take_over_from(const DestinationValues& previous) noexcept
@@ -497,10 +548,20 @@ void DestinationValues::take_over_from(const DestinationValues& previous) noexce
     }
     next = 0;
     for (Destination& destination : destinations_) {
-        const std::size_t place = find_from(previous.destinations_, destination.id, next);
+        const std::size_t place = find_if_from(
+            previous.destinations_, next,
+            [&destination](const Destination& old) noexcept EVENFLOW_REALTIME {
+                return old.reading == destination.reading && old.id == destination.id;
+            });
         if (place < previous.destinations_.size()) {
             destination.take_over_from(previous.destinations_[place]);
             next = place + 1;
+        } else if (destination.reading != 0) {
+            // Its Destination took over before it, with all that it needs.
+            const std::size_t own = find_from(previous.destinations_, destination.id, 0);
+            if (own < previous.destinations_.size()) {
+                destination.take_over_from(previous.destinations_[own]);
+            }
         }
     }
 }

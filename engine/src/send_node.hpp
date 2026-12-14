@@ -11,7 +11,10 @@
 // ends, as that was rendered in an earlier stage (TrackBlock), and makes it as late
 // as all that goes into the Return (LAT-4). Then come the gains: the Send's level,
 // and the track's strip, or for a pre-fader Send only what mute and solo do to it
-// (SEND-4, SEND-5). Those answer at once, as they do on the track's way to Main.
+// (SEND-4, SEND-5). Those answer at once, as they do on the track's way to Main. But
+// what modulates the strip has to meet the sound where each of them takes it, and the
+// sound can be there at another time than on that way: so a Send works the strip's
+// gains out for itself, from readings of the strip's Destinations in its own time.
 //
 // Where Sends would lead round in a circle, one of them closes the loop: what it
 // brings went through all of this one block of the audio device before (SEND-6,
@@ -27,7 +30,9 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include "loop_delay.hpp"
+#include "strip_gains.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <utility>
@@ -78,6 +83,9 @@ struct SendNode {
     // Its level, among the DestinationValues of its graph.
     const DestinationValues* values = nullptr;
     DestinationValues::Index level = 0;
+    // The volume, pan and mute of the track it comes from, in this Send's time.
+    std::array<DestinationValues::Index, 3> strip_readings{};
+    StripGains strip;
 
     // What goes on across an edit (RT-2).
     struct Playing {
@@ -86,6 +94,9 @@ struct SendNode {
         // The same of what comes out of the loop's delay: an edit that takes it away
         // does so there, as what goes in would still be heard a block later.
         GainRamp late_share;
+        // It came in, and the sound it is to bring is still held back (LAT-4): it
+        // fades in once there is some.
+        bool waits = false;
         // The last frame it brought, and what is left of that where it had to stop.
         double last_left = 0.0;
         double last_right = 0.0;
@@ -153,7 +164,11 @@ struct SendNode {
     // stops, smoothed, and this one's fades in.
     void take_over_from(SendNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: an edit added it to a track that plays on, so it fades in.
-    void come_in() noexcept EVENFLOW_REALTIME { playing.share.set_target(0.0, 0); }
+    void come_in() noexcept EVENFLOW_REALTIME
+    {
+        playing.share.set_target(0.0, 0);
+        playing.waits = true;
+    }
     void leave(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread: its sound cannot fade out with what it comes from, so it stops,
     // smoothed.

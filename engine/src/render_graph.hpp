@@ -99,6 +99,7 @@
 #include "mix_routes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
+#include "strip_gains.hpp"
 #include "track_notes.hpp"
 #include "track_player.hpp"
 
@@ -239,9 +240,6 @@ struct TrackPlaying {
     TrackNotes notes;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
-    // What mute and solo do to the track: 1 while it is heard, 0 while it is not. Its
-    // volume and pan come on top, from the graph's DestinationValues.
-    GainRamp audible;
     // Where its sound went until the last edit that moved it to another Group, or
     // out of one, and how much of it has moved since: 0 to 1. Settled at any other
     // time.
@@ -264,7 +262,7 @@ struct TrackPlaying {
 // the longest block (RenderGraph::reserve_block()). Only the thread rendering
 // the track writes it; the sum it goes into takes it from there (add_inputs()).
 struct TrackBlock {
-    // The track's sound before its strip, and what the strip makes of it.
+    // The track's sound before its strip.
     std::vector<double> out_left;
     std::vector<double> out_right;
     // Whether there may be any: if not, the buffers are not written.
@@ -275,21 +273,6 @@ struct TrackBlock {
     const double* tap_right = nullptr;
     std::vector<double> early_left;
     std::vector<double> early_right;
-    enum class Strip : std::uint8_t {
-        silent, // nothing
-        steady, // the same gains all along: `left_gain` and `right_gain`
-        moving, // a gain for each frame: `left_gains` and `right_gains`
-    };
-    Strip strip = Strip::silent;
-    double left_gain = 0.0;
-    double right_gain = 0.0;
-    std::vector<double> left_gains;
-    std::vector<double> right_gains;
-    // What of these mute and solo make, the same on both sides: `audible`, or
-    // while `audible_moves` one for each frame. Not for a `silent` one.
-    bool audible_moves = false;
-    double audible = 0.0;
-    std::vector<double> audibles;
     // While the track moves from one sum to another (TrackPlaying::moved): how much
     // of it has, for each frame.
     bool moving = false;
@@ -297,6 +280,8 @@ struct TrackBlock {
     // Whether solo lets it be heard: it is soloed, or in a Group that is, or a
     // Group that holds a track that is.
     bool in_solo = false;
+    // What that comes to, for its strip and for its Sends.
+    StripGains::Hearing hearing;
 };
 
 struct TrackNode {
@@ -329,6 +314,8 @@ struct TrackNode {
     std::vector<SendNode> sends;
 
     TrackPlaying playing;
+    // What its volume, pan and mute, and solo, do to its sound.
+    StripGains strip;
     TrackBlock block;
     MixPlace place;
     // How many frames late the sound is that it starts from: what a Group or a Return

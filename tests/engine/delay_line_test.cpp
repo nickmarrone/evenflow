@@ -202,6 +202,26 @@ TEST_CASE("A delay line knows when it is drained", "[engine][delay_line][SIG-3]"
     CHECK(out[9] == 2.0);
 }
 
+TEST_CASE("A delay line knows when what comes out has gone in", "[engine][delay_line][LAT-4]")
+{
+    DelayLine<1> line;
+    CHECK(line.filled());
+    line.prepare(20);
+    (void)through(line, counting(0, 12));
+    CHECK_FALSE(line.filled());
+    DelayLine<1> next;
+    next.prepare(30);
+    next.take_over_from(line);
+    (void)through(next, counting(12, 10));
+    CHECK_FALSE(next.filled());
+    (void)through(next, counting(22, 8));
+    CHECK(next.filled());
+    next.clear();
+    CHECK_FALSE(next.filled());
+    next.skip(30); // silence counts too
+    CHECK(next.filled());
+}
+
 TEST_CASE("A cleared delay line is silent", "[engine][delay_line][LAT-1]")
 {
     DelayLine<1> line;

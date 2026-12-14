@@ -874,6 +874,122 @@ TEST_CASE("Modulation goes over to a new lateness without a step", "[engine][MOD
 
 namespace {
 
+// One Destination, and the same one read later.
+struct Twice {
+    DestinationValues values;
+    DestinationValues::Index first = 0;
+    DestinationValues::Index again = 0;
+
+    // Without `later`, it is read only once.
+    Twice(double base, const std::vector<Lfo>& lfos, const std::vector<ModulationAmount>& amounts,
+          std::size_t lateness, std::optional<std::size_t> later, std::uint64_t reading = 7)
+    {
+        for (const Lfo& lfo : lfos) {
+            values.add_lfo(lfo);
+        }
+        first = again = values.add(volume, ten);
+        (void)values.add(other_volume, ten);
+        values.set_lateness(first, lateness);
+        if (later) {
+            again = values.add_reading(first, reading);
+            values.set_lateness(again, *later);
+        }
+        values.connect(amounts);
+        values.reserve_block(longest);
+        values.set_base(first, base);
+    }
+
+    struct Heard {
+        std::vector<double> first;
+        std::vector<double> again;
+    };
+    Heard run(std::size_t frames)
+    {
+        Heard heard;
+        for (std::size_t done = 0; done < frames; done += longest) {
+            const std::size_t count = std::min(longest, frames - done);
+            values.run(count, playing, ramp);
+            for (std::size_t n = 0; n < count; ++n) {
+                heard.first.push_back(values.at(first).at(n));
+                heard.again.push_back(values.at(again).at(n));
+            }
+        }
+        return heard;
+    }
+};
+
+} // namespace
+
+TEST_CASE("A Destination can be read at several latenesses, each as if it were alone",
+          "[engine][MOD-14][LAT-4]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
+    // What moves it has a strength that moves, and so has that.
+    const std::vector<ModulationAmount> amounts{offset(3, 3, 0.1, strength_of(2)),
+                                                offset(1, 1, 0.2),
+                                                range(4, 3, 2.0, 8.0),
+                                                offset(2, 2, 0.1, strength_of(1)),
+                                                offset(5, 2, 0.3, other_volume)};
+    const std::size_t late = GENERATE(std::size_t{0}, std::size_t{300});
+    const std::size_t later = GENERATE(std::size_t{0}, std::size_t{500});
+    CAPTURE(late, later);
+    Twice both(3.0, lfos, amounts, late, later);
+    Twice one(3.0, lfos, amounts, late, std::nullopt);
+    Twice other(3.0, lfos, amounts, later, std::nullopt);
+    for (const double base : {3.0, 5.0}) {
+        for (Twice* const values : {&both, &one, &other}) {
+            values->values.set_base(values->first, base);
+        }
+        const Twice::Heard heard = both.run(3000);
+        CHECK(heard.first == one.run(3000).first);
+        CHECK(heard.again == other.run(3000).first);
+        // What is shown is the Destination's own.
+        CHECK(both.values.modulated(volume) == heard.first.back());
+        CHECK(both.values.last(both.again) == heard.again.back());
+    }
+}
+
+TEST_CASE("A further reading of a Destination goes on across an edit", "[engine][LAT-4][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    const std::vector<ModulationAmount> amounts{offset(1, 1, 0.2),
+                                                offset(2, 2, 0.1, strength_of(1))};
+    const std::size_t to = GENERATE(std::size_t{100}, std::size_t{500}, std::size_t{900});
+    CAPTURE(to);
+    Twice before(3.0, lfos, amounts, 0, 500);
+    std::vector<double> heard = before.run(2000).again;
+    Twice whole(3.0, lfos, amounts, 0, to);
+    const std::vector<double> expected = whole.run(6000).again;
+
+    Twice after(3.0, lfos, amounts, 0, to);
+    after.values.take_over_from(before.values);
+    const std::vector<double> more = after.run(4000).again;
+    heard.insert(heard.end(), more.begin(), more.end());
+    CHECK(largest_step(heard) < 0.08);
+    for (std::size_t n = to == 500 ? 0 : 2000 + ramp + to; n < heard.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(heard[n] == Approx(expected[n]).margin(1e-9));
+    }
+}
+
+TEST_CASE("A new reading of a Destination goes on from the Destination itself",
+          "[engine][LAT-4][RT-2]")
+{
+    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<ModulationAmount> amounts{offset(1, 1, 0.2)};
+    // There was none, or another one than this.
+    const bool other = GENERATE(false, true);
+    Twice before(3.0, lfos, amounts, 0, other ? std::optional<std::size_t>(400) : std::nullopt, 8);
+    std::vector<double> heard = before.run(2000).first;
+    Twice after(3.0, lfos, amounts, 0, 500);
+    after.values.take_over_from(before.values);
+    const std::vector<double> more = after.run(2000).again;
+    heard.insert(heard.end(), more.begin(), more.end());
+    CHECK(largest_step(heard) < 0.08);
+}
+
+namespace {
+
 const VoiceSource gate{.device = DeviceId{7}, .voice = 1, .output = VoiceOutput::gate};
 const VoiceSource pitch{.device = DeviceId{7}, .voice = 1, .output = VoiceOutput::pitch};
 

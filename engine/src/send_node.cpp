@@ -13,6 +13,7 @@ void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     left.assign(frames, 0.0);
     right.assign(frames, 0.0);
+    strip.reserve_block(frames);
     if (closes_loop) {
         late_left.assign(frames, 0.0);
         late_right.assign(frames, 0.0);
@@ -42,7 +43,9 @@ bool SendNode::sounds() const noexcept EVENFLOW_REALTIME
 void SendNode::aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing.pre.set_target(pre_fader.load(std::memory_order_relaxed) ? 1.0 : 0.0, fade_frames);
-    playing.share.set_target(leaving && !closes_loop ? 0.0 : 1.0, fade_frames);
+    playing.waits = playing.waits && !delay.filled();
+    const bool there = !playing.waits && (closes_loop || !leaving);
+    playing.share.set_target(there ? 1.0 : 0.0, fade_frames);
 }
 
 void SendNode::skip(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
@@ -112,6 +115,7 @@ void SendNode::skip_block(std::size_t frames, std::size_t fade_frames) noexcept 
     aim(fade_frames);
     playing.pre.advance(frames);
     playing.share.advance(frames);
+    strip.skip(frames, from->block.hearing);
     delay.skip(frames);
 }
 
@@ -130,44 +134,44 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
         std::fill_n(left.data(), frames, 0.0);
         std::fill_n(right.data(), frames, 0.0);
     }
+    aim(fade_frames); // by what the delay has heard before this block
     delay.process({left.data(), right.data()}, frames, fade_frames);
 
-    aim(fade_frames);
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
-    if (block.strip == TrackBlock::Strip::silent) {
+    strip.work_out(frames, block.hearing);
+    if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);
         return;
     }
     const DestinationBlock sent = values->at(level);
     if (sent.steady && pre.settled() && share.settled()
-        && block.strip == TrackBlock::Strip::steady) {
+        && strip.state() == StripGains::State::steady) {
+        const StripGains::Gains gains = strip.at(0);
         const bool before = pre.value() == 1.0;
         const double by = sent.value * share.value();
-        const double left_gain = by * (before ? block.audible : block.left_gain);
-        const double right_gain = by * (before ? block.audible : block.right_gain);
+        const double left_gain = by * (before ? gains.audible : gains.left);
+        const double right_gain = by * (before ? gains.audible : gains.right);
         for (std::size_t n = 0; n < frames; ++n) {
             to_left[n] += left_gain * left[n];
             to_right[n] += right_gain * right[n];
         }
         return;
     }
-    const bool steady = block.strip == TrackBlock::Strip::steady;
     for (std::size_t n = 0; n < frames; ++n) {
         const double by = sent.at(n) * share.next();
         const double part = pre.next();
-        const double audible = block.audible_moves ? block.audibles[n] : block.audible;
-        const double left_strip = steady ? block.left_gain : block.left_gains[n];
-        const double right_strip = steady ? block.right_gain : block.right_gains[n];
-        to_left[n] += by * (part * audible + (1.0 - part) * left_strip) * left[n];
-        to_right[n] += by * (part * audible + (1.0 - part) * right_strip) * right[n];
+        const StripGains::Gains gains = strip.at(n);
+        to_left[n] += by * (part * gains.audible + (1.0 - part) * gains.left) * left[n];
+        to_right[n] += by * (part * gains.audible + (1.0 - part) * gains.right) * right[n];
     }
 }
 
 void SendNode::take_over_from(SendNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = old.playing;
+    strip.take_over_from(old.strip);
     delay.take_over_from(old.delay);
     if (closes_loop && old.closes_loop) {
         loop.take_over_from(old.loop);
