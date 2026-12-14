@@ -122,6 +122,7 @@ if(EVENFLOW_WITH_JACK)
         src/modulation_view.cpp
         src/status_area.cpp
         src/transport_bar.cpp
+        src/typing.cpp
         src/value_slider.cpp
     )
     target_link_libraries(evenflow_app PRIVATE

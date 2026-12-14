@@ -20,6 +20,7 @@
 #include "shared_scroll.hpp"
 #include "status_area.hpp"
 #include "transport_bar.hpp"
+#include "typing.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
 #endif
@@ -394,6 +395,7 @@ public:
 
     void initialise(const juce::String&) override
     {
+        juce::LookAndFeel::setDefaultLookAndFeel(&look_);
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
@@ -478,6 +480,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }
 
     // Quitting, from the menu, the window's close button or the system, asks
@@ -485,6 +488,7 @@ public:
     // answered.
     void systemRequestedQuit() override
     {
+        finish_typing();
         (void)guard_->request([this] {
             quit_confirmed_ = true;
             quit();
@@ -596,6 +600,18 @@ public:
 
     bool perform(const InvocationInfo& info) override
     {
+        // What saves or replaces the Project counts a number still being typed.
+        switch (info.commandID) {
+        case new_command:
+        case open_command:
+        case save_command:
+        case save_as_command:
+        case collect_command:
+            finish_typing();
+            break;
+        default:
+            break;
+        }
         switch (info.commandID) {
         case new_command:
             (void)guard_->request([this] { start_new(); });
@@ -1115,6 +1131,8 @@ private:
     static constexpr int edits_milliseconds = 30;
     static constexpr engine::Problem preferences_problem{engine::ProblemKind::preferences, 0, 0};
 
+    // Before everything that shows, which uses it.
+    AppLookAndFeel look_;
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
