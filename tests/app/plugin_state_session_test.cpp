@@ -172,7 +172,7 @@ TEST_CASE("Opening without the plugin keeps its state file untouched, through Sa
     StatusModel status;
     (void)rig.session.project().add_audio_track("Changed");
     rig.run_block();
-    CHECK(status.drain(rig.engine) > 0);
+    CHECK(status.drain(rig.engine, rig.session.project()) > 0);
 
     const auto untouched = [&] {
         CHECK(read_file(file) == state);

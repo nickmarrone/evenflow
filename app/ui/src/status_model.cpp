@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 namespace evenflow::app {
@@ -34,6 +35,27 @@ bool about_the_project(engine::ProblemKind kind)
         return true;
     }
     return true;
+}
+
+// The track a Problem names by number; null if it is gone by now.
+const engine::Track* find_track(const engine::Project& project, std::int64_t number)
+{
+    const auto found = std::ranges::find_if(project.tracks(), [number](const engine::Track& track) {
+        return static_cast<std::int64_t>(track.id) == number;
+    });
+    return found != project.tracks().end() ? &*found : nullptr;
+}
+
+// What a Device that makes or changes sound is called; empty for any other.
+std::string device_name(const engine::Track& track, engine::DeviceId device)
+{
+    if (const auto* const plugin = track.device<engine::PluginDevice>(device)) {
+        return plugin->name;
+    }
+    if (const auto* const effect = track.device<engine::EffectDevice>(device)) {
+        return std::string(engine::effect_type(effect->effect).name);
+    }
+    return {};
 }
 
 } // namespace
@@ -74,11 +96,38 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::preferences:
         return "The preferences could not be read or saved";
     case engine::ProblemKind::broken_device:
-        return "A device put out a broken signal and was reset (device " + subject + ")";
+        return "A Device put out a broken signal: it was silenced and reset (device " + subject
+               + ")";
     case engine::ProblemKind::broken_loop:
-        return "A loop of Sends grew without end and was silenced (track " + subject + ")";
+        return "A loop of Sends grew without end: it was silenced and reset (track " + subject
+               + ")";
     }
     return "Unknown problem";
+}
+
+std::string StatusModel::describe(const engine::Problem& problem, const engine::Project& project)
+{
+    if (problem.kind == engine::ProblemKind::broken_device) {
+        const engine::DeviceId device{problem.subject};
+        const engine::Track* const track = project.track_with(device);
+        const std::string name = track != nullptr ? device_name(*track, device) : std::string{};
+        if (!name.empty()) {
+            return name + " on " + track->name
+                   + " put out a broken signal: it was silenced and reset";
+        }
+    }
+    if (problem.kind == engine::ProblemKind::broken_loop) {
+        const engine::Track* const from = find_track(project, problem.subject);
+        const engine::Track* const back_to = find_track(project, problem.detail);
+        if (from != nullptr && back_to != nullptr) {
+            const std::string sends =
+                from == back_to ? "The Send from " + from->name + " to itself"
+                                : "The loop of Sends from " + from->name + " back to "
+                                      + back_to->name;
+            return sends + " grew without end: it was silenced and reset";
+        }
+    }
+    return describe(problem);
 }
 
 void StatusModel::report(const engine::Problem& problem)
@@ -102,11 +151,11 @@ void StatusModel::report(const engine::Problem& problem, std::string message)
     entries_.push_back({next_id_++, problem, std::move(message), 1});
 }
 
-std::size_t StatusModel::drain(engine::Engine& engine)
+std::size_t StatusModel::drain(engine::Engine& engine, const engine::Project& project)
 {
     std::size_t taken = 0;
     while (const auto problem = engine.pop_problem()) {
-        report(*problem);
+        report(*problem, describe(*problem, project));
         ++taken;
     }
     return taken;

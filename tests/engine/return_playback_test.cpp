@@ -558,7 +558,7 @@ TEST_CASE("A loop that grows without end is silenced, reset and named",
     mix.send_all(first, second);
     mix.send_all(second, first);
     mix.send_all(second, beside);
-    // Each keeps some of what it hears for a later block.
+    // The first makes it louder each time round. Each has something to reset.
     const auto add_utility = [&](TrackId to, double gain_db) {
         const DeviceId utility = mix.project.add_device(to, EffectDevice::of(EffectKind::utility));
         mix.project.set_effect_setting(to, utility, UtilitySetting::gain, gain_db);
