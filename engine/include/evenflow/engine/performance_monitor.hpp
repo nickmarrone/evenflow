@@ -90,7 +90,8 @@ public:
     // Time used over time available, smoothed; 1.0 is a block that just made
     // its deadline. 0 before any block.
     [[nodiscard]] double cpu_load() const noexcept { return load_.load(std::memory_order_relaxed); }
-    // How much of that is work done ahead between the blocks.
+    // The part of that which is work done ahead between the blocks, also over the
+    // time available.
     [[nodiscard]] double load_ahead() const noexcept
     {
         return load_ahead_.load(std::memory_order_relaxed);
