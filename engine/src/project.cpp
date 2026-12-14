@@ -187,10 +187,27 @@ void Project::set_main_volume(double volume_db)
 
 void Project::take_mixer_from(const Project& other) noexcept
 {
+    // The settings of effects move as a strip does.
+    const auto take_effects = [](std::vector<Device>& devices,
+                                 const std::vector<Device>& others) noexcept {
+        for (Device& device : devices) {
+            auto* const effect = std::get_if<EffectDevice>(&device);
+            if (effect == nullptr) {
+                continue;
+            }
+            const auto found = std::ranges::find(others, effect->id, id_of);
+            const auto* const source =
+                found != others.end() ? std::get_if<EffectDevice>(&*found) : nullptr;
+            if (source != nullptr && source->values.size() == effect->values.size()) {
+                std::ranges::copy(source->values, effect->values.begin());
+            }
+        }
+    };
     for (Track& track : tracks_) {
         for (const Track& source : other.tracks_) {
             if (source.id == track.id) {
                 track.mixer = source.mixer;
+                take_effects(track.devices, source.devices);
                 for (Send& send : track.sends) {
                     const auto found = std::ranges::find(source.sends, send.to, &Send::to);
                     if (found != source.sends.end()) {
@@ -202,6 +219,7 @@ void Project::take_mixer_from(const Project& other) noexcept
         }
     }
     main_.mixer = other.main_.mixer;
+    take_effects(main_.devices, other.main_.devices);
 }
 
 TrackId Project::add_audio_track(std::string name)
@@ -555,6 +573,12 @@ TrackId Project::duplicate_track(TrackId track)
                                 PluginParameterDestination{*device, moved->parameter})
                           : std::nullopt;
         }
+        if (const auto* const set = std::get_if<EffectSettingDestination>(&destination)) {
+            const auto device = copy_among(devices, set->device);
+            return device ? std::optional<ModulationDestination>(
+                                EffectSettingDestination{*device, set->setting})
+                          : std::nullopt;
+        }
         if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
             const auto device = copy_among(devices, pitch->device);
             return device ? std::optional<ModulationDestination>(
@@ -748,12 +772,34 @@ bool Project::has(const ModulationDestination& destination) const noexcept
         const Track* const track = track_with(moved->device);
         return track != nullptr && track->device<PluginDevice>(moved->device) != nullptr;
     }
+    if (const auto* const set = std::get_if<EffectSettingDestination>(&destination)) {
+        return effect_setting(*set) != nullptr;
+    }
     if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
         return has_voice(tracks_, pitch->device, pitch->voice);
     }
     const auto* const amount = std::get_if<AmountDestination>(&destination);
     return amount != nullptr
            && std::ranges::count(amounts_, amount->amount, &ModulationAmount::id) > 0;
+}
+
+const EffectSetting* Project::effect_setting(const EffectSettingDestination& set) const noexcept
+{
+    const Track* const track = track_with(set.device);
+    const auto* const device =
+        track != nullptr ? track->device<EffectDevice>(set.device) : nullptr;
+    if (device == nullptr) {
+        return nullptr;
+    }
+    const auto settings = effect_type(device->effect).settings;
+    return set.setting < settings.size() ? &settings[set.setting] : nullptr;
+}
+
+void Project::set_effect_setting(TrackId track, DeviceId device, std::size_t setting, double value)
+{
+    change_device<EffectDevice>(track, device, [&](EffectDevice& effect) {
+        effect.values.at(setting) = value;
+    });
 }
 
 void Project::drop_loose_amounts()
@@ -823,7 +869,13 @@ void Project::set_amount_strength(AmountId amount, double strength)
 void Project::set_amount_range(AmountId amount, double minimum, double maximum)
 {
     ModulationAmount& target = this->amount(amount);
-    const auto checked = [&target](double value) {
+    const auto checked = [this, &target](double value) {
+        if (const auto* const set = std::get_if<EffectSettingDestination>(&target.destination)) {
+            if (const auto refused = effect_setting(*set)->range_end_refusal(value)) {
+                throw std::invalid_argument("Project: " + *refused);
+            }
+            return value;
+        }
         if (std::holds_alternative<TrackVolumeDestination>(target.destination)) {
             return checked_volume(value);
         }
@@ -917,7 +969,8 @@ bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 bool is_audio_effect(const Device& device) noexcept
 {
     const auto* const plugin = std::get_if<PluginDevice>(&device);
-    return plugin != nullptr && plugin->role == PluginRole::effect;
+    return plugin != nullptr ? plugin->role == PluginRole::effect
+                             : std::holds_alternative<EffectDevice>(device);
 }
 
 const Device* Track::device(DeviceId wanted) const noexcept

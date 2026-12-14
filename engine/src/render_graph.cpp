@@ -1173,6 +1173,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             destinations_.set_base(level, device.level_volts);
             cv_levels_.push_back({.id = device.id, .line = index, .level = level});
         };
+        const auto add_effect = [](const EffectDevice&) {};
         const auto add_clock = [&](const ClockDevice& device) {
             node.clocks.push_back(ClockNode{.id = device.id, .settings = device});
             ClockNode& clock = node.clocks.back();
@@ -1181,7 +1182,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             clock.run_line = dynamic_line_of(device.run_output);
         };
         for (const Device& device : track.devices) {
-            std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock}, device);
+            std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock, add_effect},
+                       device);
         }
         node.number_runs();
         // With an Instrument, the notes are for it alone (TRK-12).

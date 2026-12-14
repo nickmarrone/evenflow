@@ -106,10 +106,19 @@ struct VoicePitchDestination {
 
     friend bool operator==(const VoicePitchDestination&, const VoicePitchDestination&) = default;
 };
+// A setting of an effect that comes with Evenflow (FX-2), by its place in that
+// effect's table (effects.hpp).
+struct EffectSettingDestination {
+    DeviceId device{};
+    std::size_t setting = 0;
+
+    friend bool operator==(const EffectSettingDestination&,
+                           const EffectSettingDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
-                 TrackMuteDestination, SendLevelDestination>;
+                 TrackMuteDestination, SendLevelDestination, EffectSettingDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
@@ -137,7 +146,8 @@ struct ModulationAmount {
     // A Range mapping's (MOD-3): where the Source's lowest and highest output put
     // the Destination, in its own units: a volume or a Send's level in dB, -infinity
     // for silence, a CV level in volts, an Amount's strength, a plugin parameter's plain value, the
-    // semitones added to a voice's pitch, a pan from -1 to +1, or a mute's 0 or 1.
+    // semitones added to a voice's pitch, a pan from -1 to +1, a mute's 0 or 1, or
+    // the value of an effect's setting.
     // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;

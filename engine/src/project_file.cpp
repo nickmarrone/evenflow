@@ -197,6 +197,22 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     return value;
 }
 
+// A value of an effect's setting (effects.hpp).
+Value setting_value(const EffectSetting& setting, double value)
+{
+    switch (setting.type) {
+    case EffectSetting::Type::decibels:
+        return decibels_value(value);
+    case EffectSetting::Type::flag:
+        return Value::boolean(value != 0.0);
+    case EffectSetting::Type::list:
+        return Value::string(std::string(setting.choices[static_cast<std::size_t>(value)].word));
+    case EffectSetting::Type::number:
+        break;
+    }
+    return Value::number(value);
+}
+
 // Writes what something describes of its settings (settings.hpp).
 class SettingWriter {
 public:
@@ -232,6 +248,15 @@ public:
     {
         if (value != fallback) {
             add(key, Value::boolean(value));
+        }
+    }
+    void effect(std::string_view key, EffectKind effect, const std::vector<double>& values)
+    {
+        const EffectType& type = effect_type(effect);
+        add(key, Value::string(std::string(type.key)));
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            const EffectSetting& setting = type.settings[n];
+            add(setting.key, setting_value(setting, values[n]));
         }
     }
     template <typename Item>
@@ -691,6 +716,23 @@ public:
             value = boolean(object_, key);
         }
     }
+    // The document has to say which effect it is.
+    void effect(std::string_view key, EffectKind& effect, std::vector<double>& values) const
+    {
+        const std::string& name = engine::text(object_, key);
+        const auto types = effect_types();
+        const auto type = std::ranges::find(types, name, &EffectType::key);
+        if (type == types.end()) {
+            invalid(member(object_, key), "there is no effect \"" + name + "\"");
+        }
+        effect = type->kind;
+        values = type->initial();
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            if (has(type->settings[n].key)) {
+                values[n] = effect_value(type->settings[n]);
+            }
+        }
+    }
     template <typename Item>
     void each(std::string_view key, std::vector<Item>& items, std::size_t most) const
     {
@@ -711,6 +753,32 @@ public:
 
 private:
     [[nodiscard]] bool has(std::string_view key) const { return object_.find(key) != nullptr; }
+
+    [[nodiscard]] double effect_value(const EffectSetting& setting) const
+    {
+        const std::string_view key = setting.key;
+        switch (setting.type) {
+        case EffectSetting::Type::decibels:
+            return decibels(object_, key, setting.max);
+        case EffectSetting::Type::flag:
+            return boolean(object_, key) ? 1.0 : 0.0;
+        case EffectSetting::Type::list: {
+            const std::string& read = engine::text(object_, key);
+            const auto found =
+                std::ranges::find(setting.choices, read, &EffectSettingChoice::word);
+            if (found == setting.choices.end()) {
+                invalid(member(object_, key),
+                        quoted(key) + " has no choice \"" + read + "\"");
+            }
+            return static_cast<double>(found - setting.choices.begin());
+        }
+        case EffectSetting::Type::number:
+            break;
+        }
+        const double value = engine::number(object_, key);
+        limits().value(setting, value);
+        return value;
+    }
 
     const Value& object_;
 };
@@ -1240,6 +1308,24 @@ private:
         return static_cast<std::size_t>(voice - 1);
     }
 
+    // A setting of an effect (FX-2), by its key in that effect's table.
+    static EffectSettingDestination read_effect_setting(const Value& value, const Project& project)
+    {
+        const DeviceId device{whole_number(value, "device")};
+        const std::string& key = text(value, "setting");
+        const Track* const track = project.track_with(device);
+        const auto* const effect =
+            track != nullptr ? track->device<EffectDevice>(device) : nullptr;
+        if (effect == nullptr) {
+            invalid(member(value, "device"), "there is no such effect");
+        }
+        const auto setting = effect_type(effect->effect).setting(key);
+        if (!setting) {
+            invalid(member(value, "setting"), "the effect has no setting \"" + key + "\"");
+        }
+        return {.device = device, .setting = *setting};
+    }
+
     // A Source (CV-17): a Modulator's id, or an object for what a voice puts out.
     static ModulationSource read_source(const Value& value)
     {
@@ -1292,14 +1378,16 @@ private:
             amount.destination =
                 PluginParameterDestination{DeviceId{whole_number(destination, "device")},
                                            static_cast<std::uint32_t>(parameter)};
+        } else if (kind == "effect_setting") {
+            amount.destination = read_effect_setting(destination, project);
         } else if (kind == "voice_pitch") {
             amount.destination = VoicePitchDestination{
                 DeviceId{whole_number(destination, "device")}, read_voice(destination)};
         } else {
             invalid(member(destination, "kind"),
                     "a Destination's kind is \"track_volume\", \"track_pan\", \"track_mute\", "
-                    "\"send_level\", \"cv_level\", \"amount\", \"plugin_parameter\" or "
-                    "\"voice_pitch\"");
+                    "\"send_level\", \"cv_level\", \"amount\", \"plugin_parameter\", "
+                    "\"effect_setting\" or \"voice_pitch\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1317,6 +1405,15 @@ private:
                 invalid(member(value, "mode"), "a Destination has at most one Range mapping");
             }
             const auto end = [&](const char* key) {
+                if (const auto* const set =
+                        std::get_if<EffectSettingDestination>(&amount.destination)) {
+                    const EffectSetting& setting = *project.effect_setting(*set);
+                    if (setting.type == EffectSetting::Type::decibels) {
+                        return decibels(value, key, setting.max);
+                    }
+                    return number_within(value, key, setting.min, setting.max,
+                                         "that is not within the setting's range");
+                }
                 if (std::holds_alternative<AmountDestination>(amount.destination)) {
                     return strength(value, key);
                 }
@@ -1584,6 +1681,12 @@ std::string project_document(const Project& project)
                 destination.add("kind", Value::string("plugin_parameter"));
                 destination.add("device", id_value(parameter->device));
                 destination.add("parameter", Value::integer(parameter->parameter));
+            } else if (const auto* set =
+                           std::get_if<EffectSettingDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("effect_setting"));
+                destination.add("device", id_value(set->device));
+                destination.add("setting",
+                                Value::string(std::string(project.effect_setting(*set)->key)));
             } else if (const auto* pitch =
                            std::get_if<VoicePitchDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("voice_pitch"));
@@ -1602,11 +1705,14 @@ std::string project_document(const Project& project)
                 continue;
             }
             // In the Destination's units (MOD-3): a volume's and a Send's are decibels.
-            const auto end = [&amount](double value) {
-                return std::holds_alternative<TrackVolumeDestination>(amount.destination)
-                               || std::holds_alternative<SendLevelDestination>(amount.destination)
-                           ? decibels_value(value)
-                           : Value::number(value);
+            const auto* const set = std::get_if<EffectSettingDestination>(&amount.destination);
+            const bool level =
+                std::holds_alternative<TrackVolumeDestination>(amount.destination)
+                || std::holds_alternative<SendLevelDestination>(amount.destination)
+                || (set != nullptr
+                    && project.effect_setting(*set)->type == EffectSetting::Type::decibels);
+            const auto end = [level](double value) {
+                return level ? decibels_value(value) : Value::number(value);
             };
             entry.add("mode", Value::string("range"));
             entry.add("minimum", end(amount.minimum));

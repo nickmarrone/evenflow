@@ -629,7 +629,8 @@ public:
     void set_main_volume(double volume_db);
 
     // Takes every mixer setting from `other`: each track's strip and Sends (for
-    // the tracks both have, matched by id) and Main's volume. Never allocates, so
+    // the tracks both have, matched by id) and Main's volume; and the settings of
+    // the effects that come with Evenflow, which move alike. Never allocates, so
     // the engine can keep a copy of the Project in step with update_mixer().
     void take_mixer_from(const Project& other) noexcept;
 
@@ -829,6 +830,10 @@ public:
                             [&](Kind& changed) { changed.*setting = std::move(value); });
     }
 
+    // Changes one setting of an effect that comes with Evenflow (FX-1), by its
+    // place in the effect's table.
+    void set_effect_setting(TrackId track, DeviceId device, std::size_t setting, double value);
+
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
     //
@@ -958,6 +963,9 @@ public:
 
     // Whether the Destination is in the Project, so that an Amount can reach it.
     [[nodiscard]] bool has(const ModulationDestination& destination) const noexcept;
+    // What is known of the setting an effect has there; null if there is none.
+    [[nodiscard]] const EffectSetting*
+    effect_setting(const EffectSettingDestination& set) const noexcept;
     // The same for a Source: a Modulator, or a voice of a pitch and gate device.
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
 

@@ -19,6 +19,8 @@
 //   text(key, text)                any text
 //   flag(key, value, fallback)     written only when it is not `fallback`
 //   each(key, items, max)          1 to max items that describe themselves
+//   effect(key, effect, values)    which effect it is, and a value for each setting
+//                                  in that effect's table (effects.hpp)
 //
 // A document may leave any setting out, which gives it its default: so adding
 // one does not change the schema.

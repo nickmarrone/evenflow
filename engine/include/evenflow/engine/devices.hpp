@@ -7,6 +7,7 @@
 // A kind lists its settings in `describe` (settings.hpp). A new kind is a struct
 // like these and a place in `Device`.
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/settings.hpp>
 
@@ -270,8 +271,35 @@ struct PluginDevice {
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
 };
 
+// An effect that comes with Evenflow (FX-1), in a track's chain.
+struct EffectDevice {
+    DeviceId id{};
+    EffectKind effect = EffectKind::utility;
+    // The value of each of its settings, in the order of its table (effects.hpp).
+    std::vector<double> values = effect_type(EffectKind::utility).initial();
+    // Whether it takes part in the chain (TRK-3), as for a plugin.
+    bool enabled = true;
+
+    // One with the settings it starts with.
+    [[nodiscard]] static EffectDevice of(EffectKind effect)
+    {
+        return {.effect = effect, .values = effect_type(effect).initial()};
+    }
+
+    static constexpr std::string_view kind = "effect";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.effect("effect", device.effect, device.values);
+        settings.flag("enabled", device.enabled, true);
+    }
+
+    friend bool operator==(const EffectDevice&, const EffectDevice&) = default;
+};
+
 // A Device in a track's chain (TRK-1), of any kind.
-using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice>;
+using Device =
+    std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice, EffectDevice>;
 
 [[nodiscard]] DeviceId id_of(const Device& device) noexcept;
 void set_id(Device& device, DeviceId id) noexcept;

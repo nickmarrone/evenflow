@@ -69,6 +69,11 @@ ClockDevice example(std::type_identity<ClockDevice>)
             .run_output = "Run"};
 }
 
+EffectDevice example(std::type_identity<EffectDevice>)
+{
+    return {.effect = EffectKind::utility, .values = {3.0, 1.0, 1.0, 62.5, -4.5}, .enabled = false};
+}
+
 template <std::size_t... Index>
 std::vector<Device> examples(std::index_sequence<Index...>)
 {
@@ -217,6 +222,7 @@ TEST_CASE("A setting outside its limits is refused when it is added or changed, 
     refused(PitchGateDevice{.voices = {}}, "\"voices\" must list 1 to 16");
     refused(PitchGateDevice{.voices = {{.gate = ""}}}, "\"gate\" must name a CV output");
     refused(PluginDevice{}, "\"plugin\" must not be empty");
+    refused(EffectDevice{.values = {1.0}}, "\"effect\" must have a value for each of its settings");
 
     const DeviceId clock = project.add_device(track, ClockDevice{});
     CHECK_THROWS_AS(project.set_device(track, clock, &ClockDevice::width_percent, 100.0),
@@ -236,6 +242,7 @@ TEST_CASE("A Device's memory counts the text it holds", "[engine][PRJ-30]")
     CHECK(extra_bytes_of(PitchGateDevice{.voices = {{.pitch = name, .gate = name}}})
           > 200 + sizeof(PitchGateVoiceOutputs));
     CHECK(extra_bytes_of(CvLevelDevice{}) == 0);
+    CHECK(extra_bytes_of(EffectDevice{}) >= UtilitySetting::count * sizeof(double));
 }
 
 TEST_CASE("A document from when each kind of Device had a key of its own still opens",
