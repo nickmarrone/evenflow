@@ -879,6 +879,119 @@ TEST_CASE("Tracks and Scenes are found again by id after the Grid changes", "[ap
     CHECK_THROWS_AS((void)grid.track_id(9), std::out_of_range);
 }
 
+TEST_CASE("A Return is added right of the tracks, and takes no clips",
+          "[app][SEND-1][UI-30][GRID-6]")
+{
+    App app; // one Audio Track
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const std::string before = project_document(app.project);
+    REQUIRE(grid.add_return() == 1);
+    CHECK(grid.track_name(1) == "Return 1");
+    CHECK(grid.is_return(1));
+    CHECK_FALSE(grid.is_group(1));
+    CHECK_FALSE(grid.is_return(0));
+    CHECK(editor.history().undo_name() == "Add Return");
+    (void)editor.undo();
+    CHECK(project_document(app.project) == before);
+
+    // The Returns stay the last, and each track added gives its own position.
+    REQUIRE(grid.add_return() == 1);
+    REQUIRE(grid.add_return("Echo") == 2);
+    CHECK(grid.add_audio_track() == 1);
+    CHECK(grid.add_midi_track() == 2);
+    CHECK(grid.add_group() == 3);
+    CHECK(grid.track_name(3) == "Group 1");
+    CHECK(grid.track_name(4) == "Return 1");
+    CHECK(grid.track_name(5) == "Echo");
+
+    const auto sound = app.sources.write(
+        "sound.wav", float_wav_file(48000, {std::vector<float>(100, 0.5f)}));
+    CHECK_THAT(grid.import_file(4, 0, sound), ContainsSubstring("Return"));
+    CHECK_FALSE(grid.create_midi_clip(4, 0).empty());
+    REQUIRE(grid.import_file(0, 0, sound).empty());
+    CHECK_THAT(grid.move_clip(0, 0, 4, 0), ContainsSubstring("Return"));
+    CHECK_THAT(grid.copy_clip(0, 0, 4, 0), ContainsSubstring("Return"));
+    CHECK_FALSE(grid.slot(4, 0).filled);
+}
+
+TEST_CASE("Returns move among themselves, and into no Group", "[app][SEND-1][GRP-2]")
+{
+    using evenflow::app::grid_layout::ColumnPart;
+    using evenflow::app::grid_layout::ColumnPoint;
+    Grouped rig; // Audio 1, Drums with what it holds, Bass
+    GridModel& grid = rig.grid();
+    const TrackId room = rig.app.project.add_return("Room");
+    const TrackId echo = rig.app.project.add_return("Echo");
+    const Outline tracks{"Audio 1", "Drums", ".Kick", ".Hats", "..Hat", "Bass"};
+    const auto with = [&tracks](const std::vector<std::string>& returns) {
+        Outline all = tracks;
+        all.insert(all.end(), returns.begin(), returns.end());
+        return all;
+    };
+    REQUIRE(rig.outline() == with({"Room", "Echo"}));
+
+    SECTION("by a step")
+    {
+        CHECK_FALSE(grid.can_move_left(rig.at(room)));
+        CHECK_FALSE(grid.can_move_right(rig.at(rig.bass)));
+        CHECK(grid.can_move_right(rig.at(room)));
+        CHECK_FALSE(grid.can_move_right(rig.at(echo)));
+        CHECK(grid.move_track_right(rig.at(room)) == 7);
+        CHECK(rig.outline() == with({"Echo", "Room"}));
+        CHECK(grid.move_track_left(rig.at(room)) == 6);
+        CHECK(rig.outline() == with({"Room", "Echo"}));
+    }
+    SECTION("by a drag")
+    {
+        const ColumnPoint point{rig.at(room), ColumnPart::left_edge};
+        REQUIRE(grid.track_drop(rig.at(echo), point).has_value());
+        CHECK(grid.track_drop(rig.at(echo), point)->position == 6);
+        grid.drop_track(rig.at(echo), point);
+        CHECK(rig.outline() == with({"Echo", "Room"}));
+        grid.drop_track(rig.at(echo), std::nullopt);
+        CHECK(rig.outline() == with({"Room", "Echo"}));
+    }
+    SECTION("not to a place among the tracks")
+    {
+        for (const TrackId on : {rig.audio, rig.drums, rig.kick, rig.bass}) {
+            for (const auto part :
+                 {ColumnPart::left_edge, ColumnPart::middle, ColumnPart::right_edge}) {
+                const ColumnPoint point{rig.at(on), part};
+                CHECK_FALSE(grid.track_drop(rig.at(echo), point).has_value());
+                grid.drop_track(rig.at(echo), point);
+            }
+        }
+        // Nor with a track that could go there.
+        rig.select({echo, rig.audio});
+        grid.drop_track(rig.at(rig.audio), ColumnPoint{rig.at(rig.kick), ColumnPart::middle});
+        CHECK(rig.outline() == with({"Room", "Echo"}));
+        CHECK_FALSE(rig.editor->history().can_undo());
+    }
+    SECTION("and a track dropped among them goes after the last track")
+    {
+        for (const auto& point :
+             {std::optional(ColumnPoint{rig.at(echo), ColumnPart::right_edge}),
+              std::optional<ColumnPoint>{}}) {
+            CHECK(grid.track_drop(rig.at(rig.audio), point)->position == 6);
+        }
+        grid.drop_track(rig.at(rig.audio), ColumnPoint{rig.at(echo), ColumnPart::middle});
+        CHECK(rig.outline()
+              == Outline{"Drums", ".Kick", ".Hats", "..Hat", "Bass", "Audio 1", "Room", "Echo"});
+    }
+    SECTION("and are not grouped")
+    {
+        rig.select({rig.audio});
+        CHECK(grid.can_group());
+        rig.select({rig.audio, room});
+        CHECK_FALSE(grid.can_group());
+        CHECK_FALSE(grid.group_selection());
+        CHECK_FALSE(rig.editor->history().can_undo());
+        grid.clear_selection();
+        CHECK_FALSE(grid.can_group());
+    }
+}
+
 TEST_CASE("A new track is named with the first number not in use, and returns its position",
           "[app][GRID-6]")
 {

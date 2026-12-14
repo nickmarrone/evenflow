@@ -415,11 +415,13 @@ public:
     [[nodiscard]] bool cv_level_clipping(DeviceId device) const noexcept;
 
     // Hands the mixer's settings in `project` (each track's volume, pan, mute
-    // and solo, and Main's volume) to the audio thread without compiling a
-    // new graph, for a fader move (MIX-1..4, MIX-7). Cheap, never allocates.
+    // and solo, its Sends, and Main's volume) to the audio thread without compiling
+    // a new graph, for a fader move (MIX-1..4, MIX-7). Cheap, and never allocates,
+    // unless a Send is turned up from -inf: one that was there is not in the graph
+    // (SEND-7), so that compiles one after all.
     // Only changes to tracks the engine already has take effect; a track added
     // since needs update(), which carries the mixer settings too.
-    void update_mixer(const Project& project) noexcept;
+    void update_mixer(const Project& project);
 
     // Launches `clip` on `track`, replacing the clip the track was playing
     // (GRID-2, GRID-3). Counted from the start of the next block, it takes
@@ -517,6 +519,8 @@ public:
     // The same for a track's pan (MIX-6), from -1 to +1, and for its mute.
     [[nodiscard]] std::optional<double> modulated_pan(TrackId track) noexcept;
     [[nodiscard]] std::optional<bool> modulated_mute(TrackId track) noexcept;
+    // And for the level of its Send to `to`, in dB.
+    [[nodiscard]] std::optional<double> modulated_send_db(TrackId track, TrackId to) noexcept;
     // The same for the level of a CV level device, in volts; none too for a
     // device that sends to no CV output there is.
     [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;

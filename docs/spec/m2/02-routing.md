@@ -14,7 +14,7 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 
 ## Returns and Sends
 
-- **SEND-1** A Return is a track fed only by Sends. It has a chain of audio effects, a strip, Sends, an output and Modulators; it has no clips and no Slots. Returns stand between the tracks and Main, in an order the user chooses, and cannot be in a Group.
+- **SEND-1** A Return is a track fed only by Sends. It has a chain of audio effects, a strip, Sends, an output and Modulators; it has no clips and no Slots. Returns stand between the tracks and Main, in an order the user chooses, and cannot be in a Group. A track dropped on a Return's column goes after the last track, and a Return dropped among the tracks stays where it is *(proposed)*.
 - **SEND-2** Every Audio Track, MIDI Track, Group and Return has one Send to each Return. Adding a Return adds a Send to every track, and deleting one removes them, as one undo step.
 - **SEND-3** A Send has a *level* from −inf to 0 dB, default −inf *(proposed)*. The level is a Destination, with the travel of a volume fader scaled to end at 0 dB ([MIX-8](../m1/05-tracks-and-mixer.md)).
 - **SEND-4** Each Send is *post-fader* (default) or *pre-fader*. Post-fader takes the signal after the track's volume and pan, pre-fader after its chain and before both.

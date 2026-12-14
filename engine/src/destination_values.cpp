@@ -25,17 +25,17 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         const auto gaps = static_cast<double>(steps - 1);
         travel = std::round(travel * gaps) / gaps;
     }
-    return curve == Curve::volume ? volume_gain_at(travel) : min + travel * (max - min);
+    return curve == Curve::volume ? volume_gain_at(travel, max) : min + travel * (max - min);
 }
 
 double DestinationRange::travel_of_setting(double setting) const noexcept
 {
-    return curve == Curve::volume ? volume_travel(setting) : (setting - min) / (max - min);
+    return curve == Curve::volume ? volume_travel(setting, max) : (setting - min) / (max - min);
 }
 
 double DestinationRange::setting_at(double travel) const noexcept
 {
-    return curve == Curve::volume ? volume_db_at(travel) : value_at(travel);
+    return curve == Curve::volume ? volume_db_at(travel, max) : value_at(travel);
 }
 
 namespace {
@@ -422,7 +422,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     if (range.curve == DestinationRange::Curve::volume && range.steps <= 1) {
         // volume_gain_at(), which at 0 and at 1 is this too.
         for (std::size_t n = 0; n < frames; ++n) {
-            values[n] = max_volume_gain * values[n] * values[n] * values[n];
+            values[n] = range.max * values[n] * values[n] * values[n];
         }
     } else {
         for (std::size_t n = 0; n < frames; ++n) {

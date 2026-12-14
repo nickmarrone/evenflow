@@ -212,6 +212,7 @@ public:
         std::string track_name;
         // A Group's chain takes what an Audio Track's does (GRP-3).
         bool is_group = false;
+        bool is_return = false;
         // A MIDI Track has an Instrument position (TRK-1); an Audio Track does not.
         bool takes_instrument = false;
         // The Instrument on the track, if it has one, and its plugin id (the

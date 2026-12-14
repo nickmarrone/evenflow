@@ -83,6 +83,9 @@ public:
     [[nodiscard]] bool is_midi_track(std::size_t track) const;
     // A Group holds other tracks, and no clips (GRP-1, GRP-3).
     [[nodiscard]] bool is_group(std::size_t track) const;
+    // A Return is fed by Sends, has no Slots, and stands right of the tracks
+    // (SEND-1, UI-30).
+    [[nodiscard]] bool is_return(std::size_t track) const;
     // The Groups it is in, the outermost first, and itself if it is one.
     [[nodiscard]] std::vector<std::size_t> groups_over(std::size_t track) const;
     // The tracks with a column: those in no folded Group (GRP-5, UI-30).
@@ -172,11 +175,13 @@ public:
     // edit reaches the engine as a new render graph, so it works while
     // playing: clips it does not touch play on, and what it removes fades
     // out. Positions out of range throw std::out_of_range.
-    // Add a track at the end and return its position. With no name, the track
-    // is called "Audio 2", "MIDI 1" and so on: the first number not in use.
+    // Add a track after the others, left of the Returns, or a Return after the
+    // Returns, and return its position. With no name, the track is called
+    // "Audio 2", "MIDI 1" and so on: the first number not in use.
     std::size_t add_audio_track(const std::string& name = {});
     std::size_t add_midi_track(const std::string& name = {});
     std::size_t add_group(const std::string& name = {});
+    std::size_t add_return(const std::string& name = {});
     void remove_track(std::size_t track);
     // Adds the copy after the track and returns its position.
     std::size_t duplicate_track(std::size_t track);
@@ -201,9 +206,10 @@ public:
     // At the edge of a column it goes before or after that, in the same Group;
     // on the middle of one it takes its place, and on the middle of a Group it
     // goes into that, after what is there. A folded Group is one column: after
-    // it is after what it holds. The point's column is a track's position. Past the columns it goes after them
-    // all, into no Group. Nothing on the middle of the track itself, and where a
-    // Group would go into itself.
+    // it is after what it holds. The point's column is a track's position. Past
+    // the columns, or on a Return, it goes after all the tracks, into no Group.
+    // A Return goes only among the Returns. Nothing on the middle of the track
+    // itself, and where a Group would go into itself.
     [[nodiscard]] std::optional<TrackDrop>
     track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoint> point) const;
     // Drops the track there, with the other selected ones if it is selected.
@@ -268,8 +274,9 @@ public:
     // selected already was selected again.
     [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
     // Puts the selected tracks into a new Group, and selects that (GRP-2).
-    // Returns false if there are none.
+    // Returns false if there are none, or a Return is among them.
     bool group_selection();
+    [[nodiscard]] bool can_group() const;
     // Removes the selected Groups, and selects what was in them. Returns false
     // if there are none.
     bool ungroup_selection();

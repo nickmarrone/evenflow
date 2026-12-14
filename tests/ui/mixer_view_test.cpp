@@ -123,3 +123,67 @@ TEST_CASE("The strips follow the tracks", "[ui][UI-3]")
     app.wait_for({"Mixer", "Audio 1 name"});
     CHECK(app.shows({"Grid", "track:Audio 1"}));
 }
+
+TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
+          "[ui][SEND-2][SEND-3][SEND-4][UI-31]")
+{
+    AppWindow app;
+    const Path show{"Mixer", "button:Sends"};
+    CHECK_FALSE(app.part(show).enabled);
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    const Path send{"Mixer", "slider:Audio 1 send to Return 1"};
+    app.wait_value(send, "-inf dB");
+    app.wait_value({"Mixer", "Audio 1 send to Return 1 name"}, "Return 1");
+    app.wait_value({"Mixer", "slider:Return 1 send to Return 1"}, "-inf dB");
+    app.set(send, "-6");
+    app.wait_value(send, "-6.0 dB");
+    app.drag_at(send, {60, 11}, {98, 11});
+    app.wait_value(send, "0.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(send, "-6.0 dB");
+    app.double_click_at(send, {30, 11});
+    app.wait_value(send, "-inf dB");
+
+    const Path pre{"Mixer", "button:Audio 1 send to Return 1 pre-fader"};
+    app.wait_value(pre, "Post");
+    app.click(pre);
+    app.wait_value(pre, "Pre");
+    wait_on(app, pre);
+    app.click(pre);
+    app.wait_value(pre, "Post");
+    wait_off(app, pre);
+
+    wait_on(app, show);
+    app.click(show);
+    wait_off(app, show);
+    app.wait_gone(send);
+    app.wait_gone(pre);
+    app.click(show);
+    app.wait_for(send);
+
+    // With more of them than there is room for, the strips scroll up and down.
+    for (int n = 2; n <= 6; ++n) {
+        app.click({"Grid", "Add..."});
+        app.pick({"Add Return"});
+        app.wait_for({"Grid", "track:Return " + std::to_string(n)});
+    }
+    const Path last{"Mixer", "slider:Return 6 send to Return 6"};
+    CHECK_FALSE(app.shows(last));
+    app.scroll({"Mixer", "Return 6 name"}, -20);
+    app.wait_for(last);
+    CHECK_FALSE(app.shows({"Mixer", "Return 6 name"}));
+    // The wheel changes nothing that comes under the pointer.
+    app.scroll(last, 3);
+    app.wait_until("the strips scrolled back", [&] {
+        const auto found = app.look().find({"Mixer", "Return 6 send to Return 5 name"});
+        return !found.empty();
+    });
+    app.scroll({"Mixer", "Return 6 send to Return 5 name"}, -20);
+    app.wait_value(last, "-inf dB");
+    app.set(last, "-12");
+    app.wait_value(last, "-12.0 dB");
+    app.drag({"Mixer", "scroll bar:Strips"}, 0, -300);
+    app.wait_for({"Mixer", "Return 6 name"});
+    app.wait_value({"Mixer", "slider:Return 6 volume"}, "0.0 dB");
+}

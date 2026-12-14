@@ -53,7 +53,10 @@ juce::String text_of(const std::string& text)
 
 juce::String kind_of(const GridModel& model, std::size_t track)
 {
-    return model.is_group(track) ? "Group" : model.is_midi_track(track) ? "MIDI" : "Audio";
+    return model.is_group(track)        ? "Group"
+           : model.is_return(track)     ? "Return"
+           : model.is_midi_track(track) ? "MIDI"
+                                        : "Audio";
 }
 
 const juce::String midi_files = "*.mid;*.midi";
@@ -300,6 +303,9 @@ public:
                 continue;
             }
             const std::size_t track = columns[column];
+            if (owner_.model_.is_return(track)) {
+                continue; // it has no Slots (SEND-1)
+            }
             const bool group = owner_.model_.is_group(track);
             for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
                 const auto cell = slot_bounds(column, scene);
@@ -415,6 +421,9 @@ public:
         const auto columns = owner_.columns();
         for (std::size_t column = 0; column < columns.size(); ++column) {
             const std::size_t track = columns[column];
+            if (model.is_return(track)) {
+                continue;
+            }
             for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
                 const auto slot = model.slot(track, scene);
                 PaintedPart part;
@@ -656,7 +665,7 @@ GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shar
     addAndMakeVisible(body_clip_);
     addAndMakeVisible(scene_clip_);
 
-    add_.setTooltip("Adds an Audio or MIDI Track, or a Scene");
+    add_.setTooltip("Adds an Audio or MIDI Track, a Group, a Return or a Scene");
     add_.setMouseClickGrabsKeyboardFocus(false);
     add_.onClick = [this] {
         juce::PopupMenu menu;
@@ -738,7 +747,7 @@ std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 {
     const auto track = track_at(point.x);
     const auto scene = layout::row_at(point.y, scenes_shown());
-    if (!track || !scene) {
+    if (!track || !scene || model_.is_return(*track)) {
         return std::nullopt;
     }
     return Cell{*track, *scene};
@@ -801,14 +810,16 @@ void GridView::update_layout()
     header_->setSize(content_w, header_height);
     body_->setSize(content_w, content_h);
     scenes_view_->setSize(layout::column_width, content_h);
-    for (std::size_t n = 0; n < stop_buttons_.size(); ++n) {
-        stop_buttons_[n].second->setBounds(layout::column_x(n), header_top + name_height + layout::gap,
-                                           layout::column_width, stop_height);
+    const auto x_of = [this](engine::TrackId track) {
+        const auto column = std::ranges::find(tracks_, track) - tracks_.begin();
+        return layout::column_x(static_cast<std::size_t>(column));
+    };
+    for (const auto& [track, button] : stop_buttons_) {
+        button->setBounds(x_of(track), header_top + name_height + layout::gap,
+                          layout::column_width, stop_height);
     }
     for (const auto& [group, button] : fold_buttons_) {
-        const auto column = std::ranges::find(tracks_, group) - tracks_.begin();
-        button->setBounds(layout::column_x(static_cast<std::size_t>(column)), header_top, fold_width,
-                          name_height);
+        button->setBounds(x_of(group), header_top, fold_width, name_height);
     }
 
     scroll_y_ = layout::clamp_scroll(scroll_y_, content_h, body_h);
@@ -954,7 +965,11 @@ void GridView::sync_structure()
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> folds;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> buttons;
     for (const engine::TrackId id : tracks) {
-        const bool group = model_.is_group(model_.track_position(id).value());
+        const std::size_t track = model_.track_position(id).value();
+        if (model_.is_return(track)) {
+            continue; // it plays no clips to stop
+        }
+        const bool group = model_.is_group(track);
         if (group) {
             folds.emplace_back(id, take_fold_button(id));
         }
@@ -1118,6 +1133,14 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
             self->reveal_track(position);
         }
     });
+    menu.addItem("Add Return", [self] {
+        if (self != nullptr) {
+            const auto position = self->model_.add_return();
+            self->model_.select_track(position);
+            self->edited();
+            self->reveal_track(position);
+        }
+    });
     menu.addItem("Add Scene", [self] {
         if (self != nullptr) {
             const auto position = self->model_.add_scene();
@@ -1209,7 +1232,8 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                 }
             };
         };
-        menu.addItem("Group tracks", with_selection(&GridView::group_selected));
+        menu.addItem("Group tracks", model_.can_group(), false,
+                     with_selection(&GridView::group_selected));
         menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
                      with_selection(&GridView::ungroup_selected));
         if (const auto group = selected.track;

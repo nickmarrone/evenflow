@@ -66,6 +66,13 @@ struct TrackMuteDestination {
 
     friend bool operator==(const TrackMuteDestination&, const TrackMuteDestination&) = default;
 };
+// The level of a track's Send to a Return (SEND-3).
+struct SendLevelDestination {
+    TrackId track{};
+    TrackId to{};
+
+    friend bool operator==(const SendLevelDestination&, const SendLevelDestination&) = default;
+};
 // The level of a CV level device (CV-20).
 struct CvLevelDestination {
     DeviceId device{};
@@ -102,7 +109,7 @@ struct VoicePitchDestination {
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
-                 TrackMuteDestination>;
+                 TrackMuteDestination, SendLevelDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
@@ -128,8 +135,8 @@ struct ModulationAmount {
     // Source's output (MOD-2). A Range mapping has the default one.
     double strength = default_strength;
     // A Range mapping's (MOD-3): where the Source's lowest and highest output put
-    // the Destination, in its own units: a volume in dB, -infinity for silence, a
-    // CV level in volts, an Amount's strength, a plugin parameter's plain value, the
+    // the Destination, in its own units: a volume or a Send's level in dB, -infinity
+    // for silence, a CV level in volts, an Amount's strength, a plugin parameter's plain value, the
     // semitones added to a voice's pitch, a pan from -1 to +1, or a mute's 0 or 1.
     // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;

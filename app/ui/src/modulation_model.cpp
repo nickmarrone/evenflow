@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -86,6 +87,9 @@ double control_from_setting(const engine::ModulationDestination& destination, do
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
         return MixerModel::control_from_volume(setting);
     }
+    if (std::holds_alternative<engine::SendLevelDestination>(destination)) {
+        return MixerModel::control_from_volume(setting);
+    }
     if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
         return MixerModel::control_from_pan(setting);
     }
@@ -98,6 +102,9 @@ double control_from_setting(const engine::ModulationDestination& destination, do
 double setting_from_control(const engine::ModulationDestination& destination, double value)
 {
     if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
+        return MixerModel::volume_from_control(value);
+    }
+    if (std::holds_alternative<engine::SendLevelDestination>(destination)) {
         return MixerModel::volume_from_control(value);
     }
     if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
@@ -225,6 +232,10 @@ std::string ModulationModel::destination_name(
     if (const auto* mute = std::get_if<engine::TrackMuteDestination>(&destination)) {
         return of_track(mute->track, "Mute");
     }
+    if (const auto* send = std::get_if<engine::SendLevelDestination>(&destination)) {
+        const engine::Track* const to = track_of(project, send->to);
+        return of_track(send->track, "Send to ") + (to != nullptr ? to->name : std::string("?"));
+    }
     if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
         for (const engine::Track& track : project.tracks()) {
             for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
@@ -270,6 +281,12 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
         const engine::Track* const track = track_of(session_.project(), mute->track);
         return Reach{engine::DestinationRange::mute(), MixerModel::mute_control(),
                      track != nullptr && track->mixer.mute ? 1.0 : 0.0};
+    }
+    if (const auto* send = std::get_if<engine::SendLevelDestination>(&destination)) {
+        return Reach{engine::DestinationRange::send_level(), MixerModel::send_control(),
+                     session_.project().has(destination)
+                         ? session_.project().send(send->track, send->to).level_db
+                         : -std::numeric_limits<double>::infinity()};
     }
     if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
         const engine::ModulationAmount* const amount = find(strength->amount);
@@ -607,6 +624,11 @@ std::string ModulationModel::click_track_pan(engine::TrackId track)
 std::string ModulationModel::click_track_mute(engine::TrackId track)
 {
     return map_to(engine::TrackMuteDestination{track}, track_gone);
+}
+
+std::string ModulationModel::click_track_send(engine::TrackId track, engine::TrackId to)
+{
+    return map_to(engine::SendLevelDestination{track, to}, track_gone);
 }
 
 std::string ModulationModel::click_cv_level(engine::DeviceId device)

@@ -71,7 +71,8 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .modulated_pan = std::nullopt,
                    .mute_modulated = mute.offsets,
                    .mute_driven = mute.range,
-                   .modulated_mute = std::nullopt};
+                   .modulated_mute = std::nullopt,
+                   .sends = {}};
     if (amounts.any()) {
         view.modulated_volume_db = engine_.modulated_volume_db(column.id);
     }
@@ -80,6 +81,19 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
     }
     if (mute.any()) {
         view.modulated_mute = engine_.modulated_mute(column.id);
+    }
+    for (const engine::Send& send : column.sends) {
+        const engine::DestinationAmounts level =
+            project_.amounts_to(engine::SendLevelDestination{column.id, send.to});
+        view.sends.push_back({.to = send.to,
+                              .name = project_.track(send.to).name,
+                              .level_db = send.level_db,
+                              .pre_fader = send.pre_fader,
+                              .modulated = level.offsets,
+                              .driven = level.range,
+                              .modulated_level_db =
+                                  level.any() ? engine_.modulated_send_db(column.id, send.to)
+                                              : std::nullopt});
     }
     return view;
 }
@@ -111,6 +125,24 @@ void MixerModel::set_mute(std::size_t track, bool mute)
     editor_.edit(
         mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
         {}, Delivery::mixer());
+}
+
+void MixerModel::set_send_level(std::size_t track, engine::TrackId to, double level_db,
+                                Gesture gesture)
+{
+    if (project_.amounts_to(engine::SendLevelDestination{id(track), to}).range) {
+        return;
+    }
+    editor_.edit(
+        "Change Send", [&] { project_.set_send_level(id(track), to, level_db); }, gesture,
+        Delivery::mixer());
+}
+
+void MixerModel::set_send_pre_fader(std::size_t track, engine::TrackId to, bool pre_fader)
+{
+    editor_.edit(
+        pre_fader ? "Make Send Pre-Fader" : "Make Send Post-Fader",
+        [&] { project_.set_send_pre_fader(id(track), to, pre_fader); }, {}, Delivery::mixer());
 }
 
 void MixerModel::toggle_solo(std::size_t track, bool add)
@@ -188,6 +220,14 @@ ControlSpec MixerModel::pan_control()
 ControlSpec MixerModel::mute_control()
 {
     return {.min = 0.0, .max = 1.0, .default_value = 0.0, .unit = {}, .decimals = 0};
+}
+
+ControlSpec MixerModel::send_control()
+{
+    ControlSpec control = volume_control();
+    control.max = engine::Send::max_level_db;
+    control.default_value = volume_floor_db;
+    return control;
 }
 
 double MixerModel::volume_from_control(double value) noexcept

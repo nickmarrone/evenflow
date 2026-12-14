@@ -1448,6 +1448,7 @@ void ChainView::paint(juce::Graphics& g)
         g.setColour(juce::Colours::grey);
         g.drawText(view_.takes_instrument   ? "MIDI Track"
                    : view_.is_group         ? "Group"
+                   : view_.is_return        ? "Return"
                    : view_.takes_cv_devices ? "Audio Track"
                                             : "All the tracks together",
                    area,

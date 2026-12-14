@@ -74,6 +74,12 @@ struct DestinationRange {
         return {.min = 0.0, .max = max_volume_gain, .curve = Curve::volume, .smoothed = true};
     }
 
+    // A Send's level, as a linear gain (SEND-3).
+    [[nodiscard]] static constexpr DestinationRange send_level() noexcept
+    {
+        return {.min = 0.0, .max = 1.0, .curve = Curve::volume, .smoothed = true};
+    }
+
     // A pan, from -1 to +1.
     [[nodiscard]] static constexpr DestinationRange pan() noexcept
     {

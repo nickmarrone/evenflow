@@ -58,6 +58,7 @@ says "None:" and why.
 | --- | --- |
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
+| `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
@@ -78,6 +79,8 @@ says "None:" and why.
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
 | `Main` | Effects are put on Main from the mixer |
+| A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
+| `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)

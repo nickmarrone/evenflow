@@ -9,6 +9,7 @@
 #include "setting_limits.hpp"
 #include "json.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -331,7 +332,8 @@ void add_chain(Value& value, const std::vector<Device>& devices)
     }
 }
 
-constexpr TrackKind track_kinds[] = {TrackKind::audio, TrackKind::midi, TrackKind::group};
+constexpr TrackKind track_kinds[] = {TrackKind::audio, TrackKind::midi, TrackKind::group,
+                                     TrackKind::return_track};
 
 constexpr std::string_view kind_name(TrackKind kind) noexcept
 {
@@ -339,6 +341,7 @@ constexpr std::string_view kind_name(TrackKind kind) noexcept
     case TrackKind::audio: return "audio";
     case TrackKind::midi: return "midi";
     case TrackKind::group: return "group";
+    case TrackKind::return_track: return "return";
     }
     return {};
 }
@@ -385,6 +388,20 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
+    // The Sends that are not as they start (SEND-3, SEND-4), one to a line. A
+    // track has one to every Return whether or not it is here.
+    if (std::ranges::any_of(track.sends,
+                            [](const Send& send) { return send != Send{.to = send.to}; })) {
+        Value& sends = value.add("sends", Value::array());
+        for (const Send& send : track.sends) {
+            if (send != Send{.to = send.to}) {
+                Value& entry = sends.push(Value::object(true));
+                entry.add("to", id_value(send.to));
+                entry.add("level_db", decibels_value(send.level_db));
+                entry.add("pre_fader", Value::boolean(send.pre_fader));
+            }
+        }
+    }
     // Clips name their Scene by id, so moving a Scene changes only the
     // Scenes' order, not every track. The clips of an Audio Track are audio
     // clips and those of a MIDI Track MIDI clips.
@@ -925,6 +942,7 @@ struct ProjectFileAccess {
                 project.folded_.push_back(project.tracks_.back().id);
             }
         }
+        read_sends(array(root, "tracks"), project);
         read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
@@ -974,6 +992,33 @@ private:
         }
     }
 
+    // The Sends of the tracks, read from `values`, once the Returns are all known.
+    static void read_sends(const std::vector<Value>& values, Project& project)
+    {
+        const std::size_t first = project.first_return();
+        for (std::size_t n = first; n < values.size(); ++n) {
+            if (project.tracks_[n].kind != TrackKind::return_track) {
+                invalid(member(values[n], "kind"), "the Returns come after the tracks");
+            }
+        }
+        project.arrange_sends();
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            if (values[n].find("sends") == nullptr) {
+                continue;
+            }
+            for (const Value& entry : array(values[n], "sends")) {
+                auto& sends = project.tracks_[n].sends;
+                const TrackId to{whole_number(entry, "to")};
+                const auto send = std::ranges::find(sends, to, &Send::to);
+                if (send == sends.end()) {
+                    invalid(member(entry, "to"), "a Send goes to a Return");
+                }
+                send->level_db = decibels(entry, "level_db", Send::max_level_db);
+                send->pre_fader = boolean(entry, "pre_fader");
+            }
+        }
+    }
+
     static Track read_track(const Value& value, const std::vector<Scene>& scenes, Ids& ids)
     {
         Track track;
@@ -981,10 +1026,13 @@ private:
         const auto kind = std::ranges::find(track_kinds, text(value, "kind"), kind_name);
         if (kind == std::end(track_kinds)) {
             invalid(member(value, "kind"),
-                    "a track's kind is \"audio\", \"midi\" or \"group\"");
+                    "a track's kind is \"audio\", \"midi\", \"group\" or \"return\"");
         }
         track.kind = *kind;
         if (value.find("group") != nullptr) {
+            if (track.kind == TrackKind::return_track) {
+                invalid(member(value, "group"), "a Return is in no Group");
+            }
             track.group = TrackId{whole_number(value, "group")};
         }
         track.name = text(value, "name");
@@ -1051,8 +1099,9 @@ private:
 
         track.slots.resize(scenes.size());
         for (const Value& clip : array(value, "clips")) {
-            if (track.kind == TrackKind::group) {
-                invalid(clip, "a Group has no clips");
+            if (sums_tracks(track.kind)) {
+                invalid(clip, track.kind == TrackKind::group ? "a Group has no clips"
+                                                             : "a Return has no clips");
             }
             const std::uint64_t scene = whole_number(clip, "scene");
             std::size_t row = 0;
@@ -1090,8 +1139,8 @@ private:
             if (track.id == main_track && !is_audio_effect(device)) {
                 invalid(entry, "only audio effects go on Main");
             }
-            if (track.kind == TrackKind::group && !is_audio_effect(device)) {
-                invalid(entry, "only audio effects go on a Group");
+            if (sums_tracks(track.kind) && !is_audio_effect(device)) {
+                invalid(entry, "only audio effects go on a Group or a Return");
             }
             if (takes_instrument_position(device)) {
                 if (track.kind != TrackKind::midi) {
@@ -1228,6 +1277,9 @@ private:
             amount.destination = TrackPanDestination{TrackId{whole_number(destination, "track")}};
         } else if (kind == "track_mute") {
             amount.destination = TrackMuteDestination{TrackId{whole_number(destination, "track")}};
+        } else if (kind == "send_level") {
+            amount.destination = SendLevelDestination{TrackId{whole_number(destination, "track")},
+                                                      TrackId{whole_number(destination, "to")}};
         } else if (kind == "cv_level") {
             amount.destination = CvLevelDestination{DeviceId{whole_number(destination, "device")}};
         } else if (kind == "amount") {
@@ -1246,7 +1298,8 @@ private:
         } else {
             invalid(member(destination, "kind"),
                     "a Destination's kind is \"track_volume\", \"track_pan\", \"track_mute\", "
-                    "\"cv_level\", \"amount\", \"plugin_parameter\" or \"voice_pitch\"");
+                    "\"send_level\", \"cv_level\", \"amount\", \"plugin_parameter\" or "
+                    "\"voice_pitch\"");
         }
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
@@ -1276,6 +1329,9 @@ private:
                 }
                 if (std::holds_alternative<TrackMuteDestination>(amount.destination)) {
                     return number_within(value, key, 0.0, 1.0, "a mute's range is within 0 and 1");
+                }
+                if (std::holds_alternative<SendLevelDestination>(amount.destination)) {
+                    return decibels(value, key, Send::max_level_db);
                 }
                 return std::holds_alternative<TrackVolumeDestination>(amount.destination)
                            ? decibels(value, key, MixerStrip::max_volume_db)
@@ -1513,6 +1569,10 @@ std::string project_document(const Project& project)
             } else if (const auto* mute = std::get_if<TrackMuteDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("track_mute"));
                 destination.add("track", id_value(mute->track));
+            } else if (const auto* send = std::get_if<SendLevelDestination>(&amount.destination)) {
+                destination.add("kind", Value::string("send_level"));
+                destination.add("track", id_value(send->track));
+                destination.add("to", id_value(send->to));
             } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
                 destination.add("kind", Value::string("cv_level"));
                 destination.add("device", id_value(level->device));
@@ -1541,9 +1601,10 @@ std::string project_document(const Project& project)
                 entry.add("strength", Value::number(amount.strength));
                 continue;
             }
-            // In the Destination's units (MOD-3): a volume's are decibels.
+            // In the Destination's units (MOD-3): a volume's and a Send's are decibels.
             const auto end = [&amount](double value) {
                 return std::holds_alternative<TrackVolumeDestination>(amount.destination)
+                               || std::holds_alternative<SendLevelDestination>(amount.destination)
                            ? decibels_value(value)
                            : Value::number(value);
             };

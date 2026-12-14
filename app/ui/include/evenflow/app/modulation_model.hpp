@@ -195,6 +195,8 @@ public:
     // The same for its pan and its mute (MIX-6).
     std::string click_track_pan(engine::TrackId track);
     std::string click_track_mute(engine::TrackId track);
+    // The same for the level of its Send to the Return `to` (SEND-3).
+    std::string click_track_send(engine::TrackId track, engine::TrackId to);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
     // The same for the pitch of a voice, counted from 0 (CV-17).

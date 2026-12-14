@@ -2,11 +2,12 @@
 #pragma once
 
 // Which sound goes into which sum: every track's into the Group it is in, or
-// into Main (GRP-1), across all the graphs that sound.
+// into Main (GRP-1), and by its Sends into Returns (SEND-1), across all the graphs
+// that sound.
 //
 // What a sum takes in must be rendered before it, so the tracks render in
-// stages: those that take nothing in first, then each Group one stage after the
-// last of what goes into it. Those of one stage do not depend on each other, and
+// stages: those that take nothing in first, then each Group and Return one stage
+// after the last of what goes into it. Those of one stage do not depend on each other, and
 // so render at the same time (RT-3).
 //
 // The routes between the tracks of one graph are made when it is compiled. While
@@ -15,7 +16,10 @@
 //  - a track that the edit removed goes on into the Group it was in, which is now
 //    in the graph in play;
 //  - a track that it moved to another Group fades from the old one to the new one
-//    (TrackPlaying::moved), and the old one may be in a graph being replaced.
+//    (TrackPlaying::moved), and the old one may be in a graph being replaced;
+//  - a Send that it took away fades out in the graph being replaced, fed by the
+//    track where it plays now; and what still goes into a Return that it took away
+//    does so there.
 
 #include <evenflow/engine/realtime.hpp>
 
@@ -25,6 +29,7 @@
 namespace evenflow::engine {
 
 class RenderGraph;
+struct SendNode;
 struct TrackNode;
 
 // One track's way into a sum, as an entry in the list of what that takes in.
@@ -43,6 +48,9 @@ struct MixPlace {
     // tracks' order, then that of the graphs being replaced.
     const MixRoute* first_input = nullptr;
     MixRoute* last_input = nullptr;
+    // The same of a Return, which takes in Sends.
+    SendNode* first_send = nullptr;
+    SendNode* last_send = nullptr;
     // When it renders: 0 for a track with a sound of its own.
     std::size_t stage = 0;
 };
@@ -53,7 +61,7 @@ struct MixPlace {
 [[nodiscard]] std::size_t
 connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME;
 
-// Whether anything that goes into `into` made a sound in this block.
+// Whether anything that goes into `into`, a Group, made a sound in this block.
 [[nodiscard]] bool takes_in_sound(const TrackNode& into) noexcept EVENFLOW_REALTIME;
 // Adds all that goes into `into` to `left` and `right`, after each one's strip, in
 // 64 bits (SIG-4).

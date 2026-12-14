@@ -40,11 +40,29 @@ void RenderGraph::set_mixer(const Project& project) noexcept
                 node.mixer.pan.store(track.mixer.pan, std::memory_order_relaxed);
                 node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
+                for (SendNode& send : node.sends) {
+                    const auto set = std::ranges::find(track.sends, send.to, &Send::to);
+                    if (set != track.sends.end()) {
+                        send.gain.store(db_to_gain(set->level_db), std::memory_order_relaxed);
+                        send.pre_fader.store(set->pre_fader, std::memory_order_relaxed);
+                    }
+                }
                 break;
             }
         }
     }
     main_gain_.store(db_to_gain(project.main_volume_db()), std::memory_order_relaxed);
+}
+
+bool RenderGraph::has_sends_of(const Project& project) const noexcept
+{
+    return std::ranges::all_of(project.tracks(), [this](const Track& track) {
+        const TrackNode* const node = find(track.id);
+        return node == nullptr || std::ranges::all_of(track.sends, [&](const Send& send) {
+            return send.level_db == MixerStrip::min_volume_db
+                   || std::ranges::find(node->sends, send.to, &SendNode::to) != node->sends.end();
+        });
+    });
 }
 
 bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
@@ -70,14 +88,61 @@ void RenderGraph::follow_solo() noexcept EVENFLOW_REALTIME
     }
 }
 
+bool RenderGraph::leads_to(TrackId from, TrackId to) const
+{
+    std::vector<TrackId> found{from};
+    for (std::size_t n = 0; n < found.size(); ++n) {
+        if (found[n] == to) {
+            return true;
+        }
+        for (const SendNode& send : find(found[n])->sends) {
+            if (!send.closes_loop && std::ranges::find(found, send.to) == found.end()) {
+                found.push_back(send.to);
+            }
+        }
+    }
+    return false;
+}
+
+void RenderGraph::find_loops()
+{
+    // Only Returns take in Sends. Their Sends are added one by one, in the order of
+    // the Returns, each unless it closes a loop with those before it.
+    for (TrackNode& track : tracks_) {
+        for (SendNode& send : track.sends) {
+            send.closes_loop = track.kind == TrackKind::return_track;
+        }
+    }
+    for (TrackNode& track : tracks_) {
+        for (SendNode& send : track.sends) {
+            send.closes_loop = send.closes_loop && leads_to(send.to, track.id);
+        }
+    }
+}
+
 void RenderGraph::compensate_latency()
 {
     // What a Group holds comes after it, so from the last track on, all that goes
-    // into one is known when its turn comes.
-    for (std::size_t n = tracks_.size(); n-- > 0;) {
-        const TrackNode& track = tracks_[n];
-        std::size_t& into = (track.group != nullptr ? *track.group : main_).input_latency;
-        into = std::max(into, track.input_latency + track.reported_latency());
+    // into one is known when its turn comes. A Return that sends to a later one
+    // takes another pass.
+    const auto arrive = [](std::size_t& into, std::size_t late) {
+        const bool later = late > into;
+        into = std::max(into, late);
+        return later;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t n = tracks_.size(); n-- > 0;) {
+            TrackNode& track = tracks_[n];
+            const std::size_t late = track.input_latency + track.reported_latency();
+            TrackNode& output = track.group != nullptr ? *track.group : main_;
+            changed = arrive(output.input_latency, late) || changed;
+            for (const SendNode& send : track.sends) {
+                if (!send.closes_loop) {
+                    changed = arrive(find(send.to)->input_latency, late) || changed;
+                }
+            }
+        }
     }
     const std::size_t on_main = main_.reported_latency();
     // A MIDI port can only send earlier than the audio if the audio waits (SYNC-3).
@@ -99,6 +164,13 @@ void RenderGraph::compensate_latency()
         // goes into it.
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
             destinations_.set_lateness(strip, late);
+        }
+        for (SendNode& send : track.sends) {
+            if (!send.closes_loop) {
+                const std::size_t there = find(send.to)->input_latency;
+                send.delay.prepare(there - track.input_latency - track.running_latency());
+                destinations_.set_lateness(send.level, there);
+            }
         }
         compensate_parameters(track, track.input_latency);
     }
@@ -130,6 +202,9 @@ void RenderGraph::clear_delays() noexcept
 {
     for (TrackNode& track : tracks_) {
         track.delay.clear();
+        for (SendNode& send : track.sends) {
+            send.delay.clear();
+        }
     }
     main_.delay.clear();
     click_delay_.clear();
@@ -153,6 +228,13 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.block.left_gains.assign(frames, 0.0);
             track.block.right_gains.assign(frames, 0.0);
             track.block.moved.assign(frames, 0.0);
+            track.block.audibles.assign(frames, 0.0);
+            track.block.early_left.assign(frames, 0.0);
+            track.block.early_right.assign(frames, 0.0);
+            for (SendNode& send : track.sends) {
+                send.left.assign(frames, 0.0);
+                send.right.assign(frames, 0.0);
+            }
         }
         if (track.pitch_gate != nullptr) {
             for (PitchGateNode::Rendered& voice : track.pitch_gate->rendered) {
@@ -252,6 +334,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         destinations_.set_base(track.pan, track.mixer.pan.load(std::memory_order_relaxed));
         destinations_.set_base(track.mute,
                                track.mixer.mute.load(std::memory_order_relaxed) ? 1.0 : 0.0);
+        for (const SendNode& send : track.sends) {
+            destinations_.set_base(send.level, send.gain.load(std::memory_order_relaxed));
+        }
         set_parameter_bases(track);
     }
     set_parameter_bases(main_);
@@ -279,6 +364,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
         block.strip = TrackBlock::Strip::silent;
+        block.sounds = true;
         GainRamp& moved = track.playing.moved;
         block.moving = !moved.settled();
         if (block.moving) {
@@ -314,10 +400,12 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         } else if (track.block.chain == PluginChain::silent) {
             std::fill_n(out_left, frames, 0.0);
             std::fill_n(out_right, frames, 0.0);
-        } else if (!track.has_sound() && track.delay.drained()) {
+        } else if (!track.has_sound() && track.delay.drained() && !track.sends_wait()) {
             // A track with nothing to play, and nothing held back, adds nothing
             // (SIG-3); its gains still move on with the clock, and its meter falls
             // silent.
+            block.sounds = false;
+            track.skip_sound(frames, fade_frames);
             track.delay.skip(frames);
             if (mute.steady) {
                 audible.advance(frames);
@@ -333,11 +421,22 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         } else {
             track.render_sound(frames, fade_frames, ticks_per_frame);
         }
-        track.delay.process({out_left, out_right}, frames, fade_frames);
+        block.tap_left = out_left;
+        block.tap_right = out_right;
+        if (!track.delay.passes_through()) {
+            std::copy_n(out_left, frames, block.early_left.data());
+            std::copy_n(out_right, frames, block.early_right.data());
+            block.tap_left = block.early_left.data();
+            block.tap_right = block.early_right.data();
+            track.delay.process({out_left, out_right}, frames, fade_frames);
+        }
 
         // The strip's gains, the volume's times the pan's, sample by sample while
         // any of them moves (MOD-13), and the level the track adds, in 64 bits
-        // (SIG-4). The sum it goes into applies them (add_inputs()).
+        // (SIG-4). The sum it goes into applies them (add_inputs()), and the Sends
+        // what they need of them.
+        block.audible_moves = audible_moves;
+        block.audible = audible.value();
         if (!audible_moves && audible.value() == 0.0) {
             // Silenced: the track plays on, unheard.
             track.playing.meter.add_silence(frames);
@@ -384,7 +483,8 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             if (audible_moves) {
                 scale([&](std::size_t n) noexcept EVENFLOW_REALTIME {
                     audible.set_target(heard_at(n), audible_frames);
-                    return audible.next();
+                    block.audibles[n] = audible.next();
+                    return block.audibles[n];
                 });
             }
             track.playing.meter.add_each(
@@ -529,7 +629,26 @@ bool RenderGraph::send_chain(TrackNode& node, std::uint32_t round, BlockSandboxe
 
 bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
 {
-    return kind == TrackKind::group ? takes_in_sound(*this) : !playing.player.idle();
+    switch (kind) {
+    case TrackKind::group: return takes_in_sound(*this);
+    case TrackKind::return_track:
+        for (const SendNode* send = place.first_send; send != nullptr; send = send->next) {
+            if (send->sounds()) {
+                return true;
+            }
+        }
+        return false;
+    case TrackKind::audio:
+    case TrackKind::midi: break;
+    }
+    return !playing.player.idle();
+}
+
+void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
+        send->skip(frames, fade_frames);
+    }
 }
 
 void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
@@ -539,10 +658,17 @@ void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
     double* const right = block.out_right.data();
     std::fill_n(left, frames, 0.0);
     std::fill_n(right, frames, 0.0);
-    if (kind == TrackKind::group) {
-        add_inputs(*this, left, right, frames);
-    } else {
+    switch (kind) {
+    case TrackKind::group: add_inputs(*this, left, right, frames); break;
+    case TrackKind::return_track:
+        for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
+            send->add_to(left, right, frames, fade_frames);
+        }
+        break;
+    case TrackKind::audio:
+    case TrackKind::midi:
         playing.player.render_audio(clips, left, right, frames, fade_frames, ticks_per_frame);
+        break;
     }
 }
 
@@ -980,6 +1106,23 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                         DestinationRange::volume());
         node.pan = destinations_.add(TrackPanDestination{track.id}, DestinationRange::pan());
         node.mute = destinations_.add(TrackMuteDestination{track.id}, DestinationRange::mute());
+        // One that is at -inf and stays there is not there at all (SEND-7).
+        std::vector<TrackId> sent_to;
+        for (const Send& send : track.sends) {
+            const ModulationDestination level = SendLevelDestination{track.id, send.to};
+            if (send.level_db > MixerStrip::min_volume_db
+                || std::ranges::find(project.amounts(), level, &ModulationAmount::destination)
+                       != project.amounts().end()) {
+                sent_to.push_back(send.to);
+            }
+        }
+        node.sends = std::vector<SendNode>(sent_to.size());
+        for (std::size_t n = 0; n < sent_to.size(); ++n) {
+            node.sends[n].to = sent_to[n];
+            node.sends[n].values = &destinations_;
+            node.sends[n].level = destinations_.add(SendLevelDestination{track.id, sent_to[n]},
+                                                    DestinationRange::send_level());
+        }
         node.kind = track.kind;
         // It comes earlier in the Project, so it is compiled by now.
         node.group = track.group ? find(*track.group) : nullptr;
@@ -1165,6 +1308,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
     }
     main_.number_runs();
+    find_loops();
     compensate_latency();
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
@@ -1347,8 +1491,22 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.leaving = old.instrument_notes && !shared;
     old.plugins_live = old.leaving;
     // What was held back still sounds: here, or where the track fades out.
-    if (!old.leaving) {
-        delay.take_over_from(old.delay);
+    if (old.leaving) {
+        return;
+    }
+    delay.take_over_from(old.delay);
+    for (SendNode& send : sends) {
+        const auto before = std::ranges::find(old.sends, send.to, &SendNode::to);
+        if (before != old.sends.end()) {
+            send.take_over_from(*before);
+        } else {
+            send.come_in();
+        }
+    }
+    for (SendNode& send : old.sends) {
+        if (!send.gone_on) {
+            send.leave(fade_frames);
+        }
     }
 }
 
@@ -1387,10 +1545,11 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     // Tracks the edit removed fade out in the old graph: their clips do, and at
-    // the strip what comes after them, an Instrument, a Group's effects or sound that
-    // is late.
+    // the strip what comes after them, an Instrument, a Group's effects, what Sends
+    // still bring a Return, or sound that is late.
     for (TrackNode& old : previous.tracks()) {
         const bool sounds_on = old.instrument_notes || previous.main_.input_latency != 0
+                               || old.kind == TrackKind::return_track
                                || (old.kind == TrackKind::group && old.has_chain());
         if (sounds_on && find(old.id) == nullptr) {
             old.leaving = true;

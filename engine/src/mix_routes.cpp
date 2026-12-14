@@ -10,19 +10,24 @@
 namespace evenflow::engine {
 namespace {
 
-// Where the sound that a track of `own` sends to `output` is summed now: there,
-// unless `output` has gone on into a newer graph.
+// Where the track `id` of `own` plays now: there, unless it has gone on into a newer
+// graph. Null if it plays nowhere.
+TrackNode* current(std::span<RenderGraph* const> graphs, RenderGraph& own, TrackId id) noexcept
+    EVENFLOW_REALTIME
+{
+    TrackNode* found = own.find(id);
+    for (std::size_t n = 0; n < graphs.size() && (found == nullptr || found->gone_on); ++n) {
+        found = graphs[n]->find(id);
+    }
+    return found != nullptr && !found->gone_on ? found : nullptr;
+}
+
+// Where the sound that a track of `own` gives to `output` is summed now.
 TrackNode& sum_of(std::span<RenderGraph* const> graphs, RenderGraph& own, TrackId output) noexcept
     EVENFLOW_REALTIME
 {
-    if (output == main_track) {
-        return graphs.front()->main_node();
-    }
-    TrackNode* found = own.find(output);
-    for (std::size_t n = 0; n < graphs.size() && (found == nullptr || found->gone_on); ++n) {
-        found = graphs[n]->find(output);
-    }
-    return found != nullptr && !found->gone_on ? *found : graphs.front()->main_node();
+    TrackNode* const found = output == main_track ? nullptr : current(graphs, own, output);
+    return found != nullptr ? *found : graphs.front()->main_node();
 }
 
 void connect(MixRoute& route, const TrackNode& from, TrackNode& to) noexcept EVENFLOW_REALTIME
@@ -37,6 +42,29 @@ void connect(MixRoute& route, const TrackNode& from, TrackNode& to) noexcept EVE
     place.last_input = &route;
 }
 
+// Makes the way of one of the Sends of `track`, in `own`, if it has one.
+void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGraph& own,
+                  TrackNode& track) noexcept EVENFLOW_REALTIME
+{
+    send.from = nullptr;
+    send.into = nullptr;
+    send.next = nullptr;
+    if (send.closes_loop || send.gone_on || send.has_left()) {
+        return;
+    }
+    TrackNode* const from =
+        track.gone_on && !track.leaving ? current(graphs, own, track.id) : &track;
+    TrackNode* const into = current(graphs, own, send.to);
+    if (from == nullptr || into == nullptr) {
+        return;
+    }
+    send.from = from;
+    send.into = into;
+    MixPlace& place = into->place;
+    (place.last_send != nullptr ? place.last_send->next : place.first_send) = &send;
+    place.last_send = &send;
+}
+
 // Makes every route. The stages are still to be found.
 void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
 {
@@ -44,11 +72,14 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
         graph->main_node().place = {};
         for (TrackNode& track : graph->tracks()) {
             track.place = {};
-            track.place.stage = track.kind == TrackKind::group ? 1 : 0;
+            track.place.stage = sums_tracks(track.kind) ? 1 : 0;
         }
     }
     for (RenderGraph* const graph : graphs) {
         for (TrackNode& track : graph->tracks()) {
+            for (SendNode& send : track.sends) {
+                connect_send(send, graphs, *graph, track);
+            }
             if (track.gone_on && !track.leaving) {
                 continue; // silent: it sounds in a newer graph
             }
@@ -61,29 +92,39 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
     }
 }
 
-// Puts each Group after all that goes into it. Returns false if there is no such
-// order, as something goes into itself.
+// Puts each Group and Return after all that goes into it. Returns false if there is
+// no such order, as something goes into itself.
 bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
 {
-    std::size_t groups = 0;
+    std::size_t sums = 0;
     for (RenderGraph* const graph : graphs) {
-        groups += static_cast<std::size_t>(
-            std::ranges::count(graph->tracks(), TrackKind::group, &TrackNode::kind));
+        sums += static_cast<std::size_t>(std::ranges::count_if(
+            graph->tracks(), [](const TrackNode& track) { return sums_tracks(track.kind); }));
     }
     // What is in a Group comes after it, so from the last track to the first one
-    // pass finds them all, and another that nothing changes. Routes from one
-    // graph to another can take more, but not more than there are Groups.
-    for (std::size_t pass = 0; pass <= groups + 1; ++pass) {
+    // pass finds them all, and another that nothing changes. Sends and routes from
+    // one graph to another can take more, but not more than there are sums.
+    for (std::size_t pass = 0; pass <= sums + 1; ++pass) {
         bool changed = false;
+        const auto put_after = [&changed](const TrackNode& from,
+                                          TrackNode& into) noexcept EVENFLOW_REALTIME {
+            if (into.place.stage <= from.place.stage) {
+                into.place.stage = from.place.stage + 1;
+                changed = true;
+            }
+        };
         for (RenderGraph* const graph : graphs) {
             const std::span<TrackNode> nodes = graph->tracks();
             for (std::size_t n = nodes.size(); n-- > 0;) {
                 const MixPlace& from = nodes[n].place;
                 for (const MixRoute* const route : {&from.output, &from.former_output}) {
-                    if (route->to != nullptr && route->to->id != main_track
-                        && route->to->place.stage <= from.stage) {
-                        route->to->place.stage = from.stage + 1;
-                        changed = true;
+                    if (route->to != nullptr && route->to->id != main_track) {
+                        put_after(nodes[n], *route->to);
+                    }
+                }
+                for (const SendNode& send : nodes[n].sends) {
+                    if (send.from != nullptr) {
+                        put_after(*send.from, *send.into);
                     }
                 }
             }
@@ -102,10 +143,17 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_
     connect_all(graphs);
     if (!find_stages(graphs)) {
         // Two edits at once turned Groups inside out: one that still fades out of
-        // another now holds it. Such tracks move at once.
+        // another now holds it; or the Sends between two Returns. Such tracks move,
+        // and the Sends that an edit took away go, at once.
+        constexpr std::size_t to_the_end = std::numeric_limits<std::size_t>::max();
         for (RenderGraph* const graph : graphs) {
             for (TrackNode& track : graph->tracks()) {
-                track.playing.moved.advance(std::numeric_limits<std::size_t>::max());
+                track.playing.moved.advance(to_the_end);
+                for (SendNode& send : track.sends) {
+                    if (send.leaving) {
+                        send.playing.share.advance(to_the_end);
+                    }
+                }
             }
         }
         connect_all(graphs);

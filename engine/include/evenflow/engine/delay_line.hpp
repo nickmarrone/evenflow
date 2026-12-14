@@ -52,6 +52,9 @@ public:
         return !fading_ && quiet_ >= std::max(delay_, wanted_);
     }
 
+    // Whether it has no room, so that process() leaves everything as it is.
+    [[nodiscard]] bool passes_through() const noexcept EVENFLOW_REALTIME { return ring_.empty(); }
+
     // Audio thread: delays the next `frames` frames of every channel, in place. A
     // change of delay fades over `fade_frames` frames.
     void process(const std::array<double*, Channels>& channels, std::size_t frames,

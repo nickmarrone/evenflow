@@ -17,20 +17,18 @@ double gain_to_db(double gain) noexcept
     return 20.0 * std::log10(gain);
 }
 
-double volume_travel(double volume_db) noexcept
+double volume_travel(double volume_db, double top) noexcept
 {
-    if (std::isnan(volume_db)) {
+    const double part = db_to_gain(volume_db) / top;
+    if (std::isnan(part)) {
         return 0.0;
     }
-    if (volume_db >= MixerStrip::max_volume_db) {
-        return 1.0;
-    }
-    return std::cbrt(db_to_gain(volume_db) / max_volume_gain);
+    return part >= 1.0 ? 1.0 : std::cbrt(part);
 }
 
-double volume_db_at(double travel) noexcept
+double volume_db_at(double travel, double top) noexcept
 {
-    return gain_to_db(volume_gain_at(travel));
+    return gain_to_db(volume_gain_at(travel, top));
 }
 
 } // namespace evenflow::engine
