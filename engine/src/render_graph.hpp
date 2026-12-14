@@ -53,11 +53,19 @@
 // chains do; a chain across k runs costs k rounds, in the block, with no added
 // latency. The mix then takes those tracks' sound from the Sandboxes' output.
 //
+// The effects on Main (MIX-7) are one more chain, whose input is the sum of the
+// tracks: once they are mixed, it plays in rounds of its own (prepare_main(),
+// send_main()), and its output takes the sum's place (finish_main()). It is held
+// as a TrackNode that has only a chain. Only the graph in play runs it, on what
+// all graphs add to the sum, so what an edit removed fades out through it.
+//
 // Every track's sound arrives as late as that of the chain with the most latency
 // (LAT-1), fixed when the graph is compiled: a chain's plugins are late by what
 // they report, and a delay line between the chain and the strip makes up the
 // rest. A skipped plugin counts as reporting its latency though it adds none
-// (TRK-3), so switching it moves nothing. The metronome is as late as the tracks.
+// (TRK-3), so switching it moves nothing. What Main's chain reports comes on top,
+// with a delay line of its own after it. The metronome, which does not go through
+// that chain, is as late as Main.
 // The strip's gains and the meter come after the delay, so they answer at once.
 // So does a CV output: what its pitch and gate and clock devices put out waits
 // there, and so does what modulation adds to a CV level, but not the level's own
@@ -204,7 +212,7 @@ private:
     std::uint32_t frames_ = 0;
 };
 
-// A plugin in a track's chain (TRK-1).
+// A plugin in a track's chain (TRK-1), or in Main's.
 struct PluginNode {
     DeviceId id{};
     // Null: missing, or it did not load; the track then plays silence (PLG-50).
@@ -468,6 +476,17 @@ struct TrackNode {
         return false;
     }
 
+    // UI thread, once its chain is complete: cuts it into runs (PLG-11).
+    void number_runs();
+    // Audio thread: RenderGraph::plugins_late() for its chain.
+    void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
+    // Whether no plugin of its chain is missing (PLG-50) or crashed (PLG-12).
+    [[nodiscard]] bool can_play() const noexcept
+    {
+        return std::none_of(plugins.begin(), plugins.end(),
+                            [](const PluginNode& plugin) { return plugin.missing(); });
+    }
+
     // Audio thread, after each block: publishes which clips play and wait.
     void publish_clips() noexcept EVENFLOW_REALTIME;
 
@@ -592,6 +611,8 @@ public:
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // Main's effects, in chain order.
+    [[nodiscard]] std::span<PluginNode> main_plugins() noexcept { return main_.plugins; }
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
@@ -656,10 +677,10 @@ public:
     // hold.
     void clear_delays() noexcept;
     // How late the graph's sound is at its outputs, in frames: what the chain
-    // with the most latency reports (LAT-1).
+    // with the most latency reports, and what Main's does (LAT-1).
     [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME { return latency_; }
     // Audio thread, once for each `frames` frames: makes the metronome's click
-    // as late as the tracks (LAT-1).
+    // as late as Main (LAT-1).
     void delay_click(double* click, std::size_t frames, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
@@ -717,6 +738,21 @@ public:
     // had a run in it then play silence (PLG-12). The others play on.
     void plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
 
+    // Main's chain of effects (MIX-7), after mix_tracks() of every graph that
+    // sounds, on the graph in play only. prepare_main() takes the sum in `bus` and
+    // returns whether the chain is to be sent; send_main() and main_late() are to
+    // it as send_plugins() and plugins_late() to the tracks' chains, in rounds of
+    // their own from 0; finish_main() puts what the chain made of the sum in its
+    // place, silence if it cannot play (PLG-50, PLG-12). It is for every block,
+    // sent or not, as it also holds the sum back by what switched-off effects
+    // report (TRK-3).
+    bool prepare_main(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    bool send_main(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
+                   std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void main_late(std::uint32_t round, const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
+    void finish_main(const MixBus& bus, std::size_t frames, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
     // ticks of `block` into `ports` (SYNC-6), or to their Instruments with the
     // block's send_plugins() (PLG-24), with those of `live`, what came in, that
@@ -766,11 +802,22 @@ private:
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
+    // The same for the parameters of a chain's plugins, whose input is `late`
+    // frames late.
+    void compensate_parameters(const TrackNode& node, std::size_t late);
+    // Gives the modulation the Base Values of a chain's parameters.
+    void set_parameter_bases(const TrackNode& node) noexcept EVENFLOW_REALTIME;
+    // send_plugins() for one chain.
+    bool send_chain(TrackNode& node, std::uint32_t round, BlockSandboxes& sandboxes,
+                    std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    // Main as far as it is like a track: only its plugins, its delay and the
+    // sound in its block are used.
+    TrackNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
@@ -788,7 +835,8 @@ private:
     DestinationValues destinations_;
     std::atomic<double> main_gain_{1.0};
     GainRamp main_ramp_;
-    std::size_t latency_ = 0;
+    std::size_t tracks_latency_ = 0; // how late every track is when it joins the sum
+    std::size_t latency_ = 0;        // and how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
