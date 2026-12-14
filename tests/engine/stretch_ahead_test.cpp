@@ -3,6 +3,7 @@
 // The steps of the High quality stretchers that the next block needs are left for
 // the time after the block before it, for any thread to do (PERF-1, ADR 0016).
 
+#include "../../engine/src/high_quality_voice.hpp"
 #include "stretch_rig.hpp"
 #include "wav_writer.hpp"
 
@@ -24,6 +25,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -194,6 +196,34 @@ TEST_CASE("The sound is the same whoever does the steps, and whenever", "[engine
     play_session(side_by_side);
     worker.join();
     CHECK(side_by_side.heard == in_the_block.heard);
+}
+
+TEST_CASE("Whether a clip leaves a step does not depend on the last one being done",
+          "[engine][PERF-1]")
+{
+    const double ticks_per_frame = static_cast<double>(bar) / (bar_frames * 1.2);
+    for (const bool done : {false, true}) {
+        Rig rig;
+        const auto& node = std::get<AudioClipNode>(rig.clips[0].content);
+        Voice voice{.audio = node.audio.get(), .clip = ClipId{1}, .plan = node.plan.get()};
+        Stretcher& stretcher = *rig.stretchers->take();
+        start_high_quality(voice, stretcher, node.plan->start_tick, false);
+        // A step makes far less than such a block needs.
+        constexpr std::size_t long_block = 4096;
+        while (!prepare_high_quality(voice, long_block, ticks_per_frame)) {
+        }
+        (void)stretcher.take_output(stretcher.output_aside());
+        REQUIRE(stretcher.step_left());
+        const int before = steps;
+        if (done) {
+            stretcher.do_step();
+        }
+        feed_ahead(voice, long_block, ticks_per_frame);
+        CHECK(stretcher.step_left() == !done); // the same one, or none
+        stretcher.finish_step();
+        CHECK(steps == before + 1);
+        clear_voice(voice);
+    }
 }
 
 TEST_CASE("A clip that stops leaves no step behind", "[engine][PERF-1]")

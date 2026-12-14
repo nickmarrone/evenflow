@@ -232,7 +232,7 @@ void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexce
     }
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
-    if (stretcher.step_left() || stretcher.output_aside() != 0) {
+    if (stretcher.step_due() || stretcher.output_aside() != 0) {
         return; // it has one already
     }
     const std::size_t ready = stretcher.output_ready();

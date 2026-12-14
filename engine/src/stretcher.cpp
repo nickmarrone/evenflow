@@ -10,6 +10,7 @@ namespace evenflow::engine {
 void Stretcher::leave_step(std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     step_frames_ = frames;
+    due_ = true;
     step_.store(Step::left, std::memory_order_release);
 }
 
@@ -25,10 +26,14 @@ void Stretcher::do_step() noexcept EVENFLOW_REALTIME
 
 void Stretcher::finish_step() noexcept EVENFLOW_REALTIME
 {
+    if (!due_) {
+        return;
+    }
     do_step();
     while (step_.load(std::memory_order_acquire) != Step::none) {
         spin_pause();
     }
+    due_ = false;
 }
 
 void Stretcher::drop_step() noexcept EVENFLOW_REALTIME
@@ -39,6 +44,7 @@ void Stretcher::drop_step() noexcept EVENFLOW_REALTIME
     while (step_.load(std::memory_order_acquire) != Step::none) {
         spin_pause();
     }
+    due_ = false;
     aside_ = 0;
 }
 

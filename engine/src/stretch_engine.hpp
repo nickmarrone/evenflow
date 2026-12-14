@@ -97,11 +97,9 @@ struct Stretcher {
 
     // Leaves pushing the first `frames` frames of in_left and in_right.
     void leave_step(std::size_t frames) noexcept EVENFLOW_REALTIME;
-    // Whether a step was left that nobody has begun.
-    [[nodiscard]] bool step_left() const noexcept EVENFLOW_REALTIME
-    {
-        return step_.load(std::memory_order_acquire) == Step::left;
-    }
+    // Whether it left a step and has not finished or dropped it since, whoever has
+    // done it by now: this does not depend on them.
+    [[nodiscard]] bool step_due() const noexcept { return due_; }
     // Does the step that was left, or waits for who is at it.
     void finish_step() noexcept EVENFLOW_REALTIME;
     // Forgets the step that was left, waiting for who is at it if it has begun,
@@ -125,13 +123,19 @@ struct Stretcher {
 
     // ---- Any thread -----------------------------------------------------------
 
-    // Does the step if one is left and nobody has begun it.
+    // Whether a step is left that nobody has begun.
+    [[nodiscard]] bool step_left() const noexcept EVENFLOW_REALTIME
+    {
+        return step_.load(std::memory_order_acquire) == Step::left;
+    }
+    // Does that step, if there is one.
     void do_step() noexcept EVENFLOW_REALTIME;
 
 private:
     enum class Step : std::uint8_t { none, left, begun };
     std::atomic<Step> step_{Step::none};
     std::size_t step_frames_ = 0;
+    bool due_ = false; // the voice's, like all below
     std::size_t aside_first_ = 0;
     std::size_t aside_ = 0;
 };
