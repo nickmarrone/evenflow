@@ -96,8 +96,15 @@ HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, d
       slot_(slot),
       sample_rate_(sample_rate),
       max_frames_(max_frames),
-      parameters_(parameters)
+      parameters_(parameters),
+      times_broken_(sandbox_->times_broken(slot))
 {
+}
+
+bool HostedPlugin::take_broken() noexcept EVENFLOW_REALTIME
+{
+    const std::uint32_t times = sandbox_->times_broken(slot_);
+    return std::exchange(times_broken_, times) != times;
 }
 
 HostedPlugin::~HostedPlugin()

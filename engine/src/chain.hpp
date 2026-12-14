@@ -107,6 +107,12 @@ public:
     // this or by the chain it took over from.
     [[nodiscard]] std::optional<DeviceId> take_missing() noexcept EVENFLOW_REALTIME;
 
+    // The next of its Devices that began to put out a broken signal since it was last
+    // told of (SIG-5). Such a block is silent, and the Device is reset.
+    [[nodiscard]] std::optional<DeviceId> take_broken() noexcept EVENFLOW_REALTIME;
+    // Has every Device forget what it heard: the plugins as they next run.
+    void reset() noexcept EVENFLOW_REALTIME;
+
     // Before the values of a block are worked out: gives them the Base Values.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
     // Whether a plugin of it has a turn in a block, so that there is more to do

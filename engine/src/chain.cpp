@@ -113,6 +113,34 @@ std::optional<DeviceId> Chain::take_missing() noexcept EVENFLOW_REALTIME
     return std::nullopt;
 }
 
+std::optional<DeviceId> Chain::take_broken() noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+            if (effect->take_broken()) {
+                return effect->id;
+            }
+        } else if (auto* const plugin = std::get_if<Plugin>(&entry);
+                   plugin != nullptr && plugin->hosted != nullptr
+                   && plugin->hosted->take_broken()) {
+            return plugin->id;
+        }
+    }
+    return std::nullopt;
+}
+
+void Chain::reset() noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+            effect->reset();
+        } else if (auto* const plugin = std::get_if<Plugin>(&entry);
+                   plugin != nullptr && plugin->hosted != nullptr) {
+            plugin->hosted->reset();
+        }
+    }
+}
+
 void Chain::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME
 {
     for (const Entry& entry : entries_) {
@@ -246,7 +274,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
             break;
         }
         const SandboxSlot slot = hosted.slot();
-        sandbox->add_to_block(slot, !is_head);
+        sandbox->add_to_block(slot, !is_head, hosted.take_reset());
         if (is_head) {
             float* const left = sandbox->input(slot, 0);
             float* const right = sandbox->input(slot, 1);

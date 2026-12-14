@@ -15,6 +15,7 @@
 #include <evenflow/engine/plugin_parameters.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
 #include <atomic>
@@ -26,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -106,6 +108,19 @@ public:
     [[nodiscard]] PluginParameters& parameters() noexcept { return parameters_; }
     [[nodiscard]] const PluginParameters& parameters() const noexcept { return parameters_; }
 
+    // ---- Audio thread ----
+
+    // Whether it began to put out a broken signal since the last call (SIG-5): see
+    // Sandbox::times_broken().
+    [[nodiscard]] bool take_broken() noexcept EVENFLOW_REALTIME;
+    // Has it forget what it heard, with the next block it gets: what puts it into a
+    // block asks take_reset() whether to.
+    void reset() noexcept EVENFLOW_REALTIME { reset_wanted_ = true; }
+    [[nodiscard]] bool take_reset() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(reset_wanted_, false);
+    }
+
 private:
     friend class PluginHost;
 
@@ -115,6 +130,9 @@ private:
     double sample_rate_;
     std::uint32_t max_frames_;
     PluginParameters parameters_;
+    // Audio thread.
+    std::uint32_t times_broken_;
+    bool reset_wanted_ = false;
 };
 
 // What a graph finds for a plugin of a chain: its instance, or none if it
