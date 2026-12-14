@@ -42,7 +42,7 @@ inline std::string display_name(const std::filesystem::path& path)
 // put it out (SIG-5); any other is kept, however loud (SIG-2).
 [[nodiscard]] inline float finite_sample(double sample) noexcept
 {
-    constexpr double largest{std::numeric_limits<float>::max()};
+    constexpr auto largest = static_cast<double>(std::numeric_limits<float>::max());
     return std::abs(sample) <= largest ? static_cast<float>(sample) : 0.0f;
 }
 

@@ -20,7 +20,7 @@ using namespace evenflow::engine;
 namespace {
 
 constexpr std::size_t frames = 32;
-constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
 // Adds up all that it hears, so one sample that is broken breaks all that follow.
@@ -93,7 +93,7 @@ struct Rig {
 TEST_CASE("An effect that puts out a broken signal is silenced and reset, and told of once",
           "[engine][SIG-5][FX-1]")
 {
-    for (const double broken : {nan, infinity, -infinity}) {
+    for (const double broken : {not_a_number, infinity, -infinity}) {
         CAPTURE(broken);
         Rig rig;
         rig.play(1.0);
@@ -129,7 +129,7 @@ TEST_CASE("An effect that breaks while it is switched on or off leaves the sound
 {
     Rig rig(false);
     rig.node.playing.on.set_target(1.0, 0); // it was on until now
-    rig.sum->break_with(nan);
+    rig.sum->break_with(not_a_number);
     rig.play(1.0, 2 * frames);
     CHECK(rig.node.take_broken());
     CHECK(rig.resets == 1);
@@ -142,7 +142,7 @@ TEST_CASE("An effect that breaks while it is switched on or off leaves the sound
     // Off, it is not asked.
     rig.play(1.0, 1);
     rig.play(1.0, 1);
-    rig.sum->break_with(nan);
+    rig.sum->break_with(not_a_number);
     rig.play(1.0, 1);
     CHECK(rig.all(1.0));
     CHECK_FALSE(rig.node.take_broken());
@@ -151,7 +151,7 @@ TEST_CASE("An effect that breaks while it is switched on or off leaves the sound
 TEST_CASE("That an effect broke is told of even if an edit comes between", "[engine][SIG-5][RT-2]")
 {
     Rig rig;
-    rig.sum->break_with(nan);
+    rig.sum->break_with(not_a_number);
     rig.play(1.0);
     Rig next;
     next.node.take_over_from(rig.node);

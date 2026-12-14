@@ -121,7 +121,7 @@ float decode(const std::uint8_t* bytes, const SampleFormat& format) noexcept
 {
     if (format.encoding == Encoding::floating_point) {
         if (format.container_bytes == 4) {
-            return detail::finite_sample(double{std::bit_cast<float>(u32_at(bytes))});
+            return detail::finite_sample(static_cast<double>(std::bit_cast<float>(u32_at(bytes))));
         }
         const std::uint64_t bits =
             std::uint64_t{u32_at(bytes)} | (std::uint64_t{u32_at(bytes + 4)} << 32);
