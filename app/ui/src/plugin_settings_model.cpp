@@ -168,9 +168,9 @@ std::string PluginSettingsModel::set_run_alone(std::size_t row, bool alone)
 
 std::string PluginSettingsModel::sandbox_help()
 {
-    return "Shared runs every plugin in one process. By vendor runs each vendor's plugins in "
-           "a process of their own, and Each plugin alone gives every plugin its own. A "
-           "plugin set to run alone gets a process for each of its instances in any mode. "
+    return "With one shared process, a plugin that crashes silences all the others until they "
+           "are reloaded; with more processes, only those that share its own. A plugin set to "
+           "run alone gets a process for each of its instances in any mode. "
            "Each extra process adds a little CPU time, but no delay. A change applies to "
            "plugins loaded from now on; the plugins already loaded move when the Project is "
            "next opened.";

@@ -1,0 +1,19 @@
+# What the window shows when a plugin has crashed.
+# with: SOUND PLUGINS
+resize Untitled - Evenflow to 2960,1800
+click Grid > button:Add...
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+click Grid > track:MIDI 1
+click Chain > component:Instrument > Choose
+pick Evenflow Test Crash (CLAP)
+wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Crash
+pause 1000
+click Chain > component:Instrument > Parameters...
+wait window:Parameters > component:Crash
+set window:Parameters > component:Crash > slider:Value = 1
+wait Chain > component:Instrument > Reload
+close MIDI 1: Evenflow Test Crash
+pause 500
+picture trouble-chain.png of Chain
+picture trouble-problems.png of Problems
