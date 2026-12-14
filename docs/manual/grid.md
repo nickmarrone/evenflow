@@ -28,7 +28,7 @@ Space plays and stops, from any part of the window.
 - Click a Scene's triangle, at the right edge of the Grid, to launch its whole row. A track whose Slot in that row is empty stops.
 - Click **Stop** under a track's name to stop its clip and leave the others playing.
 
-A clip that plays is bright, with a line that runs along its lower edge. A clip that waits for its turn is marked until it starts; launch another one in the same track and that one waits instead.
+A clip that plays has a green frame, and a line that runs along its lower edge. A clip that waits for its turn blinks in orange until it starts; launch another one in the same track and that one waits instead.
 
 ### When a launch takes effect
 
@@ -70,7 +70,7 @@ To make one:
 | Rename it | Double-click it |
 | Move it | Drag it to another Slot. It takes the place of what was there |
 | Copy it | Drag it while holding Ctrl or Alt |
-| Copy it into the empty Slot below | Select it and press Ctrl+D |
+| Copy it into the next empty Slot below | Select it and press Ctrl+D |
 | Delete it | Select it and press Delete |
 
 The line under the Grid says why something could not be done, such as a file that cannot be read.

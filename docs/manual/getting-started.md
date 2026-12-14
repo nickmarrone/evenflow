@@ -25,7 +25,7 @@ sudo apt install git cmake ninja-build g++-14 \
 git clone --recursive https://github.com/nickmarrone/evenflow.git
 cd evenflow
 cmake --preset release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
-cmake --build --preset release --target evenflow_app evenflow_plugin_scanner
+cmake --build --preset release --target evenflow_app
 ```
 
 Leave out the two `-D` options if your distribution's standard compiler is new enough (`g++ --version`). The build takes some minutes and several gigabytes of memory. If the computer runs out of memory, add `-j4` to the last line.
@@ -50,7 +50,7 @@ Under PipeWire and JACK, Evenflow does not choose where its sound goes. It appea
 
 With a patchbay such as qpwgraph: start it, find the box `Evenflow`, and drag from `Main L` and `Main R` to the two playback ports of your sound card. qpwgraph can keep the connections for you: save them as a patchbay and activate it, and it makes them again whenever Evenflow starts.
 
-Or in a terminal: `pw-link -i` lists the ports that play, and then
+Or in a terminal: `pw-link -i` lists the ports you can connect to, and then
 
 ```sh
 pw-link "Evenflow:Main L" "<your sound card>:playback_FL"
@@ -96,4 +96,4 @@ To play notes instead, choose **Add MIDI Track**, and follow [MIDI clips](midi-c
 
 Press Ctrl+S. Evenflow asks for the name and place of a new folder; the folder is the Project, with copies of the audio files in it. The window's title shows its name. From now on, Ctrl+S saves without asking, and Ctrl+O opens a Project again: choose its folder, or the file `project.json` in it.
 
-If Evenflow or the computer stops before you saved, nothing much is lost: see [Autosave and recovery](projects.md#autosave-and-recovery).
+Save a new Project early. Only a Project with a folder gets the recovery copies that help if Evenflow or the computer stops: see [Autosave and recovery](projects.md#autosave-and-recovery).

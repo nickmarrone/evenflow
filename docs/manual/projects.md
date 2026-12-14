@@ -53,7 +53,7 @@ If Evenflow did not get to close the Project properly, it asks when you open tha
 | Show both | Opens the saved Project, and shows the folder with the recovery copy |
 | Cancel | Opens nothing |
 
-A Project that you never saved is kept in the system's temporary folder, which many systems empty at a restart. So save a new Project early.
+A Project that you never saved has no folder and gets no recovery copy, so save a new Project early.
 
 ## Undo
 
