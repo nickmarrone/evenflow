@@ -987,13 +987,20 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
     }
 }
 
-TEST_CASE("A setting of the document is found on the travel and back", "[engine][MOD-3][MIX-8]")
+TEST_CASE("A setting of the document is found on the travel and back",
+          "[engine][MOD-3][MIX-8][SEND-3]")
 {
     const DestinationRange fader = DestinationRange::volume();
     CHECK(fader.travel_of_setting(-6.0) == Approx(volume_travel(-6.0)));
     CHECK(fader.setting_at(fader.travel_of_setting(-6.0)) == Approx(-6.0));
     CHECK(fader.setting_at(0.0) == -std::numeric_limits<double>::infinity());
     CHECK(fader.setting_at(1.0) == Approx(6.0));
+    const DestinationRange send = DestinationRange::send_level();
+    CHECK(send.setting_at(1.0) == 0.0);
+    CHECK(send.setting_at(0.0) == -std::numeric_limits<double>::infinity());
+    CHECK(send.travel_of_setting(0.0) == 1.0);
+    CHECK(send.setting_at(0.5) == Approx(gain_to_db(0.125)));
+    CHECK(send.travel_of_setting(gain_to_db(0.125)) == Approx(0.5));
     const DestinationRange level = DestinationRange::cv_level(10.0);
     CHECK(level.travel_of_setting(5.0) == Approx(0.75));
     CHECK(level.setting_at(0.25) == Approx(-5.0));

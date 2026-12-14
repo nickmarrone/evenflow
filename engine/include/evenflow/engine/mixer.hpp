@@ -52,24 +52,28 @@ struct MixerStrip {
 // at a travel of about 0.794.
 inline constexpr double max_volume_gain = 1.9952623149688795; // +6 dB
 
+// A Send's level has the same travel, scaled to end at 0 dB (SEND-3): for it `top`,
+// the gain at the top, is 1.
+//
 // The gain at a travel, clamped to [0, 1]; NaN is silent.
-[[nodiscard]] inline double volume_gain_at(double travel) noexcept EVENFLOW_REALTIME
+[[nodiscard]] inline double volume_gain_at(double travel, double top = max_volume_gain) noexcept
+    EVENFLOW_REALTIME
 {
     if (!(travel > 0.0)) {
         return 0.0;
     }
     if (travel >= 1.0) {
-        return max_volume_gain;
+        return top;
     }
-    return max_volume_gain * travel * travel * travel;
+    return top * travel * travel * travel;
 }
 
 // The travel of a volume in decibels: the inverse of volume_gain_at(), with
-// volumes above +6 dB at 1.
-[[nodiscard]] double volume_travel(double volume_db) noexcept;
+// volumes above the top at 1.
+[[nodiscard]] double volume_travel(double volume_db, double top = max_volume_gain) noexcept;
 
 // The volume in decibels at a travel, clamped to [0, 1]: -inf at 0.
-[[nodiscard]] double volume_db_at(double travel) noexcept;
+[[nodiscard]] double volume_db_at(double travel, double top = max_volume_gain) noexcept;
 
 // What a pan position does to the left and right channels of a stereo signal.
 struct PanGains {
