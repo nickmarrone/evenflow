@@ -84,6 +84,8 @@ public:
     // The shortcuts' actions, on the selection (UI-20).
     void delete_selected();
     void duplicate_selected();
+    void group_selected();
+    void ungroup_selected();
     void launch_selected();
     // Says something under the Grid (empty clears it).
     void show_message(const std::string& message);

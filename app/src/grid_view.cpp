@@ -69,7 +69,6 @@ public:
     {
         const auto clip = g.getClipBounds();
         g.setFont(juce::FontOptions(14.0f));
-        const auto selection = owner_.model_.selection();
         for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
             const auto cell = juce::Rectangle<int>(layout::column_x(track), header_top,
                                                    layout::column_width, name_height);
@@ -78,7 +77,7 @@ public:
             }
             g.setColour(colour_or(owner_.model_.track_colour(track), juce::Colours::dimgrey));
             g.fillRoundedRectangle(cell.toFloat(), 3.0f);
-            if (selection.kind == GridModel::Selection::Kind::track && selection.track == track) {
+            if (owner_.model_.is_track_selected(track)) {
                 g.setColour(juce::Colours::white);
                 g.drawRoundedRectangle(cell.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
@@ -105,17 +104,29 @@ public:
         if (!from) {
             return;
         }
-        const std::size_t to = layout::column_drop_index(
-            owner_.body_point(drag.pointer).x, owner_.tracks_.size());
-        const int x = to < *from ? layout::column_x(to) : layout::column_x(to) + layout::column_width;
+        const auto drop = owner_.model_.track_drop(
+            *from, layout::column_point(owner_.body_point(drag.pointer).x, owner_.tracks_.size()));
+        if (!drop) {
+            return;
+        }
+        // The line where it goes, and the Group that it goes into.
         g.setColour(juce::Colours::yellow);
-        g.fillRect(x - 1, header_top, 3, header_height - header_top);
+        g.fillRect(layout::column_x(drop->position) - layout::gap, header_top, layout::gap,
+                   header_height - header_top);
+        if (drop->group) {
+            if (const auto group = owner_.model_.track_position(*drop->group)) {
+                g.drawRoundedRectangle(juce::Rectangle<int>(layout::column_x(*group), header_top,
+                                                            layout::column_width, name_height)
+                                           .toFloat()
+                                           .reduced(1.0f),
+                                       3.0f, 2.0f);
+            }
+        }
     }
 
     std::vector<PaintedPart> painted_parts() const override
     {
         const GridModel& model = owner_.model_;
-        const auto selection = model.selection();
         std::vector<PaintedPart> parts;
         for (std::size_t track = 0; track < owner_.tracks_shown(); ++track) {
             PaintedPart part;
@@ -124,8 +135,7 @@ public:
             part.value = kind_of(model, track);
             part.bounds = {layout::column_x(track), header_top, layout::column_width, name_height};
             part.colour = colour_of_part(model.track_colour(track));
-            part.selected = selection.kind == GridModel::Selection::Kind::track
-                            && selection.track == track;
+            part.selected = model.is_track_selected(track);
             parts.push_back(part);
         }
         return parts;
@@ -142,10 +152,20 @@ public:
             owner_.repaint();
             return;
         }
-        owner_.model_.select_track(*track);
+        pressed_among_several_ = false;
         if (event.mods.isPopupMenu()) {
+            owner_.model_.pick_track(*track);
             owner_.show_selection_menu();
+        } else if (event.mods.isCommandDown()) {
+            owner_.model_.toggle_track(*track);
+        } else if (event.mods.isShiftDown()) {
+            owner_.model_.select_tracks_to(*track);
         } else {
+            // All that are selected may be dragged: one is selected alone when
+            // the button comes up.
+            pressed_among_several_ = owner_.model_.is_track_selected(*track)
+                                     && owner_.model_.selected_tracks().size() > 1;
+            owner_.model_.pick_track(*track);
             owner_.drag_ = Drag::started(Drag::Kind::track, owner_.model_.track_id(*track), {});
         }
         owner_.repaint();
@@ -175,6 +195,10 @@ public:
     {
         if (owner_.drag_.kind == Drag::Kind::track && owner_.drag_.active) {
             owner_.finish_drag(event.getPosition());
+        } else if (owner_.drag_.kind == Drag::Kind::track && pressed_among_several_) {
+            if (const auto track = owner_.model_.track_position(owner_.drag_.track)) {
+                owner_.model_.select_track(*track);
+            }
         }
         owner_.end_drag();
         repaint();
@@ -182,6 +206,7 @@ public:
 
 private:
     GridView& owner_;
+    bool pressed_among_several_ = false;
 };
 
 // The Slots.
@@ -841,10 +866,11 @@ void GridView::finish_drag(juce::Point<int> point)
     switch (drag.kind) {
     case Drag::Kind::track: {
         const auto from = model_.track_position(drag.track);
-        const std::size_t to = layout::column_drop_index(point.x, tracks_shown());
-        if (from && *from != to) {
-            model_.move_track(*from, to);
-            reveal_track(to);
+        if (from) {
+            model_.drop_track(*from, layout::column_point(point.x, tracks_shown()));
+            if (const auto to = model_.track_position(drag.track)) {
+                reveal_track(*to);
+            }
         }
         break;
     }
@@ -992,6 +1018,22 @@ void GridView::populate_menu(juce::PopupMenu& menu)
     case Kind::main:
         break;
     case Kind::track: {
+        const auto with_selection = [self](void (GridView::*action)()) {
+            return [self, action] {
+                if (self != nullptr) {
+                    (self.getComponent()->*action)();
+                }
+            };
+        };
+        menu.addItem("Group tracks", with_selection(&GridView::group_selected));
+        menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
+                     with_selection(&GridView::ungroup_selected));
+        menu.addSeparator();
+        if (model_.selected_tracks().size() > 1) {
+            menu.addItem("Duplicate tracks", with_selection(&GridView::duplicate_selected));
+            menu.addItem("Delete tracks", with_selection(&GridView::delete_selected));
+            break;
+        }
         const engine::TrackId id = model_.track_id(selected.track);
         menu.addItem("Rename track...", [self, id] {
             if (self != nullptr) {
@@ -1171,6 +1213,25 @@ void GridView::duplicate_selected()
     } else if (before.kind == GridModel::Selection::Kind::clip) {
         show_message("There is no empty Slot below this clip to copy it into.");
     }
+    edited();
+}
+
+void GridView::group_selected()
+{
+    finish_rename(false);
+    end_drag();
+    const bool grouped = model_.group_selection();
+    edited();
+    if (grouped) {
+        reveal_track(model_.selection().track);
+    }
+}
+
+void GridView::ungroup_selected()
+{
+    finish_rename(false);
+    end_drag();
+    (void)model_.ungroup_selection();
     edited();
 }
 

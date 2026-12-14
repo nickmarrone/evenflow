@@ -224,6 +224,8 @@ enum CommandId : juce::CommandID {
     launch_command,
     duplicate_command,
     delete_command,
+    group_command,
+    ungroup_command,
     settings_command,
     undo_command,
     redo_command,
@@ -260,6 +262,8 @@ public:
             menu.addCommandItem(&commands_, launch_command);
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, delete_command);
+            menu.addCommandItem(&commands_, group_command);
+            menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();
             grid_items_(menu);
             return menu;
@@ -503,6 +507,7 @@ public:
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
                            launch_command, duplicate_command, delete_command,
+                           group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command});
     }
@@ -582,15 +587,25 @@ public:
             info.setActive(kind == Kind::clip || kind == Kind::scene);
             break;
         case duplicate_command:
-            info.setInfo("Duplicate", "Duplicates the selected clip, track or Scene", "Edit", 0);
+            info.setInfo("Duplicate", "Duplicates the selected clip, tracks or Scene", "Edit", 0);
             info.addDefaultKeypress('d', command);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
             break;
         case delete_command:
-            info.setInfo("Delete", "Deletes the selected clip, track or Scene", "Edit", 0);
+            info.setInfo("Delete", "Deletes the selected clip, tracks or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
+            break;
+        case group_command:
+            info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
+            info.addDefaultKeypress('g', command);
+            info.setActive(kind == Kind::track);
+            break;
+        case ungroup_command:
+            info.setInfo("Ungroup", "Removes the selected Group and keeps its tracks", "Edit", 0);
+            info.addDefaultKeypress('g', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(session_ && session_->grid().can_ungroup());
             break;
         default:
             JUCEApplication::getCommandInfo(id, info);
@@ -650,6 +665,8 @@ public:
         case launch_command:
         case duplicate_command:
         case delete_command:
+        case group_command:
+        case ungroup_command:
             return perform_on_grid(info);
         default:
             return JUCEApplication::perform(info);
@@ -853,7 +870,7 @@ private:
         return true;
     }
 
-    // Delete, Duplicate and Launch act on the Grid's selection. From the keyboard
+    // Delete, Duplicate, Group, Ungroup and Launch act on the Grid's selection. From the keyboard
     // they apply only while the Grid has the focus, so Delete pressed with a
     // slider or the transport focused never removes a track.
     bool perform_on_grid(const InvocationInfo& info)
@@ -874,6 +891,12 @@ private:
             break;
         case duplicate_command:
             grid->duplicate_selected();
+            break;
+        case group_command:
+            grid->group_selected();
+            break;
+        case ungroup_command:
+            grid->ungroup_selected();
             break;
         default:
             grid->delete_selected();

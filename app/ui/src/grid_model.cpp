@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <exception>
 #include <filesystem>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -341,6 +342,28 @@ void GridModel::remove_track(std::size_t track)
     editor_.edit("Delete Track", [&] { project_.remove_track(track_id(track)); });
 }
 
+void GridModel::remove_tracks(const std::vector<engine::TrackId>& tracks)
+{
+    const std::vector<engine::TrackId> outermost = project_.outermost(tracks);
+    editor_.edit(tracks.size() > 1 ? "Delete Tracks" : "Delete Track", [&] {
+        for (const engine::TrackId track : outermost) {
+            project_.remove_track(track);
+        }
+    });
+}
+
+std::vector<engine::TrackId> GridModel::duplicate_tracks(const std::vector<engine::TrackId>& tracks)
+{
+    const std::vector<engine::TrackId> outermost = project_.outermost(tracks);
+    std::vector<engine::TrackId> copies;
+    editor_.edit(tracks.size() > 1 ? "Duplicate Tracks" : "Duplicate Track", [&] {
+        for (const engine::TrackId track : outermost) {
+            copies.push_back(project_.duplicate_track(track));
+        }
+    });
+    return copies;
+}
+
 std::size_t GridModel::duplicate_track(std::size_t track)
 {
     engine::TrackId copy{};
@@ -382,6 +405,56 @@ std::size_t GridModel::move_track_right(std::size_t track)
     const engine::TrackId id = track_id(track);
     move_track(track, project_.track_end(track));
     return track_position(id).value_or(track);
+}
+
+std::vector<engine::TrackId> GridModel::dragged_with(std::size_t track) const
+{
+    return is_track_selected(track) ? selected_track_ids() : std::vector{track_id(track)};
+}
+
+std::optional<GridModel::TrackDrop>
+GridModel::track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoint> point) const
+{
+    using Part = grid_layout::ColumnPart;
+    const auto& tracks = project_.tracks();
+    if (!point || point->column >= tracks.size()) {
+        return TrackDrop{std::nullopt, std::nullopt, tracks.size()};
+    }
+    const auto [column, part] = *point;
+    if (column == dragged && part == Part::middle) {
+        return std::nullopt;
+    }
+    const engine::Track& under = tracks[column];
+    const bool into = is_group(column) && part != Part::left_edge;
+
+    TrackDrop drop;
+    if (into && part == Part::middle) {
+        drop = {under.id, std::nullopt, project_.track_end(column)};
+    } else if (part == Part::left_edge || (part == Part::middle && column < dragged)) {
+        drop = {under.group, under.id, column};
+    } else {
+        // After it: before the next in that Group, if there is one.
+        drop = {into ? under.id : under.group, std::nullopt, column + 1};
+        if (drop.position < tracks.size() && tracks[drop.position].group == drop.group) {
+            drop.before = tracks[drop.position].id;
+        }
+    }
+    const std::vector<engine::TrackId> moved = dragged_with(dragged);
+    for (auto around = drop.group; around; around = project_.track(*around).group) {
+        if (std::ranges::find(moved, *around) != moved.end()) {
+            return std::nullopt;
+        }
+    }
+    return drop;
+}
+
+void GridModel::drop_track(std::size_t dragged, std::optional<grid_layout::ColumnPoint> point)
+{
+    if (const auto drop = track_drop(dragged, point)) {
+        const std::vector<engine::TrackId> moved = dragged_with(dragged);
+        editor_.edit(moved.size() > 1 ? "Move Tracks" : "Move Track",
+                     [&] { project_.place_tracks(moved, drop->group, drop->before); });
+    }
 }
 
 bool GridModel::can_move_left(std::size_t track) const
@@ -520,8 +593,135 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
 
 void GridModel::select_track(std::size_t track)
 {
-    selected_track_ = track_id(track);
+    select_track_ids({track_id(track)});
+}
+
+void GridModel::select_track_ids(std::vector<engine::TrackId> tracks)
+{
+    selected_tracks_ = std::move(tracks);
+    if (selected_tracks_.empty()) {
+        select(Target::none);
+        return;
+    }
+    selected_track_ = selected_tracks_.back();
     select(Target::track);
+}
+
+void GridModel::toggle_track(std::size_t track)
+{
+    std::vector<engine::TrackId> tracks = selected_track_ids();
+    if (std::erase(tracks, track_id(track)) == 0) {
+        tracks.push_back(track_id(track));
+    }
+    select_track_ids(std::move(tracks));
+}
+
+void GridModel::select_tracks_to(std::size_t track)
+{
+    const Selection from = selection();
+    if (from.kind != Selection::Kind::track) {
+        select_track(track);
+        return;
+    }
+    std::vector<engine::TrackId> tracks;
+    for (std::size_t n = std::min(from.track, track); n <= std::max(from.track, track); ++n) {
+        if (n != from.track) {
+            tracks.push_back(track_id(n));
+        }
+    }
+    tracks.push_back(track_id(from.track));
+    select_track_ids(std::move(tracks));
+}
+
+void GridModel::pick_track(std::size_t track)
+{
+    if (!is_track_selected(track)) {
+        select_track(track);
+        return;
+    }
+    std::vector<engine::TrackId> tracks = selected_track_ids();
+    std::erase(tracks, track_id(track));
+    tracks.push_back(track_id(track));
+    select_track_ids(std::move(tracks));
+}
+
+std::vector<std::size_t> GridModel::selected_tracks() const
+{
+    std::vector<std::size_t> positions;
+    if (target_ != Target::track || !track_position(selected_track_)) {
+        return positions;
+    }
+    for (const engine::TrackId track : selected_tracks_) {
+        if (const auto position = track_position(track)) {
+            positions.push_back(*position);
+        }
+    }
+    std::ranges::sort(positions);
+    return positions;
+}
+
+std::vector<engine::TrackId> GridModel::selected_track_ids() const
+{
+    std::vector<engine::TrackId> tracks;
+    if (!selected_tracks().empty()) {
+        std::ranges::copy_if(selected_tracks_, std::back_inserter(tracks),
+                             [this](engine::TrackId track) {
+                                 return track_position(track).has_value();
+                             });
+    }
+    return tracks;
+}
+
+bool GridModel::is_track_selected(std::size_t track) const
+{
+    return std::ranges::binary_search(selected_tracks(), track);
+}
+
+bool GridModel::group_selection()
+{
+    const std::vector<engine::TrackId> tracks = selected_track_ids();
+    if (tracks.empty()) {
+        return false;
+    }
+    engine::TrackId group{};
+    editor_.edit(tracks.size() > 1 ? "Group Tracks" : "Group Track",
+                 [&] { group = project_.group_tracks(tracks, unused_track_name("Group")); });
+    select_track_ids({group});
+    return true;
+}
+
+bool GridModel::can_ungroup() const
+{
+    return std::ranges::any_of(selected_tracks(),
+                               [this](std::size_t track) { return is_group(track); });
+}
+
+bool GridModel::ungroup_selection()
+{
+    if (!can_ungroup()) {
+        return false;
+    }
+    std::vector<engine::TrackId> groups = selected_track_ids();
+    std::erase_if(groups, [this](engine::TrackId track) {
+        return project_.track(track).kind != engine::TrackKind::group;
+    });
+    const auto removed = [&groups](engine::TrackId track) {
+        return std::ranges::find(groups, track) != groups.end();
+    };
+    std::vector<engine::TrackId> freed;
+    for (const engine::Track& track : project_.tracks()) {
+        if (track.group && removed(*track.group) && !removed(track.id)) {
+            freed.push_back(track.id);
+        }
+    }
+    editor_.edit("Ungroup", [&] {
+        for (const engine::TrackId group : groups) {
+            project_.ungroup(group);
+        }
+    });
+    std::ranges::reverse(freed); // the first of them is the one shown
+    select_track_ids(std::move(freed));
+    return true;
 }
 
 void GridModel::select_scene(std::size_t scene)
@@ -591,7 +791,7 @@ bool GridModel::delete_selection()
     const Selection selected = selection();
     switch (selected.kind) {
     case Selection::Kind::track:
-        remove_track(selected.track);
+        remove_tracks(selected_track_ids());
         break;
     case Selection::Kind::scene:
         remove_scene(selected.scene);
@@ -613,7 +813,7 @@ bool GridModel::duplicate_selection()
     const Selection selected = selection();
     switch (selected.kind) {
     case Selection::Kind::track:
-        select_track(duplicate_track(selected.track));
+        select_track_ids(duplicate_tracks(selected_track_ids()));
         return true;
     case Selection::Kind::scene:
         select_scene(duplicate_scene(selected.scene));

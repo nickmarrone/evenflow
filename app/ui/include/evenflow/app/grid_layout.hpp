@@ -96,17 +96,33 @@ inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
     return index;
 }
 
-// Where a track or Scene dragged to `offset` goes: the position of the column
-// or row nearest it, at the ends for an offset outside them. Zero when there
-// are none.
-[[nodiscard]] constexpr std::size_t column_drop_index(int offset, std::size_t count) noexcept
+// Where over the columns a dragged track is: on a column, or near one of its
+// edges (the quarter of it at that side). A gap belongs to the column before it.
+enum class ColumnPart { left_edge, middle, right_edge };
+struct ColumnPoint {
+    std::size_t column = 0;
+    ColumnPart part = ColumnPart::middle;
+
+    bool operator==(const ColumnPoint&) const = default;
+};
+// Nothing after the last column, or without any.
+[[nodiscard]] constexpr std::optional<ColumnPoint> column_point(int offset,
+                                                                std::size_t count) noexcept
 {
-    if (count == 0 || offset < margin) {
-        return 0;
+    const int from = offset < margin ? 0 : offset - margin;
+    const auto column = static_cast<std::size_t>(from / (column_width + gap));
+    if (column >= count) {
+        return std::nullopt;
     }
-    const auto index = static_cast<std::size_t>((offset - margin) / (column_width + gap));
-    return index >= count ? count - 1 : index;
+    const int within = from % (column_width + gap);
+    constexpr int edge = column_width / 4;
+    return ColumnPoint{column, within < edge                   ? ColumnPart::left_edge
+                               : within >= column_width - edge ? ColumnPart::right_edge
+                                                               : ColumnPart::middle};
 }
+
+// Where a Scene dragged to `offset` goes: the position of the row nearest it,
+// at the ends for an offset outside them. Zero when there are none.
 [[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count) noexcept
 {
     if (count == 0 || offset < gap) {

@@ -45,13 +45,20 @@ TEST_CASE("Scrolling to reveal a column moves as little as needed", "[app][UI-1]
     CHECK(scroll_to_reveal(100, 100, 450, 620) == 450);   // wider than the view
 }
 
-TEST_CASE("A dragged track or Scene goes to the nearest column or row", "[app][GRID-6]")
+TEST_CASE("A dragged track is on a column or at an edge of it", "[app][GRID-6][GRP-2]")
 {
-    CHECK(column_drop_index(0, 4) == 0);
-    CHECK(column_drop_index(column_x(2) + 5, 4) == 2);
-    CHECK(column_drop_index(column_x(2) - 1, 4) == 1); // in the gap before it
-    CHECK(column_drop_index(10000, 4) == 3);
-    CHECK(column_drop_index(100, 0) == 0);
+    using Point = std::optional<ColumnPoint>;
+    CHECK(column_point(-20, 4) == Point({0, ColumnPart::left_edge}));
+    CHECK(column_point(column_x(2), 4) == Point({2, ColumnPart::left_edge}));
+    CHECK(column_point(column_x(2) + column_width / 2, 4) == Point({2, ColumnPart::middle}));
+    CHECK(column_point(column_x(2) + column_width - 5, 4) == Point({2, ColumnPart::right_edge}));
+    CHECK(column_point(column_x(3) - 1, 4) == Point({2, ColumnPart::right_edge})); // in the gap
+    CHECK(column_point(column_x(4), 4) == std::nullopt);
+    CHECK(column_point(100, 0) == std::nullopt);
+}
+
+TEST_CASE("A dragged Scene goes to the nearest row", "[app][GRID-6]")
+{
     CHECK(row_drop_index(row_y(1) + 3, 5) == 1);
     CHECK(row_drop_index(10000, 5) == 4);
     CHECK(row_drop_index(-4, 5) == 0);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -173,6 +174,22 @@ public:
     [[nodiscard]] bool can_move_left(std::size_t track) const;
     [[nodiscard]] bool can_move_right(std::size_t track) const;
 
+    // Where a track dropped at a point of the Grid's columns goes (GRP-2).
+    struct TrackDrop {
+        std::optional<engine::TrackId> group;  // into this Group, or into none
+        std::optional<engine::TrackId> before; // before this, or after all in it
+        std::size_t position = 0;              // the column this puts it before
+    };
+    // At the edge of a column it goes before or after that, in the same Group;
+    // on the middle of one it takes its place, and on the middle of a Group it
+    // goes into that, after what is there. Past the columns it goes after them
+    // all, into no Group. Nothing on the middle of the track itself, and where a
+    // Group would go into itself.
+    [[nodiscard]] std::optional<TrackDrop>
+    track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoint> point) const;
+    // Drops the track there, with the other selected ones if it is selected.
+    void drop_track(std::size_t dragged, std::optional<grid_layout::ColumnPoint> point);
+
     // Adds an empty Scene at the end and returns its position.
     std::size_t add_scene(const std::string& name = {});
     void remove_scene(std::size_t scene);
@@ -206,7 +223,21 @@ public:
     // the detail area will show. It is kept by id, so it follows the track,
     // Scene or clip when the Grid is edited, and is none once that is gone.
     // Selecting does not touch the Project (PRJ-30).
+    //
+    // Several tracks can be selected (GRP-2). One of them is the one that
+    // selection() gives, whose chain the detail area shows.
     void select_track(std::size_t track);
+    // Adds the track to those selected, as that one, or takes it from them.
+    void toggle_track(std::size_t track);
+    // Selects the tracks from that one up to this, and no others.
+    void select_tracks_to(std::size_t track);
+    // Makes a track that is selected that one, and keeps the others; selects
+    // any other alone.
+    void pick_track(std::size_t track);
+    // The positions of the selected tracks, in order; none if it is not tracks
+    // that are selected.
+    [[nodiscard]] std::vector<std::size_t> selected_tracks() const;
+    [[nodiscard]] bool is_track_selected(std::size_t track) const;
     void select_scene(std::size_t scene);
     // Selects the Slot, and its clip if it holds one.
     void select_slot(std::size_t track, std::size_t scene);
@@ -217,12 +248,19 @@ public:
     // Goes up with every selection made, so that a view can tell that what was
     // selected already was selected again.
     [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
-    // Deletes the selected clip, track or Scene (the selection is then none).
+    // Puts the selected tracks into a new Group, and selects that (GRP-2).
+    // Returns false if there are none.
+    bool group_selection();
+    // Removes the selected Groups, and selects what was in them. Returns false
+    // if there are none.
+    bool ungroup_selection();
+    [[nodiscard]] bool can_ungroup() const;
+    // Deletes the selected clip, tracks or Scene (the selection is then none).
     // Returns false if nothing of the Grid is selected.
     bool delete_selection();
     // Duplicates the selected clip (into the next empty Slot below it: false
-    // with nothing changed if there is none), track or Scene, and selects the
-    // copy of a track or Scene. Returns false if nothing was duplicated.
+    // with nothing changed if there is none), tracks or Scene, and selects the
+    // copies of tracks or a Scene. Returns false if nothing was duplicated.
     bool duplicate_selection();
     // Launches the selected clip or Scene. Returns false if nothing is
     // selected or the Slot is empty.
@@ -254,6 +292,9 @@ private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
+    // Each with what it holds, as one step.
+    void remove_tracks(const std::vector<engine::TrackId>& tracks);
+    std::vector<engine::TrackId> duplicate_tracks(const std::vector<engine::TrackId>& tracks);
 
     enum class Target { none, track, scene, slot, main };
     // Every change of the selection goes through this: it tells the engine which
@@ -262,6 +303,11 @@ private:
     Target target_ = Target::none;
     std::uint64_t selections_ = 0;
     engine::TrackId selected_track_{};
+    // What a drag of the track moves.
+    [[nodiscard]] std::vector<engine::TrackId> dragged_with(std::size_t track) const;
+    std::vector<engine::TrackId> selected_tracks_; // in no order, with selected_track_
+    [[nodiscard]] std::vector<engine::TrackId> selected_track_ids() const;
+    void select_track_ids(std::vector<engine::TrackId> tracks);
     engine::SceneId selected_scene_{};
 
     ProjectEditor& editor_;

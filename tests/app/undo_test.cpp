@@ -133,6 +133,13 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Add Audio Track", [&] { spare = rig.grid().track_id(rig.grid().add_audio_track()); }},
         {"Add MIDI Track", [&] { midi = rig.grid().track_id(rig.grid().add_midi_track()); }},
         {"Add Group", [&] { (void)rig.grid().add_group(); }},
+        {"Group Tracks",
+         [&] {
+             rig.grid().select_track(rig.at(spare));
+             rig.grid().toggle_track(rig.at(midi));
+             (void)rig.grid().group_selection();
+         }},
+        {"Ungroup", [&] { (void)rig.grid().ungroup_selection(); }},
         {"Rename Track",
          [&] {
              audio = rig.grid().track_id(0);
