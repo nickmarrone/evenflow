@@ -431,6 +431,79 @@ TEST_CASE("Clips and Scenes are launched and stopped",
     app.wait_until({"Transport", "button:Play"}, "is off", is_off);
 }
 
+TEST_CASE("A Group is folded, and launches and stops the clips of its tracks",
+          "[ui][GRP-5][GRP-6][serial]")
+{
+    AppWindow app{{.sound = true}};
+    for (int n = 0; n < 2; ++n) {
+        app.click({"Grid", "Add..."});
+        app.pick({"Add MIDI Track"});
+    }
+    wait_tracks(app, {"Audio 1", "MIDI 1", "MIDI 2"});
+    app.choose({"Transport", "Launch quantization"}, "None");
+    app.click({"Grid", "track:MIDI 1"});
+    app.click({"Grid", "track:MIDI 2"}, "shift");
+    app.press("ctrl+g");
+    wait_tracks(app, {"Audio 1", "Group 1", "MIDI 1", "MIDI 2"});
+    const Path group{"Grid", "slot:Group 1, 1"};
+    const Path first{"Grid", "slot:MIDI 1, 1"};
+    const Path second{"Grid", "slot:MIDI 2, 1"};
+    const Point launch{10, 15};
+    app.click(first);
+    app.wait_value(group, "1 clip");
+    app.click(second);
+    app.wait_value(group, "2 clips");
+
+    // Its left edge launches both, the rest of it only selects.
+    app.click(group);
+    app.wait_until(group, "is selected", [](const Part& part) { return part.selected; });
+    CHECK(is_off(app.part(first)));
+    app.click_at(group, launch);
+    app.wait_until(first, "plays", is_on);
+    app.wait_until(second, "plays", is_on);
+    app.wait_until(group, "plays", is_on);
+    app.click({"Grid", "Stop Group 1"});
+    app.wait_until(first, "has stopped", is_off);
+    app.wait_until(second, "has stopped", is_off);
+    // Return and the menu do too, and an empty one stops them.
+    app.press("return");
+    app.wait_until(second, "plays", is_on);
+    app.click_at({"Grid", "slot:Group 1, 2"}, launch);
+    app.wait_until(group, "has stopped", is_off);
+    app.right_click(group);
+    app.pick({"Launch"});
+    app.wait_until(second, "plays", is_on);
+
+    // Folded, it is one column and one strip, and plays on.
+    app.click({"Grid", "Fold Group 1"});
+    wait_tracks(app, {"Audio 1", "Group 1"});
+    app.wait_gone({"Mixer", "MIDI 1 volume"});
+    CHECK(app.shows({"Mixer", "Group 1 volume"}));
+    CHECK(is_on(app.part(group)));
+    // It is moved as one, and the undo is of that, not of the folding.
+    const Part audio = app.part({"Grid", "track:Audio 1"});
+    const Part folded = app.part({"Grid", "track:Group 1"});
+    app.drag({"Grid", "track:Audio 1"}, folded.x + folded.width - 10 - audio.centre().x, 0);
+    wait_tracks(app, {"Group 1", "Audio 1"});
+    app.press("ctrl+z");
+    wait_tracks(app, {"Audio 1", "Group 1"});
+    app.click({"Grid", "Unfold Group 1"});
+    wait_tracks(app, {"Audio 1", "Group 1", "MIDI 1", "MIDI 2"});
+    app.wait_for({"Mixer", "MIDI 2 volume"});
+
+    // From its menu too. If a track in it was selected, the Group is instead.
+    app.right_click({"Grid", "track:Group 1"});
+    app.pick({"Fold Group"});
+    wait_tracks(app, {"Audio 1", "Group 1"});
+    app.right_click({"Grid", "track:Group 1"});
+    app.pick({"Unfold Group"});
+    wait_tracks(app, {"Audio 1", "Group 1", "MIDI 1", "MIDI 2"});
+    app.click({"Grid", "track:MIDI 2"});
+    app.click({"Grid", "Fold Group 1"});
+    app.wait_until({"Grid", "track:Group 1"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+}
+
 TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-1]")
 {
     AppWindow app;
