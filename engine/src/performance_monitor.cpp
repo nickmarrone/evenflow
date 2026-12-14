@@ -31,16 +31,28 @@ void PerformanceMonitor::prepare(double sample_rate) noexcept
     sample_rate_ = sample_rate > 0.0 ? sample_rate : 48000.0;
     smoothed_ = 0.0;
     load_.store(0.0, std::memory_order_relaxed);
+    slowest_share_ = 0.0;
+    publish_slowest({});
 }
 
 std::int64_t PerformanceMonitor::begin_block() noexcept EVENFLOW_REALTIME
 {
-    return clock_.now(clock_.context);
+    phases_.fill(0);
+    phase_begin_ = clock_.now(clock_.context);
+    return phase_begin_;
+}
+
+void PerformanceMonitor::end_phase(BlockPhase phase) noexcept EVENFLOW_REALTIME
+{
+    const std::int64_t now = clock_.now(clock_.context);
+    phases_[static_cast<std::size_t>(phase)] += now - phase_begin_;
+    phase_begin_ = now;
 }
 
 void PerformanceMonitor::end_block(std::int64_t begin, std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
-    const std::int64_t used_ns = clock_.now(clock_.context) - begin;
+    end_phase(BlockPhase::rest);
+    const std::int64_t used_ns = phase_begin_ - begin;
     const double available = static_cast<double>(frames) / sample_rate_;
     if (available <= 0.0) {
         return;
@@ -52,6 +64,44 @@ void PerformanceMonitor::end_block(std::int64_t begin, std::uint32_t frames) noe
     const double alpha = std::min(1.0, available / smoothing_seconds);
     smoothed_ += alpha * (used / available - smoothed_);
     load_.store(smoothed_, std::memory_order_relaxed);
+    if (used / available > slowest_share_) {
+        slowest_share_ = used / available;
+        BlockTiming block{.seconds = used, .available = available, .phases = {}};
+        for (std::size_t n = 0; n < block_phase_count; ++n) {
+            block.phases[n] = static_cast<double>(phases_[n]) * 1e-9;
+        }
+        publish_slowest(block);
+    }
+}
+
+void PerformanceMonitor::publish_slowest(const BlockTiming& block) noexcept EVENFLOW_REALTIME
+{
+    // Each value is released after the odd version: a reader that gets one of them
+    // sees that version too when it looks again.
+    const std::uint32_t version = slowest_.version.load(std::memory_order_relaxed);
+    slowest_.version.store(version + 1, std::memory_order_relaxed);
+    slowest_.seconds.store(block.seconds, std::memory_order_release);
+    slowest_.available.store(block.available, std::memory_order_release);
+    for (std::size_t n = 0; n < block_phase_count; ++n) {
+        slowest_.phases[n].store(block.phases[n], std::memory_order_release);
+    }
+    slowest_.version.store(version + 2, std::memory_order_release);
+}
+
+BlockTiming PerformanceMonitor::slowest_block() const noexcept
+{
+    for (;;) {
+        const std::uint32_t version = slowest_.version.load(std::memory_order_acquire);
+        BlockTiming block{.seconds = slowest_.seconds.load(std::memory_order_acquire),
+                          .available = slowest_.available.load(std::memory_order_acquire),
+                          .phases = {}};
+        for (std::size_t n = 0; n < block_phase_count; ++n) {
+            block.phases[n] = slowest_.phases[n].load(std::memory_order_acquire);
+        }
+        if (version % 2 == 0 && slowest_.version.load(std::memory_order_relaxed) == version) {
+            return block;
+        }
+    }
 }
 
 } // namespace evenflow::engine

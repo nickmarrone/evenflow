@@ -3,16 +3,42 @@
 
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 namespace evenflow::engine {
+
+// What the audio thread spends a block on.
+enum class BlockPhase : std::uint8_t {
+    modulation, // the Modulators, and every value they move
+    tracks,     // its own share of the tracks
+    threads,    // waiting for the other render threads to finish theirs
+    plugins,    // handing the Sandboxes their blocks, and waiting for them
+    main,       // Main's inputs and its effects
+    rest,       // all else: commands, the Transport, the metronome, the outputs
+};
+inline constexpr std::size_t block_phase_count = 6;
+
+// How long a block took, in seconds.
+struct BlockTiming {
+    double seconds = 0.0;
+    double available = 0.0; // how long its frames last
+    std::array<double, block_phase_count> phases{};
+
+    [[nodiscard]] double in(BlockPhase phase) const noexcept
+    {
+        return phases[static_cast<std::size_t>(phase)];
+    }
+};
 
 // Times audio blocks against their deadlines (RT-4). The audio thread brackets
 // each block with begin_block() and end_block(); a block that took longer than
 // the time its frames last is a dropout, and the CPU load is the share of
 // that time used, smoothed over about half a second. A device that detects
-// xruns itself reports them with report_xrun(). Results are atomics, read from
+// xruns itself reports them with report_xrun(). In between, end_phase() says what
+// the time went on, and the slowest block is kept with that. Results are atomics, read from
 // any thread. Nothing here ever stops or mutes the engine.
 class PerformanceMonitor {
 public:
@@ -36,6 +62,9 @@ public:
 
     // Audio thread.
     [[nodiscard]] std::int64_t begin_block() noexcept EVENFLOW_REALTIME;
+    // What passed since the last call, or since the block began, was `phase`. What is
+    // left at the end of the block is the rest.
+    void end_phase(BlockPhase phase) noexcept EVENFLOW_REALTIME;
     void end_block(std::int64_t begin, std::uint32_t frames) noexcept EVENFLOW_REALTIME;
 
     // Any thread, real-time safe: the device saw a buffer it missed.
@@ -54,10 +83,29 @@ public:
     // its deadline. 0 before any block.
     [[nodiscard]] double cpu_load() const noexcept { return load_.load(std::memory_order_relaxed); }
 
+    // The slowest block since prepare(), against the time it had.
+    [[nodiscard]] BlockTiming slowest_block() const noexcept;
+
 private:
+    void publish_slowest(const BlockTiming& block) noexcept EVENFLOW_REALTIME;
+
     Clock clock_;
     double sample_rate_ = 48000.0;
-    double smoothed_ = 0.0; // audio thread only
+    // Audio thread only.
+    double smoothed_ = 0.0;
+    std::int64_t phase_begin_ = 0;
+    std::array<std::int64_t, block_phase_count> phases_{}; // of this block, in nanoseconds
+    double slowest_share_ = 0.0;
+
+    // The slowest block. The version is odd while it is being written, so that a
+    // reader can tell that it has a whole one.
+    struct Slowest {
+        std::atomic<std::uint32_t> version{0};
+        std::atomic<double> seconds{0.0};
+        std::atomic<double> available{0.0};
+        std::array<std::atomic<double>, block_phase_count> phases{};
+    };
+    Slowest slowest_;
     std::atomic<std::uint64_t> dropouts_{0};
     std::atomic<double> load_{0.0};
 };

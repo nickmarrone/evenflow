@@ -76,22 +76,42 @@ public:
     // Audio thread: runs `task(context, index)` for each index below `count`,
     // on this thread and the workers, and returns once every one is done.
     // Tasks run in no particular order, possibly at the same time; each once.
-    void run(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME;
+    void run(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME
+    {
+        run(count, task, context, {});
+    }
 
     // The same, with `body(index)` for each index; `body` is any callable
     // object, real-time safe and noexcept.
     template <typename Body>
     void run(std::size_t count, Body& body) noexcept EVENFLOW_REALTIME
     {
-        run(
-            count,
-            [](void* context, std::size_t index) noexcept {
-                (*static_cast<Body*>(context))(index);
-            },
-            &body);
+        run(count, &call<Body>, &body, {});
+    }
+
+    // The same, and calls `waits()` on this thread when it finds no task left to
+    // take, before it waits for those that the workers took.
+    template <typename Body, typename Waits>
+    void run(std::size_t count, Body& body, Waits& waits) noexcept EVENFLOW_REALTIME
+    {
+        run(count, &call<Body>, &body,
+            {.call = [](void* context) noexcept { (*static_cast<Waits*>(context))(); },
+             .context = &waits});
     }
 
 private:
+    // Told when the calling thread is out of tasks; `call` may be null.
+    struct Waiting {
+        void (*call)(void* context) noexcept = nullptr;
+        void* context = nullptr;
+    };
+
+    template <typename Body>
+    static void call(void* context, std::size_t index) noexcept
+    {
+        (*static_cast<Body*>(context))(index);
+    }
+
     struct Job {
         Task task = nullptr;
         void* context = nullptr;
@@ -102,8 +122,10 @@ private:
     // published in parts.
     static constexpr std::size_t job_capacity = 0xffff;
 
-    void run_part(std::size_t offset, std::size_t count, Task task, void* context) noexcept
+    void run(std::size_t count, Task task, void* context, Waiting waiting) noexcept
         EVENFLOW_REALTIME;
+    void run_part(std::size_t offset, std::size_t count, Task task, void* context,
+                  Waiting waiting) noexcept EVENFLOW_REALTIME;
     // Takes the next task of the job published, if any is left, and runs it.
     bool take_one() noexcept EVENFLOW_REALTIME;
     // Whether the job published has a task nobody has taken.

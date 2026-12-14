@@ -107,21 +107,25 @@ void WorkerPool::make_realtime(std::chrono::nanoseconds block) noexcept
     }
 }
 
-void WorkerPool::run(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME
+void WorkerPool::run(std::size_t count, Task task, void* context, Waiting waiting) noexcept
+    EVENFLOW_REALTIME
 {
     for (std::size_t offset = 0; offset < count; offset += job_capacity) {
-        run_part(offset, std::min(job_capacity, count - offset), task, context);
+        run_part(offset, std::min(job_capacity, count - offset), task, context, waiting);
     }
 }
 
-void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void* context) noexcept
-    EVENFLOW_REALTIME
+void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void* context,
+                          Waiting waiting) noexcept EVENFLOW_REALTIME
 {
     const std::size_t helpers =
         std::min(active_.load(std::memory_order_relaxed) - 1, count - 1);
     if (helpers == 0) {
         for (std::size_t n = 0; n < count; ++n) {
             task(context, offset + n);
+        }
+        if (waiting.call != nullptr) {
+            waiting.call(waiting.context);
         }
         return;
     }
@@ -139,6 +143,9 @@ void WorkerPool::run_part(std::size_t offset, std::size_t count, Task task, void
         }
     }
     while (take_one()) {
+    }
+    if (waiting.call != nullptr) {
+        waiting.call(waiting.context);
     }
     // What is left is being run by workers that took it: wait for them,
     // without a system call.
