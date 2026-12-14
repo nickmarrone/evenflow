@@ -280,6 +280,8 @@ struct TrackBlock {
     // Whether solo lets it be heard: it is soloed, or in a Group that is, or a
     // Group that holds a track that is.
     bool in_solo = false;
+    // What that comes to, for its strip and for its Sends.
+    StripGains::Hearing hearing;
 };
 
 struct TrackNode {

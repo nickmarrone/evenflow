@@ -13,6 +13,7 @@ void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     left.assign(frames, 0.0);
     right.assign(frames, 0.0);
+    strip.reserve_block(frames);
     if (closes_loop) {
         late_left.assign(frames, 0.0);
         late_right.assign(frames, 0.0);
@@ -114,6 +115,7 @@ void SendNode::skip_block(std::size_t frames, std::size_t fade_frames) noexcept 
     aim(fade_frames);
     playing.pre.advance(frames);
     playing.share.advance(frames);
+    strip.skip(frames, from->block.hearing);
     delay.skip(frames);
 }
 
@@ -137,7 +139,7 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
-    const StripGains& strip = from->strip;
+    strip.work_out(frames, block.hearing);
     if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);
@@ -169,6 +171,7 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 void SendNode::take_over_from(SendNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = old.playing;
+    strip.take_over_from(old.strip);
     delay.take_over_from(old.delay);
     if (closes_loop && old.closes_loop) {
         loop.take_over_from(old.loop);

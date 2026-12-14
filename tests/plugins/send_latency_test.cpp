@@ -278,6 +278,46 @@ TEST_CASE("A plugin that changes its latency while it plays lines up every way a
     CHECK(same_sound(mix[1], dry[1], total, settled));
 }
 
+TEST_CASE("What modulates a track's strip is in time with its sound in each Send",
+          "[engine][LAT-4][MOD-14][SEND-4][SEND-5][test_plugins][TEST-5]")
+{
+    constexpr std::size_t frames = 10 * block;
+    const int moved = GENERATE(0, 1, 2);
+    const bool pre_fader = GENERATE(false, true);
+    // Plugins on the Return, so the Send's sound is earlier than what the track itself
+    // brings to Main; or later than what it brings to its Group, with plugins on the
+    // outer Group and on what else goes into the Return.
+    const int where = GENERATE(0, 1);
+    CAPTURE(moved, pre_fader, where);
+    const auto play = [&](bool latent) {
+        Session session(test_clip(frames));
+        Project& project = session.project;
+        const TrackId track = where == 0 ? session.direct : session.in_inner;
+        project.set_send_level(track, session.second, 0.0);
+        project.set_send_pre_fader(track, session.second, pre_fader);
+        const ModulatorId lfo = project.add_lfo();
+        project.set_lfo_rate(lfo, 20.0);
+        if (moved == 0) {
+            (void)project.add_offset(lfo, TrackVolumeDestination{track}, -0.4);
+        } else if (moved == 1) {
+            (void)project.add_offset(lfo, TrackPanDestination{track}, 0.5);
+        } else {
+            (void)project.add_offset(lfo, TrackMuteDestination{track}, 1.0);
+        }
+        if (latent && where == 0) {
+            (void)session.make_late(session.second, 2);
+        } else if (latent) {
+            (void)session.make_late(session.sending, 2);
+            (void)session.make_late(session.outer, 2);
+        }
+        return session.play(frames);
+    };
+    const RenderedChannels on_time = play(false);
+    const RenderedChannels late = play(true);
+    CHECK(same_sound(late[0], on_time[0], 2 * latency));
+    CHECK(same_sound(late[1], on_time[1], 2 * latency));
+}
+
 TEST_CASE("A Send that is turned up while its sound is held back comes in without a click",
           "[engine][LAT-4][SEND-7][RT-2][test_plugins][TEST-5]")
 {
@@ -302,4 +342,37 @@ TEST_CASE("A Send that is turned up while its sound is held back comes in withou
     heard.insert(heard.end(), after.begin(), after.end());
     CHECK(after.back() > before + 0.05f);
     CHECK(largest_step(heard) < 0.01f);
+}
+
+TEST_CASE("What modulates a Send's strip goes on without a click when the latency changes",
+          "[engine][LAT-2][LAT-4][MOD-14][RT-2][test_plugins][TEST-5]")
+{
+    Session session(constant(100 * block, 0.25f));
+    Project& project = session.project;
+    project.set_send_level(session.direct, session.second, 0.0);
+    const ModulatorId lfo = project.add_lfo();
+    project.set_lfo_rate(lfo, 20.0);
+    (void)project.add_offset(lfo, TrackVolumeDestination{session.direct}, -0.4);
+    (void)project.add_offset(lfo, TrackPanDestination{session.direct}, 0.5);
+    // Silent itself, but the Return waits for it.
+    const TrackId silent = project.add_audio_track("silent");
+    project.set_send_level(silent, session.second, 0.0);
+
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(project);
+    session.launch_all();
+    RenderedChannels heard = renderer.render(8 * block);
+    const std::size_t from = heard[0].size() - 1;
+    const DeviceId effect = session.make_late(silent);
+    session.engine.update(project);
+    append(heard, renderer.render(5 * block));
+    CHECK(session.engine.compensated_latency() == latency);
+    project.remove_device(silent, effect);
+    session.engine.update(project);
+    append(heard, renderer.render(5 * block));
+    CHECK(session.engine.compensated_latency() == 0);
+    for (const std::vector<float>& channel : heard) {
+        CHECK(largest_step({channel.begin() + static_cast<std::ptrdiff_t>(from), channel.end()})
+              < 0.01f);
+    }
 }

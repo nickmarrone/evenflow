@@ -193,6 +193,9 @@ void RenderGraph::compensate_latency()
             const std::size_t there = send.closes_loop ? tap : find(send.to)->input_latency;
             send.delay.prepare(there - tap);
             destinations_.set_lateness(send.level, there);
+            for (const DestinationValues::Index reading : send.strip_readings) {
+                destinations_.set_lateness(reading, there);
+            }
         }
         track.chain.set_lateness(destinations_, track.input_latency);
     }
@@ -397,9 +400,8 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 block.moved[n] = moved.next();
             }
         }
-        const StripGains::Hearing hearing{
-            .let = !track.leaving && !silenced(false, block.in_solo, any_solo),
-            .ramp_frames = track.leaving ? fade_frames : ramp_frames};
+        block.hearing = {.let = !track.leaving && !silenced(false, block.in_solo, any_solo),
+                         .ramp_frames = track.leaving ? fade_frames : ramp_frames};
 
         track.playing.meter.configure(bus.meter_slot_frames);
         double* const out_left = block.out_left.data();
@@ -415,7 +417,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             track.skip_sound(frames, fade_frames);
             track.chain.skip(destinations_, frames, fade_frames);
             track.delay.skip(frames);
-            track.strip.skip(frames, hearing);
+            track.strip.skip(frames, block.hearing);
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
             return;
@@ -437,7 +439,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         // The strip's gains, and the level the track adds with them, in 64 bits (SIG-4).
         // The sum it goes into applies them (add_inputs()), and the Sends what they need
         // of them.
-        track.strip.work_out(frames, hearing);
+        track.strip.work_out(frames, block.hearing);
         if (track.strip.state() == StripGains::State::silent) {
             track.playing.meter.add_silence(frames); // the track plays on, unheard
         }
@@ -927,10 +929,17 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         node.sends = std::vector<SendNode>(sent_to.size());
         for (std::size_t n = 0; n < sent_to.size(); ++n) {
-            node.sends[n].to = sent_to[n];
-            node.sends[n].values = &destinations_;
-            node.sends[n].level = destinations_.add(SendLevelDestination{track.id, sent_to[n]},
-                                                    DestinationRange::send_level());
+            SendNode& send = node.sends[n];
+            send.to = sent_to[n];
+            send.values = &destinations_;
+            send.level = destinations_.add(SendLevelDestination{track.id, send.to},
+                                           DestinationRange::send_level());
+            const auto reading = static_cast<std::uint64_t>(send.to);
+            send.strip_readings = {destinations_.add_reading(node.volume, reading),
+                                   destinations_.add_reading(node.pan, reading),
+                                   destinations_.add_reading(node.mute, reading)};
+            const auto [volume, pan, mute] = send.strip_readings;
+            send.strip.follow(destinations_, volume, pan, mute);
         }
         node.kind = track.kind;
         // It comes earlier in the Project, so it is compiled by now.
@@ -1260,6 +1269,9 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
 {
     playing = std::move(old.playing);
     strip.take_over_from(old.strip);
+    for (SendNode& send : sends) { // a new one is heard as far as the track is
+        send.strip.take_over_from(old.strip);
+    }
     old.playing.player = {};
     old.playing.previews = {};
     old.playing.notes = {};
