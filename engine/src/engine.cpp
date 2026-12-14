@@ -294,16 +294,26 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
-        // A plugin that cannot play (PLG-50), once.
-        const auto report_missing = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
+        // A plugin that cannot play (PLG-50), and a Device that began to put out a
+        // broken signal (SIG-5), once.
+        const auto report = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
             while (const std::optional<DeviceId> plugin = chain.take_missing()) {
                 post_problem({ProblemKind::missing_plugin, static_cast<std::uint32_t>(*plugin), 0});
             }
+            while (const std::optional<DeviceId> device = chain.take_broken()) {
+                post_problem({ProblemKind::broken_device, static_cast<std::uint32_t>(*device), 0});
+            }
         };
         for (TrackNode& track : current->tracks()) {
-            report_missing(track.chain);
+            report(track.chain);
+            for (SendNode& send : track.sends) {
+                if (send.take_broken()) {
+                    post_problem({ProblemKind::broken_loop, static_cast<std::uint32_t>(track.id),
+                                  static_cast<std::int64_t>(send.to)});
+                }
+            }
         }
-        report_missing(current->main().chain);
+        report(current->main().chain);
     }
 
     if (capacity != 0) {

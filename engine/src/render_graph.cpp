@@ -210,6 +210,28 @@ void RenderGraph::compensate_latency()
     }
 }
 
+void TrackNode::spread_broken() noexcept EVENFLOW_REALTIME
+{
+    if (heard_broken) {
+        return;
+    }
+    heard_broken = true;
+    for (SendNode& send : sends) {
+        if (send.into != nullptr) {
+            send.into->spread_broken();
+        }
+    }
+}
+
+void TrackNode::forget_sound() noexcept EVENFLOW_REALTIME
+{
+    chain.reset();
+    delay.clear();
+    for (SendNode& send : sends) {
+        send.clear_delays();
+    }
+}
+
 void RenderGraph::clear_delays() noexcept
 {
     for (TrackNode& track : tracks_) {
@@ -503,12 +525,35 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     for_each_track(bus, tracks_, stage, render_track);
 }
 
-void RenderGraph::close_loops(std::size_t frames, std::size_t fade_frames) noexcept
+bool RenderGraph::close_loops(std::size_t frames, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
+    bool any = false;
     for (TrackNode& track : tracks_) {
         for (SendNode& send : track.sends) {
             send.close_loop(frames, fade_frames);
+            any = send.broken || any;
+        }
+    }
+    return any;
+}
+
+void RenderGraph::follow_broken_loops() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        for (SendNode& send : track.sends) {
+            if (send.broken) {
+                send.into->spread_broken();
+            }
+        }
+    }
+}
+
+void RenderGraph::forget_broken_loops() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        if (std::exchange(track.heard_broken, false)) {
+            track.forget_sound();
         }
     }
 }

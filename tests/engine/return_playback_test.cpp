@@ -12,6 +12,7 @@
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -25,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -542,6 +544,82 @@ TEST_CASE("A loop falls silent, and starts anew with the device", "[engine][SEND
                                       .max_block_frames = 128,
                                       .output_channels = 2});
     CHECK(sounding(next.render(1280)[0]).empty());
+}
+
+TEST_CASE("A loop that grows without end is silenced, reset and named",
+          "[engine][SEND-6][SIG-2][SIG-5]")
+{
+    Mix mix;
+    const TrackId track = mix.impulse(10);
+    const TrackId first = mix.project.add_return("First");
+    const TrackId second = mix.project.add_return("Second");
+    const TrackId beside = mix.project.add_return("Beside");
+    mix.send_all(track, first);
+    mix.send_all(first, second);
+    mix.send_all(second, first);
+    mix.send_all(second, beside);
+    // Each keeps some of what it hears for a later block.
+    const auto add_utility = [&](TrackId to, double gain_db) {
+        const DeviceId utility = mix.project.add_device(to, EffectDevice::of(EffectKind::utility));
+        mix.project.set_effect_setting(to, utility, UtilitySetting::gain, gain_db);
+    };
+    add_utility(first, 24.0);
+    add_utility(second, 0.0);
+    add_utility(beside, 0.0);
+    add_utility(main_track, 0.0);
+    mix.launch_all();
+
+    float loudest = 0.0f;
+    std::size_t last = 0;
+    for (std::size_t at = 0; at < 100; ++at) {
+        const std::vector<float> played = mix.renderer.render(64)[0];
+        for (const float sample : played) {
+            REQUIRE(std::isfinite(sample));
+            loudest = std::max(loudest, std::abs(sample));
+            last = sample != 0.0f ? at : last;
+        }
+    }
+    // Finite levels are not limited, however high (SIG-2).
+    CHECK(loudest > 1e12f);
+    // 24 dB more each time are 300 dB after 13 times, and nothing is left of them.
+    CHECK(last >= 11);
+    CHECK(last <= 14);
+    const std::optional<Problem> problem = mix.engine.pop_problem();
+    REQUIRE(problem);
+    CHECK(problem->kind == ProblemKind::broken_loop);
+    CHECK(problem->subject == static_cast<std::uint32_t>(second));
+    CHECK(problem->detail == static_cast<std::int64_t>(first));
+    CHECK_FALSE(mix.engine.pop_problem());
+}
+
+TEST_CASE("A loop that is silenced starts anew with what goes into it", "[engine][SEND-6][SIG-5]")
+{
+    Mix mix;
+    const TrackId track = mix.unheard(0.5f);
+    const TrackId to = mix.project.add_return("Return");
+    mix.send_all(track, to);
+    mix.send_all(to, to);
+    const DeviceId utility = mix.project.add_device(to, EffectDevice::of(EffectKind::utility));
+    mix.project.set_effect_setting(to, utility, UtilitySetting::gain, 24.0);
+    mix.launch_all();
+    std::size_t times = 0;
+    for (std::size_t at = 0; at < 100; ++at) {
+        const std::vector<float> played = mix.renderer.render(64)[0];
+        CHECK(std::ranges::all_of(played, [](float sample) { return std::isfinite(sample); }));
+        while (const std::optional<Problem> problem = mix.engine.pop_problem()) {
+            CHECK(problem->kind == ProblemKind::broken_loop);
+            ++times;
+        }
+    }
+    CHECK(times > 4);
+    CHECK(times < 12);
+    // Once it is turned down, what is in it dies away by 6 dB each time, from up to
+    // 300, and it plays as it would have from the start.
+    mix.project.set_effect_setting(to, utility, UtilitySetting::gain, 0.0);
+    mix.project.set_send_level(to, to, -6.0);
+    mix.engine.update(mix.project);
+    (void)mix.renderer.render(std::size_t{100} * 64);
+    CHECK(mix.settled() == Approx(0.5 * centre / (1.0 - db_to_gain(-6.0))).epsilon(1e-4));
 }
 
 TEST_CASE("Edits of a loop that plays make no click", "[engine][SEND-6][RT-2]")

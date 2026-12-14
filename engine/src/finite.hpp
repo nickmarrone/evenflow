@@ -26,4 +26,16 @@ template <typename Sample>
     return broken == 0;
 }
 
+// Whether every one of `count` samples is a number between -`limit` and `limit`.
+[[nodiscard]] inline bool all_within(const double* samples, std::size_t count,
+                                     double limit) noexcept EVENFLOW_REALTIME
+{
+    bool within = true;
+    for (std::size_t n = 0; n < count; ++n) {
+        // Not so for what is not a number.
+        within &= samples[n] >= -limit && samples[n] <= limit;
+    }
+    return within;
+}
+
 } // namespace evenflow::engine

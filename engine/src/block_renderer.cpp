@@ -186,9 +186,18 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         });
     }
     // What goes round a loop of Sends is heard in a block to come (SEND-6).
+    bool loop_broke = false;
     graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.close_loops(frames, fade_frames_);
+        loop_broke = graph.close_loops(frames, fade_frames_) || loop_broke;
     });
+    if (loop_broke) {
+        graphs.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            graph.follow_broken_loops();
+        });
+        graphs.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            graph.forget_broken_loops();
+        });
+    }
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
         MainNode& main = current->main();
@@ -203,6 +212,11 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         }
         main.chain.finish();
         main.delay.process({left, right}, frames, fade_frames_);
+        if (loop_broke) {
+            // It was heard here as well (SIG-5).
+            main.chain.reset();
+            main.delay.clear();
+        }
         performance_.end_phase(BlockPhase::main);
     }
     if (pool_ != nullptr) {

@@ -2,6 +2,7 @@
 
 #include "send_node.hpp"
 
+#include "finite.hpp"
 #include "render_graph.hpp"
 
 #include <algorithm>
@@ -19,12 +20,13 @@ void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)
     }
 }
 
-void SendNode::clear_delays() noexcept
+void SendNode::clear_delays() noexcept EVENFLOW_REALTIME
 {
     delay.clear();
     loop.clear();
     playing.last_left = 0.0;
     playing.last_right = 0.0;
+    playing.stopped = {};
 }
 
 bool SendNode::block_sounds() const noexcept EVENFLOW_REALTIME
@@ -83,6 +85,7 @@ void SendNode::add_to(double* to_left, double* to_right, std::size_t frames,
 
 void SendNode::close_loop(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    broken = false;
     if (!closes_loop || from == nullptr) {
         return;
     }
@@ -94,6 +97,13 @@ void SendNode::close_loop(std::size_t frames, std::size_t fade_frames) noexcept 
     std::fill_n(late_left.data(), frames, 0.0);
     std::fill_n(late_right.data(), frames, 0.0);
     add_block(late_left.data(), late_right.data(), frames, fade_frames);
+    broken = !all_within(late_left.data(), frames, loudest_in_loop)
+             || !all_within(late_right.data(), frames, loudest_in_loop);
+    if (broken) {
+        untold = true;
+        std::fill_n(late_left.data(), frames, 0.0);
+        std::fill_n(late_right.data(), frames, 0.0);
+    }
     loop.write(late_left.data(), late_right.data(), frames);
 }
 

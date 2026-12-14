@@ -35,8 +35,8 @@ public:
         forget();
     }
 
-    // UI thread, while the line is not played: replaces the sound in it by silence.
-    void clear() noexcept
+    // Replaces the sound in it by silence.
+    void clear() noexcept EVENFLOW_REALTIME
     {
         std::fill(ring_.begin(), ring_.end(), Frame{});
         forget();

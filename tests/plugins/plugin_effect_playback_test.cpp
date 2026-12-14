@@ -466,6 +466,46 @@ TEST_CASE("A plugin is found by its id in its own format only",
     CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
 }
 
+TEST_CASE("A plugin that puts out a broken signal is silent and named, and the rest plays on",
+          "[engine][SIG-5][PLG-11][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    CAPTURE(format == tp::Format::vst3);
+    Session session(40 * block);
+    const TrackId broken = session.add_track();
+    (void)session.add_track();
+    session.project.set_track_pan(broken, 1.0);
+    session.project.set_track_pan(session.tracks[1], -1.0);
+    const PluginInfo latent = found_plugin(tp::Kind::latent_effect, format);
+    const DeviceId device = session.project.add_plugin_effect(broken, latent);
+    PluginHosting with_latent = hosting();
+    with_latent.plugins.push_back(latent);
+    session.engine.set_plugin_hosting(with_latent);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    session.launch_all();
+    const RenderedChannels before = renderer.render(4 * block);
+    CHECK_FALSE(silent(before[0]));
+    CHECK_FALSE(silent(before[1]));
+    CHECK(problems_of(session.engine).empty());
+
+    // It does so in every block, so it is told of once.
+    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_break, tp::break_always));
+    const RenderedChannels during = renderer.render(8 * block);
+    CHECK_FALSE(silent(during[0]));
+    CHECK(silent(during[1]));
+    const auto problems = problems_of(session.engine);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::broken_device);
+    CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
+
+    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_break, 0.0));
+    const RenderedChannels after = renderer.render(4 * block);
+    CHECK_FALSE(silent(after[0]));
+    CHECK_FALSE(silent(after[1]));
+    CHECK(problems_of(session.engine).empty());
+}
+
 TEST_CASE("A Sandbox that misses its deadline never stalls the audio thread",
           "[engine][PLG-11][PLG-12][RT-1][test_plugins][TEST-5]")
 {

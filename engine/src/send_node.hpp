@@ -16,7 +16,9 @@
 // Where Sends would lead round in a circle, one of them closes the loop: what it
 // brings went through all of this one block of the audio device before (SEND-6,
 // LAT-5). Once all tracks have rendered, close_loop() puts it into a LoopDelay, from
-// which add_to() takes it in the next block.
+// which add_to() takes it in the next block. A loop that grows without end would in
+// time put out what is not finite, so one that got too loud begins anew from silence
+// (SIG-5).
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -28,6 +30,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -62,6 +65,10 @@ private:
 };
 
 struct SendNode {
+    // 300 dB: a level in a loop above this counts as infinite (SIG-5). An effect can
+    // still square it without reaching the end of what a float holds.
+    static constexpr double loudest_in_loop = 1e15;
+
     TrackId to{};
     // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
@@ -87,6 +94,8 @@ struct SendNode {
     Playing playing;
     DelayLine<2> delay;
     LoopDelay loop; // in use where it closes one
+    bool broken = false; // the loop was too loud when it was last closed (SIG-5)
+    bool untold = false; // so it was, and take_broken() has not told of it
     // It goes on in a newer graph.
     bool gone_on = false;
     // An edit took it away: here it fades out.
@@ -112,8 +121,8 @@ struct SendNode {
     // UI thread: makes room for blocks of at most `frames` frames, on a device whose
     // blocks have `device_frames`.
     void reserve_block(std::size_t frames, std::size_t device_frames);
-    // UI thread, while it is not played: forgets the sound it holds back.
-    void clear_delays() noexcept;
+    // Forgets the sound it holds back, and what is left of one that stopped.
+    void clear_delays() noexcept EVENFLOW_REALTIME;
 
     // Whether what it brings in a block depends on what it comes from in that block,
     // which then has to render first.
@@ -130,8 +139,14 @@ struct SendNode {
     // Moves on as that does, while it brings no sound.
     void skip(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, once every track has rendered the block: where it closes a loop,
-    // takes what it is to bring a block later.
+    // takes what it is to bring a block later. Where that is too loud, it takes
+    // silence and is `broken`; what else the loop's sound is in is then for the graph.
     void close_loop(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: whether it was broken since the last call.
+    [[nodiscard]] bool take_broken() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(untold, false);
+    }
 
     // Audio thread: goes on from the same Send in the graph being replaced.
     // Where one of the two closes a loop and the other does not, the old one's sound

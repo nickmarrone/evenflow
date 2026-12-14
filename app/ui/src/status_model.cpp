@@ -29,6 +29,8 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::autosave:
     case engine::ProblemKind::project_file:
     case engine::ProblemKind::plugin_state:
+    case engine::ProblemKind::broken_device:
+    case engine::ProblemKind::broken_loop:
         return true;
     }
     return true;
@@ -71,6 +73,10 @@ std::string StatusModel::describe(const engine::Problem& problem)
                + subject + ")";
     case engine::ProblemKind::preferences:
         return "The preferences could not be read or saved";
+    case engine::ProblemKind::broken_device:
+        return "A device put out a broken signal and was reset (device " + subject + ")";
+    case engine::ProblemKind::broken_loop:
+        return "A loop of Sends grew without end and was silenced (track " + subject + ")";
     }
     return "Unknown problem";
 }

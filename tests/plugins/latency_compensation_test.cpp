@@ -19,6 +19,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -407,4 +408,65 @@ TEST_CASE("An LFO on a volume moves it in time with the audio that latency holds
         return renderer.render(frames);
     };
     CHECK(same_bits(play(true)[0], delayed(play(false)[0], latency)));
+}
+
+TEST_CASE("Nothing is left in any delay of a loop that got too loud",
+          "[engine][SIG-5][SEND-6][LAT-1][test_plugins][TEST-5]")
+{
+    // As long as once round the loop, so that there is always some of it in every delay.
+    std::vector<std::vector<float>> burst = constant(100 * block, 0.0f);
+    for (std::vector<float>& side : burst) {
+        std::fill_n(side.begin(), block + latency, 0.5f);
+    }
+    Session session(burst);
+    Project& project = session.project;
+    const TrackId track = session.add_track();
+    const TrackId first = project.add_return("First");
+    const TrackId second = project.add_return("Second");
+    const TrackId last = project.add_return("Last");
+    const auto send = [&](TrackId from, TrackId to) {
+        project.set_send_level(from, to, 0.0);
+        project.set_send_pre_fader(from, to, true);
+    };
+    send(track, first);
+    send(first, second);
+    send(second, first);
+    // The second is late, so what the first sends here is held back, and so is what
+    // it puts out itself.
+    send(first, last);
+    send(second, last);
+    (void)project.add_plugin_effect(second, latent_effect());
+    // Main holds it back as well, in a plugin and in place of one that is off.
+    (void)project.add_plugin_effect(main_track, latent_effect());
+    const DeviceId off = project.add_plugin_effect(main_track, latent_effect());
+    project.set_device(main_track, off, &PluginDevice::enabled, false);
+    const DeviceId utility = project.add_device(first, EffectDevice::of(EffectKind::utility));
+    project.set_effect_setting(first, utility, UtilitySetting::gain, 24.0);
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(project);
+    session.launch_all();
+
+    std::vector<Problem> problems;
+    for (std::size_t n = 0; n < 50 && problems.empty(); ++n) {
+        (void)renderer.render(block);
+        problems = problems_of(session.engine);
+    }
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::broken_loop);
+    // Looked at on each Return too: what is left there would break the loop anew,
+    // which silences Main before it is heard.
+    const std::array returns{first, second, last};
+    for (const TrackId at : returns) {
+        (void)session.engine.track_level(at); // a peak is the highest since the last look
+    }
+    const auto is_silent = [](const RenderedChannels& out) {
+        return onset(out[0]) == out[0].size() && onset(out[1]) == out[1].size();
+    };
+    CHECK(is_silent(renderer.render(block)));
+    for (const TrackId at : returns) {
+        const LevelReading level = session.engine.track_level(at);
+        CHECK(level.peak_left == 0.0);
+        CHECK(level.peak_right == 0.0);
+    }
+    CHECK(is_silent(renderer.render(10 * block)));
 }

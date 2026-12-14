@@ -343,6 +343,9 @@ struct TrackNode {
     bool leaving = false;
     // The track goes on in a newer graph: here it is silent, unless it is `leaving`.
     bool gone_on = false;
+    // A loop that got too loud was heard in it, and it is to forget that
+    // (RenderGraph::forget_broken_loops()).
+    bool heard_broken = false;
 
     // Whether it is that track, or in that Group, or in one that is.
     [[nodiscard]] bool is_or_is_in(TrackId track) const noexcept EVENFLOW_REALTIME
@@ -371,6 +374,10 @@ struct TrackNode {
             return !send.delay.drained();
         });
     }
+    // Audio thread: marks it as `heard_broken`, and all that its Sends lead to.
+    void spread_broken() noexcept EVENFLOW_REALTIME;
+    // Audio thread: its chain and its delays forget what they heard.
+    void forget_sound() noexcept EVENFLOW_REALTIME;
     // Audio thread: puts that into its block.
     void render_sound(std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
@@ -643,8 +650,13 @@ public:
                     bool any_solo, std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // Audio thread, once every stage has rendered: takes what goes round each loop of
-    // Sends, for a block to come (SEND-6).
-    void close_loops(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Sends, for a block to come (SEND-6). Returns whether one got too loud (SIG-5). All
+    // that its sound went into is then to forget it: for that, once every graph has
+    // closed its loops, follow_broken_loops() in each, and then forget_broken_loops().
+    [[nodiscard]] bool close_loops(std::size_t frames, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+    void follow_broken_loops() noexcept EVENFLOW_REALTIME;
+    void forget_broken_loops() noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
     // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their
