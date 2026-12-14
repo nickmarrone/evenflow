@@ -9,15 +9,16 @@ The panel at the bottom of the window has the LFOs on the left, and on the right
 ## Make an LFO move something
 
 1. Click a track's name, then **+ Track LFO**.
-2. Click **Map** beside the new LFO. Every control that it can move now shows a button.
-3. Click the button on the control, such as a track's volume. The LFO starts to move it. You can click more than one.
-4. Click **Cancel**, where **Map** was, when you are done.
-5. On the right, the line with the control's name shows how far the LFO moves it. Change the strength.
+2. Click **Map** beside the new LFO. Every control that it can move now shows a button, and **Map** turns into **Cancel**, should you change your mind.
+3. Click the button on the control, such as a track's volume. The LFO starts to move it.
+4. On the right, the line with the control's name shows how far the LFO moves it. Change the strength.
+
+Do the same again to let the LFO move another control as well.
 
 An LFO can move:
 
 - volume, pan and mute in the mixer
-- any parameter of a plugin: open its [parameter list](plugins.md#the-parameter-list), or touch the control in the plugin's own window and then click its name in the modulation panel
+- any parameter of a plugin: open its [parameter list](plugins.md#the-parameter-list), or move the control in the plugin's own window, and after **Map** click the button **Touched**, which names it, in the modulation panel
 - the [level of a CV output, and the pitch of a CV voice](cv-and-sync.md)
 - the strength of another mapping, so that one LFO fades another in and out
 
@@ -48,8 +49,8 @@ A control that is moved shows its value of the moment in a second colour.
 | --- | --- |
 | Rate, beside its name | With **Sync** on, the length of a cycle in notes or bars. With Sync off, the speed in cycles per second (Hz), from 0.01 to 40 |
 | Waveform | Sine, triangle, ramp up, ramp down, square, or random |
-| **Shape** | Leans the waveform to one side, such as a square with short pulses |
-| **Steps** | Makes a staircase of 2 to 24 steps |
+| **Shape** | Leans the waveform to one side, such as a square with short pulses. Not for random |
+| **Steps** | Makes a staircase of 2 to 24 steps. Not for square and random, which have steps already |
 | **Jitter** | Mixes in chance |
 | **Smooth** | Rounds off sudden changes |
 | **Level** | The strength of the LFO as a whole, for all its mappings |

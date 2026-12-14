@@ -4,7 +4,7 @@ Everything you make is kept in a Project. Evenflow has one Project open at a tim
 
 | In the **File** menu | Keys | |
 | --- | --- | --- |
-| New | Ctrl+N | Starts an empty Project: one Audio Track, six Scenes, 120 BPM |
+| New | Ctrl+N | Starts an empty Project: one Audio Track, eight Scenes, 120 BPM |
 | Open... | Ctrl+O | Opens a Project folder, by choosing the folder or the `project.json` in it |
 | Save | Ctrl+S | Saves into the Project's folder; the first time, it asks for one |
 | Save As... | Ctrl+Shift+S | Saves the Project into a new folder, and goes on working there |

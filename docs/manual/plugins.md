@@ -48,10 +48,10 @@ Plugins run outside Evenflow, in a process called a **Sandbox**. If one crashes,
 
 Click **Reload** on its card, or click the message. The plugin comes back with the settings it had at the last save or autosave.
 
-By default all plugins share one Sandbox, which costs the least. If one plugin crashes often, give it a process of its own: in **Settings... > Plugins**, tick **run alone** beside it. Or choose *A process for each plugin* for all of them.
+By default all plugins share one Sandbox, which costs the least computing power. If one plugin crashes often, give it a process of its own: in **Settings... > Plugins**, tick **run alone** beside it. Or choose *A process for each plugin* for all of them.
 
-A plugin that crashes Evenflow's search twice is switched off and listed on the same page, where **Enable** gives it another chance.
+A plugin that crashes twice while Evenflow looks for plugins is no longer offered. It is tried again when its file changes, for example after an update, or when you click **Enable** on the same page.
 
 ## When a plugin is missing
 
-If you open a Project on a computer that lacks one of its plugins, the plugin's place in the chain is kept, with its settings. Install the plugin, scan again, and open the Project again.
+If you open a Project on a computer that lacks one of its plugins, the plugin's place in the chain is kept, with its settings, but nothing is heard through it. To hear the rest of the chain, switch the plugin off. To get it back, install the plugin, scan again, and open the Project again.

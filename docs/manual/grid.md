@@ -53,7 +53,7 @@ The menu of a right-click has all of these.
 
 ## Scenes
 
-A new Project has six. **Add... > Add Scene** adds one at the end. Select, rename, move, copy and delete a Scene the way you do with a track; you drag it up and down. A Scene's number is its place, so it changes when the Scene moves. Its name stays.
+A new Project has eight. **Add... > Add Scene** adds one at the end. Select, rename, move, copy and delete a Scene the way you do with a track; you drag it up and down. A Scene's number is its place, so it changes when the Scene moves. Its name stays.
 
 ## Clips
 

@@ -68,7 +68,7 @@ From top to bottom:
 | Transport bar | [Play and stop, tempo, metronome, launch quantization](grid.md#the-transport) |
 | Grid | [Tracks side by side, Scenes as rows, and clips where they cross](grid.md) |
 | Mixer | [A strip under each track, and Main on the right](mixer.md) |
-| Detail area | The **Chain** of the selected track ([plugins](plugins.md) and [CV devices](cv-and-sync.md)), or the selected **Clip** ([audio](audio-clips.md) or [MIDI](midi-clips.md)) |
+| Detail area | The **Chain** of the selected track or of Main ([plugins](plugins.md) and [CV devices](cv-and-sync.md)), or the selected **Clip** ([audio](audio-clips.md) or [MIDI](midi-clips.md)) |
 | Modulation | [LFOs on the left, what they move on the right](modulation.md) |
 | Audio line | What Evenflow plays through, and the button **Settings...** |
 | Problems | What needs your attention, or "No problems" |
