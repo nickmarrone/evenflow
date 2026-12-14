@@ -30,6 +30,17 @@ namespace evenflow::app {
 // UI thread only. The Project and the engine must outlive the model.
 class MixerModel {
 public:
+    // How a strip's Send to one Return looks (SEND-3, SEND-4).
+    struct SendView {
+        engine::TrackId to{};
+        std::string name;      // the Return's
+        double level_db = 0.0; // -infinity for none
+        bool pre_fader = false;
+        // As for the volume, below.
+        bool modulated = false;
+        bool driven = false;
+        std::optional<double> modulated_level_db;
+    };
     // How one strip looks.
     struct StripView {
         std::string name;
@@ -52,6 +63,8 @@ public:
         bool mute_modulated = false;
         bool mute_driven = false;
         std::optional<bool> modulated_mute;
+        // One to each Return, in their order (SEND-2).
+        std::vector<SendView> sends;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -79,6 +92,12 @@ public:
     // Pan from -1 to +1 (MIX-2). Like the mute, it stays while driven.
     void set_pan(std::size_t track, double pan, Gesture gesture = {});
     void set_mute(std::size_t track, bool mute);
+    // The Send to the Return `to` (SEND-3, SEND-4): its level in dB, at most 0,
+    // which stays while driven, and whether it takes the signal before the
+    // fader. Throw std::out_of_range if there is no such Return.
+    void set_send_level(std::size_t track, engine::TrackId to, double level_db,
+                        Gesture gesture = {});
+    void set_send_pre_fader(std::size_t track, engine::TrackId to, bool pre_fader);
     // What a Solo button does when pressed: soloes the track if it is not,
     // un-soloes it if it is (MIX-4). Soloing un-soloes the other tracks,
     // unless `add` is set (the modifier), when several tracks can be soloed.
@@ -99,11 +118,13 @@ public:
     // The controls (UI-21). A volume control's value is in dB from
     // volume_floor_db, where it reads "-inf dB", to +6 dB; a pan control's is
     // in percent, -100 (left) to +100 (right). A mute is 0, or 1 while muted,
-    // where a mapping's ends are set. The functions convert between a control's
-    // value and the mixer's.
+    // where a mapping's ends are set. A Send's is a volume's that ends at 0 dB
+    // and starts at "-inf dB" (SEND-3). The functions convert between a
+    // control's value and the mixer's; those of the volume are a Send's too.
     [[nodiscard]] static ControlSpec volume_control();
     [[nodiscard]] static ControlSpec pan_control();
     [[nodiscard]] static ControlSpec mute_control();
+    [[nodiscard]] static ControlSpec send_control();
     [[nodiscard]] static double volume_from_control(double value) noexcept;
     [[nodiscard]] static double control_from_volume(double volume_db) noexcept;
     [[nodiscard]] static double pan_from_control(double value) noexcept { return value / 100.0; }

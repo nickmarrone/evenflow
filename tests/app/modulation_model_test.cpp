@@ -901,6 +901,50 @@ TEST_CASE("An LFO is mapped to a track's pan and to its mute", "[app][MIX-6][MOD
     CHECK_FALSE(rig.modulation.click_track_mute({}).empty());
 }
 
+TEST_CASE("An LFO is mapped to a Send, which shows the level it has now",
+          "[app][SEND-3][MOD-5][MOD-6][MOD-10]")
+{
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    MixerModel& mixer = rig.session.mixer();
+    const auto room = rig.session.project().add_return("Room");
+    OfflineRenderer renderer(rig.engine, stereo);
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
+    mixer.set_send_level(rig.first, room, -20.0);
+
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_track_send(rig.id(rig.first), room).empty());
+    CHECK_FALSE(rig.modulation.mapping());
+    auto shown = rig.modulation.view().amounts;
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].destination == "Drums: Send to Room");
+    CHECK(mixer.strip(rig.first).sends[0].modulated);
+    CHECK_FALSE(mixer.strip(rig.first).sends[0].driven);
+
+    // As a Range mapping it runs between two levels, and takes the control.
+    const auto amount = rig.amounts()[0].id;
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    shown = rig.modulation.view().amounts;
+    CHECK(shown[0].minimum_control.max == 0.0);
+    CHECK(shown[0].minimum_control.unit == "dB");
+    REQUIRE(rig.modulation.set_minimum(amount, -40.0).empty());
+    REQUIRE(rig.modulation.set_maximum(amount, -6.0).empty());
+    rig.now += ModulationModel::drag_interval;
+    rig.session.editor().poll();
+    // An eighth of a second is a quarter of the cycle: the LFO is at its top.
+    (void)renderer.render(6000);
+    const auto send = mixer.strip(rig.first).sends[0];
+    CHECK(send.driven);
+    CHECK(send.modulated_level_db.value() == Approx(-6.0).margin(0.01));
+    mixer.set_send_level(rig.first, room, 0.0);
+    CHECK(mixer.strip(rig.first).sends[0].level_db == -20.0);
+
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.click_track_send(rig.id(rig.first), {}).empty());
+}
+
 TEST_CASE("A modulated pan and mute show what they are now, and stay while driven",
           "[app][MIX-6][MOD-5][MOD-6]")
 {

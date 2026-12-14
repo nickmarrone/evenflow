@@ -184,6 +184,58 @@ TEST_CASE("A strip is found again by its track's id when tracks are added, moved
     CHECK(mixer.track_position(ids[1]) == 1);
 }
 
+TEST_CASE("A strip has a Send to each Return, with its level and its place",
+          "[app][SEND-2][SEND-3][SEND-4][UI-31]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    CHECK(mixer.strip(0).sends.empty());
+    const auto room = app.project.add_return("Room");
+    const auto echo = app.project.add_return("Echo");
+    REQUIRE(mixer.track_count() == 4);
+    for (std::size_t track = 0; track < mixer.track_count(); ++track) {
+        const auto sends = mixer.strip(track).sends;
+        REQUIRE(sends.size() == 2);
+        CHECK(sends[0].to == room);
+        CHECK(sends[0].name == "Room");
+        CHECK(sends[0].level_db == -inf);
+        CHECK_FALSE(sends[0].pre_fader);
+        CHECK_FALSE(sends[0].modulated);
+        CHECK_FALSE(sends[0].driven);
+        CHECK_FALSE(sends[0].modulated_level_db);
+        CHECK(sends[1].name == "Echo");
+    }
+
+    mixer.set_send_level(0, echo, -12.0);
+    CHECK(editor.history().undo_name() == "Change Send");
+    mixer.set_send_pre_fader(0, echo, true);
+    CHECK(editor.history().undo_name() == "Make Send Pre-Fader");
+    CHECK(app.project.send(app.project.tracks()[0].id, echo).level_db == -12.0);
+    CHECK(mixer.strip(0).sends[1].level_db == -12.0);
+    CHECK(mixer.strip(0).sends[1].pre_fader);
+    CHECK(mixer.strip(0).sends[0].level_db == -inf);
+    CHECK(mixer.strip(1).sends[1].level_db == -inf);
+    mixer.set_send_pre_fader(0, echo, false);
+    CHECK(editor.history().undo_name() == "Make Send Post-Fader");
+    mixer.set_send_level(0, echo, 5.0);
+    CHECK(mixer.strip(0).sends[1].level_db == 0.0);
+    // To a track that is no Return.
+    CHECK_THROWS_AS(mixer.set_send_level(0, app.project.tracks()[1].id, 0.0), std::out_of_range);
+}
+
+TEST_CASE("A Send's control runs from -inf dB to 0 dB, and resets to -inf dB",
+          "[app][UI-21][SEND-3]")
+{
+    ControlModel level(MixerModel::send_control());
+    CHECK(level.display() == "-inf dB");
+    CHECK(MixerModel::volume_from_control(level.value()) == -inf);
+    level.set_value(20.0);
+    CHECK(level.display() == "0.0 dB");
+    level.reset();
+    CHECK(level.display() == "-inf dB");
+}
+
 TEST_CASE("A strip shows its track's colour", "[app][UI-1][GRID-6]")
 {
     App app;
