@@ -141,6 +141,27 @@ TEST_CASE("An LFO's settings are set from its row and its panel",
     app.wait_value(cycle, "1/16");
 }
 
+TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][MOD-6][MOD-10]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+    const Path value{"Mixer", "Audio 1 send to Return 1 now"};
+    CHECK_FALSE(app.shows(value));
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 send to Return 1"}, "Audio 1: Send to Return 1");
+    app.wait_for(value);
+    CHECK(app.part({"Mixer", "slider:Audio 1 send to Return 1"}).enabled);
+    app.click(in_view("button:Audio 1: Send to Return 1 mode"));
+    app.wait_until({"Mixer", "slider:Audio 1 send to Return 1"}, "is off",
+                   [](const Part& part) { return !part.enabled; });
+
+    // Both go when the Sends are hidden.
+    app.click({"Mixer", "button:Sends"});
+    app.wait_gone(value);
+}
+
 TEST_CASE("An LFO is mapped to the mixer, and the mappings are set",
           "[ui][MOD-1][MOD-2][MOD-3][MOD-4][MOD-5][MOD-6][MOD-10][MIX-6]")
 {

@@ -38,19 +38,28 @@ namespace evenflow::app {
 // soloes its track alone; with Shift held it adds to the tracks already
 // soloed.
 //
+// Under these a track's strip has a Send to each Return (UI-31), by the
+// Return's name: its level, and a button that makes it pre-fader and then is
+// lit (SEND-4). "Sends" in Main's strip hides them on all strips at once. They
+// make the strips taller: the view wants that height, and scrolls the strips up
+// and down, all but Main's, where it gets less.
+//
 // What Offsets move shows it (MOD-6): a slider is tinted, with the value it has
-// now beside the name for the volume and beside the slider for the pan, and a
+// now beside the name for the volume and a Send, and beside the slider for the pan, and a
 // Mute button is tinted and says whether the track is muted now. While a
-// modulation Source is picked (MOD-10), each strip's volume, pan and Mute
-// button (MIX-6) are covered by Map buttons, which map the Source to them.
+// modulation Source is picked (MOD-10), each strip's volume, pan, Mute button
+// (MIX-6) and Sends (SEND-3) are covered by Map buttons, which map the Source to
+// them.
 //
 // The models (the Grid's holds what is selected) and the scroll must outlive the view.
 class MixerView final : public juce::Component,
                         private juce::Timer,
+                        private juce::ScrollBar::Listener,
                         private SharedScroll::Listener {
 public:
-    // Matches the height the strips need.
-    static constexpr int preferred_height = 142;
+    // The height the strips need without their Sends, which the view always
+    // gets.
+    static constexpr int min_height = 142;
 
     MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
               SharedScroll& scroll);
@@ -65,12 +74,26 @@ public:
     // sets it.
     std::function<void(const std::string&)> on_message;
 
+    // The height at which the strips show whole, and what is called when that
+    // changes. The window sets it.
+    [[nodiscard]] int wanted_height() const;
+    std::function<void()> on_height_changed;
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
 
 private:
+    struct SendRow {
+        explicit SendRow(engine::TrackId to);
+        engine::TrackId to;
+        juce::Label name; // the Return's
+        juce::Label modulated;
+        juce::TextButton pre{"Post"};
+        ValueSlider level;
+        juce::TextButton map{"Map Send"};
+    };
     struct Strip {
         Strip();
         ValueSlider volume;
@@ -86,22 +109,32 @@ private:
         juce::TextButton map_volume{"Map volume"};
         juce::TextButton map_pan{"Map pan"};
         juce::TextButton map_mute{"Map mute"};
+        std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
 
     void timerCallback() override;
     void scroll_moved() override;
+    void scrollBarMoved(juce::ScrollBar* bar, double new_start) override;
     void sync_strips();
     void show_state();
     void make_strip(Strip& strip, engine::TrackId track);
     static void name_controls(Strip& strip, const juce::String& track);
+    // Gives the strip a row for each of its Sends, and says whether that changed
+    // anything.
+    bool sync_sends(Strip& strip, engine::TrackId track,
+                    const std::vector<MixerModel::SendView>& sends);
+    void make_send(SendRow& row, engine::TrackId track);
+    void show_send(SendRow& row, const MixerModel::SendView& view, const juce::String& track);
     void layout(Strip& strip, int column);
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);
     static void show_mute(Strip& strip, const MixerModel::StripView& view);
     void apply_scroll();
+    void height_changed();
     [[nodiscard]] int view_width() const;
+    void told(const std::string& message) const;
 
     MixerModel& model_;
     GridModel& grid_;
@@ -114,6 +147,10 @@ private:
     std::vector<std::unique_ptr<Strip>> strips_; // the tracks', in order
     std::unique_ptr<Strip> main_;
     juce::TextButton select_main_{"Main"}; // in place of its strip's name
+    juce::TextButton show_sends_{"Sends"};
+    juce::ScrollBar vbar_{true};
+    int scroll_y_ = 0;
+    std::size_t returns_ = 0; // how many Sends each strip has
 };
 
 } // namespace evenflow::app

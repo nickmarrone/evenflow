@@ -20,6 +20,17 @@ constexpr int name_height = 20;
 constexpr int text_box_width = 64;
 constexpr int pan_value_width = 46;
 constexpr int meter_height = 22;
+constexpr int send_name_height = 18;
+constexpr int send_level_height = 22;
+constexpr int send_gap = 5;
+constexpr int send_height = send_gap + send_name_height + send_level_height;
+constexpr int pre_width = 38;
+
+void cover(juce::TextButton& map)
+{
+    map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    map.setMouseClickGrabsKeyboardFocus(false);
+}
 
 } // namespace
 
@@ -64,6 +75,9 @@ MixerView::Strip::Strip()
     pan.setSliderStyle(juce::Slider::LinearHorizontal);
     pan.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
     pan.setTooltip("Pan: negative is left, positive is right (double-click to centre)");
+    // The wheel scrolls the strips, and these come under the pointer as it does.
+    volume.setScrollWheelEnabled(false);
+    pan.setScrollWheelEnabled(false);
     mute.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkorange);
     mute.setTooltip("Silences this track");
     solo.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
@@ -78,9 +92,27 @@ MixerView::Strip::Strip()
     map_pan.setTooltip("Modulates this pan with the Source picked");
     map_mute.setTooltip("Modulates this mute with the Source picked");
     for (juce::TextButton* const map : {&map_volume, &map_pan, &map_mute}) {
-        map->setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
-        map->setMouseClickGrabsKeyboardFocus(false);
+        cover(*map);
     }
+}
+
+MixerView::SendRow::SendRow(engine::TrackId to_return)
+    : to(to_return), level(MixerModel::send_control())
+{
+    name.setFont(juce::FontOptions(12.0f));
+    name.setMinimumHorizontalScale(0.8f);
+    modulated.setFont(juce::FontOptions(12.0f));
+    modulated.setJustificationType(juce::Justification::centredRight);
+    pre.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
+    pre.setTooltip("Post: the Send takes what the volume and pan let through. "
+                   "Pre: it takes what the chain gives, whatever they are");
+    pre.setMouseClickGrabsKeyboardFocus(false);
+    level.setSliderStyle(juce::Slider::LinearHorizontal);
+    level.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, send_level_height);
+    level.setTooltip("How much goes to this Return (double-click for nothing)");
+    level.setScrollWheelEnabled(false);
+    map.setTooltip("Modulates this Send with the Source picked");
+    cover(map);
 }
 
 MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
@@ -109,6 +141,20 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     addAndMakeVisible(select_main_);
     addAndMakeVisible(main_->meter);
     addAndMakeVisible(main_->volume);
+    show_sends_.setTooltip("Shows the strips' Sends to the Returns");
+    show_sends_.setMouseClickGrabsKeyboardFocus(false);
+    show_sends_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
+    show_sends_.setToggleState(true, juce::dontSendNotification);
+    show_sends_.onClick = [this] {
+        show_sends_.setToggleState(!show_sends_.getToggleState(), juce::dontSendNotification);
+        show_state();
+        height_changed();
+    };
+    addAndMakeVisible(show_sends_);
+    vbar_.setAutoHide(false);
+    vbar_.setTitle("Strips");
+    vbar_.addListener(this);
+    addChildComponent(vbar_);
 
     shared_.add(*this);
     sync_strips();
@@ -120,6 +166,28 @@ MixerView::~MixerView()
 {
     stopTimer();
     shared_.remove(*this);
+}
+
+void MixerView::told(const std::string& message) const
+{
+    if (on_message) {
+        on_message(message);
+    }
+}
+
+int MixerView::wanted_height() const
+{
+    return min_height
+           + (show_sends_.getToggleState() ? static_cast<int>(returns_) * send_height : 0);
+}
+
+void MixerView::height_changed()
+{
+    if (on_height_changed) {
+        on_height_changed();
+    }
+    resized(); // also where the window gives it the height it had
+    content_->repaint();
 }
 
 int MixerView::view_width() const
@@ -177,14 +245,9 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
             model_.reset_clip(*at);
         }
     };
-    const auto told = [this](const std::string& message) {
-        if (on_message) {
-            on_message(message);
-        }
-    };
-    s.map_volume.onClick = [this, track, told] { told(modulation_.click_track_volume(track)); };
-    s.map_pan.onClick = [this, track, told] { told(modulation_.click_track_pan(track)); };
-    s.map_mute.onClick = [this, track, told] { told(modulation_.click_track_mute(track)); };
+    s.map_volume.onClick = [this, track] { told(modulation_.click_track_volume(track)); };
+    s.map_pan.onClick = [this, track] { told(modulation_.click_track_pan(track)); };
+    s.map_mute.onClick = [this, track] { told(modulation_.click_track_mute(track)); };
     content_->addAndMakeVisible(s.name);
     content_->addAndMakeVisible(s.meter);
     content_->addAndMakeVisible(s.volume);
@@ -196,6 +259,90 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     content_->addChildComponent(s.map_volume);
     content_->addChildComponent(s.map_pan);
     content_->addChildComponent(s.map_mute);
+}
+
+void MixerView::make_send(SendRow& row, engine::TrackId track)
+{
+    // As for the strip: both tracks are looked up when a control is used.
+    const auto change = [this, track, to = row.to](const auto& set) {
+        const auto at = model_.track_position(track);
+        if (at && model_.track_position(to)) {
+            set(*at);
+        }
+    };
+    row.level.onValueChange = [this, change, &row] {
+        change([&](std::size_t at) {
+            model_.set_send_level(at, row.to,
+                                  MixerModel::volume_from_control(row.level.getValue()),
+                                  row.level.gesture());
+        });
+    };
+    row.pre.onClick = [this, change, &row] {
+        change([&](std::size_t at) {
+            model_.set_send_pre_fader(at, row.to, !row.pre.getToggleState());
+        });
+        show_state();
+    };
+    row.map.onClick = [this, track, to = row.to] { told(modulation_.click_track_send(track, to)); };
+    content_->addChildComponent(row.name);
+    content_->addChildComponent(row.modulated);
+    content_->addChildComponent(row.pre);
+    content_->addChildComponent(row.level);
+    content_->addChildComponent(row.map);
+}
+
+bool MixerView::sync_sends(Strip& strip, engine::TrackId track,
+                           const std::vector<MixerModel::SendView>& sends)
+{
+    if (std::ranges::equal(strip.sends, sends, {}, [](const auto& row) { return row->to; },
+                           &MixerModel::SendView::to)) {
+        return false;
+    }
+    std::vector<std::unique_ptr<SendRow>> rows;
+    for (const MixerModel::SendView& send : sends) {
+        const auto old = std::ranges::find_if(
+            strip.sends, [&send](const auto& row) { return row != nullptr && row->to == send.to; });
+        if (old != strip.sends.end()) {
+            rows.push_back(std::move(*old));
+            continue;
+        }
+        rows.push_back(std::make_unique<SendRow>(send.to));
+        make_send(*rows.back(), track);
+    }
+    strip.sends = std::move(rows);
+    return true;
+}
+
+void MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
+                          const juce::String& track)
+{
+    const auto to = juce::String::fromUTF8(view.name.c_str());
+    const juce::String title = track + " send to " + to;
+    row.name.setText(to, juce::dontSendNotification);
+    row.name.setTitle(title + " name");
+    row.level.setTitle(title);
+    row.modulated.setTitle(title + " now");
+    row.pre.setTitle(title + " pre-fader");
+    row.map.setTitle("Map " + title);
+
+    const bool shown = show_sends_.getToggleState();
+    row.name.setVisible(shown);
+    row.pre.setVisible(shown);
+    row.level.setVisible(shown);
+    row.map.setVisible(shown && modulation_.mapping());
+    row.pre.setToggleState(view.pre_fader, juce::dontSendNotification);
+    row.pre.setButtonText(view.pre_fader ? "Pre" : "Post");
+    row.level.setValue(MixerModel::control_from_volume(view.level_db),
+                       juce::dontSendNotification);
+    show_modulation(row.level, row.modulated, view.modulated, view.driven);
+    if (row.modulated.isVisible()) {
+        row.modulated.setText(view.modulated_level_db
+                                  ? row.level.getTextFromValue(MixerModel::control_from_volume(
+                                        *view.modulated_level_db))
+                                  : juce::String("~"),
+                              juce::dontSendNotification);
+        row.modulated.setVisible(shown);
+    }
 }
 
 void MixerView::sync_strips()
@@ -238,7 +385,7 @@ void MixerView::paint(juce::Graphics& g)
 void MixerView::layout(Strip& strip, int column)
 {
     auto area = juce::Rectangle<int>(layout::column_x(static_cast<std::size_t>(column)), 2,
-                                     layout::column_width, getHeight() - 4)
+                                     layout::column_width, content_->getHeight() - 4)
                     .reduced(4, 2);
     auto name = area.removeFromTop(name_height);
     strip.modulated.setBounds(name.removeFromRight(text_box_width));
@@ -256,6 +403,15 @@ void MixerView::layout(Strip& strip, int column)
     strip.map_mute.setBounds(strip.mute.getBounds());
     buttons.removeFromLeft(4);
     strip.solo.setBounds(buttons);
+    for (const auto& send : strip.sends) {
+        area.removeFromTop(send_gap);
+        auto title = area.removeFromTop(send_name_height);
+        send->pre.setBounds(title.removeFromRight(pre_width));
+        send->modulated.setBounds(title.removeFromRight(text_box_width));
+        send->name.setBounds(title);
+        send->level.setBounds(area.removeFromTop(send_level_height));
+        send->map.setBounds(send->level.getBounds());
+    }
 }
 
 void MixerView::layout_pan(Strip& strip)
@@ -284,7 +440,8 @@ void MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
 void MixerView::resized()
 {
     clip_.setBounds(0, 0, view_width(), getHeight());
-    content_->setSize(layout::content_width(strips_.size()), getHeight());
+    content_->setSize(layout::content_width(strips_.size()),
+                      std::max(wanted_height(), getHeight()));
     for (std::size_t track = 0; track < strips_.size(); ++track) {
         layout(*strips_[track], static_cast<int>(track));
     }
@@ -294,6 +451,12 @@ void MixerView::resized()
     main_->meter.setBounds(main_x + 4, 4 + name_height, layout::column_width - 8, meter_height);
     main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
                             layout::column_width - 8, row_height);
+    show_sends_.setBounds(main_->volume.getBounds().translated(0, row_height + row_gap));
+    vbar_.setBounds(getWidth() - layout::scrollbar_width, 0, layout::scrollbar_width, getHeight());
+    vbar_.setRangeLimits(0.0, content_->getHeight());
+    scroll_y_ = layout::clamp_scroll(scroll_y_, content_->getHeight(), getHeight());
+    vbar_.setCurrentRange(scroll_y_, getHeight(), juce::dontSendNotification);
+    vbar_.setVisible(content_->getHeight() > getHeight());
     shared_.set_x(layout::clamp_scroll(shared_.x(), layout::content_width(strips_.size()),
                                         view_width()));
     apply_scroll();
@@ -307,7 +470,14 @@ void MixerView::apply_scroll()
         shared_.set_x(clamped); // comes back here
         return;
     }
-    content_->setTopLeftPosition(-shared_.x(), 0);
+    content_->setTopLeftPosition(-shared_.x(), -scroll_y_);
+}
+
+void MixerView::scrollBarMoved(juce::ScrollBar*, double new_start)
+{
+    scroll_y_ = layout::clamp_scroll(static_cast<int>(std::lround(new_start)),
+                                     content_->getHeight(), getHeight());
+    apply_scroll();
 }
 
 void MixerView::scroll_moved()
@@ -318,10 +488,18 @@ void MixerView::scroll_moved()
     apply_scroll();
 }
 
-void MixerView::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void MixerView::mouseWheelMove(const juce::MouseEvent& event,
+                               const juce::MouseWheelDetails& wheel)
 {
-    // On the blank parts of the strips: sideways, as the Grid does.
+    // Up and down where there is more than fits, else sideways, as the Grid does.
     constexpr float pixels_per_wheel_unit = 120.0f;
+    if (vbar_.isVisible() && !event.mods.isShiftDown()
+        && std::abs(wheel.deltaY) >= std::abs(wheel.deltaX)) {
+        vbar_.setCurrentRangeStart(
+            vbar_.getCurrentRangeStart()
+            - static_cast<double>(wheel.deltaY * pixels_per_wheel_unit));
+        return;
+    }
     const float delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
     shared_.set_x(layout::clamp_scroll(
         shared_.x() + static_cast<int>(std::lround(-delta * pixels_per_wheel_unit)),
@@ -342,6 +520,8 @@ void MixerView::timerCallback()
 
 void MixerView::show_state()
 {
+    bool sends_changed = false;
+    std::size_t returns = 0;
     for (std::size_t n = 0; n < strips_.size(); ++n) {
         const auto position = model_.track_position(ids_[n]);
         if (!position) {
@@ -384,6 +564,16 @@ void MixerView::show_state()
         strip.map_volume.setVisible(mapping);
         strip.map_pan.setVisible(mapping);
         strip.map_mute.setVisible(mapping);
+        sends_changed |= sync_sends(strip, ids_[n], view.sends);
+        for (std::size_t send = 0; send < view.sends.size(); ++send) {
+            show_send(*strip.sends[send], view.sends[send], name);
+        }
+        returns = view.sends.size();
+    }
+    show_sends_.setEnabled(returns > 0);
+    if (sends_changed || returns != returns_) {
+        returns_ = returns;
+        height_changed();
     }
     select_main_.setToggleState(grid_.selection().kind == GridModel::Selection::Kind::main,
                                 juce::dontSendNotification);

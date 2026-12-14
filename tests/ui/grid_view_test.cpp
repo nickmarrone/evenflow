@@ -151,6 +151,46 @@ TEST_CASE("A Group is added, with a strip and a chain and no clips", "[ui][GRP-1
     wait_tracks(app, {"Audio 1", "Group 1"});
 }
 
+TEST_CASE("A Return is added right of the tracks, with a strip and a chain and no Slots",
+          "[ui][SEND-1][UI-30]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    wait_tracks(app, {"Audio 1", "Return 1"});
+    app.wait_value({"Grid", "track:Return 1"}, "Return");
+    app.wait_value({"Mixer", "Return 1 name"}, "Return 1");
+    CHECK(app.look().find({"Grid", "slot:Return 1, 1"}).empty());
+    CHECK(app.look().find({"Grid", "button:Stop Return 1"}).empty());
+    CHECK(app.look().find({"Grid", "button:Stop Audio 1"}).size() == 1);
+
+    // Tracks go left of it, and it into no Group.
+    add_midi_track(app);
+    wait_tracks(app, {"Audio 1", "MIDI 1", "Return 1"});
+    app.drag_to({"Grid", "track:Audio 1"}, {"Grid", "track:Return 1"});
+    wait_tracks(app, {"MIDI 1", "Audio 1", "Return 1"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Grid", "track:Return 1"}, "ctrl");
+    app.wait_until({"Grid", "track:Return 1"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+    app.press("ctrl+g");
+    app.right_click({"Grid", "track:Return 1"});
+    app.wait_until({"menu item:Group tracks"}, "is off",
+                   [](const Part& part) { return !part.enabled; });
+    app.press("escape");
+    wait_tracks(app, {"MIDI 1", "Audio 1", "Return 1"});
+
+    // Deleted with its Sends as one step.
+    app.click({"Grid", "track:Return 1"});
+    app.wait_for({"Mixer", "slider:Audio 1 send to Return 1"});
+    app.press("delete");
+    wait_tracks(app, {"MIDI 1", "Audio 1"});
+    app.wait_gone({"Mixer", "slider:Audio 1 send to Return 1"});
+    app.press("ctrl+z");
+    wait_tracks(app, {"MIDI 1", "Audio 1", "Return 1"});
+    app.wait_for({"Mixer", "slider:Audio 1 send to Return 1"});
+}
+
 TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped",
           "[ui][GRP-1][GRP-2]")
 {

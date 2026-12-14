@@ -9,7 +9,7 @@
 ## Window
 
 - **UI-30** The Grid shows Groups as columns that can be folded ([GRP-5](02-routing.md)), with their tracks beside them; Returns stand to the right of the tracks, left of Main.
-- **UI-31** Each mixer strip shows the track's Sends, its output, and, on Audio Tracks, its input. Each of these rows can be hidden for all strips at once. Pre-fader Sends look different from post-fader ones.
+- **UI-31** Each mixer strip shows the track's Sends, its output, and, on Audio Tracks, its input. Each of these rows can be hidden for all strips at once. Pre-fader Sends look different from post-fader ones. The controls that hide rows are in Main's strip, and what is hidden is not saved. Strips taller than their place in the window scroll up and down together, Main's staying *(proposed)*.
 - **UI-32** The detail area shows a Stack as a list of its Layers with their strips and zones, the chain of the selected Layer, and the Stack's Macros and Modulators. A path at the top says which Stack in which Stack is shown, and leads back out.
 - **UI-33** Zones of keys, velocities and the Layer Selector are edited by dragging, over a keyboard strip or a ruler, and by typing ([UI-21](../m1/10-ui.md)).
 - **UI-34** Each Modulator has a display of its output over time, with a moving mark; for a per-voice one, a mark for each voice.

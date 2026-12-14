@@ -153,6 +153,7 @@ public:
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
+        mixer_.on_height_changed = [this] { resized(); };
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         problems_.on_media_clicked = [this] {
             juce::PopupMenu menu;
@@ -177,11 +178,17 @@ public:
         transport_bar_.setBounds(area.removeFromTop(48));
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
-        // The Grid and the detail area share what the mixer leaves.
-        const int shared = area.getHeight() - MixerView::preferred_height;
+        // The strips get the height they want, up to a part of the window. The
+        // Grid and the detail area share what they leave.
+        const int mixer_height = std::clamp(
+            mixer_.wanted_height(), MixerView::min_height,
+            std::max(MixerView::min_height,
+                     std::min(area.getHeight() * 2 / 5,
+                              area.getHeight() - DetailArea::min_height - min_grid_height)));
+        const int shared = area.getHeight() - mixer_height;
         detail_.setBounds(area.removeFromBottom(std::max(
             DetailArea::min_height, std::min(shared * 11 / 20, shared - min_grid_height))));
-        mixer_.setBounds(area.removeFromBottom(MixerView::preferred_height));
+        mixer_.setBounds(area.removeFromBottom(mixer_height));
         grid_.setBounds(area);
     }
 
@@ -600,7 +607,7 @@ public:
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
             info.addDefaultKeypress('g', command);
-            info.setActive(kind == Kind::track);
+            info.setActive(session_ && session_->grid().can_group());
             break;
         case ungroup_command:
             info.setInfo("Ungroup", "Removes the selected Group and keeps its tracks", "Edit", 0);

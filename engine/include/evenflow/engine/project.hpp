@@ -971,8 +971,9 @@ public:
     void set_amount_strength(AmountId amount, double strength);
     // Makes the Amount a Range mapping between these, in the Destination's own
     // units (MOD-3, see ModulationAmount::minimum). A volume above +6 dB is
-    // taken as +6 dB, and a Send's level above 0 dB as 0 dB. Throws std::invalid_argument also if another Amount is
-    // the Destination's Range mapping already: it has at most one (MOD-5).
+    // taken as +6 dB, and a Send's level above 0 dB as 0 dB. Throws
+    // std::invalid_argument also if another Amount is the Destination's Range
+    // mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
     // How the Amount bends its Source's output, from -1 to +1 (MOD-4), and
     // whether it takes it as unipolar (MOD-16). Both stay when the mode changes.
