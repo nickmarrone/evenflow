@@ -302,7 +302,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         for (TrackNode& track : current->tracks()) {
             report_missing(track.chain);
         }
-        report_missing(current->main_node().chain);
+        report_missing(current->main().chain);
     }
 
     if (capacity != 0) {

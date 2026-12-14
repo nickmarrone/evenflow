@@ -495,6 +495,24 @@ struct CvLevelNode {
     DestinationValues::Index level = 0;
 };
 
+// Main in a graph (MIX-7): what the tracks in no Group, the Groups and the Returns add
+// up to goes through its chain, then its volume. Only the graph in play has its Main
+// in use, on what all the graphs add to the sum, so what an edit removed fades out
+// through it.
+struct MainNode {
+    MixPlace place;
+    // How many frames late the sum is that goes into the chain (LAT-1).
+    std::size_t input_latency = 0;
+    Chain chain;
+    // After the chain: makes up for what its plugins that are skipped report (TRK-3),
+    // so switching one moves nothing.
+    DelayLine<2> delay;
+    // Its volume as a linear gain, which the UI thread sets at any time
+    // (RenderGraph::set_mixer()), and where that is on its way there.
+    std::atomic<double> gain{1.0};
+    GainRamp ramp;
+};
+
 class RenderGraph {
 public:
     // Compiles the Project's tracks and clips; each clip plays the audio
@@ -517,8 +535,7 @@ public:
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
     bool routed_alone = false;
-    // Main, as the end of the routes.
-    [[nodiscard]] TrackNode& main_node() noexcept EVENFLOW_REALTIME { return main_; }
+    [[nodiscard]] MainNode& main() noexcept EVENFLOW_REALTIME { return main_; }
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
@@ -734,9 +751,7 @@ private:
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
-    // Main as far as it is like a track: only its chain, its delay and its place in
-    // the mix are used.
-    TrackNode main_;
+    MainNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
@@ -752,8 +767,6 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
-    std::atomic<double> main_gain_{1.0};
-    GainRamp main_ramp_;
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no

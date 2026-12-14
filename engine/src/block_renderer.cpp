@@ -187,8 +187,8 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     }
     // Main's effects need the whole sum, so they come after it (MIX-7).
     if (current != nullptr) {
-        TrackNode& main = current->main_node();
-        add_inputs(main, left, right, frames);
+        MainNode& main = current->main();
+        add_inputs(main.place, left, right, frames);
         main.chain.begin(current->chain_block(left, right, first, frames, fade_frames_));
         if (main.chain.needs_rounds()) {
             performance_.end_phase(BlockPhase::main);
