@@ -75,7 +75,6 @@ struct Played {
 // the device stops and starts with other blocks, and it all ends in mid-play.
 Played play_project(std::size_t threads)
 {
-    constexpr std::uint32_t rate = 48000;
     constexpr std::size_t track_count = 6;
     const evenflow::test::TempFolder sources;
     const evenflow::test::TempFolder folder;
