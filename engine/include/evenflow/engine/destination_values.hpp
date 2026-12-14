@@ -34,6 +34,9 @@
 //  - A Source's output is read as late as the audio is at the Destination, so the
 //    two line up whatever latency is compensated (MOD-14). The control is not
 //    late. What moves an Amount's strength is as late as what that Amount moves.
+//  - Where the audio of one Destination is needed at several latenesses, it has a
+//    reading for each (add_reading()): a Destination of the same name with the same
+//    control and the same Amounts, in its own time (LAT-4).
 
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -162,6 +165,11 @@ public:
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
+    // Another reading of a Destination added before, with a lateness of its own.
+    // `reading`, which is not 0, tells it from the others of that Destination: across
+    // an edit it goes on from the one with the same number or, if there was none, from
+    // the Destination itself.
+    Index add_reading(Index destination, std::uint64_t reading);
     // How many frames after its musical time the audio gets to the Destination; 0
     // until set. Before connect().
     void set_lateness(Index destination, std::size_t frames);
@@ -172,7 +180,7 @@ public:
     // Audio thread.
 
     // The control's value, which is the Base Value without a Range mapping, from
-    // the next run() on, in the Destination's units.
+    // the next run() on, in the Destination's units; also for its further readings.
     void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
     // What the Source puts out in the frames of the next run(), one value each;
     // read by then. Without it, the Source stays where it last was.
@@ -189,6 +197,8 @@ public:
     [[nodiscard]] bool unmodulated(Index destination) const noexcept EVENFLOW_REALTIME;
     // The value over the frames last run; good until the next run().
     [[nodiscard]] DestinationBlock at(Index destination) const noexcept EVENFLOW_REALTIME;
+    // The value at the last frame run.
+    [[nodiscard]] double last(Index destination) const noexcept EVENFLOW_REALTIME;
     // Goes on from where `previous`, which an edit replaces, is: the Sources
     // from their place in their cycles, and each Destination that was there
     // from its value.
@@ -293,6 +303,10 @@ private:
     struct Destination {
         ModulationDestination id;
         DestinationRange range;
+        // Which Destination has its control: itself, or the one it is a reading of,
+        // and which one of those (add_reading()).
+        Index control = 0;
+        std::uint64_t reading = 0;
         std::size_t lateness = 0; // of the audio there, in frames
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
@@ -312,7 +326,11 @@ private:
         void take_over_from(const Destination& previous) noexcept EVENFLOW_REALTIME;
     };
 
-    void connect_one(const ModulationAmount& amount);
+    // That reading of the Destination with this id, or destinations_.size().
+    [[nodiscard]] Index find_reading(const ModulationDestination& id,
+                                     std::uint64_t reading) const noexcept;
+    // Has the Amount move a Destination, or a reading of one.
+    void connect_to(Index destination, const ModulationAmount& amount);
     // Puts each Destination after the strengths that it needs, but where a loop
     // closes.
     void put_in_order();
