@@ -89,6 +89,8 @@ double checked_volume(double volume_db)
 Project::Project(std::filesystem::path folder, std::size_t scene_count, MediaServices services)
     : folder_(std::move(folder)), services_(std::move(services))
 {
+    main_.id = main_track;
+    main_.name = "Main";
     for (std::size_t n = 0; n < scene_count; ++n) {
         scenes_.push_back(Scene{.id = SceneId{new_id()}, .name = {}, .colour = std::nullopt});
     }
@@ -147,7 +149,7 @@ bool Project::any_solo() const noexcept
 
 void Project::set_main_volume(double volume_db)
 {
-    main_volume_db_ = checked_volume(volume_db);
+    main_.mixer.volume_db = checked_volume(volume_db);
 }
 
 void Project::take_mixer_from(const Project& other) noexcept
@@ -160,7 +162,7 @@ void Project::take_mixer_from(const Project& other) noexcept
             }
         }
     }
-    main_volume_db_ = other.main_volume_db_;
+    main_.mixer = other.main_.mixer;
 }
 
 TrackId Project::add_audio_track(std::string name)
@@ -421,6 +423,16 @@ bool has_voice(const std::vector<Track>& tracks, DeviceId id, std::size_t voice)
 
 } // namespace
 
+const Track* Project::track_with(DeviceId device) const noexcept
+{
+    if (main_.device(device) != nullptr) {
+        return &main_;
+    }
+    const auto found = std::ranges::find_if(
+        tracks_, [device](const Track& track) { return track.device(device) != nullptr; });
+    return found == tracks_.end() ? nullptr : &*found;
+}
+
 bool Project::has(const ModulationSource& source) const noexcept
 {
     if (const auto* const voice = std::get_if<VoiceSource>(&source)) {
@@ -456,10 +468,8 @@ bool Project::has(const ModulationDestination& destination) const noexcept
     }
     // The plugin alone knows its parameters, and it may not be installed here.
     if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
-        return std::ranges::any_of(tracks_, [moved](const Track& track) {
-            const Device* const device = track.device(moved->device);
-            return device != nullptr && std::holds_alternative<PluginDevice>(*device);
-        });
+        const Track* const track = track_with(moved->device);
+        return track != nullptr && track->device<PluginDevice>(moved->device) != nullptr;
     }
     if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
         return has_voice(tracks_, pitch->device, pitch->voice);
@@ -624,6 +634,12 @@ bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 
 } // namespace
 
+bool goes_on_main(const Device& device) noexcept
+{
+    const auto* const plugin = std::get_if<PluginDevice>(&device);
+    return plugin != nullptr && plugin->role == PluginRole::effect;
+}
+
 const Device* Track::device(DeviceId wanted) const noexcept
 {
     const auto found = std::ranges::find(devices, wanted, id_of);
@@ -651,29 +667,43 @@ std::vector<const PluginDevice*> Track::effects() const
     return plugins;
 }
 
+std::vector<Device>& Project::devices_on(TrackId track)
+{
+    return track == main_track ? main_.devices : find_track(tracks_, track).devices;
+}
+
+const std::vector<Device>& Project::devices_on(TrackId track) const
+{
+    return track == main_track ? main_.devices : find_track(tracks_, track).devices;
+}
+
 const Device& Project::device(TrackId track, DeviceId device) const
 {
-    const auto& devices = find_track(tracks_, track).devices;
+    const auto& devices = devices_on(track);
     return devices[place_of(devices, device)];
 }
 
 DeviceId Project::add_device(TrackId track, Device device)
 {
-    Track& target = find_track(tracks_, track);
+    std::vector<Device>& devices = devices_on(track);
     check_settings(device);
     const bool as_instrument = takes_instrument_position(device);
-    if (as_instrument && target.kind != TrackKind::midi) {
+    if (track == main_track) {
+        if (!goes_on_main(device)) {
+            throw std::invalid_argument("Project: only audio effects go on Main");
+        }
+    } else if (as_instrument && find_track(tracks_, track).kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
     }
     const DeviceId id{new_id()};
     set_id(device, id);
     if (!as_instrument) {
-        target.devices.push_back(std::move(device));
-    } else if (instrument_position_taken(target.devices)) {
-        target.devices.front() = std::move(device);
+        devices.push_back(std::move(device));
+    } else if (instrument_position_taken(devices)) {
+        devices.front() = std::move(device);
         drop_loose_amounts();
     } else {
-        target.devices.insert(target.devices.begin(), std::move(device));
+        devices.insert(devices.begin(), std::move(device));
     }
     return id;
 }
@@ -702,14 +732,14 @@ DeviceId Project::add_plugin_effect(TrackId track, const PluginInfo& plugin)
 
 void Project::remove_device(TrackId track, DeviceId device)
 {
-    auto& devices = find_track(tracks_, track).devices;
+    auto& devices = devices_on(track);
     devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(place_of(devices, device)));
     drop_loose_amounts();
 }
 
 void Project::remove_instrument(TrackId track)
 {
-    auto& devices = find_track(tracks_, track).devices;
+    auto& devices = devices_on(track);
     if (instrument_position_taken(devices)) {
         devices.erase(devices.begin());
         drop_loose_amounts();
@@ -718,7 +748,7 @@ void Project::remove_instrument(TrackId track)
 
 void Project::move_device(TrackId track, DeviceId device, std::size_t index)
 {
-    auto& devices = find_track(tracks_, track).devices;
+    auto& devices = devices_on(track);
     const std::size_t from = place_of(devices, device);
     if (takes_instrument_position(devices[from])) {
         return;
@@ -729,7 +759,7 @@ void Project::move_device(TrackId track, DeviceId device, std::size_t index)
 
 void Project::replace_device(TrackId track, DeviceId device, Device changed)
 {
-    auto& devices = find_track(tracks_, track).devices;
+    auto& devices = devices_on(track);
     Device& now = devices[place_of(devices, device)];
     if (id_of(changed) != device
         || takes_instrument_position(changed) != takes_instrument_position(now)) {
@@ -1665,7 +1695,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.tempo_ = tempo_;
     shot.time_signature_ = time_signature_;
     shot.launch_quantization_ = launch_quantization_;
-    shot.main_volume_db_ = main_volume_db_;
+    shot.main_ = main_;
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
     shot.next_id_ = next_id_;
@@ -1741,7 +1771,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     tempo_ = snapshot.tempo_;
     time_signature_ = snapshot.time_signature_;
     launch_quantization_ = snapshot.launch_quantization_;
-    main_volume_db_ = snapshot.main_volume_db_;
+    main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
     unmade_id_ = std::max(unmade_id_, next_id_);
@@ -1752,7 +1782,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
         || a.launch_quantization_ != b.launch_quantization_
-        || a.main_volume_db_ != b.main_volume_db_ || a.modulators_ != b.modulators_
+        || a.main_ != b.main_ || a.modulators_ != b.modulators_
         || a.amounts_ != b.amounts_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
@@ -1814,7 +1844,8 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
     std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
                         + tracks_.capacity() * sizeof(tracks_.front())
                         + modulators_.capacity() * sizeof(Lfo)
-                        + amounts_.capacity() * sizeof(ModulationAmount);
+                        + amounts_.capacity() * sizeof(ModulationAmount) + bytes_of(main_)
+                        - sizeof(Track); // in the snapshot itself
     for (const Scene& scene : scenes_) {
         bytes += bytes_of(scene.name);
     }

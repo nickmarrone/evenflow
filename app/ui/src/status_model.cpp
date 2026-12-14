@@ -175,10 +175,10 @@ void StatusModel::sync_crashed_plugins(const engine::Engine& engine, const engin
                           + ": they are silent until they are reloaded. Click to reload them";
     if (crashed.size() == 1) {
         std::string name = "A plugin";
-        for (const engine::Track& track : project.tracks()) {
-            if (const auto* const plugin = track.device<engine::PluginDevice>(crashed.front())) {
-                name = plugin->name;
-            }
+        const engine::Track* const track = project.track_with(crashed.front());
+        if (const auto* const plugin =
+                track != nullptr ? track->device<engine::PluginDevice>(crashed.front()) : nullptr) {
+            name = plugin->name;
         }
         message = name + " " + why + ": it is silent until it is reloaded. Click to reload it";
     }

@@ -96,6 +96,69 @@ TEST_CASE("Effects are added, moved, switched off and removed",
     CHECK(caption(app, "Effect 1") == "Effect: " + latent);
 }
 
+TEST_CASE("Effects are put on Main from the mixer",
+          "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true}};
+    const Path main{"Mixer", "button:Main"};
+    app.click({"Grid", "track:Audio 1"});
+    CHECK_FALSE(app.part(main).on);
+    app.click(main);
+    wait_on(app, main);
+    app.wait_value({"Chain", "Track"}, "Main");
+    // Main takes effects only.
+    CHECK(app.part({"Chain", "+ Effect..."}).enabled);
+    CHECK_FALSE(app.part({"Chain", "+ CV level"}).enabled);
+    CHECK_FALSE(app.part({"Chain", "+ Clock"}).enabled);
+    app.press("delete"); // there is nothing of the Grid to delete
+    app.press("ctrl+d");
+
+    const std::string latent = "Evenflow Test Latent Effect";
+    app.click({"Chain", "+ Effect..."});
+    app.pick({test_effect + " (CLAP)"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + test_effect);
+    app.click({"Chain", "+ Effect..."});
+    app.pick({latent + " (CLAP)"});
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Effect: " + latent);
+    app.click({"Chain", "component:Effect 2", "Move earlier"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + latent);
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", "component:Effect 2"});
+    CHECK(caption(app, "Effect 1") == "Effect: " + test_effect);
+
+    // It changes what Main sends out, not what the track plays.
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    launch(app, {"Grid", "slot:Audio 1, 2"});
+    const Path track_level{"Mixer", "Audio 1 level", "meter:Peak"};
+    const Path main_level{"Mixer", "Main level", "meter:Peak"};
+    const auto sounds = [](const Part& part) { return part.value != "silent"; };
+    app.wait_until(main_level, "shows the tone", sounds);
+    app.click(main);
+    app.click({"Chain", "component:Effect 1", "Parameters..."});
+    const std::string title = "Main: " + test_effect;
+    app.wait_for({"window:Parameters"});
+    app.move_window(title, {50, 50});
+    app.set({"window:Parameters", "component:Gain", "slider:Value"}, "-60");
+    app.close_window(title);
+    app.wait_until(main_level, "is 60 dB quieter", [](const Part& part) {
+        return part.value == "silent" || std::stod(part.value) < -60.0;
+    });
+    CHECK(app.value(track_level) != "silent");
+    const Path power{"Chain", "component:Effect 1", "Power"};
+    app.click(power);
+    app.wait_value(power, "Off");
+    app.wait_until(main_level, "shows the tone again", [](const Part& part) {
+        return part.value != "silent" && std::stod(part.value) > -60.0;
+    });
+
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    wait_off(app, main);
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1"}));
+}
+
 TEST_CASE("A device just added is in sight", "[ui][UI-4]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};

@@ -26,6 +26,7 @@ add_executable(evenflow_tests
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/history_model_test.cpp
+    app/main_chain_test.cpp
     app/media_relink_test.cpp
     app/meter_model_test.cpp
     app/midi_monitor_test.cpp
@@ -120,6 +121,7 @@ add_executable(evenflow_tests
     engine/path_text_test.cpp
     engine/performance_monitor_test.cpp
     engine/plugin_effect_test.cpp
+    engine/main_effects_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_file_test.cpp
@@ -145,6 +147,7 @@ add_executable(evenflow_tests
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp
     plugins/latency_compensation_test.cpp
+    plugins/main_effects_playback_test.cpp
     plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp

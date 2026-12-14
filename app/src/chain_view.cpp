@@ -21,6 +21,7 @@ namespace {
 
 constexpr int refreshes_per_second = 5;
 constexpr int left_width = 168;
+constexpr const char* select_hint = "Select a track, or Main, to see its chain.";
 constexpr int add_width = 190;
 constexpr int row_height = 24;
 constexpr int parameters_width = 100;
@@ -800,7 +801,7 @@ public:
     EffectCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
         : Card(owner, target), device_(device)
     {
-        add_button(remove_, "Takes this effect off the track");
+        add_button(remove_, "Takes this effect out of the chain");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
         add_button(parameters_, "Lists the effect's parameters, to search and change them");
         parameters_.onClick = [this] {
@@ -1316,7 +1317,6 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     keep_focus_away(viewport_);
     addAndMakeVisible(viewport_);
 
-    add_effect_.setTooltip("Adds an audio effect at the end of this track's chain");
     add_effect_.onClick = [this] { show_effects(add_effect_); };
     add_cv_.setTooltip("Adds a device that sends a voltage to a CV output");
     add_cv_.onClick = [this] {
@@ -1371,7 +1371,7 @@ void ChainView::refresh()
     ChainModel::View view = model_.view();
     juce::String added;
     if (view.shown != view_.shown || view.target != view_.target) {
-        message_.clear(); // what was said was about another track
+        message_.clear(); // what was said was about another chain
     } else {
         added = added_card(view_, view);
     }
@@ -1379,11 +1379,14 @@ void ChainView::refresh()
     add_effect_.setEnabled(view_.shown && view_.takes_effects);
     add_effect_.setTooltip(view_.shown && !view_.takes_effects
                                ? "Audio effects follow the Instrument: choose one first"
-                               : "Adds an audio effect at the end of this track's chain");
-    add_cv_.setEnabled(view_.shown);
-    add_clock_.setEnabled(view_.shown);
-    strip_->set_hint(view_.shown ? "No devices yet. Add an audio effect, a CV level device or a clock."
-                                 : "");
+                               : "Adds an audio effect at the end of this chain");
+    add_cv_.setEnabled(view_.takes_cv_devices);
+    add_clock_.setEnabled(view_.takes_cv_devices);
+    strip_->set_hint(!view_.shown            ? ""
+                     : view_.takes_cv_devices ? "No devices yet. Add an audio effect, a CV level "
+                                                "device or a clock."
+                                              : "No effects yet. Those added here process all "
+                                                "the tracks together.");
     const std::string structure = structure_of(view_);
     if (structure != structure_) {
         structure_ = structure;
@@ -1431,7 +1434,7 @@ void ChainView::paint(juce::Graphics& g)
     if (!view_.shown) {
         g.setFont(juce::FontOptions(13.0f));
         g.setColour(juce::Colours::grey);
-        g.drawFittedText("Select a track to see its chain.", area, juce::Justification::topLeft, 3);
+        g.drawFittedText(select_hint, area, juce::Justification::topLeft, 3);
         return;
     }
     g.setFont(juce::FontOptions(14.0f, juce::Font::bold));
@@ -1443,7 +1446,10 @@ void ChainView::paint(juce::Graphics& g)
         g.drawFittedText(juce::String(message_), area, juce::Justification::topLeft, 3, 1.0f);
     } else {
         g.setColour(juce::Colours::grey);
-        g.drawText(view_.takes_instrument ? "MIDI Track" : "Audio Track", area,
+        g.drawText(view_.takes_instrument   ? "MIDI Track"
+                   : view_.takes_cv_devices ? "Audio Track"
+                                            : "All the tracks together",
+                   area,
                    juce::Justification::topLeft, true);
     }
 }
@@ -1454,7 +1460,7 @@ std::vector<PaintedPart> ChainView::painted_parts() const
     if (!view_.shown) {
         return {{.role = "text",
                  .name = "Hint",
-                 .value = "Select a track to see its chain.",
+                 .value = select_hint,
                  .bounds = area}};
     }
     std::vector<PaintedPart> parts;

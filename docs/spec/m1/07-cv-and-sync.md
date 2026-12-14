@@ -10,7 +10,7 @@ CV leaves the computer through DC-coupled outputs of the audio interface. Milest
 - **CV-4** A requested voltage beyond what the calibrated output can produce is clamped, and the output shows that it is clipping.
 - **CV-5** CV is written at the audio sample rate, sample-accurately, with no smoothing, filtering or dither added after the device that produces it.
 - **CV-6** CV reaches the output at the same moment as audio produced for the same musical time: latency compensation treats CV paths like audio paths.
-  - *Detail (proposed).* The notes, clocks and modulation of a CV output device are all as late as the tracks ([LAT-2](01-engine-and-audio-io.md)), but a CV modulation device's level control acts at once, as a track's volume does. When the audio engine stops, nothing still waiting is played: every CV output goes to 0 V at once ([CV-7](#cv-outputs)), and the MIDI notes that are sounding end at once.
+  - *Detail (proposed).* The notes, clocks and modulation of a CV output device are all as late as Main's sound ([LAT-2](01-engine-and-audio-io.md)), but a CV modulation device's level control acts at once, as a track's volume does. When the audio engine stops, nothing still waiting is played: every CV output goes to 0 V at once ([CV-7](#cv-outputs)), and the MIDI notes that are sounding end at once.
 - **CV-7** When the audio engine stops or the device is removed, gates go to 0 V at once; pitch and modulation outputs hold their last value until the engine stops, then go to 0 V.
 
 ## Pitch and gate device
