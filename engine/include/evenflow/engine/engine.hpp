@@ -44,11 +44,11 @@ struct TrackNode;
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct ClipCommand {
-    enum class Kind : std::uint8_t { launch, stop, launch_scene };
+    enum class Kind : std::uint8_t { launch, stop, launch_scene, launch_group };
     Kind kind = Kind::launch;
     TrackId track{};
     ClipId clip{};
-    SceneId scene{}; // for launch_scene
+    SceneId scene{}; // for launch_scene and launch_group, whose `track` is the Group
 };
 
 // A note to preview on its way from the UI thread to the audio thread (used
@@ -447,8 +447,13 @@ public:
     // many commands are waiting (nothing is sent).
     bool launch_scene(SceneId scene) noexcept;
 
+    // The same for the tracks in the Group `group`, and in the Groups in it, and
+    // no others (GRP-6). Ignored if there is no such Group.
+    bool launch_group(TrackId group, SceneId scene) noexcept;
+
     // Stops the clip `track` is playing at the next boundary of the
-    // Project's launch quantization (GRID-3), in place of a pending launch.
+    // Project's launch quantization (GRID-3), in place of a pending launch; a
+    // Group's tracks all at once (GRP-6).
     // Returns false if too many commands are waiting.
     bool stop_track(TrackId track) noexcept;
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Launching a Scene: every clip in its row starts on the same sample, and an
-// empty Slot stops its track at that boundary (GRID-10, GRID-11), rendered
-// offline through the engine.
+// empty Slot stops its track at that boundary (GRID-10, GRID-11), and the same
+// for the tracks of one Group (GRP-6), rendered offline through the engine.
 
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
@@ -46,6 +46,14 @@ const AudioFormat stereo{.sample_rate = static_cast<double>(sample_rate),
 // At 120 BPM in 4/4 a bar is exactly 96 000 samples.
 constexpr std::uint64_t bar_frames = 96'000;
 constexpr std::size_t settled = 480; // every fade is over
+
+// A Group of these tracks that leaves their level as it is.
+TrackId unity_group(Project& project, const std::vector<TrackId>& tracks, const std::string& name)
+{
+    const TrackId group = project.group_tracks(tracks, name);
+    project.set_track_volume(group, evenflow::test::centre_compensation_db);
+    return group;
+}
 
 std::size_t first_sound(const std::vector<float>& samples)
 {
@@ -182,4 +190,75 @@ TEST_CASE("A Scene is found by its id after it moves; an unknown id is ignored",
     REQUIRE(grid.engine.launch_scene(SceneId{9999}));
     const auto played = grid.render_until(bar_frames + 1000);
     CHECK(played[0] == Catch::Approx(1.0).margin(1e-6));
+}
+
+TEST_CASE("A Group's Slot launches the Slots of its tracks on the same sample, and no others",
+          "[engine][GRP-6]")
+{
+    SceneGrid grid;
+    // Outer {Audio 1, Inner {Audio 2, Audio 3}}, Audio 4
+    const TrackId inner = unity_group(grid.project, {grid.tracks[1], grid.tracks[2]}, "Inner");
+    const TrackId outer = unity_group(grid.project, {grid.tracks[0], inner}, "Outer");
+    // Audio 3 has nothing in the Scene launched, and Audio 4 plays on.
+    const ClipId third = grid.import(2, 0, "third", 400'000, 0.25f);
+    const ClipId fourth = grid.import(3, 0, "fourth", 900'000, 0.5f);
+    grid.project.remove_clip(grid.tracks[2], 1);
+    grid.project.set_clip_launch_quantization(grid.tracks[1], 1, LaunchQuantization::none());
+    grid.start();
+    const SceneId scene = grid.project.scenes()[1].id;
+
+    SECTION("a Group in it is launched with it")
+    {
+        REQUIRE(grid.engine.launch_clip(grid.tracks[2], third));
+        REQUIRE(grid.engine.launch_clip(grid.tracks[3], fourth));
+        (void)grid.render_until(bar_frames + 500);
+        REQUIRE(grid.engine.launch_group(outer, scene));
+        const auto before = grid.render_until(2 * bar_frames);
+        CHECK(before.back() == Catch::Approx(0.75).margin(1e-6));
+        CHECK(grid.engine.playback(grid.tracks[0]).pending == grid.clips[0]);
+        CHECK(grid.engine.playback(grid.tracks[1]).pending == grid.clips[1]);
+        CHECK_FALSE(grid.engine.playback(grid.tracks[3]).pending);
+        const auto after = grid.render_until(2 * bar_frames + 2000);
+        // Audio 3 fades out, and the others start on the line.
+        CHECK(after[0] > 0.99f);
+        CHECK(after[settled] == Catch::Approx(0.8).margin(1e-6));
+        CHECK_FALSE(grid.engine.playback(grid.tracks[2]).clip);
+        CHECK(grid.engine.playback(grid.tracks[3]).clip == fourth);
+    }
+    SECTION("the one around it is not")
+    {
+        (void)grid.render_until(1000);
+        REQUIRE(grid.engine.launch_group(inner, scene));
+        const auto out = grid.render_until(bar_frames + 1000);
+        CHECK(first_sound(out) == bar_frames - 1000);
+        CHECK(out[bar_frames - 1000] == Catch::Approx(0.2).margin(1e-6));
+        CHECK_FALSE(grid.engine.playback(grid.tracks[0]).clip);
+    }
+    SECTION("what is not there is ignored")
+    {
+        REQUIRE(grid.engine.launch_group(TrackId{9999}, scene));
+        REQUIRE(grid.engine.launch_group(outer, SceneId{9999}));
+        const auto out = grid.render_until(bar_frames + 1000);
+        CHECK(first_sound(out) == out.size());
+    }
+}
+
+TEST_CASE("A Group's stop control stops all of its tracks at the boundary", "[engine][GRP-6]")
+{
+    SceneGrid grid;
+    const TrackId inner = unity_group(grid.project, {grid.tracks[1]}, "Inner");
+    const TrackId outer = unity_group(grid.project, {grid.tracks[0], inner}, "Outer");
+    for (std::size_t t = 0; t < 4; ++t) {
+        grid.clips[t] = grid.import(t, 1, "long" + std::to_string(t), 900'000, 0.125f);
+    }
+    grid.start();
+    REQUIRE(grid.engine.launch_scene(grid.project.scenes()[1].id));
+    (void)grid.render_until(bar_frames + 500);
+    REQUIRE(grid.engine.stop_track(outer));
+    CHECK(grid.render_until(2 * bar_frames).back() == Catch::Approx(0.5).margin(1e-6));
+    CHECK(grid.render_until(2 * bar_frames + 2000).back() == Catch::Approx(0.25).margin(1e-6));
+    CHECK_FALSE(grid.engine.playback(grid.tracks[0]).clip);
+    CHECK_FALSE(grid.engine.playback(grid.tracks[1]).clip);
+    CHECK(grid.engine.playback(grid.tracks[2]).clip == grid.clips[2]);
+    CHECK(grid.engine.playback(grid.tracks[3]).clip == grid.clips[3]);
 }

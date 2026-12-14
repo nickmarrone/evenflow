@@ -343,7 +343,7 @@ constexpr std::string_view kind_name(TrackKind kind) noexcept
     return {};
 }
 
-Value track_value(const Track& track, const std::vector<Scene>& scenes)
+Value track_value(const Track& track, bool folded, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
     value.add("id", id_value(track.id));
@@ -351,6 +351,10 @@ Value track_value(const Track& track, const std::vector<Scene>& scenes)
     // The Group it is in, only when it is in one (GRP-1).
     if (track.group) {
         value.add("group", id_value(*track.group));
+    }
+    // Only when it is (GRP-5).
+    if (folded) {
+        value.add("folded", Value::boolean(true));
     }
     value.add("name", Value::string(track.name));
     value.add("colour", colour_value(track.colour));
@@ -914,6 +918,12 @@ struct ProjectFileAccess {
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
             check_group(track, project.tracks_);
+            if (track.find("folded") != nullptr && boolean(track, "folded")) {
+                if (project.tracks_.back().kind != TrackKind::group) {
+                    invalid(member(track, "folded"), "only a Group is folded");
+                }
+                project.folded_.push_back(project.tracks_.back().id);
+            }
         }
         read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
@@ -1482,7 +1492,7 @@ std::string project_document(const Project& project)
     }
     Value& tracks = root.add("tracks", Value::array());
     for (const Track& track : project.tracks()) {
-        tracks.push(track_value(track, project.scenes()));
+        tracks.push(track_value(track, project.is_folded(track.id), project.scenes()));
     }
     // The Project's own Modulators (LFO-1), only when it has some.
     add_modulators(root, project.modulators());

@@ -821,6 +821,15 @@ bool Engine::launch_scene(SceneId scene) noexcept
         ClipCommand{.kind = ClipCommand::Kind::launch_scene, .scene = scene});
 }
 
+bool Engine::launch_group(TrackId group, SceneId scene) noexcept
+{
+    if (!transport_.play_for_launch()) {
+        return false;
+    }
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::launch_group, .track = group, .scene = scene});
+}
+
 bool Engine::stop_track(TrackId track) noexcept
 {
     return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::stop, .track = track});
@@ -949,6 +958,9 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
     case ClipCommand::Kind::launch: graph->launch_clip(command.track, command.clip, asked); break;
     case ClipCommand::Kind::stop: graph->stop_track(command.track, asked); break;
     case ClipCommand::Kind::launch_scene: graph->launch_scene(command.scene, asked); break;
+    case ClipCommand::Kind::launch_group:
+        graph->launch_group(command.track, command.scene, asked);
+        break;
     }
 }
 

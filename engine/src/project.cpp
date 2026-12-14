@@ -314,6 +314,32 @@ void Project::ungroup(TrackId group)
     drop_loose_amounts();
 }
 
+void Project::set_folded(TrackId group, bool folded)
+{
+    if (tracks_[position_of(group)].kind != TrackKind::group) {
+        throw std::invalid_argument("Project: only a Group can be folded");
+    }
+    std::erase(folded_, group);
+    if (folded) {
+        folded_.push_back(group);
+    }
+}
+
+bool Project::is_folded(TrackId group) const
+{
+    return std::ranges::find(folded_, group) != folded_.end();
+}
+
+std::vector<std::size_t> Project::shown_tracks() const
+{
+    std::vector<std::size_t> shown;
+    for (std::size_t position = 0; position < tracks_.size();
+         position = is_folded(tracks_[position].id) ? track_end(position) : position + 1) {
+        shown.push_back(position);
+    }
+    return shown;
+}
+
 TrackId Project::add_track(TrackKind kind, std::string name)
 {
     const TrackId id{new_id()};
@@ -379,6 +405,9 @@ TrackId Project::duplicate_track(TrackId track)
         const TrackId original = copy.id;
         copy.id = TrackId{new_id()};
         tracks.emplace_back(original, copy.id);
+        if (is_folded(original)) {
+            folded_.push_back(copy.id);
+        }
         // A Group comes before what it holds, so it has its copy by now. The
         // first copy stays in the Group that its original is in.
         if (copy.group) {

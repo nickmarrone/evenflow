@@ -1216,13 +1216,27 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> as
 
 void RenderGraph::stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
-    if (TrackNode* const node = find(track)) {
-        node->playing.player.stop(asked, project_step_);
+    for (TrackNode& node : tracks_) {
+        if (node.is_or_is_in(track)) {
+            node.playing.player.stop(asked, project_step_);
+        }
     }
 }
 
 void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcept
     EVENFLOW_REALTIME
+{
+    launch_row(scene, std::nullopt, asked);
+}
+
+void RenderGraph::launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
+{
+    launch_row(scene, group, asked);
+}
+
+void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
+                             std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
     for (const SceneNode& node : scenes_) {
         if (node.id != scene) {
@@ -1230,6 +1244,9 @@ void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcep
         }
         for (const SceneEntry& entry : node.entries) {
             TrackNode& track = tracks_[entry.track];
+            if (group && !track.is_or_is_in(*group)) {
+                continue;
+            }
             if (entry.clip == SceneEntry::stop) {
                 track.playing.player.stop(asked, project_step_);
             } else {
