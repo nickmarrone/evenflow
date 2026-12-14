@@ -916,17 +916,23 @@ bool GridModel::duplicate_selection()
 
 bool GridModel::launch_selection()
 {
+    if (!can_launch_selection()) {
+        return false;
+    }
     const Selection selected = selection();
     if (selected.kind == Selection::Kind::scene) {
         launch_scene(selected.scene);
-        return true;
-    }
-    if (selected.kind == Selection::Kind::clip
-        || (selected.kind == Selection::Kind::empty_slot && is_group(selected.track))) {
+    } else {
         launch(selected.track, selected.scene);
-        return true;
     }
-    return false;
+    return true;
+}
+
+bool GridModel::can_launch_selection() const
+{
+    const Selection selected = selection();
+    return selected.kind == Selection::Kind::scene || selected.kind == Selection::Kind::clip
+           || (selected.kind == Selection::Kind::empty_slot && is_group(selected.track));
 }
 
 void GridModel::launch(std::size_t track, std::size_t scene)

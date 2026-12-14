@@ -284,6 +284,7 @@ public:
     // Launches the selected clip, Group's Slot or Scene. Returns false if
     // nothing is selected or the Slot is a track's and empty.
     bool launch_selection();
+    [[nodiscard]] bool can_launch_selection() const;
 
     // A filled Slot's launch control (GRID-3); does nothing for an empty one. A
     // Group's launches and stops its tracks as the Scene would (GRP-6), empty or
