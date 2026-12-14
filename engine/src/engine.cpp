@@ -67,13 +67,14 @@ void Engine::prepare(const AudioFormat& format)
     const std::size_t capacity =
         std::clamp<std::uint32_t>(format.max_block_frames, 1, Sandbox::max_block_frames);
     const bool capacity_changed = capacity != left_.size();
+    device_block_frames_ = std::max<std::size_t>(format.max_block_frames, 1);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
     graphs_.for_each_held([&](RenderGraph& graph) {
-        graph.reserve_block(capacity);
+        graph.reserve_block(capacity, device_block_frames_);
         graph.clear_delays();
     });
     // The render threads start, or more of them, if more are asked for.
@@ -293,16 +294,26 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 post_problem({ProblemKind::cv_clipping, line.channel, 0});
             }
         }
-        // A plugin that cannot play (PLG-50), once.
-        const auto report_missing = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
+        // A plugin that cannot play (PLG-50), and a Device that began to put out a
+        // broken signal (SIG-5), once.
+        const auto report = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
             while (const std::optional<DeviceId> plugin = chain.take_missing()) {
                 post_problem({ProblemKind::missing_plugin, static_cast<std::uint32_t>(*plugin), 0});
             }
+            while (const std::optional<DeviceId> device = chain.take_broken()) {
+                post_problem({ProblemKind::broken_device, static_cast<std::uint32_t>(*device), 0});
+            }
         };
         for (TrackNode& track : current->tracks()) {
-            report_missing(track.chain);
+            report(track.chain);
+            for (SendNode& send : track.sends) {
+                if (send.take_broken()) {
+                    post_problem({ProblemKind::broken_loop, static_cast<std::uint32_t>(track.id),
+                                  static_cast<std::int64_t>(send.to)});
+                }
+            }
         }
-        report_missing(current->main().chain);
+        report(current->main().chain);
     }
 
     if (capacity != 0) {
@@ -765,7 +776,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
-    graph->reserve_block(left_.size());
+    graph->reserve_block(left_.size(), device_block_frames_);
     // Stretchers no clip plays through now go (the graphs still playing them
     // keep them alive until the audio thread is done).
     std::erase_if(stretchers_, [](const Stretchers& entry) { return !entry.used; });

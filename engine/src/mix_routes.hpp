@@ -8,7 +8,8 @@
 // What a sum takes in must be rendered before it, so the tracks render in
 // stages: those that take nothing in first, then each Group and Return one stage
 // after the last of what goes into it. Those of one stage do not depend on each other, and
-// so render at the same time (RT-3).
+// so render at the same time (RT-3). A Send that closes a loop brings what went into
+// it a block earlier (SEND-6), so it asks for no order.
 //
 // The routes between the tracks of one graph are made when it is compiled. While
 // an edit fades out (RT-2) they also lead from one graph to another, and are made
@@ -58,9 +59,9 @@ struct MixPlace {
 
 // Makes the routes between the tracks of `graphs`: first the one in play, whose
 // Main they all end in, then those being replaced. Returns how many stages there
-// are.
-[[nodiscard]] std::size_t
-connect_mix(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME;
+// are. What an edit took away and can only stop is smoothed over `fade_frames`.
+[[nodiscard]] std::size_t connect_mix(std::span<RenderGraph* const> graphs,
+                                      std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
 // Whether anything that goes into `into`, a Group's place, made a sound in this block.
 [[nodiscard]] bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME;

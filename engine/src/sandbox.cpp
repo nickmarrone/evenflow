@@ -530,15 +530,22 @@ bool Sandbox::begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME
     return true;
 }
 
-void Sandbox::add_to_block(SandboxSlot slot, bool chained) noexcept EVENFLOW_REALTIME
+void Sandbox::add_to_block(SandboxSlot slot, bool chained, bool reset) noexcept EVENFLOW_REALTIME
 {
     const auto index = static_cast<std::uint32_t>(slot);
     if (index >= slot_capacity || shared_->entry_count >= slot_capacity) {
         return;
     }
     shared_->entries[shared_->entry_count++] =
-        sandbox_protocol::Entry{.slot = index, .chained = chained ? 1u : 0u};
+        sandbox_protocol::Entry{.slot = index, .chained = chained ? 1u : 0u,
+                                .reset = reset ? 1u : 0u};
     shared_->slots[index].event_count = 0;
+}
+
+std::uint32_t Sandbox::times_broken(SandboxSlot slot) const noexcept EVENFLOW_REALTIME
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity ? shared_->broken[index].load(std::memory_order_acquire) : 0;
 }
 
 float* Sandbox::input(SandboxSlot slot, std::size_t channel) noexcept EVENFLOW_REALTIME

@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -40,6 +41,8 @@ struct EffectNode {
     struct Playing {
         std::unique_ptr<BuiltInEffect> effect;
         GainRamp on; // 1 while it is switched on, 0 while it is off
+        bool broken = false; // what it put out last was not finite (SIG-5)
+        bool untold = false; // that began, and take_broken() has not told of it
     };
     Playing playing;
 
@@ -62,6 +65,14 @@ struct EffectNode {
               std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Whether silence that goes in may come out as a sound.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
+    // Whether it began to put out a signal that is not finite since the last call
+    // (SIG-5). Such a block is silent, and the effect is reset.
+    [[nodiscard]] bool take_broken() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(playing.untold, false);
+    }
+    // Has the effect forget all that it heard.
+    void reset() noexcept EVENFLOW_REALTIME { playing.effect->reset(); }
     // Goes on from the same effect in the graph being replaced. Nothing is freed:
     // what this one began with is left there.
     void take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME;
@@ -74,6 +85,8 @@ private:
     {
         return playing.on.settled() && playing.on.value() == 0.0;
     }
+    // Puts a block through the effect itself, with the settings read.
+    void run(double* left, double* right, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
 };
 

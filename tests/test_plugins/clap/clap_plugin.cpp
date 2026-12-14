@@ -92,7 +92,7 @@ public:
         plugin_.deactivate = [](const clap_plugin_t* plugin) { self(plugin)->core_.deactivate(); };
         plugin_.start_processing = [](const clap_plugin_t*) { return true; };
         plugin_.stop_processing = [](const clap_plugin_t*) {};
-        plugin_.reset = [](const clap_plugin_t*) {};
+        plugin_.reset = [](const clap_plugin_t* plugin) { self(plugin)->core_.reset(); };
         plugin_.process = [](const clap_plugin_t* plugin, const clap_process_t* process) {
             return self(plugin)->process(*process);
         };

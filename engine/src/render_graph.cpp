@@ -188,11 +188,11 @@ void RenderGraph::compensate_latency()
             destinations_.set_lateness(strip, late);
         }
         for (SendNode& send : track.sends) {
-            if (!send.closes_loop) {
-                const std::size_t there = find(send.to)->input_latency;
-                send.delay.prepare(there - track.input_latency - track.chain.running_latency());
-                destinations_.set_lateness(send.level, there);
-            }
+            // One that closes a loop is as late as the loop makes it (LAT-4).
+            const std::size_t tap = track.input_latency + track.chain.running_latency();
+            const std::size_t there = send.closes_loop ? tap : find(send.to)->input_latency;
+            send.delay.prepare(there - tap);
+            destinations_.set_lateness(send.level, there);
         }
         track.chain.set_lateness(destinations_, track.input_latency);
     }
@@ -210,12 +210,34 @@ void RenderGraph::compensate_latency()
     }
 }
 
+void TrackNode::spread_broken() noexcept EVENFLOW_REALTIME
+{
+    if (heard_broken) {
+        return;
+    }
+    heard_broken = true;
+    for (SendNode& send : sends) {
+        if (send.into != nullptr) {
+            send.into->spread_broken();
+        }
+    }
+}
+
+void TrackNode::forget_sound() noexcept EVENFLOW_REALTIME
+{
+    chain.reset();
+    delay.clear();
+    for (SendNode& send : sends) {
+        send.clear_delays();
+    }
+}
+
 void RenderGraph::clear_delays() noexcept
 {
     for (TrackNode& track : tracks_) {
         track.delay.clear();
         for (SendNode& send : track.sends) {
-            send.delay.clear();
+            send.clear_delays();
         }
     }
     main_.delay.clear();
@@ -231,7 +253,7 @@ void RenderGraph::delay_click(double* click, std::size_t frames, std::size_t fad
     click_delay_.process({click}, frames, fade_frames);
 }
 
-void RenderGraph::reserve_block(std::size_t frames)
+void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     main_.chain.reserve_block(frames);
     for (TrackNode& track : tracks_) {
@@ -245,10 +267,9 @@ void RenderGraph::reserve_block(std::size_t frames)
             track.block.audibles.assign(frames, 0.0);
             track.block.early_left.assign(frames, 0.0);
             track.block.early_right.assign(frames, 0.0);
-            for (SendNode& send : track.sends) {
-                send.left.assign(frames, 0.0);
-                send.right.assign(frames, 0.0);
-            }
+        }
+        for (SendNode& send : track.sends) {
+            send.reserve_block(frames, device_frames);
         }
         if (track.pitch_gate != nullptr) {
             for (PitchGateNode::Rendered& voice : track.pitch_gate->rendered) {
@@ -502,6 +523,39 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         track.playing.level.publish(track.playing.meter.take());
     };
     for_each_track(bus, tracks_, stage, render_track);
+}
+
+bool RenderGraph::close_loops(std::size_t frames, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    bool any = false;
+    for (TrackNode& track : tracks_) {
+        for (SendNode& send : track.sends) {
+            send.close_loop(frames, fade_frames);
+            any = send.broken || any;
+        }
+    }
+    return any;
+}
+
+void RenderGraph::follow_broken_loops() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        for (SendNode& send : track.sends) {
+            if (send.broken) {
+                send.into->spread_broken();
+            }
+        }
+    }
+}
+
+void RenderGraph::forget_broken_loops() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        if (std::exchange(track.heard_broken, false)) {
+            track.forget_sound();
+        }
+    }
 }
 
 bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t first,
@@ -1301,7 +1355,7 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     for (SendNode& send : sends) {
         const auto before = std::ranges::find(old.sends, send.to, &SendNode::to);
         if (before != old.sends.end()) {
-            send.take_over_from(*before);
+            send.take_over_from(*before, fade_frames);
         } else {
             send.come_in();
         }
@@ -1359,6 +1413,11 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
                                || (old.kind == TrackKind::group && old.chain.needs_rounds());
         if (sounds_on && find(old.id) == nullptr) {
             old.leaving = true;
+            for (SendNode& send : old.sends) {
+                if (send.closes_loop) {
+                    send.leave(fade_frames); // its strip's fade comes too late there
+                }
+            }
         }
         old.playing.player.fade_out(fade_frames);
     }

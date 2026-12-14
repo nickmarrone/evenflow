@@ -96,6 +96,9 @@ public:
     virtual bool start_processing() noexcept = 0;
     // Before the main thread deactivates it.
     virtual void stop_processing() noexcept = 0;
+    // Before a block, while it processes: has it forget all it heard, as if only
+    // silence had come for long.
+    virtual void reset() noexcept = 0;
     // Now and then between blocks, also when none come, whether it processes or
     // not.
     virtual void between_blocks() noexcept {}

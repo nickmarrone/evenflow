@@ -32,7 +32,14 @@ inline constexpr std::uint32_t param_crash_mode = 4;  // stepped, 2 choices: how
 inline constexpr std::uint32_t param_hidden = 5;      // continuous, marked hidden (PLG-20)
 inline constexpr std::uint32_t param_meter = 6;       // continuous, marked read-only (PLG-20)
 inline constexpr std::uint32_t param_latency = 7;     // stepped, frames: what the latent effect delays by
-inline constexpr std::size_t param_slots = 8;
+// Stepped, 3 choices: from break_once on, the latent effect puts out a broken signal.
+inline constexpr std::uint32_t param_break = 8;
+inline constexpr std::size_t param_slots = 9;
+
+// Not a number, until the plugin is reset or activated again.
+inline constexpr double break_once = 1.0;
+// Infinity, however often it is reset.
+inline constexpr double break_always = 2.0;
 
 // The longest latency the latent effect takes, in frames.
 inline constexpr std::int32_t max_test_latency = 8192;
@@ -63,6 +70,7 @@ inline constexpr std::array<ParamSpec, param_slots> all_params{{
     {param_meter, "Meter", "", 0.0, 1.0, 0.75, 0, false, true},
     {param_latency, "Latency", "samples", 0.0, max_test_latency, 256.0, max_test_latency, false,
      false},
+    {param_break, "Break", "", 0.0, break_always, 0.0, 2, false, false},
 }};
 
 inline constexpr std::array<std::uint32_t, 3> recorder_param_ids{param_gain, param_tone,
@@ -73,7 +81,8 @@ inline constexpr std::array<std::uint32_t, 5> effect_param_ids{param_gain, param
                                                                param_hidden, param_meter};
 inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_crash,
                                                               param_crash_mode};
-inline constexpr std::array<std::uint32_t, 2> latent_param_ids{param_gain, param_latency};
+inline constexpr std::array<std::uint32_t, 3> latent_param_ids{param_gain, param_latency,
+                                                               param_break};
 
 // What a plugin does to its own parameters when its Mode becomes `mode`, if a test
 // asked for that (recorder_log.hpp).

@@ -515,6 +515,8 @@ public:
 
     void stop_processing() noexcept override { plugin_->stop_processing(plugin_); }
 
+    void reset() noexcept override { plugin_->reset(plugin_); }
+
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
                  const PluginEvent* events, std::uint32_t event_count) noexcept override
     {

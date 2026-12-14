@@ -21,7 +21,7 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 - **SEND-5** A track that is muted, or silent because another is soloed, sends nothing, pre-fader or post-fader *(proposed)*.
 - **SEND-6** A Return may send to another Return, to an earlier one or to itself. Where Sends close a loop, the signal goes round it one audio block later, at the Send that closes it. Which one that is depends only on the order of the Returns, not on when they were made *(proposed)*.
 - **SEND-7** A Send at −inf that nothing modulates costs nothing, and closes no loop.
-- **SIG-5** A device or a loop that puts out something that is not a number, or is infinite, has that block replaced by silence, is reset, and is named in the status area *(proposed)*. Finite levels are never limited ([SIG-2](../m1/01-engine-and-audio-io.md)).
+- **SIG-5** A device or a loop that puts out something that is not a number, or is infinite, has that block replaced by silence, is reset, and is named in the status area *(proposed)*. A loop counts as infinite above 300 dB, which only one that grows without end reaches, and everything its sound goes on to, up to Main, is reset with it, so that nothing of it is heard later *(proposed)*. Other finite levels are never limited ([SIG-2](../m1/01-engine-and-audio-io.md)). Such samples in an audio file are read as silence *(proposed)*.
 
 ## Solo
 

@@ -22,6 +22,7 @@ public:
                  std::size_t frames) noexcept EVENFLOW_REALTIME override;
     void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override { return false; }
+    void reset() noexcept EVENFLOW_REALTIME override;
 
 private:
     // Goes where the switch and the list are at `frame`.

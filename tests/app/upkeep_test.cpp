@@ -3,12 +3,14 @@
 // The app's regular work, with no window: plugins that load in the background
 // come into play, and the status follows the engine and the open Project.
 
+#include "../engine/wav_writer.hpp"
 #include "plugin_test_support.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -17,7 +19,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
+#include <vector>
 
 using namespace evenflow::app;
 using namespace evenflow::engine;
@@ -69,6 +73,33 @@ TEST_CASE("The status says what the engine reports, with nothing on screen", "[a
     rig.upkeep.tick();
     REQUIRE(rig.listed(ProblemKind::test) == 1);
     CHECK(rig.status.entries()[0].count == 1);
+}
+
+TEST_CASE("The status names the Returns of a loop that grew without end",
+          "[app][SEND-6][SIG-5][UI-22]")
+{
+    Rig rig;
+    Project& project = rig.session.project();
+    project.set_launch_quantization(LaunchQuantization::none());
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId echo = project.add_return("Echo");
+    const auto file = rig.files.write(
+        "hit.wav", evenflow::test::float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
+    const auto clip = project.import_audio_clip(track, 0, file).id;
+    const DeviceId utility = project.add_device(echo, EffectDevice::of(EffectKind::utility));
+    project.set_effect_setting(echo, utility, UtilitySetting::gain, 24.0);
+    for (const TrackId from : {track, echo}) {
+        project.set_send_level(from, echo, 0.0);
+    }
+    OfflineRenderer renderer(rig.engine, stereo);
+    rig.engine.update(project);
+    REQUIRE(rig.engine.launch_clip(track, clip));
+    (void)renderer.render(std::size_t{20} * 64);
+    rig.upkeep.tick();
+    REQUIRE(rig.listed(ProblemKind::broken_loop) == 1);
+    CHECK(rig.status.entries().size() == 1);
+    CHECK(rig.status.entries()[0].message
+          == "The Send from Echo to itself grew without end: it was silenced and reset");
 }
 
 TEST_CASE("Audio device trouble outlives the Project, whose own problems leave with it",

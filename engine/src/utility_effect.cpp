@@ -115,6 +115,12 @@ void UtilityEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLO
     }
 }
 
+void UtilityEffect::reset() noexcept EVENFLOW_REALTIME
+{
+    left_ = {};
+    right_ = {};
+}
+
 std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double sample_rate)
 {
     switch (kind) {

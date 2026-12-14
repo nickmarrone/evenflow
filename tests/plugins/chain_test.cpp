@@ -390,3 +390,68 @@ TEST_CASE("A chain takes over from the one an edit replaces",
         CHECK_FALSE(before.chain.needs_rounds());
     }
 }
+
+TEST_CASE("A Device that puts out a broken signal is silent, named once, and the chain plays on",
+          "[engine][SIG-5][TRK-1][test_plugins][TEST-5]")
+{
+    Rig rig;
+    const auto fine = rig.load(0);
+    const auto broken = rig.load(0, 0.0, tp::Kind::latent_effect);
+    const auto after = rig.load(1);
+    Held held;
+    held.plugin({.plugin = fine})
+        .plugin({.plugin = broken})
+        .flip_left()
+        .plugin({.plugin = after})
+        .effect(UtilitySetting::width, 200.0);
+    held.ready();
+    const auto play_until_heard = [&] {
+        Sides heard{};
+        for (std::size_t n = 0; n < 6; ++n) { // the latency it has
+            heard = play(rig, held, {0.5, 0.5});
+        }
+        return heard;
+    };
+    check_sides(play_until_heard(), {-1.0, 1.0});
+    CHECK_FALSE(held.chain.take_broken());
+
+    REQUIRE(broken->parameters().set(tp::param_break, tp::break_once));
+    check_sides(play(rig, held, {0.5, 0.5}), {0.0, 0.0});
+    CHECK(held.chain.take_broken() == DeviceId{2});
+    CHECK_FALSE(held.chain.take_broken());
+    check_sides(play_until_heard(), {-1.0, 1.0});
+    CHECK_FALSE(held.chain.take_broken());
+
+    // One of ours: what the width makes of this is past the largest number there is.
+    Held ours;
+    ours.effect(UtilitySetting::width, 200.0).swap_sides();
+    ours.ready();
+    check_sides(play(rig, ours, {1e308, -1e308}), {0.0, 0.0});
+    CHECK(ours.chain.take_broken() == DeviceId{1});
+    CHECK_FALSE(ours.chain.take_broken());
+    check_sides(play(rig, ours, {0.5, 0.0}), {-0.25, 0.75});
+    CHECK_FALSE(ours.chain.take_broken());
+}
+
+TEST_CASE("A chain that is reset forgets what its plugins heard",
+          "[engine][SIG-5][SEND-6][test_plugins][TEST-5]")
+{
+    Rig rig;
+    const auto first = rig.load(0, 0.0, tp::Kind::latent_effect);
+    const auto second = rig.load(1, 0.0, tp::Kind::latent_effect);
+    Held held;
+    held.plugin({.plugin = first}).flip_left().plugin({.plugin = second});
+    held.ready();
+    for (std::size_t n = 0; n < 12; ++n) {
+        (void)play(rig, held, {0.5, 0.5});
+    }
+    check_sides(play(rig, held, {0.5, 0.5}), {-0.5, 0.5});
+
+    // Nothing is left of it in the next block, nor in those that follow.
+    held.chain.reset();
+    for (std::size_t n = 0; n < 12; ++n) {
+        check_sides(play(rig, held, {0.0, 0.0}), {0.0, 0.0});
+    }
+    CHECK(tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "reset").size() == 2);
+    CHECK_FALSE(held.chain.take_broken());
+}

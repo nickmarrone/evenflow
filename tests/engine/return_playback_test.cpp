@@ -12,6 +12,7 @@
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -25,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,9 +56,15 @@ struct Mix {
     Project project{folder.path()};
     Engine engine;
     std::map<TrackId, ClipId> clips;
-    OfflineRenderer renderer{engine, stereo};
+    OfflineRenderer renderer;
 
-    Mix() { project.set_launch_quantization(LaunchQuantization::none()); }
+    explicit Mix(std::uint32_t block_frames = stereo.max_block_frames)
+        : renderer(engine, {.sample_rate = stereo.sample_rate,
+                            .max_block_frames = block_frames,
+                            .output_channels = stereo.output_channels})
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+    }
 
     TrackId track(const Channels& clip)
     {
@@ -74,6 +82,21 @@ struct Mix {
         return id;
     }
     TrackId steady(float level) { return track({std::vector<float>(96000, level)}); }
+    // One that plays a single sample of 1, at frame `at`, and only its Sends are heard.
+    TrackId impulse(std::size_t at)
+    {
+        std::vector<float> clip(96000, 0.0f);
+        clip[at] = 1.0f;
+        const TrackId id = track({clip});
+        project.set_track_volume(id, -inf);
+        return id;
+    }
+    // Sends all of `from`, whatever its strip does.
+    void send_all(TrackId from, TrackId to)
+    {
+        project.set_send_level(from, to, 0.0);
+        project.set_send_pre_fader(from, to, true);
+    }
 
     void launch_all()
     {
@@ -104,6 +127,18 @@ float largest_step(const std::vector<float>& samples, float before)
         before = sample;
     }
     return largest;
+}
+
+// The frames at which there is any sound.
+std::vector<std::size_t> sounding(const std::vector<float>& samples)
+{
+    std::vector<std::size_t> frames;
+    for (std::size_t n = 0; n < samples.size(); ++n) {
+        if (samples[n] != 0.0f) {
+            frames.push_back(n);
+        }
+    }
+    return frames;
 }
 
 Channels noise(std::uint32_t& seed, std::size_t frames)
@@ -395,4 +430,242 @@ TEST_CASE("Removing a track that sends fades its sound in the Return too", "[eng
     const std::vector<float> after = mix.renderer.render(settled_after)[0];
     CHECK(largest_step(after, before) < click);
     CHECK(after.back() == 0.0f);
+}
+
+TEST_CASE("A sound goes round a loop of two Returns one block late each time",
+          "[engine][SEND-6][LAT-5][RT-3]")
+{
+    const std::size_t threads = GENERATE(std::size_t{1}, std::size_t{8});
+    // The last is longer than the engine renders in one go.
+    const std::uint32_t block = GENERATE(32u, 64u, 480u, 6000u);
+    CAPTURE(threads, block);
+    Mix mix(block);
+    mix.engine.set_render_threads(threads);
+    const TrackId track = mix.impulse(10);
+    const TrackId first = mix.project.add_return("First");
+    const TrackId second = mix.project.add_return("Second");
+    mix.send_all(track, first);
+    mix.project.set_send_level(first, second, -3.0);
+    mix.project.set_send_level(second, first, -2.0);
+    mix.launch_all();
+
+    const std::size_t rounds = 4;
+    std::vector<float> played;
+    // A device may ask for less than its longest block: the loop is no shorter for it.
+    const std::size_t shorter = GENERATE(0u, 7u);
+    while (played.size() < rounds * block) {
+        const std::vector<float> more =
+            mix.renderer.render(shorter != 0 ? std::min<std::size_t>(block - shorter, 1000)
+                                             : block)[0];
+        played.insert(played.end(), more.begin(), more.end());
+    }
+    played.resize(rounds * block);
+    std::vector<float> expected(played.size(), 0.0f);
+    const double there = centre * db_to_gain(-3.0);
+    const double back = centre * db_to_gain(-2.0);
+    double level = 1.0;
+    for (std::size_t round = 0; round < rounds; ++round) {
+        expected[10 + round * block] = static_cast<float>(level * (centre + there * centre));
+        level *= there * back;
+    }
+    CHECK(sounding(played) == sounding(expected));
+    for (const std::size_t n : sounding(expected)) {
+        CHECK(played[n] == Approx(expected[n]));
+    }
+}
+
+TEST_CASE("A Return sends to itself one block later", "[engine][SEND-6][LAT-5]")
+{
+    Mix mix;
+    const TrackId track = mix.impulse(63);
+    const TrackId to = mix.project.add_return("Return");
+    mix.send_all(track, to);
+    mix.project.set_send_level(to, to, -1.0);
+    mix.launch_all();
+    const std::vector<float> played = mix.renderer.render(64 * 5)[0];
+    REQUIRE(sounding(played) == std::vector<std::size_t>{63, 127, 191, 255, 319});
+    for (std::size_t round = 0; round < 5; ++round) {
+        CHECK(played[63 + round * 64]
+              == Approx(centre * std::pow(centre * db_to_gain(-1.0), static_cast<double>(round))));
+    }
+}
+
+TEST_CASE("Which Send of a loop is late depends only on the order of the Returns",
+          "[engine][SEND-6]")
+{
+    const bool made_first = GENERATE(true, false);
+    const bool comes_first = GENERATE(true, false);
+    CAPTURE(made_first, comes_first);
+    Mix mix;
+    const TrackId track = mix.impulse(10);
+    TrackId one{};
+    TrackId two{};
+    (made_first ? one : two) = mix.project.add_return("Return");
+    (made_first ? two : one) = mix.project.add_return("Return");
+    // Only the other one is heard.
+    mix.send_all(track, one);
+    mix.send_all(one, two);
+    mix.send_all(two, one);
+    mix.project.set_track_volume(one, -inf);
+    const std::size_t place = mix.project.tracks().size() - 2;
+    mix.project.move_track(one, comes_first ? place : place + 1);
+    mix.launch_all();
+    const std::vector<std::size_t> heard = sounding(mix.renderer.render(192)[0]);
+    CHECK(heard
+          == (comes_first ? std::vector<std::size_t>{10, 74, 138}
+                          : std::vector<std::size_t>{74, 138}));
+}
+
+TEST_CASE("A Send at -inf closes no loop", "[engine][SEND-7]")
+{
+    Mix mix;
+    const TrackId track = mix.impulse(10);
+    const TrackId first = mix.project.add_return("First");
+    const TrackId second = mix.project.add_return("Second");
+    mix.project.set_send_level(first, second, -inf);
+    mix.send_all(track, second);
+    mix.send_all(second, first);
+    mix.project.set_track_volume(second, -inf);
+    mix.launch_all();
+    CHECK(sounding(mix.renderer.render(192)[0]) == std::vector<std::size_t>{10});
+}
+
+TEST_CASE("A loop falls silent, and starts anew with the device", "[engine][SEND-6][SIG-3]")
+{
+    Mix mix;
+    const TrackId track = mix.impulse(10);
+    const TrackId to = mix.project.add_return("Return");
+    mix.send_all(track, to);
+    mix.project.set_send_level(to, to, -40.0);
+    mix.launch_all();
+    REQUIRE(sounding(mix.renderer.render(128)[0]) == std::vector<std::size_t>{10, 74});
+    // What was on its way round is not for the next device.
+    OfflineRenderer next(mix.engine, {.sample_rate = 48000.0,
+                                      .max_block_frames = 128,
+                                      .output_channels = 2});
+    CHECK(sounding(next.render(1280)[0]).empty());
+}
+
+TEST_CASE("A loop that grows without end is silenced, reset and named",
+          "[engine][SEND-6][SIG-2][SIG-5]")
+{
+    Mix mix;
+    const TrackId track = mix.impulse(10);
+    const TrackId first = mix.project.add_return("First");
+    const TrackId second = mix.project.add_return("Second");
+    const TrackId beside = mix.project.add_return("Beside");
+    mix.send_all(track, first);
+    mix.send_all(first, second);
+    mix.send_all(second, first);
+    mix.send_all(second, beside);
+    // The first makes it louder each time round. Each has something to reset.
+    const auto add_utility = [&](TrackId to, double gain_db) {
+        const DeviceId utility = mix.project.add_device(to, EffectDevice::of(EffectKind::utility));
+        mix.project.set_effect_setting(to, utility, UtilitySetting::gain, gain_db);
+    };
+    add_utility(first, 24.0);
+    add_utility(second, 0.0);
+    add_utility(beside, 0.0);
+    add_utility(main_track, 0.0);
+    mix.launch_all();
+
+    float loudest = 0.0f;
+    std::size_t last = 0;
+    for (std::size_t at = 0; at < 100; ++at) {
+        const std::vector<float> played = mix.renderer.render(64)[0];
+        for (const float sample : played) {
+            REQUIRE(std::isfinite(sample));
+            loudest = std::max(loudest, std::abs(sample));
+            last = sample != 0.0f ? at : last;
+        }
+    }
+    // Finite levels are not limited, however high (SIG-2).
+    CHECK(loudest > 1e12f);
+    // 24 dB more each time are 300 dB after 13 times, and nothing is left of them.
+    CHECK(last >= 11);
+    CHECK(last <= 14);
+    const std::optional<Problem> problem = mix.engine.pop_problem();
+    REQUIRE(problem);
+    CHECK(problem->kind == ProblemKind::broken_loop);
+    CHECK(problem->subject == static_cast<std::uint32_t>(second));
+    CHECK(problem->detail == static_cast<std::int64_t>(first));
+    CHECK_FALSE(mix.engine.pop_problem());
+}
+
+TEST_CASE("A loop that is silenced starts anew with what goes into it", "[engine][SEND-6][SIG-5]")
+{
+    Mix mix;
+    const TrackId track = mix.unheard(0.5f);
+    const TrackId to = mix.project.add_return("Return");
+    mix.send_all(track, to);
+    mix.send_all(to, to);
+    const DeviceId utility = mix.project.add_device(to, EffectDevice::of(EffectKind::utility));
+    mix.project.set_effect_setting(to, utility, UtilitySetting::gain, 24.0);
+    mix.launch_all();
+    std::size_t times = 0;
+    for (std::size_t at = 0; at < 100; ++at) {
+        const std::vector<float> played = mix.renderer.render(64)[0];
+        CHECK(std::ranges::all_of(played, [](float sample) { return std::isfinite(sample); }));
+        while (const std::optional<Problem> problem = mix.engine.pop_problem()) {
+            CHECK(problem->kind == ProblemKind::broken_loop);
+            ++times;
+        }
+    }
+    CHECK(times > 4);
+    CHECK(times < 12);
+    // Once it is turned down, what is in it dies away by 6 dB each time, from up to
+    // 300, and it plays as it would have from the start.
+    mix.project.set_effect_setting(to, utility, UtilitySetting::gain, 0.0);
+    mix.project.set_send_level(to, to, -6.0);
+    mix.engine.update(mix.project);
+    (void)mix.renderer.render(std::size_t{100} * 64);
+    CHECK(mix.settled() == Approx(0.5 * centre / (1.0 - db_to_gain(-6.0))).epsilon(1e-4));
+}
+
+TEST_CASE("Edits of a loop that plays make no click", "[engine][SEND-6][RT-2]")
+{
+    // Shorter and longer than an edit's fade.
+    const std::uint32_t block = GENERATE(32u, 64u, 512u);
+    CAPTURE(block);
+    Mix mix(block);
+    const TrackId track = mix.unheard(0.1f);
+    const TrackId first = mix.project.add_return("First");
+    const TrackId second = mix.project.add_return("Second");
+    mix.send_all(track, first);
+    mix.project.set_send_level(first, second, -6.0);
+    mix.launch_all();
+    // Enough rounds to settle.
+    const std::size_t long_enough = 12 * std::size_t{block} + settled_after;
+    float before = mix.renderer.render(long_enough)[0].back();
+    const auto edited = [&](const char* what, double level) {
+        INFO(what);
+        mix.engine.update(mix.project);
+        const std::vector<float> after = mix.renderer.render(long_enough)[0];
+        CHECK(largest_step(after, before) < click);
+        CHECK(static_cast<double>(after.back()) == Approx(level).epsilon(1e-4));
+        before = after.back();
+    };
+    const double once = centre * db_to_gain(-6.0);
+    // What the first has in it while the loop is closed, and what both put out.
+    const double in_loop = 0.1 / (1.0 - once * once);
+    const double both = in_loop * centre * (1.0 + once);
+    mix.project.set_send_level(second, first, -6.0);
+    edited("closing it", both);
+    mix.project.move_track(second, mix.project.tracks().size() - 2);
+    edited("the other Send closes it", both);
+    mix.project.set_send_level(second, first, -inf);
+    edited("opening it at the Send in time", 0.1 * centre * (1.0 + once));
+    mix.project.set_send_level(second, first, -6.0);
+    edited("closing it again", both);
+    mix.project.set_send_level(first, second, -inf);
+    edited("opening it at the late Send", 0.1 * centre);
+    mix.project.set_send_level(first, second, -6.0);
+    edited("closing it once more", both);
+    mix.project.set_send_level(first, first, -20.0);
+    edited("another loop in it",
+           0.1 / (1.0 - once * once - centre * db_to_gain(-20.0)) * centre * (1.0 + once));
+    mix.project.remove_track(second);
+    edited("taking one Return out of it", 0.1 / (1.0 - centre * db_to_gain(-20.0)) * centre);
+    mix.project.remove_track(first);
+    edited("and the other", 0.0);
 }

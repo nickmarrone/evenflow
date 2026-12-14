@@ -689,6 +689,13 @@ public:
 
     void stop_processing() noexcept override { (void)processor_->setProcessing(false); }
 
+    // VST3 has no call for it: a plugin clears what it holds when processing stops.
+    void reset() noexcept override
+    {
+        (void)processor_->setProcessing(false);
+        (void)processor_->setProcessing(true);
+    }
+
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
                  const PluginEvent* events, std::uint32_t event_count) noexcept override
     {

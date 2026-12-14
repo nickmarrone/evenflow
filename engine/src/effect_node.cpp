@@ -2,6 +2,8 @@
 
 #include "effect_node.hpp"
 
+#include "finite.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -55,6 +57,20 @@ void EffectNode::read_settings(const DestinationValues& destinations) noexcept E
     }
 }
 
+void EffectNode::run(double* left, double* right,
+                     std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    playing.effect->process(values, left, right, frames);
+    const bool broken = !all_finite(left, frames) || !all_finite(right, frames);
+    if (broken) {
+        std::fill_n(left, frames, 0.0);
+        std::fill_n(right, frames, 0.0);
+        playing.effect->reset();
+        playing.untold = playing.untold || !playing.broken;
+    }
+    playing.broken = broken;
+}
+
 void EffectNode::process(const DestinationValues& destinations, double* left, double* right,
                          std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
@@ -72,12 +88,12 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
     }
     read_settings(destinations);
     if (on.settled()) {
-        playing.effect->process(values, left, right, frames);
+        run(left, right, frames);
         return;
     }
     std::copy_n(left, frames, dry_left.data());
     std::copy_n(right, frames, dry_right.data());
-    playing.effect->process(values, left, right, frames);
+    run(left, right, frames);
     for (std::size_t n = 0; n < frames; ++n) {
         const double share = on.next();
         left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
@@ -94,6 +110,7 @@ void EffectNode::skip(const DestinationValues& destinations, std::size_t frames,
     }
     read_settings(destinations);
     playing.effect->skip(values, frames);
+    playing.broken = false;
     playing.on.advance(frames);
 }
 

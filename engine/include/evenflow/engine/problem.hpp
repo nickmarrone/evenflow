@@ -23,6 +23,11 @@ enum class ProblemKind : std::uint32_t {
                     // loaded, so it is at its defaults (detail 0), or a save could not get
                     // its state, so its file is as it was (detail 1) (PRJ-13); the UI finds it
     preferences,    // the user's preferences could not be read or saved; the UI finds it
+    broken_device,  // a device put out a signal that is not finite: it is silent until it
+                    // puts out a good one again (SIG-5)
+    broken_loop,    // a loop of Sends grew past all bounds, and began anew from silence:
+                    // subject is the Return whose Send closes it, detail the one that Send
+                    // goes back to (SIG-5)
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

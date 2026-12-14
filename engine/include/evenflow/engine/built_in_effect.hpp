@@ -24,7 +24,7 @@ public:
     BuiltInEffect(const BuiltInEffect&) = delete;
     BuiltInEffect& operator=(const BuiltInEffect&) = delete;
 
-    // Audio thread; neither allocates. `settings` has the value of each of its
+    // Audio thread; none allocates. `settings` has the value of each of its
     // settings, in the table's order, over the next `frames` frames: a level as a
     // gain (EffectSetting::base_of()). The first ones it is given it has at once;
     // from then on a switch or a list that changes is faded by the effect (FX-2).
@@ -39,6 +39,8 @@ public:
     // Whether silence that goes in may come out as more than -120 dBFS, from what
     // went in before (FX-5).
     [[nodiscard]] virtual bool rings() const noexcept EVENFLOW_REALTIME = 0;
+    // Forgets all that went in before: it goes on as a new one would (SIG-5).
+    virtual void reset() noexcept EVENFLOW_REALTIME = 0;
 };
 
 // UI thread; allocates. One for a device of this rate.

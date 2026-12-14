@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 7;
+inline constexpr std::uint32_t version = 8;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -109,6 +109,7 @@ struct EditRecord {
 struct Entry {
     std::uint32_t slot = 0;
     std::uint32_t chained = 0; // nonzero: its input is the previous entry's output
+    std::uint32_t reset = 0;   // nonzero: it forgets what it heard before this block
 };
 
 // What one plugin instance gets and gives in a block.
@@ -179,6 +180,12 @@ struct Sandbox::Shared {
     // request that loaded or activated the plugin or gave it a state, and
     // whenever the plugin changes it (LAT-2). The engine reads it at any time.
     alignas(64) std::atomic<std::uint32_t> latency[Sandbox::slot_capacity];
+
+    // ---- Broken signals ----
+    // How many times the plugin in each slot began to put out a signal that is not
+    // finite (SIG-5). Only grows, and wraps. The Sandbox's audio thread writes it
+    // before it says the block is done; the engine reads it at any time.
+    alignas(64) std::atomic<std::uint32_t> broken[Sandbox::slot_capacity];
 
     // ---- Editors ----
     // The editor of the plugin in each slot: editor_none or the others. The

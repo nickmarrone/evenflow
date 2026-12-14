@@ -89,9 +89,9 @@ double recorded_value(tp::Format format, std::uint32_t id, double plain)
                                       : tp::normalized_from_plain(tp::param_spec(id), plain);
 }
 
-// Every value a float can hold that a gain of exactly 1 must pass unchanged,
-// in a fixed random order: ordinary samples, signed zeros, the smallest and
-// largest magnitudes, denormals and infinities.
+// Every kind of finite value that a gain of exactly 1 must pass unchanged, in a
+// fixed random order: ordinary samples, signed zeros, the smallest and largest
+// magnitudes and denormals. (One that is not finite is broken: SIG-5.)
 std::vector<float> test_signal(std::size_t frames, std::uint32_t seed)
 {
     std::mt19937 random(seed);
@@ -107,8 +107,6 @@ std::vector<float> test_signal(std::size_t frames, std::uint32_t seed)
                              std::numeric_limits<float>::min(),
                              std::numeric_limits<float>::max(),
                              std::numeric_limits<float>::lowest(),
-                             std::numeric_limits<float>::infinity(),
-                             -std::numeric_limits<float>::infinity(),
                              1.0f / 3.0f};
     for (std::size_t n = 0; n < std::size(special) && n * 7 < frames; ++n) {
         signal[n * 7] = special[n];
@@ -535,6 +533,95 @@ TEST_CASE("A plugin unloaded and loaded again, or activated again, starts afresh
     CHECK(activated[1].integer("max_frames") == 1024);
     CHECK(tp::events_of_kind(events, "deactivate").size() == 2);
     CHECK(tp::events_of_kind(events, "close").size() == 1);
+}
+
+TEST_CASE("A plugin that puts out a broken signal is silenced and reset, and counted once",
+          "[engine][SIG-5][PLG-24][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const double breaks = GENERATE(tp::break_once, tp::break_always);
+    INFO(format_name(format) << (breaks == tp::break_once ? " once" : " always"));
+    const tp::ScopedLog log;
+    Sandbox sandbox(sandbox_options());
+    const SandboxSlot slot = load_plugin(sandbox, format, tp::Kind::latent_effect);
+    const SandboxSlot after = load_effect(sandbox, format);
+    const auto resets = [&] {
+        return tp::events_of_kind(tp::read_recorder_log(log.path()), "reset").size();
+    };
+    const auto run_block = [&](std::optional<double> set_break, bool reset = false) {
+        constexpr std::uint32_t frames = 64;
+        REQUIRE(sandbox.begin_block(frames));
+        sandbox.add_to_block(slot, false, reset);
+        for (const std::size_t channel : {0u, 1u}) {
+            std::fill_n(sandbox.input(slot, channel), frames, 0.5f);
+        }
+        if (set_break) {
+            PluginEvent value = event(PluginEvent::Kind::param_value, 0);
+            value.id = tp::param_break;
+            value.value = engine_value(format, tp::param_break, *set_break);
+            REQUIRE(sandbox.add_event(slot, value));
+        }
+        sandbox.add_to_block(after, true);
+        sandbox.submit();
+        REQUIRE(sandbox.wait(patient));
+    };
+    // Whether the block was all silence, also for the next plugin, which is in order.
+    const auto silent = [&] {
+        bool all = true;
+        for (const SandboxSlot each : {slot, after}) {
+            for (const std::size_t channel : {0u, 1u}) {
+                const float* const out = sandbox.output(each, channel);
+                all = all && std::all_of(out, out + 64, [](float x) { return x == 0.0f; });
+            }
+        }
+        return all;
+    };
+    // As late as it is, it has put out what went in before by now.
+    for (int n = 0; n < 6; ++n) {
+        run_block(std::nullopt);
+    }
+    CHECK(sandbox.output(after, 1)[63] == 0.5f);
+    CHECK(sandbox.times_broken(slot) == 0);
+    CHECK(resets() == 0);
+
+    run_block(breaks);
+    CHECK(silent());
+    CHECK(sandbox.times_broken(slot) == 1);
+    CHECK(sandbox.times_broken(after) == 0);
+    CHECK(resets() == 1);
+
+    // Then it plays on from nothing, or is as broken as before: that is no news.
+    for (int n = 0; n < 4; ++n) {
+        run_block(std::nullopt);
+        CHECK(silent());
+    }
+    run_block(std::nullopt);
+    CHECK(sandbox.output(after, 1)[63] == (breaks == tp::break_once ? 0.5f : 0.0f));
+    CHECK(sandbox.times_broken(slot) == 1);
+    CHECK(resets() == (breaks == tp::break_once ? 1 : 6));
+
+    // It breaks again after it played, and that is.
+    run_block(0.0);
+    for (int n = 0; n < 5; ++n) {
+        run_block(std::nullopt);
+    }
+    CHECK_FALSE(silent());
+    run_block(breaks);
+    CHECK(silent());
+    CHECK(sandbox.times_broken(slot) == 2);
+    CHECK(sandbox.times_broken(after) == 0);
+
+    // The engine may have it forget what it heard, too.
+    run_block(0.0);
+    for (int n = 0; n < 5; ++n) {
+        run_block(std::nullopt);
+    }
+    CHECK_FALSE(silent());
+    const std::size_t before = resets();
+    run_block(std::nullopt, true);
+    CHECK(silent());
+    CHECK(resets() == before + 1);
+    CHECK(sandbox.times_broken(slot) == 2);
 }
 
 TEST_CASE("A Sandbox tells the latency a plugin reports, with no request",

@@ -1,33 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/wav_writer.hpp"
+
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/problem.hpp>
+#include <evenflow/engine/project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <utility>
 
 using evenflow::app::StatusModel;
 using evenflow::engine::AudioFormat;
+using evenflow::engine::DeviceId;
+using evenflow::engine::EffectDevice;
 using evenflow::engine::Engine;
+using evenflow::engine::main_track;
+using evenflow::engine::PluginDevice;
 using evenflow::engine::Problem;
 using evenflow::engine::ProblemKind;
+using evenflow::engine::Project;
+using evenflow::engine::TrackId;
+using evenflow::test::TempFolder;
 
 TEST_CASE("A problem posted from the engine appears in the status area", "[app][UI-22]")
 {
     const AudioFormat format{.sample_rate = 48000.0, .max_block_frames = 128};
     Engine engine;
+    const TempFolder folder;
+    const Project project{folder.path(), 1};
     StatusModel status;
-    CHECK(status.drain(engine) == 0);
+    CHECK(status.drain(engine, project) == 0);
     CHECK(status.entries().empty());
 
     engine.request_test_problem();
     (void)evenflow::engine::render_offline(engine, format, 1000);
 
-    CHECK(status.drain(engine) == 1);
+    CHECK(status.drain(engine, project) == 1);
     REQUIRE(status.entries().size() == 1);
     const auto& entry = status.entries().front();
     CHECK(entry.problem.kind == ProblemKind::test);
@@ -35,7 +48,7 @@ TEST_CASE("A problem posted from the engine appears in the status area", "[app][
     CHECK(entry.count == 1);
 
     // Drained once, not twice.
-    CHECK(status.drain(engine) == 0);
+    CHECK(status.drain(engine, project) == 0);
     CHECK(status.entries().size() == 1);
 }
 
@@ -47,8 +60,45 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
                             ProblemKind::lost_sync, ProblemKind::cv_clipping,
                             ProblemKind::audio_device, ProblemKind::autosave,
                             ProblemKind::project_file, ProblemKind::plugin_scan,
-                            ProblemKind::plugin_state, ProblemKind::preferences}) {
+                            ProblemKind::plugin_state, ProblemKind::preferences,
+                            ProblemKind::broken_device, ProblemKind::broken_loop}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
+    }
+}
+
+TEST_CASE("A broken signal is told of with the names of where it came from",
+          "[app][SIG-5][UI-22]")
+{
+    const TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Drums");
+    const TrackId echo = project.add_return("Echo");
+    const TrackId hall = project.add_return("Hall");
+    const DeviceId utility =
+        project.add_device(track, EffectDevice::of(evenflow::engine::EffectKind::utility));
+    const DeviceId on_main = project.add_device(
+        main_track, PluginDevice{.plugin_id = "maker.warm", .name = "Warm"});
+    const auto number = [](auto id) { return static_cast<std::uint32_t>(id); };
+    const auto told = [&](ProblemKind kind, std::uint32_t subject, std::int64_t detail = 0) {
+        return StatusModel::describe({kind, subject, detail}, project);
+    };
+
+    CHECK(told(ProblemKind::broken_device, number(utility))
+          == "Utility on Drums put out a broken signal: it was silenced and reset");
+    CHECK(told(ProblemKind::broken_device, number(on_main))
+          == "Warm on Main put out a broken signal: it was silenced and reset");
+    CHECK(told(ProblemKind::broken_loop, number(hall), number(echo))
+          == "The loop of Sends from Hall back to Echo grew without end: it was silenced "
+             "and reset");
+    CHECK(told(ProblemKind::broken_loop, number(hall), number(hall))
+          == "The Send from Hall to itself grew without end: it was silenced and reset");
+
+    // Gone by the time it is told of, and every other kind: the words without names.
+    project.remove_track(hall);
+    for (const Problem& problem : {Problem{ProblemKind::broken_device, 999, 0},
+                                   Problem{ProblemKind::broken_loop, number(hall), number(echo)},
+                                   Problem{ProblemKind::lost_sync, 0, 0}}) {
+        CHECK(StatusModel::describe(problem, project) == StatusModel::describe(problem));
     }
 }
 

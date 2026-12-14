@@ -40,9 +40,9 @@ public:
     // is text a Problem cannot carry. A repeat replaces the earlier message.
     void report(const engine::Problem& problem, std::string message);
 
-    // Takes every problem the engine has posted since the last call. Returns
-    // how many it took.
-    std::size_t drain(engine::Engine& engine);
+    // Takes every problem the engine has posted since the last call, and lists it
+    // with the names `project` has for what it is about. Returns how many it took.
+    std::size_t drain(engine::Engine& engine, const engine::Project& project);
 
     // Removes the missing plugins the engine no longer misses: found by a scan
     // since, replaced, or taken out of the Project. Returns whether any were.
@@ -104,6 +104,10 @@ public:
 
     // A problem in words.
     [[nodiscard]] static std::string describe(const engine::Problem& problem);
+    // The same with the names of the Device and the tracks it is about, as far as
+    // `project` still has them (SIG-5).
+    [[nodiscard]] static std::string describe(const engine::Problem& problem,
+                                              const engine::Project& project);
 
 private:
     // Removes the entries `gone` is true for. Returns whether any were.

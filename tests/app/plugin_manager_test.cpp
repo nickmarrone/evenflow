@@ -157,7 +157,7 @@ TEST_CASE("A plugin said to be missing is no longer once it is found, or taken o
     };
 
     (void)rig.loudest(1);
-    CHECK(status.drain(rig.engine) > 0);
+    CHECK(status.drain(rig.engine, rig.session.project()) > 0);
     // It is missing for now, and stays listed, whatever else is.
     status.report({ProblemKind::lost_sync, 0, 0});
     CHECK_FALSE(status.drop_found_plugins(rig.engine));
@@ -175,7 +175,7 @@ TEST_CASE("A plugin said to be missing is no longer once it is found, or taken o
     }
     CHECK(status.drop_found_plugins(rig.engine));
     (void)rig.loudest(1);
-    (void)status.drain(rig.engine);
+    (void)status.drain(rig.engine, rig.session.project());
     CHECK(missing() == 0);
     CHECK(status.entries().size() == 1);
 }
@@ -207,7 +207,7 @@ TEST_CASE("An installed Instrument that will not load says so, and stays a probl
 
     StatusModel status;
     (void)rig.loudest(1);
-    CHECK(status.drain(rig.engine) == 1);
+    CHECK(status.drain(rig.engine, rig.session.project()) == 1);
     CHECK_FALSE(status.drop_found_plugins(rig.engine));
     CHECK(status.entries().size() == 1);
 }
