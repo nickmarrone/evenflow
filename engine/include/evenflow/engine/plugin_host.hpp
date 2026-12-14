@@ -73,9 +73,10 @@ struct PluginHosting {
     // The plugins the scan found (PLG-1). A plugin loads from the file of the
     // one with its format and id; with none, it is missing (PLG-50).
     std::vector<PluginInfo> plugins;
-    // The longest the audio thread waits for the Sandbox in a block. Without
-    // one, half the block's duration (proposed): a late Sandbox then still
-    // leaves half the block for the rest of the Project.
+    // How long the audio thread waits for its Sandboxes in a block, all together.
+    // Without one, half the block's duration (proposed). If a Sandbox is late,
+    // plugins whose turn comes after it are waited for half as long again, so a
+    // quarter of the block is still left for the rest of the Project.
     std::optional<std::chrono::nanoseconds> wait;
     PluginLoading loading = PluginLoading::background;
     // How plugins are spread over Sandboxes, and the plugins set to run alone
