@@ -135,7 +135,7 @@ struct TrackPlayback {
 // added. Every Sandbox with work is handed its block before any is waited for,
 // so they run at once, and all waits end by one deadline for the block. A chain
 // of plugins across Sandboxes runs in the block too, in rounds: one round trip
-// for each run of consecutive plugins in one Sandbox (see render_graph.hpp). The
+// for each run of consecutive plugins in one Sandbox (see chain.hpp). The
 // wait is bounded: a Sandbox that misses it leaves its own plugins' tracks
 // silent, without stalling the rest or the other Sandboxes (PLG-12), and posts
 // a sandbox_late problem, once for each Sandbox; until it has caught up it is

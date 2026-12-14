@@ -41,40 +41,27 @@
 // output device (CV-30) adds its pulses to the same lines, from the transport's
 // ticks.
 //
-// Plugins run in Sandboxes (PLG-10, PLG-11): an Audio Track's effects, and a
-// MIDI Track's Instrument and the effects after it. Each block, every track
-// with a chain of plugins hands it its audio, or its Instrument its notes
-// (PLG-24), first (prepare_plugins()); the BlockRenderer then runs the chains in
-// rounds (send_plugins()). A chain is cut into runs of consecutive plugins in
-// one Sandbox, fixed when the graph is compiled; round n hands the n-th run of
-// every chain to its Sandbox, every Sandbox with work in the round is submitted
-// before any is waited for, and the next round starts from what the last gave.
-// A chain in one Sandbox is one run, so one round trip, whatever the other
-// chains do; a chain across k runs costs k rounds, in the block, with no added
-// latency. The mix then takes those tracks' sound from the Sandboxes' output.
-//
-// The effects that come with Evenflow take their place in those chains too
-// (effect_node.hpp), but run here, between the runs of plugins. Their settings are
-// atomics, like the mixer's.
+// An Audio Track's effects, and a MIDI Track's Instrument and the effects after it,
+// are its Chain (chain.hpp), which plays the track's sound, or its Instrument's notes
+// (PLG-24), in steps. Where plugins run in their Sandboxes, those are rounds that the
+// BlockRenderer takes all the chains through together, between begin_chains() and
+// mix_tracks().
 //
 // A Group (GRP-1) is a track whose sound is the sum of the tracks in it, so it
 // needs them done first. The tracks therefore render in stages (mix_routes.hpp),
 // and each of these steps is for the tracks of one stage: the next begins when
 // their sound is there, its chains in rounds of their own.
 //
-// The effects on Main (MIX-7) are one more chain, whose input is the sum of the
-// tracks in no Group: once they are done, it plays in rounds of its own (prepare_main(),
-// send_main()), and its output takes the sum's place (finish_main()). It is held
-// as a TrackNode that has only a chain. Only the graph in play runs it, on what
-// all graphs add to the sum, so what an edit removed fades out through it.
+// The effects on Main (MIX-7) are one more Chain, whose input is the sum of the
+// tracks in no Group, so it plays once they are done (MainNode).
 //
 // All that goes into one sum, a Group's or Main's, arrives there as late as the
-// latest of it (LAT-1), fixed when the graph is compiled: a chain's plugins are
-// late by what they report, which a Group's adds to what it takes in, and a delay
-// line between the chain and the strip makes up the rest. A skipped plugin counts as reporting its latency though it adds none
-// (TRK-3), so switching it moves nothing. What Main's chain reports comes on top,
-// with a delay line of its own after it. The metronome, which does not go through
-// that chain, is as late as Main.
+// latest of it (LAT-1), fixed when the graph is compiled: a track is late by what its
+// Chain reports, which a Group adds to what it takes in, and a delay line between the
+// Chain and the strip makes up the rest. That covers a plugin that is skipped too, as
+// it counts as reporting its latency though it adds none (TRK-3). What Main's Chain
+// reports comes on top, with a delay line of its own after it. The metronome, which
+// does not go through that Chain, is as late as Main.
 // The strip's gains and the meter come after the delay, so they answer at once.
 // So does a CV output: what its pitch and gate and clock devices put out waits
 // there, and so does what modulation adds to a CV level, but not the level's own
@@ -85,8 +72,8 @@
 // buffers of its own, touching nothing that another of its stage writes. A Group's
 // task adds its tracks in track order, and so does the audio thread for Main, so
 // the mix is the same sample for sample however many threads rendered it (SIG-4).
-// Everything that touches
-// the Sandbox, the MIDI ports or the graph as a whole stays on the audio thread.
+// Everything that touches the Sandboxes, the MIDI ports or the graph as a whole
+// stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -125,7 +112,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace evenflow::engine {
@@ -345,8 +331,8 @@ struct TrackNode {
     TrackPlaying playing;
     TrackBlock block;
     MixPlace place;
-    // How many frames late the sound is that it starts from: what a Group, a Return
-    // or Main takes in (LAT-1).
+    // How many frames late the sound is that it starts from: what a Group or a Return
+    // takes in (LAT-1).
     std::size_t input_latency = 0;
     // Holds the track's sound back until it is as late as all that goes into the
     // same sum (LAT-1).
@@ -689,10 +675,10 @@ public:
     }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
-    // ticks of `block` into `ports` (SYNC-6), or to their Instruments'
-    // chains (PLG-24), with those of `live`, what came in, that
-    // each track hears while `selected` is the selected track (MID-40). A
-    // stopped transport ends the clips' notes.
+    // ticks of `block` into `ports` (SYNC-6), or to their Instruments in the chains
+    // (PLG-24), with those of `live`, what came in, that each track hears while
+    // `selected` is the selected track (MID-40). A stopped transport ends the clips'
+    // notes.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                      TrackId selected, std::span<MidiBuffer* const> ports) noexcept
         EVENFLOW_REALTIME;

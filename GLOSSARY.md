@@ -82,18 +82,21 @@ A place in a track where its signal can be taken for use elsewhere: before its e
 An instrument or an effect, used only when either is meant.
 _Avoid_: Plugin (a plugin is a third-party device)
 
+**Chain**:
+The Devices of a track, or of Main, in the order that sound goes through them.
+
 **Instrument**:
-Something in a track's chain that turns notes into sound.
+Something in a track's Chain that turns notes into sound.
 
 **Effect**:
-Something in a track's chain that changes audio or notes already there.
+Something in a Chain that changes audio or notes already there.
 
 **Stack**:
-Parallel Layers with shared macros, used in a chain as a single item.
+Parallel Layers with shared macros, used in a Chain as a single item.
 _Avoid_: Rack
 
 **Layer**:
-One parallel chain inside a Stack.
+One of the parallel Chains inside a Stack.
 
 **Layer Selector**:
 A Stack's parameter that decides, through a zone on each Layer, which Layers play.
