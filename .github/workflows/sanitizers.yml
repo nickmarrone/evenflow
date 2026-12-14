@@ -25,15 +25,18 @@ env:
 
 jobs:
   gcc:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ matrix.part && format(' {0}/2', matrix.part) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { preset: asan, name: AddressSanitizer }
+          # The slow ones run every second test each on two runners.
+          - { preset: asan, name: AddressSanitizer, part: 1 }
+          - { preset: asan, name: AddressSanitizer, part: 2 }
           - { preset: ubsan, name: UndefinedBehaviorSanitizer }
-          - { preset: tsan, name: ThreadSanitizer }
+          - { preset: tsan, name: ThreadSanitizer, part: 1 }
+          - { preset: tsan, name: ThreadSanitizer, part: 2 }
     env:
       CC: gcc-14
       CXX: g++-14
@@ -75,7 +78,7 @@ jobs:
           evict-old-files: job
           # Only main's is kept: pull requests start from it, and one of their
           # own would push it out.
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.ref == 'refs/heads/main' && matrix.part != 2 }}
 
       - name: Tool versions
         run: |
@@ -83,8 +86,14 @@ jobs:
           ninja --version
           "$CXX" --version
 
-      - name: Configure, build and test
-        run: cmake --workflow --preset ${{ matrix.preset }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} ${{ matrix.part && format('-I {0},,2', matrix.part) }}
 
       # What the window showed and the app's log, for each test of the window that
       # failed (docs/testing-the-window.md).
@@ -92,7 +101,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-failures-${{ matrix.preset }}
+          name: ui-failures-${{ matrix.preset }}${{ matrix.part }}
           path: build/${{ matrix.preset }}/ui-failures
           if-no-files-found: ignore
 

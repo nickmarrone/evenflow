@@ -34,7 +34,7 @@ Each prints PASS or FAIL against its target, and the program returns 1 when one 
 
 ## Sanitizers
 
-Each sanitizer is a Debug build of everything, compiled with `-O1`, run with the same tests (`cmake --workflow --preset <name>`; or `cmake --preset <name>`, then `cmake --build --preset <name> && ctest --preset <name>`):
+Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the same tests (`cmake --workflow --preset <name>`; or `cmake --preset <name>`, then `cmake --build --preset <name> && ctest --preset <name>`):
 
 | Preset | Sanitizer | Notes |
 | --- | --- | --- |
