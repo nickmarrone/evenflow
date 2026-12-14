@@ -39,6 +39,11 @@ if(EVENFLOW_SANITIZER)
     # several times as long; -O1 keeps the reports' stacks readable.
     add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer -O1)
     add_link_options(-fsanitize=${EVENFLOW_SANITIZER})
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # With the sanitizers' checks in the code, GCC no longer sees that a
+        # variant is tested before it is read. The release build still warns.
+        add_compile_options(-Wno-maybe-uninitialized)
+    endif()
     if(NOT EVENFLOW_SANITIZER STREQUAL "realtime")
         # A finding must fail the test run, not just print a report (UBSan
         # would otherwise carry on). RealtimeSanitizer aborts by default.
