@@ -65,6 +65,9 @@ public:
     // and where each is now (empty once it is gone).
     [[nodiscard]] std::vector<engine::TrackId> track_ids() const;
     [[nodiscard]] std::optional<std::size_t> track_position(engine::TrackId track) const;
+    // Those with a strip to show: the ones with a column in the Grid, which are
+    // in no folded Group (GRP-5).
+    [[nodiscard]] std::vector<engine::TrackId> shown_track_ids() const;
     // Throws std::out_of_range if there is no such track. Call it at the
     // view's refresh rate to see a modulated volume move.
     [[nodiscard]] StripView strip(std::size_t track) const;

@@ -91,9 +91,84 @@ bool GridModel::is_group(std::size_t track) const
     return project_.tracks().at(track).kind == engine::TrackKind::group;
 }
 
+std::vector<std::size_t> GridModel::groups_over(std::size_t track) const
+{
+    std::vector<std::size_t> groups;
+    if (is_group(track)) {
+        groups.push_back(track);
+    }
+    for (auto around = project_.tracks().at(track).group; around;
+         around = project_.track(*around).group) {
+        groups.insert(groups.begin(), track_position(*around).value());
+    }
+    return groups;
+}
+
+bool GridModel::is_folded(std::size_t track) const
+{
+    return project_.is_folded(track_id(track));
+}
+
+void GridModel::fold(std::size_t track, bool folded)
+{
+    if (is_group(track)) {
+        project_.set_folded(track_id(track), folded);
+        select_shown();
+    }
+}
+
+void GridModel::select_shown()
+{
+    // The Group that stands for a track: the outermost folded one around it.
+    const auto shown = [this](engine::TrackId track) {
+        for (const std::size_t group : groups_over(track_position(track).value())) {
+            if (is_folded(group)) {
+                return track_id(group);
+            }
+        }
+        return track;
+    };
+    const Selection now = selection();
+    if (now.kind == Selection::Kind::track) {
+        std::vector<engine::TrackId> tracks;
+        for (const engine::TrackId track : selected_track_ids()) {
+            if (const auto stands = shown(track);
+                std::ranges::find(tracks, stands) == tracks.end()) {
+                tracks.push_back(stands);
+            }
+        }
+        if (tracks != selected_track_ids()) {
+            select_track_ids(std::move(tracks));
+        }
+    } else if (now.kind == Selection::Kind::clip || now.kind == Selection::Kind::empty_slot) {
+        if (const auto stands = shown(selected_track_); stands != selected_track_) {
+            select_slot(track_position(stands).value(), now.scene);
+        }
+    }
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
+    if (is_group(track)) {
+        SlotView view;
+        std::size_t clips = 0;
+        for (std::size_t inner = track + 1; inner < project_.track_end(track); ++inner) {
+            if (is_group(inner)) {
+                continue; // what it holds comes next
+            }
+            const SlotView one = slot(inner, scene);
+            clips += one.filled ? 1 : 0;
+            view.playing = view.playing || one.playing;
+            view.pending = view.pending || one.pending;
+        }
+        view.filled = clips > 0;
+        if (view.filled) {
+            view.name = std::to_string(clips) + (clips == 1 ? " clip" : " clips");
+            view.colour = column.colour;
+        }
+        return view;
+    }
     const engine::Slot& holds = column.slots.at(scene);
     SlotView view;
     engine::ClipId id{};
@@ -425,7 +500,8 @@ GridModel::track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoin
         return std::nullopt;
     }
     const engine::Track& under = tracks[column];
-    const bool into = is_group(column) && part != Part::left_edge;
+    const bool into = is_group(column)
+                      && (part == Part::middle || (part == Part::right_edge && !is_folded(column)));
 
     TrackDrop drop;
     if (into && part == Part::middle) {
@@ -434,7 +510,8 @@ GridModel::track_drop(std::size_t dragged, std::optional<grid_layout::ColumnPoin
         drop = {under.group, under.id, column};
     } else {
         // After it: before the next in that Group, if there is one.
-        drop = {into ? under.id : under.group, std::nullopt, column + 1};
+        drop = {into ? under.id : under.group, std::nullopt,
+                into ? column + 1 : project_.track_end(column)};
         if (drop.position < tracks.size() && tracks[drop.position].group == drop.group) {
             drop.before = tracks[drop.position].id;
         }
@@ -454,6 +531,7 @@ void GridModel::drop_track(std::size_t dragged, std::optional<grid_layout::Colum
         const std::vector<engine::TrackId> moved = dragged_with(dragged);
         editor_.edit(moved.size() > 1 ? "Move Tracks" : "Move Track",
                      [&] { project_.place_tracks(moved, drop->group, drop->before); });
+        select_shown();
     }
 }
 
@@ -624,8 +702,9 @@ void GridModel::select_tracks_to(std::size_t track)
         return;
     }
     std::vector<engine::TrackId> tracks;
-    for (std::size_t n = std::min(from.track, track); n <= std::max(from.track, track); ++n) {
-        if (n != from.track) {
+    for (const std::size_t n : shown_tracks()) {
+        if (n >= std::min(from.track, track) && n <= std::max(from.track, track)
+            && n != from.track) {
             tracks.push_back(track_id(n));
         }
     }
@@ -773,8 +852,9 @@ GridModel::Selection GridModel::selection() const
         break;
     case Target::slot:
         if (track && scene) {
-            return {slot(*track, *scene).filled ? Selection::Kind::clip
-                                                : Selection::Kind::empty_slot,
+            return {!is_group(*track) && slot(*track, *scene).filled
+                        ? Selection::Kind::clip
+                        : Selection::Kind::empty_slot,
                     *track, *scene};
         }
         break;
@@ -841,7 +921,8 @@ bool GridModel::launch_selection()
         launch_scene(selected.scene);
         return true;
     }
-    if (selected.kind == Selection::Kind::clip) {
+    if (selected.kind == Selection::Kind::clip
+        || (selected.kind == Selection::Kind::empty_slot && is_group(selected.track))) {
         launch(selected.track, selected.scene);
         return true;
     }
@@ -851,7 +932,9 @@ bool GridModel::launch_selection()
 void GridModel::launch(std::size_t track, std::size_t scene)
 {
     const engine::Track& column = project_.tracks().at(track);
-    if (const auto& clip = column.slots.at(scene).clip) {
+    if (is_group(track)) {
+        (void)engine_.launch_group(column.id, scene_id(scene));
+    } else if (const auto& clip = column.slots.at(scene).clip) {
         (void)engine_.launch_clip(column.id, clip->id);
     } else if (const auto& midi = column.slots.at(scene).midi_clip) {
         (void)engine_.launch_clip(column.id, midi->id);

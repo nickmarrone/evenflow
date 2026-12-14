@@ -41,6 +41,10 @@ struct NamedColour {
 class GridModel {
 public:
     // How one Slot looks.
+    //
+    // A Group's stands for those of the tracks in it (GRP-6): it is filled,
+    // playing or pending if any of them is, and its name says how many clips
+    // there are.
     struct SlotView {
         bool filled = false;
         std::string name; // the clip's name, empty for an empty Slot
@@ -63,7 +67,7 @@ public:
     // selection()). The detail area shows the clip, or the selected track's or
     // Main's chain, from this.
     struct Selection {
-        // A Slot is a clip or an empty Slot.
+        // A Slot is a clip or an empty Slot; a Group's has no clip of its own.
         enum class Kind { none, track, scene, clip, empty_slot, main };
         Kind kind = Kind::none;
         std::size_t track = 0; // for track, clip and empty_slot
@@ -79,6 +83,20 @@ public:
     [[nodiscard]] bool is_midi_track(std::size_t track) const;
     // A Group holds other tracks, and no clips (GRP-1, GRP-3).
     [[nodiscard]] bool is_group(std::size_t track) const;
+    // The Groups it is in, the outermost first, and itself if it is one.
+    [[nodiscard]] std::vector<std::size_t> groups_over(std::size_t track) const;
+    // The tracks with a column: those in no folded Group (GRP-5, UI-30).
+    [[nodiscard]] std::vector<std::size_t> shown_tracks() const
+    {
+        return project_.shown_tracks();
+    }
+    [[nodiscard]] bool is_folded(std::size_t track) const;
+    // Folds a Group, or unfolds it: no edit, so no undo step. What is selected
+    // in it gives way to the Group. Does nothing for another track.
+    void fold(std::size_t track, bool folded);
+    // Selects, for what is selected in a folded Group, that Group: for the view
+    // to call when an undo may have put something there.
+    void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;
     [[nodiscard]] std::optional<engine::Colour> scene_colour(std::size_t scene) const;
@@ -178,11 +196,12 @@ public:
     struct TrackDrop {
         std::optional<engine::TrackId> group;  // into this Group, or into none
         std::optional<engine::TrackId> before; // before this, or after all in it
-        std::size_t position = 0;              // the column this puts it before
+        std::size_t position = 0;              // the track this puts it before
     };
     // At the edge of a column it goes before or after that, in the same Group;
     // on the middle of one it takes its place, and on the middle of a Group it
-    // goes into that, after what is there. Past the columns it goes after them
+    // goes into that, after what is there. A folded Group is one column: after
+    // it is after what it holds. The point's column is a track's position. Past the columns it goes after them
     // all, into no Group. Nothing on the middle of the track itself, and where a
     // Group would go into itself.
     [[nodiscard]] std::optional<TrackDrop>
@@ -262,16 +281,18 @@ public:
     // with nothing changed if there is none), tracks or Scene, and selects the
     // copies of tracks or a Scene. Returns false if nothing was duplicated.
     bool duplicate_selection();
-    // Launches the selected clip or Scene. Returns false if nothing is
-    // selected or the Slot is empty.
+    // Launches the selected clip, Group's Slot or Scene. Returns false if
+    // nothing is selected or the Slot is a track's and empty.
     bool launch_selection();
 
-    // A filled Slot's launch control (GRID-3); does nothing for an empty one.
+    // A filled Slot's launch control (GRID-3); does nothing for an empty one. A
+    // Group's launches and stops its tracks as the Scene would (GRP-6), empty or
+    // not.
     void launch(std::size_t track, std::size_t scene);
     // A Scene's launch control (GRID-10): launches every clip in its row and
     // stops the tracks whose Slot in it is empty, all on the same boundary.
     void launch_scene(std::size_t scene);
-    // A track's stop control (GRID-3).
+    // A track's stop control (GRID-3); a Group's stops all its tracks (GRP-6).
     void stop(std::size_t track);
 
     // The Project's global launch quantization (TR-10).
