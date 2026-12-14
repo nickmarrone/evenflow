@@ -2,6 +2,10 @@
 
 Look at the bottom of the window first. The audio line says whether there is sound at all, and the problems area lists what is wrong. Many of its messages can be clicked to put things right.
 
+## No window opens
+
+**The terminal says "Evenflow found no screen to open its window on"**. The terminal does not know your desktop, usually because it was opened through SSH, or is a tmux session that was last used through SSH. Start Evenflow from a terminal opened on the desktop itself. To go on in the same one, set `DISPLAY` and `XAUTHORITY` to what `echo $DISPLAY $XAUTHORITY` prints in a terminal on the desktop.
+
 ## No sound
 
 **The line says "No audio: ..."**. Evenflow found nothing to play through, and the line says why.

@@ -26,7 +26,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr std::size_t destination_count = 256;
+constexpr std::size_t target_count = 256; // PERF-2
 constexpr double sample_rate = 48000.0;
 constexpr std::size_t block_frames = 128;
 
@@ -69,13 +69,15 @@ double median(std::vector<double> values)
 
 Result lfo_destinations(const Options& options, JobProgress& progress)
 {
+    const std::size_t destination_count = options.brief ? 16 : target_count;
     const WorkFolder folder(options.folder);
     engine::Project project(
         folder.path() / "project", engine::Project::default_scene_count,
         {.cache = std::make_shared<engine::DecodeCache>(folder.path() / "cache")});
     project.set_launch_quantization(engine::LaunchQuantization::none());
     const auto file = folder.path() / "loop.wav";
-    test::write_file(file, loop_file(48000, 120.0, 240, 0)); // longer than the benchmark plays
+    const int beats = options.brief ? 4 : 240; // longer than the benchmark plays
+    test::write_file(file, loop_file(48000, 120.0, beats, 0));
     std::vector<engine::TrackId> tracks;
     for (std::size_t t = 0; t < destination_count; ++t) {
         tracks.push_back(project.add_audio_track("Loop"));

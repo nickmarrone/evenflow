@@ -20,7 +20,7 @@ On Linux the tests of plugin editors (PLG-30) open their windows in an Xvfb of t
 
 `ctest --preset debug -L ui` runs the tests of the window (Linux): they start the app on a desktop of its own (Xvfb) and work it with a mouse and a keyboard, without a screen. They skip where Xvfb, libXtst or, for sound, PipeWire is missing. [docs/testing-the-window.md](docs/testing-the-window.md) says how to write one, and how to work the app from a script and take its picture. A new button, menu item, dialog or shortcut needs a test and a row in `tests/ui/controls.md`, which a test holds to the sources.
 
-Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Keep both green. Windows and macOS can only be checked in CI.
+Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Both compile through ccache. Keep both green. Windows and macOS can only be checked in CI.
 
 ## Benchmarks
 
@@ -34,7 +34,7 @@ Each prints PASS or FAIL against its target, and the program returns 1 when one 
 
 ## Sanitizers
 
-Each sanitizer is a Debug build of everything, run with the same tests (`cmake --workflow --preset <name>`; or `cmake --preset <name>`, then `cmake --build --preset <name> && ctest --preset <name>`):
+Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the same tests (`cmake --workflow --preset <name>`; or `cmake --preset <name>`, then `cmake --build --preset <name> && ctest --preset <name>`):
 
 | Preset | Sanitizer | Notes |
 | --- | --- | --- |

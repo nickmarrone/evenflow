@@ -50,9 +50,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -63,6 +65,21 @@ namespace evenflow::app {
 namespace {
 
 const juce::String application_name = "Evenflow";
+
+// For the terminal, when the X server cannot be reached: what is set, since a
+// terminal opened through SSH or tmux often lacks what the desktop's have.
+std::string no_screen_message()
+{
+    const auto setting = [](const char* name) {
+        const char* value = std::getenv(name);
+        return std::string(name)
+               + (value != nullptr ? " is \"" + std::string(value) + "\"" : " is not set");
+    };
+    return "Evenflow found no screen to open its window on: the X server does not answer, or does "
+           "not let it in. "
+           + setting("DISPLAY") + ", and " + setting("XAUTHORITY")
+           + ". Start Evenflow from a terminal of the desktop, or set both as they are there.";
+}
 
 // One line saying whether audio is running, and the button for the settings.
 class StatusView final : public juce::Component {
@@ -406,6 +423,13 @@ public:
 
     void initialise(const juce::String&) override
     {
+        if (juce::Desktop::getInstance().isHeadless()) {
+            // JUCE goes on without a screen, and crashes at the first window.
+            std::cerr << no_screen_message() << std::endl;
+            setApplicationReturnValue(1);
+            quit();
+            return;
+        }
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read

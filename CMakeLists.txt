@@ -35,9 +35,16 @@ if(EVENFLOW_SANITIZER)
             "${CMAKE_CXX_COMPILER_ID}. Use the rtsan preset, or set CXX=clang++.")
     endif()
     # Applied to everything, third-party code included, so instrumented and
-    # uninstrumented code never mix.
-    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer)
+    # uninstrumented code never mix. Without optimisation the tests take
+    # several times as long, and the signal processing is templates that only
+    # -O2 inlines.
+    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer -O2)
     add_link_options(-fsanitize=${EVENFLOW_SANITIZER})
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # With the sanitizers' checks in the code, GCC no longer sees that a
+        # variant is tested before it is read. The release build still warns.
+        add_compile_options(-Wno-maybe-uninitialized)
+    endif()
     if(NOT EVENFLOW_SANITIZER STREQUAL "realtime")
         # A finding must fail the test run, not just print a report (UBSan
         # would otherwise carry on). RealtimeSanitizer aborts by default.

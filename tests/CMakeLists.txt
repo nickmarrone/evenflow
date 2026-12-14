@@ -172,6 +172,7 @@ add_executable(evenflow_tests
 )
 evenflow_target_defaults(evenflow_tests)
 target_compile_definitions(evenflow_tests PRIVATE
+    EVENFLOW_SANITIZED=$<BOOL:${EVENFLOW_SANITIZER}>
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     EVENFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     EVENFLOW_EXPECTED_VERSION="${PROJECT_VERSION}"
