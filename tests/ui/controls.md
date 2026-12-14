@@ -28,6 +28,7 @@ says "None:" and why.
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
 | `Collect Files Into Project` | Files referenced in place are collected into the Project |
 | Quit, `Ctrl+Q`, and the window's close button | Quitting asks about unsaved changes |
+| Saving, quitting or closing while a number is typed | A number still being typed counts when the user saves or quits |
 | `Save changes?`: `Save`, `Don't save`, `Cancel` | Quitting asks about unsaved changes; A new Project replaces the open one |
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
@@ -72,6 +73,7 @@ says "None:" and why.
 | `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
+| `Main` | Effects are put on Main from the mixer |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)

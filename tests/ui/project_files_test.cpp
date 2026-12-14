@@ -220,6 +220,41 @@ TEST_CASE("Quitting asks about unsaved changes", "[ui][PRJ-20]")
     }
 }
 
+TEST_CASE("A number still being typed counts when the user saves or quits",
+          "[ui][PRJ-10][PRJ-20][UI-21]")
+{
+    AppWindow app;
+    const fs::path folder = app.home() / "Song";
+    app.enter(tempo, "97");
+    save_as(app, folder);
+    const std::string before = contents(folder / "project.json");
+    app.click(tempo);
+    app.wait_for({"Transport", "slider:Tempo", "ignored:", "editor:"});
+    app.press("ctrl+a");
+    app.type("140");
+
+    SECTION("saving")
+    {
+        app.press("ctrl+s");
+        wait_saved(app, folder, before);
+        app.wait_value(tempo, "140.00 BPM");
+        open(app, folder);
+        app.wait_value(tempo, "140.00 BPM");
+    }
+    SECTION("quitting")
+    {
+        app.press("ctrl+q");
+        answer(app, save_question, "Cancel");
+        CHECK(app.value(tempo) == "140.00 BPM");
+    }
+    SECTION("the window's close button")
+    {
+        app.close_window("Song - Evenflow");
+        answer(app, save_question, "Cancel");
+        CHECK(app.value(tempo) == "140.00 BPM");
+    }
+}
+
 TEST_CASE("A Project is recovered after a crash", "[ui][PRJ-20][PRJ-21][PRJ-22]")
 {
     AppWindow app{{.prepare = [](const AppWindow& about) {

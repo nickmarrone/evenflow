@@ -159,7 +159,7 @@ TEST_CASE("An editor that cannot be opened says why", "[app][PLG-30][test_plugin
     Rig rig(tp::Format::clap, ""); // the plugin has none
     CHECK_THAT(rig.editors.open(rig.first), ContainsSubstring("Could not open"));
     CHECK_FALSE(rig.editors.any_open());
-    CHECK_THAT(rig.editors.open(DeviceId{9999}), ContainsSubstring("no longer on the track"));
+    CHECK_THAT(rig.editors.open(DeviceId{9999}), ContainsSubstring("no longer in the chain"));
 }
 
 TEST_CASE("The parameter panel and the plugin's editor follow each other",

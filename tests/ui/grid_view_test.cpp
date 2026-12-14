@@ -113,6 +113,15 @@ TEST_CASE("Tracks are added, renamed, coloured, moved, copied and deleted", "[ui
     app.pick({"Delete track"});
     app.wait_gone({"Grid", "track:Audio 1"});
     CHECK(tracks(app).size() == 3);
+
+    // Undone and redone, each view follows the tracks in its own time: none may
+    // show one that has just gone.
+    for (int round = 0; round < 5; ++round) {
+        app.press("ctrl+z");
+        app.wait_until("four tracks again", [&] { return tracks(app).size() == 4; });
+        app.press("ctrl+shift+z");
+        app.wait_until("three tracks again", [&] { return tracks(app).size() == 3; });
+    }
 }
 
 TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")

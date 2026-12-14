@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "typing.hpp"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -51,6 +53,7 @@ public:
 
     void closeButtonPressed() override
     {
+        finish_typing();
         if (on_closed) {
             on_closed();
         }

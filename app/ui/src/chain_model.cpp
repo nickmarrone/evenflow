@@ -14,7 +14,7 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const could_not = "That could not be done to this track.";
 
-const char* const effect_gone = "That effect is no longer on the track.";
+const char* const effect_gone = "That effect is no longer in the chain.";
 const char* const no_pitch_gate = "That track has no pitch and gate device.";
 
 std::string quoted(const std::string& name)
@@ -69,6 +69,9 @@ const engine::Track* ChainModel::find(const Target& target) const
 {
     if (target.project != session_.generation()) {
         return nullptr;
+    }
+    if (target.track == engine::main_track) {
+        return &session_.project().main();
     }
     const auto& tracks = session_.project().tracks();
     const auto found = std::ranges::find(tracks, target.track, &engine::Track::id);
@@ -132,15 +135,16 @@ ChainModel::View ChainModel::view() const
     View view;
     const GridModel::Selection selection = session_.grid().selection();
     using Kind = GridModel::Selection::Kind;
-    if (selection.kind != Kind::track && selection.kind != Kind::clip
+    const bool main = selection.kind == Kind::main;
+    if (!main && selection.kind != Kind::track && selection.kind != Kind::clip
         && selection.kind != Kind::empty_slot) {
         return view;
     }
     const auto& tracks = session_.project().tracks();
-    if (selection.track >= tracks.size()) {
+    if (!main && selection.track >= tracks.size()) {
         return view;
     }
-    const engine::Track& track = tracks[selection.track];
+    const engine::Track& track = main ? session_.project().main() : tracks[selection.track];
     const DevicePorts available = ports();
     const std::vector<engine::DeviceId> missing = engine_.missing_plugins();
     const std::vector<engine::DeviceId> loading = engine_.loading_plugins();
@@ -212,6 +216,7 @@ ChainModel::View ChainModel::view() const
         view.effects.push_back({effect->id, status_of(*effect, missing, loading, crashed), effect->enabled});
     }
 
+    view.takes_cv_devices = !main;
     for (const engine::CvLevelDevice* const level : track.devices_of<engine::CvLevelDevice>()) {
         const engine::CvLevelDevice& device = *level;
         CvDeviceView shown;

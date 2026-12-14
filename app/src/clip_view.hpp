@@ -3,6 +3,7 @@
 
 #include "note_editor_view.hpp"
 #include "painted_parts.hpp"
+#include "typing.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -107,7 +108,7 @@ private:
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
         juce::Label caption;
-        juce::Label text;
+        TypingLabel text;
         // The clip the editor was opened for.
         ClipModel::Target target;
     };

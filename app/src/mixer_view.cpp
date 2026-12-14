@@ -39,7 +39,12 @@ public:
             }
             g.setColour(juce::Colours::grey.withAlpha(0.4f));
             g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
-            if (const auto colour = model.strip(track).colour) {
+            // A track deleted since the last refresh still has its strip.
+            const auto position = model.track_position(owner_.ids_[track]);
+            if (!position) {
+                continue;
+            }
+            if (const auto colour = model.strip(*position).colour) {
                 g.setColour(juce::Colour(colour->red, colour->green, colour->blue));
                 g.fillRect(frame.getX() + 3, frame.getY() + 1, frame.getWidth() - 6, 3);
             }
@@ -78,15 +83,15 @@ MixerView::Strip::Strip()
     }
 }
 
-MixerView::MixerView(MixerModel& model, ModulationModel& modulation, SharedScroll& scroll)
-    : model_(model), modulation_(modulation), shared_(scroll)
+MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
+                     SharedScroll& scroll)
+    : model_(model), grid_(grid), modulation_(modulation), shared_(scroll)
 {
     content_ = std::make_unique<Frames>(*this);
     clip_.addAndMakeVisible(*content_);
     addAndMakeVisible(clip_);
 
     main_ = std::make_unique<Strip>();
-    main_->name.setText("Main", juce::dontSendNotification);
     main_->volume.setTooltip("Main volume (double-click to reset to 0 dB)");
     name_controls(*main_, "Main");
     main_->volume.onValueChange = [this] {
@@ -94,7 +99,14 @@ MixerView::MixerView(MixerModel& model, ModulationModel& modulation, SharedScrol
                                   main_->volume.gesture());
     };
     main_->meter.on_clear_clip = [this] { model_.reset_main_clip(); };
-    addAndMakeVisible(main_->name);
+    select_main_.setTooltip("Shows the effects on Main");
+    select_main_.setMouseClickGrabsKeyboardFocus(false);
+    select_main_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::steelblue);
+    select_main_.onClick = [this] {
+        grid_.select_main();
+        show_state();
+    };
+    addAndMakeVisible(select_main_);
     addAndMakeVisible(main_->meter);
     addAndMakeVisible(main_->volume);
 
@@ -156,6 +168,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     s.solo.onClick = [this, position] {
         if (const auto at = position()) {
             model_.toggle_solo(*at, juce::ModifierKeys::currentModifiers.isShiftDown());
+            sync_strips();
             show_state(); // the others' Solo buttons follow at once
         }
     };
@@ -276,7 +289,7 @@ void MixerView::resized()
     }
     // Main's strip, as if in the column after the last, but at the right.
     const int main_x = view_width() + layout::margin;
-    main_->name.setBounds(main_x + 4, 4, layout::column_width - 8, name_height);
+    select_main_.setBounds(main_x + 4, 4, layout::column_width - 8, name_height);
     main_->meter.setBounds(main_x + 4, 4 + name_height, layout::column_width - 8, meter_height);
     main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
                             layout::column_width - 8, row_height);
@@ -366,6 +379,8 @@ void MixerView::show_state()
         strip.map_pan.setVisible(mapping);
         strip.map_mute.setVisible(mapping);
     }
+    select_main_.setToggleState(grid_.selection().kind == GridModel::Selection::Kind::main,
+                                juce::dontSendNotification);
     main_->volume.setValue(MixerModel::control_from_volume(model_.main_volume_db()),
                            juce::dontSendNotification);
     for (std::size_t track = 0; track < strips_.size(); ++track) {

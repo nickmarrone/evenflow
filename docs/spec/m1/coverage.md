@@ -151,7 +151,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | MIX-4 | `app/mixer_model_test.cpp`, `engine/mixer_playback_test.cpp`, `engine/mixer_test.cpp` |
 | MIX-5 | `app/meter_model_test.cpp`, `engine/meter_test.cpp`, `plugins/instrument_playback_test.cpp` |
 | MIX-6 | `app/modulation_model_test.cpp`, `engine/modulation_document_test.cpp`, `engine/modulation_playback_test.cpp` |
-| MIX-7 | `app/meter_model_test.cpp`, `engine/mixer_playback_test.cpp`, `engine/mixer_test.cpp` |
+| MIX-7 | `engine/main_effects_test.cpp`, `engine/mixer_playback_test.cpp`, `plugins/main_effects_playback_test.cpp` |
 
 ## [Plugins](06-plugins.md)
 

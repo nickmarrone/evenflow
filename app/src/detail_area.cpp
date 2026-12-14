@@ -21,7 +21,7 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
         addAndMakeVisible(*button);
     }
     chain_button_.setTitle("Show the chain");
-    chain_button_.setTooltip("Shows the selected track's chain, and the LFOs");
+    chain_button_.setTooltip("Shows the selected track's or Main's chain, and the LFOs");
     chain_button_.onClick = [this] { show_clip(false); };
     clip_button_.setTitle("Show the clip");
     clip_button_.setTooltip("Shows the selected clip");
@@ -57,7 +57,8 @@ void DetailArea::timerCallback()
     selections_ = selections;
     if (selection.kind == GridModel::Selection::Kind::clip) {
         show_clip(true);
-    } else if (selection.kind == GridModel::Selection::Kind::track) {
+    } else if (selection.kind == GridModel::Selection::Kind::track
+               || selection.kind == GridModel::Selection::Kind::main) {
         show_clip(false);
     }
 }

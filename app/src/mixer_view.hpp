@@ -5,6 +5,7 @@
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 
@@ -21,9 +22,10 @@ namespace evenflow::app {
 // The mixer strips (UI-1): one under each Grid column, in the same column, and
 // one for Main in the pane at the right, under the Scene controls. A track's
 // strip has its volume (MIX-1), pan (MIX-2), a Mute button (MIX-3) and a Solo
-// button (MIX-4); Main's has its volume (MIX-7). Every strip, Main's too, has
-// its meter (MIX-5) above the controls: the view polls the engine for the
-// levels on its refresh timer.
+// button (MIX-4); Main's has its volume, and its name is a button that selects
+// Main, so that the detail area shows the effects on it (MIX-7). Every strip,
+// Main's too, has its meter (MIX-5) above the controls: the view polls the
+// engine for the levels on its refresh timer.
 //
 // The strips scroll sideways with the Grid's columns (SharedScroll), so each
 // stays under its column; Main's does not scroll, so it is always reachable.
@@ -42,7 +44,7 @@ namespace evenflow::app {
 // modulation Source is picked (MOD-10), each strip's volume, pan and Mute
 // button (MIX-6) are covered by Map buttons, which map the Source to them.
 //
-// The models and the scroll must outlive the view.
+// The models (the Grid's holds what is selected) and the scroll must outlive the view.
 class MixerView final : public juce::Component,
                         private juce::Timer,
                         private SharedScroll::Listener {
@@ -50,7 +52,8 @@ public:
     // Matches the height the strips need.
     static constexpr int preferred_height = 142;
 
-    MixerView(MixerModel& model, ModulationModel& modulation, SharedScroll& scroll);
+    MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
+              SharedScroll& scroll);
     ~MixerView() override;
 
     MixerView(const MixerView&) = delete;
@@ -101,6 +104,7 @@ private:
     [[nodiscard]] int view_width() const;
 
     MixerModel& model_;
+    GridModel& grid_;
     ModulationModel& modulation_;
     SharedScroll& shared_;
     double last_poll_ms_ = 0.0;
@@ -109,6 +113,7 @@ private:
     std::vector<engine::TrackId> ids_; // the tracks the strips are for
     std::vector<std::unique_ptr<Strip>> strips_; // the tracks', in order
     std::unique_ptr<Strip> main_;
+    juce::TextButton select_main_{"Main"}; // in place of its strip's name
 };
 
 } // namespace evenflow::app

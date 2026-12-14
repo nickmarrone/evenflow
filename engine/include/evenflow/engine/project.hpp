@@ -382,6 +382,12 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
+// Main's id (MIX-7), which no track has: ids start at 1. It names Main where a
+// Device is concerned (Project::add_device() and so on) and nowhere else.
+inline constexpr TrackId main_track{0};
+// Whether a Device may go on Main: audio effects alone.
+[[nodiscard]] bool goes_on_main(const Device& device) noexcept;
+
 // A row of the Grid (GRID-12). Its number is its position.
 struct Scene {
     SceneId id{};
@@ -395,7 +401,7 @@ class Project;
 
 // The document of a Project at one moment, kept for undo (PRJ-30): its tracks,
 // with their Slots and devices, its Scenes, its tempo, time signature, launch
-// quantization and Main volume, and its next id; not its folder or its media
+// quantization, Main's volume and effects, and its next id; not its folder or its media
 // services, which an undo leaves alone. Made by Project::snapshot() and put
 // back by Project::restore(); nothing else can change it.
 //
@@ -429,7 +435,7 @@ private:
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
-    double main_volume_db_ = 0.0;
+    Track main_;
     std::uint64_t next_id_ = 1;
 };
 
@@ -569,8 +575,15 @@ public:
     // Whether any track is soloed.
     [[nodiscard]] bool any_solo() const noexcept;
 
-    // Main's volume in dB (MIX-7), 0 dB until set; limited as a track's.
-    [[nodiscard]] double main_volume_db() const noexcept { return main_volume_db_; }
+    // Main (MIX-7), which every track's output reaches last: its `id` is
+    // `main_track`, its `mixer` holds its volume, and its `devices` are the
+    // audio effects that the sum of the tracks goes through before that volume.
+    // It is none of tracks(), and nothing else of it is ever set.
+    [[nodiscard]] const Track& main() const noexcept { return main_; }
+    // The track with this Device in its chain, or Main; null if none has it.
+    [[nodiscard]] const Track* track_with(DeviceId device) const noexcept;
+    // Main's volume in dB, 0 dB until set; limited as a track's.
+    [[nodiscard]] double main_volume_db() const noexcept { return main_.mixer.volume_db; }
     void set_main_volume(double volume_db);
 
     // Takes every mixer setting from `other`: each track's strip (for the
@@ -675,6 +688,9 @@ public:
     // Each throws std::out_of_range if there is no such track or Device, and
     // std::invalid_argument for a Device that cannot go there or a setting
     // outside its limits (check_settings()); the Project is then unchanged.
+    //
+    // `track` may be `main_track` in each, for the effects on Main (MIX-7);
+    // only audio effects go there.
 
     // Puts `device` at the end of the track's chain, with a new id. One that
     // takes the Instrument position (takes_instrument_position()) goes there
@@ -898,6 +914,9 @@ private:
     Slot& slot(TrackId track, std::size_t scene);
     Scene& scene_at(std::size_t scene);
     TrackId add_track(TrackKind kind, std::string name);
+    // The Devices of a track, or of Main; throws if there is no such track.
+    std::vector<Device>& devices_on(TrackId track);
+    [[nodiscard]] const std::vector<Device>& devices_on(TrackId track) const;
     [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
     void replace_device(TrackId track, DeviceId device, Device changed);
     Lfo& lfo_in(ModulatorId lfo);
@@ -929,7 +948,7 @@ private:
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
-    double main_volume_db_ = MixerStrip::default_volume_db;
+    Track main_;
     // A new id, never made before while the Project has been open.
     std::uint64_t new_id() noexcept;
 

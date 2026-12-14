@@ -39,7 +39,6 @@ class LiveMidi;
 class BlockSandboxes;
 class StretcherPool;
 struct PitchSetting;
-struct MixBus;
 struct TrackNode;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
@@ -571,8 +570,9 @@ private:
     // `first`: where in the device block the frames begin.
     void render(const TransportBlock& transport, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
-    void run_plugins(const MixBus& bus, std::size_t first, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
+    // Counts the `frames` frames for every Sandbox that had work in them, and
+    // posts the ones that missed them.
+    void report_sandboxes(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t problem_capacity = 256;
     static constexpr std::size_t command_capacity = 256;

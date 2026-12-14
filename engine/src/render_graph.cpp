@@ -57,33 +57,32 @@ bool RenderGraph::any_solo() const noexcept EVENFLOW_REALTIME
 void RenderGraph::compensate_latency()
 {
     for (const TrackNode& track : tracks_) {
-        latency_ = std::max(latency_, track.reported_latency());
+        tracks_latency_ = std::max(tracks_latency_, track.reported_latency());
     }
+    const std::size_t on_main = main_.reported_latency();
     // A MIDI port can only send earlier than the audio if the audio waits (SYNC-3).
     for (const MidiOutputNode& port : midi_outputs_) {
-        if (port.used && port.offset < 0) {
-            latency_ = std::max(latency_, static_cast<std::size_t>(-port.offset));
+        const auto ahead = static_cast<std::size_t>(port.offset < 0 ? -port.offset : 0);
+        if (port.used && ahead > on_main) {
+            tracks_latency_ = std::max(tracks_latency_, ahead - on_main);
         }
     }
+    latency_ = tracks_latency_ + on_main;
     for (MidiOutputNode& port : midi_outputs_) {
         port.delay = static_cast<std::size_t>(
             std::max<std::int64_t>(0, static_cast<std::int64_t>(latency_) + port.offset));
     }
     for (TrackNode& track : tracks_) {
-        track.delay.prepare(latency_ - track.running_latency());
+        track.delay.prepare(tracks_latency_ - track.running_latency());
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
-            destinations_.set_lateness(strip, latency_);
+            destinations_.set_lateness(strip, tracks_latency_);
         }
-        std::size_t late = 0;
-        for (const PluginNode& node : track.plugins) {
-            for (const PluginParameters::Modulated& parameter : node.modulated) {
-                destinations_.set_lateness(parameter.destination, late);
-            }
-            late += node.runs() ? node.latency : 0;
-        }
+        compensate_parameters(track, 0);
     }
+    main_.delay.prepare(on_main - main_.running_latency());
+    compensate_parameters(main_, tracks_latency_);
     click_delay_.prepare(latency_);
     for (const CvLevelNode& node : cv_levels_) {
         destinations_.set_lateness(node.level, latency_);
@@ -96,11 +95,22 @@ void RenderGraph::compensate_latency()
     }
 }
 
+void RenderGraph::compensate_parameters(const TrackNode& node, std::size_t late)
+{
+    for (const PluginNode& plugin : node.plugins) {
+        for (const PluginParameters::Modulated& parameter : plugin.modulated) {
+            destinations_.set_lateness(parameter.destination, late);
+        }
+        late += plugin.runs() ? plugin.latency : 0;
+    }
+}
+
 void RenderGraph::clear_delays() noexcept
 {
     for (TrackNode& track : tracks_) {
         track.delay.clear();
     }
+    main_.delay.clear();
     click_delay_.clear();
     for (CvLine& line : cv_lines_) {
         line.delay.clear();
@@ -130,6 +140,10 @@ void RenderGraph::reserve_block(std::size_t frames)
                 }
             }
         }
+    }
+    if (main_.block.out_left.size() < frames) {
+        main_.block.out_left.assign(frames, 0.0);
+        main_.block.out_right.assign(frames, 0.0);
     }
     destinations_.reserve_block(frames);
     // Every line's: an edit can leave modulation fading out on one (RT-1).
@@ -187,6 +201,15 @@ void RenderGraph::render_voices(std::size_t first, std::size_t frames,
     }
 }
 
+void RenderGraph::set_parameter_bases(const TrackNode& node) noexcept EVENFLOW_REALTIME
+{
+    for (const PluginNode& plugin : node.plugins) {
+        if (plugin.plugin != nullptr) {
+            plugin.plugin->parameters().set_bases(plugin.modulated, destinations_);
+        }
+    }
+}
+
 void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t first,
                                  std::size_t frames, double seconds_per_frame,
                                  std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
@@ -201,12 +224,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         destinations_.set_base(track.pan, track.mixer.pan.load(std::memory_order_relaxed));
         destinations_.set_base(track.mute,
                                track.mixer.mute.load(std::memory_order_relaxed) ? 1.0 : 0.0);
-        for (const PluginNode& node : track.plugins) {
-            if (node.plugin != nullptr) {
-                node.plugin->parameters().set_bases(node.modulated, destinations_);
-            }
-        }
+        set_parameter_bases(track);
     }
+    set_parameter_bases(main_);
     const TickRate rate = transport.rate();
     const TickPosition at =
         transport.playing() ? rate.advance(transport.start(), static_cast<std::int64_t>(first))
@@ -404,9 +424,7 @@ bool RenderGraph::prepare_plugins(const MixBus& bus, std::size_t frames, std::si
         if (!track.has_chain()) {
             continue;
         }
-        const bool complete = std::none_of(track.plugins.begin(), track.plugins.end(),
-                                           [](const PluginNode& plugin) { return plugin.missing(); });
-        track.block.chain = complete ? PluginChain::sent : PluginChain::silent;
+        track.block.chain = track.can_play() ? PluginChain::sent : PluginChain::silent;
     }
     return true;
 }
@@ -415,97 +433,152 @@ bool RenderGraph::send_plugins(std::uint32_t round, BlockSandboxes& sandboxes, s
                                std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     bool more = false;
-    const auto first_frame = static_cast<std::uint32_t>(first);
-    const auto frame_count = static_cast<std::uint32_t>(frames);
     for (TrackNode& track : tracks_) {
-        InstrumentNotes* const notes = track.instrument_notes.get();
-        if (!track.has_chain()) {
-            continue;
-        }
-        if (track.block.chain == PluginChain::silent) {
-            // Decided in prepare_plugins(): the notes it would have been sent go.
-            if (round == 0 && notes != nullptr) {
-                notes->skip(first_frame, frame_count);
-            }
-            continue;
-        }
-        if (track.block.chain != PluginChain::sent || round >= track.plugin_runs) {
-            continue;
-        }
-        // This round's run: the Sandbox of its plugins, which all share one.
-        const PluginNode* head_node = nullptr;
-        for (const PluginNode& node : track.plugins) {
-            if (node.runs() && node.run == round) {
-                head_node = &node;
-                break;
-            }
-        }
-        Sandbox* const sandbox =
-            head_node != nullptr ? sandboxes.open(head_node->plugin->sandbox()) : nullptr;
-        if (sandbox == nullptr) {
-            // Its Sandbox is late: the track plays silence from here on in the
-            // block, and what its notes would have been are dropped (PLG-12).
-            track.block.chain = PluginChain::silent;
-            if (round == 0 && notes != nullptr) {
-                notes->skip(first_frame, frame_count);
-            }
-            continue;
-        }
-        // The run's first plugin takes the clips' sound, or their notes, in
-        // round 0, and the output of the run before in a later round; each
-        // next one the output of the one before (TRK-1). Plugins that are
-        // switched off or still loading are not in it: what reaches them goes
-        // on to the next, unchanged (TRK-3).
-        bool head = true;
-        for (const PluginNode& node : track.plugins) {
-            if (!node.runs() || node.run != round) {
-                continue;
-            }
-            const SandboxSlot slot = node.plugin->slot();
-            sandbox->add_to_block(slot, !head);
-            if (head) {
-                float* left = sandbox->input(slot, 0);
-                float* right = sandbox->input(slot, 1);
-                if (round == 0) {
-                    if (notes != nullptr && node.is_instrument) {
-                        notes->send(*sandbox, slot, first_frame, frame_count);
-                    }
-                    for (std::size_t n = 0; n < frames; ++n) {
-                        left[n] = static_cast<float>(track.block.out_left[n]);
-                        right[n] = static_cast<float>(track.block.out_right[n]);
-                    }
-                } else {
-                    // The run before is done (the round's wait said so), and its
-                    // output is floats: copied as they are, to the bit.
-                    const HostedPlugin& before = *track.block.chain_tail;
-                    std::copy_n(before.sandbox().output(before.slot(), 0), frames, left);
-                    std::copy_n(before.sandbox().output(before.slot(), 1), frames, right);
-                }
-                head = false;
-            }
-            node.plugin->parameters().send(*sandbox, slot, node.modulated, destinations_, frames);
-            track.block.chain_tail = node.plugin.get();
-        }
-        more = more || round + 1 < track.plugin_runs;
+        more = send_chain(track, round, sandboxes, first, frames) || more;
     }
     return more;
+}
+
+bool RenderGraph::send_chain(TrackNode& node, std::uint32_t round, BlockSandboxes& sandboxes,
+                             std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    const auto first_frame = static_cast<std::uint32_t>(first);
+    const auto frame_count = static_cast<std::uint32_t>(frames);
+    InstrumentNotes* const notes = node.instrument_notes.get();
+    if (!node.has_chain()) {
+        return false;
+    }
+    if (node.block.chain == PluginChain::silent) {
+        // Decided before the first round: the notes it would have been sent go.
+        if (round == 0 && notes != nullptr) {
+            notes->skip(first_frame, frame_count);
+        }
+        return false;
+    }
+    if (node.block.chain != PluginChain::sent || round >= node.plugin_runs) {
+        return false;
+    }
+    // This round's run: the Sandbox of its plugins, which all share one.
+    const PluginNode* head_node = nullptr;
+    for (const PluginNode& plugin : node.plugins) {
+        if (plugin.runs() && plugin.run == round) {
+            head_node = &plugin;
+            break;
+        }
+    }
+    Sandbox* const sandbox =
+        head_node != nullptr ? sandboxes.open(head_node->plugin->sandbox()) : nullptr;
+    if (sandbox == nullptr) {
+        // Its Sandbox is late: the chain plays silence from here on in the
+        // block, and what its notes would have been are dropped (PLG-12).
+        node.block.chain = PluginChain::silent;
+        if (round == 0 && notes != nullptr) {
+            notes->skip(first_frame, frame_count);
+        }
+        return false;
+    }
+    // The run's first plugin takes the sound in the node's block, or the notes,
+    // in round 0, and the output of the run before in a later round; each
+    // next one the output of the one before (TRK-1). Plugins that are
+    // switched off or still loading are not in it: what reaches them goes
+    // on to the next, unchanged (TRK-3).
+    bool head = true;
+    for (const PluginNode& plugin : node.plugins) {
+        if (!plugin.runs() || plugin.run != round) {
+            continue;
+        }
+        const SandboxSlot slot = plugin.plugin->slot();
+        sandbox->add_to_block(slot, !head);
+        if (head) {
+            float* left = sandbox->input(slot, 0);
+            float* right = sandbox->input(slot, 1);
+            if (round == 0) {
+                if (notes != nullptr && plugin.is_instrument) {
+                    notes->send(*sandbox, slot, first_frame, frame_count);
+                }
+                for (std::size_t n = 0; n < frames; ++n) {
+                    left[n] = static_cast<float>(node.block.out_left[n]);
+                    right[n] = static_cast<float>(node.block.out_right[n]);
+                }
+            } else {
+                // The run before is done (the round's wait said so), and its
+                // output is floats: copied as they are, to the bit.
+                const HostedPlugin& before = *node.block.chain_tail;
+                std::copy_n(before.sandbox().output(before.slot(), 0), frames, left);
+                std::copy_n(before.sandbox().output(before.slot(), 1), frames, right);
+            }
+            head = false;
+        }
+        plugin.plugin->parameters().send(*sandbox, slot, plugin.modulated, destinations_, frames);
+        node.block.chain_tail = plugin.plugin.get();
+    }
+    return round + 1 < node.plugin_runs;
+}
+
+void TrackNode::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept
+    EVENFLOW_REALTIME
+{
+    const bool ran_in_it = std::any_of(plugins.begin(), plugins.end(), [&](const PluginNode& node) {
+        return node.runs() && node.run == round && &node.plugin->sandbox() == &sandbox;
+    });
+    if (block.chain == PluginChain::sent && ran_in_it) {
+        block.chain = PluginChain::silent;
+    }
 }
 
 void RenderGraph::plugins_late(std::uint32_t round, const Sandbox& sandbox) noexcept
     EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        if (track.block.chain != PluginChain::sent) {
-            continue;
-        }
-        const bool ran_in_it = std::any_of(
-            track.plugins.begin(), track.plugins.end(), [&](const PluginNode& node) {
-                return node.runs() && node.run == round && &node.plugin->sandbox() == &sandbox;
-            });
-        if (ran_in_it) {
-            track.block.chain = PluginChain::silent;
-        }
+        track.plugins_late(round, sandbox);
     }
+}
+
+bool RenderGraph::prepare_main(const MixBus& bus, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    main_.block.chain = PluginChain::none;
+    main_.block.chain_tail = nullptr;
+    if (!main_.has_chain()) {
+        return false;
+    }
+    main_.block.chain = main_.can_play() ? PluginChain::sent : PluginChain::silent;
+    if (main_.block.chain == PluginChain::silent) {
+        return false;
+    }
+    std::copy_n(bus.left, frames, main_.block.out_left.data());
+    std::copy_n(bus.right, frames, main_.block.out_right.data());
+    return true;
+}
+
+bool RenderGraph::send_main(std::uint32_t round, BlockSandboxes& sandboxes, std::size_t first,
+                            std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    return send_chain(main_, round, sandboxes, first, frames);
+}
+
+void RenderGraph::main_late(std::uint32_t round, const Sandbox& sandbox) noexcept
+    EVENFLOW_REALTIME
+{
+    main_.plugins_late(round, sandbox);
+}
+
+void RenderGraph::finish_main(const MixBus& bus, std::size_t frames,
+                              std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    switch (main_.block.chain) {
+    case PluginChain::none: break;
+    case PluginChain::sent: {
+        const HostedPlugin& last = *main_.block.chain_tail;
+        std::copy_n(last.sandbox().output(last.slot(), 0), frames, bus.left);
+        std::copy_n(last.sandbox().output(last.slot(), 1), frames, bus.right);
+        break;
+    }
+    case PluginChain::silent:
+        std::fill_n(bus.left, frames, 0.0);
+        std::fill_n(bus.right, frames, 0.0);
+        break;
+    }
+    main_.delay.process({bus.left, bus.right}, frames, fade_frames);
 }
 
 void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
@@ -842,6 +915,28 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         return line;
     };
+    // Appends a plugin to the chain of a track, or of Main.
+    const auto add_to_chain = [&](TrackNode& node, const PluginDevice& device) {
+        const bool is_instrument = device.role == PluginRole::instrument;
+        ResolvedPlugin resolved = resolve ? resolve(device) : ResolvedPlugin{};
+        node.plugins.push_back(PluginNode{.id = device.id,
+                                          .plugin = std::move(resolved.plugin),
+                                          .is_instrument = is_instrument,
+                                          .enabled = device.enabled,
+                                          .loading = resolved.loading,
+                                          .crashed = resolved.crashed,
+                                          .latency = resolved.latency});
+        HostedPlugin* const plugin = node.plugins.back().plugin.get();
+        if (plugin == nullptr) {
+            return;
+        }
+        node.plugins.back().modulated =
+            plugin->parameters().add_destinations(device.id, project.amounts(), destinations_);
+        if (is_instrument) {
+            node.instrument_notes = std::make_unique<InstrumentNotes>(*plugin);
+            node.midi_destination = MidiDestination{.instrument = plugin};
+        }
+    };
     // Bar quantization follows the Project's time signature (TR-5, TR-10).
     const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
     std::size_t next = 0;
@@ -856,28 +951,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // The chain, in order. Every kind of Device is compiled here: one that
         // is missing does not build.
         const auto add_plugin = [&](const PluginDevice& device) {
-            const bool is_instrument = device.role == PluginRole::instrument;
             // A MIDI Track without an Instrument has no audio to put through
             // an effect.
-            if (!is_instrument && track.kind != TrackKind::audio && track.instrument() == nullptr) {
-                return;
-            }
-            ResolvedPlugin resolved = resolve ? resolve(device) : ResolvedPlugin{};
-            node.plugins.push_back(PluginNode{.id = device.id,
-                                              .plugin = std::move(resolved.plugin),
-                                              .is_instrument = is_instrument,
-                                              .enabled = device.enabled,
-                                              .loading = resolved.loading,
-                                              .crashed = resolved.crashed,
-                                              .latency = resolved.latency});
-            HostedPlugin* const plugin = node.plugins.back().plugin.get();
-            if (plugin != nullptr) {
-                node.plugins.back().modulated = plugin->parameters().add_destinations(
-                    device.id, project.amounts(), destinations_);
-            }
-            if (is_instrument && plugin != nullptr) {
-                node.instrument_notes = std::make_unique<InstrumentNotes>(*plugin);
-                node.midi_destination = MidiDestination{.instrument = plugin};
+            if (device.role == PluginRole::instrument || track.kind == TrackKind::audio
+                || track.instrument() != nullptr) {
+                add_to_chain(node, device);
             }
         };
         // It plays the track's notes in place of a plugin Instrument (CV-10).
@@ -927,23 +1005,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         for (const Device& device : track.devices) {
             std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock}, device);
         }
-        // The chain's runs: consecutive plugins in one Sandbox (PLG-11).
-        {
-            const Sandbox* in = nullptr;
-            for (PluginNode& plugin : node.plugins) {
-                if (!plugin.runs()) {
-                    continue;
-                }
-                if (in != nullptr && in != &plugin.plugin->sandbox()) {
-                    ++node.plugin_runs;
-                }
-                if (in == nullptr) {
-                    node.plugin_runs = 1;
-                }
-                in = &plugin.plugin->sandbox();
-                plugin.run = node.plugin_runs - 1;
-            }
-        }
+        node.number_runs();
         // With an Instrument, the notes are for it alone (TRK-12).
         if (track.midi_output && track.instrument() == nullptr && track.pitch_gate() == nullptr) {
             // Where the track's output port is among the device's, if it is.
@@ -1061,6 +1123,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
+    main_.id = main_track;
+    for (const Device& device : project.main().devices) {
+        if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
+            add_to_chain(main_, *plugin);
+        }
+    }
+    main_.number_runs();
     compensate_latency();
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
@@ -1174,6 +1243,21 @@ void take_over_each(std::vector<Node>& nodes, std::vector<Node>& before) noexcep
 
 } // namespace
 
+void TrackNode::number_runs()
+{
+    const Sandbox* in = nullptr;
+    for (PluginNode& plugin : plugins) {
+        if (!plugin.runs()) {
+            continue;
+        }
+        if (in != &plugin.plugin->sandbox()) {
+            ++plugin_runs;
+        }
+        in = &plugin.plugin->sandbox();
+        plugin.run = plugin_runs - 1;
+    }
+}
+
 void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = std::move(old.playing);
@@ -1225,6 +1309,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             track.take_over_from(*old, fade_frames);
         }
     }
+    main_.take_over_from(previous.main_, fade_frames);
     click_delay_.take_over_from(previous.click_delay_);
     main_ramp_ = previous.main_ramp_;
     destinations_.take_over_from(previous.destinations_);
@@ -1243,7 +1328,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     // Tracks the edit removed fade out in the old graph: their clips do, and at
     // the strip what comes after them, an Instrument or sound that is late.
     for (TrackNode& old : previous.tracks()) {
-        if ((old.instrument_notes || previous.latency_ != 0) && find(old.id) == nullptr) {
+        if ((old.instrument_notes || previous.tracks_latency_ != 0) && find(old.id) == nullptr) {
             old.leaving = true;
         }
         old.playing.player.fade_out(fade_frames);
