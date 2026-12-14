@@ -85,6 +85,9 @@ void work(AppWindow& app, const std::string& step)
         app.double_click(path_of(rest));
     } else if (verb == "hover") {
         app.hover(path_of(rest));
+    } else if (verb == "wait" && rest.find(" = ") != std::string::npos) {
+        const auto [path, value] = split(rest, " = ");
+        app.wait_value(path_of(path), value);
     } else if (verb == "wait") {
         app.wait_for(path_of(rest));
     } else if (verb == "press") {

@@ -1,0 +1,6 @@
+# What the window shows when something is wrong.
+# with: PLUGINS
+pause 500
+parts Problems
+parts Audio status
+picture t.png of window:Untitled - Evenflow

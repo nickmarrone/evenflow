@@ -107,8 +107,8 @@ def write_material(folder):
         (0, 4.2, chord((220, 261.6, 329.6), 4.2)), (8, 4.0, chord((174.6, 220, 261.6), 4.0))]))
     write_midi(folder / "Melody.mid", [
         (0, 0.5, 69, 100), (0.5, 0.5, 72, 80), (1, 1, 76, 110), (2, 0.5, 74, 90), (2.5, 0.5, 72, 70),
-        (3, 1, 69, 100), (4, 0.5, 67, 96), (4.5, 0.5, 69, 78), (5, 1, 72, 112), (6, 1.5, 64, 88),
-        (7.5, 0.5, 67, 64)])
+        (3, 1, 69, 100), (4, 0.5, 67, 96), (4.5, 0.5, 69, 78), (5, 1, 72, 112), (6, 1.5, 67, 88),
+        (7.5, 0.5, 71, 64)])
     write_midi(folder / "Chords.mid", [
         (bar * 4, 3.5, pitch, 90) for bar, pitches in enumerate(((57, 60, 64), (53, 57, 60)))
         for pitch in pitches])
@@ -139,11 +139,13 @@ def take(steps, folder):
             name, *area = line.removeprefix("area: ").rsplit(" ", 4)
             areas[name] = tuple(map(int, area))
     print(f"== {steps.stem}")
-    if "parts" in steps.read_text():
-        print(done.stdout)
     if done.returncode != 0 or "All tests passed" not in done.stdout:
         print(done.stdout)
+        for file in folder.glob("*.png"):
+            file.unlink()
         return False
+    if os.environ.get("EVENFLOW_UI_SHOW_PARTS"):  # for writing a script: what its `parts` print
+        print(done.stdout)
     for file in sorted(folder.glob("*.png")):
         keep(file, areas.get(file.name))
         file.unlink()

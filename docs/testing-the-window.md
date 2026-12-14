@@ -91,6 +91,7 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `drop path`, `drop path = file` | drops a file on the part: without one named, a tone, or notes if its path has "MIDI" in it |
 | `answer title = file` | answers the file chooser with that title; the file is in the app's home |
 | `close title`, `resize title to width,height` | closes a window, or sets its size |
-| `wait path`, `pause ms` | |
+| `wait path`, `wait path = value` | waits until the part is there, or shows that value |
+| `pause ms` | |
 
 These variables change what the app starts with: `EVENFLOW_UI_SOUND=1` (a sound server), `EVENFLOW_UI_PLUGINS=1` (the test plugins), `EVENFLOW_UI_CV=1` (outputs marked as CV), `EVENFLOW_UI_EDITOR=yes` (the test plugins have windows) and `EVENFLOW_UI_SCALE=2` (a dense display).

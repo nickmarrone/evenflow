@@ -1,5 +1,0 @@
-# The Grid with a song in it, playing, and the whole window around it.
-# with: SOUND PLUGINS
-picture window-new.png of window:Untitled - Evenflow
-drop Grid > slot:Audio 1, 1 = Beat.wav
-wait Grid > slot:Audio 1, 1
