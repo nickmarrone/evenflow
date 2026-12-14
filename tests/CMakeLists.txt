@@ -3,6 +3,14 @@ include("${PROJECT_SOURCE_DIR}/third_party/Catch2/extras/Catch.cmake")
 # Test-only CLAP and VST3 plugins, and the glue that loads them.
 add_subdirectory(test_plugins)
 
+# What every CTest test of the runner gets.
+set(evenflow_test_properties "")
+if(EVENFLOW_SANITIZER)
+    # Leaks in system libraries that are not ours to fix (see the file).
+    set(evenflow_test_properties
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+endif()
+
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     app/audio_session_test.cpp
@@ -243,7 +251,8 @@ if(EVENFLOW_WITH_JACK)
         add_test(NAME ${name}
             COMMAND ${EVENFLOW_PW_JACK} "$<TARGET_FILE:evenflow_tests>" "${spec}")
         set_tests_properties(${name} PROPERTIES
-            LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4)
+            LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4
+            ${evenflow_test_properties})
     endfunction()
     evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]" "")
     evenflow_add_vcv_test(vcv.calibrated-chord "[vcv][chord]" "CV-3;CV-6;CV-10;CV-11;CV-13")
@@ -252,12 +261,6 @@ endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
-set(evenflow_test_properties "")
-if(EVENFLOW_SANITIZER)
-    # Leaks in system libraries that are not ours to fix (see the file).
-    set(evenflow_test_properties
-        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
-endif()
 # Tests tagged [serial] measure real time, so they run alone: with the rest of
 # the suite running beside them on every core, a busy machine makes them fail.
 catch_discover_tests(evenflow_tests
