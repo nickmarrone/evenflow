@@ -1,0 +1,68 @@
+# When something goes wrong
+
+Look at the bottom of the window first. The audio line says whether there is sound at all, and the problems area lists what is wrong. Many of its messages can be clicked to put things right.
+
+## No sound
+
+**The line says "No audio: ..."**. Evenflow found nothing to play through, and the line says why.
+
+- "No JACK server is running": under PipeWire, start Evenflow with `pw-jack` in front, as in [Start it](getting-started.md#start-it).
+- With ALSA, another program may be using the sound card. Close it, or choose another device in **Settings... > Audio**, and click **Apply**.
+
+**The line says "Playing through ..."**. Follow the sound:
+
+1. Does Main's meter move? If it does, the sound leaves Evenflow but does not reach the speakers. Connect `Main L` and `Main R`: see [Connect it to your speakers](getting-started.md#connect-it-to-your-speakers). You have to do this after every start, and after **Apply** in the audio settings.
+2. Does the track's meter move, but Main's does not? Look for **Mute** on the track, **Solo** on another track, and Main's volume.
+3. Does no meter move? Is the transport running, and is the clip bright? Does the clip say "(offline)"? Then [its file is missing](projects.md#a-file-is-missing). Is **Active** on in the clip's settings? Does the MIDI Track have an Instrument that is **On** and has not crashed?
+
+## Crackles and dropouts
+
+**Dropouts** in the transport bar counts them. They mean that the computer did not finish in time.
+
+- Make the buffer larger. With PipeWire, for example: `pw-metadata -n settings 0 clock.force-quantum 512` (0 goes back to normal). With ALSA, set the buffer size in **Settings... > Audio**.
+- Set **Stretch** to *Repitch*, or off, for clips where you do not hear the difference.
+- Close other programs, and switch off plugins that you do not need.
+
+Make sure that you run the `release` build. A `debug` build is many times slower.
+
+## A clip plays at the wrong speed
+
+Evenflow guessed its tempo wrong. Try **/2**, **x2** or **Fit to bars**: see [The clip's own tempo](audio-clips.md#the-clips-own-tempo).
+
+## A plugin is not in the list
+
+- Is it a VST3 or CLAP plugin for Linux? Evenflow does not load VST2, LV2 or Windows plugins.
+- Is its folder listed in **Settings... > Plugins**? Add it, and click **Rescan**.
+- Is it on the same page under those that crashed the scan? Click **Enable**.
+- An effect is offered under **+ Effect...**, and an instrument only on the card *Instrument* of a MIDI Track.
+
+## A plugin went silent
+
+It crashed. Click its message, or **Reload** on its card. See [When a plugin crashes](plugins.md#when-a-plugin-crashes).
+
+## A control cannot be moved
+
+A mapping in **Range** mode sets it. Find it among the [mappings](modulation.md#how-a-mapping-works), and click **Range** to make it an **Offset**, or remove it. The tempo cannot be changed while Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock).
+
+## A launched clip does not start
+
+It waits for the next bar, or whatever **Launch** in the transport bar says. While Evenflow follows a MIDI clock and the other device is stopped, it waits for that. Press Play to start without it.
+
+## A CV output
+
+- **0 V, whatever you do**: the port is not connected, or the interface's own mixer does not send it on.
+- **It falls back to 0 V within seconds**: the output is not DC-coupled.
+- **The pitch is out of tune**: [calibrate](cv-and-sync.md#calibrate-with-a-voltmeter) the output, and tune the oscillator to 0 V.
+- **A message says that it is clipping**: you asked for more volts than the output can give. Check its **Span**.
+
+## Evenflow or the computer crashed
+
+Start Evenflow again and open the Project. It offers the [recovery copy](projects.md#autosave-and-recovery).
+
+## Start afresh
+
+The settings are in `~/.config/Evenflow`. If Evenflow does not start properly, close it, rename that folder, and start again with the defaults. Your Projects are not touched, but calibrations of CV outputs are kept there too, and have to be made again.
+
+## Report a fault
+
+Please open an [issue](https://github.com/nickmarrone/evenflow/issues). Say what you did, what you expected and what happened, and copy the audio line and the messages at the bottom of the window.
