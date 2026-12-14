@@ -154,6 +154,7 @@ ChainModel::View ChainModel::view() const
     view.shown = true;
     view.target = {session_.generation(), track.id};
     view.track_name = track.name;
+    view.is_group = track.kind == engine::TrackKind::group;
     view.takes_instrument = midi;
     if (const engine::PluginDevice* const instrument = track.instrument()) {
         view.instrument = status_of(*instrument, missing, loading, crashed);

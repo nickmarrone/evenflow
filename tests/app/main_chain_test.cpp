@@ -157,6 +157,33 @@ TEST_CASE("Effects on Main are added, moved, switched off and removed, and each 
     CHECK(rig.effects().empty());
 }
 
+TEST_CASE("A Group takes audio effects, and no Instrument or MIDI", "[app][GRP-3][TRK-2]")
+{
+    Rig rig;
+    GridModel& grid = rig.session.grid();
+    grid.select_track(grid.add_group());
+    const ChainModel::View view = rig.chain.view();
+    REQUIRE(view.shown);
+    CHECK(view.track_name == "Group 1");
+    CHECK(view.is_group);
+    CHECK(view.takes_effects);
+    CHECK_FALSE(view.takes_instrument);
+    CHECK_FALSE(view.midi_input.shown);
+    CHECK_FALSE(view.midi_output.shown);
+
+    const DeviceId effect = rig.add_effect();
+    CHECK(rig.effects() == std::vector{effect});
+    const PluginInfo synth = found_plugin(Kind::recorder_instrument);
+    CHECK_FALSE(rig.chain.choose_instrument(view.target, {synth.format, synth.id, synth.name, {}})
+                    .empty());
+    CHECK_FALSE(rig.chain.choose_pitch_gate_device(view.target).empty());
+    CHECK_FALSE(rig.chain.set_midi_channel(view.target, 3).empty());
+    CHECK(rig.effects() == std::vector{effect});
+
+    grid.select_track(0);
+    CHECK_FALSE(rig.chain.view().is_group);
+}
+
 TEST_CASE("What cannot go on Main is refused", "[app][MIX-7][PLG-4]")
 {
     Rig rig;

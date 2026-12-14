@@ -124,6 +124,32 @@ TEST_CASE("Tracks are added, renamed, coloured, moved, copied and deleted", "[ui
     }
 }
 
+TEST_CASE("A Group is added, with a strip and a chain and no clips", "[ui][GRP-1][GRP-3]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Group"});
+    wait_tracks(app, {"Audio 1", "Group 1"});
+    app.wait_value({"Grid", "track:Group 1"}, "Group");
+    app.wait_value({"Mixer", "Group 1 name"}, "Group 1");
+
+    // Its Slots make no clip and ask for no file.
+    app.click({"Grid", "slot:Group 1, 1"});
+    app.wait_until({"Grid", "slot:Group 1, 1"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+    app.right_click({"Grid", "slot:Group 1, 1"});
+    app.wait_for({"menu item:Add Group"});
+    CHECK(app.look().find({"menu item:Import audio file..."}).empty());
+    CHECK(app.look().find({"menu item:New MIDI clip"}).empty());
+    app.press("escape");
+    CHECK(clip_in(app, "Group 1, 1").empty());
+
+    app.press("ctrl+z");
+    wait_tracks(app, {"Audio 1"});
+    app.press("ctrl+shift+z");
+    wait_tracks(app, {"Audio 1", "Group 1"});
+}
+
 TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")
 {
     AppWindow app;

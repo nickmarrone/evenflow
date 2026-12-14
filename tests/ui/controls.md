@@ -56,6 +56,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
+| `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |

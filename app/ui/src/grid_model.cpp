@@ -85,6 +85,11 @@ bool GridModel::is_midi_track(std::size_t track) const
     return project_.tracks().at(track).kind == engine::TrackKind::midi;
 }
 
+bool GridModel::is_group(std::size_t track) const
+{
+    return project_.tracks().at(track).kind == engine::TrackKind::group;
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
@@ -120,6 +125,9 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 std::string GridModel::import_file(std::size_t track, std::size_t scene,
                                    const std::filesystem::path& file)
 {
+    if (is_group(track)) {
+        return "A Group holds no clips: put the file on a track.";
+    }
     try {
         editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
@@ -320,6 +328,14 @@ std::size_t GridModel::add_midi_track(const std::string& name)
     return project_.tracks().size() - 1;
 }
 
+std::size_t GridModel::add_group(const std::string& name)
+{
+    editor_.edit("Add Group", [&] {
+        (void)project_.add_group(name.empty() ? unused_track_name("Group") : name);
+    });
+    return project_.tracks().size() - 1;
+}
+
 void GridModel::remove_track(std::size_t track)
 {
     editor_.edit("Delete Track", [&] { project_.remove_track(track_id(track)); });
@@ -346,6 +362,40 @@ void GridModel::set_track_colour(std::size_t track, std::optional<engine::Colour
 void GridModel::move_track(std::size_t track, std::size_t to)
 {
     editor_.edit("Move Track", [&] { project_.move_track(track_id(track), to); });
+}
+
+std::size_t GridModel::move_track_left(std::size_t track)
+{
+    if (!can_move_left(track)) {
+        return track;
+    }
+    const engine::TrackId id = track_id(track);
+    move_track(track, track - 1);
+    return track_position(id).value_or(track);
+}
+
+std::size_t GridModel::move_track_right(std::size_t track)
+{
+    if (!can_move_right(track)) {
+        return track;
+    }
+    const engine::TrackId id = track_id(track);
+    move_track(track, project_.track_end(track));
+    return track_position(id).value_or(track);
+}
+
+bool GridModel::can_move_left(std::size_t track) const
+{
+    // The first in a Group comes straight after it.
+    const auto& tracks = project_.tracks();
+    return track > 0 && tracks.at(track).group != tracks.at(track - 1).id;
+}
+
+bool GridModel::can_move_right(std::size_t track) const
+{
+    const auto& tracks = project_.tracks();
+    const std::size_t next = project_.track_end(track);
+    return next < tracks.size() && tracks[next].group == tracks[track].group;
 }
 
 std::size_t GridModel::add_scene(const std::string& name)
@@ -417,6 +467,24 @@ std::optional<std::size_t> GridModel::duplicate_clip(std::size_t track, std::siz
     return copy;
 }
 
+namespace {
+
+// Why a clip cannot go on a track of this kind.
+std::string wrong_track(engine::TrackKind kind)
+{
+    switch (kind) {
+    case engine::TrackKind::audio:
+        return "A MIDI clip cannot go on an Audio Track.";
+    case engine::TrackKind::midi:
+        return "An audio clip cannot go on a MIDI Track.";
+    case engine::TrackKind::group:
+        return "A clip cannot go on a Group.";
+    }
+    return {};
+}
+
+} // namespace
+
 std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
@@ -425,9 +493,7 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
             project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
         });
     } catch (const engine::IncompatibleSlot&) {
-        return project_.tracks().at(from_track).slots.at(from_scene).midi_clip
-                   ? "A MIDI clip cannot go on an Audio Track."
-                   : "An audio clip cannot go on a MIDI Track.";
+        return wrong_track(project_.tracks().at(to_track).kind);
     }
     return {};
 }
@@ -447,8 +513,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
             }
         });
     } catch (const engine::IncompatibleSlot&) {
-        return midi ? "A MIDI clip cannot go on an Audio Track."
-                    : "An audio clip cannot go on a MIDI Track.";
+        return wrong_track(project_.tracks().at(to_track).kind);
     }
     return {};
 }

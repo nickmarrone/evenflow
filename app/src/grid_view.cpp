@@ -44,6 +44,11 @@ juce::String text_of(const std::string& text)
     return juce::String::fromUTF8(text.c_str());
 }
 
+juce::String kind_of(const GridModel& model, std::size_t track)
+{
+    return model.is_group(track) ? "Group" : model.is_midi_track(track) ? "MIDI" : "Audio";
+}
+
 const juce::String midi_files = "*.mid;*.midi";
 
 juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour otherwise)
@@ -79,10 +84,9 @@ public:
             }
             g.setColour(juce::Colours::white);
             auto text = cell.reduced(6, 0);
-            const bool midi = owner_.model_.is_midi_track(track);
             g.setColour(juce::Colours::white.withAlpha(0.65f));
             g.setFont(juce::FontOptions(11.0f));
-            g.drawText(midi ? "MIDI" : "Audio", text.removeFromRight(36),
+            g.drawText(kind_of(owner_.model_, track), text.removeFromRight(36),
                        juce::Justification::centredRight);
             g.setColour(juce::Colours::white);
             g.setFont(juce::FontOptions(14.0f));
@@ -117,7 +121,7 @@ public:
             PaintedPart part;
             part.role = "track";
             part.name = text_of(model.track_name(track));
-            part.value = model.is_midi_track(track) ? "MIDI" : "Audio";
+            part.value = kind_of(model, track);
             part.bounds = {layout::column_x(track), header_top, layout::column_width, name_height};
             part.colour = colour_of_part(model.track_colour(track));
             part.selected = selection.kind == GridModel::Selection::Kind::track
@@ -273,8 +277,9 @@ public:
         }
         const auto point = owner_.body_point(drag.pointer);
         if (const auto target = owner_.cell_at(point)) {
-            const bool fits = owner_.model_.is_midi_track(target->track)
-                              == owner_.model_.is_midi_track(*from_track);
+            const bool fits = !owner_.model_.is_group(target->track)
+                              && owner_.model_.is_midi_track(target->track)
+                                     == owner_.model_.is_midi_track(*from_track);
             g.setColour(fits ? juce::Colours::yellow : juce::Colours::red);
             g.drawRoundedRectangle(owner_.slot_bounds(*target).toFloat(), 3.0f, 2.0f);
         }
@@ -345,6 +350,8 @@ public:
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
             }
+        } else if (model.is_group(cell->track)) {
+            // Nothing goes in a Group's Slot (GRP-3).
         } else if (model.is_midi_track(cell->track)) {
             // An empty Slot of a MIDI Track makes an empty clip; the menu imports a file.
             owner_.make_midi_clip(*cell);
@@ -893,6 +900,14 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
             self->reveal_track(position);
         }
     });
+    menu.addItem("Add Group", [self] {
+        if (self != nullptr) {
+            const auto position = self->model_.add_group();
+            self->model_.select_track(position);
+            self->edited();
+            self->reveal_track(position);
+        }
+    });
     menu.addItem("Add Scene", [self] {
         if (self != nullptr) {
             const auto position = self->model_.add_scene();
@@ -988,15 +1003,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                 view.model_.set_track_colour(track, colour);
             })();
         });
-        menu.addItem("Move left", selected.track > 0, false,
+        menu.addItem("Move left", model_.can_move_left(selected.track), false,
                      with_track(id, [](GridView& view, std::size_t track) {
-                         view.model_.move_track(track, track - 1);
-                         view.reveal_track(track - 1);
+                         view.reveal_track(view.model_.move_track_left(track));
                      }));
-        menu.addItem("Move right", selected.track + 1 < tracks_shown(), false,
+        menu.addItem("Move right", model_.can_move_right(selected.track), false,
                      with_track(id, [](GridView& view, std::size_t track) {
-                         view.model_.move_track(track, track + 1);
-                         view.reveal_track(track + 1);
+                         view.reveal_track(view.model_.move_track_right(track));
                      }));
         menu.addItem("Duplicate track", with_track(id, [](GridView& view, std::size_t track) {
                          const auto copy = view.model_.duplicate_track(track);
@@ -1105,6 +1118,9 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                              view.model_.remove_clip(cell.track, cell.scene);
                          }));
             menu.addSeparator();
+        }
+        if (model_.is_group(selected.track)) {
+            break; // it has no clips (GRP-3)
         }
         if (midi) {
             // Not on a filled Slot, where it would replace the clip.
