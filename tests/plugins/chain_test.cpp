@@ -62,7 +62,8 @@ struct Rig {
     static Sides given(HostedPlugin& plugin)
     {
         Sandbox& sandbox = plugin.sandbox();
-        return {sandbox.input(plugin.slot(), 0)[0], sandbox.input(plugin.slot(), 1)[0]};
+        return {static_cast<double>(sandbox.input(plugin.slot(), 0)[0]),
+                static_cast<double>(sandbox.input(plugin.slot(), 1)[0])};
     }
 };
 
