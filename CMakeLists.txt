@@ -35,8 +35,9 @@ if(EVENFLOW_SANITIZER)
             "${CMAKE_CXX_COMPILER_ID}. Use the rtsan preset, or set CXX=clang++.")
     endif()
     # Applied to everything, third-party code included, so instrumented and
-    # uninstrumented code never mix.
-    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer)
+    # uninstrumented code never mix. Without any optimisation the tests take
+    # several times as long; -O1 keeps the reports' stacks readable.
+    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer -O1)
     add_link_options(-fsanitize=${EVENFLOW_SANITIZER})
     if(NOT EVENFLOW_SANITIZER STREQUAL "realtime")
         # A finding must fail the test run, not just print a report (UBSan
