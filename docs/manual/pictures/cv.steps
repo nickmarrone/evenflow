@@ -1,0 +1,21 @@
+# Notes, levels and clocks as voltages, and the calibration of an output.
+# with: SOUND CV
+resize Untitled - Evenflow to 2960,1800
+click Grid > button:Add...
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+click Grid > track:MIDI 1
+click Chain > component:Instrument > Choose
+pick Pitch and gate device (CV)
+scroll Chain > component:MIDI in by -14
+picture cv-chain.png of Chain
+click Grid > track:Audio 1
+click Chain > + Clock
+wait Chain > component:Clock 1
+click Chain > + CV level
+wait Chain > component:CV level 1
+picture cv-clock.png of Chain
+click Settings...
+click window:Settings > Calibrate Out 3
+pause 500
+picture cv-calibrate.png of window:Settings

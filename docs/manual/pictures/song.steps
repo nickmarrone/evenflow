@@ -1,0 +1,121 @@
+# A small song, from the empty window to its clips, notes, mixer and LFOs.
+# with: SOUND PLUGINS
+picture window-new.png of window:Untitled - Evenflow
+
+# Four tracks
+drop Grid > slot:Audio 1, 1 = Beat.wav
+wait Grid > slot:Audio 1, 1 = Beat
+right-click Grid > track:Audio 1
+pick Rename track...
+press ctrl+a
+type Drums
+press return
+wait Grid > track:Drums
+click Grid > button:Add...
+pick Add Audio Track
+wait Grid > track:Audio 1
+right-click Grid > track:Audio 1
+pick Rename track...
+press ctrl+a
+type Bass
+press return
+wait Grid > track:Bass
+click Grid > button:Add...
+pick Add Audio Track
+wait Grid > track:Audio 1
+right-click Grid > track:Audio 1
+pick Rename track...
+press ctrl+a
+type Pad
+press return
+click Grid > button:Add...
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+right-click Grid > track:MIDI 1
+pick Rename track...
+press ctrl+a
+type Lead
+press return
+wait Grid > track:Lead
+
+# Their clips
+drop Grid > slot:Drums, 2 = Beat fill.wav
+wait Grid > slot:Drums, 2 = Beat fill
+drop Grid > slot:Drums, 3 = Loop 95.wav
+wait Grid > slot:Drums, 3 = Loop 95
+drop Grid > slot:Bass, 1 = Bass.wav
+wait Grid > slot:Bass, 1 = Bass
+drop Grid > slot:Bass, 2 = Bass high.wav
+wait Grid > slot:Bass, 2 = Bass high
+drop Grid > slot:Pad, 2 = Pad.wav
+wait Grid > slot:Pad, 2 = Pad
+drop Grid > slot:Lead, 2 = Melody.mid
+drop Grid > slot:Lead, 3 = Chords.mid
+
+right-click Grid > track:Drums
+pick Colour > Orange
+right-click Grid > track:Bass
+pick Colour > Teal
+right-click Grid > track:Pad
+pick Colour > Purple
+right-click Grid > track:Lead
+pick Colour > Blue
+right-click Grid > scene:1
+pick Rename Scene...
+press ctrl+a
+type Intro
+press return
+right-click Grid > scene:2
+pick Rename Scene...
+press ctrl+a
+type Verse
+press return
+
+# The Lead's plugins
+click Grid > track:Lead
+click Chain > component:Instrument > Choose
+pick Evenflow Test Recorder Instrument (CLAP)
+wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Recorder Instrument
+click Chain > + Effect...
+pick Evenflow Test Recorder Effect (CLAP)
+wait Chain > component:Effect 1 > Caption = Effect: Evenflow Test Recorder Effect
+resize Untitled - Evenflow to 2960,1800
+scroll Chain > component:Effect 1 by 30
+picture chain.png of Chain
+resize Untitled - Evenflow to 2560,1800
+click Chain > component:Instrument > Parameters...
+wait window:Parameters > Name
+picture parameters.png of window:Parameters
+close Lead: Evenflow Test Recorder Instrument
+
+# An LFO that moves the Pad's volume
+click Grid > track:Pad
+set Mixer > slider:Pad volume = -12
+click Modulation > + Track LFO
+wait Modulation > button:LFO 1
+click Modulation > button:Map LFO 1
+click Mixer > Map Pad volume
+wait Modulation > Destination 1
+picture modulation.png of Modulation
+
+# The song plays
+set Mixer > slider:Bass volume = -6
+set Mixer > slider:Drums volume = -3
+set Mixer > slider:Drums pan = -20
+click Grid > scene:2  Verse
+press return
+click Grid > track:Pad
+wait Modulation > button:LFO 1
+pause 2500
+picture window-song.png of window:Untitled - Evenflow
+picture grid.png of Grid
+picture mixer.png of Mixer
+picture transport.png of Transport
+
+# The views of a clip
+click Grid > slot:Drums, 3
+wait Clip > Waveform > Peaks
+picture clip.png of component:Clip
+click Grid > slot:Lead, 2  Verse
+wait Clip > Notes
+picture notes.png of component:Clip

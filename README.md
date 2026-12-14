@@ -2,7 +2,9 @@
 
 A digital audio workstation for composing, performing and recording, with deep modulation and first-class eurorack and MIDI integration. Written in C++20; Linux first, with Windows and macOS following.
 
-Evenflow is at an early stage: milestone 1 ("first sound from the Grid") is being built. See the [behaviour spec](docs/spec/README.md), the [roadmap](docs/spec/roadmap.md), the [design decisions](docs/adr/) and the [glossary](GLOSSARY.md).
+Evenflow is at an early stage: milestone 1 ("first sound from the Grid") is nearly done. The [manual](docs/manual/README.md) goes from building it to a playing, saved Project, and describes everything it can do so far.
+
+For how it is designed, see the [behaviour spec](docs/spec/README.md), the [roadmap](docs/spec/roadmap.md), the [design decisions](docs/adr/) and the [glossary](GLOSSARY.md).
 
 ## Build and test
 
@@ -22,15 +24,13 @@ To run the tests under a sanitizer, use its preset the same way, for example `cm
 
 ## Run
 
-On Linux, Evenflow is a JACK client. Under PipeWire, start it through PipeWire's JACK library unless your distribution already makes that the default:
+On Linux, Evenflow is a JACK client, and plays through ALSA where there is no JACK server. Under PipeWire, start it through PipeWire's JACK library unless your distribution already makes that the default:
 
 ```sh
 pw-jack build/debug/app/evenflow_app_artefacts/Debug/Evenflow
 ```
 
-It appears in the audio graph as `Evenflow`, with ports `Main L` and `Main R`. With no JACK server it opens without audio.
-
-The window shows the Grid with one Audio Track. Click an empty Slot (or drop a file on one) to import a WAV, AIFF, FLAC, Ogg Vorbis or MP3 file into it, click a filled Slot's triangle to launch its clip, and use the Stop button under the track to stop it. Right-click the Grid to add tracks and Scenes, and anything in it for what can be done to it. **Settings...** has the outputs, the MIDI ports and the plugins. File > Save As (Ctrl+Shift+S) saves the Project as a new folder, Save (Ctrl+S) saves it again, and Open (Ctrl+O) opens a Project folder.
+It appears in the audio graph as `Evenflow`. Connect its ports `Main L` and `Main R` to your speakers, with a patchbay such as qpwgraph: it does not do that by itself. [Getting started](docs/manual/getting-started.md) goes on from here to a first clip, and has the faster `release` build for making music.
 
 ## Licence
 

@@ -1,0 +1,8 @@
+# The audio and MIDI pages of the settings. The plugin page is left out: it
+# shows the folders of whoever takes the pictures.
+# with: SOUND CV
+click Settings...
+wait window:Settings
+picture settings-audio.png of window:Settings
+click window:Settings > button:MIDI
+picture settings-midi.png of window:Settings
