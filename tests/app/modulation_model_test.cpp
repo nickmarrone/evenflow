@@ -322,7 +322,8 @@ TEST_CASE("Clicking a setting of Evenflow's own effect maps an Offset to it",
     CHECK(rig.amounts()[1].strength == 1.0);
 
     // A Range mapping of a level is set in dB, down to silence.
-    REQUIRE(rig.modulation.set_mode(amounts[0].id, evenflow::engine::ModulationMode::range).empty());
+    const auto range = evenflow::engine::ModulationMode::range;
+    REQUIRE(rig.modulation.set_mode(amounts[0].id, range).empty());
     amounts = rig.modulation.view().amounts;
     CHECK(amounts[0].minimum_control.unit == "dB");
     CHECK(amounts[0].minimum_control.max == 24.0);
