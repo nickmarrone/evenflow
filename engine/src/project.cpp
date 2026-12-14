@@ -76,13 +76,29 @@ void require_midi_track(const Track& track)
     }
 }
 
-// A volume the Project accepts: at most +6 dB (MIX-1), and not NaN.
-double checked_volume(double volume_db)
+// A level the Project accepts: at most `most`, and not NaN.
+double checked_level(double level_db, double most)
 {
-    if (std::isnan(volume_db)) {
+    if (std::isnan(level_db)) {
         throw std::invalid_argument("Project: a volume is a number of decibels");
     }
-    return std::min(volume_db, MixerStrip::max_volume_db);
+    return std::min(level_db, most);
+}
+// A volume: at most +6 dB (MIX-1).
+double checked_volume(double volume_db)
+{
+    return checked_level(volume_db, MixerStrip::max_volume_db);
+}
+
+// The Send of `track` to the Return `to`, const or not.
+template <typename SomeTrack>
+auto& find_send(SomeTrack& track, TrackId to)
+{
+    const auto found = std::ranges::find(track.sends, to, &Send::to);
+    if (found == track.sends.end()) {
+        throw std::out_of_range("Project: no such Return to send to");
+    }
+    return *found;
 }
 
 } // namespace
@@ -148,6 +164,22 @@ bool Project::any_solo() const noexcept
                        [](const Track& track) { return track.mixer.solo; });
 }
 
+const Send& Project::send(TrackId track, TrackId to) const
+{
+    return find_send(find_track(tracks_, track), to);
+}
+
+void Project::set_send_level(TrackId track, TrackId to, double level_db)
+{
+    find_send(find_track(tracks_, track), to).level_db =
+        checked_level(level_db, Send::max_level_db);
+}
+
+void Project::set_send_pre_fader(TrackId track, TrackId to, bool pre_fader)
+{
+    find_send(find_track(tracks_, track), to).pre_fader = pre_fader;
+}
+
 void Project::set_main_volume(double volume_db)
 {
     main_.mixer.volume_db = checked_volume(volume_db);
@@ -159,6 +191,12 @@ void Project::take_mixer_from(const Project& other) noexcept
         for (const Track& source : other.tracks_) {
             if (source.id == track.id) {
                 track.mixer = source.mixer;
+                for (Send& send : track.sends) {
+                    const auto found = std::ranges::find(source.sends, send.to, &Send::to);
+                    if (found != source.sends.end()) {
+                        send = *found;
+                    }
+                }
                 break;
             }
         }
@@ -179,6 +217,31 @@ TrackId Project::add_midi_track(std::string name)
 TrackId Project::add_group(std::string name)
 {
     return add_track(TrackKind::group, std::move(name));
+}
+
+TrackId Project::add_return(std::string name)
+{
+    return add_track(TrackKind::return_track, std::move(name));
+}
+
+std::size_t Project::first_return() const noexcept
+{
+    const auto found = std::ranges::find(tracks_, TrackKind::return_track, &Track::kind);
+    return static_cast<std::size_t>(found - tracks_.begin());
+}
+
+void Project::arrange_sends()
+{
+    const std::size_t first = first_return();
+    for (Track& track : tracks_) {
+        std::vector<Send> sends;
+        for (std::size_t n = first; n < tracks_.size(); ++n) {
+            const TrackId to = tracks_[n].id;
+            const auto found = std::ranges::find(track.sends, to, &Send::to);
+            sends.push_back(found != track.sends.end() ? *found : Send{.to = to});
+        }
+        track.sends = std::move(sends);
+    }
 }
 
 std::size_t Project::position_of(TrackId track) const
@@ -252,6 +315,12 @@ void Project::place_tracks(const std::vector<TrackId>& tracks, std::optional<Tra
                            std::optional<TrackId> before)
 {
     const std::vector<TrackId> moved = outermost(tracks);
+    const auto is_return = [this](TrackId track) {
+        return tracks_[position_of(track)].kind == TrackKind::return_track;
+    };
+    if ((group || (before && !is_return(*before))) && std::ranges::any_of(moved, is_return)) {
+        throw std::invalid_argument("Project: the Returns stand after the tracks, in no Group");
+    }
     if (group) {
         const std::size_t into = position_of(*group);
         if (tracks_[into].kind != TrackKind::group) {
@@ -277,12 +346,14 @@ void Project::place_tracks(const std::vector<TrackId>& tracks, std::optional<Tra
     for (const TrackId track : moved) {
         const std::size_t from = position_of(track);
         const std::size_t end = track_end(from);
-        const std::size_t to = before  ? position_of(*before)
+        const std::size_t last = is_return(track) ? tracks_.size() : first_return();
+        const std::size_t to = before  ? std::min(position_of(*before), last)
                                : group ? track_end(position_of(*group))
-                                       : tracks_.size();
+                                       : last;
         const std::size_t now = to == end ? from : move_tracks(from, end, to);
         tracks_[now].group = group;
     }
+    arrange_sends();
 }
 
 TrackId Project::group_tracks(const std::vector<TrackId>& tracks, std::string name)
@@ -290,6 +361,9 @@ TrackId Project::group_tracks(const std::vector<TrackId>& tracks, std::string na
     const std::vector<TrackId> held = outermost(tracks);
     if (held.empty()) {
         throw std::invalid_argument("Project: no tracks to group");
+    }
+    if (position_of(held.back()) >= first_return()) {
+        throw std::invalid_argument("Project: a Return is in no Group");
     }
     const TrackId first = held.front();
     const TrackId group = add_group(std::move(name));
@@ -343,17 +417,22 @@ std::vector<std::size_t> Project::shown_tracks() const
 TrackId Project::add_track(TrackKind kind, std::string name)
 {
     const TrackId id{new_id()};
-    tracks_.push_back(Track{.id = id,
-                            .kind = kind,
-                            .group = std::nullopt,
-                            .name = std::move(name),
-                            .colour = std::nullopt,
-                            .slots = std::vector<Slot>(scenes_.size()),
-                            .mixer = {},
-                            .devices = {},
-                            .midi_output = std::nullopt,
-                            .midi_input = {},
-                            .modulators = {}});
+    const std::size_t place =
+        kind == TrackKind::return_track ? tracks_.size() : first_return();
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(place),
+                   Track{.id = id,
+                         .kind = kind,
+                         .group = std::nullopt,
+                         .name = std::move(name),
+                         .colour = std::nullopt,
+                         .slots = std::vector<Slot>(scenes_.size()),
+                         .mixer = {},
+                         .devices = {},
+                         .midi_output = std::nullopt,
+                         .midi_input = {},
+                         .modulators = {},
+                         .sends = {}});
+    arrange_sends();
     return id;
 }
 
@@ -376,6 +455,7 @@ void Project::remove_track(TrackId track)
     const std::size_t from = position_of(track);
     tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
                   tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(from)));
+    arrange_sends();
     drop_loose_amounts();
 }
 
@@ -457,6 +537,13 @@ TrackId Project::duplicate_track(TrackId track)
             return copy ? std::optional<ModulationDestination>(TrackMuteDestination{*copy})
                         : std::nullopt;
         }
+        // It goes to the same Return, also where that is what is copied.
+        if (const auto* const send = std::get_if<SendLevelDestination>(&destination)) {
+            const auto copy = copy_among(tracks, send->track);
+            return copy ? std::optional<ModulationDestination>(
+                              SendLevelDestination{.track = *copy, .to = send->to})
+                        : std::nullopt;
+        }
         if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
             const auto device = copy_among(devices, level->device);
             return device ? std::optional<ModulationDestination>(CvLevelDestination{*device})
@@ -509,6 +596,7 @@ TrackId Project::duplicate_track(TrackId track)
     const TrackId id = copies.front().id;
     tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(end),
                    std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
+    arrange_sends();
     return id;
 }
 
@@ -643,6 +731,12 @@ bool Project::has(const ModulationDestination& destination) const noexcept
     if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
         return has_track(mute->track);
     }
+    if (const auto* const send = std::get_if<SendLevelDestination>(&destination)) {
+        return std::ranges::any_of(tracks_, [send](const Track& track) {
+            return track.id == send->track
+                   && std::ranges::count(track.sends, send->to, &Send::to) > 0;
+        });
+    }
     if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
         return std::ranges::any_of(tracks_, [level](const Track& track) {
             const Device* const device = track.device(level->device);
@@ -732,6 +826,9 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
     const auto checked = [&target](double value) {
         if (std::holds_alternative<TrackVolumeDestination>(target.destination)) {
             return checked_volume(value);
+        }
+        if (std::holds_alternative<SendLevelDestination>(target.destination)) {
+            return checked_level(value, Send::max_level_db);
         }
         if (std::holds_alternative<AmountDestination>(target.destination)) {
             return checked_strength(value);
@@ -875,9 +972,9 @@ DeviceId Project::add_device(TrackId track, Device device)
         if (!is_audio_effect(device)) {
             throw std::invalid_argument("Project: only audio effects go on Main");
         }
-    } else if (find_track(tracks_, track).kind == TrackKind::group) {
+    } else if (sums_tracks(find_track(tracks_, track).kind)) {
         if (!is_audio_effect(device)) {
-            throw std::invalid_argument("Project: only audio effects go on a Group");
+            throw std::invalid_argument("Project: only audio effects go on a Group or a Return");
         }
     } else if (as_instrument && find_track(tracks_, track).kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
@@ -971,10 +1068,16 @@ void Project::move_track(TrackId track, std::size_t index)
 {
     const std::size_t from = position_of(track);
     const std::size_t end = track_end(from);
-    // The part of the list that holds the track: all of it, or its Group's.
+    // The part of the list that holds the track: the Returns, the other tracks, or
+    // its Group's.
     const std::optional<TrackId> group = tracks_[from].group;
-    const std::size_t first = group ? position_of(*group) + 1 : 0;
-    const std::size_t last = group ? track_end(first - 1) : tracks_.size();
+    const bool is_return = tracks_[from].kind == TrackKind::return_track;
+    const std::size_t first = group       ? position_of(*group) + 1
+                              : is_return ? first_return()
+                                          : 0;
+    const std::size_t last = group       ? track_end(first - 1)
+                             : is_return ? tracks_.size()
+                                         : first_return();
     index = std::clamp(index, first, last - 1);
     if (index >= from && index < end) {
         return;
@@ -985,6 +1088,7 @@ void Project::move_track(TrackId track, std::size_t index)
         place = track_end(place);
     }
     (void)move_tracks(from, end, place < from ? place : track_end(place));
+    arrange_sends();
 }
 
 Scene& Project::scene_at(std::size_t scene)
@@ -1834,7 +1938,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators] = track;
+                 modulators, sends] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -1846,7 +1950,8 @@ Track head_of(const Track& track)
                  .devices = devices,
                  .midi_output = midi_output,
                  .midi_input = midi_input,
-                 .modulators = modulators};
+                 .modulators = modulators,
+                 .sends = sends};
 }
 
 // The id of the clip in the Slot, if it holds one.
@@ -2022,6 +2127,7 @@ std::size_t bytes_of(const Track& head) noexcept
         bytes += extra_bytes_of(device);
     }
     bytes += head.modulators.capacity() * sizeof(Lfo);
+    bytes += head.sends.capacity() * sizeof(Send);
     return bytes;
 }
 

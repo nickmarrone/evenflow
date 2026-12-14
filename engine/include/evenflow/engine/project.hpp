@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -271,8 +272,9 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
-// A Group holds other tracks and sums what they put out (GRP-1).
-enum class TrackKind : std::uint8_t { audio, midi, group };
+// A Group holds other tracks and sums what they put out (GRP-1). A Return sums
+// what Sends bring it (SEND-1).
+enum class TrackKind : std::uint8_t { audio, midi, group, return_track };
 
 // Whether a clip of audio may sit on a track of this kind (GRID-1).
 [[nodiscard]] constexpr bool accepts_audio_clips(TrackKind kind) noexcept
@@ -283,6 +285,13 @@ enum class TrackKind : std::uint8_t { audio, midi, group };
 [[nodiscard]] constexpr bool accepts_midi_clips(TrackKind kind) noexcept
 {
     return kind == TrackKind::midi;
+}
+
+// Whether a track of this kind makes its sound out of that of others: it holds no
+// clips and no Devices but audio effects (GRP-3, SEND-1).
+[[nodiscard]] constexpr bool sums_tracks(TrackKind kind) noexcept
+{
+    return kind == TrackKind::group || kind == TrackKind::return_track;
 }
 
 // Where a MIDI Track sends its notes (TRK-12): a MIDI output port, named as the
@@ -319,10 +328,25 @@ struct MidiInputSource {
     friend bool operator==(const MidiInputSource&, const MidiInputSource&) = default;
 };
 
+// What a track sends to one Return (SEND-2), from -infinity, where it sends
+// nothing, up to 0 dB (SEND-3).
+struct Send {
+    static constexpr double max_level_db = 0.0;
+
+    TrackId to{};
+    double level_db = -std::numeric_limits<double>::infinity();
+    // Takes the track's signal after its chain, before its volume and pan,
+    // rather than after both (SEND-4).
+    bool pre_fader = false;
+
+    friend bool operator==(const Send&, const Send&) = default;
+};
+
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
 // without one, out of its MIDI output if it has one (TRK-12). A Group holds no
-// clips, so its Slots stay empty, and no Devices but audio effects (GRP-3).
+// clips, so its Slots stay empty, and no Devices but audio effects (GRP-3); nor
+// does a Return (SEND-1).
 struct Track {
     TrackId id{};
     TrackKind kind = TrackKind::audio;
@@ -354,6 +378,8 @@ struct Track {
     // The track's Modulators (LFO-1), in the order they were added. Their
     // Amounts are the Project's (Project::amounts()).
     std::vector<Lfo> modulators;
+    // One for each Return (SEND-2), in their order, as Project keeps them.
+    std::vector<Send> sends;
 
     // The Device with this id, or null if the track has none. These pointers
     // are good until the Project changes.
@@ -390,8 +416,8 @@ struct Track {
 // Main's id (MIX-7), which no track has: ids start at 1. It names Main where a
 // Device is concerned (Project::add_device() and so on) and nowhere else.
 inline constexpr TrackId main_track{0};
-// Whether a Device is an audio effect: nothing else goes on a Group (GRP-3) or
-// on Main (MIX-7).
+// Whether a Device is an audio effect: nothing else goes on a Group (GRP-3), a
+// Return (SEND-1) or Main (MIX-7).
 [[nodiscard]] bool is_audio_effect(const Device& device) noexcept;
 
 // A row of the Grid (GRID-12). Its number is its position.
@@ -473,8 +499,10 @@ public:
     [[nodiscard]] std::size_t scene_count() const noexcept { return scenes_.size(); }
     // Top to bottom.
     [[nodiscard]] const std::vector<Scene>& scenes() const noexcept { return scenes_; }
-    // Left to right.
+    // Left to right: the Returns come after all the others (SEND-1).
     [[nodiscard]] const std::vector<Track>& tracks() const noexcept { return tracks_; }
+    // The position of the first Return; tracks().size() without any.
+    [[nodiscard]] std::size_t first_return() const noexcept;
     // Throws std::out_of_range if there is no such track.
     [[nodiscard]] const Track& track(TrackId id) const;
 
@@ -581,6 +609,14 @@ public:
     // Whether any track is soloed.
     [[nodiscard]] bool any_solo() const noexcept;
 
+    // The Send of `track` to the Return `to` (SEND-2). Throws std::out_of_range
+    // if there is none, as the next two do.
+    [[nodiscard]] const Send& send(TrackId track, TrackId to) const;
+    // Its level in dB, clamped to at most 0 dB (SEND-3). Throws
+    // std::invalid_argument for NaN; the Project is then unchanged.
+    void set_send_level(TrackId track, TrackId to, double level_db);
+    void set_send_pre_fader(TrackId track, TrackId to, bool pre_fader);
+
     // Main (MIX-7), which every track's output reaches last: its `id` is
     // `main_track`, its `mixer` holds its volume, and its `devices` are the
     // audio effects that the sum of the tracks goes through before that volume.
@@ -592,34 +628,39 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return main_.mixer.volume_db; }
     void set_main_volume(double volume_db);
 
-    // Takes every mixer setting from `other`: each track's strip (for the
-    // tracks both have, matched by id) and Main's volume. Never allocates, so
+    // Takes every mixer setting from `other`: each track's strip and Sends (for
+    // the tracks both have, matched by id) and Main's volume. Never allocates, so
     // the engine can keep a copy of the Project in step with update_mixer().
     void take_mixer_from(const Project& other) noexcept;
 
-    // Adds an Audio Track with an empty Slot for each Scene, after the others.
+    // Adds an Audio Track with an empty Slot for each Scene, after the others
+    // but before the Returns.
     TrackId add_audio_track(std::string name);
     // Adds a MIDI Track the same way. It takes MIDI clips and no audio clips.
     TrackId add_midi_track(std::string name);
     // Adds a Group that holds nothing yet the same way (GRP-1).
     TrackId add_group(std::string name);
+    // Adds a Return after the others, and a Send to it, at -infinity, on every
+    // track and Return (SEND-2).
+    TrackId add_return(std::string name);
 
     // Puts `track`, with what it holds if it is a Group, into `group`, after
     // everything there; without one takes it out of every Group, to stand after
     // the outermost it was in. Nothing changes if it is there already. Throws
     // std::out_of_range for a track that does not exist, and
     // std::invalid_argument if `group` is not a Group, is the track itself or
-    // is in it.
+    // is in it, and for a Return, which is in no Group (SEND-1).
     void set_track_group(TrackId track, std::optional<TrackId> group);
     // Puts the tracks, in the order they have, into `group`, or into none: before
     // `before`, which is directly in it, or after everything there. A track
-    // that is in another of them stays in it. Throws as set_track_group()
-    // does, and std::invalid_argument if `before` is elsewhere.
+    // that is in another of them stays in it. One that is no Return stays before
+    // them all. Throws as set_track_group() does, and std::invalid_argument if
+    // `before` is elsewhere, or is no Return and one of the tracks is.
     void place_tracks(const std::vector<TrackId>& tracks, std::optional<TrackId> group,
                       std::optional<TrackId> before);
     // Puts the tracks into a new Group where the first of them is (GRP-2), as
     // place_tracks() does; returns its id. Throws std::out_of_range for a track
-    // that does not exist, and std::invalid_argument for no tracks.
+    // that does not exist, and std::invalid_argument for no tracks or a Return.
     TrackId group_tracks(const std::vector<TrackId>& tracks, std::string name);
     // Removes the Group alone, and leaves what it holds in its place (GRP-2).
     // Throws std::out_of_range for a track that does not exist, and
@@ -644,19 +685,21 @@ public:
     // Track editing (GRID-6). Each throws std::out_of_range for a track that
     // does not exist.
     //
-    // Deletes the track and its clips, and what it holds if it is a Group
-    // (GRP-2).
+    // Deletes the track and its clips, what it holds if it is a Group
+    // (GRP-2), and the Sends to it if it is a Return (SEND-2).
     void remove_track(TrackId track);
     // Adds a copy after `track`, named "<name> copy", with copies of its
     // clips (new ids, sharing the audio); returns its id. A Group's copy holds
-    // copies of what it holds (GRP-7), with the names they have.
+    // copies of what it holds (GRP-7), with the names they have. The copies send
+    // what the originals do; nothing sends to a Return's copy yet (proposed).
     TrackId duplicate_track(TrackId track);
     void rename_track(TrackId track, std::string name);
     void set_track_colour(TrackId track, std::optional<Colour> colour);
     // Moves the track to where the track at position `index` (clamped to the
     // last) is, shifting the others. A Group takes what it holds along. The
     // track stays in the Group it is in, at the end of it nearest to `index` if
-    // that is elsewhere, and passes a Group beside it whole.
+    // that is elsewhere, and passes a Group beside it whole. Returns move among
+    // the Returns alone, and other tracks before them.
     void move_track(TrackId track, std::size_t index);
 
     // ---- MIDI output and MIDI clips (TRK-12, MID-1..3, MID-10) ----------------
@@ -928,7 +971,7 @@ public:
     void set_amount_strength(AmountId amount, double strength);
     // Makes the Amount a Range mapping between these, in the Destination's own
     // units (MOD-3, see ModulationAmount::minimum). A volume above +6 dB is
-    // taken as +6 dB. Throws std::invalid_argument also if another Amount is
+    // taken as +6 dB, and a Send's level above 0 dB as 0 dB. Throws std::invalid_argument also if another Amount is
     // the Destination's Range mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
     // How the Amount bends its Source's output, from -1 to +1 (MOD-4), and
@@ -965,6 +1008,9 @@ private:
     TrackId add_track(TrackKind kind, std::string name);
     // Where the track is in tracks(); throws std::out_of_range if it is not.
     [[nodiscard]] std::size_t position_of(TrackId track) const;
+    // Gives every track one Send for each Return, in their order (SEND-2): those it
+    // has, and new ones. For after any change of which Returns there are and where.
+    void arrange_sends();
     // Moves the tracks from position `from` up to `end` to before the one at
     // `to`, which is none of them; returns the first one's new position.
     std::size_t move_tracks(std::size_t from, std::size_t end, std::size_t to);

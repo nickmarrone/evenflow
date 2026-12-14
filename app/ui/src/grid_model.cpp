@@ -630,6 +630,8 @@ std::string wrong_track(engine::TrackKind kind)
         return "An audio clip cannot go on a MIDI Track.";
     case engine::TrackKind::group:
         return "A clip cannot go on a Group.";
+    case engine::TrackKind::return_track:
+        return "A clip cannot go on a Return.";
     }
     return {};
 }

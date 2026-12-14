@@ -123,6 +123,7 @@ add_executable(evenflow_tests
     engine/plugin_effect_test.cpp
     engine/group_playback_test.cpp
     engine/group_test.cpp
+    engine/return_test.cpp
     engine/main_effects_test.cpp
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
