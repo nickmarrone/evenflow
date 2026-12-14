@@ -182,15 +182,21 @@ std::vector<float> delayed(const std::vector<float>& samples, std::size_t frames
 
 TEST_CASE("A gate and an audio click for the same tick leave on the same sample despite a "
           "latent plugin",
-          "[engine][LAT-1][CV-6][SYNC-2][SYNC-6][RT-1][test_plugins][TEST-5]")
+          "[engine][LAT-1][LAT-4][CV-6][SYNC-2][SYNC-6][RT-1][test_plugins][TEST-5]")
 {
     const std::uint32_t block_frames = GENERATE(32u, 64u, 512u, 1000u);
     const std::size_t plugins = GENERATE(0u, 1u, 2u);
-    CAPTURE(block_frames, plugins);
+    const bool on_return = GENERATE(false, true); // which the audio also goes through
+    CAPTURE(block_frames, plugins, on_return);
     Session session(block_frames);
     session.at({1000, 2000, 24000});
+    TrackId behind = session.audio;
+    if (on_return) {
+        behind = session.project.add_return("Return");
+        session.project.set_send_level(session.audio, behind, 0.0);
+    }
     for (std::size_t n = 0; n < plugins; ++n) {
-        (void)session.add_latent_effect();
+        (void)session.project.add_plugin_effect(behind, found_plugin(tp::Kind::latent_effect));
     }
     session.launch();
     CHECK(session.engine.compensated_latency() == plugins * latency);

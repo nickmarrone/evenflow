@@ -71,6 +71,7 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 
 - **TRK-30** Each track has a *delay* from −500 to +500 ms, or the same as a number of samples, default 0 *(proposed)*. It moves everything the track sends out, audio, notes to hardware and CV alike. A negative one makes the track early by delaying all the others, which adds to the total latency shown in the settings ([LAT-3](../m1/01-engine-and-audio-io.md)).
 - **LAT-4** Compensation covers every path of this file: Groups, Returns, Sends, sidechains, tap points, a track's own hardware outputs, and the parallel Layers of a Stack. Two copies of one signal that go different ways to Main arrive on the same sample. Only a path that closes a loop is left as late as its loop makes it.
+  - *Detail (proposed).* A Return, like Main, waits for the latest sound that goes into it. A Send's level, and the track's volume, pan and mute on the way through a Send, are modulated in time with the sound that the Send brings ([MOD-14](../m1/09-modulation.md)), which can be at another time than on the track's way to its output. A Send turned up from -inf fades in once its sound has come through what it waits for.
 - **LAT-5** The delay in a loop of Sends is one block of the audio device, so its length depends on the buffer size. It never depends on the number of cores or on the order in which tracks were rendered.
 
 ## Decided in review
