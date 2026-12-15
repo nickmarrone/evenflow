@@ -129,13 +129,8 @@ ChannelLayout::ChannelLayout(std::string_view prefix, std::size_t count)
 std::vector<std::string> ChannelLayout::selectable_names() const
 {
     std::vector<std::string> names;
-    for (std::size_t channel = 0; channel < names_.size(); ++channel) {
-        const auto pair = std::ranges::find(pairs_, channel, &StereoPair::left);
-        if (pair != pairs_.end()) {
-            names.push_back(pair->name);
-        } else if (!is_paired(channel) && !is_cv(channel)) {
-            names.push_back(names_[channel]);
-        }
+    for (engine::HardwareOutput& output : hardware_outputs()) {
+        names.push_back(std::move(output.name));
     }
     return names;
 }
@@ -260,6 +255,24 @@ std::vector<engine::CvOutput> ChannelLayout::cv_outputs() const
     return outputs;
 }
 
+std::vector<engine::HardwareOutput> ChannelLayout::hardware_outputs() const
+{
+    std::vector<engine::HardwareOutput> outputs;
+    for (std::size_t channel = 0; channel < names_.size(); ++channel) {
+        const auto pair = std::ranges::find(pairs_, channel, &StereoPair::left);
+        if (pair != pairs_.end()) {
+            outputs.push_back({.name = pair->name,
+                               .left = static_cast<std::uint32_t>(pair->left),
+                               .right = static_cast<std::uint32_t>(pair->right)});
+        } else if (!is_paired(channel) && !is_cv(channel)) {
+            outputs.push_back({.name = names_[channel],
+                               .left = static_cast<std::uint32_t>(channel),
+                               .right = {}});
+        }
+    }
+    return outputs;
+}
+
 void ChannelLayout::remove_pair(std::size_t pair)
 {
     if (pair < pairs_.size()) {
@@ -366,6 +379,11 @@ std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
         output.calibration = cv_calibration(output.name);
     }
     return outputs_by_name;
+}
+
+std::vector<engine::HardwareOutput> AudioSettings::hardware_outputs() const
+{
+    return outputs.hardware_outputs();
 }
 
 std::vector<StereoPair> AudioSettings::main_output_choices() const

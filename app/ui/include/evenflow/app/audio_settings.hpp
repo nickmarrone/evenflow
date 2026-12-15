@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 
 #include <array>
@@ -109,6 +110,9 @@ public:
     [[nodiscard]] const std::vector<CvMark>& cv_marks() const noexcept { return cv_marks_; }
     // The marks by name, as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
+    // The selectable names with their channels, as the engine takes the outputs
+    // a track may go to (TRK-20, Engine::set_outputs()).
+    [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
 
     // Grows with default names ("<prefix> N", the first free), or shrinks,
     // dropping the pairs that used a removed channel.
@@ -198,6 +202,8 @@ struct AudioSettings {
     // The CV outputs by name with their spans and this device's calibrations,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
+    // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_outputs().
+    [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
 
     // Why the settings cannot be used, if they cannot.
     [[nodiscard]] std::optional<std::string> problem() const;

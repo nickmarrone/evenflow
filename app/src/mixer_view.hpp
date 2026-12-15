@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
 #include "meter_bar.hpp"
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
@@ -39,11 +40,13 @@ namespace evenflow::app {
 // soloed. A Return's, with Ctrl (Cmd on a Mac) held, makes it solo safe, or
 // not any more, and says so (MIX-13).
 //
-// Under these a track's strip has a Send to each Return (UI-31), by the
-// Return's name: its level, and a button that makes it pre-fader and then is
-// lit (SEND-4). "Sends" in Main's strip hides them on all strips at once. They
-// make the strips taller: the view wants that height, and scrolls the strips up
-// and down, all but Main's, where it gets less.
+// Under these a track's strip has its output (TRK-20, UI-31): Main or its Group,
+// a hardware output by name, or its Sends only; one the device lacks now is
+// offered as missing (TRK-22). Then a Send to each Return, by the Return's name:
+// its level, and a button that makes it pre-fader and then is lit (SEND-4).
+// "Outputs" and "Sends" in Main's strip hide those rows on all strips at once.
+// They make the strips taller: the view wants that height, and scrolls the
+// strips up and down, all but Main's, where it gets less.
 //
 // What Offsets move shows it (MOD-6): a slider is tinted, with the value it has
 // now beside the name for the volume and a Send, and beside the slider for the pan, and a
@@ -58,8 +61,8 @@ class MixerView final : public juce::Component,
                         private juce::ScrollBar::Listener,
                         private SharedScroll::Listener {
 public:
-    // The height the strips need without their Sends, which the view always
-    // gets.
+    // The height the strips need without their outputs and Sends, which the view
+    // always gets.
     static constexpr int min_height = 142;
 
     MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
@@ -111,6 +114,9 @@ private:
         juce::TextButton map_pan{"Map pan"};
         juce::TextButton map_mute{"Map mute"};
         std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
+        // Where the track's audio goes, and what each of its items stands for.
+        ChoiceBox output;
+        std::vector<engine::AudioOutput> outputs;
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
@@ -133,6 +139,7 @@ private:
     static void layout_pan(Strip& strip);
     static void show_mute(Strip& strip, const MixerModel::StripView& view);
     static void show_solo(Strip& strip, const MixerModel::StripView& view);
+    void show_output(Strip& strip, const MixerModel::OutputView& view);
     void apply_scroll();
     void height_changed();
     [[nodiscard]] int view_width() const;
@@ -150,6 +157,7 @@ private:
     std::unique_ptr<Strip> main_;
     juce::TextButton select_main_{"Main"}; // in place of its strip's name
     juce::TextButton show_sends_{"Sends"};
+    juce::TextButton show_outputs_{"Outputs"};
     juce::ScrollBar vbar_{true};
     int scroll_y_ = 0;
     std::size_t returns_ = 0; // how many Sends each strip has

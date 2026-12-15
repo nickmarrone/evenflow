@@ -81,6 +81,8 @@ says "None:" and why.
 | The strips' names and order | The strips follow the tracks |
 | `Main` | Effects are put on Main from the mixer |
 | A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
+| A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
+| A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 

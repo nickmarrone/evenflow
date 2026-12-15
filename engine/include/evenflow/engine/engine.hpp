@@ -237,6 +237,10 @@ public:
     // and for a name or a channel two of them use.
     void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs,
                      std::vector<HardwareOutput> hardware = {});
+    [[nodiscard]] const std::vector<HardwareOutput>& hardware_outputs() const noexcept
+    {
+        return hardware_outputs_;
+    }
 
     // Holds the CV output `name` at the raw voltage `volts`, calibration not
     // applied, whatever the Project asks, for the calibration flow (CV-3); an

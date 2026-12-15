@@ -48,6 +48,21 @@ std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) con
     return static_cast<std::size_t>(found - tracks.begin());
 }
 
+MixerModel::OutputView MixerModel::output_of(const engine::Track& track) const
+{
+    OutputView view{.chosen = track.audio_output, .group = {}, .hardware = {}, .found = true};
+    if (track.group) {
+        view.group = project_.track(*track.group).name;
+    }
+    for (const engine::HardwareOutput& output : engine_.hardware_outputs()) {
+        view.hardware.push_back(output.name);
+    }
+    view.found = track.audio_output.kind != engine::AudioOutput::Kind::hardware
+                 || std::ranges::find(view.hardware, track.audio_output.hardware)
+                        != view.hardware.end();
+    return view;
+}
+
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
@@ -73,7 +88,8 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .mute_modulated = mute.offsets,
                    .mute_driven = mute.range,
                    .modulated_mute = std::nullopt,
-                   .sends = {}};
+                   .sends = {},
+                   .output = output_of(column)};
     if (column.kind == engine::TrackKind::return_track) {
         view.solo_safe = column.mixer.solo_safe;
     }
@@ -119,6 +135,12 @@ void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
     }
     editor_.edit(
         "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
+}
+
+void MixerModel::set_output(std::size_t track, engine::AudioOutput output)
+{
+    editor_.edit("Change Output",
+                 [&] { project_.set_track_output(id(track), std::move(output)); });
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)
