@@ -66,7 +66,7 @@ struct ChainBlock {
     // Where the chain's settings and parameters are in these frames, and the
     // time (tempo and transport) they are for.
     const DestinationValues* values = nullptr;
-    const ModulationTime* time = nullptr;
+    ModulationTime time{};
 };
 
 class Chain {

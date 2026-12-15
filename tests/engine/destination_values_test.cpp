@@ -1138,10 +1138,10 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
     // An LFO's offset moves it evenly in octaves.
     DestinationValues values;
     const ModulationDestination destination = volume;
-    const Lfo ramp{.id = ModulatorId{1},
-                   .waveform = LfoWaveform::ramp_up,
-                   .rate_hz = 1.0};
-    values.add_lfo(ramp);
+    const Lfo lfo_ramp{.id = ModulatorId{1},
+                       .waveform = LfoWaveform::ramp_up,
+                       .rate_hz = 1.0};
+    values.add_lfo(lfo_ramp);
     const DestinationValues::Index index = values.add(destination, range);
     const ModulationTime time{.seconds_per_frame = 1.0 / 4000.0};
     values.connect({{.id = AmountId{1},

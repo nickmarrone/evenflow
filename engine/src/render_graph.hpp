@@ -726,7 +726,7 @@ public:
                 .frames = frames,
                 .fade_frames = fade_frames,
                 .values = &destinations_,
-                .time = &modulation_time_};
+                .time = modulation_time_};
     }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the

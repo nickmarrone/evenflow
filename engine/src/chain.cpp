@@ -184,7 +184,7 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
 {
     for (; place_ < end; ++place_) {
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
-            effect->process(*block_.values, *block_.time, block_.left, block_.right,
+            effect->process(*block_.values, block_.time, block_.left, block_.right,
                             block_.frames, block_.fade_frames);
         }
     }

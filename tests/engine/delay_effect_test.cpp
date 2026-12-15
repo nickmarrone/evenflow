@@ -122,7 +122,6 @@ TEST_CASE("Delay echoes land on their exact samples, free and synced",
     SECTION("synced 1/8 dotted at 120 BPM, feedback 50 %")
     {
         constexpr double rate = 48000.0;
-        constexpr double tempo = 120.0;
         // A 1/8 dotted note is 3 sixteenths: 60480 ticks. At 120 BPM and
         // 48 kHz one frame is 3.36 ticks, so it is 18000 frames.
         constexpr std::size_t samples = 18000;
@@ -130,7 +129,7 @@ TEST_CASE("Delay echoes land on their exact samples, free and synced",
         MeasuredEffect delay(EffectKind::delay, rate);
         set_synced(delay, DelayNote::eighth_dotted);
         delay.set(Setting::feedback, 50.0);
-        delay.move_tempo([tempo](std::size_t) { return tempo; });
+        delay.move_tempo([](std::size_t) { return 120.0; });
         StereoSignal in = silence(rate, length);
         in.left[0] = 1.0;
         const StereoSignal out = delay.run(std::move(in));
@@ -192,11 +191,11 @@ TEST_CASE("Glide bends the pitch of what is already in the delay", "[engine][DLY
     MeasuredEffect delay(EffectKind::delay, rate);
     set_free(delay, 500.0);
     delay.set(Setting::feedback, 0.0);
-    delay.move(Setting::left_time, [change_at](std::size_t n) {
-        return n < change_at ? 500.0 : 250.0;
+    delay.move(Setting::left_time, [](std::size_t n) {
+        return n < 24000 ? 500.0 : 250.0;
     });
-    delay.move(Setting::right_time, [change_at](std::size_t n) {
-        return n < change_at ? 500.0 : 250.0;
+    delay.move(Setting::right_time, [](std::size_t n) {
+        return n < 24000 ? 500.0 : 250.0;
     });
     StereoSignal in{.left = sine(1000.0, rate, frames, 0.5),
                     .right = sine(1000.0, rate, frames, 0.5)};
@@ -237,11 +236,11 @@ TEST_CASE("Fade crosses to a new time without changing pitch", "[engine][DLY-2][
         set_free(delay, 500.0);
         delay.set(Setting::change, static_cast<double>(DelayChange::fade));
         delay.set(Setting::feedback, 0.0);
-        delay.move(Setting::left_time, [change_at](std::size_t n) {
-            return n < change_at ? 500.0 : 250.0;
+        delay.move(Setting::left_time, [](std::size_t n) {
+            return n < 24000 ? 500.0 : 250.0;
         });
-        delay.move(Setting::right_time, [change_at](std::size_t n) {
-            return n < change_at ? 500.0 : 250.0;
+        delay.move(Setting::right_time, [](std::size_t n) {
+            return n < 24000 ? 500.0 : 250.0;
         });
         StereoSignal in{.left = sine(1000.0, rate, frames, 0.5),
                         .right = sine(1000.0, rate, frames, 0.5)};
@@ -263,11 +262,11 @@ TEST_CASE("Fade crosses to a new time without changing pitch", "[engine][DLY-2][
         set_free(delay, 500.0);
         delay.set(Setting::change, static_cast<double>(DelayChange::fade));
         delay.set(Setting::feedback, 0.0);
-        delay.move(Setting::left_time, [change_at](std::size_t n) {
-            return n < change_at ? 500.0 : 250.0;
+        delay.move(Setting::left_time, [](std::size_t n) {
+            return n < 24000 ? 500.0 : 250.0;
         });
-        delay.move(Setting::right_time, [change_at](std::size_t n) {
-            return n < change_at ? 500.0 : 250.0;
+        delay.move(Setting::right_time, [](std::size_t n) {
+            return n < 24000 ? 500.0 : 250.0;
         });
         StereoSignal in = silence(rate, impulse_at + new_time + 100);
         in.left[impulse_at] = 1.0;
