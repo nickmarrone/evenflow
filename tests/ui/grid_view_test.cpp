@@ -357,36 +357,41 @@ TEST_CASE("Clips are made, renamed, coloured, moved, copied and deleted", "[ui][
     app.right_click({"Grid", "slot:MIDI 1, 1"});
     app.pick({"Launch quantization", "Global (1 bar)"});
 
-    // Dragged to move, with Alt or Ctrl to copy.
-    app.drag_to({"Grid", "slot:MIDI 1, 2"}, {"Grid", "slot:MIDI 1, 4"});
-    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "High");
+    // Dragged to move, with Alt or Ctrl to copy. Only to the Slots clear of the
+    // Grid's lower edge, where a drag scrolls it.
+    app.drag_to({"Grid", "slot:MIDI 1, 2"}, {"Grid", "slot:MIDI 1, 3"});
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "High");
     CHECK(clip_in(app, "MIDI 1, 2").empty());
-    app.drag_to({"Grid", "slot:MIDI 1, 4"}, {"Grid", "slot:MIDI 1, 2"}, "ctrl");
+    app.drag_to({"Grid", "slot:MIDI 1, 3"}, {"Grid", "slot:MIDI 1, 2"}, "ctrl");
     app.wait_value({"Grid", "slot:MIDI 1, 2"}, "High");
-    CHECK(clip_in(app, "MIDI 1, 4") == "High");
-    app.drag_to({"Grid", "slot:MIDI 1, 1"}, {"Grid", "slot:MIDI 1, 3"}, "alt");
-    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "Low");
+    CHECK(clip_in(app, "MIDI 1, 3") == "High");
+    app.right_click({"Grid", "slot:MIDI 1, 2"});
+    app.pick({"Delete clip"});
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "");
+    app.drag_to({"Grid", "slot:MIDI 1, 1"}, {"Grid", "slot:MIDI 1, 2"}, "alt");
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "Low");
+    CHECK(clip_in(app, "MIDI 1, 1") == "Low");
     // Not to a track of the other kind, and it says so.
-    app.drag_to({"Grid", "slot:MIDI 1, 3"}, {"Grid", "slot:Audio 1, 3"});
+    app.drag_to({"Grid", "slot:MIDI 1, 2"}, {"Grid", "slot:Audio 1, 2"});
     app.wait_until({"Grid", "label:Message"}, "says why",
                    [](const Part& part) { return !part.value.empty(); });
-    CHECK(clip_in(app, "MIDI 1, 3") == "Low");
-    CHECK(clip_in(app, "Audio 1, 3").empty());
+    CHECK(clip_in(app, "MIDI 1, 2") == "Low");
+    CHECK(clip_in(app, "Audio 1, 2").empty());
 
-    app.click({"Grid", "slot:MIDI 1, 4"});
+    app.click({"Grid", "slot:MIDI 1, 3"});
     app.press("ctrl+d");
-    app.wait_value({"Grid", "slot:MIDI 1, 5"}, "High");
-    app.right_click({"Grid", "slot:MIDI 1, 4"});
-    app.pick({"Delete clip"});
-    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "High");
     app.right_click({"Grid", "slot:MIDI 1, 3"});
+    app.pick({"Delete clip"});
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "");
+    app.right_click({"Grid", "slot:MIDI 1, 2"});
     app.pick({"Duplicate clip"});
-    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "Low");
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "Low");
     app.press("delete");
-    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
-    app.click({"Grid", "slot:MIDI 1, 5"});
+    app.wait_value({"Grid", "slot:MIDI 1, 3"}, "");
+    app.click({"Grid", "slot:MIDI 1, 4"});
     app.press("backspace");
-    app.wait_value({"Grid", "slot:MIDI 1, 5"}, "");
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
 }
 
 TEST_CASE("Files are imported into Slots", "[ui][AUD-1][MID-1]")
