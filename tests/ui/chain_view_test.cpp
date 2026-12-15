@@ -133,6 +133,44 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"EQ"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path low{"Chain", settings, "slider:Low"};
+    const Path kill_mid{"Chain", settings, "toggle:Kill Mid"};
+    const Path low_split{"Chain", settings, "slider:Low Split"};
+    const Path high_split{"Chain", settings, "slider:High Split"};
+    const Path slope{"Chain", settings, "choice:Slope"};
+    app.wait_value(low, "0.0 dB");
+    app.set(low, "-6.5");
+    app.wait_value(low, "-6.5 dB");
+    app.set(low, "-100");
+    app.wait_value(low, "-inf dB");
+    app.click(kill_mid);
+    wait_on(app, kill_mid);
+    app.set(low_split, "400");
+    app.wait_value(low_split, "400 Hz");
+    app.set(high_split, "5k");
+    app.wait_value(high_split, "5.00 kHz");
+    app.choose(slope, "48 dB/oct");
+    app.wait_value(slope, "48 dB/oct");
+    app.press("ctrl+z");
+    app.wait_value(slope, "24 dB/oct");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {

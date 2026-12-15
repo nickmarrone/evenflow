@@ -52,10 +52,11 @@ class ChainView final : public juce::Component,
                         private juce::Timer,
                         private juce::AsyncUpdater {
 public:
-    // What the detail area gives the chain: cards of card_height, the room
-    // under them for the sideways scroll bar, and a little air.
+    // What the detail area gives the chain: cards of card_height (some, with
+    // more than two rows of settings, are taller), the room under them for the
+    // sideways scroll bar, and a little air.
     static constexpr int card_height = 58;
-    static constexpr int preferred_height = 68;
+    static constexpr int preferred_height = 92;
     // A picker with more plugins than this groups them by vendor.
     static constexpr std::size_t flat_menu_limit = 12;
 
