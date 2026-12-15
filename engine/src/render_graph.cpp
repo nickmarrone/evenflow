@@ -115,7 +115,8 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
             if (!track.block.from_solo) {
                 continue;
             }
-            more = (track.group != nullptr && mark(track.group->block.from_solo)) || more;
+            more = (track.output_group != nullptr && mark(track.output_group->block.from_solo))
+                   || more;
             for (const SendNode& send : track.sends) {
                 more = mark(send.target->block.from_solo) || more;
             }
@@ -129,7 +130,7 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
             if (track.block.from_solo || track.block.to_solo) {
                 continue;
             }
-            bool leads = track.group != nullptr && track.group->block.to_solo;
+            bool leads = track.output_group != nullptr && track.output_group->block.to_solo;
             for (const SendNode& send : track.sends) {
                 leads = leads || send.target->block.to_solo;
             }
@@ -141,7 +142,7 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
         const bool all = !any_solo || track.block.from_solo;
         const bool safe = track.mixer.solo_safe.load(std::memory_order_relaxed);
         track.block.output_open =
-            all || (track.group != nullptr ? track.group->block.to_solo : safe);
+            all || (track.output_group != nullptr ? track.output_group->block.to_solo : safe);
         for (SendNode& send : track.sends) {
             // Solo-safe Returns go on sending to each other, or to themselves, so that
             // what is left in a loop of them does not stop short.
@@ -195,15 +196,27 @@ void RenderGraph::compensate_latency()
         into = std::max(into, late);
         return later;
     };
+    const std::size_t on_main = main_.chain.reported_latency();
     for (bool changed = true; changed;) {
         changed = false;
         for (std::size_t n = tracks_.size(); n-- > 0;) {
             TrackNode& track = tracks_[n];
             const std::size_t late = track.input_latency + track.chain.reported_latency();
-            changed = arrive(track.group != nullptr ? track.group->input_latency
-                                                    : main_.input_latency,
-                             late)
-                      || changed;
+            switch (track.output.to) {
+            case WayOut::To::group:
+                changed = arrive(track.output_group->input_latency, late) || changed;
+                break;
+            case WayOut::To::main:
+                changed = arrive(main_.input_latency, late) || changed;
+                break;
+            case WayOut::To::hardware:
+                // It leaves with Main, which is as late again after its chain (LAT-4).
+                changed = arrive(main_.input_latency, late > on_main ? late - on_main : 0)
+                          || changed;
+                break;
+            case WayOut::To::nowhere:
+                break;
+            }
             for (const SendNode& send : track.sends) {
                 if (!send.closes_loop) {
                     changed = arrive(send.target->input_latency, late) || changed;
@@ -211,7 +224,6 @@ void RenderGraph::compensate_latency()
             }
         }
     }
-    const std::size_t on_main = main_.chain.reported_latency();
     // A MIDI port can only send earlier than the audio if the audio waits (SYNC-3).
     for (const MidiOutputNode& port : midi_outputs_) {
         const auto ahead = static_cast<std::size_t>(port.offset < 0 ? -port.offset : 0);
@@ -224,9 +236,22 @@ void RenderGraph::compensate_latency()
         port.delay = static_cast<std::size_t>(
             std::max<std::int64_t>(0, static_cast<std::int64_t>(latency_) + port.offset));
     }
+    // How late each track's sound is where it goes.
+    const auto arrives = [this](const TrackNode& track) {
+        switch (track.output.to) {
+        case WayOut::To::group:
+            return track.output_group->input_latency;
+        case WayOut::To::main:
+            break;
+        case WayOut::To::hardware:
+            return latency_;
+        case WayOut::To::nowhere:
+            return track.input_latency + track.chain.reported_latency();
+        }
+        return main_.input_latency;
+    };
     for (TrackNode& track : tracks_) {
-        const std::size_t late =
-            track.group != nullptr ? track.group->input_latency : main_.input_latency;
+        const std::size_t late = arrives(track);
         track.delay.prepare(late - track.input_latency - track.chain.running_latency());
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
@@ -325,6 +350,12 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
                     buffer->resize(std::max(frames, buffer->size()));
                 }
             }
+        }
+    }
+    for (HardwareNode& output : hardware_) {
+        if (output.sum_left.size() < frames) {
+            output.sum_left.assign(frames, 0.0);
+            output.sum_right.assign(frames, 0.0);
         }
     }
     destinations_.reserve_block(frames);
@@ -900,9 +931,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const MidiOutputPort> midi_ports,
                          std::span<const MidiInputPort> midi_inputs, double sample_rate,
-                         const PluginResolver& resolve, const StretcherSelector& stretchers)
+                         const PluginResolver& resolve, const StretcherSelector& stretchers,
+                         std::span<const HardwareOutput> hardware)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
+      hardware_(hardware.size()),
       time_signature_(project.time_signature()),
       project_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
 {
@@ -925,6 +958,28 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }
+    for (std::size_t n = 0; n < hardware.size(); ++n) {
+        hardware_[n].left = hardware[n].left;
+        hardware_[n].right = hardware[n].right;
+    }
+    // Where a track's sound goes, as the Project has it (TRK-20).
+    const auto way_out = [&](const Track& track, const TrackNode* group) {
+        switch (track.audio_output.kind) {
+        case AudioOutput::Kind::main_or_group:
+            break;
+        case AudioOutput::Kind::hardware: {
+            const auto found =
+                std::ranges::find(hardware, track.audio_output.hardware, &HardwareOutput::name);
+            return found != hardware.end()
+                       ? WayOut{.to = WayOut::To::hardware, .group = {}, .channel = found->left}
+                       : WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
+        }
+        case AudioOutput::Kind::sends_only:
+            return WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
+        }
+        return group != nullptr ? WayOut{.to = WayOut::To::group, .group = group->id, .channel = 0}
+                                : WayOut{};
+    };
     for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
         const CvOutput& output = cv_outputs[n];
         CvLine& line = cv_lines_[n];
@@ -990,6 +1045,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.kind = track.kind;
         // It comes earlier in the Project, so it is compiled by now.
         node.group = track.group ? find(*track.group) : nullptr;
+        node.output = way_out(track, node.group);
+        node.output_group = node.output.to == WayOut::To::group ? node.group : nullptr;
         // A MIDI Track without an Instrument has no audio to put through an effect.
         const bool has_audio = track.kind != TrackKind::midi || track.instrument() != nullptr;
         // The chain, in order. Every kind of Device is compiled here: one that
@@ -1283,6 +1340,52 @@ TrackNode* RenderGraph::find(TrackId id) noexcept EVENFLOW_REALTIME
     return nullptr;
 }
 
+HardwareNode* RenderGraph::find_hardware(std::uint32_t left) noexcept EVENFLOW_REALTIME
+{
+    for (HardwareNode& output : hardware_) {
+        if (output.left == left) {
+            return &output;
+        }
+    }
+    return nullptr;
+}
+
+void RenderGraph::sum_hardware(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    for (HardwareNode& output : hardware_) {
+        std::fill_n(output.sum_left.begin(), frames, 0.0);
+        std::fill_n(output.sum_right.begin(), frames, 0.0);
+        add_inputs(output.place, output.sum_left.data(), output.sum_right.data(), frames);
+    }
+}
+
+void RenderGraph::add_hardware(std::span<float* const> outputs, std::size_t first,
+                               std::size_t frames) const noexcept EVENFLOW_REALTIME
+{
+    const auto add = [&](std::uint32_t channel, auto sample) noexcept EVENFLOW_REALTIME {
+        if (channel < outputs.size()) {
+            float* const out = outputs[channel] + first;
+            for (std::size_t n = 0; n < frames; ++n) {
+                out[n] = static_cast<float>(static_cast<double>(out[n]) + sample(n));
+            }
+        }
+    };
+    for (const HardwareNode& output : hardware_) {
+        const double* const left = output.sum_left.data();
+        const double* const right = output.sum_right.data();
+        if (output.right) {
+            add(output.left, [left](std::size_t n) noexcept EVENFLOW_REALTIME { return left[n]; });
+            add(*output.right,
+                [right](std::size_t n) noexcept EVENFLOW_REALTIME { return right[n]; });
+        } else {
+            // Both sides at -6 dB (TRK-21).
+            add(output.left, [left, right](std::size_t n) noexcept EVENFLOW_REALTIME {
+                return 0.5 * (left[n] + right[n]);
+            });
+        }
+    }
+}
+
 const TrackNode* RenderGraph::find(TrackId id) const noexcept EVENFLOW_REALTIME
 {
     for (const TrackNode& track : tracks_) {
@@ -1323,10 +1426,10 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.notes = {};
     old.playing.hearing = {};
     old.gone_on = true;
-    if (old.output() != output()) {
+    if (old.output != output) {
         // Into another sum: from the one it was in, over a fade (RT-2). A move that
         // was still fading is done at once.
-        playing.former_output = old.output();
+        playing.former_output = old.output;
         playing.moved = {};
         playing.moved.set_target(0.0, 0);
         playing.moved.set_target(1.0, fade_frames);
@@ -1398,8 +1501,9 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     // the strip what comes after them, an Instrument, a Group's effects, what Sends
     // still bring a Return, or sound that is late.
     for (TrackNode& old : previous.tracks()) {
-        const bool sounds_on = old.chain.notes() != nullptr
-                               || previous.main_.input_latency != 0
+        const bool late = previous.main_.input_latency != 0
+                          || (old.output.to == WayOut::To::hardware && previous.latency_ != 0);
+        const bool sounds_on = old.chain.notes() != nullptr || late
                                || old.kind == TrackKind::return_track || old.chain.rings()
                                || (old.kind == TrackKind::group && old.chain.needs_rounds());
         if (sounds_on && find(old.id) == nullptr) {

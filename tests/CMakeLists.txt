@@ -139,6 +139,7 @@ add_executable(evenflow_tests
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/track_launch_test.cpp
+    engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
     engine/scene_launch_test.cpp
     engine/realtime_priority_test.cpp

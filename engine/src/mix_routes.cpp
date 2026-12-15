@@ -22,23 +22,41 @@ TrackNode* current(std::span<RenderGraph* const> graphs, RenderGraph& own, Track
     return found != nullptr && !found->gone_on ? found : nullptr;
 }
 
-// Where the sound that a track of `own` gives to `output` is summed now.
-MixPlace& sum_of(std::span<RenderGraph* const> graphs, RenderGraph& own, TrackId output) noexcept
-    EVENFLOW_REALTIME
+// Where the sound that a track of `own` gives to `output` is summed now: null if
+// nowhere. Main and the hardware outputs are those of the graph in play.
+MixPlace* sum_of(std::span<RenderGraph* const> graphs, RenderGraph& own,
+                 const WayOut& output) noexcept EVENFLOW_REALTIME
 {
-    TrackNode* const found = output == main_track ? nullptr : current(graphs, own, output);
-    return found != nullptr ? found->place : graphs.front()->main().place;
+    switch (output.to) {
+    case WayOut::To::group:
+        if (TrackNode* const found = current(graphs, own, output.group)) {
+            return &found->place;
+        }
+        break;
+    case WayOut::To::main:
+        break;
+    case WayOut::To::hardware: {
+        HardwareNode* const found = graphs.front()->find_hardware(output.channel);
+        return found != nullptr ? &found->place : nullptr;
+    }
+    case WayOut::To::nowhere:
+        return nullptr;
+    }
+    return &graphs.front()->main().place;
 }
 
-void connect(MixRoute& route, const TrackNode& from, MixPlace& to) noexcept EVENFLOW_REALTIME
+void connect(MixRoute& route, const TrackNode& from, MixPlace* to) noexcept EVENFLOW_REALTIME
 {
-    route = MixRoute{.from = &from, .to = &to, .next = nullptr};
-    if (to.last_input != nullptr) {
-        to.last_input->next = &route;
-    } else {
-        to.first_input = &route;
+    route = MixRoute{.from = &from, .to = to, .next = nullptr};
+    if (to == nullptr) {
+        return;
     }
-    to.last_input = &route;
+    if (to->last_input != nullptr) {
+        to->last_input->next = &route;
+    } else {
+        to->first_input = &route;
+    }
+    to->last_input = &route;
 }
 
 // Makes the way of one of the Sends of `track`, in `own`, if it has one.
@@ -69,6 +87,11 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
 {
     for (RenderGraph* const graph : graphs) {
         graph->main().place = {};
+        graph->main().place.last = true;
+        for (HardwareNode& output : graph->hardware()) {
+            output.place = {};
+            output.place.last = true;
+        }
         for (TrackNode& track : graph->tracks()) {
             track.place = {};
             track.place.stage = sums_tracks(track.kind) ? 1 : 0;
@@ -82,7 +105,7 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
             if (track.gone_on && !track.leaving) {
                 continue; // silent: it sounds in a newer graph
             }
-            connect(track.place.output, track, sum_of(graphs, *graph, track.output()));
+            connect(track.place.output, track, sum_of(graphs, *graph, track.output));
             if (!track.playing.moved.settled()) {
                 connect(track.place.former_output, track,
                         sum_of(graphs, *graph, track.playing.former_output));
@@ -95,8 +118,6 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
 // no such order, as something goes into itself.
 bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
 {
-    // It comes after all the stages.
-    const MixPlace& main = graphs.front()->main().place;
     std::size_t sums = 0;
     for (RenderGraph* const graph : graphs) {
         sums += static_cast<std::size_t>(std::ranges::count_if(
@@ -119,7 +140,8 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
             for (std::size_t n = nodes.size(); n-- > 0;) {
                 const MixPlace& from = nodes[n].place;
                 for (const MixRoute* const route : {&from.output, &from.former_output}) {
-                    if (route->to != nullptr && route->to != &main) {
+                    // Main and the hardware outputs come after all the stages.
+                    if (route->to != nullptr && !route->to->last) {
                         put_after(from, *route->to);
                     }
                 }

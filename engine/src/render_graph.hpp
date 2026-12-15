@@ -79,6 +79,7 @@
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -230,6 +231,18 @@ private:
         EVENFLOW_REALTIME;
 };
 
+// Where a track's sound goes (TRK-20): into the Group it is in, Main, a hardware
+// output of the device, known by its first channel, or nowhere: to its Sends only,
+// or to a hardware output the device lacks (TRK-22).
+struct WayOut {
+    enum class To : std::uint8_t { main, group, hardware, nowhere };
+    To to = To::main;
+    TrackId group{};           // the Group's, if it goes to one
+    std::uint32_t channel = 0; // the hardware output's left channel, if it goes to one
+
+    friend bool operator==(const WayOut&, const WayOut&) = default;
+};
+
 // What a track is doing: all that goes on across an edit (RT-2), apart from
 // what its devices hold themselves.
 struct TrackPlaying {
@@ -241,10 +254,9 @@ struct TrackPlaying {
     TrackNotes notes;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
-    // Where its sound went until the last edit that moved it to another Group, or
-    // out of one, and how much of it has moved since: 0 to 1. Settled at any other
-    // time.
-    TrackId former_output = main_track;
+    // Where its sound went until the last edit that gave it another output, and how
+    // much of it has moved since: 0 to 1. Settled at any other time.
+    WayOut former_output;
     GainRamp moved;
     // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
@@ -297,6 +309,9 @@ struct TrackNode {
     TrackKind kind = TrackKind::audio;
     // The Group it is in, in the same graph: null if in none.
     TrackNode* group = nullptr;
+    // Where its sound goes, and the Group that is, if it is one: null otherwise.
+    WayOut output;
+    TrackNode* output_group = nullptr;
     std::vector<ClipNode> clips;
     // Where a MIDI Track sends its notes (TRK-12).
     MidiDestination midi_destination;
@@ -351,12 +366,6 @@ struct TrackNode {
             }
         }
         return false;
-    }
-
-    // Where its sound goes: the Group it is in, or Main.
-    [[nodiscard]] TrackId output() const noexcept EVENFLOW_REALTIME
-    {
-        return group != nullptr ? group->id : main_track;
     }
 
     // Audio thread: what its strip goes by, on a way that solo leaves open or not.
@@ -506,6 +515,17 @@ struct MainNode {
     GainRamp ramp;
 };
 
+// A hardware output of the device that tracks go to (TRK-20), and the sum of what
+// goes there in the block, at least as long as the longest block. Like Main's, only
+// the graph in play has it in use.
+struct HardwareNode {
+    std::uint32_t left = 0;
+    std::optional<std::uint32_t> right;
+    MixPlace place;
+    std::vector<double> sum_left;
+    std::vector<double> sum_right;
+};
+
 class RenderGraph {
 public:
     // Compiles the Project's tracks and clips; each clip plays the audio
@@ -518,17 +538,34 @@ public:
     // Each track's plugins play the instances `resolve` gives (none: every
     // plugin is missing), and an Audio Track's clips in High quality play
     // through the stretchers `stretchers` gives for the track (none: they play
-    // with Repitch). UI thread; allocates.
+    // with Repitch). A track whose output is a hardware output goes to the one of
+    // `hardware` of that name, and is silent if there is none (TRK-22).
+    // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const MidiOutputPort> midi_ports = {},
                 std::span<const MidiInputPort> midi_inputs = {}, double sample_rate = 0.0,
-                const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {});
+                const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {},
+                std::span<const HardwareOutput> hardware = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
     bool routed_alone = false;
     [[nodiscard]] MainNode& main() noexcept EVENFLOW_REALTIME { return main_; }
+    // One for each hardware output, in the order they were given.
+    [[nodiscard]] std::span<HardwareNode> hardware() noexcept EVENFLOW_REALTIME
+    {
+        return hardware_;
+    }
+    // The one whose left channel this is; null if none is.
+    [[nodiscard]] HardwareNode* find_hardware(std::uint32_t left) noexcept EVENFLOW_REALTIME;
+    // Audio thread, once all its tracks are rendered: sums what goes to each hardware
+    // output, after each one's strip, for `frames` frames.
+    void sum_hardware(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: adds those sums to the device's outputs from frame `first` on,
+    // after what is there (TRK-21).
+    void add_hardware(std::span<float* const> outputs, std::size_t first,
+                      std::size_t frames) const noexcept EVENFLOW_REALTIME;
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
@@ -758,6 +795,7 @@ private:
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
+    std::vector<HardwareNode> hardware_;
     struct MidiOutputNode {
         bool sends_clock = false;
         bool used = false;       // it sends clock, or is a track's output

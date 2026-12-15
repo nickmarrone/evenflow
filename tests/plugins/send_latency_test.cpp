@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Latency compensation where the ways to Main part and meet again (LAT-4): what goes
-// there at once, through Groups and through Returns arrives together, and what
+// there at once, through Groups and through Returns arrives together, and with what
+// goes to a hardware output of its own; and what
 // modulates it is in time with it on each way. Compensation between tracks, and what
 // loops leave behind, are in latency_compensation_test.cpp; Groups alone in
 // group_effects_playback_test.cpp.
@@ -125,9 +126,9 @@ struct Session {
         }
     }
     // All from the start.
-    RenderedChannels play(std::size_t frames)
+    RenderedChannels play(std::size_t frames, const AudioFormat& format = stereo)
     {
-        OfflineRenderer renderer(engine, stereo);
+        OfflineRenderer renderer(engine, format);
         engine.update(project);
         launch_all();
         return renderer.render(frames);
@@ -233,6 +234,48 @@ TEST_CASE("An impulse arrives at once by every way to Main, whatever plugins are
     CHECK(heard_at(wet[0]) == std::vector<std::size_t>{at + total * latency});
     CHECK(same_sound(wet[0], dry[0], total * latency));
     CHECK(same_sound(wet[1], dry[1], total * latency));
+    CHECK(problems_of(session.engine).empty());
+}
+
+TEST_CASE("A track on a hardware output of its own is in time with Main",
+          "[engine][LAT-4][TRK-20][test_plugins][TEST-5]")
+{
+    constexpr std::size_t at = 100;
+    constexpr std::size_t frames = 8 * block;
+    const AudioFormat four{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 4};
+    Session session(impulse(at));
+    session.engine.set_outputs(MainOutputs{}, {}, {{.name = "Out 3/4", .left = 2, .right = 3}});
+    session.project.set_track_output(session.direct, AudioOutput::to_hardware("Out 3/4"));
+    // How late Main is, after its chain.
+    std::size_t total = 0;
+    SECTION("nothing is late")
+    {
+        total = 0;
+    }
+    SECTION("Main's chain is late")
+    {
+        (void)session.make_late(main_track);
+        total = 1;
+    }
+    SECTION("a way into Main is late")
+    {
+        (void)session.make_late(session.in_inner, 2);
+        (void)session.make_late(main_track);
+        total = 3;
+    }
+    SECTION("the track is later than Main")
+    {
+        (void)session.make_late(session.direct, 3);
+        (void)session.make_late(session.inner);
+        (void)session.make_late(main_track);
+        total = 3;
+    }
+    const RenderedChannels wet = session.play(frames, four);
+    CHECK(session.engine.compensated_latency() == total * latency);
+    for (std::size_t channel = 0; channel < 4; ++channel) {
+        CAPTURE(channel);
+        CHECK(heard_at(wet[channel]) == std::vector<std::size_t>{at + total * latency});
+    }
     CHECK(problems_of(session.engine).empty());
 }
 

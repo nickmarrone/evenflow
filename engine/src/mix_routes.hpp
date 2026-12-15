@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// Which sound goes into which sum: every track's into the Group it is in, or
-// into Main (GRP-1), and by its Sends into Returns (SEND-1), across all the graphs
-// that sound.
+// Which sound goes into which sum: every track's into the Group it is in, into
+// Main (GRP-1), or into a hardware output (TRK-20), and by its Sends into Returns
+// (SEND-1), across all the graphs that sound.
 //
 // What a sum takes in must be rendered before it, so the tracks render in
 // stages: those that take nothing in first, then each Group and Return one stage
@@ -37,7 +37,7 @@ struct TrackNode;
 // One track's way into a sum, as an entry in the list of what that takes in.
 struct MixRoute {
     const TrackNode* from = nullptr;
-    MixPlace* to = nullptr; // a Group's or Main's; null while it leads nowhere
+    MixPlace* to = nullptr; // a Group's, Main's or a hardware output's; null if none
     const MixRoute* next = nullptr;
 };
 
@@ -46,8 +46,8 @@ struct MixPlace {
     // Its ways out: where its sound goes, and where it went until an edit moved it.
     MixRoute output;
     MixRoute former_output;
-    // What it takes in, if it is a Group or Main, in the order it is summed: the
-    // tracks' order, then that of the graphs being replaced.
+    // What it takes in, if it is a Group, Main or a hardware output, in the order it
+    // is summed: the tracks' order, then that of the graphs being replaced.
     const MixRoute* first_input = nullptr;
     MixRoute* last_input = nullptr;
     // The same of a Return, which takes in Sends.
@@ -55,6 +55,8 @@ struct MixPlace {
     SendNode* last_send = nullptr;
     // When it renders: 0 for a track with a sound of its own.
     std::size_t stage = 0;
+    // Main's and the hardware outputs': they are summed after all the stages.
+    bool last = false;
 };
 
 // Makes the routes between the tracks of `graphs`: first the one in play, whose
