@@ -26,6 +26,18 @@ constexpr std::array<EffectSettingChoice, UtilitySides::count> utility_sides{{
     {.word = "mono", .name = "Mono"},
 }};
 
+constexpr std::array<EffectSettingChoice, DetectChoice::count> detect_choices{{
+    {.word = "peak", .name = "Peak"},
+    {.word = "rms", .name = "RMS"},
+}};
+
+constexpr std::array<EffectSettingChoice, LookAheadChoice::count> look_ahead_choices{{
+    {.word = "off", .name = "Off"},
+    {.word = "1", .name = "1 ms"},
+    {.word = "5", .name = "5 ms"},
+    {.word = "10", .name = "10 ms"},
+}};
+
 constexpr std::array<EffectSetting, UtilitySetting::count> utility_settings{{
     {.key = "sides",
      .name = "Sides",
@@ -398,8 +410,70 @@ constexpr std::array<EffectSetting, FilterSetting::count> filter_settings{{
      .unit = "%"},
 }};
 
+constexpr std::array<EffectSetting, CompressorSetting::count> compressor_settings{{
+    {.key = "threshold",
+     .name = "Threshold",
+     .min = -60.0,
+     .max = 0.0,
+     .initial = -20.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "ratio",
+     .name = "Ratio",
+     .min = 1.0,
+     .max = 20.0,
+     .initial = 4.0,
+     .unit = ":1",
+     .decimals = 1,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "limit", .name = "Ratio inf:1", .type = EffectSetting::Type::flag},
+    {.key = "knee",
+     .name = "Knee",
+     .min = 0.0,
+     .max = 24.0,
+     .initial = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "attack",
+     .name = "Attack",
+     .min = 0.05,
+     .max = 300.0,
+     .initial = 10.0,
+     .unit = "ms",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "release",
+     .name = "Release",
+     .min = 5.0,
+     .max = 3000.0,
+     .initial = 100.0,
+     .unit = "ms",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "release_auto", .name = "Auto Release", .type = EffectSetting::Type::flag},
+    {.key = "detect",
+     .name = "Detect",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(DetectChoice::count - 1),
+     .choices = detect_choices},
+    {.key = "makeup",
+     .name = "Make-up",
+     .min = -12.0,
+     .max = 24.0,
+     .initial = 0.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "makeup_auto", .name = "Auto Make-up", .type = EffectSetting::Type::flag},
+    {.key = "look_ahead",
+     .name = "Look Ahead",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(LookAheadChoice::count - 1),
+     .choices = look_ahead_choices,
+     .modulated = false},
+    {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
+}};
+
 // In the order of EffectKind.
-constexpr std::array<EffectType, 5> types{{
+constexpr std::array<EffectType, 6> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -422,6 +496,10 @@ constexpr std::array<EffectType, 5> types{{
      .key = "filter",
      .name = "Filter",
      .settings = filter_settings},
+    {.kind = EffectKind::compressor,
+     .key = "compressor",
+     .name = "Compressor",
+     .settings = compressor_settings},
 }};
 
 std::string shown(double value)

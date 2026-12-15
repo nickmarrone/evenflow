@@ -32,6 +32,21 @@ TEST_CASE("A control starts at its default", "[app][UI-21]")
     CHECK(model.value() == Catch::Approx(1000.0));
 }
 
+TEST_CASE("A ratio is shown and typed with its :1 unit close", "[app][UI-21][CMP-1]")
+{
+    ControlModel ratio(ControlSpec{.min = 1.0,
+                                   .max = 20.0,
+                                   .default_value = 4.0,
+                                   .unit = ":1",
+                                   .decimals = 1,
+                                   .curve = ControlSpec::Curve::logarithmic});
+    CHECK(ratio.display() == "4.0:1");
+    REQUIRE(ratio.set_text("8"));
+    CHECK(ratio.display() == "8.0:1");
+    REQUIRE(ratio.set_text("8:1"));
+    CHECK(ratio.value() == Catch::Approx(8.0));
+}
+
 TEST_CASE("A control resets to its default", "[app][UI-21]")
 {
     ControlModel model(frequency());

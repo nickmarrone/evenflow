@@ -84,7 +84,7 @@ std::optional<std::pair<double, std::size_t>> read_number(std::string_view text)
 // Between a number and its unit: these sit against it.
 const char* gap_before(const std::string& unit)
 {
-    return unit.empty() || unit == "%" || unit == "\u00b0" ? "" : " ";
+    return unit.empty() || unit == "%" || unit == "\u00b0" || unit == ":1" ? "" : " ";
 }
 
 } // namespace

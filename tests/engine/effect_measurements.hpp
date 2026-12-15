@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <utility>
 #include <vector>
@@ -61,10 +62,11 @@ inline std::vector<double> noise(std::uint32_t seed, std::size_t frames, double 
 class MeasuredEffect {
 public:
     explicit MeasuredEffect(engine::EffectKind kind, double rate, std::uint64_t seed = 1)
-        : type_(engine::effect_type(kind)),
-          values_(type_.initial()),
+        : kind_(kind),
           rate_(rate),
-          effect_(engine::make_built_in_effect(kind, rate, seed))
+          seed_(seed),
+          type_(engine::effect_type(kind)),
+          values_(type_.initial())
     {
     }
 
@@ -86,13 +88,28 @@ public:
         moving_[setting] = std::move(value);
     }
 
-    [[nodiscard]] engine::BuiltInEffect& effect() noexcept { return *effect_; }
-    [[nodiscard]] bool rings() const noexcept { return effect_->rings(); }
+    [[nodiscard]] std::size_t latency()
+    {
+        ensure_effect();
+        return effect_->latency();
+    }
+    [[nodiscard]] std::optional<engine::EffectReading> take_reading()
+    {
+        ensure_effect();
+        return effect_->reading() ? std::optional(std::exchange(unread_, {})) : std::nullopt;
+    }
+    [[nodiscard]] engine::BuiltInEffect& effect()
+    {
+        ensure_effect();
+        return *effect_;
+    }
+    [[nodiscard]] bool rings() { return effect().rings(); }
 
     // Runs over silence as a chain does where nothing rings, with the settings as
     // they are set.
     void skip(std::size_t frames)
     {
+        ensure_effect();
         std::vector<engine::DestinationBlock> settings(values_.size());
         for (std::size_t s = 0; s < settings.size(); ++s) {
             settings[s].value = type_.settings[s].base_of(values_[s]);
@@ -102,6 +119,7 @@ public:
 
     [[nodiscard]] StereoSignal run(StereoSignal signal)
     {
+        ensure_effect();
         static constexpr std::size_t blocks[] = {64, 1, 480, 17, 256};
         const std::size_t frames = signal.left.size();
         std::size_t next = 0;
@@ -143,6 +161,10 @@ public:
                 .starts = playing_ && !started_};
             effect_->process(settings, time, signal.left.data() + at,
                              signal.right.data() + at, count);
+            if (const auto reading = effect_->reading()) {
+                unread_.input_db = std::max(unread_.input_db, reading->input_db);
+                unread_.reduction_db = std::max(unread_.reduction_db, reading->reduction_db);
+            }
             if (playing_) {
                 position_ = tick_rate.advance(position_, static_cast<std::int64_t>(count));
             }
@@ -153,9 +175,19 @@ public:
     }
 
 private:
+    // Made by the first run, with the settings the device then has.
+    void ensure_effect()
+    {
+        if (!effect_) {
+            effect_ = engine::make_built_in_effect(kind_, rate_, seed_, values_);
+        }
+    }
+
+    engine::EffectKind kind_;
+    double rate_;
+    std::uint64_t seed_;
     const engine::EffectType& type_;
     std::vector<double> values_;
-    double rate_ = 48000.0;
     double tempo_ = 120.0;
     bool playing_ = true;
     bool started_ = false;
@@ -163,6 +195,7 @@ private:
     std::map<std::size_t, std::function<double(std::size_t)>> moving_;
     std::function<double(std::size_t)> moving_tempo_;
     std::unique_ptr<engine::BuiltInEffect> effect_;
+    engine::EffectReading unread_;
 };
 
 // What comes of a sine of `hz` in `signal`: its amplitude, and where it is in its

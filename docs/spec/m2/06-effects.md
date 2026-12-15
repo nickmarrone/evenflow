@@ -5,9 +5,9 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 ## What they share
 
 - **FX-1** They work in stereo at every sample rate of [IO-3](../m1/01-engine-and-audio-io.md), and sound the same at each of them as far as the rate allows. They go wherever an audio effect goes: on Audio Tracks, after an Instrument, on Groups, Returns and Main, and in Layers.
-- **FX-2** Every setting is a Destination. Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click. Frequencies, times and Q move evenly in octaves or decades *(proposed)*.
+- **FX-2** Every setting is a Destination, except the compressor's *Look Ahead* *(proposed)*, because its latency is fixed for a compiled graph (FX-7). Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click. Frequencies, times, ratios and Q move evenly in octaves or decades *(proposed)*.
 - **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*. Entering or leaving neutral is a 10 ms crossfade *(proposed)*.
-- **FX-4** *Mix*, 0–100 %, blends the input with the effect; compressor, filter, delay and reverb have it. The two are in time with each other. It defaults to 100 %, except that a delay or reverb added anywhere but on a Return starts at 30 % *(proposed)*.
+- **FX-4** *Mix*, 0–100 %, blends the input with the effect; compressor, filter, delay and reverb have it. The two are in time with each other; where the effect has latency, the dry is delayed by it *(proposed)*. It defaults to 100 %, except that a delay or reverb added anywhere but on a Return starts at 30 % *(proposed)*.
 - **FX-5** A device whose input is silent keeps going until what it puts out is below −120 dBFS, and then uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
 - **FX-6** Switching a delay or a reverb off lets it ring out: its input closes and the dry signal goes on *(proposed)*. The others switch off as [TRK-3](../m1/05-tracks-and-mixer.md) has it.
 - **FX-7** Those with latency say so, and it is compensated ([LAT-1](../m1/01-engine-and-audio-io.md)). Only a compressor that looks ahead has any.
@@ -40,13 +40,13 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 
 ## Compressor
 
-- **CMP-1** *Threshold*: −60 to 0 dBFS, default −20 dBFS. *Ratio*: 1:1 to 20:1 and inf:1, default 4:1. *Knee*: 0 to 24 dB, default 6 dB *(proposed)*.
-- **CMP-2** *Attack*: 0.05 to 300 ms, default 10 ms. *Release*: 5 ms to 3 s, default 100 ms, or *Auto*, which gets slower the longer the compressor has been working *(proposed)*. Each is the time in which 90 % of a change of gain is done.
-- **CMP-3** *Detect*: *Peak* (default) or *RMS*. Both sides are turned down together, by the louder one.
-- **CMP-4** *Make-up*: −12 to +24 dB, default 0 dB, or *Auto*, which adds half of what a signal at 0 dBFS would lose *(proposed)*.
-- **CMP-5** *Look ahead*: off (default), 1, 5 or 10 ms; it is the compressor's latency.
+- **CMP-1** *Threshold*: −60 to 0 dBFS, default −20 dBFS. *Ratio*: 1:1 to 20:1 and inf:1, default 4:1, shown as "4.0:1" *(proposed)*; a *Ratio inf:1* switch beside it selects inf:1 *(proposed)*. *Knee*: 0 to 24 dB, default 6 dB *(proposed)*.
+- **CMP-2** *Attack*: 0.05 to 300 ms, default 10 ms. *Release*: 5 ms to 3 s, default 100 ms, or *Auto*, which gets slower the longer the compressor has been working: from the set time to ten times it after about two seconds of steady compression *(proposed)*. Each is the time in which 90 % of a change of gain is done.
+- **CMP-3** *Detect*: *Peak* (default) or *RMS* (a 10 ms one-pole mean square per side *(proposed)*). Both sides are turned down together, by the louder one.
+- **CMP-4** *Make-up*: −12 to +24 dB, default 0 dB, or *Auto*, which adds half of what a signal at 0 dBFS would lose *(proposed)*; switching Auto is a 10 ms crossfade *(proposed)*.
+- **CMP-5** *Look ahead*: off (default), 1, 5 or 10 ms; it is the compressor's latency, fixed per compiled graph; the reduction is the largest over the look-ahead window, then smoothed *(proposed)*. A switched-off compressor still delays its input by it *(proposed)*.
 - **CMP-6** It has a sidechain ([SIDE-1](02-routing.md) to [SIDE-6](02-routing.md)), with a low cut and a high cut on what it listens to, whether that is the source or its own input.
-- **CMP-7** The panel shows the input level, the threshold, the gain curve, and how much the sound is turned down at the moment and over the last seconds.
+- **CMP-7** The panel shows the input level, the threshold, the gain curve, and how much the sound is turned down at the moment and over the last seconds. The audio thread publishes the input peak and the largest reduction since the last read, and the panel keeps the last seconds of history *(proposed)*.
 
 ## Filter
 

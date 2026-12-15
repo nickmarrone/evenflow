@@ -21,7 +21,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility, eq, parametric_eq, delay, filter };
+enum class EffectKind : std::uint8_t { utility, eq, parametric_eq, delay, filter, compressor };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -41,7 +41,7 @@ struct EffectSetting {
 
     enum class Curve : std::uint8_t {
         linear,
-        logarithmic, // frequencies, times and Qs, even in ratio
+        logarithmic, // frequencies, times, ratios and Qs, even in ratio
         cubic,       // from 0 to max, the travel cubed
     };
 
@@ -61,6 +61,9 @@ struct EffectSetting {
     // holds on to rings out (FX-6).
     bool ends_when_off = false;
     std::span<const EffectSettingChoice> choices{};
+    // Whether modulation moves it (FX-2). Look Ahead is the one setting that is
+    // not a Destination, because a change of it recompiles the graph (FX-7).
+    bool modulated = true;
 
     // How its values are moved along and modulated, a level as a gain.
     [[nodiscard]] DestinationRange range() const noexcept;
@@ -263,6 +266,38 @@ struct FilterSlope {
     static constexpr std::size_t twelve = 0;
     static constexpr std::size_t twenty_four = 1;
     static constexpr std::size_t count = 2;
+};
+
+// The compressor's settings (CMP-1..5, CMP-7, FX-4), in the order they work in.
+struct CompressorSetting {
+    static constexpr std::size_t threshold = 0; // dBFS
+    static constexpr std::size_t ratio = 1;     // :1
+    static constexpr std::size_t limit = 2;     // Ratio inf:1
+    static constexpr std::size_t knee = 3;      // dB
+    static constexpr std::size_t attack = 4;    // ms
+    static constexpr std::size_t release = 5;   // ms
+    static constexpr std::size_t release_auto = 6;
+    static constexpr std::size_t detect = 7; // DetectChoice
+    static constexpr std::size_t makeup = 8; // dB
+    static constexpr std::size_t makeup_auto = 9;
+    static constexpr std::size_t look_ahead = 10; // LookAheadChoice
+    static constexpr std::size_t mix = 11;        // percent
+    static constexpr std::size_t count = 12;
+};
+// What its Detect can be (CMP-3), as the setting's values are.
+struct DetectChoice {
+    static constexpr std::size_t peak = 0;
+    static constexpr std::size_t rms = 1;
+    static constexpr std::size_t count = 2;
+};
+// What its Look Ahead can be (CMP-5), and how long each is in milliseconds.
+struct LookAheadChoice {
+    static constexpr std::size_t off = 0;
+    static constexpr std::size_t one_ms = 1;
+    static constexpr std::size_t five_ms = 2;
+    static constexpr std::size_t ten_ms = 3;
+    static constexpr std::size_t count = 4;
+    static constexpr std::array<double, count> milliseconds{{0.0, 1.0, 5.0, 10.0}};
 };
 
 } // namespace evenflow::engine

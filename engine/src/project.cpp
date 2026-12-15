@@ -795,7 +795,8 @@ bool Project::has(const ModulationDestination& destination) const noexcept
         return track != nullptr && track->device<PluginDevice>(moved->device) != nullptr;
     }
     if (const auto* const set = std::get_if<EffectSettingDestination>(&destination)) {
-        return effect_setting(*set) != nullptr;
+        const EffectSetting* const setting = effect_setting(*set);
+        return setting != nullptr && setting->modulated;
     }
     if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
         return has_voice(tracks_, pitch->device, pitch->voice);

@@ -20,6 +20,7 @@ add_executable(evenflow_tests
     app/chain_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp
+    app/compressor_model_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/engine_hand_over_test.cpp
@@ -61,6 +62,7 @@ add_executable(evenflow_tests
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
     engine/clip_rate_test.cpp
+    engine/compressor_effect_test.cpp
     engine/file_tempo_test.cpp
     engine/clock_output_test.cpp
     engine/cv_level_device_test.cpp

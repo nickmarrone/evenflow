@@ -8,10 +8,13 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
+#include <evenflow/engine/compressor_curve.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <exception>
 #include <utility>
 
@@ -881,6 +884,196 @@ private:
     std::string plugin_;
 };
 
+// The compressor's graph (CMP-7): its gain curve and threshold, the current
+// input, a meter of the current reduction, and the last seconds of reduction.
+class CompressorGraphCard final : public Card {
+public:
+    CompressorGraphCard(ChainView& owner, const ChainModel::Target& target,
+                        engine::DeviceId device)
+        : Card(owner, target), device_(device)
+    {
+    }
+
+    int width() const override { return 320; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found =
+            std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found == view.effects.end()) {
+            return;
+        }
+        const auto setting = [&](std::size_t index) {
+            return index < found->settings.size() ? found->settings[index].value : 0.0;
+        };
+        threshold_ = setting(engine::CompressorSetting::threshold);
+        ratio_ = setting(engine::CompressorSetting::ratio);
+        limit_ = setting(engine::CompressorSetting::limit) >= 0.5;
+        knee_ = setting(engine::CompressorSetting::knee);
+        if (found->compressor) {
+            readings_ = *found->compressor;
+        }
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        Card::paint(g);
+        auto area = getLocalBounds().reduced(4);
+        auto plot = area.removeFromLeft(170);
+        area.removeFromLeft(6);
+        auto meter = area.removeFromLeft(16);
+        area.removeFromLeft(6);
+        auto history = area;
+        const auto& look = getLookAndFeel();
+        const auto background = look.findColour(juce::ResizableWindow::backgroundColourId);
+        g.setColour(background.darker(0.45f));
+        g.fillRect(plot);
+        g.fillRect(meter);
+        g.fillRect(history);
+
+        // The static curve over -60..0 dB in and out.
+        const double effective_ratio =
+            limit_ ? std::numeric_limits<double>::infinity() : ratio_;
+        const auto x_of = [&plot](double db) {
+            return static_cast<float>(plot.getX()
+                                      + std::clamp((db + 60.0) / 60.0, 0.0, 1.0)
+                                            * plot.getWidth());
+        };
+        const auto y_of = [&plot](double db) {
+            return static_cast<float>(plot.getY()
+                                      + (1.0 - std::clamp((db + 60.0) / 60.0, 0.0, 1.0))
+                                            * plot.getHeight());
+        };
+        g.setColour(juce::Colours::grey.withAlpha(0.35f));
+        for (const double db : {-40.0, -20.0}) {
+            g.drawVerticalLine(static_cast<int>(x_of(db)), static_cast<float>(plot.getY()),
+                               static_cast<float>(plot.getBottom()));
+            g.drawHorizontalLine(static_cast<int>(y_of(db)), static_cast<float>(plot.getX()),
+                                 static_cast<float>(plot.getRight()));
+        }
+        juce::Path curve;
+        for (int step = 0; step <= 60; ++step) {
+            const double input = -60.0 + static_cast<double>(step);
+            const double output =
+                input + engine::compressor_gain_reduction_db(input, threshold_,
+                                                             effective_ratio, knee_);
+            const float x = x_of(input);
+            const float y = y_of(output);
+            if (step == 0) {
+                curve.startNewSubPath(x, y);
+            } else {
+                curve.lineTo(x, y);
+            }
+        }
+        g.setColour(juce::Colours::lightgrey);
+        g.strokePath(curve, juce::PathStrokeType(1.5f));
+        g.setColour(juce::Colours::cyan);
+        g.drawVerticalLine(static_cast<int>(x_of(threshold_)), static_cast<float>(plot.getY()),
+                           static_cast<float>(plot.getBottom()));
+
+        // The current input level, on the curve.
+        if (std::isfinite(readings_.input_db)) {
+            const double input = std::clamp(readings_.input_db, -60.0, 0.0);
+            const double output =
+                input + engine::compressor_gain_reduction_db(input, threshold_,
+                                                             effective_ratio, knee_);
+            g.setColour(juce::Colours::orange);
+            g.fillEllipse(x_of(input) - 3.0f, y_of(output) - 3.0f, 6.0f, 6.0f);
+            g.drawVerticalLine(static_cast<int>(x_of(input)), static_cast<float>(plot.getY()),
+                               static_cast<float>(plot.getBottom()));
+        }
+
+        // How much the sound is turned down now.
+        const double shown_reduction = std::max(0.0, readings_.reduction_db);
+        const double meter_part = std::clamp(shown_reduction / 24.0, 0.0, 1.0);
+        if (meter_part > 0.0) {
+            const int height =
+                static_cast<int>(std::lround(meter_part * meter.getHeight()));
+            g.setColour(juce::Colours::orange);
+            g.fillRect(meter.getX(), meter.getBottom() - height, meter.getWidth(), height);
+        }
+        g.setColour(juce::Colours::grey.withAlpha(0.5f));
+        g.drawRect(meter);
+
+        // The last seconds of reduction, oldest on the left.
+        if (!readings_.history.empty()) {
+            juce::Path trace;
+            const int count = static_cast<int>(readings_.history.size());
+            for (int n = 0; n < count; ++n) {
+                const double db = std::max(0.0, readings_.history[static_cast<std::size_t>(n)]);
+                const float x = static_cast<float>(history.getX())
+                                + static_cast<float>(history.getWidth())
+                                      * static_cast<float>(n)
+                                      / static_cast<float>(std::max(1, count - 1));
+                const float y = static_cast<float>(history.getY())
+                                + (1.0f - static_cast<float>(std::clamp(db / 24.0, 0.0, 1.0)))
+                                      * static_cast<float>(history.getHeight());
+                if (n == 0) {
+                    trace.startNewSubPath(x, y);
+                } else {
+                    trace.lineTo(x, y);
+                }
+            }
+            g.setColour(juce::Colours::orange);
+            g.strokePath(trace, juce::PathStrokeType(1.2f));
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        auto area = getLocalBounds().reduced(4);
+        auto plot = area.removeFromLeft(170);
+        area.removeFromLeft(6);
+        auto meter = area.removeFromLeft(16);
+        area.removeFromLeft(6);
+        auto history = area;
+        const juce::String input =
+            std::isfinite(readings_.input_db)
+                ? juce::String(readings_.input_db, 1) + " dB"
+                : juce::String("-inf dB");
+        const double shown = readings_.reduction_db < 0.05 ? 0.0 : readings_.reduction_db;
+        const juce::String reduction =
+            shown <= 0.0 ? juce::String("0.0 dB") : juce::String(-shown, 1) + " dB";
+        return {{.role = "text",
+                 .name = "Input",
+                 .value = input,
+                 .bounds = plot},
+                {.role = "meter",
+                 .name = "Reduction",
+                 .value = reduction,
+                 .bounds = meter},
+                {.role = "text",
+                 .name = "History",
+                 .value = juce::String(static_cast<int>(readings_.history.size())) + " readings",
+                 .bounds = history}};
+    }
+
+private:
+    engine::DeviceId device_;
+    double threshold_ = -20.0;
+    double ratio_ = 4.0;
+    bool limit_ = false;
+    double knee_ = 6.0;
+    ChainModel::CompressorReadingsView readings_;
+};
+
+std::unique_ptr<Card> make_effect_graph(ChainView& owner, const ChainModel::Target& target,
+                                        const ChainModel::EffectView& effect)
+{
+    switch (effect.kind) {
+    case engine::EffectKind::utility:
+    case engine::EffectKind::eq:
+    case engine::EffectKind::parametric_eq:
+    case engine::EffectKind::delay:
+    case engine::EffectKind::filter:
+        return {};
+    case engine::EffectKind::compressor:
+        return std::make_unique<CompressorGraphCard>(owner, target, effect.id);
+    }
+    return {};
+}
+
 // The settings of an effect that comes with Evenflow (FX-8), in rows: a
 // slider, a switch or a list for each, made from the effect's table.
 class EffectSettingsCard final : public Card {
@@ -1079,7 +1272,7 @@ private:
         if (control.now.isVisible() != was_visible) {
             lay_out(control); // the label takes its room from the control
         }
-        control.map.setVisible(modulation().mapping());
+        control.map.setVisible(modulation().mapping() && shown.modulatable);
     }
 
     // What the setting's value is now, in words.
@@ -1455,6 +1648,11 @@ public:
                 const auto title = numbered("Effect", n);
                 add<EffectCard>(title, owner, view.target, view.effects[n]);
                 if (view.effects[n].built_in) {
+                    if (auto graph =
+                            make_effect_graph(owner, view.target, view.effects[n])) {
+                        add_card(juce::String(view.effects[n].status.text) + " graph",
+                                 std::move(graph));
+                    }
                     add<EffectSettingsCard>(title + " settings", owner, view.target,
                                             view.effects[n]);
                 }
@@ -1543,8 +1741,13 @@ private:
     template <class Kind, class... Arguments>
     void add(const juce::String& title, Arguments&&... arguments)
     {
-        cards_.push_back(std::make_unique<Kind>(std::forward<Arguments>(arguments)...));
-        cards_.back()->setTitle(title);
+        add_card(title, std::make_unique<Kind>(std::forward<Arguments>(arguments)...));
+    }
+
+    void add_card(const juce::String& title, std::unique_ptr<Card> card)
+    {
+        card->setTitle(title);
+        cards_.push_back(std::move(card));
     }
 
     std::vector<std::unique_ptr<Card>> cards_;

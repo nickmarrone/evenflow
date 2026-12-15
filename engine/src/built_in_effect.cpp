@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/built_in_effect.hpp>
 
+#include "compressor_effect.hpp"
 #include "delay_effect.hpp"
 #include "eq_effect.hpp"
 #include "filter_effect.hpp"
@@ -13,7 +14,8 @@
 namespace evenflow::engine {
 
 std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double sample_rate,
-                                                    std::uint64_t seed)
+                                                    std::uint64_t seed,
+                                                    std::span<const double> settings)
 {
     switch (kind) {
     case EffectKind::utility:
@@ -26,6 +28,8 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
         return std::make_unique<DelayEffect>(sample_rate);
     case EffectKind::filter:
         return std::make_unique<FilterEffect>(sample_rate, seed);
+    case EffectKind::compressor:
+        return std::make_unique<CompressorEffect>(sample_rate, settings);
     }
     return std::make_unique<UtilityEffect>(sample_rate);
 }

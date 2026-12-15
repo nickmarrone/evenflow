@@ -822,8 +822,63 @@ void Engine::compile(const Project& project)
     graphs_.offer(std::move(graph));
 }
 
+namespace {
+
+// Whether an effect setting that is not a Destination and so fixes the compiled
+// graph's latency changed (FX-7): such an edit needs a new graph.
+template <typename Devices>
+bool latency_setting_changed_in(const Devices& before, const Devices& after)
+{
+    for (const Device& old_device : before) {
+        const auto* const old_effect = std::get_if<EffectDevice>(&old_device);
+        if (old_effect == nullptr) {
+            continue;
+        }
+        const auto found = std::ranges::find(after, old_effect->id, id_of);
+        const auto* const new_effect =
+            found != after.end() ? std::get_if<EffectDevice>(&*found) : nullptr;
+        if (new_effect == nullptr || new_effect->effect != old_effect->effect) {
+            continue;
+        }
+        const std::span<const EffectSetting> settings =
+            effect_type(old_effect->effect).settings;
+        for (std::size_t n = 0; n < settings.size() && n < old_effect->values.size()
+                                   && n < new_effect->values.size();
+             ++n) {
+            if (!settings[n].modulated && old_effect->values[n] != new_effect->values[n]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool latency_setting_changed(const Project& before, const Project& after)
+{
+    if (latency_setting_changed_in(before.main().devices, after.main().devices)) {
+        return true;
+    }
+    for (const Track& track : before.tracks()) {
+        const auto found = std::ranges::find(after.tracks(), track.id, &Track::id);
+        if (found != after.tracks().end()
+            && latency_setting_changed_in(track.devices, found->devices)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void Engine::update_mixer(const Project& project)
 {
+    // A setting that fixes a compiled graph's latency (FX-7) needs a new graph
+    // rather than a new value on the one playing.
+    if (compiled_project_ && latency_setting_changed(*compiled_project_, project)) {
+        compiled_project_ = project;
+        compile(project);
+        return;
+    }
     // The copy a new device rate recompiles from (prepare()) keeps up too.
     if (compiled_project_) {
         compiled_project_->take_mixer_from(project);
@@ -964,6 +1019,12 @@ Engine::modulated_effect_setting(const EffectSettingDestination& setting) noexce
 {
     const RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->modulated_setting(setting) : std::nullopt;
+}
+
+std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
 }
 
 std::optional<double> Engine::modulated_voice_pitch(DeviceId device, std::size_t voice) noexcept

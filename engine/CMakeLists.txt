@@ -13,6 +13,7 @@ add_library(evenflow_engine
     src/block_renderer.cpp
     src/built_in_effect.cpp
     src/chain.cpp
+    src/compressor_effect.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_values.cpp

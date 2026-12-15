@@ -330,6 +330,91 @@ TEST_CASE("The delay is set from its card",
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The compressor is set from its card",
+          "[ui][FX-1][FX-2][FX-4][CMP-1][CMP-2][CMP-3][CMP-4][CMP-5][CMP-7][UI-21][serial]")
+{
+    AppWindow app{{.sound = true}};
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Compressor"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path threshold{"Chain", settings, "slider:Threshold"};
+    const Path ratio{"Chain", settings, "slider:Ratio"};
+    const Path limit{"Chain", settings, "toggle:Ratio inf:1"};
+    const Path knee{"Chain", settings, "slider:Knee"};
+    const Path attack{"Chain", settings, "slider:Attack"};
+    const Path release{"Chain", settings, "slider:Release"};
+    const Path release_auto{"Chain", settings, "toggle:Auto Release"};
+    const Path detect{"Chain", settings, "choice:Detect"};
+    const Path makeup{"Chain", settings, "slider:Make-up"};
+    const Path makeup_auto{"Chain", settings, "toggle:Auto Make-up"};
+    const Path look_ahead{"Chain", settings, "choice:Look Ahead"};
+    const Path mix{"Chain", settings, "slider:Mix"};
+    app.wait_value(threshold, "-20.0 dB");
+    app.wait_value(ratio, "4.0:1");
+    app.wait_value(knee, "6.0 dB");
+    app.wait_value(attack, "10.00 ms");
+    app.wait_value(release, "100 ms");
+    app.wait_value(makeup, "0.0 dB");
+    app.wait_value(mix, "100%");
+    app.wait_value(detect, "Peak");
+    app.wait_value(look_ahead, "Off");
+
+    app.set(threshold, "-30");
+    app.wait_value(threshold, "-30.0 dB");
+    app.set(ratio, "8");
+    app.wait_value(ratio, "8.0:1");
+    app.click(limit);
+    wait_on(app, limit);
+    app.click(limit);
+    wait_off(app, limit);
+    app.set(knee, "3");
+    app.wait_value(knee, "3.0 dB");
+    app.set(attack, "0.5");
+    app.wait_value(attack, "0.50 ms");
+    app.set(release, "1.5k");
+    app.wait_value(release, "1500 ms");
+    app.click(release_auto);
+    wait_on(app, release_auto);
+    app.choose(detect, "RMS");
+    app.wait_value(detect, "RMS");
+    app.set(makeup, "4");
+    app.wait_value(makeup, "4.0 dB");
+    app.click(makeup_auto);
+    wait_on(app, makeup_auto);
+    app.choose(look_ahead, "5 ms");
+    app.wait_value(look_ahead, "5 ms");
+    app.set(mix, "70");
+    app.wait_value(mix, "70%");
+    app.wait_for({"Chain", "component:Compressor graph"});
+
+    app.press("ctrl+z");
+    app.wait_value(mix, "100%");
+    app.set(mix, "70");
+    app.wait_value(mix, "70%");
+
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    launch(app, {"Grid", "slot:Audio 1, 2"});
+    app.click({"Show the chain"});
+    app.wait_for({"Chain", "component:Compressor graph"});
+    const Path reduction{"Chain", "component:Compressor graph", "meter:Reduction"};
+    app.wait_until(reduction, "shows reduction", [](const Part& part) {
+        return part.value != "0.0 dB";
+    });
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+    app.wait_gone({"Chain", "component:Compressor graph"});
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {
