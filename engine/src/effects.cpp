@@ -43,12 +43,71 @@ constexpr std::array<EffectSetting, UtilitySetting::count> utility_settings{{
      .decimals = 1},
 }};
 
+constexpr std::array<EffectSettingChoice, EqSlope::count> eq_slopes{{
+    {.word = "24", .name = "24 dB/oct"},
+    {.word = "48", .name = "48 dB/oct"},
+}};
+
+constexpr std::array<EffectSetting, EqSetting::count> eq_settings{{
+    {.key = "low",
+     .name = "Low",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "mid",
+     .name = "Mid",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "high",
+     .name = "High",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "low_kill", .name = "Kill Low", .type = EffectSetting::Type::flag},
+    {.key = "mid_kill", .name = "Kill Mid", .type = EffectSetting::Type::flag},
+    {.key = "high_kill", .name = "Kill High", .type = EffectSetting::Type::flag},
+    {.key = "low_split",
+     .name = "Low Split",
+     .type = EffectSetting::Type::number,
+     .min = 50.0,
+     .max = 1000.0,
+     .initial = 250.0,
+     .unit = "Hz",
+     .decimals = 0,
+     .logarithmic = true},
+    {.key = "high_split",
+     .name = "High Split",
+     .type = EffectSetting::Type::number,
+     .min = 1000.0,
+     .max = 12000.0,
+     .initial = 2500.0,
+     .unit = "Hz",
+     .decimals = 2,
+     .logarithmic = true},
+    {.key = "slope",
+     .name = "Slope",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(EqSlope::count - 1),
+     .choices = eq_slopes},
+}};
+
 // In the order of EffectKind.
-constexpr std::array<EffectType, 1> types{{
+constexpr std::array<EffectType, 2> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
      .settings = utility_settings},
+    {.kind = EffectKind::eq,
+     .key = "eq",
+     .name = "EQ",
+     .settings = eq_settings},
 }};
 
 std::string shown(double value)
