@@ -1103,7 +1103,7 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
     }
 }
 
-TEST_CASE("A logarithmic range moves evenly in ratios", "[engine][FX-2][MOD-2][S1]")
+TEST_CASE("A logarithmic range moves evenly in ratios", "[engine][FX-2][MOD-2]")
 {
     const DestinationRange range{.min = 1.0,
                                  .max = 20.0,

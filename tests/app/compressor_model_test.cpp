@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The compressor's readings in the chain model (CMP-7, S6): polled from the
+// The compressor's readings in the chain model (CMP-7): polled from the
 // engine, and kept as the last seconds of history.
 
 #include "../engine/wav_writer.hpp"

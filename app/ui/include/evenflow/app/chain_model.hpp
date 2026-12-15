@@ -198,7 +198,7 @@ public:
     };
 
     // How many readings the panel keeps: about 4.8 s at the chain view's 5 Hz
-    // refresh (CMP-7, S6).
+    // refresh (CMP-7).
     static constexpr std::size_t compressor_history_length = 24;
 
     // What the compressor's panel shows (CMP-7): the readings polled from the

@@ -678,7 +678,7 @@ public:
     modulated_setting(const EffectSettingDestination& setting) const noexcept;
 
     // What an effect of Evenflow's own published for its panel since the last
-    // call (S6), if the graph has it and it has a reading.
+    // call, if the graph has it and it has a reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
 
     // Audio thread: renders the `frames` frames of the device block from frame

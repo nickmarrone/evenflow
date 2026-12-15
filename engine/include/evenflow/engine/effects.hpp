@@ -48,7 +48,7 @@ struct EffectSetting {
     std::string_view unit{};
     int decimals = 0; // shown
     std::span<const EffectSettingChoice> choices{};
-    // A range above zero whose travel is even in ratios (S1).
+    // A range above zero whose travel is even in ratios.
     bool logarithmic = false;
     // Whether modulation moves it (FX-2). Look Ahead is the one setting that is
     // not a Destination, because a change of it recompiles the graph (FX-7).

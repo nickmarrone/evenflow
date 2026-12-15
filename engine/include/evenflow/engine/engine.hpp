@@ -545,7 +545,7 @@ public:
     [[nodiscard]] std::optional<double>
     modulated_effect_setting(const EffectSettingDestination& setting) noexcept;
     // What an effect that comes with Evenflow published for its panel since the
-    // last call (CMP-7, S6): the input peak and the largest reduction since the
+    // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
     // The same for what is added to the pitch of a voice of a pitch and gate device
