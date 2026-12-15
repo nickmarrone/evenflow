@@ -204,6 +204,8 @@ TEST_CASE("The compressor is set from its card",
     write_tone(app.home() / "tone.wav", 4.0);
     import_file(app, app.home() / "tone.wav", "Audio 1, 2");
     launch(app, {"Grid", "slot:Audio 1, 2"});
+    app.click({"Show the chain"});
+    app.wait_for({"Chain", "component:Compressor graph"});
     const Path reduction{"Chain", "component:Compressor graph", "meter:Reduction"};
     app.wait_until(reduction, "shows reduction", [](const Part& part) {
         return part.value != "0.0 dB";
