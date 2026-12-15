@@ -8,6 +8,7 @@
 // by that table, so a setting or an effect added there has all of these. What an
 // effect does to the sound is in built_in_effect.hpp.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -20,7 +21,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility, eq, parametric_eq };
+enum class EffectKind : std::uint8_t { utility, eq, parametric_eq, delay };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -50,6 +51,9 @@ struct EffectSetting {
     // The first of a group that a card of many controls keeps in one row: this
     // setting and those after it, up to the next one that starts a group.
     bool starts_group = false;
+    // While the effect is switched off it has its initial value, so that what it
+    // holds on to rings out (FX-6).
+    bool ends_when_off = false;
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.
@@ -68,11 +72,16 @@ struct EffectType {
     std::string_view key; // in the document
     std::string_view name;
     std::span<const EffectSetting> settings; // in the order of the panel
+    // A delay or a reverb rings out when switched off (FX-6).
+    bool rings_out = false;
+    // Mix's default where the effect is not on a Return (FX-4).
+    std::optional<double> mix_off_return{};
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;
-    // The value each setting starts with.
-    [[nodiscard]] std::vector<double> initial() const;
+    // The value each setting starts with; with `on_return` false, Mix starts at
+    // `mix_off_return` where there is one.
+    [[nodiscard]] std::vector<double> initial(bool on_return = true) const;
 };
 
 // Every effect, in the order they are listed, and one of them.
@@ -164,6 +173,56 @@ struct ParametricEqSides {
         side = 4,
     };
     static constexpr std::size_t count = 5;
+};
+
+// The delay's settings (DLY-1..6), in the order of its panel.
+struct DelaySetting {
+    static constexpr std::size_t synced = 0;
+    static constexpr std::size_t linked = 1;
+    static constexpr std::size_t left_note = 2;
+    static constexpr std::size_t right_note = 3;
+    static constexpr std::size_t left_time = 4;
+    static constexpr std::size_t right_time = 5;
+    static constexpr std::size_t offset = 6;
+    static constexpr std::size_t change = 7;
+    static constexpr std::size_t ping_pong = 8;
+    static constexpr std::size_t feedback = 9;
+    static constexpr std::size_t low_cut = 10;
+    static constexpr std::size_t low_cut_frequency = 11;
+    static constexpr std::size_t high_cut = 12;
+    static constexpr std::size_t high_cut_frequency = 13;
+    static constexpr std::size_t freeze = 14;
+    static constexpr std::size_t mix = 15;
+    static constexpr std::size_t count = 16;
+};
+// What Change can be (DLY-2).
+struct DelayChange {
+    static constexpr std::size_t glide = 0;
+    static constexpr std::size_t fade = 1;
+    static constexpr std::size_t count = 2;
+};
+// The synced note lengths (DLY-1), shortest first: whole ticks and the words
+// the document writes them as.
+struct DelayNote {
+    static constexpr std::size_t count = 21;
+    static constexpr std::size_t sixteenth = 1;
+    static constexpr std::size_t sixteenth_triplet = 0;
+    static constexpr std::size_t eighth_triplet = 2;
+    static constexpr std::size_t sixteenth_dotted = 3;
+    static constexpr std::size_t eighth = 4;
+    static constexpr std::size_t quarter_triplet = 5;
+    static constexpr std::size_t eighth_dotted = 6;
+    static constexpr std::size_t quarter = 7;
+    static constexpr std::size_t half_triplet = 9;
+    static constexpr std::size_t quarter_dotted = 10;
+    static constexpr std::size_t half = 12;
+    static constexpr std::size_t half_dotted = 16;
+    static constexpr std::size_t whole = 20;
+    static constexpr std::array<std::int64_t, count> ticks{{
+        13440,  20160,  26880,  30240,  40320,  53760,  60480,
+        80640,  100800, 107520, 120960, 141120, 161280, 181440,
+        201600, 221760, 241920, 262080, 282240, 302400, 322560,
+    }};
 };
 
 } // namespace evenflow::engine

@@ -73,8 +73,8 @@ void EqEffect::reset_filters() noexcept EVENFLOW_REALTIME
     active48_ = false;
 }
 
-void EqEffect::process(Settings settings, double* left, double* right,
-                       std::size_t frames) noexcept EVENFLOW_REALTIME
+void EqEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
+                       double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -211,7 +211,8 @@ void EqEffect::process(Settings settings, double* left, double* right,
     }
 }
 
-void EqEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME
+void EqEffect::skip(Settings settings, const ModulationTime& /*time*/,
+                    std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;

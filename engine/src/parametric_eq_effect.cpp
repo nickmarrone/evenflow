@@ -604,8 +604,8 @@ ParametricEqEffect::ParametricEqEffect(double sample_rate)
 
 ParametricEqEffect::~ParametricEqEffect() = default;
 
-void ParametricEqEffect::process(Settings settings, double* left, double* right,
-                                 std::size_t frames) noexcept EVENFLOW_REALTIME
+void ParametricEqEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
+                                 double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -775,7 +775,8 @@ void ParametricEqEffect::process(Settings settings, double* left, double* right,
     }
 }
 
-void ParametricEqEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME
+void ParametricEqEffect::skip(Settings settings, const ModulationTime& /*time*/,
+                              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;

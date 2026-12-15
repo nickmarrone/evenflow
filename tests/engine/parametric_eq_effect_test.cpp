@@ -516,21 +516,21 @@ TEST_CASE("A parametric EQ rings only while its filters still hold sound",
     auto effect = make_built_in_effect(EffectKind::parametric_eq, rate);
     std::vector<double> left = sine(1000.0, rate, 480, 0.5);
     std::vector<double> right = sine(1000.0, rate, 480, 0.5);
-    effect->process(settings, left.data(), right.data(), left.size());
+    effect->process(settings, {}, left.data(), right.data(), left.size());
     CHECK(effect->rings());
     effect->reset();
     CHECK_FALSE(effect->rings());
     // With silence it decays below the silence bound and is skipped.
-    effect->process(settings, left.data(), right.data(), left.size());
+    effect->process(settings, {}, left.data(), right.data(), left.size());
     CHECK(effect->rings());
     for (int block = 0; block < 200 && effect->rings(); ++block) {
         std::vector<double> quiet(240, 0.0);
         std::vector<double> quiet_right(240, 0.0);
-        effect->process(settings, quiet.data(), quiet_right.data(), quiet.size());
+        effect->process(settings, {}, quiet.data(), quiet_right.data(), quiet.size());
     }
     CHECK_FALSE(effect->rings());
     std::vector<double> skipped(256, 0.0);
-    effect->skip(settings, skipped.size());
+    effect->skip(settings, {}, skipped.size());
     CHECK(std::ranges::all_of(skipped, [](double sample) { return sample == 0.0; }));
 }
 

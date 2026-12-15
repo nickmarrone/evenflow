@@ -1177,3 +1177,49 @@ TEST_CASE("A setting of the document is found on the travel and back",
     CHECK(level.travel_of_setting(5.0) == Approx(0.75));
     CHECK(level.setting_at(0.25) == Approx(-5.0));
 }
+
+TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DLY-5]")
+{
+    constexpr DestinationRange range{
+        .min = 20.0, .max = 20000.0, .curve = DestinationRange::Curve::logarithmic};
+    CHECK(range.value_at(0.0) == 20.0);
+    CHECK(range.value_at(0.25) == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
+    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+    CHECK(range.value_at(1.0) == 20000.0);
+    CHECK(range.travel_of(200.0) == Approx(1.0 / 3.0).margin(1e-12));
+    CHECK(range.travel_of(range.value_at(0.37)) == Approx(0.37).margin(1e-12));
+    CHECK(range.setting_at(range.travel_of_setting(440.0)) == Approx(440.0).margin(1e-9));
+
+    // An LFO's offset moves it evenly in octaves.
+    DestinationValues values;
+    const ModulationDestination destination = volume;
+    const Lfo lfo_ramp{.id = ModulatorId{1},
+                       .waveform = LfoWaveform::ramp_up,
+                       .rate_hz = 1.0};
+    values.add_lfo(lfo_ramp);
+    const DestinationValues::Index index = values.add(destination, range);
+    const ModulationTime time{.seconds_per_frame = 1.0 / 4000.0};
+    values.connect({{.id = AmountId{1},
+                     .source = ModulatorId{1},
+                     .destination = destination,
+                     .strength = 0.5}});
+    values.reserve_block(3601);
+    values.set_base(index, std::sqrt(20.0 * 20000.0));
+    values.run(3601, time, 100);
+    const DestinationBlock block = values.at(index);
+    const double quarter = block.at(1000);
+    const double half = block.at(2000);
+    const double three_quarter = block.at(3000);
+    CHECK(half / quarter == Approx(three_quarter / half).margin(1e-9));
+    CHECK(quarter == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
+    CHECK(half == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+
+    // The delay's logarithmic settings ask for that curve.
+    const EffectType& delay = effect_type(EffectKind::delay);
+    CHECK(delay.settings[DelaySetting::left_time].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::low_cut_frequency].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::offset].range().curve
+          == DestinationRange::Curve::linear);
+}

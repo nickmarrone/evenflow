@@ -15,11 +15,13 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -417,4 +419,138 @@ TEST_CASE("The engine's copy of a Project takes the settings of effects with the
     CHECK_FALSE(same(copy, fixture.project));
     copy.take_mixer_from(fixture.project);
     CHECK(same(copy, fixture.project));
+}
+
+TEST_CASE("A delay starts with the settings in its table, with Mix 30 % off a Return",
+          "[engine][FX-1][FX-4][DLY-1][DLY-2][DLY-3][DLY-4][DLY-5][DLY-6]")
+{
+    Project project = empty_project();
+    const TrackId audio = project.add_audio_track("Audio");
+    const TrackId group_track = project.add_group("Group");
+    const TrackId sent = project.add_return("Echo");
+    const auto values_of = [&](TrackId on, EffectDevice device) {
+        const DeviceId id = project.add_device(on, std::move(device));
+        return project.track(on).device<EffectDevice>(id)->values;
+    };
+    const std::vector<double> off_return{
+        1.0, 1.0, 6.0, 6.0, 250.0, 250.0, 0.0, 0.0,
+        0.0, 40.0, 0.0, 100.0, 0.0, 8000.0, 0.0, 30.0};
+    std::vector<double> on_return = off_return;
+    on_return[DelaySetting::mix] = 100.0;
+    CHECK(values_of(audio, EffectDevice::of(EffectKind::delay)) == off_return);
+    CHECK(values_of(group_track, EffectDevice::of(EffectKind::delay)) == off_return);
+    CHECK(values_of(sent, EffectDevice::of(EffectKind::delay)) == on_return);
+    const DeviceId main_delay =
+        project.add_device(main_track, EffectDevice::of(EffectKind::delay));
+    CHECK(project.main().device<EffectDevice>(main_delay)->values == off_return);
+    CHECK(effect_type(EffectKind::delay).rings_out);
+    CHECK(EffectDevice::of(EffectKind::delay).values[DelaySetting::mix] == 100.0);
+    CHECK(EffectDevice::of(EffectKind::delay, false).values[DelaySetting::mix] == 30.0);
+}
+
+TEST_CASE("The delay's note list is ordered, in whole ticks, with the words the document uses",
+          "[engine][DLY-1]")
+{
+    const std::vector<std::int64_t> ticks{
+        13440,  20160,  26880,  30240,  40320,  53760,  60480,
+        80640,  100800, 107520, 120960, 141120, 161280, 181440,
+        201600, 221760, 241920, 262080, 282240, 302400, 322560};
+    CHECK(std::vector<std::int64_t>(DelayNote::ticks.begin(), DelayNote::ticks.end()) == ticks);
+    for (std::size_t n = 1; n < ticks.size(); ++n) {
+        CHECK(ticks[n] > ticks[n - 1]);
+    }
+    CHECK(DelayNote::ticks[DelayNote::sixteenth] == ticks_per_quarter_note / 4);
+    const std::vector<std::string> words{
+        "1/16t", "1/16", "1/8t", "1/16d", "1/8", "1/4t", "1/8d",
+        "1/4",   "5/16", "1/2t", "1/4d", "7/16", "1/2",  "9/16",
+        "5/8",   "11/16", "1/2d", "13/16", "7/8", "15/16", "1/1"};
+    const EffectSetting& note = effect_type(EffectKind::delay).settings[DelaySetting::left_note];
+    REQUIRE(note.choices.size() == words.size());
+    for (std::size_t n = 0; n < words.size(); ++n) {
+        INFO(n);
+        CHECK(note.choices[n].word == words[n]);
+        CHECK_FALSE(note.choices[n].name.empty());
+    }
+    CHECK(note.choices[DelayNote::eighth_dotted].name == "1/8 dotted");
+}
+
+TEST_CASE("The delay's settings are saved and read with the document",
+          "[engine][PRJ-2][PRJ-3][DLY-1][DLY-2][DLY-4][DLY-5][DLY-6]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Echo");
+    const DeviceId delay = project.add_device(track, EffectDevice::of(EffectKind::delay));
+    const auto set = [&](std::size_t setting, double value) {
+        project.set_effect_setting(track, delay, setting, value);
+    };
+    set(DelaySetting::left_note, static_cast<double>(DelayNote::quarter));
+    set(DelaySetting::right_note, static_cast<double>(DelayNote::eighth_triplet));
+    set(DelaySetting::left_time, 350.0);
+    set(DelaySetting::offset, 10.0);
+    set(DelaySetting::change, static_cast<double>(DelayChange::fade));
+    set(DelaySetting::ping_pong, 1.0);
+    set(DelaySetting::feedback, 105.0);
+    set(DelaySetting::low_cut, 1.0);
+    set(DelaySetting::low_cut_frequency, 200.0);
+    set(DelaySetting::high_cut, 1.0);
+    set(DelaySetting::high_cut_frequency, 5000.0);
+    set(DelaySetting::freeze, 1.0);
+
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"effect\": \"delay\""));
+    CHECK_THAT(document, ContainsSubstring("\"left_note\": \"1/4\""));
+    CHECK_THAT(document, ContainsSubstring("\"right_note\": \"1/8t\""));
+    CHECK_THAT(document, ContainsSubstring("\"left_time\": 350"));
+    CHECK_THAT(document, ContainsSubstring("\"offset\": 10"));
+    CHECK_THAT(document, ContainsSubstring("\"change\": \"fade\""));
+    CHECK_THAT(document, ContainsSubstring("\"feedback\": 105"));
+    CHECK_THAT(document, ContainsSubstring("\"low_cut_frequency\": 200"));
+    CHECK_THAT(document, ContainsSubstring("\"high_cut_frequency\": 5000"));
+    CHECK_THAT(document, ContainsSubstring("\"mix\": 30"));
+    CHECK(same(reopened(project), project));
+
+    const auto refused = [&](const std::string& from, const std::string& to,
+                             const std::string& message) {
+        INFO(to);
+        CHECK_THROWS_WITH(
+            read_project_document(changed(document, from, to), project.folder()),
+            ContainsSubstring(message));
+    };
+    refused("\"delay\"", "\"echo\"", "there is no effect \"echo\"");
+    refused("\"left_note\": \"1/4\"", "\"left_note\": \"1/3\"",
+            "\"left_note\" has no choice \"1/3\"");
+    refused("\"offset\": 10", "\"offset\": 40", "\"offset\" must be from -33 to 33");
+    refused("\"feedback\": 105", "\"feedback\": 111",
+            "\"feedback\" must be from 0 to 110");
+    refused("\"left_time\": 350", "\"left_time\": 6000",
+            "\"left_time\" must be from 1 to 5000");
+
+    const Project opened = read_project_document(
+        changed(document, "\"left_note\": \"1/4\", ", ""), project.folder());
+    CHECK(opened.track(track).device<EffectDevice>(delay)->values[DelaySetting::left_note]
+          == static_cast<double>(DelayNote::eighth_dotted));
+}
+
+TEST_CASE("Every setting of the delay is a Destination", "[engine][FX-2][DLY-1][DLY-5]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Echo");
+    const DeviceId delay = project.add_device(track, EffectDevice::of(EffectKind::delay));
+    const ModulatorId lfo = project.add_lfo(track);
+    for (std::size_t n = 0; n < DelaySetting::count; ++n) {
+        const EffectSettingDestination to{.device = delay, .setting = n};
+        const AmountId range = project.add_offset(lfo, to, 0.5);
+        const AmountId offset = project.add_offset(lfo, to, 0.25);
+        CHECK(project.effect_setting(to) == &effect_type(EffectKind::delay).settings[n]);
+        const EffectSetting& setting = *project.effect_setting(to);
+        project.set_amount_range(range, setting.max, setting.min);
+        CHECK_THROWS_AS(project.set_amount_range(range, setting.max + 1.0, setting.min),
+                        std::invalid_argument);
+        (void)offset;
+    }
+    CHECK(project.amounts().size() == 2 * DelaySetting::count);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"setting\": \"left_time\""));
+    CHECK_THAT(document, ContainsSubstring("\"setting\": \"mix\""));
+    CHECK(same(reopened(project), project));
 }

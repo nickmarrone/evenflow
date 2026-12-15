@@ -60,6 +60,16 @@ Channels steady(float left, float right)
 {
     return {std::vector<float>(96000, left), std::vector<float>(96000, right)};
 }
+// Two impulses, one at the start and one after the delay is switched off.
+Channels impulses()
+{
+    Channels sides(2, std::vector<float>(48000, 0.0f));
+    for (std::vector<float>& side : sides) {
+        side[0] = 1.0f;
+        side[1200] = 1.0f;
+    }
+    return sides;
+}
 
 // A track with a clip, and an engine playing it at once.
 struct Song {
@@ -143,8 +153,14 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
                 Song song(noise());
                 const TrackId at = place.make(song);
                 if (with) {
-                    (void)song.add_effect(at, type.kind);
-                    (void)song.add_effect(at, type.kind);
+                    for (int twice = 0; twice < 2; ++twice) {
+                        const DeviceId effect = song.add_effect(at, type.kind);
+                        // With Mix at 0 % an effect is neutral whatever else it
+                        // is set to; one without a Mix starts neutral.
+                        if (const auto mix = type.setting("mix")) {
+                            song.project.set_effect_setting(at, effect, *mix, 0.0);
+                        }
+                    }
                 }
                 song.play();
                 heard[with ? 1 : 0] = song.render(9600);
@@ -413,4 +429,73 @@ TEST_CASE("An effect before a plugin that is missing plays on, though nothing is
     const RenderedChannels heard = song.render(64);
     CHECK(static_cast<double>(heard[0].front()) == Approx(-before));
     CHECK(static_cast<double>(heard[0].back()) == Approx(-before));
+}
+
+TEST_CASE("A delay switched off rings out, its input closes, and the dry signal goes on",
+          "[engine][FX-6][FX-5][DLY-4]")
+{
+    Song song(impulses());
+    const DeviceId delay =
+        song.project.add_device(song.track, EffectDevice::of(EffectKind::delay));
+    song.project.set_effect_setting(song.track, delay, DelaySetting::synced, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::left_time, 50.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::right_time, 50.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::feedback, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::mix, 100.0);
+    song.play();
+    // The impulse reaches the delay, whose dry part is off (Mix 100 %).
+    const RenderedChannels direct = song.render(256);
+    for (const std::vector<float>& side : direct) {
+        for (const float sample : side) {
+            CHECK(sample == 0.0f);
+        }
+    }
+    // Switch it off before its echo is due.
+    song.project.set_device(song.track, delay, &EffectDevice::enabled, false);
+    song.engine.update(song.project);
+    const RenderedChannels later = song.render(4000);
+    const auto peak_near = [&](std::size_t frame, std::size_t radius) {
+        float most = 0.0f;
+        const std::size_t from = frame < 256 ? 0 : frame - 256;
+        const std::size_t at = from < later[0].size() ? from : later[0].size() - 1;
+        const std::size_t first = at > radius ? at - radius : 0;
+        const std::size_t last = std::min(at + radius + 1, later[0].size());
+        for (std::size_t n = first; n < last; ++n) {
+            most = std::max({most, std::abs(later[0][n]), std::abs(later[1][n])});
+        }
+        return most;
+    };
+    // The dry second impulse goes on, at its frame.
+    CHECK(peak_near(1200, 4) > 0.2f);
+    // The first impulse's echo still arrives, on its sample, after the switch.
+    CHECK(peak_near(2400, 4) > 0.2f);
+    // Input after the switch makes no echo.
+    CHECK(peak_near(3600, 8) < 1e-4f);
+    // Once the tail is gone the effect rests and puts out exact silence.
+    const RenderedChannels rest = song.render(12000);
+    for (const std::vector<float>& side : rest) {
+        for (const float sample : side) {
+            CHECK(sample == 0.0f);
+        }
+    }
+}
+
+TEST_CASE("Switching a delay off and on makes no click", "[engine][FX-6][FX-2]")
+{
+    Song song(steady(0.5f, -0.5f));
+    const DeviceId delay =
+        song.project.add_device(song.track, EffectDevice::of(EffectKind::delay));
+    song.project.set_effect_setting(song.track, delay, DelaySetting::synced, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::left_time, 20.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::right_time, 20.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::feedback, 30.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::mix, 100.0);
+    song.play();
+    (void)song.render(settled_after * 2);
+    for (const bool enabled : {false, true}) {
+        song.project.set_device(song.track, delay, &EffectDevice::enabled, enabled);
+        song.engine.update(song.project);
+        const RenderedChannels heard = song.render(settled_after);
+        CHECK(largest_step(heard) < 0.005f);
+    }
 }

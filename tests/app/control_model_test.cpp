@@ -259,3 +259,27 @@ TEST_CASE("A control of a note shows its name, and takes a name or a number", "[
         CHECK_FALSE(note.set_text(typed));
     }
 }
+
+TEST_CASE("A frequency of a thousand hertz and up is shown in kHz", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    CHECK(model.set_text("5k"));
+    CHECK(model.value() == Catch::Approx(5000.0));
+    CHECK(model.display() == "5.00 kHz");
+    CHECK(model.display(8000.0) == "8.00 kHz");
+    CHECK(model.display(999.0) == "999.0 Hz");
+
+    ControlModel whole({.min = 20.0, .max = 20000.0, .default_value = 8000.0, .unit = "Hz",
+                        .decimals = 0});
+    CHECK(whole.display() == "8.00 kHz");
+    CHECK(whole.set_text("5k"));
+    CHECK(whole.display() == "5.00 kHz");
+
+    // A logarithmic control keeps the same words and range.
+    ControlSpec log = frequency();
+    log.logarithmic = true;
+    ControlModel curved(log);
+    CHECK(curved.spec().logarithmic);
+    CHECK(curved.set_text("250"));
+    CHECK(curved.display() == "250.0 Hz");
+}

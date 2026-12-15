@@ -23,9 +23,10 @@ public:
     explicit ParametricEqEffect(double sample_rate);
     ~ParametricEqEffect() override;
 
-    void process(Settings settings, double* left, double* right,
+    void process(Settings settings, const ModulationTime& time, double* left, double* right,
                  std::size_t frames) noexcept EVENFLOW_REALTIME override;
-    void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME override;
+    void skip(Settings settings, const ModulationTime& time,
+              std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
 

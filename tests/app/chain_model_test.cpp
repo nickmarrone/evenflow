@@ -537,3 +537,49 @@ TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed al
     CHECK(rig.chain.view().effects.at(0).id == plugin.id);
     CHECK_FALSE(rig.chain.remove_effect(rig.target, rig.utility).empty());
 }
+
+TEST_CASE("A delay starts at Mix 30 % off a Return, and 100 % on one",
+          "[app][FX-4][DLY-1]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0); // the Audio Track
+    const auto audio = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(audio, evenflow::engine::EffectKind::delay).empty());
+    const auto on_audio = rig.chain.view().effects.at(0);
+    CHECK(on_audio.built_in);
+    CHECK(on_audio.status.text == "Delay");
+    REQUIRE(on_audio.settings.size() == evenflow::engine::DelaySetting::count);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::mix].value == 30.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::mix].control.unit == "%");
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::synced].value == 1.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::linked].value == 1.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].value == 250.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::feedback].value == 40.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::freeze].value == 0.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].control.logarithmic);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::high_cut_frequency]
+              .control.logarithmic);
+    CHECK_FALSE(on_audio.settings[evenflow::engine::DelaySetting::feedback].control.logarithmic);
+
+    const std::size_t sent = rig.session.grid().add_return("Echo");
+    rig.session.grid().select_track(sent);
+    const auto echo = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(echo, evenflow::engine::EffectKind::delay).empty());
+    const auto on_return = rig.chain.view().effects.at(0);
+    REQUIRE(on_return.settings.size() == evenflow::engine::DelaySetting::count);
+    CHECK(on_return.settings[evenflow::engine::DelaySetting::mix].value == 100.0);
+
+    // A setting of the delay is moved like any other effect's.
+    rig.session.grid().select_track(0);
+    CHECK(rig.chain
+              .set_effect_setting(audio, on_audio.id,
+                                  evenflow::engine::DelaySetting::left_note,
+                                  static_cast<double>(evenflow::engine::DelayNote::quarter))
+              .empty());
+    CHECK(rig.session.project()
+              .tracks()
+              .at(0)
+              .device<evenflow::engine::EffectDevice>(on_audio.id)
+              ->values[evenflow::engine::DelaySetting::left_note]
+          == static_cast<double>(evenflow::engine::DelayNote::quarter));
+}
