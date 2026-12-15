@@ -10,6 +10,7 @@
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -311,6 +312,68 @@ TEST_CASE("An effect is made anew for another device rate", "[engine][FX-1][IO-3
     (void)other.render(2 * settled_after);
     CHECK(static_cast<double>(other.render(64)[0].back())
           == Approx(0.5 * centre * db_to_gain(-12.0)).epsilon(1e-4));
+}
+
+TEST_CASE("A synced filter LFO follows the transport's tempo",
+          "[engine][FLT-5][LFO-3][TEST-6]")
+{
+    constexpr double tone_hz = 4000.0;
+    Channels tone(2, std::vector<float>(48000));
+    for (std::size_t n = 0; n < tone[0].size(); ++n) {
+        const float sample =
+            0.5f * static_cast<float>(std::sin(2.0 * std::numbers::pi * tone_hz
+                                              * static_cast<double>(n) / 48000.0));
+        tone[0][n] = sample;
+        tone[1][n] = sample;
+    }
+    double quarter_note = -1.0;
+    for (std::size_t n = 0; n < lfo_cycle_words.size(); ++n) {
+        if (lfo_cycle_words[n].word == "1/4") {
+            quarter_note = static_cast<double>(n);
+        }
+    }
+    REQUIRE(quarter_note >= 0.0);
+
+    const auto rms = [](const RenderedChannels& heard, std::size_t from, std::size_t to) {
+        double sum = 0.0;
+        for (std::size_t n = from; n < to; ++n) {
+            sum += static_cast<double>(heard[0][n]) * static_cast<double>(heard[0][n]);
+        }
+        return std::sqrt(sum / static_cast<double>(to - from));
+    };
+    // A square LFO of 4 octaves around 1 kHz: high in the first half of a
+    // 1/4-note cycle (up to 16 kHz, passing 4 kHz) and low in the second (down
+    // to 62.5 Hz, cutting 4 kHz away). At 120 BPM the half cycle is 0.25 s.
+    const auto sound_at = [&](double bpm) {
+        Song song(tone);
+        song.engine.transport().set_tempo(Tempo::from_bpm(bpm));
+        const DeviceId filter =
+            song.project.add_device(song.track, EffectDevice::of(EffectKind::filter));
+        song.project.set_effect_setting(song.track, filter, FilterSetting::slope,
+                                        static_cast<double>(FilterSlope::twelve));
+        song.project.set_effect_setting(song.track, filter, FilterSetting::frequency, 1000.0);
+        song.project.set_effect_setting(song.track, filter, FilterSetting::lfo, 4.0);
+        song.project.set_effect_setting(song.track, filter, FilterSetting::lfo_waveform, 4.0);
+        song.project.set_effect_setting(song.track, filter, FilterSetting::lfo_synced, 1.0);
+        song.project.set_effect_setting(song.track, filter, FilterSetting::lfo_cycle,
+                                        quarter_note);
+        song.play();
+        return song.render(16000);
+    };
+    // At 240 BPM a 1/4 note is 0.125 s, so after 6000 frames the low half has come.
+    const RenderedChannels fast = sound_at(240.0);
+    const double fast_early = rms(fast, 1000, 5000);
+    const double fast_late = rms(fast, 9000, 11000);
+    INFO("fast early " << fast_early << " late " << fast_late);
+    CHECK(fast_early > 0.2);
+    CHECK(fast_late < 0.01);
+
+    // At 120 BPM those same frames are still in the high half.
+    const RenderedChannels slow = sound_at(120.0);
+    const double slow_late = rms(slow, 9000, 11000);
+    INFO("slow late " << slow_late);
+    CHECK(slow_late > 0.2);
+    CHECK(slow_late > fast_late * 20.0);
 }
 
 TEST_CASE("An effect before a plugin that is missing plays on, though nothing is heard",

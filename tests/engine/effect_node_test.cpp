@@ -28,15 +28,16 @@ class Sum final : public BuiltInEffect {
 public:
     explicit Sum(int& resets) : resets_(resets) {}
 
-    void process(Settings /*settings*/, double* left, double* right,
-                 std::size_t count) noexcept EVENFLOW_REALTIME override
+    void process(Settings /*settings*/, const ModulationTime& /*time*/, double* left,
+                 double* right, std::size_t count) noexcept EVENFLOW_REALTIME override
     {
         for (std::size_t n = 0; n < count; ++n) {
             left[n] = sum_[0] += left[n];
             right[n] = sum_[1] += right[n];
         }
     }
-    void skip(Settings /*settings*/, std::size_t /*count*/) noexcept EVENFLOW_REALTIME override {}
+    void skip(Settings /*settings*/, const ModulationTime& /*time*/,
+              std::size_t /*count*/) noexcept EVENFLOW_REALTIME override {}
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override { return true; }
     void reset() noexcept EVENFLOW_REALTIME override
     {
@@ -79,8 +80,9 @@ struct Rig {
     {
         left.assign(frames, level);
         right.assign(frames, level);
-        node.process(values, left.data(), right.data(), frames, fade_frames);
+        node.process(values, time, left.data(), right.data(), frames, fade_frames);
     }
+    ModulationTime time{.seconds_per_frame = 1.0 / 48000.0, .playing = true};
     [[nodiscard]] bool all(double level) const
     {
         const auto is = [level](double sample) { return sample == level; };

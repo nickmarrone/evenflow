@@ -461,6 +461,36 @@ TEST_CASE("The settings of an effect that comes with Evenflow are set", "[app][F
             .empty());
 }
 
+TEST_CASE("The filter's settings are shown with their choices and curves",
+          "[app][FX-1][FX-8][FLT-1][FLT-2][FLT-4][FLT-5][FX-4][UI-21]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0);
+    const auto target = rig.chain.view().target;
+    REQUIRE(rig.chain.add_effect(target, evenflow::engine::EffectKind::filter).empty());
+    const auto effect = rig.chain.view().effects.at(0);
+    CHECK(effect.built_in);
+    CHECK(effect.status.text == "Filter");
+    REQUIRE(effect.settings.size() == evenflow::engine::FilterSetting::count);
+    using Setting = evenflow::engine::FilterSetting;
+    CHECK(effect.settings[Setting::type].choices
+          == std::vector<std::string>{"Low Pass", "High Pass", "Band Pass", "Notch"});
+    CHECK(effect.settings[Setting::slope].choices
+          == std::vector<std::string>{"12 dB/oct", "24 dB/oct"});
+    CHECK(effect.settings[Setting::slope].value == 1.0);
+    CHECK(effect.settings[Setting::frequency].control.unit == "Hz");
+    CHECK(effect.settings[Setting::frequency].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[Setting::attack].control.curve == ControlSpec::Curve::cubic);
+    CHECK(effect.settings[Setting::lfo_rate].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[Setting::lfo_waveform].choices.size() == 6);
+    CHECK(effect.settings[Setting::lfo_cycle].choices.size() == 22);
+    CHECK(effect.settings[Setting::lfo_synced].value == 1.0);
+    CHECK(effect.settings[Setting::mix].value == 100.0);
+    CHECK(effect.settings[Setting::mix].control.unit == "%");
+}
+
 TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed alike",
           "[app][FX-1][TRK-2][TRK-3]")
 {

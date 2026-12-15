@@ -58,10 +58,11 @@ inline std::vector<double> noise(std::uint32_t seed, std::size_t frames, double 
 // One effect with its settings, as the document has them: a level in decibels.
 class MeasuredEffect {
 public:
-    MeasuredEffect(engine::EffectKind kind, double rate)
+    explicit MeasuredEffect(engine::EffectKind kind, double rate, std::uint64_t seed = 1)
         : type_(engine::effect_type(kind)),
+          sample_rate_(rate),
           values_(type_.initial()),
-          effect_(engine::make_built_in_effect(kind, rate))
+          effect_(engine::make_built_in_effect(kind, rate, seed))
     {
     }
 
@@ -74,14 +75,29 @@ public:
         moving_[setting] = std::move(value);
     }
 
+    // The transport the effect sees, 120 BPM and playing until set otherwise.
+    void set_tempo(double bpm) { tempo_ = engine::Tempo::from_bpm(bpm); }
+    void set_playing(bool playing) { playing_ = playing; }
+    [[nodiscard]] engine::BuiltInEffect& effect() noexcept { return *effect_; }
+
     [[nodiscard]] StereoSignal run(StereoSignal signal)
     {
         static constexpr std::size_t blocks[] = {64, 1, 480, 17, 256};
         const std::size_t frames = signal.left.size();
+        const auto rate = static_cast<std::uint32_t>(std::lround(sample_rate_));
         std::size_t next = 0;
         for (std::size_t at = 0; at < frames;) {
             const std::size_t count =
                 std::min(blocks[next++ % std::size(blocks)], frames - at);
+            const engine::TickRate tick_rate(rate, tempo_);
+            const engine::ModulationTime time{
+                .seconds_per_frame = 1.0 / sample_rate_,
+                .ticks_per_frame = tick_rate.ticks_per_sample(),
+                .tick = position_.tick,
+                .into_tick = static_cast<double>(position_.fraction)
+                             / static_cast<double>(tick_rate.fraction_denominator()),
+                .playing = playing_,
+                .starts = !started_ && playing_};
             std::vector<engine::DestinationBlock> settings(values_.size());
             std::map<std::size_t, std::vector<double>> each;
             for (std::size_t s = 0; s < settings.size(); ++s) {
@@ -96,7 +112,12 @@ public:
                     settings[s].values = values.data();
                 }
             }
-            effect_->process(settings, signal.left.data() + at, signal.right.data() + at, count);
+            effect_->process(settings, time, signal.left.data() + at,
+                             signal.right.data() + at, count);
+            if (playing_) {
+                position_ = tick_rate.advance(position_, static_cast<std::int64_t>(count));
+            }
+            started_ = true;
             at += count;
         }
         return signal;
@@ -104,9 +125,14 @@ public:
 
 private:
     const engine::EffectType& type_;
+    double sample_rate_;
     std::vector<double> values_;
     std::map<std::size_t, std::function<double(std::size_t)>> moving_;
     std::unique_ptr<engine::BuiltInEffect> effect_;
+    engine::Tempo tempo_{};
+    engine::TickPosition position_{};
+    bool playing_ = true;
+    bool started_ = false;
 };
 
 // What comes of a sine of `hz` in `signal`: its amplitude, and where it is in its

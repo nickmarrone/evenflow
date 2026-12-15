@@ -133,6 +133,70 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The filter is set from its card",
+          "[ui][FX-1][FX-2][FX-4][FLT-1][FLT-2][FLT-4][FLT-5][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Filter"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path type{"Chain", settings, "choice:Type"};
+    const Path slope{"Chain", settings, "choice:Slope"};
+    const Path frequency{"Chain", settings, "slider:Frequency"};
+    const Path resonance{"Chain", settings, "slider:Resonance"};
+    const Path drive{"Chain", settings, "slider:Drive"};
+    const Path envelope{"Chain", settings, "slider:Envelope"};
+    const Path attack{"Chain", settings, "slider:Attack"};
+    const Path lfo{"Chain", settings, "slider:LFO"};
+    const Path sync{"Chain", settings, "toggle:LFO Sync"};
+    const Path rate{"Chain", settings, "slider:LFO Rate"};
+    const Path phase{"Chain", settings, "slider:Stereo Phase"};
+    const Path mix{"Chain", settings, "slider:Mix"};
+
+    app.wait_value(type, "Low Pass");
+    app.choose(type, "Band Pass");
+    app.wait_value(type, "Band Pass");
+    app.wait_value(slope, "24 dB/oct");
+    app.choose(slope, "12 dB/oct");
+    app.wait_value(slope, "12 dB/oct");
+
+    app.set(frequency, "800");
+    app.wait_value(frequency, "800 Hz");
+    app.set(resonance, "60");
+    app.wait_value(resonance, "60%");
+    app.set(drive, "6");
+    app.wait_value(drive, "6.0 dB");
+    app.set(envelope, "-2");
+    app.wait_value(envelope, "-2.00 oct");
+    app.set(attack, "20");
+    app.wait_value(attack, "20 ms");
+    app.set(lfo, "1.5");
+    app.wait_value(lfo, "1.50 oct");
+
+    wait_on(app, sync);
+    app.click(sync);
+    wait_off(app, sync);
+    app.set(rate, "3");
+    app.wait_value(rate, "3.00 Hz");
+    app.set(phase, "90");
+    app.wait_value(phase, "90\u00b0");
+    app.set(mix, "50");
+    app.wait_value(mix, "50%");
+    app.press("ctrl+z");
+    app.wait_value(mix, "100%");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {

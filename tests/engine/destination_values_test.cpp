@@ -1121,3 +1121,52 @@ TEST_CASE("A setting of the document is found on the travel and back",
     CHECK(level.travel_of_setting(5.0) == Approx(0.75));
     CHECK(level.setting_at(0.25) == Approx(-5.0));
 }
+
+TEST_CASE("A logarithmic range moves evenly in octaves", "[engine][MOD-1][FX-2]")
+{
+    const DestinationRange range{.min = 20.0,
+                                 .max = 20000.0,
+                                 .curve = DestinationRange::Curve::logarithmic};
+    CHECK(range.value_at(0.0) == Approx(20.0));
+    CHECK(range.value_at(1.0) == Approx(20000.0));
+    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)));
+    for (const double travel : {0.0, 0.1, 0.25, 0.5, 0.9, 1.0}) {
+        INFO("travel " << travel);
+        CHECK(range.travel_of(range.value_at(travel)) == Approx(travel).margin(1e-12));
+        CHECK(range.travel_of_setting(range.setting_at(travel)) == Approx(travel).margin(1e-12));
+    }
+    // Equal travels are equal intervals in octaves.
+    const double octave_step =
+        std::log2(range.value_at(0.6) / range.value_at(0.5));
+    CHECK(std::log2(range.value_at(0.2) / range.value_at(0.1)) == Approx(octave_step));
+    CHECK(std::log2(range.value_at(1.0) / range.value_at(0.0)) == Approx(10.0 * octave_step));
+
+    // An Offset adds on the travel, so it moves the frequency evenly in octaves.
+    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    One one(range, 1000.0, lfos, {offset(1, 1, 0.1)});
+    const std::vector<double> values = one.run(2000);
+    const double base = range.travel_of_setting(1000.0);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n]
+                == Approx(range.value_at(base + 0.1 * sine(50.0, n))).margin(1e-9));
+    }
+}
+
+TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
+          "[engine][MOD-1][FX-2]")
+{
+    const DestinationRange range{.min = 0.0,
+                                 .max = 5000.0,
+                                 .curve = DestinationRange::Curve::cubic};
+    CHECK(range.value_at(0.0) == 0.0);
+    CHECK(range.value_at(1.0) == Approx(5000.0));
+    CHECK(range.value_at(0.5) == Approx(625.0));
+    for (const double travel : {0.0, 0.1, 0.25, 0.5, 0.9, 1.0}) {
+        INFO("travel " << travel);
+        CHECK(range.travel_of(range.value_at(travel)) == Approx(travel).margin(1e-12));
+    }
+    CHECK(range.travel_of_setting(0.0) == 0.0);
+    CHECK(range.travel_of_setting(5000.0) == Approx(1.0));
+    CHECK(range.setting_at(0.5) == Approx(625.0));
+}
