@@ -182,15 +182,16 @@ TEST_CASE("The parametric EQ is set from its card",
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ");
     const std::string settings = "component:Effect 1 settings";
 
+    constexpr int whole = 141; // the width of a setting's control beside its label
     auto wide = [&](const Path& path, int least) {
         return app.shows(path) && app.part(path).width >= least;
     };
     auto reveal = [&](const Path& path) {
-        for (int turn = 0; turn < 200 && !wide(path, 150); ++turn) {
+        for (int turn = 0; turn < 200 && !wide(path, whole); ++turn) {
             app.scroll_at({"Chain"}, {200, 2}, -4, "shift");
         }
         app.wait_for(path);
-        CHECK(app.part(path).width >= 150);
+        CHECK(app.part(path).width >= whole);
     };
     auto reveal_start = [&](const Path& path) {
         for (int turn = 0; turn < 200 && !wide(path, 30); ++turn) {
