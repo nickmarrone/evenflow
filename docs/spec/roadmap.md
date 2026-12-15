@@ -25,6 +25,10 @@ Detailed in [m2/](m2/README.md).
 - First built-in effects: utility, EQ, parametric EQ, compressor, filter, delay, reverb.
 - Next Actions.
 
+## After milestone 2: Evenflow's own look
+
+The main window is rebuilt to the [agreed design](../design/README.md): two layouts, Perform and Build, and a view that shows modulation as patch cables. The spec is changed for it first.
+
 ## Milestone 3: Timeline and automation
 
 - The Timeline view, and how tracks switch between Grid clips and the Timeline.
