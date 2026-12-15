@@ -5,8 +5,8 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 ## What they share
 
 - **FX-1** They work in stereo at every sample rate of [IO-3](../m1/01-engine-and-audio-io.md), and sound the same at each of them as far as the rate allows. They go wherever an audio effect goes: on Audio Tracks, after an Instrument, on Groups, Returns and Main, and in Layers.
-- **FX-2** Every setting is a Destination. Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click.
-- **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*.
+- **FX-2** Every setting is a Destination. Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click. Frequencies, times and Q move evenly in octaves or decades *(proposed)*.
+- **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*. Entering or leaving neutral is a 10 ms crossfade *(proposed)*.
 - **FX-4** *Mix*, 0–100 %, blends the input with the effect; compressor, filter, delay and reverb have it. The two are in time with each other. It defaults to 100 %, except that a delay or reverb added anywhere but on a Return starts at 30 % *(proposed)*.
 - **FX-5** A device whose input is silent keeps going until what it puts out is below −120 dBFS, and then uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
 - **FX-6** Switching a delay or a reverb off lets it ring out: its input closes and the dry signal goes on *(proposed)*. The others switch off as [TRK-3](../m1/05-tracks-and-mixer.md) has it.
@@ -23,8 +23,8 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 ## EQ
 
 - **EQ-1** Three bands, low, mid and high, split at two frequencies: the lower from 50 Hz to 1 kHz, default 250 Hz, the upper from 1 to 12 kHz, default 2.5 kHz *(proposed)*.
-- **EQ-2** Each band has a gain from −inf to +6 dB, default 0 dB, and a *kill* switch that silences it at once and brings it back at its gain.
-- **EQ-3** The slope between bands is 24 or 48 dB per octave, default 24. A killed band is at least 48 dB down two octaves outside its edge with the gentler slope.
+- **EQ-2** Each band has a gain from −inf to +6 dB, default 0 dB, and a *kill* switch that silences it within 10 ms and brings it back at its gain *(proposed)*.
+- **EQ-3** The slope between bands is 24 or 48 dB per octave, default 24. A killed band is at least 48 dB down two octaves outside its edge with the gentler slope, measured inside the band two octaves in from each edge where that is still inside it *(proposed)*.
 - **EQ-4** With equal gains the sum of the bands is flat within 0.1 dB from 20 Hz to 20 kHz.
 
 ## Parametric EQ

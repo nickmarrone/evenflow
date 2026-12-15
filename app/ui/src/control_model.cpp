@@ -161,20 +161,32 @@ std::string ControlModel::display(double value) const
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
     const int decimals = std::clamp(spec_.decimals, 0, 9);
+    // A frequency gets an SI prefix once it reaches the next thousand.
+    double shown_value = value;
+    std::string unit = spec_.unit;
+    if (spec_.unit == "Hz") {
+        if (std::abs(value) >= 1.0e6) {
+            shown_value = value / 1.0e6;
+            unit = "MHz";
+        } else if (std::abs(value) >= 1.0e3) {
+            shown_value = value / 1.0e3;
+            unit = "kHz";
+        }
+    }
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.
-    const int length = std::snprintf(nullptr, 0, "%.*f", decimals, value);
+    const int length = std::snprintf(nullptr, 0, "%.*f", decimals, shown_value);
     if (length <= 0) {
         return {};
     }
     std::vector<char> buffer(static_cast<std::size_t>(length) + 1);
-    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
+    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, shown_value);
     std::string text(buffer.data(), static_cast<std::size_t>(length));
     // "-0.0" reads badly.
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
     }
-    return text + gap_before(spec_.unit) + spec_.unit;
+    return text + gap_before(unit) + unit;
 }
 
 } // namespace evenflow::app

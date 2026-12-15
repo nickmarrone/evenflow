@@ -59,7 +59,8 @@ namespace evenflow::engine {
 struct DestinationRange {
     enum class Curve : std::uint8_t {
         linear,
-        volume, // a gain, along the fader's curve (MIX-8)
+        volume,      // a gain, along the fader's curve (MIX-8)
+        logarithmic, // frequencies, times and Q, evenly in octaves
     };
 
     double min = 0.0;

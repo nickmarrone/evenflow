@@ -35,7 +35,7 @@ constexpr int midi_in_width = 270;
 constexpr int channel_width = 64;
 constexpr int effect_width = 426;
 constexpr int built_in_effect_width = 240;
-constexpr int effect_setting_width = 280;
+constexpr int effect_setting_width = 217;
 constexpr int effect_setting_label_width = 76;
 constexpr int effect_setting_now_width = 60;
 constexpr int cv_width = 300;
@@ -192,6 +192,7 @@ public:
     }
 
     [[nodiscard]] virtual int width() const = 0;
+    [[nodiscard]] virtual int height() const { return ChainView::card_height; }
     // Brings the card's text and controls up to date with the model.
     virtual void update(const ChainModel::View& view) = 0;
 
@@ -899,6 +900,8 @@ public:
         return static_cast<int>(columns()) * (effect_setting_width + gap) - gap + 2 * 6;
     }
 
+    int height() const override { return static_cast<int>(rows()) * row_height + 10; }
+
     void update(const ChainModel::View& view) override
     {
         const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
@@ -913,14 +916,14 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(6, 3);
-        auto top = area.removeFromTop(row_height);
-        auto bottom = area.removeFromBottom(row_height);
-        for (std::size_t n = 0; n < controls_.size(); ++n) {
-            auto& row = n < columns() ? top : bottom;
-            auto cell = row.removeFromLeft(effect_setting_width);
-            row.removeFromLeft(gap);
-            controls_[n]->area = cell;
-            lay_out(*controls_[n]);
+        for (std::size_t n = 0; n < controls_.size(); n += columns()) {
+            auto row = area.removeFromTop(row_height);
+            for (std::size_t at = n; at < controls_.size() && at < n + columns(); ++at) {
+                auto cell = row.removeFromLeft(effect_setting_width);
+                row.removeFromLeft(gap);
+                controls_[at]->area = cell;
+                lay_out(*controls_[at]);
+            }
         }
     }
 
@@ -948,7 +951,12 @@ private:
         }
     };
 
-    [[nodiscard]] std::size_t columns() const { return (controls_.size() + 1) / 2; }
+    [[nodiscard]] std::size_t rows() const { return controls_.size() > 6 ? 3 : 2; }
+    [[nodiscard]] std::size_t columns() const
+    {
+        const std::size_t count = rows();
+        return (controls_.size() + count - 1) / count;
+    }
 
     void set_up(Control& control, std::size_t setting, const Setting& shown)
     {
@@ -1437,12 +1445,16 @@ public:
     void layout(int at_least)
     {
         int x = 1;
-        for (auto& card : cards_) {
-            card->setBounds(x, 1, card->width(), card_height);
-            x += card->width() + gap;
+        int tallest = card_height;
+        for (std::size_t n = 0; n < cards_.size(); ++n) {
+            Card& card = *cards_[n];
+            const int card_w = card.width();
+            card.setBounds(x, 1, card_w, card.height());
+            tallest = std::max(tallest, card.height());
+            x += card_w + (n + 1 < cards_.size() ? gap : 0);
         }
         empty_ = cards_.empty();
-        setSize(std::max(at_least, x), card_height + 2);
+        setSize(std::max(at_least, x), tallest + 2);
     }
 
     // Where a device's cards are: the one with this title, and those that say more

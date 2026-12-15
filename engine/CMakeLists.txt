@@ -11,6 +11,7 @@ add_library(evenflow_engine
     src/audio_file.cpp
     src/audio_player.cpp
     src/block_renderer.cpp
+    src/built_in_effect.cpp
     src/chain.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
@@ -19,6 +20,7 @@ add_library(evenflow_engine
     src/durable_file.cpp
     src/effects.cpp
     src/effect_node.cpp
+    src/eq_effect.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/high_quality_voice.cpp
