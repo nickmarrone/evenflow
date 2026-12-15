@@ -10,8 +10,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,9 +37,11 @@ Xvfb::Xvfb(std::string program, int width, int height)
     if (::pipe2(ready, O_CLOEXEC) != 0) {
         throw HarnessError("no pipe for Xvfb");
     }
+    // Without -noreset the server resets when its last client goes, and a
+    // SIGTERM that comes during the reset is lost.
     std::vector<std::string> words{std::move(program), "-displayfd", std::to_string(reported),
                                    "-screen",          "0",          screen,
-                                   "-nolisten",        "tcp"};
+                                   "-nolisten",        "tcp",        "-noreset"};
     std::vector<char*> arguments;
     for (std::string& word : words) {
         arguments.push_back(word.data());
@@ -80,9 +84,18 @@ Xvfb::~Xvfb()
 void Xvfb::stop()
 {
     if (process_ > 0) {
-        // Politely, so that it takes its lock file with it.
+        // Politely, so that it takes its lock file with it, but not forever.
         ::kill(process_, SIGTERM);
-        ::waitpid(process_, nullptr, 0);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (::waitpid(process_, nullptr, WNOHANG) == 0) {
+            if (std::chrono::steady_clock::now() > until) {
+                ::kill(process_, SIGKILL);
+                ::waitpid(process_, nullptr, 0);
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        process_ = -1;
     }
 }
 
