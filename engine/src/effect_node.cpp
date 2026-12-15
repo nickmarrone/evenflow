@@ -13,7 +13,7 @@ namespace evenflow::engine {
 namespace {
 
 // How long a delay or a reverb's input takes to close or open when it is
-// switched off or on (FX-6, S7).
+// switched off or on (FX-6).
 constexpr double ringing_fade_seconds = 0.01;
 
 } // namespace

@@ -160,12 +160,14 @@ std::string ControlModel::display(double value) const
     if (!spec_.min_text.empty() && value <= spec_.min) {
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
-    const int decimals = std::clamp(spec_.decimals, 0, 9);
+    int decimals = std::clamp(spec_.decimals, 0, 9);
     double shown_value = value;
-    std::string shown_unit = spec_.unit;
+    std::string unit = spec_.unit;
     if (spec_.unit == "Hz" && std::abs(value) >= 1000.0) {
+        // Whole kilohertz would hide most of what a drag changes.
         shown_value = value / 1000.0;
-        shown_unit = "kHz";
+        unit = "kHz";
+        decimals = 2;
     }
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.
@@ -180,7 +182,7 @@ std::string ControlModel::display(double value) const
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
     }
-    return text + gap_before(shown_unit) + shown_unit;
+    return text + gap_before(unit) + unit;
 }
 
 } // namespace evenflow::app

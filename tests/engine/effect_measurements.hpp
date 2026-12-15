@@ -86,6 +86,8 @@ public:
         moving_[setting] = std::move(value);
     }
 
+    [[nodiscard]] bool rings() const noexcept { return effect_->rings(); }
+
     [[nodiscard]] StereoSignal run(StereoSignal signal)
     {
         static constexpr std::size_t blocks[] = {64, 1, 480, 17, 256};

@@ -133,6 +133,117 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"EQ"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path low{"Chain", settings, "slider:Low"};
+    const Path kill_mid{"Chain", settings, "toggle:Kill Mid"};
+    const Path low_split{"Chain", settings, "slider:Low Split"};
+    const Path high_split{"Chain", settings, "slider:High Split"};
+    const Path slope{"Chain", settings, "choice:Slope"};
+    app.wait_value(low, "0.0 dB");
+    app.set(low, "-6.5");
+    app.wait_value(low, "-6.5 dB");
+    app.set(low, "-100");
+    app.wait_value(low, "-inf dB");
+    app.click(kill_mid);
+    wait_on(app, kill_mid);
+    app.set(low_split, "400");
+    app.wait_value(low_split, "400 Hz");
+    app.set(high_split, "5k");
+    app.wait_value(high_split, "5.00 kHz");
+    app.choose(slope, "48 dB/oct");
+    app.wait_value(slope, "48 dB/oct");
+    app.press("ctrl+z");
+    app.wait_value(slope, "24 dB/oct");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
+TEST_CASE("The parametric EQ is set from its card",
+          "[ui][FX-1][FX-2][PEQ-1][PEQ-2][PEQ-4][PEQ-5][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Parametric EQ"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ");
+    const std::string settings = "component:Effect 1 settings";
+
+    auto wide = [&](const Path& path, int least) {
+        return app.shows(path) && app.part(path).width >= least;
+    };
+    auto reveal = [&](const Path& path) {
+        for (int turn = 0; turn < 200 && !wide(path, 150); ++turn) {
+            app.scroll_at({"Chain"}, {200, 2}, -4, "shift");
+        }
+        app.wait_for(path);
+        CHECK(app.part(path).width >= 150);
+    };
+    auto reveal_start = [&](const Path& path) {
+        for (int turn = 0; turn < 200 && !wide(path, 30); ++turn) {
+            app.scroll_at({"Chain"}, {200, 2}, 4, "shift");
+        }
+        app.wait_for(path);
+    };
+
+    const Path on{"Chain", settings, "toggle:3 On"};
+    reveal(on);
+    app.click(on);
+    wait_on(app, on);
+
+    const Path type{"Chain", settings, "choice:3 Type"};
+    reveal(type);
+    app.choose(type, "Low Shelf");
+    app.wait_value(type, "Low Shelf");
+
+    const Path freq{"Chain", settings, "slider:3 Freq"};
+    reveal(freq);
+    app.set(freq, "1.2k");
+    app.wait_value(freq, "1.20 kHz");
+
+    const Path gain{"Chain", settings, "slider:3 Gain"};
+    reveal(gain);
+    app.set(gain, "-4.5");
+    app.wait_value(gain, "-4.5 dB");
+
+    const Path q{"Chain", settings, "slider:3 Q"};
+    reveal(q);
+    app.set(q, "2");
+    app.wait_value(q, "2.00");
+
+    const Path sides{"Chain", settings, "choice:3 Sides"};
+    reveal(sides);
+    app.choose(sides, "Mid");
+    app.wait_value(sides, "Mid");
+
+    const Path output{"Chain", settings, "slider:Output"};
+    reveal(output);
+    app.set(output, "3");
+    app.wait_value(output, "3.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(output, "0.0 dB");
+
+    const Path power{"Chain", "component:Effect 1", "Power"};
+    reveal_start(power);
+    app.click(power);
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("The delay is set from its card",
           "[ui][FX-1][FX-2][FX-4][FX-6][DLY-1][DLY-2][DLY-3][DLY-4][DLY-5][DLY-6][UI-21]")
 {
@@ -204,7 +315,7 @@ TEST_CASE("The delay is set from its card",
     app.click(high_cut);
     wait_on(app, high_cut);
     app.set(high_freq, "5k");
-    app.wait_value(high_freq, "5 kHz");
+    app.wait_value(high_freq, "5.00 kHz");
     app.click(freeze);
     wait_on(app, freeze);
     app.click(freeze);

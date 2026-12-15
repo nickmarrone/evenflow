@@ -810,7 +810,7 @@ private:
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
     // The time (tempo and transport) of the block being rendered, for the
-    // built-in effects as for the modulation (S4).
+    // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;

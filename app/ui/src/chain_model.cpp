@@ -160,7 +160,8 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
                                 .choices = {},
                                 .value = control_from_effect_setting(setting, effect.values[n]),
                                 .modulated = amounts.offsets,
-                                .driven = amounts.range};
+                                .driven = amounts.range,
+                                .starts_group = setting.starts_group};
         for (const engine::EffectSettingChoice& choice : setting.choices) {
             shown.choices.emplace_back(choice.name);
         }
@@ -690,7 +691,6 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
             .unit = std::string(setting.unit),
             .decimals = setting.decimals,
             .min_text = level ? "-inf" : "",
-            .notes = false,
             .logarithmic = setting.logarithmic};
 }
 

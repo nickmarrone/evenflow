@@ -165,7 +165,7 @@ TEST_CASE("That an effect broke is told of even if an edit comes between", "[eng
 
 namespace {
 
-// A custom effect type that rings out when off (FX-6, S7).
+// A custom effect type that rings out when off (FX-6).
 const EffectType& ringing_type()
 {
     static const EffectType type = [] {

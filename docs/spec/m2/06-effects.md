@@ -5,8 +5,8 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 ## What they share
 
 - **FX-1** They work in stereo at every sample rate of [IO-3](../m1/01-engine-and-audio-io.md), and sound the same at each of them as far as the rate allows. They go wherever an audio effect goes: on Audio Tracks, after an Instrument, on Groups, Returns and Main, and in Layers.
-- **FX-2** Every setting is a Destination. Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click.
-- **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*.
+- **FX-2** Every setting is a Destination. Continuous ones follow modulation sample by sample ([RT-5](../m1/01-engine-and-audio-io.md)), and neither a control that is moved nor modulation makes steps or clicks. Changing a switch or a list is heard without a click. Frequencies, times and Q move evenly in octaves or decades *(proposed)*.
+- **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*. Entering or leaving neutral is a 10 ms crossfade *(proposed)*.
 - **FX-4** *Mix*, 0–100 %, blends the input with the effect; compressor, filter, delay and reverb have it. The two are in time with each other. It defaults to 100 %, except that a delay or reverb added anywhere but on a Return starts at 30 % *(proposed)*.
 - **FX-5** A device whose input is silent keeps going until what it puts out is below −120 dBFS, and then uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
 - **FX-6** Switching a delay or a reverb off lets it ring out: its input closes and the dry signal goes on *(proposed)*. The others switch off as [TRK-3](../m1/05-tracks-and-mixer.md) has it.
@@ -23,18 +23,18 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 ## EQ
 
 - **EQ-1** Three bands, low, mid and high, split at two frequencies: the lower from 50 Hz to 1 kHz, default 250 Hz, the upper from 1 to 12 kHz, default 2.5 kHz *(proposed)*.
-- **EQ-2** Each band has a gain from −inf to +6 dB, default 0 dB, and a *kill* switch that silences it at once and brings it back at its gain.
-- **EQ-3** The slope between bands is 24 or 48 dB per octave, default 24. A killed band is at least 48 dB down two octaves outside its edge with the gentler slope.
+- **EQ-2** Each band has a gain from −inf to +6 dB, default 0 dB, and a *kill* switch that silences it within 10 ms and brings it back at its gain *(proposed)*.
+- **EQ-3** The slope between bands is 24 or 48 dB per octave, default 24. A killed band is at least 48 dB down two octaves outside its edge with the gentler slope, measured inside the band two octaves in from each edge where that is still inside it *(proposed)*.
 - **EQ-4** With equal gains the sum of the bands is flat within 0.1 dB from 20 Hz to 20 kHz.
 
 ## Parametric EQ
 
-- **PEQ-1** Eight bands in a row, each with an on/off switch, a type, a frequency from 20 Hz to 20 kHz, a gain from −18 to +18 dB and a Q from 0.1 to 18 *(proposed)*.
-- **PEQ-2** Types: *bell*, *low shelf*, *high shelf*, *low cut* and *high cut* at 12, 24 or 48 dB per octave, and *notch*. Cuts and notches have no gain.
-- **PEQ-3** A new one has all bands off, spread over the spectrum: a low cut, a low shelf, four bells, a high shelf and a high cut, gains at 0 dB and Q at 0.71 *(proposed)*.
+- **PEQ-1** Eight bands in a row, each with an on/off switch, a type, a frequency from 20 Hz to 20 kHz, a gain from −18 to +18 dB and a Q from 0.1 to 18 *(proposed)*. For shelves, Q is the cookbook shelf's Q, 0.71 giving no overshoot *(proposed)*.
+- **PEQ-2** Types: *bell*, *low shelf*, *high shelf*, *low cut* and *high cut* at 12, 24 or 48 dB per octave, and *notch*. Cuts and notches have no gain. A 24 or 48 dB per octave cut is a Butterworth cascade whose last (highest-Q) section is scaled by the band's Q over 0.71, so Q 0.71 is Butterworth *(proposed)*.
+- **PEQ-3** A new one has all bands off, spread over the spectrum: a low cut at 30 Hz, a low shelf at 100 Hz, four bells at 250 Hz, 800 Hz, 2.5 kHz and 6 kHz, a high shelf at 10 kHz and a high cut at 18 kHz, the cuts at 24 dB per octave, gains at 0 dB and Q at 0.71 *(proposed)*.
 - **PEQ-4** Each band works on *both sides* (default), *left*, *right*, *mid* or *side* *(proposed)*.
 - **PEQ-5** *Output*: −18 to +18 dB, default 0 dB.
-- **PEQ-6** A band's response stays within 0.5 dB of the ideal analogue curve up to 16 kHz at a sample rate of 48 kHz, so a bell near the top is not squeezed *(proposed)*.
+- **PEQ-6** A band's response stays within 0.5 dB of the ideal analogue curve—the usual analogue bell, shelf, cut and notch prototypes—up to 16 kHz at a sample rate of 48 kHz, so a bell near the top is not squeezed; shelves and 24 dB per octave cuts stay within 0.6 dB, and 48 dB per octave cuts within 0.8 dB. This holds for frequencies up to 16 kHz and Q up to 8 *(proposed)*.
 - **PEQ-7** The panel shows each band's curve, their sum, and the spectrum before or after the EQ. Bands are dragged on it: frequency across, gain up, Q with the wheel or a modifier.
 - **PEQ-8** *Listen* on a band plays just the part of the sound it works on, while held *(proposed)*.
 
@@ -64,7 +64,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **DLY-3** *Ping-pong*, off by default: the input goes into the left side as mono, and each side feeds the other.
 - **DLY-4** *Feedback*: 0 to 110 %, default 40 %. The time once round is exact to the sample for a free time that is a whole number of samples. Above 100 % a soft limit inside the loop keeps it from growing without end; it is linear below −6 dBFS and bends smoothly to a ceiling of 0 dBFS, applied to the feedback return *(proposed)*.
 - **DLY-5** A low cut (20 Hz to 5 kHz, default 100 Hz) and a high cut (200 Hz to 20 kHz, default 8 kHz) sit in the feedback, so each echo is filtered once more than the one before; both are 12 dB per octave and off by default *(proposed)*.
-- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off. The input closes over 10 ms, feedback is exactly 100 % with the cuts and limit out of the loop, and the time is held at an integer number of samples. Switching a frozen delay off ends Freeze too, so that it rings out and stops *(proposed)*.
+- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off. The input closes over 10 ms, feedback is exactly 100 % with the cuts and limit out of the loop, and the time is held at an integer number of samples.
 
 ## Reverb
 
