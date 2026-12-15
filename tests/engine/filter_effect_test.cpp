@@ -44,6 +44,9 @@ struct Direct {
     const EffectType* type;
     std::vector<double> values;
     std::vector<DestinationBlock> blocks;
+    // Where the transport is, which plays from the first frame run on.
+    TickPosition position{};
+    bool started = false;
 
     explicit Direct(double sample_rate, std::uint64_t seed = 1)
         : rate(sample_rate), effect(sample_rate, seed),
@@ -72,8 +75,6 @@ struct Direct {
     {
         const auto rate_i = static_cast<std::uint32_t>(std::lround(rate));
         const TickRate tick_rate(rate_i, Tempo{});
-        TickPosition position{};
-        bool started = false;
         for (std::size_t n = 0; n < left.size(); ++n) {
             const ModulationTime time{
                 .seconds_per_frame = 1.0 / rate,
@@ -510,6 +511,33 @@ TEST_CASE("The filter's LFO swings the cutoff freely, in stereo, and synced",
         CHECK_THAT(octaves[at(0.25)], WithinAbs(0.0, 0.02));
         CHECK_THAT(octaves[at(0.375)], WithinAbs(-2.0, 0.02));
         CHECK_THAT(octaves[at(0.5)], WithinAbs(0.0, 0.05));
+    }
+    SECTION("synced, where the transport jumps, it goes over without a step")
+    {
+        Direct direct(rate);
+        direct.set(Setting::frequency, 1000.0);
+        direct.set(Setting::lfo, 2.0);
+        direct.set(Setting::lfo_synced, 1.0);
+        direct.set(Setting::lfo_cycle, lfo_cycle_index("1/4"));
+        const auto run = [&](double seconds) {
+            const std::vector<double> silence(
+                static_cast<std::size_t>(std::llround(rate * seconds)), 0.0);
+            std::vector<double> octaves(silence.size());
+            direct.run_each(silence, silence, [&](std::size_t n, FilterEffect& effect) {
+                octaves[n] = std::log2(effect.cutoff_hz(0) / 1000.0);
+            });
+            return octaves;
+        };
+        // From the top of a cycle to the bottom of one, as a Loop may jump.
+        const double before = run(0.125).back();
+        CHECK_THAT(before, WithinAbs(2.0, 0.02));
+        direct.position = {.tick = ticks_per_quarter_note * 19 / 4};
+        const std::vector<double> after = run(0.25);
+        CHECK_THAT(after.front(), WithinAbs(before, 0.05));
+        CHECK(largest_step(after) < 4.5 / (0.01 * rate));
+        CHECK_THAT(after[static_cast<std::size_t>(std::llround(rate * 0.0101))],
+                   WithinAbs(-2.0, 0.05));
+        CHECK_THAT(after.back(), WithinAbs(2.0, 0.02));
     }
 }
 

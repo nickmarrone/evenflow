@@ -98,7 +98,7 @@ void FilterEffect::initialize(Settings settings, const ModulationTime& time) noe
     lfo_fading_ = false;
     lfo_fade_ramp_ = {};
     lfo_fade_ramp_.set_target(0.0, 0);
-    last_lfo_[0] = last_lfo_[1] = 0.0;
+    forget_lfo_output();
     last_cutoff_[0] = last_cutoff_[1] = at.frequency;
 
     drive_target_ = at.drive_db > 0.0;
@@ -205,7 +205,18 @@ void FilterEffect::begin_block_lfo(const ModulationTime& time) noexcept EVENFLOW
 {
     const auto begin = [&](LfoVoice& voice) noexcept EVENFLOW_REALTIME {
         if (voice.config.synced) {
+            // Much less than a frame, even in the longest cycle, but more than
+            // rounding.
+            constexpr double same = 1.0e-6;
+            const LfoVoice was = voice;
             follow_voice_time(voice, time);
+            const double moved =
+                static_cast<double>(voice.cycle - was.cycle) + (voice.phase - was.phase);
+            // Not where it was going: the transport moved. Where playing starts
+            // there is nothing to click, and its first frame counts.
+            if (lfo_ran_ && !time.starts && std::abs(moved) > same) {
+                leave_lfo();
+            }
         } else if (time.starts) {
             voice.phase = 0.0;
             voice.cycle = 0;
@@ -215,6 +226,23 @@ void FilterEffect::begin_block_lfo(const ModulationTime& time) noexcept EVENFLOW
     if (lfo_fading_) {
         begin(lfo_old_);
     }
+}
+
+void FilterEffect::forget_lfo_output() noexcept EVENFLOW_REALTIME
+{
+    lfo_ran_ = false;
+    lfo_leaving_ = {};
+    lfo_leaving_.set_target(0.0, 0);
+    last_lfo_[0] = last_lfo_[1] = 0.0;
+}
+
+void FilterEffect::leave_lfo() noexcept EVENFLOW_REALTIME
+{
+    lfo_left_at_[0] = last_lfo_[0];
+    lfo_left_at_[1] = last_lfo_[1];
+    lfo_leaving_ = {};
+    lfo_leaving_.set_target(1.0, 0);
+    lfo_leaving_.set_target(0.0, fade_frames_);
 }
 
 void FilterEffect::start_lfo_change(const LfoConfig& wanted, const ModulationTime& time,
@@ -276,6 +304,7 @@ void FilterEffect::step_lfo(const SettingsAt& at, const ModulationTime& time, do
     if (lfo_fading_) {
         weight = lfo_fade_ramp_.next();
     }
+    const double leaving = lfo_leaving_.next();
     if (compute_output) {
         double offset = std::fmod(at.lfo_phase / 360.0, 1.0);
         if (offset < 0.0) {
@@ -292,10 +321,15 @@ void FilterEffect::step_lfo(const SettingsAt& at, const ModulationTime& time, do
             left_out = current_left;
             right_out = current_right;
         }
+        if (leaving != 0.0) {
+            left_out += leaving * (lfo_left_at_[0] - left_out);
+            right_out += leaving * (lfo_left_at_[1] - right_out);
+        }
     } else {
         left_out = 0.0;
         right_out = 0.0;
     }
+    lfo_ran_ = true;
     advance_voice(lfo_current_, at.lfo_rate, time);
     if (lfo_fading_) {
         advance_voice(lfo_old_, at.lfo_rate, time);
@@ -600,13 +634,21 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
         initialize(settings, time);
     }
     begin_block_lfo(time);
-    for (std::size_t n = 0; n < frames; ++n) {
-        const SettingsAt at = read_settings(settings, n);
-        double left = 0.0;
-        double right = 0.0;
-        step_lfo(at, time, left, right, false, n);
-    }
+    // A synced LFO finds its place again from the transport, so only one that runs
+    // freely has to be carried on.
     const SettingsAt last = read_settings(settings, frames - 1);
+    if (!lfo_current_.config.synced) {
+        const DestinationBlock& rate = settings[FilterSetting::lfo_rate];
+        double cycles = 0.0;
+        if (rate.steady) {
+            cycles = rate.value * static_cast<double>(frames);
+        } else {
+            for (std::size_t n = 0; n < frames; ++n) {
+                cycles += rate.at(n);
+            }
+        }
+        advance_voice(lfo_current_, cycles, time);
+    }
     core_to_ = 0;
     core_from_ = 0;
     core_config_[0] = {last.type, last.twenty_four};
@@ -618,7 +660,7 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     lfo_fading_ = false;
     lfo_fade_ramp_ = {};
     lfo_fade_ramp_.set_target(0.0, 0);
-    last_lfo_[0] = last_lfo_[1] = 0.0;
+    forget_lfo_output();
     drive_target_ = last.drive_db > 0.0;
     last_positive_drive_gain_ =
         drive_target_ ? std::pow(10.0, last.drive_db * 0.05) : 1.0;
@@ -699,7 +741,7 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     lfo_old_ = {};
     lfo_fading_ = false;
     lfo_fade_ramp_ = {};
-    last_lfo_[0] = last_lfo_[1] = 0.0;
+    forget_lfo_output();
     last_cutoff_[0] = last_cutoff_[1] = 0.0;
     reset_cores();
     reset_halfbands();

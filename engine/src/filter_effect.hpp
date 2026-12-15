@@ -119,6 +119,10 @@ private:
     void begin_block_lfo(const ModulationTime& time) noexcept EVENFLOW_REALTIME;
     void start_config_fade(Config wanted) noexcept EVENFLOW_REALTIME;
     void finish_config_fade() noexcept EVENFLOW_REALTIME;
+    // The LFO goes over from what it last put out to where it is now (FX-2).
+    void leave_lfo() noexcept EVENFLOW_REALTIME;
+    // It has put out nothing yet, or only where nothing sounded.
+    void forget_lfo_output() noexcept EVENFLOW_REALTIME;
     void start_lfo_change(const LfoConfig& wanted, const ModulationTime& time,
                           std::size_t frame) noexcept EVENFLOW_REALTIME;
     void follow_voice_time(LfoVoice& voice, const ModulationTime& time) noexcept EVENFLOW_REALTIME;
@@ -172,6 +176,11 @@ private:
     bool lfo_fading_ = false;
     GainRamp lfo_fade_ramp_{};
     double last_lfo_[2]{};
+    // Whether it put out the frame before this one, and where it was when the
+    // transport moved, of which `lfo_leaving_` is still there.
+    bool lfo_ran_ = false;
+    double lfo_left_at_[2]{};
+    GainRamp lfo_leaving_{};
 
     double last_cutoff_[2]{};
     double last_positive_drive_gain_ = 1.0;
