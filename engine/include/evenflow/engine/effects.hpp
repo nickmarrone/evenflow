@@ -51,6 +51,9 @@ struct EffectSetting {
     // The first of a group that a card of many controls keeps in one row: this
     // setting and those after it, up to the next one that starts a group.
     bool starts_group = false;
+    // While the effect is switched off it has its initial value, so that what it
+    // holds on to rings out (FX-6).
+    bool ends_when_off = false;
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.

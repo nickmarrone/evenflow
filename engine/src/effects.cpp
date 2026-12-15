@@ -270,7 +270,10 @@ constexpr std::array<EffectSetting, DelaySetting::count> delay_settings{{
      .initial = 8000.0,
      .unit = "Hz",
      .logarithmic = true},
-    {.key = "freeze", .name = "Freeze", .type = EffectSetting::Type::flag},
+    {.key = "freeze",
+     .name = "Freeze",
+     .type = EffectSetting::Type::flag,
+     .ends_when_off = true},
     {.key = "mix", .name = "Mix", .min = 0.0, .max = 100.0, .initial = 100.0, .unit = "%"},
 }};
 

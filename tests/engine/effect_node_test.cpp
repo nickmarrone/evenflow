@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -277,4 +278,49 @@ TEST_CASE("An effect that rings out keeps its tail beside the dry signal and the
     CHECK(quiet.all(1.0));
     CHECK(silent->processes == 0);
     CHECK_FALSE(quiet.node.rings());
+}
+
+TEST_CASE("A frozen delay that is switched off rings out and then rests",
+          "[engine][FX-6][DLY-6][FX-5]")
+{
+    EffectDevice device = EffectDevice::of(EffectKind::delay);
+    device.id = DeviceId{1};
+    device.values[DelaySetting::synced] = 0.0;
+    device.values[DelaySetting::left_time] = 10.0;
+    device.values[DelaySetting::feedback] = 50.0;
+    DestinationValues values;
+    EffectNode node(device, 48000.0, values);
+    node.reserve_block(480);
+    values.connect({});
+    values.reserve_block(480);
+    std::vector<double> left(480);
+    std::vector<double> right(480);
+    double loudest = 0.0;
+    const auto play = [&](int blocks, double level) {
+        for (int block = 0; block < blocks; ++block) {
+            std::fill(left.begin(), left.end(), level);
+            std::fill(right.begin(), right.end(), level);
+            node.set_bases(values);
+            const ModulationTime time{.seconds_per_frame = 1.0 / 48000.0, .playing = true};
+            values.run(480, time, 480);
+            node.process(values, time, left.data(), right.data(), 480, 480);
+            loudest = 0.0;
+            for (const double sample : left) {
+                loudest = std::max(loudest, std::abs(sample));
+            }
+        }
+    };
+    play(10, 0.25);
+    device.values[DelaySetting::freeze] = 1.0;
+    node.set(device);
+    play(200, 0.0);
+    CHECK(loudest > 0.2); // it holds on to what was in it
+    CHECK(node.rings());
+
+    node.enabled = false;
+    play(2, 0.0);
+    CHECK(loudest > 0.01); // the echoes go on
+    play(60, 0.0);
+    CHECK(loudest == 0.0);
+    CHECK_FALSE(node.rings());
 }

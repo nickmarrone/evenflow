@@ -64,7 +64,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **DLY-3** *Ping-pong*, off by default: the input goes into the left side as mono, and each side feeds the other.
 - **DLY-4** *Feedback*: 0 to 110 %, default 40 %. The time once round is exact to the sample for a free time that is a whole number of samples. Above 100 % a soft limit inside the loop keeps it from growing without end; it is linear below −6 dBFS and bends smoothly to a ceiling of 0 dBFS, applied to the feedback return *(proposed)*.
 - **DLY-5** A low cut (20 Hz to 5 kHz, default 100 Hz) and a high cut (200 Hz to 20 kHz, default 8 kHz) sit in the feedback, so each echo is filtered once more than the one before; both are 12 dB per octave and off by default *(proposed)*.
-- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off. The input closes over 10 ms, feedback is exactly 100 % with the cuts and limit out of the loop, and the time is held at an integer number of samples.
+- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off. The input closes over 10 ms, feedback is exactly 100 % with the cuts and limit out of the loop, and the time is held at an integer number of samples. Switching a frozen delay off ends Freeze too, so that it rings out and stops *(proposed)*.
 
 ## Reverb
 

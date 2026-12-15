@@ -63,7 +63,11 @@ void EffectNode::set_bases(DestinationValues& destinations) const noexcept EVENF
 void EffectNode::read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < settings.size(); ++n) {
-        values[n] = destinations.at(settings[n]);
+        if (!enabled && type->settings[n].ends_when_off) {
+            values[n] = {.value = type->settings[n].initial};
+        } else {
+            values[n] = destinations.at(settings[n]);
+        }
     }
 }
 
