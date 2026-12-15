@@ -16,7 +16,18 @@ double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIM
     if (part >= 1.0) {
         return 1.0;
     }
-    return curve == Curve::volume ? std::cbrt(part) : part;
+    switch (curve) {
+    case Curve::linear:
+        return part;
+    case Curve::volume:
+        return std::cbrt(part);
+    case Curve::logarithmic:
+        if (!(min > 0.0) || !(max > min)) {
+            return part;
+        }
+        return std::log(value / min) / std::log(max / min);
+    }
+    return part;
 }
 
 double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIME
@@ -25,12 +36,46 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         const auto gaps = static_cast<double>(steps - 1);
         travel = std::round(travel * gaps) / gaps;
     }
-    return curve == Curve::volume ? volume_gain_at(travel, max) : min + travel * (max - min);
+    switch (curve) {
+    case Curve::linear:
+        return min + travel * (max - min);
+    case Curve::volume:
+        return volume_gain_at(travel, max);
+    case Curve::logarithmic:
+        if (!(travel > 0.0)) {
+            return min; // NaN too
+        }
+        if (travel >= 1.0) {
+            return max;
+        }
+        if (!(min > 0.0) || !(max > min)) {
+            return min + travel * (max - min);
+        }
+        return min * std::pow(max / min, travel);
+    }
+    return min + travel * (max - min);
 }
 
 double DestinationRange::travel_of_setting(double setting) const noexcept
 {
-    return curve == Curve::volume ? volume_travel(setting, max) : (setting - min) / (max - min);
+    switch (curve) {
+    case Curve::linear:
+        return (setting - min) / (max - min);
+    case Curve::volume:
+        return volume_travel(setting, max);
+    case Curve::logarithmic:
+        if (!(min > 0.0) || !(max > min)) {
+            return (setting - min) / (max - min);
+        }
+        if (setting == max) {
+            return 1.0;
+        }
+        if (!(setting > 0.0)) {
+            return 0.0;
+        }
+        return std::log(setting / min) / std::log(max / min);
+    }
+    return (setting - min) / (max - min);
 }
 
 double DestinationRange::setting_at(double travel) const noexcept

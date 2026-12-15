@@ -1103,6 +1103,34 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
     }
 }
 
+TEST_CASE("A logarithmic Destination runs evenly in octaves",
+          "[engine][FX-2][MOD-2][MOD-13]")
+{
+    const DestinationRange octaves{.min = 50.0,
+                                   .max = 1000.0,
+                                   .curve = DestinationRange::Curve::logarithmic};
+    CHECK(octaves.travel_of(50.0) == 0.0);
+    CHECK(octaves.travel_of(1000.0) == 1.0);
+    CHECK(octaves.travel_of(100.0) == Approx(std::log(2.0) / std::log(20.0)));
+    CHECK(octaves.value_at(0.0) == 50.0);
+    CHECK(octaves.value_at(1.0) == 1000.0);
+    CHECK(octaves.value_at(0.5) == Approx(std::sqrt(50.0 * 1000.0)));
+    CHECK(octaves.travel_of(octaves.value_at(0.3)) == Approx(0.3));
+    CHECK(octaves.travel_of_setting(250.0) == Approx(std::log(5.0) / std::log(20.0)));
+    CHECK(octaves.setting_at(octaves.travel_of_setting(250.0)) == Approx(250.0));
+    CHECK(octaves.travel_of_setting(octaves.setting_at(0.4)) == Approx(0.4));
+
+    // An LFO offsets it on the travel, so equal LFO steps make equal ratios.
+    One one(octaves, 250.0, {lfo(1, 50.0)}, {offset(1, 1, 0.3)});
+    const double base = octaves.travel_of_setting(250.0);
+    const std::vector<double> values = one.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(50.0 * std::pow(20.0, base + 0.3 * sine(50.0, n)))
+                                   .margin(1e-9));
+    }
+}
+
 TEST_CASE("A setting of the document is found on the travel and back",
           "[engine][MOD-3][MIX-8][SEND-3]")
 {

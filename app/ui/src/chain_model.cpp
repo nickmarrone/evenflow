@@ -687,7 +687,8 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
             .default_value = control_from_effect_setting(setting, setting.initial),
             .unit = std::string(setting.unit),
             .decimals = setting.decimals,
-            .min_text = level ? "-inf" : ""};
+            .min_text = level ? "-inf" : "",
+            .logarithmic = setting.logarithmic};
 }
 
 double ChainModel::control_from_effect_setting(const engine::EffectSetting& setting,

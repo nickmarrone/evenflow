@@ -76,7 +76,10 @@ DestinationRange EffectSetting::range() const noexcept
     case Type::list:
         return DestinationRange::stepped(0.0, max, choices.size());
     case Type::number:
-        break;
+        return {.min = min,
+                .max = max,
+                .curve = logarithmic ? DestinationRange::Curve::logarithmic
+                                     : DestinationRange::Curve::linear};
     }
     return {.min = min, .max = max};
 }
