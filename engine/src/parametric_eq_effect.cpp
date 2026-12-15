@@ -14,7 +14,6 @@ namespace evenflow::engine {
 
 namespace {
 
-constexpr double two_pi = 2.0 * std::numbers::pi;
 constexpr double fade_seconds = 0.01;
 constexpr double default_q = 0.71;
 
