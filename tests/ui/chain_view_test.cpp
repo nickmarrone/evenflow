@@ -133,6 +133,91 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The delay is set from its card",
+          "[ui][FX-1][FX-2][FX-4][FX-6][DLY-1][DLY-2][DLY-3][DLY-4][DLY-5][DLY-6][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings});
+    const Path mix{"Chain", settings, "slider:Mix"};
+    app.wait_value(mix, "30%");
+
+    // On a Return it starts at 100 %.
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    app.click({"Grid", "track:Return 1"});
+    app.wait_value({"Chain", "Track"}, "Return 1");
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value(mix, "100%");
+
+    // Back on the Audio Track, set every kind of control.
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.wait_value(mix, "30%");
+    const Path left_note{"Chain", settings, "choice:Left Note"};
+    const Path right_note{"Chain", settings, "choice:Right Note"};
+    const Path link{"Chain", settings, "toggle:Link"};
+    const Path sync{"Chain", settings, "toggle:Sync"};
+    const Path left_time{"Chain", settings, "slider:Left Time"};
+    const Path offset{"Chain", settings, "slider:Offset"};
+    const Path change{"Chain", settings, "choice:Change"};
+    const Path ping_pong{"Chain", settings, "toggle:Ping-pong"};
+    const Path feedback{"Chain", settings, "slider:Feedback"};
+    const Path low_cut{"Chain", settings, "toggle:Low Cut"};
+    const Path low_freq{"Chain", settings, "slider:Low Cut Freq"};
+    const Path high_cut{"Chain", settings, "toggle:High Cut"};
+    const Path high_freq{"Chain", settings, "slider:High Cut Freq"};
+    const Path freeze{"Chain", settings, "toggle:Freeze"};
+
+    app.choose(left_note, "1/4");
+    app.wait_value(left_note, "1/4");
+    app.click(link);
+    wait_off(app, link);
+    app.choose(right_note, "1/8 triplet");
+    app.wait_value(right_note, "1/8 triplet");
+    app.click(sync);
+    wait_off(app, sync);
+    app.set(left_time, "350");
+    app.wait_value(left_time, "350 ms");
+    app.set(offset, "10");
+    app.wait_value(offset, "10%");
+    app.choose(change, "Fade");
+    app.wait_value(change, "Fade");
+    app.click(ping_pong);
+    wait_on(app, ping_pong);
+    app.set(feedback, "105");
+    app.wait_value(feedback, "105%");
+    app.click(low_cut);
+    wait_on(app, low_cut);
+    app.set(low_freq, "200");
+    app.wait_value(low_freq, "200 Hz");
+    app.click(high_cut);
+    wait_on(app, high_cut);
+    app.set(high_freq, "5k");
+    app.wait_value(high_freq, "5 kHz");
+    app.click(freeze);
+    wait_on(app, freeze);
+    app.click(freeze);
+    wait_off(app, freeze);
+
+    app.press("ctrl+z");
+    wait_on(app, freeze);
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {

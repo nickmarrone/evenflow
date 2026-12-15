@@ -99,6 +99,7 @@ says "None:" and why.
 | An Instrument's `Choose...`, `On`, `Remove` | An Instrument is chosen, switched off, replaced and removed |
 | `+ Effect...`; an Effect's `On`, `<`, `>`, `Remove` | Effects are added, moved, switched off and removed |
 | An effect of Evenflow's own, such as the Utility: its settings (`Sides`, `Phase Left`, `Width`, `Gain`) | The utility is set from its card |
+| An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | `Map here` on such a setting (`Map <setting>`) | A setting of Evenflow's own effect is mapped in the chain |
 | `Looking for plugins...` | A scan that takes long shows how far it is |
 | `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
