@@ -280,10 +280,11 @@ struct EffectDevice {
     // Whether it takes part in the chain (TRK-3), as for a plugin.
     bool enabled = true;
 
-    // One with the settings it starts with.
-    [[nodiscard]] static EffectDevice of(EffectKind effect)
+    // One with the settings it starts with. `on_return` selects Mix's default
+    // where the effect is added off a Return (FX-4).
+    [[nodiscard]] static EffectDevice of(EffectKind effect, bool on_return = true)
     {
-        return {.effect = effect, .values = effect_type(effect).initial()};
+        return {.effect = effect, .values = effect_type(effect).initial(on_return)};
     }
 
     static constexpr std::string_view kind = "effect";

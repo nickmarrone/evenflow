@@ -43,6 +43,7 @@ constexpr std::array<EffectSetting, UtilitySetting::count> utility_settings{{
      .decimals = 1},
 }};
 
+
 // In the order of EffectKind.
 constexpr std::array<EffectType, 1> types{{
     {.kind = EffectKind::utility,
@@ -78,7 +79,10 @@ DestinationRange EffectSetting::range() const noexcept
     case Type::number:
         break;
     }
-    return {.min = min, .max = max};
+    return {.min = min,
+            .max = max,
+            .curve = logarithmic ? DestinationRange::Curve::logarithmic
+                                 : DestinationRange::Curve::linear};
 }
 
 double EffectSetting::base_of(double value) const noexcept
@@ -117,12 +121,17 @@ std::optional<std::size_t> EffectType::setting(std::string_view wanted) const no
                : std::optional(static_cast<std::size_t>(found - settings.begin()));
 }
 
-std::vector<double> EffectType::initial() const
+std::vector<double> EffectType::initial(bool on_return) const
 {
     std::vector<double> values;
     values.reserve(settings.size());
     for (const EffectSetting& setting : settings) {
         values.push_back(setting.initial);
+    }
+    if (!on_return && mix_off_return) {
+        if (const auto mix = setting("mix")) {
+            values[*mix] = *mix_off_return;
+        }
     }
     return values;
 }

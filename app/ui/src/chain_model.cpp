@@ -650,7 +650,9 @@ std::string ChainModel::add_effect(const Target& target, engine::EffectKind kind
         if (std::string refused = effects_refused(track); !refused.empty()) {
             return refused;
         }
-        (void)session_.project().add_device(target.track, engine::EffectDevice::of(kind));
+        (void)session_.project().add_device(
+            target.track,
+            engine::EffectDevice::of(kind, track.kind == engine::TrackKind::return_track));
         return {};
     });
 }
@@ -687,7 +689,9 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
             .default_value = control_from_effect_setting(setting, setting.initial),
             .unit = std::string(setting.unit),
             .decimals = setting.decimals,
-            .min_text = level ? "-inf" : ""};
+            .min_text = level ? "-inf" : "",
+            .notes = false,
+            .logarithmic = setting.logarithmic};
 }
 
 double ChainModel::control_from_effect_setting(const engine::EffectSetting& setting,

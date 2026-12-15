@@ -28,15 +28,18 @@ class Sum final : public BuiltInEffect {
 public:
     explicit Sum(int& resets) : resets_(resets) {}
 
-    void process(Settings /*settings*/, double* left, double* right,
-                 std::size_t count) noexcept EVENFLOW_REALTIME override
+    void process(Settings /*settings*/, const ModulationTime& /*time*/, double* left,
+                 double* right, std::size_t count) noexcept EVENFLOW_REALTIME override
     {
         for (std::size_t n = 0; n < count; ++n) {
             left[n] = sum_[0] += left[n];
             right[n] = sum_[1] += right[n];
         }
     }
-    void skip(Settings /*settings*/, std::size_t /*count*/) noexcept EVENFLOW_REALTIME override {}
+    void skip(Settings /*settings*/, const ModulationTime& /*time*/,
+              std::size_t /*count*/) noexcept EVENFLOW_REALTIME override
+    {
+    }
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override { return true; }
     void reset() noexcept EVENFLOW_REALTIME override
     {
@@ -79,7 +82,8 @@ struct Rig {
     {
         left.assign(frames, level);
         right.assign(frames, level);
-        node.process(values, left.data(), right.data(), frames, fade_frames);
+        node.process(values, evenflow::engine::ModulationTime{}, left.data(), right.data(), frames,
+                     fade_frames);
     }
     [[nodiscard]] bool all(double level) const
     {
@@ -157,4 +161,120 @@ TEST_CASE("That an effect broke is told of even if an edit comes between", "[eng
     next.node.take_over_from(rig.node);
     CHECK(next.node.take_broken());
     CHECK_FALSE(next.node.take_broken());
+}
+
+namespace {
+
+// A custom effect type that rings out when off (FX-6, S7).
+const EffectType& ringing_type()
+{
+    static const EffectType type = [] {
+        EffectType made = effect_type(EffectKind::utility);
+        made.rings_out = true;
+        return made;
+    }();
+    return type;
+}
+
+// Puts out a constant while it rings, and remembers the last input it heard.
+class RingingEcho final : public BuiltInEffect {
+public:
+    void process(Settings /*settings*/, const ModulationTime& /*time*/, double* left,
+                 double* right, std::size_t count) noexcept EVENFLOW_REALTIME override
+    {
+        ++processes;
+        last_input = 0.0;
+        for (std::size_t n = 0; n < count; ++n) {
+            last_input = std::max({last_input, std::abs(left[n]), std::abs(right[n])});
+        }
+        for (std::size_t n = 0; n < count; ++n) {
+            left[n] = level;
+            right[n] = level;
+        }
+    }
+    void skip(Settings /*settings*/, const ModulationTime& /*time*/,
+              std::size_t /*count*/) noexcept EVENFLOW_REALTIME override
+    {
+        ++skips;
+    }
+    [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override { return ringing; }
+    void reset() noexcept EVENFLOW_REALTIME override
+    {
+        ringing = false;
+        last_input = 0.0;
+    }
+
+    bool ringing = true;
+    double level = 0.25;
+    double last_input = 0.0;
+    int processes = 0;
+    int skips = 0;
+};
+
+} // namespace
+
+TEST_CASE("An effect that rings out keeps its tail beside the dry signal and then rests",
+          "[engine][FX-6][FX-5][SIG-3]")
+{
+    Rig rig;
+    rig.node.type = &ringing_type();
+    auto made = std::make_unique<RingingEcho>();
+    RingingEcho* const echo = made.get();
+    rig.node.playing.effect = std::move(made);
+
+    // On: the effect puts out what it makes of the sound (here 0.25).
+    rig.play(1.0, 480);
+    CHECK(rig.all(0.25));
+    CHECK(rig.node.rings());
+
+    // Off: its input closes, its output is added to the full dry signal.
+    rig.node.enabled = false;
+    double previous = 0.25;
+    double largest = 0.0;
+    for (int block = 0; block < 20; ++block) {
+        rig.play(1.0, 480);
+        for (std::size_t n = 0; n < frames; ++n) {
+            largest = std::max(largest, std::abs(rig.left[n] - previous));
+            previous = rig.left[n];
+        }
+        CHECK(rig.left.back() == rig.right.back());
+    }
+    CHECK(rig.all(1.25)); // the dry signal at 1, and the tail at 0.25
+    CHECK(echo->last_input == 0.0); // the input is closed
+    CHECK(largest < 0.01);
+    CHECK(rig.node.rings());
+
+    // On again: the input opens over 10 ms, without a click.
+    rig.node.enabled = true;
+    previous = 1.25;
+    largest = 0.0;
+    for (int block = 0; block < 20; ++block) {
+        rig.play(1.0, 480);
+        for (std::size_t n = 0; n < frames; ++n) {
+            largest = std::max(largest, std::abs(rig.left[n] - previous));
+            previous = rig.left[n];
+        }
+    }
+    CHECK(rig.all(0.25));
+    CHECK(largest < 0.01);
+    CHECK(echo->last_input == 1.0);
+
+    // On silence with a silent effect it skips, at no cost (FX-5).
+    echo->ringing = false;
+    const int skips_before = echo->skips;
+    rig.play(0.0, 480);
+    CHECK(echo->skips == skips_before + 1);
+
+    // Switched off with nothing left to ring, it rests and passes the dry signal.
+    Rig quiet;
+    quiet.node.type = &ringing_type();
+    auto silent_effect = std::make_unique<RingingEcho>();
+    RingingEcho* const silent = silent_effect.get();
+    silent->ringing = false;
+    quiet.node.playing.effect = std::move(silent_effect);
+    quiet.node.enabled = false;
+    quiet.play(1.0, 480);
+    CHECK(quiet.all(1.0));
+    CHECK(silent->processes == 0);
+    CHECK_FALSE(quiet.node.rings());
 }

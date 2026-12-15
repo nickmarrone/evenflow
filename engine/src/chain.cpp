@@ -184,8 +184,8 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
 {
     for (; place_ < end; ++place_) {
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
-            effect->process(*block_.values, block_.left, block_.right, block_.frames,
-                            block_.fade_frames);
+            effect->process(*block_.values, *block_.time, block_.left, block_.right,
+                            block_.frames, block_.fade_frames);
         }
     }
 }
@@ -328,12 +328,13 @@ bool Chain::rings() const noexcept EVENFLOW_REALTIME
     });
 }
 
-void Chain::skip(const DestinationValues& values, std::size_t frames,
-                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void Chain::skip(const DestinationValues& values, const ModulationTime& time,
+                 std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
-            effect->skip(values, frames, fade_frames);
+        auto* const effect = std::get_if<EffectNode>(&entry);
+        if (effect != nullptr) {
+            effect->skip(values, time, frames, fade_frames);
         }
     }
 }

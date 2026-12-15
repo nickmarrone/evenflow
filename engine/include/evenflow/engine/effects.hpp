@@ -8,6 +8,7 @@
 // by that table, so a setting or an effect added there has all of these. What an
 // effect does to the sound is in built_in_effect.hpp.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -46,6 +47,7 @@ struct EffectSetting {
     double initial = 0.0;
     std::string_view unit{};
     int decimals = 0; // shown
+    bool logarithmic = false; // even in ratio, such as Hz and time
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.
@@ -64,11 +66,16 @@ struct EffectType {
     std::string_view key; // in the document
     std::string_view name;
     std::span<const EffectSetting> settings; // in the order of the panel
+    // A delay or a reverb rings out when switched off (FX-6).
+    bool rings_out = false;
+    // Mix's default where the effect is not on a Return (FX-4).
+    std::optional<double> mix_off_return{};
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;
-    // The value each setting starts with.
-    [[nodiscard]] std::vector<double> initial() const;
+    // The value each setting starts with; with `on_return` false, Mix starts at
+    // `mix_off_return` where there is one.
+    [[nodiscard]] std::vector<double> initial(bool on_return = true) const;
 };
 
 // Every effect, in the order they are listed, and one of them.

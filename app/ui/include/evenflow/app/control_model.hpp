@@ -22,6 +22,8 @@ struct ControlSpec {
     // The value is a MIDI note, shown by its name ("C4") and typed as that or
     // as its number.
     bool notes = false;
+    // The slider's travel is even in ratio rather than in value (S1).
+    bool logarithmic = false;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

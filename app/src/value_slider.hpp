@@ -44,6 +44,11 @@ public:
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
 
+    // The slider travel matches the modulation travel, even in ratio for a
+    // logarithmic setting (S1).
+    double proportionOfLengthToValue(double proportion) override;
+    double valueToProportionOfLength(double value) override;
+
 private:
     ControlModel model_;
     Gesture gesture_;
