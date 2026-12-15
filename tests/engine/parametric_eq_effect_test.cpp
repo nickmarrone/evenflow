@@ -67,7 +67,7 @@ double analog_magnitude_db(double type, double f, double f0, double q, double ga
     const double x = f / f0;
     const std::complex<double> s{0.0, x};
     const std::complex<double> denominator = s * s + s / q + 1.0;
-    std::complex<double> h;
+    std::complex<double> h = 1.0;
     if (type == ParametricEqTypes::low_cut_12 || type == ParametricEqTypes::low_cut_24
         || type == ParametricEqTypes::low_cut_48) {
         const int order = type == ParametricEqTypes::low_cut_12   ? 2
@@ -87,7 +87,6 @@ double analog_magnitude_db(double type, double f, double f0, double q, double ga
         const int order = type == ParametricEqTypes::high_cut_12  ? 2
                           : type == ParametricEqTypes::high_cut_24 ? 4
                                                                    : 8;
-        h = 1.0;
         for (int section = 0; section < order / 2; ++section) {
             const double angle = std::numbers::pi * static_cast<double>(order - 1 - 2 * section)
                                  / static_cast<double>(2 * order);
@@ -169,11 +168,6 @@ bool is_shelf(double type)
     return type == ParametricEqTypes::low_shelf || type == ParametricEqTypes::high_shelf;
 }
 
-bool is_cut(double type)
-{
-    return type >= ParametricEqTypes::low_cut_12 && type <= ParametricEqTypes::high_cut_48;
-}
-
 } // namespace
 
 TEST_CASE("A parametric EQ matches every analogue prototype up to 16 kHz",
@@ -182,7 +176,7 @@ TEST_CASE("A parametric EQ matches every analogue prototype up to 16 kHz",
     const double rate = GENERATE(from_range(measured_rates));
     const std::array<double, 6> centres{50.0, 500.0, 2000.0, 8000.0, 12000.0, 16000.0};
     const std::array<double, 4> qs{0.5, 0.71, 2.0, 8.0};
-    const std::array<double, 2> gains{-12.0, 12.0};
+    const std::array<double, 4> gains{-18.0, -6.0, 12.0, 18.0};
     const auto tones = log_tones(20.0, 16000.0, 40);
 
     for (const double type : {double(ParametricEqTypes::bell),
@@ -217,18 +211,20 @@ TEST_CASE("A parametric EQ matches every analogue prototype up to 16 kHz",
                         if (wanted < -90.0) {
                             continue; // below the measurement's floor at this precision
                         }
-                        // At 48 kHz every corner meets 0.5 dB except shelves and
-                        // cuts at Q 8 (0.7 dB) and the steepest 48 dB/oct cuts
-                        // (1.2 dB), as proposed in PEQ-6. The other rates are
-                        // checked with a looser bound, only to show nothing breaks.
+                        // PEQ-6 asks this of 48 kHz. Higher rates are closer;
+                        // at 44.1 kHz, 16 kHz is nearer the top, and it is
+                        // held to twice as much.
                         double allowed = 0.5;
-                        if (rate != 48000.0) {
-                            allowed = 4.0;
-                        } else if (type == double(ParametricEqTypes::low_cut_48)
-                                   || type == double(ParametricEqTypes::high_cut_48)) {
-                            allowed = 1.2;
-                        } else if (q >= 8.0 && (is_shelf(type) || is_cut(type))) {
-                            allowed = 0.7;
+                        if (type == double(ParametricEqTypes::low_cut_48)
+                            || type == double(ParametricEqTypes::high_cut_48)) {
+                            allowed = 0.8;
+                        } else if (is_shelf(type)
+                                   || type == double(ParametricEqTypes::low_cut_24)
+                                   || type == double(ParametricEqTypes::high_cut_24)) {
+                            allowed = 0.6;
+                        }
+                        if (rate < 48000.0) {
+                            allowed *= 2.0;
                         }
                         INFO("rate " << rate << " type " << type << " f0 " << f0 << " q "
                                      << q << " gain " << setting_gain << " at " << f

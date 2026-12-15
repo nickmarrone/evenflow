@@ -240,33 +240,48 @@ void substitute(const double* a, const Warp& warp, double* out) noexcept EVENFLO
     return {};
 }
 
-[[nodiscard]] Warp warp_for(double f0, double rate, Kind kind) noexcept EVENFLOW_REALTIME
+// The warp that puts the analogue curve in its place at two frequencies, and near
+// it from there down to 0 Hz (PEQ-6). One is the band's own, or for a shelf the
+// lower edge of its slope; the other is where the curve would go furthest wrong
+// by 16 kHz. Both were chosen by measuring every kind at 48 kHz.
+[[nodiscard]] Warp warp_for(double f0, double rate, Kind kind,
+                            double gain_db) noexcept EVENFLOW_REALTIME
 {
-    const double w0 = two_pi * f0 / rate;
-    const bool local = kind == Kind::bell || kind == Kind::notch;
-    if (local) {
-        const double x = 0.5 * w0;
-        const double sx = std::sin(x);
-        const double phi0 = sx * sx;
-        double c = 1.0 / 3.0;
-        if (std::abs(x) >= 1e-3) {
-            c = (phi0 - x * std::sin(2.0 * x) / 2.0) / (phi0 * phi0);
-        }
-        const double k = (1.0 - c * phi0) / phi0;
-        return {.k = k, .c = c};
+    double first = f0;
+    double second = f0;
+    switch (kind) {
+    case Kind::bell:
+    case Kind::notch:
+        second = 13000.0;
+        break;
+    case Kind::low_shelf:
+    case Kind::high_shelf: {
+        const double apart = std::pow(10.0, std::abs(gain_db) / 80.0);
+        first = f0 / apart;
+        second = std::min(f0 * apart, 16000.0);
+        break;
     }
-    // Constants selected so the warped response matches the analogue curve over
-    // the audio band (PEQ-6); see the measurements in parametric_eq_effect_test.
-    double big_k = 0.98683;
-    double c = 0.42156;
-    if (kind == Kind::low_cut) {
-        big_k = 0.98670;
-        c = 0.42622;
-    } else if (kind == Kind::high_cut) {
-        big_k = 0.99146;
-        c = 0.41341;
+    case Kind::low_cut:
+        second = std::min(0.7 * f0, 8500.0);
+        break;
+    case Kind::high_cut:
+        second = 14500.0;
+        break;
     }
-    return {.k = 4.0 * big_k / (w0 * w0), .c = c};
+    const double half_turn = std::numbers::pi / rate;
+    const double highest = 0.475 * std::numbers::pi;
+    const double x0 = std::min(half_turn * first, highest);
+    double x1 = std::min(half_turn * second, highest);
+    if (std::abs(x1 - x0) < 1e-3 * x0) {
+        x1 = 0.998 * x0; // one frequency: near enough its slope there
+    }
+    const double phi0 = std::sin(x0) * std::sin(x0);
+    const double phi1 = std::sin(x1) * std::sin(x1);
+    const double ratio0 = x0 * x0 / phi0;
+    const double ratio1 = x1 * x1 / phi1;
+    const double c = (ratio1 - ratio0) / (ratio1 * phi1 - ratio0 * phi0);
+    const double own = half_turn * f0;
+    return {.k = ratio0 * (1.0 - c * phi0) / (own * own), .c = c};
 }
 
 [[nodiscard]] double butterworth_q(int order, int section) noexcept EVENFLOW_REALTIME
@@ -483,7 +498,7 @@ void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rat
     const double clamp_q = std::clamp(q, 0.1, 18.0);
     const double clamp_gain = std::clamp(gain_db, -18.0, 18.0);
     auto add = [&](Kind kind, double section_q, double section_gain) noexcept EVENFLOW_REALTIME {
-        const Warp warp = warp_for(clamp_f, rate, kind);
+        const Warp warp = warp_for(clamp_f, rate, kind, section_gain);
         const Biquad bq = design_biquad(kind, section_q, section_gain, warp);
         SectionCoef coef;
         if (!to_section(bq, coef)) {
