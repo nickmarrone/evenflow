@@ -144,7 +144,7 @@ private:
         };
 
         [[nodiscard]] static constexpr std::array<double, Sections>
-        damping() noexcept
+        damping() noexcept EVENFLOW_REALTIME
         {
             if constexpr (Sections == 2) {
                 return {1.4142135623730951, 1.4142135623730951};
