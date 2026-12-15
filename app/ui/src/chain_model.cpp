@@ -161,7 +161,7 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
                                 .value = control_from_effect_setting(setting, effect.values[n]),
                                 .modulated = amounts.offsets,
                                 .driven = amounts.range,
-                                .starts_row = setting.starts_row};
+                                .starts_group = setting.starts_group};
         for (const engine::EffectSettingChoice& choice : setting.choices) {
             shown.choices.emplace_back(choice.name);
         }

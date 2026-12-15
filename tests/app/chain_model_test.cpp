@@ -461,6 +461,34 @@ TEST_CASE("The settings of an effect that comes with Evenflow are set", "[app][F
             .empty());
 }
 
+TEST_CASE("The EQ is added with its settings and logarithmic split controls",
+          "[app][EQ-1][EQ-2][EQ-3][FX-8][UI-21]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0);
+    const auto target = rig.chain.view().target;
+    REQUIRE(rig.chain.add_effect(target, evenflow::engine::EffectKind::eq).empty());
+    const auto effect = rig.chain.view().effects.at(0);
+    CHECK(effect.built_in);
+    CHECK(effect.status.text == "EQ");
+    REQUIRE(effect.settings.size() == evenflow::engine::EqSetting::count);
+    const auto& low_split = effect.settings[evenflow::engine::EqSetting::low_split];
+    const auto& high_split = effect.settings[evenflow::engine::EqSetting::high_split];
+    CHECK(low_split.control.logarithmic);
+    CHECK(high_split.control.logarithmic);
+    CHECK_FALSE(effect.settings[evenflow::engine::EqSetting::mid].control.logarithmic);
+    CHECK(low_split.control.unit == "Hz");
+    CHECK(low_split.value == 250.0);
+    CHECK(high_split.value == 2500.0);
+    const ControlModel low_control(low_split.control);
+    const ControlModel high_control(high_split.control);
+    CHECK(low_control.display(low_split.value) == "250 Hz");
+    CHECK(high_control.display(high_split.value) == "2.50 kHz");
+    CHECK(effect.settings[evenflow::engine::EqSetting::low].control.min_text == "-inf");
+    CHECK(effect.settings[evenflow::engine::EqSetting::slope].choices
+          == std::vector<std::string>{"24 dB/oct", "48 dB/oct"});
+}
+
 TEST_CASE("A parametric EQ is added with its 49 settings from the table",
           "[app][FX-1][FX-8][PEQ-1][PEQ-5]")
 {

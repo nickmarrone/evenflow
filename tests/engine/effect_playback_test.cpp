@@ -3,7 +3,8 @@
 // The effects that come with Evenflow in the chains the engine plays (FX-1..6):
 // wherever an audio effect goes, following their controls and modulation, switched
 // and edited while they play. What each does to the sound is measured in a test of
-// its own (utility_effect_test.cpp); chains that also hold plugins are in
+// its own (utility_effect_test.cpp, eq_effect_test.cpp); chains that also hold
+// plugins are in
 // tests/plugins/effect_chain_test.cpp.
 
 #include "wav_writer.hpp"
@@ -131,17 +132,19 @@ const std::vector<Place> places{
 } // namespace
 
 TEST_CASE("An effect with neutral settings changes nothing, bit for bit, wherever it is",
-          "[engine][FX-1][FX-3][TRK-1][MIX-7]")
+          "[engine][FX-1][FX-3][EQ-1][TRK-1][MIX-7]")
 {
-    for (const Place& place : places) {
-        INFO(place.name);
-        for (const EffectKind kind : {EffectKind::utility, EffectKind::parametric_eq}) {
+    for (const EffectType& type : effect_types()) {
+        INFO(type.name);
+        for (const Place& place : places) {
+            INFO(place.name);
             RenderedChannels heard[2];
             for (const bool with : {false, true}) {
                 Song song(noise());
                 const TrackId at = place.make(song);
                 if (with) {
-                    (void)song.add_effect(at, kind);
+                    (void)song.add_effect(at, type.kind);
+                    (void)song.add_effect(at, type.kind);
                 }
                 song.play();
                 heard[with ? 1 : 0] = song.render(9600);
@@ -287,6 +290,31 @@ TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][M
     CHECK(*shown == Approx(100.0).margin(1.0));
     CHECK_FALSE(song.engine.modulated_effect_setting(
         EffectSettingDestination{.device = utility, .setting = UtilitySetting::gain}));
+}
+
+TEST_CASE("An LFO moves an EQ's split evenly in octaves",
+          "[engine][EQ-1][FX-2][MOD-13][MOD-2]")
+{
+    Song song(steady(0.5f, 0.0f));
+    const DeviceId eq = song.add_effect(song.track, EffectKind::eq);
+    song.project.set_effect_setting(song.track, eq, EqSetting::low_split, 250.0);
+    const ModulatorId lfo = song.project.add_lfo();
+    song.project.set_lfo_rate(lfo, 5.0);
+    (void)song.project.add_offset(
+        lfo, EffectSettingDestination{.device = eq, .setting = EqSetting::low_split}, 0.25);
+    song.play();
+    const std::size_t frames = 2400;
+    (void)song.render(frames);
+    const std::optional<double> shown = song.engine.modulated_effect_setting(
+        EffectSettingDestination{.device = eq, .setting = EqSetting::low_split});
+    REQUIRE(shown);
+    const DestinationRange range = effect_type(EffectKind::eq).settings[EqSetting::low_split].range();
+    const double base = range.travel_of_setting(250.0);
+    const double lfo_at_last =
+        std::sin(2.0 * std::numbers::pi * 5.0 * static_cast<double>(frames - 1) / 48000.0);
+    const double wanted =
+        50.0 * std::pow(1000.0 / 50.0, base + 0.25 * lfo_at_last);
+    CHECK(*shown == Approx(wanted).margin(0.5));
 }
 
 TEST_CASE("Switching an effect off lets its input through, and fades", "[engine][FX-6][TRK-3]")

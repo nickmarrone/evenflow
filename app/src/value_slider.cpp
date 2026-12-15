@@ -41,29 +41,24 @@ double ValueSlider::getValueFromText(const juce::String& text)
     return parsed.value();
 }
 
-double ValueSlider::proportionOfLengthToValue(double proportion)
-{
-    const ControlSpec& spec = model_.spec();
-    if (spec.logarithmic && spec.min > 0.0 && spec.max > spec.min) {
-        const double clamped = std::clamp(proportion, 0.0, 1.0);
-        return spec.min * std::pow(spec.max / spec.min, clamped);
-    }
-    return juce::Slider::proportionOfLengthToValue(proportion);
-}
-
 double ValueSlider::valueToProportionOfLength(double value)
 {
     const ControlSpec& spec = model_.spec();
-    if (spec.logarithmic && spec.min > 0.0 && spec.max > spec.min) {
-        if (value <= spec.min) {
-            return 0.0;
-        }
-        if (value >= spec.max) {
-            return 1.0;
-        }
-        return std::log(value / spec.min) / std::log(spec.max / spec.min);
+    if (!spec.logarithmic || !(spec.min > 0.0) || !(spec.max > spec.min)) {
+        return juce::Slider::valueToProportionOfLength(value);
     }
-    return juce::Slider::valueToProportionOfLength(value);
+    const double held = std::clamp(value, spec.min, spec.max);
+    return std::log(held / spec.min) / std::log(spec.max / spec.min);
+}
+
+double ValueSlider::proportionOfLengthToValue(double proportion)
+{
+    const ControlSpec& spec = model_.spec();
+    if (!spec.logarithmic || !(spec.min > 0.0) || !(spec.max > spec.min)) {
+        return juce::Slider::proportionOfLengthToValue(proportion);
+    }
+    const double travel = std::clamp(proportion, 0.0, 1.0);
+    return spec.min * std::pow(spec.max / spec.min, travel);
 }
 
 void show_modulation(juce::Component& control, juce::Label& value, bool modulated, bool driven)

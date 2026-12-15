@@ -22,8 +22,7 @@ struct ControlSpec {
     // The value is a MIDI note, shown by its name ("C4") and typed as that or
     // as its number.
     bool notes = false;
-    // The control is even in ratios from `min` > 0 to `max`, as for a
-    // frequency, a time or a Q.
+    // The slider's travel is even in octaves, as a logarithmic Destination's is.
     bool logarithmic = false;
 };
 

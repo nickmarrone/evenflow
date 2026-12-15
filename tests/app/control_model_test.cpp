@@ -73,6 +73,26 @@ TEST_CASE("A control shows its value and unit", "[app][UI-21]")
     CHECK(db.display() == "-6.0 dB");
 }
 
+TEST_CASE("A frequency shows a k from 1000 Hz", "[app][UI-21]")
+{
+    ControlModel split({.min = 50.0, .max = 1000.0, .default_value = 250.0, .unit = "Hz",
+                        .decimals = 0});
+    CHECK(split.display() == "250 Hz");
+    CHECK(split.set_text("400"));
+    CHECK(split.display() == "400 Hz");
+    CHECK(split.set_text("1k"));
+    CHECK(split.display() == "1.00 kHz");
+
+    ControlModel high({.min = 1000.0, .max = 12000.0, .default_value = 2500.0, .unit = "Hz",
+                       .decimals = 2});
+    CHECK(high.display() == "2.50 kHz");
+    CHECK(high.set_text("5k"));
+    CHECK(high.value() == Catch::Approx(5000.0));
+    CHECK(high.display() == "5.00 kHz");
+    CHECK(high.set_text("12000"));
+    CHECK(high.display() == "12.00 kHz");
+}
+
 TEST_CASE("A typed value is accepted with or without its unit", "[app][UI-21]")
 {
     ControlModel model(frequency());

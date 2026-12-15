@@ -20,7 +20,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility, parametric_eq };
+enum class EffectKind : std::uint8_t { utility, eq, parametric_eq };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -46,10 +46,10 @@ struct EffectSetting {
     double initial = 0.0;
     std::string_view unit{};
     int decimals = 0; // shown
-    bool logarithmic = false; // evenly in ratios, from `min` > 0 to `max`
-    // Starts a new row in a card of many controls, with the settings after it
-    // until the next one that does.
-    bool starts_row = false;
+    bool logarithmic = false; // moved evenly in octaves or decades
+    // The first of a group that a card of many controls keeps in one row: this
+    // setting and those after it, up to the next one that starts a group.
+    bool starts_group = false;
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.
@@ -96,6 +96,26 @@ struct UtilitySides {
     static constexpr std::size_t swapped = 3;
     static constexpr std::size_t mono = 4;
     static constexpr std::size_t count = 5;
+};
+
+// The EQ's settings (EQ-1..3), in the order of its panel.
+struct EqSetting {
+    static constexpr std::size_t low = 0;        // in decibels
+    static constexpr std::size_t mid = 1;        // in decibels
+    static constexpr std::size_t high = 2;       // in decibels
+    static constexpr std::size_t low_kill = 3;
+    static constexpr std::size_t mid_kill = 4;
+    static constexpr std::size_t high_kill = 5;
+    static constexpr std::size_t low_split = 6;  // in Hz
+    static constexpr std::size_t high_split = 7; // in Hz
+    static constexpr std::size_t slope = 8;
+    static constexpr std::size_t count = 9;
+};
+// What its Slope can be (EQ-3), as the setting's values are.
+struct EqSlope {
+    static constexpr std::size_t twenty_four = 0;
+    static constexpr std::size_t forty_eight = 1;
+    static constexpr std::size_t count = 2;
 };
 
 // The parametric EQ's settings (PEQ-1..5): eight bands, each with six

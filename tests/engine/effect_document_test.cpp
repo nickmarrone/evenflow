@@ -2,7 +2,8 @@
 
 // The effects that come with Evenflow as the Project holds them (FX-1, FX-2):
 // their settings, as the document has them, and as Destinations. What they do to
-// the sound is in utility_effect_test.cpp and effect_playback_test.cpp.
+// the sound is in utility_effect_test.cpp, eq_effect_test.cpp and
+// effect_playback_test.cpp.
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/project.hpp>
@@ -96,6 +97,8 @@ TEST_CASE("Every effect's table says what each setting can be", "[engine][FX-1][
             CHECK((setting.type == EffectSetting::Type::list) == !setting.choices.empty());
             // Its whole range can be modulated.
             const DestinationRange range = setting.range();
+            CHECK((range.curve == DestinationRange::Curve::logarithmic)
+                  == setting.logarithmic);
             CHECK_THAT(range.value_at(0.0), WithinAbs(setting.base_of(setting.min), 1e-12));
             CHECK_THAT(range.value_at(1.0), WithinAbs(setting.base_of(setting.max), 1e-9));
         }
@@ -112,6 +115,71 @@ TEST_CASE("A utility starts with settings that change nothing",
     CHECK(fixture.value(UtilitySetting::phase_right) == 0.0);
     CHECK(fixture.value(UtilitySetting::width) == 100.0);
     CHECK(fixture.value(UtilitySetting::gain) == 0.0);
+}
+
+TEST_CASE("An EQ starts with settings that change nothing",
+          "[engine][EQ-1][EQ-2][EQ-3]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Drums");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::eq));
+    const std::vector<double> values =
+        project.track(track).device<EffectDevice>(effect)->values;
+    REQUIRE(values.size() == EqSetting::count);
+    CHECK(values[EqSetting::low] == 0.0);
+    CHECK(values[EqSetting::mid] == 0.0);
+    CHECK(values[EqSetting::high] == 0.0);
+    CHECK(values[EqSetting::low_kill] == 0.0);
+    CHECK(values[EqSetting::mid_kill] == 0.0);
+    CHECK(values[EqSetting::high_kill] == 0.0);
+    CHECK(values[EqSetting::low_split] == 250.0);
+    CHECK(values[EqSetting::high_split] == 2500.0);
+    CHECK(values[EqSetting::slope] == static_cast<double>(EqSlope::twenty_four));
+}
+
+TEST_CASE("An EQ's settings are limited, saved by key and opened again",
+          "[engine][PRJ-2][PRJ-3][EQ-1][EQ-2][EQ-3]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Drums");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::eq));
+    const auto set = [&](std::size_t setting, double value) {
+        project.set_effect_setting(track, effect, setting, value);
+    };
+    set(EqSetting::low, silent);
+    set(EqSetting::mid, 6.0);
+    set(EqSetting::high, -12.0);
+    set(EqSetting::low_kill, 1.0);
+    set(EqSetting::low_split, 400.0);
+    set(EqSetting::high_split, 5000.0);
+    set(EqSetting::slope, static_cast<double>(EqSlope::forty_eight));
+    const Project before = project;
+    CHECK_THROWS_WITH(set(EqSetting::high, 6.5),
+                      ContainsSubstring("\"high\" must be at most 6 dB"));
+    CHECK_THROWS_WITH(set(EqSetting::low_split, 49.9),
+                      ContainsSubstring("\"low_split\" must be from 50 to 1000"));
+    CHECK_THROWS_WITH(set(EqSetting::high_split, 12001.0),
+                      ContainsSubstring("\"high_split\" must be from 1000 to 12000"));
+    CHECK_THROWS_WITH(set(EqSetting::mid_kill, 0.5),
+                      ContainsSubstring("\"mid_kill\" must be a whole number"));
+    CHECK_THROWS_WITH(set(EqSetting::slope, 2.0),
+                      ContainsSubstring("\"slope\" must be from 0 to 1"));
+    CHECK_THROWS_AS(set(EqSetting::count, 0.0), std::out_of_range);
+    CHECK(same(project, before));
+
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"effect\": \"eq\""));
+    CHECK_THAT(document, ContainsSubstring("\"low\": \"-inf\""));
+    CHECK_THAT(document, ContainsSubstring("\"low_kill\": true"));
+    CHECK_THAT(document, ContainsSubstring("\"low_split\": 400"));
+    CHECK_THAT(document, ContainsSubstring("\"high_split\": 5000"));
+    CHECK_THAT(document, ContainsSubstring("\"slope\": \"48\""));
+    CHECK(same(reopened(project), project));
+
+    const Project opened =
+        read_project_document(changed(document, "\"low_split\": 400, ", ""), project.folder());
+    CHECK(opened.track(track).device<EffectDevice>(effect)->values[EqSetting::low_split]
+          == 250.0);
 }
 
 TEST_CASE("An effect goes wherever an audio effect does", "[engine][FX-1][PLG-4]")

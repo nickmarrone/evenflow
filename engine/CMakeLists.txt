@@ -20,6 +20,7 @@ add_library(evenflow_engine
     src/durable_file.cpp
     src/effects.cpp
     src/effect_node.cpp
+    src/eq_effect.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/high_quality_voice.cpp
