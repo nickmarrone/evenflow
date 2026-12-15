@@ -49,9 +49,12 @@ TEST_CASE("A compressor's readings reach the chain model and keep their history"
     REQUIRE(added.settings.size() >= evenflow::engine::CompressorSetting::count);
     const auto& look_ahead = added.settings[CompressorSetting::look_ahead];
     CHECK_FALSE(look_ahead.modulatable);
-    CHECK(added.settings[CompressorSetting::ratio].control.logarithmic);
-    CHECK(added.settings[CompressorSetting::attack].control.logarithmic);
-    CHECK(added.settings[CompressorSetting::release].control.logarithmic);
+    CHECK(added.settings[CompressorSetting::ratio].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(added.settings[CompressorSetting::attack].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(added.settings[CompressorSetting::release].control.curve
+          == ControlSpec::Curve::logarithmic);
     CHECK(added.settings[CompressorSetting::ratio].control.unit == ":1");
     CHECK(chain.set_effect_setting(target, device, CompressorSetting::threshold, -20.0)
               .empty());

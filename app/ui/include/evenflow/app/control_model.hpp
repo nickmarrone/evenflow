@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -8,6 +9,12 @@ namespace evenflow::app {
 
 // What a continuous control controls: its range, default and unit.
 struct ControlSpec {
+    enum class Curve : std::uint8_t {
+        linear,
+        logarithmic, // min > 0, even in ratio
+        cubic,       // min + (max - min) * travel^3
+    };
+
     double min = 0.0;
     double max = 1.0;
     double default_value = 0.0;
@@ -22,8 +29,9 @@ struct ControlSpec {
     // The value is a MIDI note, shown by its name ("C4") and typed as that or
     // as its number.
     bool notes = false;
-    // The slider's travel is even in ratios, as the modulation travel is.
-    bool logarithmic = false;
+    // How the length of the slider maps to its value, matching the setting's
+    // modulation travel.
+    Curve curve = Curve::linear;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

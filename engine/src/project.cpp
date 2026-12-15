@@ -1042,6 +1042,15 @@ const Device& Project::device(TrackId track, DeviceId device) const
 DeviceId Project::add_device(TrackId track, Device device)
 {
     std::vector<Device>& devices = devices_on(track);
+    // A delay or reverb starts at 30 % Mix anywhere but on a Return (FX-4).
+    if (auto* const effect = std::get_if<EffectDevice>(&device)) {
+        const EffectType& type = effect_type(effect->effect);
+        const bool on_return =
+            track != main_track && find_track(tracks_, track).kind == TrackKind::return_track;
+        if (type.mix_off_return && !on_return && effect->values == type.initial()) {
+            effect->values = type.initial(false);
+        }
+    }
     check_settings(device);
     const bool as_instrument = takes_instrument_position(device);
     if (track == main_track) {

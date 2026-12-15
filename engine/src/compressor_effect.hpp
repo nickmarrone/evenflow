@@ -22,9 +22,10 @@ class CompressorEffect final : public BuiltInEffect {
 public:
     CompressorEffect(double sample_rate, std::span<const double> settings);
 
-    void process(Settings settings, double* left, double* right,
+    void process(Settings settings, const ModulationTime& time, double* left, double* right,
                  std::size_t frames) noexcept EVENFLOW_REALTIME override;
-    void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME override;
+    void skip(Settings settings, const ModulationTime& time,
+              std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] std::size_t latency() const noexcept override { return latency_frames_; }

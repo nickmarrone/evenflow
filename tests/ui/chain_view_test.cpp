@@ -133,6 +133,202 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"EQ"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path low{"Chain", settings, "slider:Low"};
+    const Path kill_mid{"Chain", settings, "toggle:Kill Mid"};
+    const Path low_split{"Chain", settings, "slider:Low Split"};
+    const Path high_split{"Chain", settings, "slider:High Split"};
+    const Path slope{"Chain", settings, "choice:Slope"};
+    app.wait_value(low, "0.0 dB");
+    app.set(low, "-6.5");
+    app.wait_value(low, "-6.5 dB");
+    app.set(low, "-100");
+    app.wait_value(low, "-inf dB");
+    app.click(kill_mid);
+    wait_on(app, kill_mid);
+    app.set(low_split, "400");
+    app.wait_value(low_split, "400 Hz");
+    app.set(high_split, "5k");
+    app.wait_value(high_split, "5.00 kHz");
+    app.choose(slope, "48 dB/oct");
+    app.wait_value(slope, "48 dB/oct");
+    app.press("ctrl+z");
+    app.wait_value(slope, "24 dB/oct");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
+TEST_CASE("The parametric EQ is set from its card",
+          "[ui][FX-1][FX-2][PEQ-1][PEQ-2][PEQ-4][PEQ-5][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Parametric EQ"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ");
+    const std::string settings = "component:Effect 1 settings";
+
+    auto wide = [&](const Path& path, int least) {
+        return app.shows(path) && app.part(path).width >= least;
+    };
+    auto reveal = [&](const Path& path) {
+        for (int turn = 0; turn < 200 && !wide(path, 150); ++turn) {
+            app.scroll_at({"Chain"}, {200, 2}, -4, "shift");
+        }
+        app.wait_for(path);
+        CHECK(app.part(path).width >= 150);
+    };
+    auto reveal_start = [&](const Path& path) {
+        for (int turn = 0; turn < 200 && !wide(path, 30); ++turn) {
+            app.scroll_at({"Chain"}, {200, 2}, 4, "shift");
+        }
+        app.wait_for(path);
+    };
+
+    const Path on{"Chain", settings, "toggle:3 On"};
+    reveal(on);
+    app.click(on);
+    wait_on(app, on);
+
+    const Path type{"Chain", settings, "choice:3 Type"};
+    reveal(type);
+    app.choose(type, "Low Shelf");
+    app.wait_value(type, "Low Shelf");
+
+    const Path freq{"Chain", settings, "slider:3 Freq"};
+    reveal(freq);
+    app.set(freq, "1.2k");
+    app.wait_value(freq, "1.20 kHz");
+
+    const Path gain{"Chain", settings, "slider:3 Gain"};
+    reveal(gain);
+    app.set(gain, "-4.5");
+    app.wait_value(gain, "-4.5 dB");
+
+    const Path q{"Chain", settings, "slider:3 Q"};
+    reveal(q);
+    app.set(q, "2");
+    app.wait_value(q, "2.00");
+
+    const Path sides{"Chain", settings, "choice:3 Sides"};
+    reveal(sides);
+    app.choose(sides, "Mid");
+    app.wait_value(sides, "Mid");
+
+    const Path output{"Chain", settings, "slider:Output"};
+    reveal(output);
+    app.set(output, "3");
+    app.wait_value(output, "3.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(output, "0.0 dB");
+
+    const Path power{"Chain", "component:Effect 1", "Power"};
+    reveal_start(power);
+    app.click(power);
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
+TEST_CASE("The delay is set from its card",
+          "[ui][FX-1][FX-2][FX-4][FX-6][DLY-1][DLY-2][DLY-3][DLY-4][DLY-5][DLY-6][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings});
+    const Path mix{"Chain", settings, "slider:Mix"};
+    app.wait_value(mix, "30%");
+
+    // On a Return it starts at 100 %.
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Return"});
+    app.click({"Grid", "track:Return 1"});
+    app.wait_value({"Chain", "Track"}, "Return 1");
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value(mix, "100%");
+
+    // Back on the Audio Track, set every kind of control.
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.wait_value(mix, "30%");
+    const Path left_note{"Chain", settings, "choice:Left Note"};
+    const Path right_note{"Chain", settings, "choice:Right Note"};
+    const Path link{"Chain", settings, "toggle:Link"};
+    const Path sync{"Chain", settings, "toggle:Sync"};
+    const Path left_time{"Chain", settings, "slider:Left Time"};
+    const Path offset{"Chain", settings, "slider:Offset"};
+    const Path change{"Chain", settings, "choice:Change"};
+    const Path ping_pong{"Chain", settings, "toggle:Ping-pong"};
+    const Path feedback{"Chain", settings, "slider:Feedback"};
+    const Path low_cut{"Chain", settings, "toggle:Low Cut"};
+    const Path low_freq{"Chain", settings, "slider:Low Cut Freq"};
+    const Path high_cut{"Chain", settings, "toggle:High Cut"};
+    const Path high_freq{"Chain", settings, "slider:High Cut Freq"};
+    const Path freeze{"Chain", settings, "toggle:Freeze"};
+
+    app.choose(left_note, "1/4");
+    app.wait_value(left_note, "1/4");
+    app.click(link);
+    wait_off(app, link);
+    app.choose(right_note, "1/8 triplet");
+    app.wait_value(right_note, "1/8 triplet");
+    app.click(sync);
+    wait_off(app, sync);
+    app.set(left_time, "350");
+    app.wait_value(left_time, "350 ms");
+    app.set(offset, "10");
+    app.wait_value(offset, "10%");
+    app.choose(change, "Fade");
+    app.wait_value(change, "Fade");
+    app.click(ping_pong);
+    wait_on(app, ping_pong);
+    app.set(feedback, "105");
+    app.wait_value(feedback, "105%");
+    app.click(low_cut);
+    wait_on(app, low_cut);
+    app.set(low_freq, "200");
+    app.wait_value(low_freq, "200 Hz");
+    app.click(high_cut);
+    wait_on(app, high_cut);
+    app.set(high_freq, "5k");
+    app.wait_value(high_freq, "5.00 kHz");
+    app.click(freeze);
+    wait_on(app, freeze);
+    app.click(freeze);
+    wait_off(app, freeze);
+
+    app.press("ctrl+z");
+    wait_on(app, freeze);
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("The compressor is set from its card",
           "[ui][FX-1][FX-2][FX-4][CMP-1][CMP-2][CMP-3][CMP-4][CMP-5][CMP-7][UI-21][serial]")
 {
@@ -518,4 +714,68 @@ TEST_CASE("A menu with nothing to choose from says so", "[ui][PLG-4][TRK-3]")
     app.click({"Chain", "component:Voice 1", "Pitch output"});
     app.wait_for({"menu:", "menu item:Nothing to choose from"});
     CHECK_FALSE(app.part({"menu:", "menu item:Nothing to choose from"}).enabled);
+}
+
+TEST_CASE("The filter is set from its card",
+          "[ui][FX-1][FX-2][FX-4][FLT-1][FLT-2][FLT-4][FLT-5][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Filter"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path type{"Chain", settings, "choice:Type"};
+    const Path slope{"Chain", settings, "choice:Slope"};
+    const Path frequency{"Chain", settings, "slider:Frequency"};
+    const Path resonance{"Chain", settings, "slider:Resonance"};
+    const Path drive{"Chain", settings, "slider:Drive"};
+    const Path envelope{"Chain", settings, "slider:Envelope"};
+    const Path attack{"Chain", settings, "slider:Attack"};
+    const Path lfo{"Chain", settings, "slider:LFO"};
+    const Path sync{"Chain", settings, "toggle:LFO Sync"};
+    const Path rate{"Chain", settings, "slider:LFO Rate"};
+    const Path phase{"Chain", settings, "slider:Stereo Phase"};
+    const Path mix{"Chain", settings, "slider:Mix"};
+
+    app.wait_value(type, "Low Pass");
+    app.choose(type, "Band Pass");
+    app.wait_value(type, "Band Pass");
+    app.wait_value(slope, "24 dB/oct");
+    app.choose(slope, "12 dB/oct");
+    app.wait_value(slope, "12 dB/oct");
+
+    app.set(frequency, "800");
+    app.wait_value(frequency, "800 Hz");
+    app.set(resonance, "60");
+    app.wait_value(resonance, "60%");
+    app.set(drive, "6");
+    app.wait_value(drive, "6.0 dB");
+    app.set(envelope, "-2");
+    app.wait_value(envelope, "-2.00 oct");
+    app.set(attack, "20");
+    app.wait_value(attack, "20 ms");
+    app.set(lfo, "1.5");
+    app.wait_value(lfo, "1.50 oct");
+
+    wait_on(app, sync);
+    app.click(sync);
+    wait_off(app, sync);
+    app.set(rate, "3");
+    app.wait_value(rate, "3.00 Hz");
+    app.set(phase, "90");
+    app.wait_value(phase, "90\u00b0");
+    app.set(mix, "50");
+    app.wait_value(mix, "50%");
+    app.press("ctrl+z");
+    app.wait_value(mix, "100%");
+
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
 }

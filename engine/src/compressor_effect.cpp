@@ -184,8 +184,8 @@ double CompressorEffect::window_max(double value) noexcept EVENFLOW_REALTIME
     return window_values_[window_head_];
 }
 
-void CompressorEffect::process(Settings settings, double* left, double* right,
-                               std::size_t frames) noexcept EVENFLOW_REALTIME
+void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
+                               double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -359,7 +359,8 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
     reading_ = {.input_db = amplitude_to_db(peak), .reduction_db = largest_reduction};
 }
 
-void CompressorEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME
+void CompressorEffect::skip(Settings settings, const ModulationTime& /*time*/,
+                            std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;

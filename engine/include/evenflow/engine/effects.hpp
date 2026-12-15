@@ -21,7 +21,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility, compressor };
+enum class EffectKind : std::uint8_t { utility, eq, parametric_eq, delay, filter, compressor };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -39,6 +39,12 @@ struct EffectSetting {
         list,     // the place in `choices`, from 0
     };
 
+    enum class Curve : std::uint8_t {
+        linear,
+        logarithmic, // frequencies, times, ratios and Qs, even in ratio
+        cubic,       // from 0 to max, the travel cubed
+    };
+
     std::string_view key; // in the document
     std::string_view name;
     Type type = Type::number;
@@ -47,9 +53,14 @@ struct EffectSetting {
     double initial = 0.0;
     std::string_view unit{};
     int decimals = 0; // shown
+    Curve curve = Curve::linear;
+    // The first of a group that a card of many controls keeps in one row: this
+    // setting and those after it, up to the next one that starts a group.
+    bool starts_group = false;
+    // While the effect is switched off it has its initial value, so that what it
+    // holds on to rings out (FX-6).
+    bool ends_when_off = false;
     std::span<const EffectSettingChoice> choices{};
-    // A range above zero whose travel is even in ratios.
-    bool logarithmic = false;
     // Whether modulation moves it (FX-2). Look Ahead is the one setting that is
     // not a Destination, because a change of it recompiles the graph (FX-7).
     bool modulated = true;
@@ -70,11 +81,16 @@ struct EffectType {
     std::string_view key; // in the document
     std::string_view name;
     std::span<const EffectSetting> settings; // in the order of the panel
+    // A delay or a reverb rings out when switched off (FX-6).
+    bool rings_out = false;
+    // Mix's default where the effect is not on a Return (FX-4).
+    std::optional<double> mix_off_return{};
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;
-    // The value each setting starts with.
-    [[nodiscard]] std::vector<double> initial() const;
+    // The value each setting starts with; with `on_return` false, Mix starts at
+    // `mix_off_return` where there is one.
+    [[nodiscard]] std::vector<double> initial(bool on_return = true) const;
 };
 
 // Every effect, in the order they are listed, and one of them.
@@ -98,6 +114,158 @@ struct UtilitySides {
     static constexpr std::size_t swapped = 3;
     static constexpr std::size_t mono = 4;
     static constexpr std::size_t count = 5;
+};
+
+// The EQ's settings (EQ-1..3), in the order of its panel.
+struct EqSetting {
+    static constexpr std::size_t low = 0;        // in decibels
+    static constexpr std::size_t mid = 1;        // in decibels
+    static constexpr std::size_t high = 2;       // in decibels
+    static constexpr std::size_t low_kill = 3;
+    static constexpr std::size_t mid_kill = 4;
+    static constexpr std::size_t high_kill = 5;
+    static constexpr std::size_t low_split = 6;  // in Hz
+    static constexpr std::size_t high_split = 7; // in Hz
+    static constexpr std::size_t slope = 8;
+    static constexpr std::size_t count = 9;
+};
+// What its Slope can be (EQ-3), as the setting's values are.
+struct EqSlope {
+    static constexpr std::size_t twenty_four = 0;
+    static constexpr std::size_t forty_eight = 1;
+    static constexpr std::size_t count = 2;
+};
+
+// The parametric EQ's settings (PEQ-1..5): eight bands, each with six
+// settings, then Output.
+struct ParametricEqSetting {
+    enum Field : std::size_t {
+        on = 0,
+        type = 1,
+        frequency = 2,
+        gain = 3,
+        q = 4,
+        sides = 5,
+        fields = 6,
+    };
+    static constexpr std::size_t band_count = 8;
+    static constexpr std::size_t output = band_count * fields;
+    static constexpr std::size_t count = output + 1;
+    [[nodiscard]] static constexpr std::size_t band(std::size_t n, Field field) noexcept
+    {
+        return n * fields + static_cast<std::size_t>(field);
+    }
+};
+
+// What each band's Type can be (PEQ-2), as the setting's values are.
+struct ParametricEqTypes {
+    static constexpr std::size_t bell = 0;
+    static constexpr std::size_t low_shelf = 1;
+    static constexpr std::size_t high_shelf = 2;
+    static constexpr std::size_t low_cut_12 = 3;
+    static constexpr std::size_t low_cut_24 = 4;
+    static constexpr std::size_t low_cut_48 = 5;
+    static constexpr std::size_t high_cut_12 = 6;
+    static constexpr std::size_t high_cut_24 = 7;
+    static constexpr std::size_t high_cut_48 = 8;
+    static constexpr std::size_t notch = 9;
+    static constexpr std::size_t count = 10;
+};
+
+// What a band's Sides can be (PEQ-4), as the setting's values are.
+struct ParametricEqSides {
+    enum Value : std::size_t {
+        both = 0,
+        left = 1,
+        right = 2,
+        mid = 3,
+        side = 4,
+    };
+    static constexpr std::size_t count = 5;
+};
+
+// The delay's settings (DLY-1..6), in the order of its panel.
+struct DelaySetting {
+    static constexpr std::size_t synced = 0;
+    static constexpr std::size_t linked = 1;
+    static constexpr std::size_t left_note = 2;
+    static constexpr std::size_t right_note = 3;
+    static constexpr std::size_t left_time = 4;
+    static constexpr std::size_t right_time = 5;
+    static constexpr std::size_t offset = 6;
+    static constexpr std::size_t change = 7;
+    static constexpr std::size_t ping_pong = 8;
+    static constexpr std::size_t feedback = 9;
+    static constexpr std::size_t low_cut = 10;
+    static constexpr std::size_t low_cut_frequency = 11;
+    static constexpr std::size_t high_cut = 12;
+    static constexpr std::size_t high_cut_frequency = 13;
+    static constexpr std::size_t freeze = 14;
+    static constexpr std::size_t mix = 15;
+    static constexpr std::size_t count = 16;
+};
+// What Change can be (DLY-2).
+struct DelayChange {
+    static constexpr std::size_t glide = 0;
+    static constexpr std::size_t fade = 1;
+    static constexpr std::size_t count = 2;
+};
+// The synced note lengths (DLY-1), shortest first: whole ticks and the words
+// the document writes them as.
+struct DelayNote {
+    static constexpr std::size_t count = 21;
+    static constexpr std::size_t sixteenth = 1;
+    static constexpr std::size_t sixteenth_triplet = 0;
+    static constexpr std::size_t eighth_triplet = 2;
+    static constexpr std::size_t sixteenth_dotted = 3;
+    static constexpr std::size_t eighth = 4;
+    static constexpr std::size_t quarter_triplet = 5;
+    static constexpr std::size_t eighth_dotted = 6;
+    static constexpr std::size_t quarter = 7;
+    static constexpr std::size_t half_triplet = 9;
+    static constexpr std::size_t quarter_dotted = 10;
+    static constexpr std::size_t half = 12;
+    static constexpr std::size_t half_dotted = 16;
+    static constexpr std::size_t whole = 20;
+    static constexpr std::array<std::int64_t, count> ticks{{
+        13440,  20160,  26880,  30240,  40320,  53760,  60480,
+        80640,  100800, 107520, 120960, 141120, 161280, 181440,
+        201600, 221760, 241920, 262080, 282240, 302400, 322560,
+    }};
+};
+
+// The filter's settings (FLT-1..6, FX-4), which are in the order they work in.
+struct FilterSetting {
+    static constexpr std::size_t type = 0;
+    static constexpr std::size_t slope = 1;
+    static constexpr std::size_t frequency = 2;  // in Hz
+    static constexpr std::size_t resonance = 3;  // in percent
+    static constexpr std::size_t drive = 4;      // in decibels
+    static constexpr std::size_t envelope = 5;   // in octaves
+    static constexpr std::size_t attack = 6;     // in milliseconds
+    static constexpr std::size_t release = 7;    // in milliseconds
+    static constexpr std::size_t lfo = 8;        // in octaves
+    static constexpr std::size_t lfo_waveform = 9;
+    static constexpr std::size_t lfo_synced = 10;
+    static constexpr std::size_t lfo_cycle = 11;
+    static constexpr std::size_t lfo_rate = 12; // in Hz
+    static constexpr std::size_t lfo_phase = 13; // in degrees
+    static constexpr std::size_t mix = 14;       // in percent
+    static constexpr std::size_t count = 15;
+};
+// What its Type can be (FLT-1), as the setting's values are.
+struct FilterType {
+    static constexpr std::size_t low_pass = 0;
+    static constexpr std::size_t high_pass = 1;
+    static constexpr std::size_t band_pass = 2;
+    static constexpr std::size_t notch = 3;
+    static constexpr std::size_t count = 4;
+};
+// What its Slope can be (FLT-1): 12 or 24 dB per octave.
+struct FilterSlope {
+    static constexpr std::size_t twelve = 0;
+    static constexpr std::size_t twenty_four = 1;
+    static constexpr std::size_t count = 2;
 };
 
 // The compressor's settings (CMP-1..5, CMP-7, FX-4), in the order they work in.

@@ -136,6 +136,8 @@ public:
     void drag_to(const Path& from, const Path& to, const std::string& held = {});
     // Turns the wheel over the part; up is away from the user.
     void scroll(const Path& path, int notches_up, const std::string& held = {});
+    void scroll_at(const Path& path, Point offset, int notches_up,
+                   const std::string& held = {});
     void hover(const Path& path);
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".

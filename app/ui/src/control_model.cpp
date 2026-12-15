@@ -160,21 +160,29 @@ std::string ControlModel::display(double value) const
     if (!spec_.min_text.empty() && value <= spec_.min) {
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
-    const int decimals = std::clamp(spec_.decimals, 0, 9);
+    int decimals = std::clamp(spec_.decimals, 0, 9);
+    double shown_value = value;
+    std::string unit = spec_.unit;
+    if (spec_.unit == "Hz" && std::abs(value) >= 1000.0) {
+        // Whole kilohertz would hide most of what a drag changes.
+        shown_value = value / 1000.0;
+        unit = "kHz";
+        decimals = 2;
+    }
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.
-    const int length = std::snprintf(nullptr, 0, "%.*f", decimals, value);
+    const int length = std::snprintf(nullptr, 0, "%.*f", decimals, shown_value);
     if (length <= 0) {
         return {};
     }
     std::vector<char> buffer(static_cast<std::size_t>(length) + 1);
-    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
+    std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, shown_value);
     std::string text(buffer.data(), static_cast<std::size_t>(length));
     // "-0.0" reads badly.
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
     }
-    return text + gap_before(spec_.unit) + spec_.unit;
+    return text + gap_before(unit) + unit;
 }
 
 } // namespace evenflow::app

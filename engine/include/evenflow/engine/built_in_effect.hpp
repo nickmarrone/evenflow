@@ -9,10 +9,12 @@
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -71,14 +73,16 @@ public:
     // settings, in the table's order, over the next `frames` frames: a level as a
     // gain (EffectSetting::base_of()). The first ones it is given it has at once;
     // from then on a switch or a list that changes is faded by the effect (FX-2).
+    // `time` is the tempo and transport over the same frames.
     using Settings = std::span<const DestinationBlock>;
 
     // Puts the next `frames` frames through it, in place.
-    virtual void process(Settings settings, double* left, double* right,
-                         std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    virtual void process(Settings settings, const ModulationTime& time, double* left,
+                         double* right, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // The same over silence, while the effect does not ring: it costs next to
     // nothing (FX-5).
-    virtual void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    virtual void skip(Settings settings, const ModulationTime& time,
+                      std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // Whether silence that goes in may come out as more than -120 dBFS, from what
     // went in before (FX-5).
     [[nodiscard]] virtual bool rings() const noexcept EVENFLOW_REALTIME = 0;
@@ -96,11 +100,11 @@ public:
     }
 };
 
-// UI thread; allocates. One for a device of this rate, with the document's
+// UI thread; allocates. One for a device of this rate, seeded by the device's
+// id so that its random LFO values are the device's own, with the document's
 // settings where it needs them to set its latency (empty: the initial values).
 [[nodiscard]] std::unique_ptr<BuiltInEffect>
-make_built_in_effect(EffectKind kind, double sample_rate, std::span<const double> settings);
-[[nodiscard]] std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind,
-                                                                  double sample_rate);
+make_built_in_effect(EffectKind kind, double sample_rate, std::uint64_t seed = 0,
+                     std::span<const double> settings = {});
 
 } // namespace evenflow::engine

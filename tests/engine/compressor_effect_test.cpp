@@ -749,9 +749,9 @@ TEST_CASE("A compressor's settings are in the table and the document",
     CHECK(type.key == "compressor");
     CHECK(type.name == "Compressor");
     CHECK(type.settings.size() == CompressorSetting::count);
-    CHECK(type.settings[S::ratio].logarithmic);
-    CHECK(type.settings[S::attack].logarithmic);
-    CHECK(type.settings[S::release].logarithmic);
+    CHECK(type.settings[S::ratio].curve == EffectSetting::Curve::logarithmic);
+    CHECK(type.settings[S::attack].curve == EffectSetting::Curve::logarithmic);
+    CHECK(type.settings[S::release].curve == EffectSetting::Curve::logarithmic);
     CHECK_FALSE(type.settings[S::look_ahead].modulated);
     for (std::size_t n = 0; n < CompressorSetting::count; ++n) {
         if (n != S::look_ahead) {

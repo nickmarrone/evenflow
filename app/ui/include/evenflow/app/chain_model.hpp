@@ -195,6 +195,7 @@ public:
         bool modulated = false;
         bool driven = false;
         std::optional<double> modulated_value = std::nullopt;
+        bool starts_group = false;
     };
 
     // How many readings the panel keeps: about 4.8 s at the chain view's 5 Hz

@@ -35,17 +35,16 @@ TEST_CASE("A control starts at its default", "[app][UI-21]")
 TEST_CASE("A ratio is shown and typed with its :1 unit close", "[app][UI-21][CMP-1]")
 {
     ControlModel ratio(ControlSpec{.min = 1.0,
-                                         .max = 20.0,
-                                         .default_value = 4.0,
-                                         .unit = ":1",
-                                         .decimals = 1,
-                                         .logarithmic = true});
+                                   .max = 20.0,
+                                   .default_value = 4.0,
+                                   .unit = ":1",
+                                   .decimals = 1,
+                                   .curve = ControlSpec::Curve::logarithmic});
     CHECK(ratio.display() == "4.0:1");
     REQUIRE(ratio.set_text("8"));
     CHECK(ratio.display() == "8.0:1");
     REQUIRE(ratio.set_text("8:1"));
     CHECK(ratio.value() == Catch::Approx(8.0));
-    CHECK(ratio.spec().logarithmic);
 }
 
 TEST_CASE("A control resets to its default", "[app][UI-21]")
@@ -69,9 +68,13 @@ TEST_CASE("A value set outside the range is clamped into it", "[app][UI-21]")
 TEST_CASE("A control shows its value and unit", "[app][UI-21]")
 {
     ControlModel model(frequency());
-    CHECK(model.display() == "1000.0 Hz");
+    CHECK(model.display() == "1.00 kHz");
     model.set_value(440.26);
     CHECK(model.display() == "440.3 Hz");
+    model.set_value(250.0);
+    CHECK(model.display() == "250.0 Hz");
+    model.set_value(2500.0);
+    CHECK(model.display() == "2.50 kHz");
 
     ControlModel percent({.min = 0.0, .max = 100.0, .default_value = 50.0, .unit = "%",
                           .decimals = 0});
@@ -83,6 +86,26 @@ TEST_CASE("A control shows its value and unit", "[app][UI-21]")
     ControlModel db(gain());
     db.set_value(-6.0);
     CHECK(db.display() == "-6.0 dB");
+}
+
+TEST_CASE("A frequency shows a k from 1000 Hz", "[app][UI-21]")
+{
+    ControlModel split({.min = 50.0, .max = 1000.0, .default_value = 250.0, .unit = "Hz",
+                        .decimals = 0});
+    CHECK(split.display() == "250 Hz");
+    CHECK(split.set_text("400"));
+    CHECK(split.display() == "400 Hz");
+    CHECK(split.set_text("1k"));
+    CHECK(split.display() == "1.00 kHz");
+
+    ControlModel high({.min = 1000.0, .max = 12000.0, .default_value = 2500.0, .unit = "Hz",
+                       .decimals = 2});
+    CHECK(high.display() == "2.50 kHz");
+    CHECK(high.set_text("5k"));
+    CHECK(high.value() == Catch::Approx(5000.0));
+    CHECK(high.display() == "5.00 kHz");
+    CHECK(high.set_text("12000"));
+    CHECK(high.display() == "12.00 kHz");
 }
 
 TEST_CASE("A typed value is accepted with or without its unit", "[app][UI-21]")
@@ -212,6 +235,22 @@ TEST_CASE("A control's lowest value can be shown and typed as a word", "[app][UI
     CHECK_FALSE(plain.set_text("-inf"));
 }
 
+TEST_CASE("A logarithmic control keeps its skew when the spec changes", "[app][UI-21][FX-2]")
+{
+    ControlModel model(frequency());
+    ControlSpec spec = frequency();
+    spec.min = 20.0;
+    spec.max = 20000.0;
+    spec.curve = ControlSpec::Curve::logarithmic;
+    const ControlModel skewed(spec);
+    CHECK(skewed.spec().curve == ControlSpec::Curve::logarithmic);
+    // The travel at the middle is the geometric mean, not the arithmetic one.
+    CHECK(skewed.display(2000.0) == "2.00 kHz");
+    // Typing still parses with a prefix, as before.
+    CHECK(model.set_text("2.5k"));
+    CHECK(model.value() == Catch::Approx(2500.0));
+}
+
 TEST_CASE("A control of a note shows its name, and takes a name or a number", "[app][UI-21]")
 {
     ControlModel note({.min = 0.0, .max = 127.0, .default_value = 60.0, .unit = {}, .decimals = 0,
@@ -234,4 +273,28 @@ TEST_CASE("A control of a note shows its name, and takes a name or a number", "[
         INFO(typed);
         CHECK_FALSE(note.set_text(typed));
     }
+}
+
+TEST_CASE("A frequency of a thousand hertz and up is shown in kHz", "[app][UI-21]")
+{
+    ControlModel model(frequency());
+    CHECK(model.set_text("5k"));
+    CHECK(model.value() == Catch::Approx(5000.0));
+    CHECK(model.display() == "5.00 kHz");
+    CHECK(model.display(8000.0) == "8.00 kHz");
+    CHECK(model.display(999.0) == "999.0 Hz");
+
+    ControlModel whole({.min = 20.0, .max = 20000.0, .default_value = 8000.0, .unit = "Hz",
+                        .decimals = 0});
+    CHECK(whole.display() == "8.00 kHz");
+    CHECK(whole.set_text("5k"));
+    CHECK(whole.display() == "5.00 kHz");
+
+    // A logarithmic control keeps the same words and range.
+    ControlSpec log = frequency();
+    log.curve = ControlSpec::Curve::logarithmic;
+    ControlModel curved(log);
+    CHECK(curved.spec().curve == ControlSpec::Curve::logarithmic);
+    CHECK(curved.set_text("250"));
+    CHECK(curved.display() == "250.0 Hz");
 }
