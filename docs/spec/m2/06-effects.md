@@ -29,12 +29,12 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 
 ## Parametric EQ
 
-- **PEQ-1** Eight bands in a row, each with an on/off switch, a type, a frequency from 20 Hz to 20 kHz, a gain from −18 to +18 dB and a Q from 0.1 to 18 *(proposed)*.
-- **PEQ-2** Types: *bell*, *low shelf*, *high shelf*, *low cut* and *high cut* at 12, 24 or 48 dB per octave, and *notch*. Cuts and notches have no gain.
-- **PEQ-3** A new one has all bands off, spread over the spectrum: a low cut, a low shelf, four bells, a high shelf and a high cut, gains at 0 dB and Q at 0.71 *(proposed)*.
+- **PEQ-1** Eight bands in a row, each with an on/off switch, a type, a frequency from 20 Hz to 20 kHz, a gain from −18 to +18 dB and a Q from 0.1 to 18 *(proposed)*. For shelves, Q is the cookbook shelf's Q, 0.71 giving no overshoot *(proposed)*.
+- **PEQ-2** Types: *bell*, *low shelf*, *high shelf*, *low cut* and *high cut* at 12, 24 or 48 dB per octave, and *notch*. Cuts and notches have no gain. A 24 or 48 dB per octave cut is a Butterworth cascade whose last (highest-Q) section is scaled by the band's Q over 0.71, so Q 0.71 is Butterworth *(proposed)*.
+- **PEQ-3** A new one has all bands off, spread over the spectrum: a low cut at 30 Hz, a low shelf at 100 Hz, four bells at 250 Hz, 800 Hz, 2.5 kHz and 6 kHz, a high shelf at 10 kHz and a high cut at 18 kHz, the cuts at 24 dB per octave, gains at 0 dB and Q at 0.71 *(proposed)*.
 - **PEQ-4** Each band works on *both sides* (default), *left*, *right*, *mid* or *side* *(proposed)*.
 - **PEQ-5** *Output*: −18 to +18 dB, default 0 dB.
-- **PEQ-6** A band's response stays within 0.5 dB of the ideal analogue curve up to 16 kHz at a sample rate of 48 kHz, so a bell near the top is not squeezed *(proposed)*.
+- **PEQ-6** A band's response stays within 0.5 dB of the ideal analogue curve—the usual analogue bell, shelf, cut and notch prototypes—up to 16 kHz at a sample rate of 48 kHz, so a bell near the top is not squeezed; shelves and cuts at Q 8 stay within 0.7 dB, and 48 dB per octave cuts within 1.2 dB *(proposed)*.
 - **PEQ-7** The panel shows each band's curve, their sum, and the spectrum before or after the EQ. Bands are dragged on it: frequency across, gain up, Q with the wheel or a modifier.
 - **PEQ-8** *Listen* on a band plays just the part of the sound it works on, while held *(proposed)*.
 
