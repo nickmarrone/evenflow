@@ -16,7 +16,6 @@
 #include <complex>
 #include <cstddef>
 #include <functional>
-#include <limits>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -29,7 +28,6 @@ using Catch::Matchers::WithinAbs;
 namespace {
 
 using Setting = EqSetting;
-constexpr double minus_inf = -std::numeric_limits<double>::infinity();
 
 // The gain of `effect` at `hz`, once it has settled, in decibels.
 double response_db(MeasuredEffect& effect, double rate, double hz, double amplitude = 0.25)
