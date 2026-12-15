@@ -3,7 +3,8 @@
 // The effects that come with Evenflow in the chains the engine plays (FX-1..6):
 // wherever an audio effect goes, following their controls and modulation, switched
 // and edited while they play. What each does to the sound is measured in a test of
-// its own (utility_effect_test.cpp); chains that also hold plugins are in
+// its own (utility_effect_test.cpp, eq_effect_test.cpp); chains that also hold
+// plugins are in
 // tests/plugins/effect_chain_test.cpp.
 
 #include "wav_writer.hpp"
@@ -60,6 +61,16 @@ Channels steady(float left, float right)
 {
     return {std::vector<float>(96000, left), std::vector<float>(96000, right)};
 }
+// Two impulses, one at the start and one after the delay is switched off.
+Channels impulses()
+{
+    Channels sides(2, std::vector<float>(48000, 0.0f));
+    for (std::vector<float>& side : sides) {
+        side[0] = 1.0f;
+        side[1200] = 1.0f;
+    }
+    return sides;
+}
 
 // A track with a clip, and an engine playing it at once.
 struct Song {
@@ -81,6 +92,10 @@ struct Song {
     DeviceId add_utility(TrackId to)
     {
         return project.add_device(to, EffectDevice::of(EffectKind::utility));
+    }
+    DeviceId add_effect(TrackId to, EffectKind kind)
+    {
+        return project.add_device(to, EffectDevice::of(kind));
     }
     void play()
     {
@@ -128,23 +143,32 @@ const std::vector<Place> places{
 } // namespace
 
 TEST_CASE("An effect with neutral settings changes nothing, bit for bit, wherever it is",
-          "[engine][FX-1][FX-3][TRK-1][MIX-7]")
+          "[engine][FX-1][FX-3][EQ-1][TRK-1][MIX-7]")
 {
-    for (const Place& place : places) {
-        INFO(place.name);
-        RenderedChannels heard[2];
-        for (const bool with : {false, true}) {
-            Song song(noise());
-            const TrackId at = place.make(song);
-            if (with) {
-                (void)song.add_utility(at);
-                (void)song.add_utility(at);
+    for (const EffectType& type : effect_types()) {
+        INFO(type.name);
+        for (const Place& place : places) {
+            INFO(place.name);
+            RenderedChannels heard[2];
+            for (const bool with : {false, true}) {
+                Song song(noise());
+                const TrackId at = place.make(song);
+                if (with) {
+                    for (int twice = 0; twice < 2; ++twice) {
+                        const DeviceId effect = song.add_effect(at, type.kind);
+                        // With Mix at 0 % an effect is neutral whatever else it
+                        // is set to; one without a Mix starts neutral.
+                        if (const auto mix = type.setting("mix")) {
+                            song.project.set_effect_setting(at, effect, *mix, 0.0);
+                        }
+                    }
+                }
+                song.play();
+                heard[with ? 1 : 0] = song.render(9600);
             }
-            song.play();
-            heard[with ? 1 : 0] = song.render(9600);
+            CHECK(heard[0] == heard[1]);
+            CHECK(largest_step(heard[0]) > 0.01f);
         }
-        CHECK(heard[0] == heard[1]);
-        CHECK(largest_step(heard[0]) > 0.01f);
     }
 }
 
@@ -210,6 +234,51 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
     CHECK(largest_step(heard) < 0.005f);
 }
 
+TEST_CASE("A parametric EQ works in a chain and follows its controls",
+          "[engine][FX-1][FX-2][PEQ-1][PEQ-5][MIX-7]")
+{
+    Channels tone(2, std::vector<float>(48000));
+    for (std::size_t n = 0; n < tone[0].size(); ++n) {
+        const float sample =
+            0.4f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 500.0
+                                               * static_cast<double>(n) / 48000.0));
+        tone[0][n] = sample;
+        tone[1][n] = sample;
+    }
+    Song song(tone);
+    const DeviceId eq = song.add_effect(song.track, EffectKind::parametric_eq);
+    const auto band = [&](std::size_t index, double value) {
+        const auto field = static_cast<ParametricEqSetting::Field>(index);
+        song.project.set_effect_setting(
+            song.track, eq, ParametricEqSetting::band(2, field), value);
+    };
+    band(ParametricEqSetting::on, 1.0);
+    band(ParametricEqSetting::type, double(ParametricEqTypes::bell));
+    band(ParametricEqSetting::frequency, 500.0);
+    band(ParametricEqSetting::gain, 12.0);
+    band(ParametricEqSetting::q, 1.0);
+    song.play();
+    const RenderedChannels before = song.render(settled_after);
+    const auto rms = [](const std::vector<float>& side) {
+        double sum = 0.0;
+        const std::size_t count = std::min<std::size_t>(side.size(), 2400);
+        for (std::size_t n = side.size() - count; n < side.size(); ++n) {
+            sum += static_cast<double>(side[n]) * static_cast<double>(side[n]);
+        }
+        return std::sqrt(sum / static_cast<double>(count));
+    };
+    const double boosted = rms(before[0]);
+    band(ParametricEqSetting::gain, -12.0);
+    song.engine.update_mixer(song.project);
+    const RenderedChannels heard = song.render(settled_after);
+    const double cut = rms(heard[0]);
+    CHECK(boosted > 0.1);
+    CHECK(cut < boosted * 0.5);
+    // The sine's own largest step at 500 Hz, with the +12 dB boost, is about
+    // 0.1; a click would be much larger.
+    CHECK(largest_step(heard) < 0.2f);
+}
+
 TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")
 {
     const bool on_main = GENERATE(false, true);
@@ -238,6 +307,31 @@ TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][M
     CHECK(*shown == Approx(100.0).margin(1.0));
     CHECK_FALSE(song.engine.modulated_effect_setting(
         EffectSettingDestination{.device = utility, .setting = UtilitySetting::gain}));
+}
+
+TEST_CASE("An LFO moves an EQ's split evenly in octaves",
+          "[engine][EQ-1][FX-2][MOD-13][MOD-2]")
+{
+    Song song(steady(0.5f, 0.0f));
+    const DeviceId eq = song.add_effect(song.track, EffectKind::eq);
+    song.project.set_effect_setting(song.track, eq, EqSetting::low_split, 250.0);
+    const ModulatorId lfo = song.project.add_lfo();
+    song.project.set_lfo_rate(lfo, 5.0);
+    (void)song.project.add_offset(
+        lfo, EffectSettingDestination{.device = eq, .setting = EqSetting::low_split}, 0.25);
+    song.play();
+    const std::size_t frames = 2400;
+    (void)song.render(frames);
+    const std::optional<double> shown = song.engine.modulated_effect_setting(
+        EffectSettingDestination{.device = eq, .setting = EqSetting::low_split});
+    REQUIRE(shown);
+    const DestinationRange range = effect_type(EffectKind::eq).settings[EqSetting::low_split].range();
+    const double base = range.travel_of_setting(250.0);
+    const double lfo_at_last =
+        std::sin(2.0 * std::numbers::pi * 5.0 * static_cast<double>(frames - 1) / 48000.0);
+    const double wanted =
+        50.0 * std::pow(1000.0 / 50.0, base + 0.25 * lfo_at_last);
+    CHECK(*shown == Approx(wanted).margin(0.5));
 }
 
 TEST_CASE("Switching an effect off lets its input through, and fades", "[engine][FX-6][TRK-3]")
@@ -398,4 +492,73 @@ TEST_CASE("An effect before a plugin that is missing plays on, though nothing is
     const RenderedChannels heard = song.render(64);
     CHECK(static_cast<double>(heard[0].front()) == Approx(-before));
     CHECK(static_cast<double>(heard[0].back()) == Approx(-before));
+}
+
+TEST_CASE("A delay switched off rings out, its input closes, and the dry signal goes on",
+          "[engine][FX-6][FX-5][DLY-4]")
+{
+    Song song(impulses());
+    const DeviceId delay =
+        song.project.add_device(song.track, EffectDevice::of(EffectKind::delay));
+    song.project.set_effect_setting(song.track, delay, DelaySetting::synced, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::left_time, 50.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::right_time, 50.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::feedback, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::mix, 100.0);
+    song.play();
+    // The impulse reaches the delay, whose dry part is off (Mix 100 %).
+    const RenderedChannels direct = song.render(256);
+    for (const std::vector<float>& side : direct) {
+        for (const float sample : side) {
+            CHECK(sample == 0.0f);
+        }
+    }
+    // Switch it off before its echo is due.
+    song.project.set_device(song.track, delay, &EffectDevice::enabled, false);
+    song.engine.update(song.project);
+    const RenderedChannels later = song.render(4000);
+    const auto peak_near = [&](std::size_t frame, std::size_t radius) {
+        float most = 0.0f;
+        const std::size_t from = frame < 256 ? 0 : frame - 256;
+        const std::size_t at = from < later[0].size() ? from : later[0].size() - 1;
+        const std::size_t first = at > radius ? at - radius : 0;
+        const std::size_t last = std::min(at + radius + 1, later[0].size());
+        for (std::size_t n = first; n < last; ++n) {
+            most = std::max({most, std::abs(later[0][n]), std::abs(later[1][n])});
+        }
+        return most;
+    };
+    // The dry second impulse goes on, at its frame.
+    CHECK(peak_near(1200, 4) > 0.2f);
+    // The first impulse's echo still arrives, on its sample, after the switch.
+    CHECK(peak_near(2400, 4) > 0.2f);
+    // Input after the switch makes no echo.
+    CHECK(peak_near(3600, 8) < 1e-4f);
+    // Once the tail is gone the effect rests and puts out exact silence.
+    const RenderedChannels rest = song.render(12000);
+    for (const std::vector<float>& side : rest) {
+        for (const float sample : side) {
+            CHECK(sample == 0.0f);
+        }
+    }
+}
+
+TEST_CASE("Switching a delay off and on makes no click", "[engine][FX-6][FX-2]")
+{
+    Song song(steady(0.5f, -0.5f));
+    const DeviceId delay =
+        song.project.add_device(song.track, EffectDevice::of(EffectKind::delay));
+    song.project.set_effect_setting(song.track, delay, DelaySetting::synced, 0.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::left_time, 20.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::right_time, 20.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::feedback, 30.0);
+    song.project.set_effect_setting(song.track, delay, DelaySetting::mix, 100.0);
+    song.play();
+    (void)song.render(settled_after * 2);
+    for (const bool enabled : {false, true}) {
+        song.project.set_device(song.track, delay, &EffectDevice::enabled, enabled);
+        song.engine.update(song.project);
+        const RenderedChannels heard = song.render(settled_after);
+        CHECK(largest_step(heard) < 0.005f);
+    }
 }

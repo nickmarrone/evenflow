@@ -16,10 +16,12 @@ add_library(evenflow_engine
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_values.cpp
+    src/delay_effect.cpp
     src/devices.cpp
     src/durable_file.cpp
     src/effects.cpp
     src/effect_node.cpp
+    src/eq_effect.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/filter_effect.cpp
@@ -46,6 +48,7 @@ add_library(evenflow_engine
     src/metronome.cpp
     src/musical_time.cpp
     src/offline_renderer.cpp
+    src/parametric_eq_effect.cpp
     src/performance_monitor.cpp
     src/plugin_scan.cpp
     src/process.cpp

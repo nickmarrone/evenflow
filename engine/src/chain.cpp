@@ -332,7 +332,8 @@ void Chain::skip(const DestinationValues& values, const ModulationTime& time,
                  std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+        auto* const effect = std::get_if<EffectNode>(&entry);
+        if (effect != nullptr) {
             effect->skip(values, time, frames, fade_frames);
         }
     }

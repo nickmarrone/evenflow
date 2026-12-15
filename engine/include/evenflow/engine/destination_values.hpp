@@ -60,8 +60,8 @@ struct DestinationRange {
     enum class Curve : std::uint8_t {
         linear,
         volume,      // a gain, along the fader's curve (MIX-8)
-        logarithmic, // min > 0, even in ratio: min * (max / min)^travel
-        cubic,       // min + (max - min) * travel^3, for ranges starting at 0
+        logarithmic, // frequencies, times and Q, evenly in octaves
+        cubic,       // times from 0: fine at the bottom, the travel cubed
     };
 
     double min = 0.0;

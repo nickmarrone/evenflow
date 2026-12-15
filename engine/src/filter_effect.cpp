@@ -2,6 +2,8 @@
 
 #include "filter_effect.hpp"
 
+#include "dry_wet.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -52,8 +54,7 @@ constexpr double butterworth_q2_24 = 1.3065629648763766;
 FilterEffect::FilterEffect(double sample_rate, std::uint64_t seed)
     : sample_rate_(sample_rate), seed_(seed),
       fade_frames_(std::max<std::size_t>(
-          1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds)))),
-      dry_wet_(0)
+          1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds))))
 {
     lfo_template_.id = ModulatorId{seed_};
     reset();
@@ -90,7 +91,6 @@ void FilterEffect::initialize(Settings settings, const ModulationTime& time) noe
     reset_cores();
     reset_halfbands();
     envelope_ = 0.0;
-    dry_wet_.reset();
 
     lfo_current_ = {};
     lfo_current_.config = {at.lfo_waveform, at.lfo_synced, at.lfo_cycle};
@@ -597,10 +597,9 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
             wet_right = path1_right;
         }
 
-        const DryWet::Dry dry = dry_wet_.put(dry_left, dry_right, 0);
         const double mix = std::clamp(at.mix * 0.01, 0.0, 1.0);
-        left[n] = DryWet::blend(dry.left, wet_left, mix);
-        right[n] = DryWet::blend(dry.right, wet_right, mix);
+        left[n] = dry_wet_blend(dry_left, wet_left, mix);
+        right[n] = dry_wet_blend(dry_right, wet_right, mix);
 
         if (!ramp_was_settled && drive_ramp_.settled()) {
             if (drive_weight >= 1.0) {
@@ -667,7 +666,6 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     drive_ramp_ = {};
     drive_ramp_.set_target(drive_target_ ? 1.0 : 0.0, 0);
     envelope_ = 0.0;
-    dry_wet_.reset();
     reset_cores();
     reset_halfbands();
 }
@@ -734,7 +732,6 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     drive_ramp_ = {};
     last_positive_drive_gain_ = 1.0;
     envelope_ = 0.0;
-    dry_wet_.reset();
     lfo_template_ = {};
     lfo_template_.id = ModulatorId{seed_};
     lfo_current_ = {};

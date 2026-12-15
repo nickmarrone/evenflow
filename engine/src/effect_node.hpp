@@ -50,6 +50,7 @@ struct EffectNode {
     std::vector<DestinationBlock> values;
     std::vector<double> dry_left;
     std::vector<double> dry_right;
+    std::vector<double> open;
 
     // UI thread.
     void set(const EffectDevice& device) noexcept;
@@ -81,14 +82,21 @@ struct EffectNode {
     void come_in() noexcept EVENFLOW_REALTIME { playing.on.set_target(0.0, 0); }
 
 private:
-    // Whether it is switched off, and no longer fading.
+    // Whether it is switched off, no longer fading, and (if it rings out) has
+    // nothing left in it.
     [[nodiscard]] bool rests() const noexcept EVENFLOW_REALTIME
     {
-        return playing.on.settled() && playing.on.value() == 0.0;
+        if (!(playing.on.settled() && playing.on.value() == 0.0)) {
+            return false;
+        }
+        return type == nullptr || !type->rings_out || !playing.effect->rings();
     }
     // Puts a block through the effect itself, with the settings read.
     void run(const ModulationTime& time, double* left, double* right,
              std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // The same for one that rings out when off (FX-6).
+    void run_ringing(const ModulationTime& time, double* left, double* right,
+                     std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
 };
 

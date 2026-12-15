@@ -30,10 +30,10 @@ public:
     // settings, in the table's order, over the next `frames` frames: a level as a
     // gain (EffectSetting::base_of()). The first ones it is given it has at once;
     // from then on a switch or a list that changes is faded by the effect (FX-2).
+    // `time` is the tempo and transport over the same frames.
     using Settings = std::span<const DestinationBlock>;
 
-    // Puts the next `frames` frames through it, in place. `time` is the transport
-    // and rate of the first frame, for an effect whose own LFO or time follows it.
+    // Puts the next `frames` frames through it, in place.
     virtual void process(Settings settings, const ModulationTime& time, double* left,
                          double* right, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // The same over silence, while the effect does not ring: it costs next to

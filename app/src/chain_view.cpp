@@ -35,7 +35,7 @@ constexpr int midi_in_width = 270;
 constexpr int channel_width = 64;
 constexpr int effect_width = 426;
 constexpr int built_in_effect_width = 240;
-constexpr int effect_setting_width = 280;
+constexpr int effect_setting_width = 217;
 constexpr int effect_setting_label_width = 76;
 constexpr int effect_setting_now_width = 60;
 constexpr int cv_width = 300;
@@ -192,6 +192,7 @@ public:
     }
 
     [[nodiscard]] virtual int width() const = 0;
+    [[nodiscard]] virtual int height() const { return ChainView::card_height; }
     // Brings the card's text and controls up to date with the model.
     virtual void update(const ChainModel::View& view) = 0;
 
@@ -880,7 +881,7 @@ private:
     std::string plugin_;
 };
 
-// The settings of an effect that comes with Evenflow (FX-8), in two rows: a
+// The settings of an effect that comes with Evenflow (FX-8), in rows: a
 // slider, a switch or a list for each, made from the effect's table.
 class EffectSettingsCard final : public Card {
 public:
@@ -892,12 +893,15 @@ public:
             controls_.push_back(std::make_unique<Control>());
             set_up(*controls_.back(), n, effect.settings[n]);
         }
+        place(effect.settings);
     }
 
     int width() const override
     {
-        return static_cast<int>(columns()) * (effect_setting_width + gap) - gap + 2 * 6;
+        return columns_ * (effect_setting_width + gap) - gap + 2 * 6;
     }
+
+    int height() const override { return rows() * row_height + 10; }
 
     void update(const ChainModel::View& view) override
     {
@@ -913,13 +917,10 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(6, 3);
-        auto top = area.removeFromTop(row_height);
-        auto bottom = area.removeFromBottom(row_height);
         for (std::size_t n = 0; n < controls_.size(); ++n) {
-            auto& row = n < columns() ? top : bottom;
-            auto cell = row.removeFromLeft(effect_setting_width);
-            row.removeFromLeft(gap);
-            controls_[n]->area = cell;
+            controls_[n]->area = {area.getX() + cells_[n].column * (effect_setting_width + gap),
+                                  area.getY() + cells_[n].row * row_height, effect_setting_width,
+                                  row_height};
             lay_out(*controls_[n]);
         }
     }
@@ -948,7 +949,54 @@ private:
         }
     };
 
-    [[nodiscard]] std::size_t columns() const { return (controls_.size() + 1) / 2; }
+    struct Cell {
+        int row = 0;
+        int column = 0;
+    };
+
+    [[nodiscard]] int rows() const { return controls_.size() > 6 ? 3 : 2; }
+
+    // Fills the rows in the settings' order, in as few columns as hold them all
+    // with each group of settings in one row.
+    void place(const std::vector<Setting>& settings)
+    {
+        std::vector<int> groups;
+        for (const Setting& setting : settings) {
+            if (groups.empty() || setting.starts_group) {
+                groups.push_back(0);
+            }
+            ++groups.back();
+        }
+        if (groups.size() == 1) { // none are grouped: each stands alone
+            groups.assign(settings.size(), 1);
+        }
+        const int count = static_cast<int>(settings.size());
+        columns_ = (count + rows() - 1) / rows();
+        while (!fits(groups)) {
+            ++columns_;
+        }
+    }
+
+    // Places the groups in the columns there are; false when the rows run out.
+    bool fits(const std::vector<int>& groups)
+    {
+        cells_.clear();
+        Cell next;
+        for (const int size : groups) {
+            if (next.column > 0 && next.column + size > columns_) {
+                ++next.row;
+                next.column = 0;
+            }
+            if (next.row >= rows() || size > columns_) {
+                return false;
+            }
+            for (int n = 0; n < size; ++n) {
+                cells_.push_back(next);
+                ++next.column;
+            }
+        }
+        return true;
+    }
 
     void set_up(Control& control, std::size_t setting, const Setting& shown)
     {
@@ -1062,6 +1110,8 @@ private:
 
     engine::DeviceId device_;
     std::vector<std::unique_ptr<Control>> controls_;
+    std::vector<Cell> cells_; // where each control is
+    int columns_ = 1;
     std::string said_;
 };
 
@@ -1437,12 +1487,16 @@ public:
     void layout(int at_least)
     {
         int x = 1;
-        for (auto& card : cards_) {
-            card->setBounds(x, 1, card->width(), card_height);
-            x += card->width() + gap;
+        int tallest = card_height;
+        for (std::size_t n = 0; n < cards_.size(); ++n) {
+            Card& card = *cards_[n];
+            const int card_w = card.width();
+            card.setBounds(x, 1, card_w, card.height());
+            tallest = std::max(tallest, card.height());
+            x += card_w + (n + 1 < cards_.size() ? gap : 0);
         }
         empty_ = cards_.empty();
-        setSize(std::max(at_least, x), card_height + 2);
+        setSize(std::max(at_least, x), tallest + 2);
     }
 
     // Where a device's cards are: the one with this title, and those that say more

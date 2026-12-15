@@ -9,7 +9,6 @@
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
 
-#include "dry_wet.hpp"
 
 #include <array>
 #include <cstddef>
@@ -168,7 +167,6 @@ private:
     GainRamp drive_ramp_{};
 
     double envelope_ = 0.0;
-    DryWet dry_wet_{0};
 
     Lfo lfo_template_{};
     LfoVoice lfo_current_{};

@@ -44,6 +44,240 @@ constexpr std::array<EffectSetting, UtilitySetting::count> utility_settings{{
      .decimals = 1},
 }};
 
+constexpr std::array<EffectSettingChoice, EqSlope::count> eq_slopes{{
+    {.word = "24", .name = "24 dB/oct"},
+    {.word = "48", .name = "48 dB/oct"},
+}};
+
+constexpr std::array<EffectSetting, EqSetting::count> eq_settings{{
+    {.key = "low",
+     .name = "Low",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "mid",
+     .name = "Mid",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "high",
+     .name = "High",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 6.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "low_kill", .name = "Kill Low", .type = EffectSetting::Type::flag},
+    {.key = "mid_kill", .name = "Kill Mid", .type = EffectSetting::Type::flag},
+    {.key = "high_kill", .name = "Kill High", .type = EffectSetting::Type::flag},
+    {.key = "low_split",
+     .name = "Low Split",
+     .type = EffectSetting::Type::number,
+     .min = 50.0,
+     .max = 1000.0,
+     .initial = 250.0,
+     .unit = "Hz",
+     .decimals = 0,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "high_split",
+     .name = "High Split",
+     .type = EffectSetting::Type::number,
+     .min = 1000.0,
+     .max = 12000.0,
+     .initial = 2500.0,
+     .unit = "Hz",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "slope",
+     .name = "Slope",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(EqSlope::count - 1),
+     .choices = eq_slopes},
+}};
+
+constexpr std::array<EffectSettingChoice, ParametricEqTypes::count> parametric_eq_types{{
+    {.word = "bell", .name = "Bell"},
+    {.word = "low_shelf", .name = "Low Shelf"},
+    {.word = "high_shelf", .name = "High Shelf"},
+    {.word = "low_cut_12", .name = "Low Cut 12"},
+    {.word = "low_cut_24", .name = "Low Cut 24"},
+    {.word = "low_cut_48", .name = "Low Cut 48"},
+    {.word = "high_cut_12", .name = "High Cut 12"},
+    {.word = "high_cut_24", .name = "High Cut 24"},
+    {.word = "high_cut_48", .name = "High Cut 48"},
+    {.word = "notch", .name = "Notch"},
+}};
+
+constexpr std::array<EffectSettingChoice, ParametricEqSides::count> parametric_eq_sides{{
+    {.word = "both", .name = "Both"},
+    {.word = "left", .name = "Left"},
+    {.word = "right", .name = "Right"},
+    {.word = "mid", .name = "Mid"},
+    {.word = "side", .name = "Side"},
+}};
+
+#define EVENFLOW_PARAMETRIC_EQ_BAND(N, TYPE, FREQ)                                          \
+    {.key = "band" #N "_on",                                                               \
+         .name = #N " On",                                                                  \
+         .type = EffectSetting::Type::flag,                                                 \
+         .starts_group = true},                                                               \
+        {.key = "band" #N "_type",                                                          \
+         .name = #N " Type",                                                                \
+         .type = EffectSetting::Type::list,                                                 \
+         .max = static_cast<double>(ParametricEqTypes::count - 1),                          \
+         .initial = TYPE,                                                                   \
+         .choices = parametric_eq_types},                                                   \
+        {.key = "band" #N "_frequency",                                                     \
+         .name = #N " Freq",                                                                \
+         .type = EffectSetting::Type::number,                                               \
+         .min = 20.0,                                                                       \
+         .max = 20000.0,                                                                    \
+         .initial = FREQ,                                                                   \
+         .unit = "Hz",                                                                      \
+         .curve = EffectSetting::Curve::logarithmic},                                       \
+        {.key = "band" #N "_gain",                                                          \
+         .name = #N " Gain",                                                                \
+         .type = EffectSetting::Type::number,                                               \
+         .min = -18.0,                                                                      \
+         .max = 18.0,                                                                       \
+         .initial = 0.0,                                                                    \
+         .unit = "dB",                                                                      \
+         .decimals = 1},                                                                    \
+        {.key = "band" #N "_q",                                                             \
+         .name = #N " Q",                                                                   \
+         .type = EffectSetting::Type::number,                                               \
+         .min = 0.1,                                                                        \
+         .max = 18.0,                                                                       \
+         .initial = 0.71,                                                                   \
+         .decimals = 2,                                                                     \
+         .curve = EffectSetting::Curve::logarithmic},                                       \
+        {.key = "band" #N "_sides",                                                         \
+         .name = #N " Sides",                                                               \
+         .type = EffectSetting::Type::list,                                                 \
+         .max = static_cast<double>(ParametricEqSides::count - 1),                          \
+         .choices = parametric_eq_sides},
+
+constexpr std::array<EffectSetting, ParametricEqSetting::count> parametric_eq_settings{{
+    EVENFLOW_PARAMETRIC_EQ_BAND(1, 4, 30.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(2, 1, 100.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(3, 0, 250.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(4, 0, 800.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(5, 0, 2500.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(6, 0, 6000.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(7, 2, 10000.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(8, 7, 18000.0)
+    {.key = "output",
+     .name = "Output",
+     .type = EffectSetting::Type::number,
+     .min = -18.0,
+     .max = 18.0,
+     .initial = 0.0,
+     .unit = "dB",
+     .decimals = 1,
+     .starts_group = true},
+}};
+
+#undef EVENFLOW_PARAMETRIC_EQ_BAND
+
+constexpr std::array<EffectSettingChoice, DelayNote::count> delay_notes{{
+    {.word = "1/16t", .name = "1/16 triplet"},
+    {.word = "1/16", .name = "1/16"},
+    {.word = "1/8t", .name = "1/8 triplet"},
+    {.word = "1/16d", .name = "1/16 dotted"},
+    {.word = "1/8", .name = "1/8"},
+    {.word = "1/4t", .name = "1/4 triplet"},
+    {.word = "1/8d", .name = "1/8 dotted"},
+    {.word = "1/4", .name = "1/4"},
+    {.word = "5/16", .name = "5/16"},
+    {.word = "1/2t", .name = "1/2 triplet"},
+    {.word = "1/4d", .name = "1/4 dotted"},
+    {.word = "7/16", .name = "7/16"},
+    {.word = "1/2", .name = "1/2"},
+    {.word = "9/16", .name = "9/16"},
+    {.word = "5/8", .name = "5/8"},
+    {.word = "11/16", .name = "11/16"},
+    {.word = "1/2d", .name = "1/2 dotted"},
+    {.word = "13/16", .name = "13/16"},
+    {.word = "7/8", .name = "7/8"},
+    {.word = "15/16", .name = "15/16"},
+    {.word = "1/1", .name = "1/1"},
+}};
+
+constexpr std::array<EffectSettingChoice, DelayChange::count> delay_changes{{
+    {.word = "glide", .name = "Glide"},
+    {.word = "fade", .name = "Fade"},
+}};
+
+constexpr std::array<EffectSetting, DelaySetting::count> delay_settings{{
+    {.key = "synced", .name = "Sync", .type = EffectSetting::Type::flag, .initial = 1.0},
+    {.key = "linked", .name = "Link", .type = EffectSetting::Type::flag, .initial = 1.0},
+    {.key = "left_note",
+     .name = "Left Note",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(DelayNote::count - 1),
+     .initial = static_cast<double>(DelayNote::eighth_dotted),
+     .choices = delay_notes},
+    {.key = "right_note",
+     .name = "Right Note",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(DelayNote::count - 1),
+     .initial = static_cast<double>(DelayNote::eighth_dotted),
+     .choices = delay_notes},
+    {.key = "left_time",
+     .name = "Left Time",
+     .min = 1.0,
+     .max = 5000.0,
+     .initial = 250.0,
+     .unit = "ms",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "right_time",
+     .name = "Right Time",
+     .min = 1.0,
+     .max = 5000.0,
+     .initial = 250.0,
+     .unit = "ms",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "offset", .name = "Offset", .min = -33.0, .max = 33.0, .unit = "%"},
+    {.key = "change",
+     .name = "Change",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(DelayChange::count - 1),
+     .initial = static_cast<double>(DelayChange::glide),
+     .choices = delay_changes},
+    {.key = "ping_pong", .name = "Ping-pong", .type = EffectSetting::Type::flag},
+    {.key = "feedback",
+     .name = "Feedback",
+     .min = 0.0,
+     .max = 110.0,
+     .initial = 40.0,
+     .unit = "%"},
+    {.key = "low_cut", .name = "Low Cut", .type = EffectSetting::Type::flag},
+    {.key = "low_cut_frequency",
+     .name = "Low Cut Freq",
+     .min = 20.0,
+     .max = 5000.0,
+     .initial = 100.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "high_cut", .name = "High Cut", .type = EffectSetting::Type::flag},
+    {.key = "high_cut_frequency",
+     .name = "High Cut Freq",
+     .min = 200.0,
+     .max = 20000.0,
+     .initial = 8000.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "freeze",
+     .name = "Freeze",
+     .type = EffectSetting::Type::flag,
+     .ends_when_off = true},
+    {.key = "mix", .name = "Mix", .min = 0.0, .max = 100.0, .initial = 100.0, .unit = "%"},
+}};
+
 constexpr std::array<EffectSettingChoice, FilterType::count> filter_types{{
     {.word = "low_pass", .name = "Low Pass"},
     {.word = "high_pass", .name = "High Pass"},
@@ -165,11 +399,25 @@ constexpr std::array<EffectSetting, FilterSetting::count> filter_settings{{
 }};
 
 // In the order of EffectKind.
-constexpr std::array<EffectType, 2> types{{
+constexpr std::array<EffectType, 5> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
      .settings = utility_settings},
+    {.kind = EffectKind::eq,
+     .key = "eq",
+     .name = "EQ",
+     .settings = eq_settings},
+    {.kind = EffectKind::parametric_eq,
+     .key = "parametric_eq",
+     .name = "Parametric EQ",
+     .settings = parametric_eq_settings},
+    {.kind = EffectKind::delay,
+     .key = "delay",
+     .name = "Delay",
+     .settings = delay_settings,
+     .rings_out = true,
+     .mix_off_return = 30.0},
     {.kind = EffectKind::filter,
      .key = "filter",
      .name = "Filter",
@@ -249,12 +497,17 @@ std::optional<std::size_t> EffectType::setting(std::string_view wanted) const no
                : std::optional(static_cast<std::size_t>(found - settings.begin()));
 }
 
-std::vector<double> EffectType::initial() const
+std::vector<double> EffectType::initial(bool on_return) const
 {
     std::vector<double> values;
     values.reserve(settings.size());
     for (const EffectSetting& setting : settings) {
         values.push_back(setting.initial);
+    }
+    if (!on_return && mix_off_return) {
+        if (const auto mix = setting("mix")) {
+            values[*mix] = *mix_off_return;
+        }
     }
     return values;
 }

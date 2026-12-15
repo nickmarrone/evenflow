@@ -461,6 +461,136 @@ TEST_CASE("The settings of an effect that comes with Evenflow are set", "[app][F
             .empty());
 }
 
+TEST_CASE("The EQ is added with its settings and logarithmic split controls",
+          "[app][EQ-1][EQ-2][EQ-3][FX-8][UI-21]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0);
+    const auto target = rig.chain.view().target;
+    REQUIRE(rig.chain.add_effect(target, evenflow::engine::EffectKind::eq).empty());
+    const auto effect = rig.chain.view().effects.at(0);
+    CHECK(effect.built_in);
+    CHECK(effect.status.text == "EQ");
+    REQUIRE(effect.settings.size() == evenflow::engine::EqSetting::count);
+    const auto& low_split = effect.settings[evenflow::engine::EqSetting::low_split];
+    const auto& high_split = effect.settings[evenflow::engine::EqSetting::high_split];
+    CHECK(low_split.control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(high_split.control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[evenflow::engine::EqSetting::mid].control.curve
+          == ControlSpec::Curve::linear);
+    CHECK(low_split.control.unit == "Hz");
+    CHECK(low_split.value == 250.0);
+    CHECK(high_split.value == 2500.0);
+    const ControlModel low_control(low_split.control);
+    const ControlModel high_control(high_split.control);
+    CHECK(low_control.display(low_split.value) == "250 Hz");
+    CHECK(high_control.display(high_split.value) == "2.50 kHz");
+    CHECK(effect.settings[evenflow::engine::EqSetting::low].control.min_text == "-inf");
+    CHECK(effect.settings[evenflow::engine::EqSetting::slope].choices
+          == std::vector<std::string>{"24 dB/oct", "48 dB/oct"});
+}
+
+TEST_CASE("A parametric EQ is added with its 49 settings from the table",
+          "[app][FX-1][FX-8][PEQ-1][PEQ-5]")
+{
+    UtilityRig rig;
+    REQUIRE(rig.chain.add_effect(rig.target, evenflow::engine::EffectKind::parametric_eq).empty());
+    const auto effects = rig.chain.view().effects;
+    REQUIRE(effects.size() == 2);
+    const auto& effect = effects.back();
+    CHECK(effect.status.text == "Parametric EQ");
+    REQUIRE(effect.settings.size() == evenflow::engine::ParametricEqSetting::count);
+    const auto& freq =
+        effect.settings.at(evenflow::engine::ParametricEqSetting::band(
+            2, evenflow::engine::ParametricEqSetting::frequency));
+    CHECK(freq.name == "3 Freq");
+    CHECK(freq.control.unit == "Hz");
+    CHECK(freq.control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(freq.choices.empty());
+    const auto& type = effect.settings.at(
+        evenflow::engine::ParametricEqSetting::band(2, evenflow::engine::ParametricEqSetting::type));
+    CHECK(type.choices.size() == evenflow::engine::ParametricEqTypes::count);
+    CHECK(type.choices.at(1) == "Low Shelf");
+    CHECK(effect.settings.at(evenflow::engine::ParametricEqSetting::output).name == "Output");
+}
+
+TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed alike",
+          "[app][FX-1][TRK-2][TRK-3]")
+{
+    UtilityRig rig;
+    REQUIRE(rig.chain.add_effect(rig.target, choice_of(Kind::recorder_effect)).empty());
+    const auto plugin = rig.chain.view().effects.at(1);
+    CHECK_FALSE(plugin.built_in);
+    CHECK(plugin.settings.empty());
+
+    CHECK(rig.chain.move_effect(rig.target, rig.utility, 1).empty());
+    CHECK(rig.chain.view().effects.at(1).id == rig.utility);
+    CHECK(rig.chain.move_effect(rig.target, rig.utility, 0).empty());
+    CHECK(rig.chain.view().effects.at(0).id == rig.utility);
+
+    CHECK(rig.chain.set_device_enabled(rig.target, rig.utility, false).empty());
+    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
+    CHECK(rig.session.history().undo_name() == "Switch Device Off");
+
+    CHECK(rig.chain.remove_effect(rig.target, rig.utility).empty());
+    CHECK(rig.session.history().undo_name() == "Remove Effect");
+    REQUIRE(rig.chain.view().effects.size() == 1);
+    CHECK(rig.chain.view().effects.at(0).id == plugin.id);
+    CHECK_FALSE(rig.chain.remove_effect(rig.target, rig.utility).empty());
+}
+
+TEST_CASE("A delay starts at Mix 30 % off a Return, and 100 % on one",
+          "[app][FX-4][DLY-1]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0); // the Audio Track
+    const auto audio = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(audio, evenflow::engine::EffectKind::delay).empty());
+    const auto on_audio = rig.chain.view().effects.at(0);
+    CHECK(on_audio.built_in);
+    CHECK(on_audio.status.text == "Delay");
+    REQUIRE(on_audio.settings.size() == evenflow::engine::DelaySetting::count);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::mix].value == 30.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::mix].control.unit == "%");
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::synced].value == 1.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::linked].value == 1.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].value == 250.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::feedback].value == 40.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::freeze].value == 0.0);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::high_cut_frequency]
+              .control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::feedback].control.curve
+          == ControlSpec::Curve::linear);
+
+    const std::size_t sent = rig.session.grid().add_return("Echo");
+    rig.session.grid().select_track(sent);
+    const auto echo = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(echo, evenflow::engine::EffectKind::delay).empty());
+    const auto on_return = rig.chain.view().effects.at(0);
+    REQUIRE(on_return.settings.size() == evenflow::engine::DelaySetting::count);
+    CHECK(on_return.settings[evenflow::engine::DelaySetting::mix].value == 100.0);
+
+    // A setting of the delay is moved like any other effect's.
+    rig.session.grid().select_track(0);
+    CHECK(rig.chain
+              .set_effect_setting(audio, on_audio.id,
+                                  evenflow::engine::DelaySetting::left_note,
+                                  static_cast<double>(evenflow::engine::DelayNote::quarter))
+              .empty());
+    CHECK(rig.session.project()
+              .tracks()
+              .at(0)
+              .device<evenflow::engine::EffectDevice>(on_audio.id)
+              ->values[evenflow::engine::DelaySetting::left_note]
+          == static_cast<double>(evenflow::engine::DelayNote::quarter));
+}
+
 TEST_CASE("The filter's settings are shown with their choices and curves",
           "[app][FX-1][FX-8][FLT-1][FLT-2][FLT-4][FLT-5][FX-4][UI-21]")
 {
@@ -489,29 +619,4 @@ TEST_CASE("The filter's settings are shown with their choices and curves",
     CHECK(effect.settings[Setting::lfo_synced].value == 1.0);
     CHECK(effect.settings[Setting::mix].value == 100.0);
     CHECK(effect.settings[Setting::mix].control.unit == "%");
-}
-
-TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed alike",
-          "[app][FX-1][TRK-2][TRK-3]")
-{
-    UtilityRig rig;
-    REQUIRE(rig.chain.add_effect(rig.target, choice_of(Kind::recorder_effect)).empty());
-    const auto plugin = rig.chain.view().effects.at(1);
-    CHECK_FALSE(plugin.built_in);
-    CHECK(plugin.settings.empty());
-
-    CHECK(rig.chain.move_effect(rig.target, rig.utility, 1).empty());
-    CHECK(rig.chain.view().effects.at(1).id == rig.utility);
-    CHECK(rig.chain.move_effect(rig.target, rig.utility, 0).empty());
-    CHECK(rig.chain.view().effects.at(0).id == rig.utility);
-
-    CHECK(rig.chain.set_device_enabled(rig.target, rig.utility, false).empty());
-    CHECK_FALSE(rig.chain.view().effects.at(0).enabled);
-    CHECK(rig.session.history().undo_name() == "Switch Device Off");
-
-    CHECK(rig.chain.remove_effect(rig.target, rig.utility).empty());
-    CHECK(rig.session.history().undo_name() == "Remove Effect");
-    REQUIRE(rig.chain.view().effects.size() == 1);
-    CHECK(rig.chain.view().effects.at(0).id == plugin.id);
-    CHECK_FALSE(rig.chain.remove_effect(rig.target, rig.utility).empty());
 }

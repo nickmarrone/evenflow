@@ -449,15 +449,15 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     const TickPosition at =
         transport.playing() ? rate.advance(transport.start(), static_cast<std::int64_t>(first))
                             : transport.start();
-    block_time_ = {.seconds_per_frame = seconds_per_frame,
-                   .ticks_per_frame = rate.ticks_per_sample(),
-                   .tick = at.tick,
-                   .into_tick = static_cast<double>(at.fraction)
-                                / static_cast<double>(rate.fraction_denominator()),
-                   .playing = transport.playing(),
-                   .starts = transport.starts() && first == 0,
-                   .ticks_per_bar = time_signature_.ticks_per_bar()};
-    destinations_.run(frames, block_time_, ramp_frames);
+    modulation_time_ = {.seconds_per_frame = seconds_per_frame,
+                        .ticks_per_frame = rate.ticks_per_sample(),
+                        .tick = at.tick,
+                        .into_tick = static_cast<double>(at.fraction)
+                                     / static_cast<double>(rate.fraction_denominator()),
+                        .playing = transport.playing(),
+                        .starts = transport.starts() && first == 0,
+                        .ticks_per_bar = time_signature_.ticks_per_bar()};
+    destinations_.run(frames, modulation_time_, ramp_frames);
 }
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
@@ -492,7 +492,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             // silent.
             block.sounds = false;
             track.skip_sound(frames, fade_frames);
-            track.chain.skip(destinations_, block_time_, frames, fade_frames);
+            track.chain.skip(destinations_, modulation_time_, frames, fade_frames);
             track.delay.skip(frames);
             track.strip.skip(frames, hearing);
             track.playing.meter.add_silence(frames);
