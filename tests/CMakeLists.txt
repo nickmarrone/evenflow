@@ -20,6 +20,7 @@ add_executable(evenflow_tests
     app/chain_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp
+    app/compressor_model_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/engine_hand_over_test.cpp

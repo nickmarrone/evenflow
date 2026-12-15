@@ -11,8 +11,10 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <functional>
 #include <optional>
 #include <string>
@@ -186,11 +188,25 @@ public:
         // What a list is chosen from: its value is the place in here, from 0.
         std::vector<std::string> choices;
         double value = 0.0;
+        // Whether modulation can move it (FX-2): Look Ahead cannot.
+        bool modulatable = true;
         // Offsets move it, or a Range mapping sets it in place of the control
         // (MOD-5, MOD-6); and the value now, once the engine has played it.
         bool modulated = false;
         bool driven = false;
         std::optional<double> modulated_value = std::nullopt;
+    };
+
+    // How many readings the panel keeps: about 4.8 s at the chain view's 5 Hz
+    // refresh (CMP-7, S6).
+    static constexpr std::size_t compressor_history_length = 24;
+
+    // What the compressor's panel shows (CMP-7): the readings polled from the
+    // engine, and the last seconds of reduction (oldest first).
+    struct CompressorReadingsView {
+        double input_db = -std::numeric_limits<double>::infinity();
+        double reduction_db = 0.0;
+        std::vector<double> history = {};
     };
 
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
@@ -202,7 +218,10 @@ public:
         // It comes with Evenflow: `status` is its name, and it has these settings,
         // where a plugin has parameters and an editor.
         bool built_in = false;
+        engine::EffectKind kind = engine::EffectKind::utility;
         std::vector<EffectSettingView> settings = {};
+        // For a compressor: its last readings and their history.
+        std::optional<CompressorReadingsView> compressor = std::nullopt;
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).
@@ -434,6 +453,7 @@ private:
                                              const std::vector<engine::DeviceId>& crashed) const;
 
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
+    [[nodiscard]] CompressorReadingsView poll_compressor(const engine::EffectDevice& effect) const;
 
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.
@@ -462,6 +482,13 @@ private:
     [[nodiscard]] std::optional<std::string> cv_output(std::size_t index) const;
     // The track's pitch and gate device, or an id no device has.
     [[nodiscard]] engine::DeviceId pitch_gate_of(const Target& target) const;
+
+    struct ReadingHistory {
+        engine::DeviceId id{};
+        std::array<double, compressor_history_length> values{};
+        std::size_t next = 0;
+    };
+    mutable std::vector<ReadingHistory> reading_histories_;
 
     ProjectSession& session_;
     engine::Engine& engine_;

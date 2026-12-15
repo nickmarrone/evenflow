@@ -43,6 +43,9 @@ public:
 
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
+    // A logarithmic control's travel is even in ratios (S1).
+    double proportionOfLengthToValue(double proportion) override;
+    double valueToProportionOfLength(double value) override;
 
 private:
     ControlModel model_;
