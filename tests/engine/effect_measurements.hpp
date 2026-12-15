@@ -60,11 +60,11 @@ inline std::vector<double> noise(std::uint32_t seed, std::size_t frames, double 
 // One effect with its settings, as the document has them: a level in decibels.
 class MeasuredEffect {
 public:
-    MeasuredEffect(engine::EffectKind kind, double rate)
+    explicit MeasuredEffect(engine::EffectKind kind, double rate, std::uint64_t seed = 1)
         : type_(engine::effect_type(kind)),
           values_(type_.initial()),
           rate_(rate),
-          effect_(engine::make_built_in_effect(kind, rate))
+          effect_(engine::make_built_in_effect(kind, rate, seed))
     {
     }
 
@@ -86,6 +86,7 @@ public:
         moving_[setting] = std::move(value);
     }
 
+    [[nodiscard]] engine::BuiltInEffect& effect() noexcept { return *effect_; }
     [[nodiscard]] bool rings() const noexcept { return effect_->rings(); }
 
     // Runs over silence as a chain does where nothing rings, with the settings as
@@ -130,18 +131,22 @@ public:
                 }
                 count = one;
             }
-            const engine::Tempo tempo = engine::Tempo::from_bpm(bpm);
-            const double ticks_per_frame =
-                336.0 * static_cast<double>(tempo.hundredths_of_bpm()) / (25.0 * rate_);
-            const engine::ModulationTime clock_time{
+            const engine::TickRate tick_rate(static_cast<std::uint32_t>(std::lround(rate_)),
+                                             engine::Tempo::from_bpm(bpm));
+            const engine::ModulationTime time{
                 .seconds_per_frame = 1.0 / rate_,
-                .ticks_per_frame = ticks_per_frame,
-                .tick = 0,
-                .into_tick = 0.0,
+                .ticks_per_frame = tick_rate.ticks_per_sample(),
+                .tick = position_.tick,
+                .into_tick = static_cast<double>(position_.fraction)
+                             / static_cast<double>(tick_rate.fraction_denominator()),
                 .playing = playing_,
-                .starts = at == 0};
-            effect_->process(settings, clock_time, signal.left.data() + at,
+                .starts = playing_ && !started_};
+            effect_->process(settings, time, signal.left.data() + at,
                              signal.right.data() + at, count);
+            if (playing_) {
+                position_ = tick_rate.advance(position_, static_cast<std::int64_t>(count));
+            }
+            started_ = playing_;
             at += count;
         }
         return signal;
@@ -153,6 +158,8 @@ private:
     double rate_ = 48000.0;
     double tempo_ = 120.0;
     bool playing_ = true;
+    bool started_ = false;
+    engine::TickPosition position_{};
     std::map<std::size_t, std::function<double(std::size_t)>> moving_;
     std::function<double(std::size_t)> moving_tempo_;
     std::unique_ptr<engine::BuiltInEffect> effect_;

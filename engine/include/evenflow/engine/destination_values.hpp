@@ -61,6 +61,7 @@ struct DestinationRange {
         linear,
         volume,      // a gain, along the fader's curve (MIX-8)
         logarithmic, // frequencies, times and Q, evenly in octaves
+        cubic,       // times from 0: fine at the bottom, the travel cubed
     };
 
     double min = 0.0;

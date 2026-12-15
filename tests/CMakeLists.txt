@@ -83,6 +83,7 @@ add_executable(evenflow_tests
     engine/effect_document_test.cpp
     engine/effect_node_test.cpp
     engine/eq_effect_test.cpp
+    engine/filter_effect_test.cpp
     engine/utility_effect_test.cpp
     engine/parametric_eq_effect_test.cpp
     engine/effect_playback_test.cpp

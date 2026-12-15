@@ -685,13 +685,22 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
 {
     using Type = engine::EffectSetting::Type;
     const bool level = setting.type == Type::decibels;
-    return {.min = level ? MixerModel::volume_floor_db : setting.min,
-            .max = setting.max,
-            .default_value = control_from_effect_setting(setting, setting.initial),
-            .unit = std::string(setting.unit),
-            .decimals = setting.decimals,
-            .min_text = level ? "-inf" : "",
-            .logarithmic = setting.logarithmic};
+    ControlSpec spec{.min = level ? MixerModel::volume_floor_db : setting.min,
+                     .max = setting.max,
+                     .default_value = control_from_effect_setting(setting, setting.initial),
+                     .unit = std::string(setting.unit),
+                     .decimals = setting.decimals,
+                     .min_text = level ? "-inf" : ""};
+    switch (setting.curve) {
+    case engine::EffectSetting::Curve::linear: break;
+    case engine::EffectSetting::Curve::logarithmic:
+        spec.curve = ControlSpec::Curve::logarithmic;
+        break;
+    case engine::EffectSetting::Curve::cubic:
+        spec.curve = ControlSpec::Curve::cubic;
+        break;
+    }
+    return spec;
 }
 
 double ChainModel::control_from_effect_setting(const engine::EffectSetting& setting,

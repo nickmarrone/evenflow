@@ -455,7 +455,8 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
                         .into_tick = static_cast<double>(at.fraction)
                                      / static_cast<double>(rate.fraction_denominator()),
                         .playing = transport.playing(),
-                        .starts = transport.starts() && first == 0};
+                        .starts = transport.starts() && first == 0,
+                        .ticks_per_bar = time_signature_.ticks_per_bar()};
     destinations_.run(frames, modulation_time_, ramp_frames);
 }
 

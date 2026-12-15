@@ -83,9 +83,9 @@ struct Rig {
     {
         left.assign(frames, level);
         right.assign(frames, level);
-        node.process(values, evenflow::engine::ModulationTime{}, left.data(), right.data(), frames,
-                     fade_frames);
+        node.process(values, time, left.data(), right.data(), frames, fade_frames);
     }
+    ModulationTime time{.seconds_per_frame = 1.0 / 48000.0, .playing = true};
     [[nodiscard]] bool all(double level) const
     {
         const auto is = [level](double sample) { return sample == level; };

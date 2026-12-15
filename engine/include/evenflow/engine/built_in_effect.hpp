@@ -9,9 +9,11 @@
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -45,8 +47,10 @@ public:
     virtual void reset() noexcept EVENFLOW_REALTIME = 0;
 };
 
-// UI thread; allocates. One for a device of this rate.
+// UI thread; allocates. One for a device of this rate, seeded by the device's
+// id so that its random LFO values are the device's own.
 [[nodiscard]] std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind,
-                                                                  double sample_rate);
+                                                                  double sample_rate,
+                                                                  std::uint64_t seed = 0);
 
 } // namespace evenflow::engine

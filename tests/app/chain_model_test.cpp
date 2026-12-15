@@ -474,9 +474,12 @@ TEST_CASE("The EQ is added with its settings and logarithmic split controls",
     REQUIRE(effect.settings.size() == evenflow::engine::EqSetting::count);
     const auto& low_split = effect.settings[evenflow::engine::EqSetting::low_split];
     const auto& high_split = effect.settings[evenflow::engine::EqSetting::high_split];
-    CHECK(low_split.control.logarithmic);
-    CHECK(high_split.control.logarithmic);
-    CHECK_FALSE(effect.settings[evenflow::engine::EqSetting::mid].control.logarithmic);
+    CHECK(low_split.control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(high_split.control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[evenflow::engine::EqSetting::mid].control.curve
+          == ControlSpec::Curve::linear);
     CHECK(low_split.control.unit == "Hz");
     CHECK(low_split.value == 250.0);
     CHECK(high_split.value == 2500.0);
@@ -504,7 +507,8 @@ TEST_CASE("A parametric EQ is added with its 49 settings from the table",
             2, evenflow::engine::ParametricEqSetting::frequency));
     CHECK(freq.name == "3 Freq");
     CHECK(freq.control.unit == "Hz");
-    CHECK(freq.control.logarithmic);
+    CHECK(freq.control.curve
+          == ControlSpec::Curve::logarithmic);
     CHECK(freq.choices.empty());
     const auto& type = effect.settings.at(
         evenflow::engine::ParametricEqSetting::band(2, evenflow::engine::ParametricEqSetting::type));
@@ -556,10 +560,13 @@ TEST_CASE("A delay starts at Mix 30 % off a Return, and 100 % on one",
     CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].value == 250.0);
     CHECK(on_audio.settings[evenflow::engine::DelaySetting::feedback].value == 40.0);
     CHECK(on_audio.settings[evenflow::engine::DelaySetting::freeze].value == 0.0);
-    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].control.logarithmic);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::left_time].control.curve
+          == ControlSpec::Curve::logarithmic);
     CHECK(on_audio.settings[evenflow::engine::DelaySetting::high_cut_frequency]
-              .control.logarithmic);
-    CHECK_FALSE(on_audio.settings[evenflow::engine::DelaySetting::feedback].control.logarithmic);
+              .control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(on_audio.settings[evenflow::engine::DelaySetting::feedback].control.curve
+          == ControlSpec::Curve::linear);
 
     const std::size_t sent = rig.session.grid().add_return("Echo");
     rig.session.grid().select_track(sent);
@@ -582,4 +589,34 @@ TEST_CASE("A delay starts at Mix 30 % off a Return, and 100 % on one",
               .device<evenflow::engine::EffectDevice>(on_audio.id)
               ->values[evenflow::engine::DelaySetting::left_note]
           == static_cast<double>(evenflow::engine::DelayNote::quarter));
+}
+
+TEST_CASE("The filter's settings are shown with their choices and curves",
+          "[app][FX-1][FX-8][FLT-1][FLT-2][FLT-4][FLT-5][FX-4][UI-21]")
+{
+    Rig rig;
+    rig.session.grid().select_track(0);
+    const auto target = rig.chain.view().target;
+    REQUIRE(rig.chain.add_effect(target, evenflow::engine::EffectKind::filter).empty());
+    const auto effect = rig.chain.view().effects.at(0);
+    CHECK(effect.built_in);
+    CHECK(effect.status.text == "Filter");
+    REQUIRE(effect.settings.size() == evenflow::engine::FilterSetting::count);
+    using Setting = evenflow::engine::FilterSetting;
+    CHECK(effect.settings[Setting::type].choices
+          == std::vector<std::string>{"Low Pass", "High Pass", "Band Pass", "Notch"});
+    CHECK(effect.settings[Setting::slope].choices
+          == std::vector<std::string>{"12 dB/oct", "24 dB/oct"});
+    CHECK(effect.settings[Setting::slope].value == 1.0);
+    CHECK(effect.settings[Setting::frequency].control.unit == "Hz");
+    CHECK(effect.settings[Setting::frequency].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[Setting::attack].control.curve == ControlSpec::Curve::cubic);
+    CHECK(effect.settings[Setting::lfo_rate].control.curve
+          == ControlSpec::Curve::logarithmic);
+    CHECK(effect.settings[Setting::lfo_waveform].choices.size() == 6);
+    CHECK(effect.settings[Setting::lfo_cycle].choices.size() == 22);
+    CHECK(effect.settings[Setting::lfo_synced].value == 1.0);
+    CHECK(effect.settings[Setting::mix].value == 100.0);
+    CHECK(effect.settings[Setting::mix].control.unit == "%");
 }

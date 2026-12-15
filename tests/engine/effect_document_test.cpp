@@ -100,7 +100,7 @@ TEST_CASE("Every effect's table says what each setting can be", "[engine][FX-1][
             // Its whole range can be modulated.
             const DestinationRange range = setting.range();
             CHECK((range.curve == DestinationRange::Curve::logarithmic)
-                  == setting.logarithmic);
+                  == (setting.curve == EffectSetting::Curve::logarithmic));
             CHECK_THAT(range.value_at(0.0), WithinAbs(setting.base_of(setting.min), 1e-12));
             CHECK_THAT(range.value_at(1.0), WithinAbs(setting.base_of(setting.max), 1e-9));
         }
@@ -328,12 +328,12 @@ TEST_CASE("The parametric EQ's table has its bands and choices",
     const EffectSetting& frequency =
         type.settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
     CHECK(frequency.unit == "Hz");
-    CHECK(frequency.logarithmic);
+    CHECK(frequency.curve == EffectSetting::Curve::logarithmic);
     CHECK(frequency.min == 20.0);
     CHECK(frequency.max == 20000.0);
     CHECK(frequency.range().curve == DestinationRange::Curve::logarithmic);
     const EffectSetting& q = type.settings[ParametricEqSetting::band(0, ParametricEqSetting::q)];
-    CHECK(q.logarithmic);
+    CHECK(q.curve == EffectSetting::Curve::logarithmic);
     CHECK(q.range().curve == DestinationRange::Curve::logarithmic);
     CHECK(q.min == 0.1);
     CHECK(q.max == 18.0);
@@ -553,4 +553,114 @@ TEST_CASE("Every setting of the delay is a Destination", "[engine][FX-2][DLY-1][
     CHECK_THAT(document, ContainsSubstring("\"setting\": \"left_time\""));
     CHECK_THAT(document, ContainsSubstring("\"setting\": \"mix\""));
     CHECK(same(reopened(project), project));
+}
+
+TEST_CASE("A filter starts open, at 24 dB per octave, with its LFO synced",
+          "[engine][FLT-1][FLT-2][FLT-3][FLT-4][FLT-5][FX-4]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::filter));
+    const std::vector<double> values =
+        project.track(track).device<EffectDevice>(effect)->values;
+    CHECK(values.size() == FilterSetting::count);
+    CHECK(values[FilterSetting::type] == static_cast<double>(FilterType::low_pass));
+    CHECK(values[FilterSetting::slope] == static_cast<double>(FilterSlope::twenty_four));
+    CHECK(values[FilterSetting::frequency] == 20000.0);
+    CHECK(values[FilterSetting::resonance] == 0.0);
+    CHECK(values[FilterSetting::drive] == 0.0);
+    CHECK(values[FilterSetting::envelope] == 0.0);
+    CHECK(values[FilterSetting::attack] == 5.0);
+    CHECK(values[FilterSetting::release] == 150.0);
+    CHECK(values[FilterSetting::lfo] == 0.0);
+    CHECK(values[FilterSetting::lfo_waveform] == 0.0);
+    CHECK(values[FilterSetting::lfo_synced] == 1.0);
+    CHECK(values[FilterSetting::lfo_cycle] == 18.0);
+    CHECK(values[FilterSetting::lfo_rate] == 1.0);
+    CHECK(values[FilterSetting::lfo_phase] == 0.0);
+    CHECK(values[FilterSetting::mix] == 100.0);
+    const EffectType& type = effect_type(EffectKind::filter);
+    CHECK(type.key == "filter");
+    CHECK(type.name == "Filter");
+    CHECK(type.settings.size() == FilterSetting::count);
+}
+
+TEST_CASE("The filter's settings are named and checked in the document",
+          "[engine][PRJ-2][PRJ-3][FLT-1][FLT-2][FLT-3][FLT-4][FLT-5][FX-4]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::filter));
+    const auto set = [&](std::size_t setting, double value) {
+        project.set_effect_setting(track, effect, setting, value);
+    };
+    set(FilterSetting::type, static_cast<double>(FilterType::band_pass));
+    set(FilterSetting::slope, static_cast<double>(FilterSlope::twelve));
+    set(FilterSetting::frequency, 800.0);
+    set(FilterSetting::resonance, 60.0);
+    set(FilterSetting::drive, 6.0);
+    set(FilterSetting::envelope, -2.0);
+    set(FilterSetting::attack, 20.0);
+    set(FilterSetting::release, 200.0);
+    set(FilterSetting::lfo, 1.5);
+    set(FilterSetting::lfo_waveform, 5.0);
+    set(FilterSetting::lfo_synced, 0.0);
+    set(FilterSetting::lfo_cycle, 13.0);
+    set(FilterSetting::lfo_rate, 3.0);
+    set(FilterSetting::lfo_phase, 90.0);
+    set(FilterSetting::mix, 50.0);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"effect\": \"filter\""));
+    CHECK_THAT(document, ContainsSubstring("\"type\": \"band_pass\""));
+    CHECK_THAT(document, ContainsSubstring("\"slope\": \"12\""));
+    CHECK_THAT(document, ContainsSubstring("\"frequency\": 800"));
+    CHECK_THAT(document, ContainsSubstring("\"lfo_waveform\": \"random\""));
+    CHECK_THAT(document, ContainsSubstring("\"lfo_synced\": false"));
+    CHECK_THAT(document, ContainsSubstring("\"lfo_cycle\": \"1/4\""));
+    CHECK_THAT(document, ContainsSubstring("\"mix\": 50"));
+    CHECK(same(reopened(project), project));
+
+    const Project before = project;
+    CHECK_THROWS_AS(set(FilterSetting::frequency, 19.0), std::invalid_argument);
+    CHECK_THROWS_AS(set(FilterSetting::frequency, 20001.0), std::invalid_argument);
+    CHECK_THROWS_AS(set(FilterSetting::type, 4.0), std::invalid_argument);
+    CHECK_THROWS_AS(set(FilterSetting::lfo_waveform, 0.5), std::invalid_argument);
+    CHECK_THROWS_AS(set(FilterSetting::mix, 101.0), std::invalid_argument);
+    CHECK(same(project, before));
+
+    const auto refused = [&](const std::string& from, const std::string& to,
+                             const std::string& message) {
+        INFO(to);
+        CHECK_THROWS_WITH(
+            read_project_document(changed(document, from, to), project.folder()),
+            ContainsSubstring(message));
+    };
+    refused("\"filter\"", "\"gadget\"", "there is no effect \"gadget\"");
+    refused("\"band_pass\"", "\"sideways\"", "\"type\" has no choice \"sideways\"");
+    refused("\"12\"", "\"18\"", "\"slope\" has no choice \"18\"");
+}
+
+TEST_CASE("Every setting of the filter is a Destination", "[engine][FX-2][FLT-1][FLT-5]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::filter));
+    const ModulatorId lfo = project.add_lfo(track);
+    for (std::size_t n = 0; n < FilterSetting::count; ++n) {
+        const EffectSettingDestination destination{.device = effect, .setting = n};
+        const EffectSetting& setting = effect_type(EffectKind::filter).settings[n];
+        const AmountId amount = project.add_offset(lfo, destination, 0.5);
+        CHECK(project.effect_setting(destination) == &setting);
+        if (setting.type == EffectSetting::Type::number) {
+            project.set_amount_range(amount, setting.min, setting.max);
+        }
+    }
+    CHECK(same(reopened(project), project));
+    // The frequency is logarithmic and the envelope's times are cubic.
+    CHECK(effect_type(EffectKind::filter).settings[FilterSetting::frequency].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(effect_type(EffectKind::filter).settings[FilterSetting::attack].range().curve
+          == DestinationRange::Curve::cubic);
+    CHECK(effect_type(EffectKind::filter).settings[FilterSetting::lfo_rate].range().curve
+          == DestinationRange::Curve::logarithmic);
 }

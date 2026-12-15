@@ -24,6 +24,7 @@ add_library(evenflow_engine
     src/eq_effect.cpp
     src/engine.cpp
     src/file_tempo.cpp
+    src/filter_effect.cpp
     src/high_quality_voice.cpp
     src/instrument_notes.cpp
     src/pitch_gate_voice.cpp

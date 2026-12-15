@@ -20,6 +20,7 @@ double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIM
     case Curve::linear:
         return part;
     case Curve::volume:
+    case Curve::cubic:
         return std::cbrt(part);
     case Curve::logarithmic:
         if (!(min > 0.0) || !(max > min)) {
@@ -41,6 +42,8 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         return min + travel * (max - min);
     case Curve::volume:
         return volume_gain_at(travel, max);
+    case Curve::cubic:
+        return min + (max - min) * travel * travel * travel;
     case Curve::logarithmic:
         if (!(travel > 0.0)) {
             return min; // NaN too
@@ -63,6 +66,8 @@ double DestinationRange::travel_of_setting(double setting) const noexcept
         return (setting - min) / (max - min);
     case Curve::volume:
         return volume_travel(setting, max);
+    case Curve::cubic:
+        return std::cbrt((setting - min) / (max - min));
     case Curve::logarithmic:
         if (!(min > 0.0) || !(max > min)) {
             return (setting - min) / (max - min);

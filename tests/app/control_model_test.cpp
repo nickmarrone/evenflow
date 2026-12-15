@@ -226,9 +226,9 @@ TEST_CASE("A logarithmic control keeps its skew when the spec changes", "[app][U
     ControlSpec spec = frequency();
     spec.min = 20.0;
     spec.max = 20000.0;
-    spec.logarithmic = true;
+    spec.curve = ControlSpec::Curve::logarithmic;
     const ControlModel skewed(spec);
-    CHECK(skewed.spec().logarithmic);
+    CHECK(skewed.spec().curve == ControlSpec::Curve::logarithmic);
     // The travel at the middle is the geometric mean, not the arithmetic one.
     CHECK(skewed.display(2000.0) == "2.00 kHz");
     // Typing still parses with a prefix, as before.
@@ -277,9 +277,9 @@ TEST_CASE("A frequency of a thousand hertz and up is shown in kHz", "[app][UI-21
 
     // A logarithmic control keeps the same words and range.
     ControlSpec log = frequency();
-    log.logarithmic = true;
+    log.curve = ControlSpec::Curve::logarithmic;
     ControlModel curved(log);
-    CHECK(curved.spec().logarithmic);
+    CHECK(curved.spec().curve == ControlSpec::Curve::logarithmic);
     CHECK(curved.set_text("250"));
     CHECK(curved.display() == "250.0 Hz");
 }

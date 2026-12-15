@@ -32,7 +32,8 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
         settings.push_back(destinations.add(EffectSettingDestination{device.id, n},
                                             table[n].range()));
     }
-    playing.effect = make_built_in_effect(device.effect, device_rate);
+    playing.effect = make_built_in_effect(device.effect, device_rate,
+                                          static_cast<std::uint64_t>(device.id));
     set(device);
 }
 

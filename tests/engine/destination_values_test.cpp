@@ -1223,3 +1223,21 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
     CHECK(delay.settings[DelaySetting::offset].range().curve
           == DestinationRange::Curve::linear);
 }
+
+TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
+          "[engine][MOD-1][FX-2]")
+{
+    const DestinationRange range{.min = 0.0,
+                                 .max = 5000.0,
+                                 .curve = DestinationRange::Curve::cubic};
+    CHECK(range.value_at(0.0) == 0.0);
+    CHECK(range.value_at(1.0) == Approx(5000.0));
+    CHECK(range.value_at(0.5) == Approx(625.0));
+    for (const double travel : {0.0, 0.1, 0.25, 0.5, 0.9, 1.0}) {
+        INFO("travel " << travel);
+        CHECK(range.travel_of(range.value_at(travel)) == Approx(travel).margin(1e-12));
+    }
+    CHECK(range.travel_of_setting(0.0) == 0.0);
+    CHECK(range.travel_of_setting(5000.0) == Approx(1.0));
+    CHECK(range.setting_at(0.5) == Approx(625.0));
+}
