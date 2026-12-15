@@ -22,6 +22,9 @@ struct ControlSpec {
     // The value is a MIDI note, shown by its name ("C4") and typed as that or
     // as its number.
     bool notes = false;
+    // The control is even in ratios from `min` > 0 to `max`, as for a
+    // frequency, a time or a Q.
+    bool logarithmic = false;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

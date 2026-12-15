@@ -191,6 +191,7 @@ public:
         bool modulated = false;
         bool driven = false;
         std::optional<double> modulated_value = std::nullopt;
+        bool starts_row = false;
     };
 
     // An audio effect on the track: a plugin, or one that comes with Evenflow.

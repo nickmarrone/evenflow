@@ -43,12 +43,100 @@ constexpr std::array<EffectSetting, UtilitySetting::count> utility_settings{{
      .decimals = 1},
 }};
 
+constexpr std::array<EffectSettingChoice, ParametricEqTypes::count> parametric_eq_types{{
+    {.word = "bell", .name = "Bell"},
+    {.word = "low_shelf", .name = "Low Shelf"},
+    {.word = "high_shelf", .name = "High Shelf"},
+    {.word = "low_cut_12", .name = "Low Cut 12"},
+    {.word = "low_cut_24", .name = "Low Cut 24"},
+    {.word = "low_cut_48", .name = "Low Cut 48"},
+    {.word = "high_cut_12", .name = "High Cut 12"},
+    {.word = "high_cut_24", .name = "High Cut 24"},
+    {.word = "high_cut_48", .name = "High Cut 48"},
+    {.word = "notch", .name = "Notch"},
+}};
+
+constexpr std::array<EffectSettingChoice, ParametricEqSides::count> parametric_eq_sides{{
+    {.word = "both", .name = "Both"},
+    {.word = "left", .name = "Left"},
+    {.word = "right", .name = "Right"},
+    {.word = "mid", .name = "Mid"},
+    {.word = "side", .name = "Side"},
+}};
+
+#define EVENFLOW_PARAMETRIC_EQ_BAND(N, TYPE, FREQ)                                          \
+    {.key = "band" #N "_on",                                                               \
+         .name = #N " On",                                                                  \
+         .type = EffectSetting::Type::flag,                                                 \
+         .starts_row = true},                                                               \
+        {.key = "band" #N "_type",                                                          \
+         .name = #N " Type",                                                                \
+         .type = EffectSetting::Type::list,                                                 \
+         .max = static_cast<double>(ParametricEqTypes::count - 1),                          \
+         .initial = TYPE,                                                                   \
+         .choices = parametric_eq_types},                                                   \
+        {.key = "band" #N "_frequency",                                                     \
+         .name = #N " Freq",                                                                \
+         .type = EffectSetting::Type::number,                                               \
+         .min = 20.0,                                                                       \
+         .max = 20000.0,                                                                    \
+         .initial = FREQ,                                                                   \
+         .unit = "Hz",                                                                      \
+         .logarithmic = true},                                                              \
+        {.key = "band" #N "_gain",                                                          \
+         .name = #N " Gain",                                                                \
+         .type = EffectSetting::Type::number,                                               \
+         .min = -18.0,                                                                      \
+         .max = 18.0,                                                                       \
+         .initial = 0.0,                                                                    \
+         .unit = "dB",                                                                      \
+         .decimals = 1},                                                                    \
+        {.key = "band" #N "_q",                                                             \
+         .name = #N " Q",                                                                   \
+         .type = EffectSetting::Type::number,                                               \
+         .min = 0.1,                                                                        \
+         .max = 18.0,                                                                       \
+         .initial = 0.71,                                                                   \
+         .decimals = 2,                                                                     \
+         .logarithmic = true},                                                              \
+        {.key = "band" #N "_sides",                                                         \
+         .name = #N " Sides",                                                               \
+         .type = EffectSetting::Type::list,                                                 \
+         .max = static_cast<double>(ParametricEqSides::count - 1),                          \
+         .choices = parametric_eq_sides},
+
+constexpr std::array<EffectSetting, ParametricEqSetting::count> parametric_eq_settings{{
+    EVENFLOW_PARAMETRIC_EQ_BAND(1, 4, 30.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(2, 1, 100.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(3, 0, 250.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(4, 0, 800.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(5, 0, 2500.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(6, 0, 6000.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(7, 2, 10000.0)
+    EVENFLOW_PARAMETRIC_EQ_BAND(8, 7, 18000.0)
+    {.key = "output",
+     .name = "Output",
+     .type = EffectSetting::Type::number,
+     .min = -18.0,
+     .max = 18.0,
+     .initial = 0.0,
+     .unit = "dB",
+     .decimals = 1,
+     .starts_row = true},
+}};
+
+#undef EVENFLOW_PARAMETRIC_EQ_BAND
+
 // In the order of EffectKind.
-constexpr std::array<EffectType, 1> types{{
+constexpr std::array<EffectType, 2> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
      .settings = utility_settings},
+    {.kind = EffectKind::parametric_eq,
+     .key = "parametric_eq",
+     .name = "Parametric EQ",
+     .settings = parametric_eq_settings},
 }};
 
 std::string shown(double value)
@@ -76,7 +164,10 @@ DestinationRange EffectSetting::range() const noexcept
     case Type::list:
         return DestinationRange::stepped(0.0, max, choices.size());
     case Type::number:
-        break;
+        return {.min = min,
+                .max = max,
+                .curve = logarithmic && min > 0.0 ? DestinationRange::Curve::logarithmic
+                                                   : DestinationRange::Curve::linear};
     }
     return {.min = min, .max = max};
 }

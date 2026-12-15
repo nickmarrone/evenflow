@@ -53,9 +53,13 @@ TEST_CASE("A value set outside the range is clamped into it", "[app][UI-21]")
 TEST_CASE("A control shows its value and unit", "[app][UI-21]")
 {
     ControlModel model(frequency());
-    CHECK(model.display() == "1000.0 Hz");
+    CHECK(model.display() == "1.00 kHz");
     model.set_value(440.26);
     CHECK(model.display() == "440.3 Hz");
+    model.set_value(250.0);
+    CHECK(model.display() == "250.0 Hz");
+    model.set_value(2500.0);
+    CHECK(model.display() == "2.50 kHz");
 
     ControlModel percent({.min = 0.0, .max = 100.0, .default_value = 50.0, .unit = "%",
                           .decimals = 0});
@@ -194,6 +198,22 @@ TEST_CASE("A control's lowest value can be shown and typed as a word", "[app][UI
     // Without it, "-inf" is not a value, as before.
     ControlModel plain(gain());
     CHECK_FALSE(plain.set_text("-inf"));
+}
+
+TEST_CASE("A logarithmic control keeps its skew when the spec changes", "[app][UI-21][FX-2]")
+{
+    ControlModel model(frequency());
+    ControlSpec spec = frequency();
+    spec.min = 20.0;
+    spec.max = 20000.0;
+    spec.logarithmic = true;
+    const ControlModel skewed(spec);
+    CHECK(skewed.spec().logarithmic);
+    // The travel at the middle is the geometric mean, not the arithmetic one.
+    CHECK(skewed.display(2000.0) == "2.00 kHz");
+    // Typing still parses with a prefix, as before.
+    CHECK(model.set_text("2.5k"));
+    CHECK(model.value() == Catch::Approx(2500.0));
 }
 
 TEST_CASE("A control of a note shows its name, and takes a name or a number", "[app][UI-21]")

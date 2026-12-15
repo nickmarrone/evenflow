@@ -7,8 +7,30 @@
 
 namespace evenflow::engine {
 
+namespace {
+
+bool has_logarithmic_span(const DestinationRange& range) noexcept
+{
+    return range.curve == DestinationRange::Curve::logarithmic && range.min > 0.0
+           && range.max > range.min;
+}
+
+} // namespace
+
 double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIME
 {
+    if (has_logarithmic_span(*this)) {
+        if (!(value > 0.0)) {
+            return 0.0; // NaN too
+        }
+        if (value <= min) {
+            return 0.0;
+        }
+        if (value >= max) {
+            return 1.0;
+        }
+        return std::log(value / min) / std::log(max / min);
+    }
     const double part = (value - min) / (max - min);
     if (!(part > 0.0)) {
         return 0.0; // NaN too
@@ -25,12 +47,33 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         const auto gaps = static_cast<double>(steps - 1);
         travel = std::round(travel * gaps) / gaps;
     }
-    return curve == Curve::volume ? volume_gain_at(travel, max) : min + travel * (max - min);
+    if (curve == Curve::volume) {
+        return volume_gain_at(travel, max);
+    }
+    if (has_logarithmic_span(*this)) {
+        if (!(travel > 0.0)) {
+            return min;
+        }
+        if (travel >= 1.0) {
+            return max;
+        }
+        return min * std::pow(max / min, travel);
+    }
+    return min + travel * (max - min);
 }
 
 double DestinationRange::travel_of_setting(double setting) const noexcept
 {
-    return curve == Curve::volume ? volume_travel(setting, max) : (setting - min) / (max - min);
+    if (curve == Curve::volume) {
+        return volume_travel(setting, max);
+    }
+    if (has_logarithmic_span(*this)) {
+        if (!(setting > 0.0)) {
+            return 0.0;
+        }
+        return std::log(setting / min) / std::log(max / min);
+    }
+    return (setting - min) / (max - min);
 }
 
 double DestinationRange::setting_at(double travel) const noexcept

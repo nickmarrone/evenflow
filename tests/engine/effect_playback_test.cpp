@@ -81,6 +81,10 @@ struct Song {
     {
         return project.add_device(to, EffectDevice::of(EffectKind::utility));
     }
+    DeviceId add_effect(TrackId to, EffectKind kind)
+    {
+        return project.add_device(to, EffectDevice::of(kind));
+    }
     void play()
     {
         engine.update(project);
@@ -131,19 +135,20 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
 {
     for (const Place& place : places) {
         INFO(place.name);
-        RenderedChannels heard[2];
-        for (const bool with : {false, true}) {
-            Song song(noise());
-            const TrackId at = place.make(song);
-            if (with) {
-                (void)song.add_utility(at);
-                (void)song.add_utility(at);
+        for (const EffectKind kind : {EffectKind::utility, EffectKind::parametric_eq}) {
+            RenderedChannels heard[2];
+            for (const bool with : {false, true}) {
+                Song song(noise());
+                const TrackId at = place.make(song);
+                if (with) {
+                    (void)song.add_effect(at, kind);
+                }
+                song.play();
+                heard[with ? 1 : 0] = song.render(9600);
             }
-            song.play();
-            heard[with ? 1 : 0] = song.render(9600);
+            CHECK(heard[0] == heard[1]);
+            CHECK(largest_step(heard[0]) > 0.01f);
         }
-        CHECK(heard[0] == heard[1]);
-        CHECK(largest_step(heard[0]) > 0.01f);
     }
 }
 
@@ -207,6 +212,51 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
     const RenderedChannels heard = song.render(settled_after);
     CHECK(std::abs(static_cast<double>(heard[0].back()) - before) > 0.1);
     CHECK(largest_step(heard) < 0.005f);
+}
+
+TEST_CASE("A parametric EQ works in a chain and follows its controls",
+          "[engine][FX-1][FX-2][PEQ-1][PEQ-5][MIX-7]")
+{
+    Channels tone(2, std::vector<float>(48000));
+    for (std::size_t n = 0; n < tone[0].size(); ++n) {
+        const float sample =
+            0.4f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 500.0
+                                               * static_cast<double>(n) / 48000.0));
+        tone[0][n] = sample;
+        tone[1][n] = sample;
+    }
+    Song song(tone);
+    const DeviceId eq = song.add_effect(song.track, EffectKind::parametric_eq);
+    const auto band = [&](std::size_t index, double value) {
+        const auto field = static_cast<ParametricEqSetting::Field>(index);
+        song.project.set_effect_setting(
+            song.track, eq, ParametricEqSetting::band(2, field), value);
+    };
+    band(ParametricEqSetting::on, 1.0);
+    band(ParametricEqSetting::type, double(ParametricEqTypes::bell));
+    band(ParametricEqSetting::frequency, 500.0);
+    band(ParametricEqSetting::gain, 12.0);
+    band(ParametricEqSetting::q, 1.0);
+    song.play();
+    const RenderedChannels before = song.render(settled_after);
+    const auto rms = [](const std::vector<float>& side) {
+        double sum = 0.0;
+        const std::size_t count = std::min<std::size_t>(side.size(), 2400);
+        for (std::size_t n = side.size() - count; n < side.size(); ++n) {
+            sum += static_cast<double>(side[n]) * static_cast<double>(side[n]);
+        }
+        return std::sqrt(sum / static_cast<double>(count));
+    };
+    const double boosted = rms(before[0]);
+    band(ParametricEqSetting::gain, -12.0);
+    song.engine.update_mixer(song.project);
+    const RenderedChannels heard = song.render(settled_after);
+    const double cut = rms(heard[0]);
+    CHECK(boosted > 0.1);
+    CHECK(cut < boosted * 0.5);
+    // The sine's own largest step at 500 Hz, with the +12 dB boost, is about
+    // 0.1; a click would be much larger.
+    CHECK(largest_step(heard) < 0.2f);
 }
 
 TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")

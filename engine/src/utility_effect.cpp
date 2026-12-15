@@ -121,12 +121,4 @@ void UtilityEffect::reset() noexcept EVENFLOW_REALTIME
     right_ = {};
 }
 
-std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double sample_rate)
-{
-    switch (kind) {
-    case EffectKind::utility: break;
-    }
-    return std::make_unique<UtilityEffect>(sample_rate);
-}
-
 } // namespace evenflow::engine

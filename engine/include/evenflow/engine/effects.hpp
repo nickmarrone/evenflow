@@ -20,7 +20,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility };
+enum class EffectKind : std::uint8_t { utility, parametric_eq };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -46,6 +46,10 @@ struct EffectSetting {
     double initial = 0.0;
     std::string_view unit{};
     int decimals = 0; // shown
+    bool logarithmic = false; // evenly in ratios, from `min` > 0 to `max`
+    // Starts a new row in a card of many controls, with the settings after it
+    // until the next one that does.
+    bool starts_row = false;
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.
@@ -91,6 +95,54 @@ struct UtilitySides {
     static constexpr std::size_t right = 2;
     static constexpr std::size_t swapped = 3;
     static constexpr std::size_t mono = 4;
+    static constexpr std::size_t count = 5;
+};
+
+// The parametric EQ's settings (PEQ-1..5): eight bands, each with six
+// settings, then Output.
+struct ParametricEqSetting {
+    enum Field : std::size_t {
+        on = 0,
+        type = 1,
+        frequency = 2,
+        gain = 3,
+        q = 4,
+        sides = 5,
+        fields = 6,
+    };
+    static constexpr std::size_t band_count = 8;
+    static constexpr std::size_t output = band_count * fields;
+    static constexpr std::size_t count = output + 1;
+    [[nodiscard]] static constexpr std::size_t band(std::size_t n, Field field) noexcept
+    {
+        return n * fields + static_cast<std::size_t>(field);
+    }
+};
+
+// What each band's Type can be (PEQ-2), as the setting's values are.
+struct ParametricEqTypes {
+    static constexpr std::size_t bell = 0;
+    static constexpr std::size_t low_shelf = 1;
+    static constexpr std::size_t high_shelf = 2;
+    static constexpr std::size_t low_cut_12 = 3;
+    static constexpr std::size_t low_cut_24 = 4;
+    static constexpr std::size_t low_cut_48 = 5;
+    static constexpr std::size_t high_cut_12 = 6;
+    static constexpr std::size_t high_cut_24 = 7;
+    static constexpr std::size_t high_cut_48 = 8;
+    static constexpr std::size_t notch = 9;
+    static constexpr std::size_t count = 10;
+};
+
+// What a band's Sides can be (PEQ-4), as the setting's values are.
+struct ParametricEqSides {
+    enum Value : std::size_t {
+        both = 0,
+        left = 1,
+        right = 2,
+        mid = 3,
+        side = 4,
+    };
     static constexpr std::size_t count = 5;
 };
 

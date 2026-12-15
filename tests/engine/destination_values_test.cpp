@@ -4,6 +4,7 @@
 // (ADR 0010), tested without rendering any audio.
 
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/effects.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -161,6 +162,33 @@ TEST_CASE("Offsets add to the Base Value as fractions of the range", "[engine][M
     }
     REQUIRE(one.values.modulated(volume).has_value());
     CHECK(*one.values.modulated(volume) == values.back());
+}
+
+TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
+          "[engine][MOD-2][FX-2]")
+{
+    const EffectSetting& frequency =
+        effect_type(EffectKind::parametric_eq)
+            .settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    One one(frequency.range(), 1000.0, {lfo(1, 50.0)}, {offset(1, 1, 0.2)});
+    const std::vector<double> values = one.run(1000);
+    const double base_travel =
+        std::log(1000.0 / frequency.min) / std::log(frequency.max / frequency.min);
+    const double span = std::log(frequency.max / frequency.min);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const double travel = base_travel + 0.2 * sine(50.0, n);
+        const double wanted = frequency.min * std::exp(span * travel);
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(wanted).margin(1e-8));
+        // An offset moves it by the same number of octaves at any frequency.
+        const double octaves = std::log2(values[n]);
+        const double next_travel = base_travel + 0.2 * sine(50.0, n + 1);
+        const double next = frequency.min * std::exp(span * next_travel);
+        CHECK(std::log2(next) - octaves
+              == Approx(0.2 * span / std::log(2.0)
+                        * (sine(50.0, n + 1) - sine(50.0, n)))
+                     .margin(1e-8));
+    }
 }
 
 TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8]")
@@ -1101,6 +1129,31 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
         INFO("frame " << n);
         CHECK(after[n] == Approx(n < 11 ? 0.0 : 5.0).margin(1e-12));
     }
+}
+
+TEST_CASE("A logarithmic range is even in ratios", "[engine][MOD-3][FX-2]")
+{
+    const DestinationRange frequency{.min = 20.0,
+                                     .max = 20000.0,
+                                     .curve = DestinationRange::Curve::logarithmic};
+    // 20 Hz * 1000 is 20000 Hz, so the middle of the travel is sqrt(1000) times
+    // 20 Hz, and each octave is the same part of the travel.
+    CHECK(frequency.value_at(0.0) == 20.0);
+    CHECK(frequency.value_at(1.0) == 20000.0);
+    CHECK(frequency.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)));
+    const double octave = std::log(2.0) / std::log(1000.0);
+    for (int n = 0; n < 9; ++n) {
+        CHECK(frequency.travel_of(20.0 * std::pow(2.0, n))
+              == Approx(static_cast<double>(n) * octave).margin(1e-12));
+    }
+    CHECK(frequency.travel_of(150.0) == Approx(frequency.travel_of_setting(150.0)));
+    CHECK(frequency.setting_at(frequency.travel_of(150.0)) == Approx(150.0));
+    CHECK(frequency.travel_of_setting(150.0)
+          == Approx(std::log(150.0 / 20.0) / std::log(20000.0 / 20.0)));
+    // Values outside the range clamp, and NaN is the bottom.
+    CHECK(frequency.travel_of(10.0) == 0.0);
+    CHECK(frequency.travel_of(30000.0) == 1.0);
+    CHECK(frequency.travel_of(std::nan("")) == 0.0);
 }
 
 TEST_CASE("A setting of the document is found on the travel and back",

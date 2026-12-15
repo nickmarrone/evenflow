@@ -892,6 +892,37 @@ public:
             controls_.push_back(std::make_unique<Control>());
             set_up(*controls_.back(), n, effect.settings[n]);
         }
+        const std::size_t count = effect.settings.size();
+        const std::size_t columns = (count + 1) / 2;
+        bool grouped = false;
+        for (const auto& setting : effect.settings) {
+            grouped = grouped || setting.starts_row;
+        }
+        if (!grouped) {
+            for (std::size_t n = 0; n < count; ++n) {
+                row_of_.push_back(n < columns ? 0 : 1);
+                col_of_.push_back(n < columns ? n : n - columns);
+            }
+        } else {
+            std::size_t row = 0;
+            std::size_t column = 0;
+            for (std::size_t n = 0; n < count;) {
+                std::size_t end = n + 1;
+                while (end < count && !effect.settings[end].starts_row) {
+                    ++end;
+                }
+                const std::size_t size = end - n;
+                if (column != 0 && column + size > columns) {
+                    ++row;
+                    column = 0;
+                }
+                for (std::size_t k = 0; k < size; ++k) {
+                    row_of_.push_back(row);
+                    col_of_.push_back(column++);
+                }
+                n = end;
+            }
+        }
     }
 
     int width() const override
@@ -915,10 +946,11 @@ public:
         auto area = getLocalBounds().reduced(6, 3);
         auto top = area.removeFromTop(row_height);
         auto bottom = area.removeFromBottom(row_height);
-        for (std::size_t n = 0; n < controls_.size(); ++n) {
-            auto& row = n < columns() ? top : bottom;
-            auto cell = row.removeFromLeft(effect_setting_width);
-            row.removeFromLeft(gap);
+        for (std::size_t n = 0; n < controls_.size() && n < row_of_.size(); ++n) {
+            const int x = getLocalBounds().getX() + 6
+                          + static_cast<int>(col_of_[n]) * (effect_setting_width + gap);
+            const int y = (row_of_[n] == 0 ? top.getY() : bottom.getY());
+            const juce::Rectangle<int> cell{x, y, effect_setting_width, row_height};
             controls_[n]->area = cell;
             lay_out(*controls_[n]);
         }
@@ -1062,6 +1094,8 @@ private:
 
     engine::DeviceId device_;
     std::vector<std::unique_ptr<Control>> controls_;
+    std::vector<std::size_t> row_of_;
+    std::vector<std::size_t> col_of_;
     std::string said_;
 };
 

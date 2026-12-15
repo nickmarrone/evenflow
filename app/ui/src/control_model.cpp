@@ -160,7 +160,12 @@ std::string ControlModel::display(double value) const
     if (!spec_.min_text.empty() && value <= spec_.min) {
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
-    const int decimals = std::clamp(spec_.decimals, 0, 9);
+    std::string unit = spec_.unit;
+    if (spec_.unit == "Hz" && std::abs(value) >= 1000.0) {
+        value /= 1000.0;
+        unit = "kHz";
+    }
+    const int decimals = std::clamp(spec_.unit == "Hz" && unit == "kHz" ? 2 : spec_.decimals, 0, 9);
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.
     const int length = std::snprintf(nullptr, 0, "%.*f", decimals, value);
@@ -174,7 +179,7 @@ std::string ControlModel::display(double value) const
     if (text.find_first_not_of("-0.") == std::string::npos && text.front() == '-') {
         text.erase(0, 1);
     }
-    return text + gap_before(spec_.unit) + spec_.unit;
+    return text + gap_before(unit) + unit;
 }
 
 } // namespace evenflow::app
