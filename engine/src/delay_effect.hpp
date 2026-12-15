@@ -69,7 +69,14 @@ private:
                  std::array<double, 2>& out) const noexcept
         EVENFLOW_REALTIME;
     void initialize(const Values& values, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double effective_time(std::size_t side) const noexcept EVENFLOW_REALTIME;
+    // The time a side has, or is fading to.
+    [[nodiscard]] double settling_time(std::size_t side) const noexcept EVENFLOW_REALTIME;
+    void set_fade_mode(bool fade) noexcept EVENFLOW_REALTIME;
+    void set_freeze(bool freeze) noexcept EVENFLOW_REALTIME;
+    // What a side wrote so many frames ago.
+    [[nodiscard]] double sample_back(std::size_t side, std::size_t frames) const noexcept
+        EVENFLOW_REALTIME;
+    void forget_sound() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double read_delay(std::size_t side, double delay) const noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] double read_integer(std::size_t side, double delay) const noexcept
@@ -94,6 +101,10 @@ private:
 
     std::array<std::vector<double>, 2> line_;
     std::size_t position_ = 0;
+    // How many of the frames before `position_` were written since the lines were
+    // last forgotten. Those before them count as silence: clearing seven seconds
+    // would take too long for one block.
+    std::size_t known_ = 0;
     std::uint64_t now_ = 0;
     bool initialized_ = false;
     bool fade_mode_ = false;
@@ -113,7 +124,6 @@ private:
     std::array<bool, 2> high_running_{};
     std::array<bool, 2> has_loud_{};
     std::array<std::uint64_t, 2> last_loud_{};
-    bool has_nonzero_ = false;
 };
 
 } // namespace evenflow::engine

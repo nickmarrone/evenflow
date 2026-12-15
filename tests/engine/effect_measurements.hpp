@@ -88,6 +88,17 @@ public:
 
     [[nodiscard]] bool rings() const noexcept { return effect_->rings(); }
 
+    // Runs over silence as a chain does where nothing rings, with the settings as
+    // they are set.
+    void skip(std::size_t frames)
+    {
+        std::vector<engine::DestinationBlock> settings(values_.size());
+        for (std::size_t s = 0; s < settings.size(); ++s) {
+            settings[s].value = type_.settings[s].base_of(values_[s]);
+        }
+        effect_->skip(settings, {.seconds_per_frame = 1.0 / rate_, .playing = playing_}, frames);
+    }
+
     [[nodiscard]] StereoSignal run(StereoSignal signal)
     {
         static constexpr std::size_t blocks[] = {64, 1, 480, 17, 256};

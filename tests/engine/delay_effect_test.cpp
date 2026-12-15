@@ -15,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -574,6 +576,94 @@ TEST_CASE("Changing the delay's switches and lists makes no click",
         CHECK(largest_step(out.left) < 0.01);
         CHECK(largest_step(out.right) < 0.01);
     }
+}
+
+TEST_CASE("A switch changed while the delay's time still moves makes no click",
+          "[engine][FX-2][DLY-2][DLY-6][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    // A tone, so that a jump to another time is heard as one.
+    constexpr double hz = 200.0;
+    constexpr double level = 0.25;
+    const double moves = 2.0 * std::numbers::pi * hz / rate * level;
+    const auto ms = [rate](double milliseconds) {
+        return static_cast<std::size_t>(std::lround(milliseconds * rate / 1000.0));
+    };
+    const double change = GENERATE(static_cast<double>(DelayChange::glide),
+                                   static_cast<double>(DelayChange::fade));
+    const double other = change == static_cast<double>(DelayChange::glide)
+                             ? static_cast<double>(DelayChange::fade)
+                             : static_cast<double>(DelayChange::glide);
+    const std::vector<std::vector<std::pair<std::size_t, double>>> presses{
+        {{Setting::freeze, 1.0}},
+        {{Setting::freeze, 1.0}, {Setting::freeze, 0.0}},
+        {{Setting::freeze, 1.0}, {Setting::freeze, 0.0}, {Setting::freeze, 1.0}},
+        {{Setting::change, other}},
+        {{Setting::change, other}, {Setting::change, change}},
+    };
+    for (std::size_t which = 0; which < presses.size(); ++which) {
+        INFO("rate " << rate << ", change " << change << ", presses " << which);
+        MeasuredEffect delay(EffectKind::delay, rate);
+        set_free(delay, 100.0);
+        delay.set(Setting::change, change);
+        delay.set(Setting::feedback, 0.0);
+        const std::vector<double> in = sine(hz, rate, ms(1000.0), level);
+        std::vector<double> out;
+        std::size_t at = 0;
+        const auto play = [&](std::size_t frames) {
+            const auto from = in.begin() + static_cast<std::ptrdiff_t>(at);
+            const std::vector<double> part(from, from + static_cast<std::ptrdiff_t>(frames));
+            const StereoSignal heard = delay.run({.left = part, .right = part});
+            out.insert(out.end(), heard.left.begin(), heard.left.end());
+            at += frames;
+        };
+        play(ms(400.0));
+        // Half a cycle away, where a jump would be largest.
+        set_free(delay, 102.5);
+        play(ms(20.0));
+        for (const auto& [setting, value] : presses[which]) {
+            delay.set(setting, value);
+            play(ms(4.0));
+        }
+        play(ms(200.0));
+        const std::vector<double> after(out.begin() + static_cast<std::ptrdiff_t>(ms(300.0)),
+                                        out.end());
+        // A fade of 10 ms between two times adds a little to what the tone does.
+        CHECK(largest_step(after) < 2.0 * moves);
+    }
+}
+
+TEST_CASE("What a delay forgot is never heard again", "[engine][FX-5][TEST-6]")
+{
+    constexpr double rate = 8000.0;
+    MeasuredEffect delay(EffectKind::delay, rate);
+    set_free(delay, 5000.0);
+    delay.set(Setting::feedback, 0.0);
+    const std::vector<double> burst = noise(41, 8000);
+    (void)delay.run({.left = burst, .right = burst});
+    CHECK(delay.rings());
+    delay.skip(64);
+    CHECK_FALSE(delay.rings());
+    // Longer than the lines hold, so that each read passes where the burst was.
+    const StereoSignal out = delay.run(silence(rate, 80000));
+    CHECK(peak(out.left, 0, out.left.size()) == 0.0);
+    CHECK(peak(out.right, 0, out.right.size()) == 0.0);
+}
+
+TEST_CASE("A frozen delay rests once nothing is in it", "[engine][FX-5][DLY-6][TEST-6]")
+{
+    constexpr double rate = 48000.0;
+    MeasuredEffect delay(EffectKind::delay, rate);
+    set_free(delay, 10.0);
+    delay.set(Setting::freeze, 1.0);
+    (void)delay.run(silence(rate, 4800));
+    CHECK_FALSE(delay.rings());
+
+    delay.set(Setting::freeze, 0.0);
+    (void)delay.run({.left = noise(42, 4800), .right = noise(43, 4800)});
+    delay.set(Setting::freeze, 1.0);
+    (void)delay.run(silence(rate, 480000));
+    CHECK(delay.rings());
 }
 
 TEST_CASE("A decaying delay tail is finite, cheap and goes quiet",

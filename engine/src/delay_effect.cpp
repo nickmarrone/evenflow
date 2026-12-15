@@ -152,21 +152,71 @@ void DelayEffect::initialize(const Values& values, double ticks_per_frame) noexc
     initialized_ = true;
 }
 
-double DelayEffect::effective_time(std::size_t side) const noexcept EVENFLOW_REALTIME
+double DelayEffect::settling_time(std::size_t side) const noexcept EVENFLOW_REALTIME
 {
-    if (freeze_on_) {
-        return frozen_time_[side];
-    }
     const TimeState& state = times_[side];
-    if (fade_mode_) {
-        if (state.fading && fade_frames_ > 0) {
-            const double share =
-                static_cast<double>(state.fade_pos) / static_cast<double>(fade_frames_);
-            return (1.0 - share) * state.active + share * state.next;
-        }
-        return state.active;
+    if (state.fading) {
+        return state.next;
     }
-    return state.glide;
+    return fade_mode_ ? state.active : state.glide;
+}
+
+void DelayEffect::set_fade_mode(bool fade) noexcept EVENFLOW_REALTIME
+{
+    if (fade == fade_mode_) {
+        return;
+    }
+    for (TimeState& state : times_) {
+        // A fade that runs goes on to its end, and leaves both times where it ends.
+        if (!state.fading) {
+            const double now = fade_mode_ ? state.active : state.glide;
+            state.glide = now;
+            state.active = now;
+        }
+    }
+    fade_mode_ = fade;
+}
+
+void DelayEffect::set_freeze(bool freeze) noexcept EVENFLOW_REALTIME
+{
+    if (freeze == freeze_on_) {
+        return;
+    }
+    // Pressed again before the last one is gone, or let go before it is all there,
+    // it goes back the way it came: the loop and the time beside it both still sound.
+    if (freeze) {
+        if (freeze_share_.settled() && freeze_share_.value() == 0.0) {
+            for (std::size_t side = 0; side < 2; ++side) {
+                frozen_time_[side] = std::clamp(std::round(settling_time(side)),
+                                                min_delay_samples_, max_delay_samples_);
+            }
+        }
+    } else if (freeze_share_.settled()) {
+        for (std::size_t side = 0; side < 2; ++side) {
+            times_[side] = {.glide = frozen_time_[side],
+                            .active = frozen_time_[side],
+                            .next = frozen_time_[side],
+                            .fade_pos = 0,
+                            .fading = false};
+        }
+    }
+    freeze_on_ = freeze;
+}
+
+double DelayEffect::sample_back(std::size_t side, std::size_t frames) const noexcept
+    EVENFLOW_REALTIME
+{
+    return frames <= known_ ? line_[side][(position_ - frames) & mask_] : 0.0;
+}
+
+void DelayEffect::forget_sound() noexcept EVENFLOW_REALTIME
+{
+    known_ = 0;
+    has_loud_ = {};
+    low_ = {};
+    high_ = {};
+    low_running_ = {};
+    high_running_ = {};
 }
 
 double DelayEffect::read_delay(std::size_t side, double delay) const noexcept EVENFLOW_REALTIME
@@ -174,17 +224,16 @@ double DelayEffect::read_delay(std::size_t side, double delay) const noexcept EV
     if (!(delay >= 1.0)) {
         delay = 1.0;
     }
-    const std::vector<double>& line = line_[side];
     const double whole_double = std::floor(delay);
     const double fraction = delay - whole_double;
     const auto whole = static_cast<std::size_t>(whole_double);
     if (fraction == 0.0) {
-        return line[(position_ - whole) & mask_];
+        return sample_back(side, whole);
     }
-    const double p0 = line[(position_ - whole) & mask_];
-    const double p1 = line[(position_ - (whole + 1)) & mask_];
-    const double pm1 = line[(position_ - (whole - 1)) & mask_];
-    const double p2 = line[(position_ - (whole + 2)) & mask_];
+    const double p0 = sample_back(side, whole);
+    const double p1 = sample_back(side, whole + 1);
+    const double pm1 = sample_back(side, whole - 1);
+    const double p2 = sample_back(side, whole + 2);
     const double t = fraction;
     const double t2 = t * t;
     const double t3 = t2 * t;
@@ -203,7 +252,7 @@ double DelayEffect::read_integer(std::size_t side, double delay) const noexcept 
     if (whole < 1) {
         whole = 1;
     }
-    return line_[side][(position_ - whole) & mask_];
+    return sample_back(side, whole);
 }
 
 double DelayEffect::shape_filters(std::size_t side, double input, double low_mix,
@@ -289,7 +338,7 @@ void DelayEffect::advance_time(std::size_t side, double target, std::size_t fram
         return;
     }
     TimeState& state = times_[side];
-    if (!fade_mode_) {
+    if (!fade_mode_ && !state.fading) {
         if (state.glide == target) {
             return;
         }
@@ -304,7 +353,7 @@ void DelayEffect::advance_time(std::size_t side, double target, std::size_t fram
     std::size_t left = frames;
     while (left > 0) {
         if (!state.fading) {
-            if (state.active == target) {
+            if (!fade_mode_ || state.active == target) {
                 break;
             }
             state.fading = true;
@@ -316,6 +365,7 @@ void DelayEffect::advance_time(std::size_t side, double target, std::size_t fram
         left -= step;
         if (state.fade_pos >= fade_frames_) {
             state.active = state.next;
+            state.glide = state.next;
             state.fading = false;
             state.fade_pos = 0;
         }
@@ -354,42 +404,10 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         if (!steady) {
             load(values, settings, n);
         }
-        const bool desired_fade = values.change >= 0.5;
-        if (desired_fade != fade_mode_) {
-            double effective[2]{};
-            for (std::size_t side = 0; side < 2; ++side) {
-                effective[side] = effective_time(side);
-            }
-            fade_mode_ = desired_fade;
-            for (std::size_t side = 0; side < 2; ++side) {
-                times_[side] = {.glide = effective[side],
-                                .active = effective[side],
-                                .next = effective[side],
-                                .fade_pos = 0,
-                                .fading = false};
-            }
-        }
-        std::array<double, 2> target{};
-        targets(values, time.ticks_per_frame, target);
+        set_fade_mode(values.change >= 0.5);
+        targets(values, time.ticks_per_frame, targets_);
         const bool desired_freeze = values.freeze >= 0.5;
-        if (desired_freeze != freeze_on_) {
-            if (desired_freeze) {
-                for (std::size_t side = 0; side < 2; ++side) {
-                    frozen_time_[side] = std::clamp(std::round(effective_time(side)),
-                                                    min_delay_samples_, max_delay_samples_);
-                }
-                freeze_on_ = true;
-            } else {
-                for (std::size_t side = 0; side < 2; ++side) {
-                    times_[side] = {.glide = frozen_time_[side],
-                                    .active = frozen_time_[side],
-                                    .next = frozen_time_[side],
-                                    .fade_pos = 0,
-                                    .fading = false};
-                }
-                freeze_on_ = false;
-            }
-        }
+        set_freeze(desired_freeze);
         ping_pong_share_.set_target(values.ping_pong >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
         low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
         high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
@@ -420,9 +438,6 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
             }
             line_[0][position_] = write_l;
             line_[1][position_] = write_r;
-            if (write_l != 0.0 || write_r != 0.0) {
-                has_nonzero_ = true;
-            }
             if (std::abs(write_l) > loud_write) {
                 has_loud_[0] = true;
                 last_loud_[0] = now_;
@@ -432,6 +447,7 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
                 last_loud_[1] = now_;
             }
             position_ = (position_ + 1) & mask_;
+            known_ = std::min(known_ + 1, ring_size_);
             ++now_;
             left[n] = dry_wet_blend(in_l, wet_l, mix);
             right[n] = dry_wet_blend(in_r, wet_r, mix);
@@ -445,26 +461,25 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
 
         auto normal_read = [&](std::size_t side) noexcept EVENFLOW_REALTIME {
             TimeState& state = times_[side];
-            if (freeze_on_) {
-                return read_delay(side, effective_time(side));
-            }
-            if (!fade_mode_) {
-                if (state.glide != target[side]) {
-                    const double step =
-                        state.glide + (target[side] - state.glide) * glide_alpha_;
-                    state.glide = std::abs(target[side] - step) <= glide_snap ? target[side] : step;
+            // Frozen, the time stays where it is, but for a fade that runs.
+            const double wanted = freeze_on_ ? settling_time(side) : targets_[side];
+            if (!fade_mode_ && !state.fading) {
+                if (state.glide != wanted) {
+                    const double step = state.glide + (wanted - state.glide) * glide_alpha_;
+                    state.glide = std::abs(wanted - step) <= glide_snap ? wanted : step;
                 }
                 return read_delay(side, state.glide);
             }
-            if (!state.fading && state.active != target[side]) {
+            if (!state.fading && state.active != wanted) {
                 state.fading = true;
-                state.next = target[side];
+                state.next = wanted;
                 state.fade_pos = 0;
             }
             if (state.fading) {
                 ++state.fade_pos;
                 if (state.fade_pos >= fade_frames_) {
                     state.active = state.next;
+                    state.glide = state.next;
                     state.fading = false;
                     return read_delay(side, state.active);
                 }
@@ -580,9 +595,6 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         }
         line_[0][position_] = write_l;
         line_[1][position_] = write_r;
-        if (write_l != 0.0 || write_r != 0.0) {
-            has_nonzero_ = true;
-        }
         if (std::abs(write_l) > loud_write) {
             has_loud_[0] = true;
             last_loud_[0] = now_;
@@ -592,6 +604,7 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
             last_loud_[1] = now_;
         }
         position_ = (position_ + 1) & mask_;
+        known_ = std::min(known_ + 1, ring_size_);
         ++now_;
         left[n] = dry_wet_blend(in_l, wet_l, mix);
         right[n] = dry_wet_blend(in_r, wet_r, mix);
@@ -609,42 +622,10 @@ void DelayEffect::skip(Settings settings, const ModulationTime& time,
     if (!initialized_) {
         initialize(values, time.ticks_per_frame);
     }
-    const bool desired_fade = values.change >= 0.5;
-    if (desired_fade != fade_mode_) {
-        double effective[2]{};
-        for (std::size_t side = 0; side < 2; ++side) {
-            effective[side] = effective_time(side);
-        }
-        fade_mode_ = desired_fade;
-        for (std::size_t side = 0; side < 2; ++side) {
-            times_[side] = {.glide = effective[side],
-                            .active = effective[side],
-                            .next = effective[side],
-                            .fade_pos = 0,
-                            .fading = false};
-        }
-    }
-    std::array<double, 2> target{};
-    targets(values, time.ticks_per_frame, target);
+    set_fade_mode(values.change >= 0.5);
+    targets(values, time.ticks_per_frame, targets_);
     const bool desired_freeze = values.freeze >= 0.5;
-    if (desired_freeze != freeze_on_) {
-        if (desired_freeze) {
-            for (std::size_t side = 0; side < 2; ++side) {
-                frozen_time_[side] = std::clamp(std::round(effective_time(side)),
-                                                min_delay_samples_, max_delay_samples_);
-            }
-            freeze_on_ = true;
-        } else {
-            for (std::size_t side = 0; side < 2; ++side) {
-                times_[side] = {.glide = frozen_time_[side],
-                                .active = frozen_time_[side],
-                                .next = frozen_time_[side],
-                                .fade_pos = 0,
-                                .fading = false};
-            }
-            freeze_on_ = false;
-        }
-    }
+    set_freeze(desired_freeze);
     ping_pong_share_.set_target(values.ping_pong >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
     low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
     high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
@@ -655,18 +636,9 @@ void DelayEffect::skip(Settings settings, const ModulationTime& time,
     high_cut_mix_.advance(frames);
     freeze_share_.advance(frames);
     input_open_.advance(frames);
-    advance_time(0, target[0], frames);
-    advance_time(1, target[1], frames);
-    low_ = {};
-    high_ = {};
-    low_running_ = {};
-    high_running_ = {};
-    if (has_nonzero_) {
-        std::fill(line_[0].begin(), line_[0].end(), 0.0);
-        std::fill(line_[1].begin(), line_[1].end(), 0.0);
-        has_nonzero_ = false;
-        has_loud_ = {};
-    }
+    advance_time(0, targets_[0], frames);
+    advance_time(1, targets_[1], frames);
+    forget_sound(); // what is left is below -120 dBFS
     position_ = (position_ + frames) & mask_;
     now_ += frames;
 }
@@ -675,9 +647,6 @@ bool DelayEffect::rings() const noexcept EVENFLOW_REALTIME
 {
     if (!initialized_) {
         return false;
-    }
-    if (freeze_on_ || !freeze_share_.settled()) {
-        return true;
     }
     if (now_ == 0) {
         return false;
@@ -701,9 +670,7 @@ bool DelayEffect::rings() const noexcept EVENFLOW_REALTIME
 
 void DelayEffect::reset() noexcept EVENFLOW_REALTIME
 {
-    for (std::vector<double>& line : line_) {
-        std::fill(line.begin(), line.end(), 0.0);
-    }
+    forget_sound();
     position_ = 0;
     now_ = 0;
     initialized_ = false;
@@ -717,13 +684,7 @@ void DelayEffect::reset() noexcept EVENFLOW_REALTIME
     high_cut_mix_ = {};
     freeze_share_ = {};
     input_open_ = {};
-    low_ = {};
-    high_ = {};
-    low_running_ = {};
-    high_running_ = {};
-    has_loud_ = {};
     last_loud_ = {};
-    has_nonzero_ = false;
 }
 
 } // namespace evenflow::engine
