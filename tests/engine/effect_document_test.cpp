@@ -9,6 +9,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -24,6 +25,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
+using Catch::Approx;
 
 namespace {
 
@@ -308,6 +310,99 @@ TEST_CASE("A document with an Amount on a setting that is not there is refused",
             read_project_document(changed(document, from, to), fixture.project.folder()),
             ContainsSubstring(message));
     }
+}
+
+TEST_CASE("The parametric EQ's table has its bands and choices",
+          "[engine][PEQ-1][PEQ-2][PEQ-4][PEQ-5]")
+{
+    const EffectType& type = effect_type(EffectKind::parametric_eq);
+    CHECK(type.key == "parametric_eq");
+    CHECK(type.name == "Parametric EQ");
+    REQUIRE(type.settings.size() == ParametricEqSetting::count);
+    CHECK(type.settings.size() == 49);
+    CHECK(type.setting("band1_on") == ParametricEqSetting::band(0, ParametricEqSetting::on));
+    CHECK(type.setting("band8_sides") == ParametricEqSetting::band(7, ParametricEqSetting::sides));
+    CHECK(type.setting("output") == ParametricEqSetting::output);
+    const EffectSetting& frequency =
+        type.settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    CHECK(frequency.unit == "Hz");
+    CHECK(frequency.logarithmic);
+    CHECK(frequency.min == 20.0);
+    CHECK(frequency.max == 20000.0);
+    CHECK(frequency.range().curve == DestinationRange::Curve::logarithmic);
+    const EffectSetting& q = type.settings[ParametricEqSetting::band(0, ParametricEqSetting::q)];
+    CHECK(q.logarithmic);
+    CHECK(q.range().curve == DestinationRange::Curve::logarithmic);
+    CHECK(q.min == 0.1);
+    CHECK(q.max == 18.0);
+    CHECK(q.initial == Catch::Approx(0.71));
+    const EffectSetting& type_setting =
+        type.settings[ParametricEqSetting::band(0, ParametricEqSetting::type)];
+    REQUIRE(type_setting.choices.size() == ParametricEqTypes::count);
+    CHECK(type_setting.choices[0].word == "bell");
+    CHECK(type_setting.choices[1].word == "low_shelf");
+    CHECK(type_setting.choices[4].word == "low_cut_24");
+    CHECK(type_setting.choices[7].word == "high_cut_24");
+    CHECK(type_setting.choices[9].name == "Notch");
+    const EffectSetting& sides =
+        type.settings[ParametricEqSetting::band(0, ParametricEqSetting::sides)];
+    REQUIRE(sides.choices.size() == ParametricEqSides::count);
+    CHECK(sides.choices[0].word == "both");
+    CHECK(sides.choices[3].word == "mid");
+    CHECK(type.settings[ParametricEqSetting::output].unit == "dB");
+    CHECK(type.settings[ParametricEqSetting::output].min == -18.0);
+    CHECK(type.settings[ParametricEqSetting::output].max == 18.0);
+}
+
+TEST_CASE("A parametric EQ is saved with its settings and its defaults",
+          "[engine][PRJ-2][PRJ-3][PEQ-1][PEQ-2][PEQ-4][PEQ-5]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId effect = project.add_device(track, EffectDevice::of(EffectKind::parametric_eq));
+    const auto set = [&](std::size_t setting, double value) {
+        project.set_effect_setting(track, effect, setting, value);
+    };
+    set(ParametricEqSetting::band(2, ParametricEqSetting::on), 1.0);
+    set(ParametricEqSetting::band(2, ParametricEqSetting::type),
+        double(ParametricEqTypes::low_shelf));
+    set(ParametricEqSetting::band(2, ParametricEqSetting::frequency), 1200.0);
+    set(ParametricEqSetting::band(2, ParametricEqSetting::gain), -4.5);
+    set(ParametricEqSetting::band(2, ParametricEqSetting::q), 2.0);
+    set(ParametricEqSetting::band(2, ParametricEqSetting::sides),
+        double(ParametricEqSides::mid));
+    set(ParametricEqSetting::output, 3.0);
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring("\"effect\": \"parametric_eq\""));
+    CHECK_THAT(document, ContainsSubstring("\"band1_type\": \"low_cut_24\""));
+    CHECK_THAT(document, ContainsSubstring("\"band3_frequency\": 1200"));
+    CHECK_THAT(document, ContainsSubstring("\"band3_gain\": -4.5"));
+    CHECK_THAT(document, ContainsSubstring("\"band3_sides\": \"mid\""));
+    CHECK_THAT(document, ContainsSubstring("\"output\": 3"));
+    CHECK(same(reopened(project), project));
+
+    const auto refused = [&](const std::string& from, const std::string& to,
+                             const std::string& message) {
+        INFO(to);
+        CHECK_THROWS_WITH(
+            read_project_document(changed(document, from, to), project.folder()),
+            ContainsSubstring(message));
+    };
+    refused("\"band3_sides\": \"mid\"", "\"band3_sides\": \"outside\"",
+            "\"band3_sides\" has no choice \"outside\"");
+    refused("\"band3_frequency\": 1200", "\"band3_frequency\": 21000",
+            "\"band3_frequency\" must be from 20 to 20000");
+    refused("\"output\": 3", "\"output\": 19", "\"output\" must be from -18 to 18");
+
+    // Settings left out take their defaults (PEQ-3).
+    std::string minimal = changed(document, "\"band3_type\": \"low_shelf\", ", "");
+    minimal = changed(minimal, "\"band3_frequency\": 1200, ", "");
+    const Project opened = read_project_document(minimal, project.folder());
+    const EffectDevice& device = *opened.track(track).device<EffectDevice>(effect);
+    CHECK(device.values[ParametricEqSetting::band(2, ParametricEqSetting::type)]
+          == double(ParametricEqTypes::bell));
+    CHECK(device.values[ParametricEqSetting::band(2, ParametricEqSetting::frequency)]
+          == 250.0);
 }
 
 TEST_CASE("The engine's copy of a Project takes the settings of effects with the mixer's",

@@ -217,6 +217,51 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
     CHECK(largest_step(heard) < 0.005f);
 }
 
+TEST_CASE("A parametric EQ works in a chain and follows its controls",
+          "[engine][FX-1][FX-2][PEQ-1][PEQ-5][MIX-7]")
+{
+    Channels tone(2, std::vector<float>(48000));
+    for (std::size_t n = 0; n < tone[0].size(); ++n) {
+        const float sample =
+            0.4f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 500.0
+                                               * static_cast<double>(n) / 48000.0));
+        tone[0][n] = sample;
+        tone[1][n] = sample;
+    }
+    Song song(tone);
+    const DeviceId eq = song.add_effect(song.track, EffectKind::parametric_eq);
+    const auto band = [&](std::size_t index, double value) {
+        const auto field = static_cast<ParametricEqSetting::Field>(index);
+        song.project.set_effect_setting(
+            song.track, eq, ParametricEqSetting::band(2, field), value);
+    };
+    band(ParametricEqSetting::on, 1.0);
+    band(ParametricEqSetting::type, double(ParametricEqTypes::bell));
+    band(ParametricEqSetting::frequency, 500.0);
+    band(ParametricEqSetting::gain, 12.0);
+    band(ParametricEqSetting::q, 1.0);
+    song.play();
+    const RenderedChannels before = song.render(settled_after);
+    const auto rms = [](const std::vector<float>& side) {
+        double sum = 0.0;
+        const std::size_t count = std::min<std::size_t>(side.size(), 2400);
+        for (std::size_t n = side.size() - count; n < side.size(); ++n) {
+            sum += static_cast<double>(side[n]) * static_cast<double>(side[n]);
+        }
+        return std::sqrt(sum / static_cast<double>(count));
+    };
+    const double boosted = rms(before[0]);
+    band(ParametricEqSetting::gain, -12.0);
+    song.engine.update_mixer(song.project);
+    const RenderedChannels heard = song.render(settled_after);
+    const double cut = rms(heard[0]);
+    CHECK(boosted > 0.1);
+    CHECK(cut < boosted * 0.5);
+    // The sine's own largest step at 500 Hz, with the +12 dB boost, is about
+    // 0.1; a click would be much larger.
+    CHECK(largest_step(heard) < 0.2f);
+}
+
 TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")
 {
     const bool on_main = GENERATE(false, true);

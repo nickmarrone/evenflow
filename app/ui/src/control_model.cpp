@@ -160,18 +160,14 @@ std::string ControlModel::display(double value) const
     if (!spec_.min_text.empty() && value <= spec_.min) {
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
-    const int decimals = std::clamp(spec_.decimals, 0, 9);
-    // A frequency gets an SI prefix once it reaches the next thousand.
+    int decimals = std::clamp(spec_.decimals, 0, 9);
     double shown_value = value;
     std::string unit = spec_.unit;
-    if (spec_.unit == "Hz") {
-        if (std::abs(value) >= 1.0e6) {
-            shown_value = value / 1.0e6;
-            unit = "MHz";
-        } else if (std::abs(value) >= 1.0e3) {
-            shown_value = value / 1.0e3;
-            unit = "kHz";
-        }
+    if (spec_.unit == "Hz" && std::abs(value) >= 1000.0) {
+        // Whole kilohertz would hide most of what a drag changes.
+        shown_value = value / 1000.0;
+        unit = "kHz";
+        decimals = 2;
     }
     // snprintf returns the length the text needs, which can exceed any fixed
     // buffer (1e100 has 101 digits), so ask first, then write.

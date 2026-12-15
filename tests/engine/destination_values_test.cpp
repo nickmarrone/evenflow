@@ -4,6 +4,7 @@
 // (ADR 0010), tested without rendering any audio.
 
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/effects.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -161,6 +162,33 @@ TEST_CASE("Offsets add to the Base Value as fractions of the range", "[engine][M
     }
     REQUIRE(one.values.modulated(volume).has_value());
     CHECK(*one.values.modulated(volume) == values.back());
+}
+
+TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
+          "[engine][MOD-2][FX-2]")
+{
+    const EffectSetting& frequency =
+        effect_type(EffectKind::parametric_eq)
+            .settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    One one(frequency.range(), 1000.0, {lfo(1, 50.0)}, {offset(1, 1, 0.2)});
+    const std::vector<double> values = one.run(1000);
+    const double base_travel =
+        std::log(1000.0 / frequency.min) / std::log(frequency.max / frequency.min);
+    const double span = std::log(frequency.max / frequency.min);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const double travel = base_travel + 0.2 * sine(50.0, n);
+        const double wanted = frequency.min * std::exp(span * travel);
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(wanted).margin(1e-8));
+        // An offset moves it by the same number of octaves at any frequency.
+        const double octaves = std::log2(values[n]);
+        const double next_travel = base_travel + 0.2 * sine(50.0, n + 1);
+        const double next = frequency.min * std::exp(span * next_travel);
+        CHECK(std::log2(next) - octaves
+              == Approx(0.2 * span / std::log(2.0)
+                        * (sine(50.0, n + 1) - sine(50.0, n)))
+                     .margin(1e-8));
+    }
 }
 
 TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8]")

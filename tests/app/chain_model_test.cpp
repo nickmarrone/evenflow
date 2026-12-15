@@ -489,6 +489,30 @@ TEST_CASE("The EQ is added with its settings and logarithmic split controls",
           == std::vector<std::string>{"24 dB/oct", "48 dB/oct"});
 }
 
+TEST_CASE("A parametric EQ is added with its 49 settings from the table",
+          "[app][FX-1][FX-8][PEQ-1][PEQ-5]")
+{
+    UtilityRig rig;
+    REQUIRE(rig.chain.add_effect(rig.target, evenflow::engine::EffectKind::parametric_eq).empty());
+    const auto effects = rig.chain.view().effects;
+    REQUIRE(effects.size() == 2);
+    const auto& effect = effects.back();
+    CHECK(effect.status.text == "Parametric EQ");
+    REQUIRE(effect.settings.size() == evenflow::engine::ParametricEqSetting::count);
+    const auto& freq =
+        effect.settings.at(evenflow::engine::ParametricEqSetting::band(
+            2, evenflow::engine::ParametricEqSetting::frequency));
+    CHECK(freq.name == "3 Freq");
+    CHECK(freq.control.unit == "Hz");
+    CHECK(freq.control.logarithmic);
+    CHECK(freq.choices.empty());
+    const auto& type = effect.settings.at(
+        evenflow::engine::ParametricEqSetting::band(2, evenflow::engine::ParametricEqSetting::type));
+    CHECK(type.choices.size() == evenflow::engine::ParametricEqTypes::count);
+    CHECK(type.choices.at(1) == "Low Shelf");
+    CHECK(effect.settings.at(evenflow::engine::ParametricEqSetting::output).name == "Output");
+}
+
 TEST_CASE("Evenflow's own effects and plugins are moved, switched and removed alike",
           "[app][FX-1][TRK-2][TRK-3]")
 {
