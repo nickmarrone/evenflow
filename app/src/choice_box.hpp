@@ -37,6 +37,27 @@ public:
         setSelectedId(id, juce::dontSendNotification);
     }
 
+    // Offers these items, with ids from 1, and shows the one with this id, which
+    // the model has now, unless the user is choosing another: false then, and the
+    // items offered before stay.
+    bool offer(const juce::StringArray& items, int id)
+    {
+        if (isPopupActive() || getSelectedId() != shown_) {
+            return false;
+        }
+        bool same = getNumItems() == items.size();
+        for (int item = 0; same && item < items.size(); ++item) {
+            same = getItemText(item) == items[item];
+        }
+        if (!same) {
+            clear(juce::dontSendNotification);
+            addItemList(items, 1);
+        }
+        shown_ = id;
+        setSelectedId(id, juce::dontSendNotification);
+        return true;
+    }
+
 private:
     int shown_ = 0; // the last choice the model had, or was told of
 };

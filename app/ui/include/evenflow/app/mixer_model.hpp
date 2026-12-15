@@ -41,6 +41,18 @@ public:
         bool driven = false;
         std::optional<double> modulated_level_db;
     };
+    // Where a strip's track sends its audio (TRK-20, TRK-22).
+    struct OutputView {
+        engine::AudioOutput chosen;
+        // The name of the Group the track is in, which it goes to by default;
+        // empty for Main.
+        std::string group;
+        // The device's outputs it can go to, by name.
+        std::vector<std::string> hardware;
+        // False while the chosen hardware output is not one of them: the track
+        // is silent, and the choice is kept for when it is back.
+        bool found = true;
+    };
     // How one strip looks.
     struct StripView {
         std::string name;
@@ -66,6 +78,7 @@ public:
         std::optional<bool> modulated_mute;
         // One to each Return, in their order (SEND-2).
         std::vector<SendView> sends;
+        OutputView output;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -93,6 +106,8 @@ public:
     // Pan from -1 to +1 (MIX-2). Like the mute, it stays while driven.
     void set_pan(std::size_t track, double pan, Gesture gesture = {});
     void set_mute(std::size_t track, bool mute);
+    // Where the track's audio goes (TRK-20). It takes a new render graph.
+    void set_output(std::size_t track, engine::AudioOutput output);
     // The Send to the Return `to` (SEND-3, SEND-4): its level in dB, at most 0,
     // which stays while driven, and whether it takes the signal before the
     // fader. Throw std::out_of_range if there is no such Return.
@@ -136,6 +151,7 @@ public:
 
 private:
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
+    [[nodiscard]] OutputView output_of(const engine::Track& track) const;
 
     ProjectEditor& editor_;
     engine::Project& project_;

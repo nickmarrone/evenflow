@@ -5,11 +5,26 @@
 #include "material.hpp"
 #include "steps.hpp"
 
+#include <evenflow/app/audio_settings.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
 
 using namespace evenflow::test::ui;
+
+namespace {
+
+// Four outputs: the first two, which Main takes, and a pair named Cue.
+void offer_cue(const AppWindow& app)
+{
+    evenflow::app::AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    REQUIRE(settings.outputs.make_pair(2, 3, "Cue"));
+    REQUIRE(evenflow::app::save_audio_settings(app.settings() / "audio.conf", settings));
+}
+
+} // namespace
 
 TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][MIX-2]")
 {
@@ -213,4 +228,45 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
     app.drag({"Mixer", "scroll bar:Strips"}, 0, -300);
     app.wait_for({"Mixer", "Return 6 name"});
     app.wait_value({"Mixer", "slider:Return 6 volume"}, "0.0 dB");
+}
+
+TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
+{
+    AppWindow app{{.prepare = offer_cue}};
+    const Path output{"Mixer", "choice:Audio 1 output"};
+    app.wait_value(output, "Main");
+    app.choose(output, "Cue");
+    app.wait_value(output, "Cue");
+    app.press("ctrl+z");
+    app.wait_value(output, "Main");
+    app.choose(output, "Sends only");
+    app.wait_value(output, "Sends only");
+
+    const Path show{"Mixer", "button:Outputs"};
+    wait_on(app, show);
+    app.click(show);
+    wait_off(app, show);
+    app.wait_gone(output);
+    app.click(show);
+    app.wait_for(output);
+}
+
+TEST_CASE("A strip shows its output missing while the device lacks it",
+          "[ui][TRK-22][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_cue}};
+    const Path output{"Mixer", "choice:Audio 1 output"};
+    app.choose(output, "Cue");
+    app.wait_value(output, "Cue");
+
+    // Renamed on the device, the pair the track names is missing, and kept.
+    const auto settings = [](const std::string& part) { return Path{"window:Settings", part}; };
+    app.pick_from_menu({"File", "Settings..."});
+    app.click(settings("button:Audio"));
+    app.enter(settings("editor:Out 3+4 name"), "Phones");
+    app.click(settings("button:Apply"));
+    app.wait_value(output, "Cue (missing)");
+    app.enter(settings("editor:Out 3+4 name"), "Cue");
+    app.click(settings("button:Apply"));
+    app.wait_value(output, "Cue");
 }

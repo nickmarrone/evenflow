@@ -196,15 +196,17 @@ public:
         problems_.setBounds(area.removeFromBottom(status_area_height));
         status_.setBounds(area.removeFromBottom(audio_status_height));
         // The strips get the height they want, up to a part of the window. The
-        // Grid and the detail area share what they leave.
+        // Grid and the detail area share what their fixed rows leave: the rows
+        // that can be hidden, their outputs and Sends, come from the Grid.
         const int mixer_height = std::clamp(
             mixer_.wanted_height(), MixerView::min_height,
             std::max(MixerView::min_height,
                      std::min(area.getHeight() * 2 / 5,
                               area.getHeight() - DetailArea::min_height - min_grid_height)));
         const int shared = area.getHeight() - mixer_height;
+        const int detail_share = (area.getHeight() - MixerView::min_height) * 11 / 20;
         detail_.setBounds(area.removeFromBottom(std::max(
-            DetailArea::min_height, std::min(shared * 11 / 20, shared - min_grid_height))));
+            DetailArea::min_height, std::min(detail_share, shared - min_grid_height))));
         mixer_.setBounds(area.removeFromBottom(mixer_height));
         grid_.setBounds(area);
     }

@@ -415,6 +415,15 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         }
         input.add("monitor", Value::string(monitor_name(track.midi_input.monitor)));
     }
+    // Where its audio goes, only when that is not Main or its Group (TRK-20).
+    if (track.audio_output.kind != AudioOutput::Kind::main_or_group) {
+        Value& output = value.add("audio_output", Value::object(true));
+        const bool hardware = track.audio_output.kind == AudioOutput::Kind::hardware;
+        output.add("to", Value::string(hardware ? "hardware" : "sends_only"));
+        if (hardware) {
+            output.add("name", Value::string(track.audio_output.hardware));
+        }
+    }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
     // The Sends that are not as they start (SEND-3, SEND-4), one to a line. A
@@ -1171,6 +1180,21 @@ private:
                         "\"monitor\" must be \"auto\", \"on\" or \"off\"");
             }
             track.midi_input.monitor = *found;
+        }
+
+        if (value.find("audio_output") != nullptr) {
+            const Value& output = member(value, "audio_output");
+            const std::string& to = text(output, "to");
+            if (to == "hardware") {
+                track.audio_output = AudioOutput::to_hardware(text(output, "name"));
+                if (track.audio_output.hardware.empty()) {
+                    invalid(member(output, "name"), "\"name\" names a hardware output");
+                }
+            } else if (to == "sends_only") {
+                track.audio_output = AudioOutput::sends_only();
+            } else {
+                invalid(member(output, "to"), "\"to\" must be \"hardware\" or \"sends_only\"");
+            }
         }
 
         read_modulators(value, track.modulators, ids);

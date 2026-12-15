@@ -221,6 +221,8 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             main.chain.reset();
             main.delay.clear();
         }
+        // The tracks' own hardware outputs leave with Main, past its chain (TRK-20).
+        current->sum_hardware(frames);
         performance_.end_phase(BlockPhase::main);
     }
     if (pool_ != nullptr) {

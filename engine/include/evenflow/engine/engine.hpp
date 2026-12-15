@@ -4,6 +4,7 @@
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
+#include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/metronome.hpp>
@@ -227,9 +228,19 @@ public:
         return main_outputs_.load(std::memory_order_relaxed);
     }
 
-    // Both at once, so that each can take channels the other leaves. Throws as
-    // the two above do, changing nothing.
-    void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs);
+    // Both at once, so that each can take channels the other leaves, and the
+    // hardware outputs that tracks may go to (TRK-20): the Project last handed over
+    // by update() is compiled again for them. A hardware output may share Main's
+    // channels, which then carry both (TRK-21). The two above keep the hardware
+    // outputs given here. Throws as they do, changing nothing, and for a hardware
+    // output without a name, of a CV output's channel, or of the same channel twice,
+    // and for a name or a channel two of them use.
+    void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs,
+                     std::vector<HardwareOutput> hardware = {});
+    [[nodiscard]] const std::vector<HardwareOutput>& hardware_outputs() const noexcept
+    {
+        return hardware_outputs_;
+    }
 
     // Holds the CV output `name` at the raw voltage `volts`, calibration not
     // applied, whatever the Project asks, for the calibration flow (CV-3); an
@@ -616,6 +627,7 @@ private:
     };
     std::optional<Project> compiled_project_;
     std::vector<CvOutput> cv_outputs_;
+    std::vector<HardwareOutput> hardware_outputs_;
     std::vector<MidiOutputPort> midi_outputs_;
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()

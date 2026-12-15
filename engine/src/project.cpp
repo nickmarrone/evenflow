@@ -158,6 +158,18 @@ void Project::set_track_solo(TrackId track, bool solo, bool exclusive)
     target.mixer.solo = solo;
 }
 
+void Project::set_track_output(TrackId track, AudioOutput output)
+{
+    Track& target = find_track(tracks_, track);
+    if (output.kind == AudioOutput::Kind::hardware && output.hardware.empty()) {
+        throw std::invalid_argument("Project: a hardware output has a name");
+    }
+    if (output.kind != AudioOutput::Kind::hardware) {
+        output.hardware.clear();
+    }
+    target.audio_output = std::move(output);
+}
+
 void Project::set_solo_safe(TrackId track, bool solo_safe)
 {
     Track& target = find_track(tracks_, track);
@@ -458,7 +470,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                          .midi_output = std::nullopt,
                          .midi_input = {},
                          .modulators = {},
-                         .sends = {}});
+                         .sends = {},
+                         .audio_output = {}});
     arrange_sends();
     return id;
 }
@@ -2000,7 +2013,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators, sends] = track;
+                 modulators, sends, audio_output] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -2013,7 +2026,8 @@ Track head_of(const Track& track)
                  .midi_output = midi_output,
                  .midi_input = midi_input,
                  .modulators = modulators,
-                 .sends = sends};
+                 .sends = sends,
+                 .audio_output = audio_output};
 }
 
 // The id of the clip in the Slot, if it holds one.

@@ -200,6 +200,26 @@ TEST_CASE("A CV output cannot be chosen as a track's audio output", "[app][CV-1]
           == std::vector<std::string>{"Out 1", "Out 3", "Out 4", "Out 5", "Out 6"});
 }
 
+TEST_CASE("A track's audio output may be any channel or pair but a CV output",
+          "[app][TRK-20][CV-1][IO-4]")
+{
+    ChannelLayout layout("Out", 6);
+    REQUIRE(layout.make_pair(0, 1, "Main"));
+    REQUIRE(layout.make_pair(3, 2, "Cue"));
+    REQUIRE(layout.mark_cv(4));
+    REQUIRE(layout.rename_channel(5, "Sub"));
+    const std::vector<evenflow::engine::HardwareOutput> expected = {
+        {.name = "Main", .left = 0, .right = 1},
+        {.name = "Cue", .left = 3, .right = 2},
+        {.name = "Sub", .left = 5, .right = {}},
+    };
+    CHECK(layout.hardware_outputs() == expected);
+
+    AudioSettings settings;
+    settings.outputs = layout;
+    CHECK(settings.hardware_outputs() == expected);
+}
+
 TEST_CASE("Removing channels drops their CV marks", "[app][CV-1]")
 {
     ChannelLayout layout("Out", 6);

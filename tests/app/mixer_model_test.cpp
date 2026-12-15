@@ -264,3 +264,54 @@ TEST_CASE("A strip shows its track's colour", "[app][UI-1][GRID-6]")
     app.project.set_track_colour(app.project.tracks()[0].id, evenflow::engine::Colour{70, 110, 210});
     CHECK(mixer.strip(0).colour == evenflow::engine::Colour{70, 110, 210});
 }
+
+TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22][UI-31]")
+{
+    using evenflow::engine::AudioOutput;
+    using evenflow::engine::HardwareOutput;
+    App app;
+    const std::vector<HardwareOutput> outputs{{.name = "Out 3/4", .left = 2, .right = 3},
+                                              {.name = "Out 5", .left = 4, .right = {}}};
+    app.engine.set_outputs({}, {}, outputs);
+    const std::vector<float> samples(48000, 0.5f);
+    const auto file = app.sources.write("level.wav", float_wav_file(48000, {samples}));
+    const auto track = app.project.tracks()[0].id;
+    const auto clip = app.project.import_audio_clip(track, 0, file).id;
+    app.engine.update(app.project);
+    const AudioFormat six{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 6};
+    OfflineRenderer renderer(app.engine, six);
+    REQUIRE(app.engine.launch_clip(track, clip));
+
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    MixerModel::OutputView output = mixer.strip(0).output;
+    CHECK(output.chosen == AudioOutput{});
+    CHECK(output.group.empty());
+    CHECK(output.hardware == std::vector<std::string>{"Out 3/4", "Out 5"});
+    CHECK(output.found);
+
+    // The engine plays it there at once.
+    mixer.set_output(0, AudioOutput::to_hardware("Out 5"));
+    CHECK(app.project.tracks()[0].audio_output == AudioOutput::to_hardware("Out 5"));
+    CHECK(editor.history().undo_name() == "Change Output");
+    (void)renderer.render(4800);
+    const auto played = renderer.render(64);
+    CHECK(played[0].back() == 0.0f);
+    // Both sides of a centred track, at -6 dB (TRK-21).
+    CHECK(played[4].back() == Approx(0.5 * evenflow::engine::pan_gains(0.0).left));
+
+    // Gone from the device, it is shown as missing, and kept.
+    app.engine.set_outputs({}, {}, {outputs[0]});
+    output = mixer.strip(0).output;
+    CHECK(output.chosen == AudioOutput::to_hardware("Out 5"));
+    CHECK(output.hardware == std::vector<std::string>{"Out 3/4"});
+    CHECK_FALSE(output.found);
+
+    // In a Group, the default is the Group.
+    const auto group = app.project.add_group("Drums");
+    app.project.set_track_group(track, group);
+    const std::size_t at = mixer.track_position(track).value();
+    mixer.set_output(at, {});
+    CHECK(mixer.strip(at).output.group == "Drums");
+    CHECK(mixer.strip(at).output.found);
+}

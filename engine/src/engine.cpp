@@ -272,6 +272,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 std::fill_n(output, count, 0.0f);
             }
         }
+        // The tracks' own hardware outputs add to what is there (TRK-21).
+        if (current != nullptr && capacity != 0) {
+            current->add_hardware(block.outputs, done, count);
+        }
         // CV outputs carry only their voltage, whatever else was written there
         // (CV-1, CV-5): the same value on every frame, unfiltered, or on a
         // dynamic line the voltage of each frame.
@@ -333,15 +337,16 @@ void Engine::release() noexcept
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
 {
-    set_outputs(main_outputs(), std::move(outputs));
+    set_outputs(main_outputs(), std::move(outputs), hardware_outputs_);
 }
 
 void Engine::set_main_outputs(const MainOutputs& main)
 {
-    set_outputs(main, cv_outputs_);
+    set_outputs(main, cv_outputs_, hardware_outputs_);
 }
 
-void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs)
+void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
+                         std::vector<HardwareOutput> hardware)
 {
     if (main.left == main.right) {
         throw std::invalid_argument("Engine::set_outputs: Main needs two different outputs");
@@ -372,10 +377,35 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs)
             }
         }
     }
+    std::vector<std::uint32_t> taken;
+    for (std::size_t n = 0; n < hardware.size(); ++n) {
+        const HardwareOutput& output = hardware[n];
+        if (output.name.empty()) {
+            throw std::invalid_argument("Engine::set_outputs: a hardware output has a name");
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (hardware[other].name == output.name) {
+                throw std::invalid_argument("Engine::set_outputs: a name is used twice");
+            }
+        }
+        const std::optional<std::uint32_t> left = output.left;
+        for (const std::optional<std::uint32_t> channel : {left, output.right}) {
+            if (!channel) {
+                continue;
+            }
+            if (std::ranges::find(taken, *channel) != taken.end()
+                || std::ranges::find(outputs, *channel, &CvOutput::channel) != outputs.end()) {
+                throw std::invalid_argument(
+                    "Engine::set_outputs: a hardware output's channel is another's or CV");
+            }
+            taken.push_back(*channel);
+        }
+    }
     // Main first: until the graph compiled here plays, what is written to a CV
     // output covers Main, and Main has left the channels that become CV.
     main_outputs_.store(main, std::memory_order_relaxed);
     cv_outputs_ = std::move(outputs);
+    hardware_outputs_ = std::move(hardware);
     if (compiled_project_) {
         compile(*compiled_project_);
     }
@@ -775,7 +805,8 @@ void Engine::compile(const Project& project)
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
-        [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); });
+        [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
+        hardware_outputs_);
     graph->reserve_block(left_.size(), device_block_frames_);
     // Stretchers no clip plays through now go (the graphs still playing them
     // keep them alive until the audio thread is done).
