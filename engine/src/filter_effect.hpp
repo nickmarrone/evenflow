@@ -128,6 +128,7 @@ private:
                        const ModulationTime& time) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] static Tick cycle_ticks(const LfoConfig& config, Tick ticks_per_bar) noexcept
+        EVENFLOW_REALTIME
     {
         const auto index = config.cycle < lfo_cycle_words.size() ? config.cycle : 0;
         return lfo_cycle_words[index].value.ticks(ticks_per_bar);

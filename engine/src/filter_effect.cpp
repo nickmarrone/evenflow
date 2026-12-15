@@ -34,12 +34,14 @@ constexpr double butterworth_q1_24 = 0.541196100146197;
 constexpr double butterworth_q2_24 = 1.3065629648763766;
 
 [[nodiscard]] double q_from_resonance(double base, double resonance) noexcept
+    EVENFLOW_REALTIME
 {
     const double fraction = std::clamp(resonance, 0.0, 100.0) * 0.01;
     return base * std::exp(fraction * std::log(resonance_q_max / base));
 }
 
 [[nodiscard]] double clamp_index(double value, double high) noexcept
+    EVENFLOW_REALTIME
 {
     const long rounded = std::lround(std::isfinite(value) ? value : 0.0);
     return static_cast<double>(std::clamp<long>(rounded, 0, static_cast<long>(high)));
