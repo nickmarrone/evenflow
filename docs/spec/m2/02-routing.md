@@ -46,8 +46,8 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 
 ## Where a track's audio comes from
 
-- **TRK-23** An Audio Track may have an *input*: another track, at a tap point, or an extra output of a plugin (PLG-60). The tracks whose output it is are added to it. The input runs through the track's chain together with the track's clip.
-- **TRK-24** The tap points of a track are: *before effects* (an Audio Track's clip and input; a MIDI Track's Instrument), *after effects* (after the chain, before volume and pan; default) and *after the strip* (what the track sends on). Taking a signal at a tap point changes nothing for the track it is taken from.
+- **TRK-23** An Audio Track may have an *input*: another track, at a tap point, or an extra output of a plugin (PLG-60). The tracks whose output it is are added to it. The input runs through the track's chain together with the track's clip. When the track it takes is deleted, it takes none; the tracks whose output was a deleted Audio Track go to Main or their Group again, or to their Sends only where that would close a loop *(proposed)*.
+- **TRK-24** The tap points of a track are: *before effects* (an Audio Track's clip and input; a MIDI Track's Instrument), *after effects* (after the chain, before volume and pan; default) and *after the strip* (what the track sends on). Taking a signal at a tap point changes nothing for the track it is taken from. A Group's or Return's sound *before effects* is what it takes in *(proposed)*.
 - **TRK-25** An Audio Track's input has a monitor switch, on by default. While it is off the input is not heard *(proposed)*. Hardware inputs and recording come in milestone 4.
 - **TRK-26** A MIDI Track may take its notes from another MIDI Track, before or after that track's MIDI effects, and may send its notes to the Instrument of another MIDI Track on a channel from 1 to 16. The second is how several tracks play one multi-timbral plugin.
 - **TRK-27** An input or output that would close a loop is not offered, and says why. Only Sends (SEND-6) and sidechains (SIDE-5) may close loops *(proposed)*.

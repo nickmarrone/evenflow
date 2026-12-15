@@ -310,23 +310,49 @@ struct MidiOutputTarget {
 // Where a track's audio goes (TRK-20): Main, or the Group it is in, by default; a
 // hardware output of the audio device, by the name the user gave it in the device
 // settings (IO-4), which the Project keeps whether or not the device has it now
-// (TRK-22); or nowhere, so that only its Sends are heard.
+// (TRK-22); an Audio Track, whose input it then joins (TRK-23); or nowhere, so that
+// only its Sends are heard.
 struct AudioOutput {
-    enum class Kind : std::uint8_t { main_or_group, hardware, sends_only };
+    enum class Kind : std::uint8_t { main_or_group, hardware, sends_only, track };
 
     Kind kind = Kind::main_or_group;
     std::string hardware; // the hardware output's name; empty for the other kinds
+    TrackId track{};      // the Audio Track's; none for the other kinds
 
     [[nodiscard]] static AudioOutput to_hardware(std::string name)
     {
-        return {.kind = Kind::hardware, .hardware = std::move(name)};
+        return {.kind = Kind::hardware, .hardware = std::move(name), .track = {}};
     }
     [[nodiscard]] static AudioOutput sends_only()
     {
-        return {.kind = Kind::sends_only, .hardware = {}};
+        return {.kind = Kind::sends_only, .hardware = {}, .track = {}};
+    }
+    [[nodiscard]] static AudioOutput to_track(TrackId track)
+    {
+        return {.kind = Kind::track, .hardware = {}, .track = track};
     }
 
     friend bool operator==(const AudioOutput&, const AudioOutput&) = default;
+};
+
+// Where an Audio Track's input takes the sound of another track (TRK-24). Taking it
+// changes nothing for that track.
+enum class TapPoint : std::uint8_t {
+    before_effects, // what goes into its chain: an Audio Track's clip and input, what a
+                    // Group or a Return takes in *(proposed)*; a MIDI Track's Instrument
+    after_effects,  // after its chain, before its volume and pan
+    after_strip,    // what it sends on, after its volume and pan
+};
+
+// An Audio Track's input (TRK-23): the sound of another track, taken at a tap point,
+// to which the tracks whose output it is are added. It runs through the track's chain
+// together with the track's clip. While `monitor` is off, it is not heard (TRK-25).
+struct AudioInput {
+    std::optional<TrackId> track{}; // the track it is taken from, if any
+    TapPoint tap = TapPoint::after_effects;
+    bool monitor = true;
+
+    friend bool operator==(const AudioInput&, const AudioInput&) = default;
 };
 
 // When a MIDI Track plays the notes that come in on its input (TRK-11).
@@ -405,6 +431,8 @@ struct Track {
     // Where its audio goes (TRK-20). A track moved into a Group or out of one keeps
     // what it was given (GRP-4).
     AudioOutput audio_output;
+    // An Audio Track's input (TRK-23). As constructed on the other kinds.
+    AudioInput audio_input;
 
     // The Device with this id, or null if the track has none. These pointers
     // are good until the Project changes.
@@ -632,8 +660,24 @@ public:
     // touches other tracks.
     void set_track_solo(TrackId track, bool solo, bool exclusive = true);
     // Where a track's audio goes (TRK-20). Throws std::out_of_range for a track there
-    // is not and std::invalid_argument for a hardware output without a name.
+    // is not, and std::invalid_argument for a hardware output without a name, for a
+    // track that is no Audio Track or the track itself, and for an output that would
+    // close a loop (TRK-27).
     void set_track_output(TrackId track, AudioOutput output);
+    // An Audio Track's input (TRK-23): the sound of `from` at `tap`, or none. Throws
+    // std::out_of_range for a track there is not, and std::invalid_argument where
+    // `track` is no Audio Track, `from` is the track itself, or it would close a loop.
+    void set_track_input(TrackId track, std::optional<TrackId> from,
+                         TapPoint tap = TapPoint::after_effects);
+    // Whether an Audio Track's input is heard (TRK-25). Throws as set_track_input().
+    void set_input_monitor(TrackId track, bool monitor);
+    // The loop that `output` would close (TRK-27), as the tracks whose sound would go
+    // round it, from `track` on; empty if none. Only Sends may close loops (SEND-6),
+    // so they are not followed. Throws std::out_of_range for a track there is not.
+    [[nodiscard]] std::vector<TrackId> loop_of_output(TrackId track,
+                                                      const AudioOutput& output) const;
+    // The same of an input of `track` that takes the sound of `from`: from `from` on.
+    [[nodiscard]] std::vector<TrackId> loop_of_input(TrackId track, TrackId from) const;
     // Whether a Return stays heard while other tracks are soloed (MIX-13). Throws
     // std::out_of_range for a track there is not and std::invalid_argument for one
     // that is not a Return.
@@ -682,7 +726,8 @@ public:
     // the outermost it was in. Nothing changes if it is there already. Throws
     // std::out_of_range for a track that does not exist, and
     // std::invalid_argument if `group` is not a Group, is the track itself or
-    // is in it, and for a Return, which is in no Group (SEND-1).
+    // is in it, for a Return, which is in no Group (SEND-1), and where the track's sound
+    // would then come back to it (TRK-27).
     void set_track_group(TrackId track, std::optional<TrackId> group);
     // Puts the tracks, in the order they have, into `group`, or into none: before
     // `before`, which is directly in it, or after everything there. A track
@@ -695,9 +740,9 @@ public:
     // place_tracks() does; returns its id. Throws std::out_of_range for a track
     // that does not exist, and std::invalid_argument for no tracks or a Return.
     TrackId group_tracks(const std::vector<TrackId>& tracks, std::string name);
-    // Removes the Group alone, and leaves what it holds in its place (GRP-2).
-    // Throws std::out_of_range for a track that does not exist, and
-    // std::invalid_argument for one that is not a Group.
+    // Removes the Group alone, and leaves what it holds in its place (GRP-2). The
+    // inputs that took its sound take none. Throws std::out_of_range for a track that
+    // does not exist, and std::invalid_argument for one that is not a Group.
     void ungroup(TrackId group);
 
     // Whether a Group is folded: shown without what it holds (GRP-5). It is
@@ -719,7 +764,10 @@ public:
     // does not exist.
     //
     // Deletes the track and its clips, what it holds if it is a Group
-    // (GRP-2), and the Sends to it if it is a Return (SEND-2).
+    // (GRP-2), and the Sends to it if it is a Return (SEND-2). The outputs that went
+    // to an Audio Track it deleted go to Main or their Group again (or, where their
+    // sound would come back from there, to their Sends only), and the inputs that took
+    // a track it deleted take none.
     void remove_track(TrackId track);
     // Adds a copy after `track`, named "<name> copy", with copies of its
     // clips (new ids, sharing the audio); returns its id. A Group's copy holds
@@ -1052,6 +1100,16 @@ private:
     // Gives every track one Send for each Return, in their order (SEND-2): those it
     // has, and new ones. For after any change of which Returns there are and where.
     void arrange_sends();
+    // The way that the sound of `from` takes to `to` by outputs and inputs (TRK-20,
+    // TRK-23), as the tracks on it from `from` on, but for `to`; empty if there is
+    // none. Each of `moved` counts as in the Group `into`, or in none.
+    [[nodiscard]] std::vector<TrackId> way_between(TrackId from, TrackId to,
+                                                   const std::vector<TrackId>& moved = {},
+                                                   std::optional<TrackId> into = {}) const;
+    // Whether the sound of some track comes back to it.
+    [[nodiscard]] bool has_loop() const;
+    // Forgets the outputs and inputs that lead to tracks there are no longer.
+    void drop_loose_routes();
     // Moves the tracks from position `from` up to `end` to before the one at
     // `to`, which is none of them; returns the first one's new position.
     std::size_t move_tracks(std::size_t from, std::size_t end, std::size_t to);

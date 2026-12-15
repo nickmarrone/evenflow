@@ -141,6 +141,7 @@ add_executable(evenflow_tests
     engine/track_launch_test.cpp
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
+    engine/track_input_test.cpp
     engine/scene_launch_test.cpp
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp

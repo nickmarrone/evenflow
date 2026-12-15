@@ -975,6 +975,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                        : WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
         }
         case AudioOutput::Kind::sends_only:
+        case AudioOutput::Kind::track: // Heard only once the Engine takes inputs.
             return WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
         }
         return group != nullptr ? WayOut{.to = WayOut::To::group, .group = group->id, .channel = 0}
