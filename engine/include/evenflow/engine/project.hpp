@@ -307,6 +307,28 @@ struct MidiOutputTarget {
     friend bool operator==(const MidiOutputTarget&, const MidiOutputTarget&) = default;
 };
 
+// Where a track's audio goes (TRK-20): Main, or the Group it is in, by default; a
+// hardware output of the audio device, by the name the user gave it in the device
+// settings (IO-4), which the Project keeps whether or not the device has it now
+// (TRK-22); or nowhere, so that only its Sends are heard.
+struct AudioOutput {
+    enum class Kind : std::uint8_t { main_or_group, hardware, sends_only };
+
+    Kind kind = Kind::main_or_group;
+    std::string hardware; // the hardware output's name; empty for the other kinds
+
+    [[nodiscard]] static AudioOutput to_hardware(std::string name)
+    {
+        return {.kind = Kind::hardware, .hardware = std::move(name)};
+    }
+    [[nodiscard]] static AudioOutput sends_only()
+    {
+        return {.kind = Kind::sends_only, .hardware = {}};
+    }
+
+    friend bool operator==(const AudioOutput&, const AudioOutput&) = default;
+};
+
 // When a MIDI Track plays the notes that come in on its input (TRK-11).
 enum class MidiMonitor {
     automatic, // while the track is selected
@@ -380,6 +402,9 @@ struct Track {
     std::vector<Lfo> modulators;
     // One for each Return (SEND-2), in their order, as Project keeps them.
     std::vector<Send> sends;
+    // Where its audio goes (TRK-20). A track moved into a Group or out of one keeps
+    // what it was given (GRP-4).
+    AudioOutput audio_output;
 
     // The Device with this id, or null if the track has none. These pointers
     // are good until the Project changes.
@@ -606,6 +631,9 @@ public:
     // others keep their solo, so several can be soloed. Un-soloing never
     // touches other tracks.
     void set_track_solo(TrackId track, bool solo, bool exclusive = true);
+    // Where a track's audio goes (TRK-20). Throws std::out_of_range for a track there
+    // is not and std::invalid_argument for a hardware output without a name.
+    void set_track_output(TrackId track, AudioOutput output);
     // Whether a Return stays heard while other tracks are soloed (MIX-13). Throws
     // std::out_of_range for a track there is not and std::invalid_argument for one
     // that is not a Return.
