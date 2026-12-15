@@ -31,6 +31,8 @@ struct MixerStrip {
     double pan = 0.0;
     bool mute = false; // MIX-3
     bool solo = false; // MIX-4
+    // A Return's: it is not silenced by another track's solo (MIX-13).
+    bool solo_safe = false;
 
     friend bool operator==(const MixerStrip&, const MixerStrip&) = default;
 };
@@ -135,13 +137,6 @@ namespace detail {
     const bool at_right = position >= MixerStrip::max_pan;
     return {.left = at_left ? 1.0 : at_right ? 0.0 : left,
             .right = at_left ? 0.0 : at_right ? 1.0 : right};
-}
-
-// Whether a track is silent: muted (MIX-3), or not soloed while some track is
-// (MIX-4). Mute wins over solo.
-[[nodiscard]] constexpr bool silenced(bool mute, bool solo, bool any_solo) noexcept
-{
-    return mute || (any_solo && !solo);
 }
 
 // A gain that moves to each new target along a straight line over a fixed

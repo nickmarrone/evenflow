@@ -125,6 +125,7 @@ struct MixerSettings {
     std::atomic<double> pan{0.0};  // -1 to +1 (MIX-2)
     std::atomic<bool> mute{false}; // MIX-3
     std::atomic<bool> solo{false}; // MIX-4
+    std::atomic<bool> solo_safe{false}; // MIX-13
     static_assert(std::atomic<double>::is_always_lock_free);
     static_assert(std::atomic<bool>::is_always_lock_free);
 };
@@ -277,11 +278,18 @@ struct TrackBlock {
     // of it has, for each frame.
     bool moving = false;
     std::vector<double> moved;
-    // Whether solo lets it be heard: it is soloed, or in a Group that is, or a
-    // Group that holds a track that is.
-    bool in_solo = false;
-    // What that comes to, for its strip and for its Sends.
-    StripGains::Hearing hearing;
+    // How long its gains take to change.
+    std::size_t ramp_frames = 0;
+
+    // How it stands to what is soloed (RenderGraph::follow_solo()): whether it is
+    // itself, or is in a Group that is; whether it is so or on the way from there,
+    // and all it puts out may be heard; and whether it is so or only on the way to
+    // there, and takes in whatever comes.
+    bool soloed = false;
+    bool from_solo = false;
+    bool to_solo = false;
+    // Whether solo lets what it puts out go on to its Group or Main.
+    bool output_open = true;
 };
 
 struct TrackNode {
@@ -351,6 +359,11 @@ struct TrackNode {
         return group != nullptr ? group->id : main_track;
     }
 
+    // Audio thread: what its strip goes by, on a way that solo leaves open or not.
+    [[nodiscard]] StripGains::Hearing hearing(bool open) const noexcept EVENFLOW_REALTIME
+    {
+        return {.let = open && !leaving, .ramp_frames = block.ramp_frames};
+    }
     // Audio thread: whether it has a sound to start from in this block: what a Group
     // or a Return takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
@@ -574,11 +587,13 @@ public:
     void set_mixer(const Project& project) noexcept;
     // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
     [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
-    // Audio thread: whether any track is soloed (MIX-4).
-    [[nodiscard]] bool any_solo() const noexcept EVENFLOW_REALTIME;
-    // Audio thread, before the first stage of a block: finds out which tracks solo
-    // lets be heard (TrackBlock::in_solo).
-    void follow_solo() noexcept EVENFLOW_REALTIME;
+    // Audio thread, before the first stage of a block: looks up which tracks are
+    // soloed (MIX-4), and returns whether any is.
+    [[nodiscard]] bool read_solo() noexcept EVENFLOW_REALTIME;
+    // Audio thread, after that: finds out which ways through the mix stay open, from
+    // each track to what it goes into and to the Returns it sends to (MIX-10).
+    // `any_solo` is the answer for the graph in play; without it, all do.
+    void follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME;
     // After a block: what its tracks' clips left to do before the next, as
     // TrackPlayer::steps_left().
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
@@ -627,14 +642,13 @@ public:
 
     // Audio thread: renders the `frames` frames of the device block from frame
     // `first` on of every track of `stage`, in parallel on `bus.pool` (none: on this
-    // thread), and works out what its strip's volume,
-    // pan, mute and solo make of them (`any_solo` is the answer for the graph in
-    // play). What they go into adds them after that (add_inputs()); nothing is
+    // thread), and works out what its strip's volume, pan, mute and solo make of
+    // them. What they go into adds them after that (add_inputs()); nothing is
     // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's level,
     // as it adds to the sum, is measured and published (MIX-5). `frames` is at
     // most what reserve_block() made room for.
     void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
-                    bool any_solo, std::size_t fade_frames, std::size_t ramp_frames,
+                    std::size_t fade_frames, std::size_t ramp_frames,
                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // Audio thread, once every stage has rendered: takes what goes round each loop of
     // Sends, for a block to come (SEND-6). Returns whether one got too loud (SIG-5). All

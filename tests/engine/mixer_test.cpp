@@ -21,7 +21,6 @@ using evenflow::engine::GainRamp;
 using evenflow::engine::MixerStrip;
 using evenflow::engine::pan_gains;
 using evenflow::engine::Project;
-using evenflow::engine::silenced;
 using evenflow::engine::volume_db_at;
 using evenflow::engine::volume_gain_at;
 using evenflow::engine::volume_travel;
@@ -134,17 +133,6 @@ TEST_CASE("Pan is constant power and symmetric", "[engine][MIX-2]")
     CHECK(pan_gains(5.0).left == pan_gains(1.0).left);
     CHECK(pan_gains(-5.0).right == pan_gains(-1.0).right);
     CHECK(pan_gains(std::numeric_limits<double>::quiet_NaN()).left == pan_gains(0.0).left);
-}
-
-TEST_CASE("A track is silent when muted, or when it is not soloed while another is",
-          "[engine][MIX-3][MIX-4]")
-{
-    CHECK_FALSE(silenced(false, false, false));
-    CHECK(silenced(true, false, false));
-    CHECK(silenced(false, false, true));
-    CHECK_FALSE(silenced(false, true, true));
-    // Mute wins over solo.
-    CHECK(silenced(true, true, true));
 }
 
 TEST_CASE("A gain ramp reaches each target exactly, in a straight line", "[engine][MIX-1]")

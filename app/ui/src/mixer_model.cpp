@@ -63,6 +63,7 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .pan = column.mixer.pan,
                    .mute = column.mixer.mute,
                    .solo = column.mixer.solo,
+                   .solo_safe = std::nullopt,
                    .modulated = amounts.offsets,
                    .driven = amounts.range,
                    .modulated_volume_db = std::nullopt,
@@ -73,6 +74,9 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .mute_driven = mute.range,
                    .modulated_mute = std::nullopt,
                    .sends = {}};
+    if (column.kind == engine::TrackKind::return_track) {
+        view.solo_safe = column.mixer.solo_safe;
+    }
     if (amounts.any()) {
         view.modulated_volume_db = engine_.modulated_volume_db(column.id);
     }
@@ -152,6 +156,15 @@ void MixerModel::toggle_solo(std::size_t track, bool add)
     editor_.edit(
         solo ? "Solo Track" : "Unsolo Track",
         [&] { project_.set_track_solo(target, solo, !add); }, {}, Delivery::mixer());
+}
+
+void MixerModel::toggle_solo_safe(std::size_t track)
+{
+    const engine::TrackId target = id(track);
+    const bool safe = !project_.track(target).mixer.solo_safe;
+    editor_.edit(
+        safe ? "Make Return Solo Safe" : "Make Return Not Solo Safe",
+        [&] { project_.set_solo_safe(target, safe); }, {}, Delivery::mixer());
 }
 
 void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)

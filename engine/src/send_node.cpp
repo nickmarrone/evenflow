@@ -115,7 +115,7 @@ void SendNode::skip_block(std::size_t frames, std::size_t fade_frames) noexcept 
     aim(fade_frames);
     playing.pre.advance(frames);
     playing.share.advance(frames);
-    strip.skip(frames, from->block.hearing);
+    strip.skip(frames, from->hearing(open));
     delay.skip(frames);
 }
 
@@ -139,7 +139,7 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
-    strip.work_out(frames, block.hearing);
+    strip.work_out(frames, from->hearing(open));
     if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);

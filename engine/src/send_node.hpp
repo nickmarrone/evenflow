@@ -75,6 +75,7 @@ struct SendNode {
     static constexpr double loudest_in_loop = 1e15;
 
     TrackId to{};
+    TrackNode* target = nullptr; // that Return, in the same graph
     // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
@@ -86,6 +87,8 @@ struct SendNode {
     // The volume, pan and mute of the track it comes from, in this Send's time.
     std::array<DestinationValues::Index, 3> strip_readings{};
     StripGains strip;
+    // Whether solo lets what it brings through (RenderGraph::follow_solo()).
+    bool open = true;
 
     // What goes on across an edit (RT-2).
     struct Playing {

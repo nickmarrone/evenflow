@@ -158,6 +158,15 @@ void Project::set_track_solo(TrackId track, bool solo, bool exclusive)
     target.mixer.solo = solo;
 }
 
+void Project::set_solo_safe(TrackId track, bool solo_safe)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::return_track) {
+        throw std::invalid_argument("Project: only a Return can be solo safe");
+    }
+    target.mixer.solo_safe = solo_safe;
+}
+
 bool Project::any_solo() const noexcept
 {
     return std::any_of(tracks_.begin(), tracks_.end(),

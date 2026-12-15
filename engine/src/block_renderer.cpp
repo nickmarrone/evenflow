@@ -144,15 +144,19 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // How far stretched clips move on in their clips with each frame (AUD-10).
     const double ticks_per_frame = transport.rate().ticks_per_sample();
     // What modulates, and every value it moves, before anything uses one.
-    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
-        graph.follow_solo();
-    });
-    performance_.end_phase(BlockPhase::modulation);
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
-    const bool any_solo = current != nullptr && current->any_solo();
+    bool any_solo = false;
+    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
+        const bool soloed = graph.read_solo();
+        any_solo = any_solo || (soloed && &graph == current);
+    });
+    graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.follow_solo(any_solo);
+    });
+    performance_.end_phase(BlockPhase::modulation);
 
     // The plugins are waited for this long in the block, all together, and half as
     // long again if one of them is late.
@@ -181,7 +185,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             performance_.end_phase(BlockPhase::plugins);
         }
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            graph.mix_tracks(stage, bus, first, frames, any_solo, fade_frames_, ramp_frames_,
+            graph.mix_tracks(stage, bus, first, frames, fade_frames_, ramp_frames_,
                              ticks_per_frame);
         });
     }

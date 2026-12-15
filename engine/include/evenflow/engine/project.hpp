@@ -606,6 +606,10 @@ public:
     // others keep their solo, so several can be soloed. Un-soloing never
     // touches other tracks.
     void set_track_solo(TrackId track, bool solo, bool exclusive = true);
+    // Whether a Return stays heard while other tracks are soloed (MIX-13). Throws
+    // std::out_of_range for a track there is not and std::invalid_argument for one
+    // that is not a Return.
+    void set_solo_safe(TrackId track, bool solo_safe);
     // Whether any track is soloed.
     [[nodiscard]] bool any_solo() const noexcept;
 

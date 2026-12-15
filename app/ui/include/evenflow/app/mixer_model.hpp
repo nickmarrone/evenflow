@@ -49,6 +49,7 @@ public:
         double pan = 0.0;       // -1 (left) to +1 (right)
         bool mute = false;
         bool solo = false;
+        std::optional<bool> solo_safe; // a Return's only (MIX-13)
         // Offsets move the volume, or a Range mapping sets it in place of the
         // control, which then cannot be moved (MOD-5, MOD-6). With either,
         // modulated_volume_db is what it is now, as the engine last rendered
@@ -102,6 +103,9 @@ public:
     // un-soloes it if it is (MIX-4). Soloing un-soloes the other tracks,
     // unless `add` is set (the modifier), when several tracks can be soloed.
     void toggle_solo(std::size_t track, bool add);
+    // Makes a Return solo safe, or not any more (MIX-13). Throws
+    // std::invalid_argument for a track that is not one.
+    void toggle_solo_safe(std::size_t track);
     void set_main_volume_db(double volume_db, Gesture gesture = {});
 
     // Reads every meter from the engine and moves its display on by `seconds`

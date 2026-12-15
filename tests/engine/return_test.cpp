@@ -289,6 +289,34 @@ TEST_CASE("A Return has a strip, audio effects and Modulators, and no Instrument
     CHECK(project_document(reopened(project)) == before);
 }
 
+TEST_CASE("Only a Return is solo safe, and the Project remembers it", "[engine][MIX-13][PRJ-2]")
+{
+    Sending sending;
+    Project& project = sending.project;
+    CHECK_FALSE(project.track(sending.echo).mixer.solo_safe);
+    const std::string before = project_document(project);
+    CHECK_THAT(before, !ContainsSubstring("solo_safe"));
+
+    project.set_solo_safe(sending.echo, true);
+    CHECK(project.track(sending.echo).mixer.solo_safe);
+    CHECK_FALSE(project.track(sending.room).mixer.solo_safe);
+    CHECK(reopened(project).track(sending.echo).mixer.solo_safe);
+    CHECK_FALSE(reopened(project).track(sending.room).mixer.solo_safe);
+    CHECK(project.track(project.duplicate_track(sending.echo)).mixer.solo_safe);
+
+    for (const TrackId track : {sending.kick, sending.drums}) {
+        CHECK_THROWS_AS(project.set_solo_safe(track, true), std::invalid_argument);
+    }
+    CHECK_THROWS_AS(project.set_solo_safe(TrackId{999}, true), std::out_of_range);
+
+    std::string document = before;
+    const std::size_t at = document.find("\"solo\": false");
+    REQUIRE(at != std::string::npos);
+    document.insert(at, "\"solo_safe\": true, ");
+    CHECK_THROWS_MATCHES(read_project_document(document, project.folder()), std::runtime_error,
+                         MessageMatches(ContainsSubstring("only a Return is solo safe")));
+}
+
 TEST_CASE("A document holds the Sends that are not as they start", "[engine][SEND-2][PRJ-2]")
 {
     Sending sending;

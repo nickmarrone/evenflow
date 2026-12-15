@@ -391,6 +391,10 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     mixer.add("pan", Value::number(track.mixer.pan));
     mixer.add("mute", Value::boolean(track.mixer.mute));
     mixer.add("solo", Value::boolean(track.mixer.solo));
+    // Only when it is (MIX-13).
+    if (track.mixer.solo_safe) {
+        mixer.add("solo_safe", Value::boolean(true));
+    }
     add_chain(value, track.devices);
     // A MIDI Track's output, only when it has one (TRK-12).
     if (track.midi_output) {
@@ -1114,6 +1118,12 @@ private:
         }
         track.mixer.mute = boolean(mixer, "mute");
         track.mixer.solo = boolean(mixer, "solo");
+        if (mixer.find("solo_safe") != nullptr) {
+            track.mixer.solo_safe = boolean(mixer, "solo_safe");
+            if (track.mixer.solo_safe && track.kind != TrackKind::return_track) {
+                invalid(member(mixer, "solo_safe"), "only a Return is solo safe");
+            }
+        }
 
         read_devices(value, track, ids);
 
