@@ -62,15 +62,15 @@ CompressorEffect::CompressorEffect(double sample_rate, std::span<const double> s
     }
     max_latency_ = static_cast<std::size_t>(
         std::llround(longest_ms * 1.0e-3 * sample_rate_));
-    delay_.assign(max_latency_ + 1, {0.0, 0.0});
-    minimum_values_.assign(max_latency_ + 2, 0.0);
-    minimum_indices_.assign(max_latency_ + 2, 0);
+    delay_.assign(max_latency_ + 1, Frame{});
+    window_values_.assign(max_latency_ + 2, 0.0);
+    window_indices_.assign(max_latency_ + 2, 0);
     const double place =
         settings.size() > CompressorSetting::look_ahead
             ? settings[CompressorSetting::look_ahead]
             : 0.0;
     latency_frames_ = latency_for(place);
-    quiet_run_ = latency_frames_ + 1;
+    quiet_run_ = delay_.size();
 }
 
 std::size_t CompressorEffect::latency_for(double place) const noexcept EVENFLOW_REALTIME
@@ -84,33 +84,67 @@ std::size_t CompressorEffect::latency_for(double place) const noexcept EVENFLOW_
     return std::min(frames, max_latency_);
 }
 
-void CompressorEffect::configure_latency(double place) noexcept EVENFLOW_REALTIME
+void CompressorEffect::aim_latency(double place) noexcept EVENFLOW_REALTIME
 {
+    if (latency_fade_left_ != 0) {
+        return; // one at a time
+    }
     const std::size_t wanted = latency_for(place);
     if (wanted == latency_frames_) {
         return;
     }
+    former_latency_ = latency_frames_;
+    latency_fade_left_ = started_ ? fade_frames_ : 0;
     latency_frames_ = wanted;
-    std::fill(delay_.begin(), delay_.end(), std::array<double, 2>{0.0, 0.0});
-    write_ = 0;
-    quiet_run_ = latency_frames_ + 1;
-    minimum_head_ = 0;
-    minimum_count_ = 0;
-    sample_index_ = 0;
+}
+
+std::size_t CompressorEffect::longest_latency() const noexcept EVENFLOW_REALTIME
+{
+    return latency_fade_left_ != 0 ? std::max(former_latency_, latency_frames_)
+                                   : latency_frames_;
+}
+
+CompressorEffect::Frame CompressorEffect::delayed(const Frame& in) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t ring = delay_.size();
+    const bool silent = in[0] == 0.0 && in[1] == 0.0;
+    quiet_run_ = silent ? std::min(quiet_run_ + 1, ring) : 0;
+    const std::size_t at = write_;
+    delay_[at] = in;
+    write_ = at + 1 == ring ? 0 : at + 1;
+    const auto ago = [&](std::size_t frames) noexcept EVENFLOW_REALTIME -> const Frame& {
+        return delay_[at >= frames ? at - frames : at + ring - frames];
+    };
+    const Frame& now = ago(latency_frames_);
+    if (latency_fade_left_ == 0) {
+        return now;
+    }
+    --latency_fade_left_;
+    const double share =
+        static_cast<double>(latency_fade_left_) / static_cast<double>(fade_frames_);
+    const Frame& former = ago(former_latency_);
+    return {now[0] + share * (former[0] - now[0]), now[1] + share * (former[1] - now[1])};
+}
+
+void CompressorEffect::forget_dynamics() noexcept EVENFLOW_REALTIME
+{
+    window_head_ = 0;
+    window_count_ = 0;
+    rms_left_ = 0.0;
+    rms_right_ = 0.0;
+    released_ = 0.0;
+    reduction_ = 0.0;
+    auto_work_ = 0.0;
 }
 
 void CompressorEffect::forget_sound() noexcept EVENFLOW_REALTIME
 {
-    std::fill(delay_.begin(), delay_.end(), std::array<double, 2>{0.0, 0.0});
+    std::fill(delay_.begin(), delay_.end(), Frame{});
     write_ = 0;
-    quiet_run_ = latency_frames_ + 1;
-    minimum_head_ = 0;
-    minimum_count_ = 0;
+    quiet_run_ = delay_.size();
+    latency_fade_left_ = 0;
     sample_index_ = 0;
-    rms_left_ = 0.0;
-    rms_right_ = 0.0;
-    reduction_ = 0.0;
-    auto_work_ = 0.0;
+    forget_dynamics();
 }
 
 void CompressorEffect::aim_switches(Settings settings, std::size_t frame) noexcept
@@ -128,26 +162,26 @@ void CompressorEffect::aim_switches(Settings settings, std::size_t frame) noexce
 
 double CompressorEffect::window_max(double value) noexcept EVENFLOW_REALTIME
 {
-    const std::size_t capacity = minimum_values_.size();
+    const std::size_t capacity = window_values_.size();
     const std::uint64_t now = sample_index_++;
-    while (minimum_count_ > 0) {
-        const std::size_t back = (minimum_head_ + minimum_count_ - 1) % capacity;
-        if (minimum_values_[back] <= value) {
-            --minimum_count_;
+    while (window_count_ > 0) {
+        const std::size_t back = (window_head_ + window_count_ - 1) % capacity;
+        if (window_values_[back] <= value) {
+            --window_count_;
         } else {
             break;
         }
     }
-    const std::size_t tail = (minimum_head_ + minimum_count_) % capacity;
-    minimum_values_[tail] = value;
-    minimum_indices_[tail] = now;
-    ++minimum_count_;
-    const std::uint64_t window = static_cast<std::uint64_t>(latency_frames_ + 1);
-    while (minimum_count_ > 0 && minimum_indices_[minimum_head_] + window <= now) {
-        minimum_head_ = (minimum_head_ + 1) % capacity;
-        --minimum_count_;
+    const std::size_t tail = (window_head_ + window_count_) % capacity;
+    window_values_[tail] = value;
+    window_indices_[tail] = now;
+    ++window_count_;
+    const std::uint64_t window = static_cast<std::uint64_t>(longest_latency() + 1);
+    while (window_count_ > 0 && window_indices_[window_head_] + window <= now) {
+        window_head_ = (window_head_ + 1) % capacity;
+        --window_count_;
     }
-    return minimum_values_[minimum_head_];
+    return window_values_[window_head_];
 }
 
 void CompressorEffect::process(Settings settings, double* left, double* right,
@@ -156,10 +190,8 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
     if (frames == 0) {
         return;
     }
-    if (!started_) {
-        configure_latency(settings[CompressorSetting::look_ahead].at(0));
-        started_ = true;
-    }
+    aim_latency(settings[CompressorSetting::look_ahead].at(0));
+    started_ = true;
 
     bool all_steady = true;
     for (std::size_t s = 0; s < CompressorSetting::count; ++s) {
@@ -183,51 +215,28 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
     }
 
     // Neutral and steady: the input delayed by the look-ahead, bit for bit
-    // (FX-3). With no latency it costs nothing and leaves the buffers untouched.
+    // (FX-3).
     if (all_steady && neutral_steady && neutral_mix_.settled()
         && neutral_mix_.value() >= 1.0) {
         limit_mix_.advance(frames);
         detect_mix_.advance(frames);
         auto_release_mix_.advance(frames);
         makeup_auto_mix_.advance(frames);
-        reduction_ = 0.0;
-        rms_left_ = 0.0;
-        rms_right_ = 0.0;
-        auto_work_ = 0.0;
-        minimum_head_ = 0;
-        minimum_count_ = 0;
+        forget_dynamics();
         sample_index_ += frames;
         double peak = 0.0;
-        if (latency_frames_ == 0) {
-            for (std::size_t n = 0; n < frames; ++n) {
-                peak = std::max({peak, std::abs(left[n]), std::abs(right[n])});
-            }
-        } else {
-            const std::size_t ring = delay_.size();
-            for (std::size_t n = 0; n < frames; ++n) {
-                const double x_left = left[n];
-                const double x_right = right[n];
-                peak = std::max({peak, std::abs(x_left), std::abs(x_right)});
-                if (std::abs(x_left) <= 1.0e-6 && std::abs(x_right) <= 1.0e-6) {
-                    quiet_run_ = std::min(quiet_run_ + 1, latency_frames_ + 1);
-                } else {
-                    quiet_run_ = 0;
-                }
-                delay_[write_] = {x_left, x_right};
-                write_ = (write_ + 1) % ring;
-                const std::size_t read =
-                    (write_ + ring - 1 - latency_frames_) % ring;
-                left[n] = delay_[read][0];
-                right[n] = delay_[read][1];
-            }
+        for (std::size_t n = 0; n < frames; ++n) {
+            peak = std::max({peak, std::abs(left[n]), std::abs(right[n])});
+            const Frame out = delayed({left[n], right[n]});
+            left[n] = out[0];
+            right[n] = out[1];
         }
-        readings_.publish(amplitude_to_db(peak), 0.0);
+        reading_ = {.input_db = amplitude_to_db(peak), .reduction_db = 0.0};
         return;
     }
 
     double peak = 0.0;
     double largest_reduction = 0.0;
-    const std::size_t ring = delay_.size();
     const double infinity = std::numeric_limits<double>::infinity();
 
     for (std::size_t n = 0; n < frames; ++n) {
@@ -288,14 +297,14 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
         const double attack_alpha = reduction_time_alpha(attack_ms, sample_rate_);
         const double release_alpha =
             reduction_time_alpha(release_ms * release_factor, sample_rate_);
-        if (windowed > reduction_) {
-            reduction_ = attack_alpha * reduction_ + (1.0 - attack_alpha) * windowed;
-        } else {
-            reduction_ = release_alpha * reduction_ + (1.0 - release_alpha) * windowed;
+        released_ = std::max(windowed,
+                             release_alpha * released_ + (1.0 - release_alpha) * windowed);
+        if (!(released_ > 1.0e-11)) {
+            released_ = 0.0;
         }
-        if (!(reduction_ > 1.0e-11)) {
-            reduction_ = 0.0;
-        }
+        reduction_ = released_ > reduction_
+                         ? attack_alpha * reduction_ + (1.0 - attack_alpha) * released_
+                         : released_;
         const double working = reduction_ > 1.0 ? 1.0 : 0.0;
         auto_work_ = auto_release_alpha_ * auto_work_
                      + (1.0 - auto_release_alpha_) * working;
@@ -317,20 +326,7 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
                                  : manual_gain + makeup_auto * (auto_gain - manual_gain);
         const double gain = db_to_gain(-reduction_);
 
-        double dry_left = x_left;
-        double dry_right = x_right;
-        if (latency_frames_ != 0) {
-            if (std::abs(x_left) <= 1.0e-6 && std::abs(x_right) <= 1.0e-6) {
-                quiet_run_ = std::min(quiet_run_ + 1, latency_frames_ + 1);
-            } else {
-                quiet_run_ = 0;
-            }
-            delay_[write_] = {x_left, x_right};
-            write_ = (write_ + 1) % ring;
-            const std::size_t read = (write_ + ring - 1 - latency_frames_) % ring;
-            dry_left = delay_[read][0];
-            dry_right = delay_[read][1];
-        }
+        const auto [dry_left, dry_right] = delayed({x_left, x_right});
 
         const double wet_left = dry_left * gain * makeup_gain;
         const double wet_right = dry_right * gain * makeup_gain;
@@ -360,7 +356,7 @@ void CompressorEffect::process(Settings settings, double* left, double* right,
         }
         largest_reduction = std::max(largest_reduction, reduction_);
     }
-    readings_.publish(amplitude_to_db(peak), largest_reduction);
+    reading_ = {.input_db = amplitude_to_db(peak), .reduction_db = largest_reduction};
 }
 
 void CompressorEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME
@@ -382,42 +378,70 @@ void CompressorEffect::skip(Settings settings, std::size_t frames) noexcept EVEN
     makeup_auto_mix_.advance(frames);
     neutral_mix_.advance(frames);
 
-    if (latency_frames_ != 0) {
-        if (frames >= delay_.size()) {
-            std::fill(delay_.begin(), delay_.end(), std::array<double, 2>{0.0, 0.0});
-            write_ = 0;
-        } else {
-            for (std::size_t n = 0; n < frames; ++n) {
-                delay_[write_] = {0.0, 0.0};
-                write_ = (write_ + 1) % delay_.size();
-            }
-        }
-        quiet_run_ = std::min(quiet_run_ + frames, latency_frames_ + 1);
+    aim_latency(settings[CompressorSetting::look_ahead].at(last));
+    latency_fade_left_ -= std::min(latency_fade_left_, frames);
+    // More silence changes nothing once the delay holds nothing else.
+    for (std::size_t n = 0; n < frames && quiet_run_ < delay_.size(); ++n) {
+        (void)delayed({});
     }
-    rms_left_ *= std::pow(rms_alpha_, static_cast<double>(frames));
-    rms_right_ *= std::pow(rms_alpha_, static_cast<double>(frames));
-    auto_work_ *= std::pow(auto_release_alpha_, static_cast<double>(frames));
+    sample_index_ += frames;
+
+    reading_ = {.reduction_db = reduction_};
+    if (neutral_mix_.settled() && neutral_mix_.value() >= 1.0) {
+        forget_dynamics();
+        reading_.reduction_db = 0.0;
+        return;
+    }
+    // The gain goes on coming back as it would over a silent input: the sound that
+    // comes next finds it where it should be.
+    const auto count = static_cast<double>(frames);
+    if (released_ > 0.0) {
+        const double release_factor =
+            1.0 + 9.0 * auto_work_ * auto_release_mix_.value();
+        const double release_alpha = reduction_time_alpha(
+            settings[CompressorSetting::release].at(last) * release_factor, sample_rate_);
+        const double attack_alpha = reduction_time_alpha(
+            settings[CompressorSetting::attack].at(last), sample_rate_);
+        // The attack still follows the release until the two meet; from there on it
+        // is the release. `follows` is the first as if they never met, and then lies
+        // above the release.
+        const double release_share = std::pow(release_alpha, count);
+        const double attack_share = std::pow(attack_alpha, count);
+        const double apart = release_alpha - attack_alpha;
+        const double passed =
+            std::abs(apart) > 1.0e-12
+                ? release_alpha * (release_share - attack_share) / apart
+                : count * release_share;
+        const double follows =
+            attack_share * reduction_ + (1.0 - attack_alpha) * released_ * passed;
+        released_ *= release_share;
+        reduction_ = std::min(follows, released_);
+        if (!(released_ > 1.0e-11)) {
+            released_ = 0.0;
+            reduction_ = 0.0;
+        }
+    }
+    window_head_ = 0;
+    window_count_ = 0;
+    rms_left_ *= std::pow(rms_alpha_, count);
+    rms_right_ *= std::pow(rms_alpha_, count);
     if (rms_left_ < 1.0e-15) {
         rms_left_ = 0.0;
     }
     if (rms_right_ < 1.0e-15) {
         rms_right_ = 0.0;
     }
+    const double working = reading_.reduction_db > 1.0 ? 1.0 : 0.0;
+    auto_work_ = working + (auto_work_ - working) * std::pow(auto_release_alpha_, count);
     if (auto_work_ < 1.0e-12) {
         auto_work_ = 0.0;
     }
-    reduction_ = 0.0;
-    minimum_head_ = 0;
-    minimum_count_ = 0;
-    sample_index_ += frames;
 }
 
 bool CompressorEffect::rings() const noexcept EVENFLOW_REALTIME
 {
-    if (latency_frames_ != 0 && quiet_run_ <= latency_frames_) {
-        return true;
-    }
-    return reduction_ > 1.0e-6;
+    // Without a sound the reduction is not heard, and skip() lets it go on.
+    return quiet_run_ < longest_latency();
 }
 
 void CompressorEffect::reset() noexcept EVENFLOW_REALTIME
@@ -429,7 +453,7 @@ void CompressorEffect::reset() noexcept EVENFLOW_REALTIME
     makeup_auto_mix_ = {};
     neutral_mix_ = {};
     started_ = false;
-    (void)readings_.read();
+    reading_ = {};
 }
 
 } // namespace evenflow::engine

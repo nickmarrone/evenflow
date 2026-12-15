@@ -45,14 +45,15 @@ struct EffectNode {
     // What goes on across an edit (RT-2).
     struct Playing {
         std::unique_ptr<BuiltInEffect> effect;
-        // The input delayed by the effect's latency, for the dry side of a fade
-        // and for the pass-through while it is switched off (FX-7, TRK-3).
-        DelayLine<2> bypass;
         GainRamp on; // 1 while it is switched on, 0 while it is off
         bool broken = false; // what it put out last was not finite (SIG-5)
         bool untold = false; // that began, and take_broken() has not told of it
     };
     Playing playing;
+    // The input delayed by the effect's latency, for the dry side of a fade and for
+    // the pass-through while it is switched off (FX-7, TRK-3). Its sound goes on
+    // across an edit too, and fades to the new latency if that changed.
+    DelayLine<2> bypass;
 
     // Scratch for the block: what its settings are, and what went in.
     std::vector<DestinationBlock> values;
@@ -63,15 +64,13 @@ struct EffectNode {
     void set(const EffectDevice& device) noexcept;
     void reserve_block(std::size_t frames);
 
-    // Its latency in frames (FX-7).
-    [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME
-    {
-        return playing.effect != nullptr ? playing.effect->latency() : 0;
-    }
-    // What it publishes for its panel since the last call (S6), if anything.
+    // Its latency in frames (FX-7), as the graph was made for it.
+    [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME { return latency_; }
+    // What its panel shows of what it did since the last call (CMP-7), if it has
+    // something to show.
     [[nodiscard]] std::optional<EffectReading> take_reading() noexcept
     {
-        return playing.effect != nullptr ? playing.effect->take_reading() : std::nullopt;
+        return readings_ ? std::optional(readings_->read()) : std::nullopt;
     }
 
     // Audio thread.
@@ -94,7 +93,7 @@ struct EffectNode {
     void reset() noexcept EVENFLOW_REALTIME
     {
         playing.effect->reset();
-        playing.bypass.clear();
+        bypass.clear();
     }
     // Goes on from the same effect in the graph being replaced. Nothing is freed:
     // what this one began with is left there.
@@ -103,6 +102,13 @@ struct EffectNode {
     void come_in() noexcept EVENFLOW_REALTIME { playing.on.set_target(0.0, 0); }
 
 private:
+    void publish_reading() noexcept EVENFLOW_REALTIME
+    {
+        if (const std::optional<EffectReading> reading = playing.effect->reading();
+            reading && readings_) {
+            readings_->publish(reading->input_db, reading->reduction_db);
+        }
+    }
     // Whether it is switched off, and no longer fading.
     [[nodiscard]] bool rests() const noexcept EVENFLOW_REALTIME
     {
@@ -111,6 +117,11 @@ private:
     // Puts a block through the effect itself, with the settings read.
     void run(double* left, double* right, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
+
+    // Here rather than in the effect, which the audio thread takes to the next graph
+    // while the UI thread reads them. None of an effect that shows no reading.
+    std::unique_ptr<PublishedEffectReading> readings_;
+    std::size_t latency_ = 0;
 };
 
 } // namespace evenflow::engine

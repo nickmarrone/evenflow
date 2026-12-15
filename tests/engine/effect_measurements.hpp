@@ -81,7 +81,20 @@ public:
     [[nodiscard]] std::optional<engine::EffectReading> take_reading()
     {
         ensure_effect();
-        return effect_->take_reading();
+        return effect_->reading() ? std::optional(std::exchange(unread_, {})) : std::nullopt;
+    }
+    [[nodiscard]] bool rings() const noexcept { return effect_->rings(); }
+
+    // Runs over silence as a chain does where nothing rings, with the settings as
+    // they are set.
+    void skip(std::size_t frames)
+    {
+        ensure_effect();
+        std::vector<engine::DestinationBlock> settings(values_.size());
+        for (std::size_t s = 0; s < settings.size(); ++s) {
+            settings[s].value = type_.settings[s].base_of(values_[s]);
+        }
+        effect_->skip(settings, frames);
     }
 
     [[nodiscard]] StereoSignal run(StereoSignal signal)
@@ -108,6 +121,10 @@ public:
                 }
             }
             effect_->process(settings, signal.left.data() + at, signal.right.data() + at, count);
+            if (const auto reading = effect_->reading()) {
+                unread_.input_db = std::max(unread_.input_db, reading->input_db);
+                unread_.reduction_db = std::max(unread_.reduction_db, reading->reduction_db);
+            }
             at += count;
         }
         return signal;
@@ -127,6 +144,7 @@ private:
     std::vector<double> values_;
     std::map<std::size_t, std::function<double(std::size_t)>> moving_;
     std::unique_ptr<engine::BuiltInEffect> effect_;
+    engine::EffectReading unread_;
 };
 
 // What comes of a sine of `hz` in `signal`: its amplitude, and where it is in its

@@ -3,9 +3,9 @@
 
 // The compressor (CMP-1..5, CMP-7, FX-3, FX-4, FX-7). A feed-forward
 // compressor with its gain computer in decibels (Giannoulis, Massberg and
-// Reiss, JAES 60(6), 2012), peak or RMS detection, branching attack and
-// release in decibels, auto release, manual or auto make-up, look-ahead with a
-// running minimum, exact neutral and Mix. It listens to its own input.
+// Reiss, JAES 60(6), 2012), peak or RMS detection, decoupled attack and release
+// in decibels, auto release, manual or auto make-up, look-ahead with a running
+// maximum, exact neutral and Mix. It listens to its own input.
 
 #include <evenflow/engine/built_in_effect.hpp>
 
@@ -28,14 +28,22 @@ public:
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] std::size_t latency() const noexcept override { return latency_frames_; }
-    [[nodiscard]] std::optional<EffectReading> take_reading() noexcept override
+    [[nodiscard]] std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME override
     {
-        return readings_.read();
+        return reading_;
     }
 
 private:
+    using Frame = std::array<double, 2>;
+
     [[nodiscard]] std::size_t latency_for(double place) const noexcept EVENFLOW_REALTIME;
-    void configure_latency(double place) noexcept EVENFLOW_REALTIME;
+    // Goes over to another look-ahead (FX-7), over a fade once it has started.
+    void aim_latency(double place) noexcept EVENFLOW_REALTIME;
+    // The longest delay that is heard: either of the two while it goes over.
+    [[nodiscard]] std::size_t longest_latency() const noexcept EVENFLOW_REALTIME;
+    // Delays one frame of the input by the look-ahead.
+    [[nodiscard]] Frame delayed(const Frame& in) noexcept EVENFLOW_REALTIME;
+    void forget_dynamics() noexcept EVENFLOW_REALTIME;
     void forget_sound() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double window_max(double value) noexcept EVENFLOW_REALTIME;
     void aim_switches(Settings settings, std::size_t frame) noexcept EVENFLOW_REALTIME;
@@ -46,22 +54,29 @@ private:
     std::size_t fade_frames_ = 1;
     bool started_ = false;
 
-    // The delayed input for the look-ahead and the dry side of Mix.
-    std::vector<std::array<double, 2>> delay_{};
+    // The last frames of the input, as many as the longest look-ahead needs, whatever
+    // it is set to: another one then has its sound at once.
+    std::vector<Frame> delay_{};
     std::size_t write_ = 0;
-    std::size_t quiet_run_ = 0;
+    std::size_t quiet_run_ = 0; // how many of the last ones are silent, at most all
+    // While it goes over to `latency_frames_`: from which, and how much is left.
+    std::size_t former_latency_ = 0;
+    std::size_t latency_fade_left_ = 0;
 
-    // The running minimum (largest reduction) over the look-ahead window, as a
+    // The running maximum of the reduction over the look-ahead window, as a
     // monotonic deque in fixed rings.
-    std::vector<double> minimum_values_{};
-    std::vector<std::uint64_t> minimum_indices_{};
-    std::size_t minimum_head_ = 0;
-    std::size_t minimum_count_ = 0;
+    std::vector<double> window_values_{};
+    std::vector<std::uint64_t> window_indices_{};
+    std::size_t window_head_ = 0;
+    std::size_t window_count_ = 0;
     std::uint64_t sample_index_ = 0;
 
-    // Detector and smoother state, in dB of reduction (positive).
+    // Detector and smoother state, in dB of reduction (positive). The release comes
+    // first and holds the peaks of the sound; the attack follows it. One of the two at
+    // a time would settle below the curve on anything but a steady level.
     double rms_left_ = 0.0;
     double rms_right_ = 0.0;
+    double released_ = 0.0;
     double reduction_ = 0.0;
     double auto_work_ = 0.0;
     double rms_alpha_ = 0.0;
@@ -74,7 +89,7 @@ private:
     GainRamp makeup_auto_mix_{};
     GainRamp neutral_mix_{};
 
-    PublishedEffectReading readings_{};
+    EffectReading reading_{}; // of the last block
 };
 
 } // namespace evenflow::engine

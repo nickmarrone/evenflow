@@ -26,15 +26,25 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
                                : no_destination);
     }
     playing.effect = make_built_in_effect(device.effect, device_rate, device.values);
-    playing.bypass.prepare(playing.effect->latency());
-    set(device);
+    latency_ = playing.effect->latency();
+    bypass.prepare(latency_);
+    if (playing.effect->reading()) {
+        readings_ = std::make_unique<PublishedEffectReading>();
+    }
+    for (std::size_t n = 0; n < table.size(); ++n) {
+        bases[n].store(table[n].base_of(device.values[n]), std::memory_order_relaxed);
+    }
 }
 
 void EffectNode::set(const EffectDevice& device) noexcept
 {
     const std::span<const EffectSetting> table = type->settings;
     for (std::size_t n = 0; n < bases.size(); ++n) {
-        bases[n].store(table[n].base_of(device.values[n]), std::memory_order_relaxed);
+        // One that is not a Destination is what the graph was made for (FX-7): the
+        // next graph has the new value.
+        if (settings[n] != no_destination) {
+            bases[n].store(table[n].base_of(device.values[n]), std::memory_order_relaxed);
+        }
     }
 }
 
@@ -89,13 +99,13 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
     }
     GainRamp& on = playing.on;
     on.set_target(enabled ? 1.0 : 0.0, fade_frames);
-    const bool has_latency = !playing.bypass.passes_through();
+    const bool has_latency = !bypass.passes_through();
     if (rests()) {
         if (!has_latency) {
             return;
         }
         // Off, but it still delays its input by its latency (TRK-3, FX-7).
-        playing.bypass.process({left, right}, frames, fade_frames);
+        bypass.process({left, right}, frames, fade_frames);
         return;
     }
     const auto silent = [frames](const double* side) noexcept EVENFLOW_REALTIME {
@@ -111,10 +121,11 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
         std::copy_n(left, frames, dry_left.data());
         std::copy_n(right, frames, dry_right.data());
         if (has_latency) {
-            playing.bypass.process({dry_left.data(), dry_right.data()}, frames, fade_frames);
+            bypass.process({dry_left.data(), dry_right.data()}, frames, fade_frames);
         }
     }
     run(left, right, frames);
+    publish_reading();
     if (!fading) {
         return; // the pass-through was fed above, ready for when it is switched off
     }
@@ -132,25 +143,26 @@ void EffectNode::skip(const DestinationValues& destinations, std::size_t frames,
         return;
     }
     playing.on.set_target(enabled ? 1.0 : 0.0, fade_frames);
-    const bool has_latency = !playing.bypass.passes_through();
+    const bool has_latency = !bypass.passes_through();
     if (rests()) {
         if (has_latency) {
-            playing.bypass.skip(frames);
+            bypass.skip(frames);
         }
         return;
     }
     read_settings(destinations);
     if (has_latency) {
-        playing.bypass.skip(frames);
+        bypass.skip(frames);
     }
     playing.effect->skip(values, frames);
+    publish_reading();
     playing.broken = false;
     playing.on.advance(frames);
 }
 
 bool EffectNode::rings() const noexcept EVENFLOW_REALTIME
 {
-    if (!playing.bypass.drained()) {
+    if (!bypass.drained()) {
         return true;
     }
     return !rests() && playing.effect->rings();
@@ -162,14 +174,13 @@ void EffectNode::take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME
     if (old.sample_rate != sample_rate) {
         return;
     }
-    if (old.playing.effect->latency() == playing.effect->latency()) {
-        std::swap(playing, old.playing);
-        return;
+    bypass.take_over_from(old.bypass);
+    std::swap(playing, old.playing);
+    // What nobody has read yet.
+    if (readings_ && old.readings_) {
+        const EffectReading unread = old.readings_->read();
+        readings_->publish(unread.input_db, unread.reduction_db);
     }
-    // Its latency changed with a new graph (FX-7): keep the sound in the
-    // pass-through and let it move to the new delay, and start the new effect.
-    playing.bypass.take_over_from(old.playing.bypass);
-    playing.on = old.playing.on;
 }
 
 } // namespace evenflow::engine

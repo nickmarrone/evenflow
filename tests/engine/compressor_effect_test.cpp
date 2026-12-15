@@ -32,6 +32,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -817,4 +818,94 @@ TEST_CASE("A compressor's settings are in the table and the document",
                             + with_amount.substr(place + key.size());
     CHECK_THROWS_WITH(read_project_document(bad, folder.path()),
                       ContainsSubstring("cannot be modulated"));
+}
+
+TEST_CASE("A compressor holds a tone on its curve, whatever its attack and release",
+          "[engine][CMP-1][CMP-2][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    // Its level falls to nothing twice a cycle, which must not let the gain back up.
+    for (const auto& [attack_ms, release_ms] :
+         {std::pair{10.0, 100.0}, std::pair{30.0, 100.0}, std::pair{100.0, 200.0}}) {
+        INFO("attack " << attack_ms << " ms, release " << release_ms << " ms");
+        MeasuredEffect compressor(EffectKind::compressor, rate);
+        compressing_settings(compressor, attack_ms, release_ms);
+        const auto frames = static_cast<std::size_t>(std::llround(rate));
+        const std::vector<double> in = sine(1000.0, rate, frames);
+        const StereoSignal out = compressor.run({.left = in, .right = in});
+        const std::vector<double> tail(
+            out.left.begin() + static_cast<std::ptrdiff_t>(frames / 2), out.left.end());
+        CHECK_THAT(decibels(tone(tail, 1000.0, rate).amplitude), WithinAbs(-15.0, 0.3));
+    }
+}
+
+TEST_CASE("A compressor goes over to another look-ahead without a gap or a click",
+          "[engine][CMP-5][FX-2][FX-7][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    const double from = GENERATE(0.0, 1.0, 3.0);
+    const double to = GENERATE(0.0, 2.0, 3.0);
+    CAPTURE(rate, from, to);
+    MeasuredEffect compressor(EffectKind::compressor, rate);
+    neutral_settings(compressor);
+    compressor.set(S::look_ahead, from);
+    // Whole cycles in every one of them, so that only a gap or a click changes it.
+    const auto part = static_cast<std::size_t>(std::llround(rate * 0.2));
+    const std::vector<double> in = sine(1000.0, rate, 2 * part, 0.5);
+    const auto half = [&](std::size_t start) {
+        const auto first = in.begin() + static_cast<std::ptrdiff_t>(start);
+        const std::vector<double> side(first, first + static_cast<std::ptrdiff_t>(part));
+        return StereoSignal{.left = side, .right = side};
+    };
+    StereoSignal out = compressor.run(half(0));
+    compressor.set(S::look_ahead, to);
+    const StereoSignal after = compressor.run(half(part));
+    out.left.insert(out.left.end(), after.left.begin(), after.left.end());
+    const auto settled = static_cast<std::size_t>(std::llround(rate * 0.02));
+    double largest = 0.0;
+    for (std::size_t n = settled; n < in.size(); ++n) {
+        largest = std::max(largest, std::abs(out.left[n] - in[n]));
+    }
+    // The look-ahead is a whole number of frames, and not of cycles at 44.1 kHz.
+    CHECK(largest < (rate == 44100.0 ? 0.04 : 1.0e-9));
+}
+
+TEST_CASE("A compressor rests once its look-ahead is empty, and its gain still comes back",
+          "[engine][FX-5][CMP-2][CMP-5][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    const double look_ahead = GENERATE(0.0, 3.0);
+    const auto latency =
+        static_cast<std::size_t>(std::llround(look_ahead == 0.0 ? 0.0 : 0.01 * rate));
+    CAPTURE(rate, look_ahead);
+    const auto quarter = static_cast<std::size_t>(std::llround(rate * 0.25));
+    const auto make = [&](MeasuredEffect& compressor) {
+        compressing_settings(compressor, 10.0, 1000.0);
+        compressor.set(S::look_ahead, look_ahead);
+        (void)compressor.run(constant(1.0, quarter));
+    };
+    MeasuredEffect played(EffectKind::compressor, rate);
+    MeasuredEffect skipped(EffectKind::compressor, rate);
+    make(played);
+    make(skipped);
+    CHECK(skipped.rings() == (latency != 0));
+    (void)played.run(constant(0.0, latency));
+    (void)skipped.run(constant(0.0, latency));
+    CHECK_FALSE(skipped.rings());
+
+    (void)played.run(constant(0.0, quarter));
+    for (std::size_t left = quarter; left != 0;) {
+        const std::size_t frames = std::min<std::size_t>(left, 256);
+        skipped.skip(frames);
+        left -= frames;
+    }
+    const StereoSignal wanted = played.run(constant(0.01, quarter));
+    const StereoSignal heard = skipped.run(constant(0.01, quarter));
+    double largest = 0.0;
+    for (std::size_t n = 0; n < quarter; ++n) {
+        largest = std::max(largest, std::abs(heard.left[n] - wanted.left[n]));
+    }
+    CHECK(largest < 1.0e-9);
+    // It was still on its way: a quarter of the release is not all of it.
+    CHECK(wanted.left[latency] < 0.009);
 }
