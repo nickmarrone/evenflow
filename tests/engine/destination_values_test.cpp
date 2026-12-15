@@ -1158,4 +1158,13 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
     CHECK(half / quarter == Approx(three_quarter / half).margin(1e-9));
     CHECK(quarter == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
     CHECK(half == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+
+    // The delay's logarithmic settings ask for that curve.
+    const EffectType& delay = effect_type(EffectKind::delay);
+    CHECK(delay.settings[DelaySetting::left_time].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::low_cut_frequency].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::offset].range().curve
+          == DestinationRange::Curve::linear);
 }

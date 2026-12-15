@@ -21,7 +21,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility };
+enum class EffectKind : std::uint8_t { utility, delay };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -99,6 +99,56 @@ struct UtilitySides {
     static constexpr std::size_t swapped = 3;
     static constexpr std::size_t mono = 4;
     static constexpr std::size_t count = 5;
+};
+
+// The delay's settings (DLY-1..6), in the order of its panel.
+struct DelaySetting {
+    static constexpr std::size_t synced = 0;
+    static constexpr std::size_t linked = 1;
+    static constexpr std::size_t left_note = 2;
+    static constexpr std::size_t right_note = 3;
+    static constexpr std::size_t left_time = 4;
+    static constexpr std::size_t right_time = 5;
+    static constexpr std::size_t offset = 6;
+    static constexpr std::size_t change = 7;
+    static constexpr std::size_t ping_pong = 8;
+    static constexpr std::size_t feedback = 9;
+    static constexpr std::size_t low_cut = 10;
+    static constexpr std::size_t low_cut_frequency = 11;
+    static constexpr std::size_t high_cut = 12;
+    static constexpr std::size_t high_cut_frequency = 13;
+    static constexpr std::size_t freeze = 14;
+    static constexpr std::size_t mix = 15;
+    static constexpr std::size_t count = 16;
+};
+// What Change can be (DLY-2).
+struct DelayChange {
+    static constexpr std::size_t glide = 0;
+    static constexpr std::size_t fade = 1;
+    static constexpr std::size_t count = 2;
+};
+// The synced note lengths (DLY-1), shortest first: whole ticks and the words
+// the document writes them as.
+struct DelayNote {
+    static constexpr std::size_t count = 21;
+    static constexpr std::size_t sixteenth = 1;
+    static constexpr std::size_t sixteenth_triplet = 0;
+    static constexpr std::size_t eighth_triplet = 2;
+    static constexpr std::size_t sixteenth_dotted = 3;
+    static constexpr std::size_t eighth = 4;
+    static constexpr std::size_t quarter_triplet = 5;
+    static constexpr std::size_t eighth_dotted = 6;
+    static constexpr std::size_t quarter = 7;
+    static constexpr std::size_t half_triplet = 9;
+    static constexpr std::size_t quarter_dotted = 10;
+    static constexpr std::size_t half = 12;
+    static constexpr std::size_t half_dotted = 16;
+    static constexpr std::size_t whole = 20;
+    static constexpr std::array<std::int64_t, count> ticks{{
+        13440,  20160,  26880,  30240,  40320,  53760,  60480,
+        80640,  100800, 107520, 120960, 141120, 161280, 181440,
+        201600, 221760, 241920, 262080, 282240, 302400, 322560,
+    }};
 };
 
 } // namespace evenflow::engine

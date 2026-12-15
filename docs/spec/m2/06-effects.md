@@ -59,12 +59,12 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 
 ## Delay
 
-- **DLY-1** Each side has a time, linked by default: *synced*, 1 to 16 sixteenths, dotted and triplet values included, default 1/8 dotted; or *free*, 1 ms to 5 s. A synced time follows the tempo. *Offset*, −33 % to +33 %, default 0, moves either *(proposed)*.
-- **DLY-2** When a time changes, *Glide* (default) reads the sound already in the delay faster or slower on the way, so its pitch bends; *Fade* crosses from the old time to the new one within 50 ms *(proposed)*.
+- **DLY-1** Each side has a time, linked by default: *synced*, 1 to 16 sixteenths, dotted and triplet values included, default 1/8 dotted; or *free*, 1 ms to 5 s, default 250 ms. One *Sync* switch chooses synced or free for both sides, and each keeps its value while the other is used. A synced time follows the tempo; times longer than 7 s are held at 7 s *(proposed)*. *Offset*, −33 % to +33 %, default 0, moves the right side's time relative to the left's, synced or free *(proposed)*. The note list, shortest first, is 1/16 triplet, 1/16, 1/8 triplet, 1/16 dotted, 1/8, 1/4 triplet, 1/8 dotted, 1/4, 5/16, 1/2 triplet, 1/4 dotted, 7/16, 1/2, 9/16, 5/8, 11/16, 1/2 dotted, 13/16, 7/8, 15/16 and 1/1 *(proposed)*.
+- **DLY-2** When a time changes, *Glide* (default) reads the sound already in the delay faster or slower on the way, so its pitch bends; it does 90 % of a change in 100 ms. *Fade* crosses from the old time to the new one within 50 ms *(proposed)*. While *Freeze* is on, time changes are held until it ends *(proposed)*.
 - **DLY-3** *Ping-pong*, off by default: the input goes into the left side as mono, and each side feeds the other.
-- **DLY-4** *Feedback*: 0 to 110 %, default 40 %. The time once round is exact to the sample for a free time that is a whole number of samples. Above 100 % a soft limit inside the loop keeps it from growing without end *(proposed)*.
-- **DLY-5** A low cut (20 Hz to 5 kHz) and a high cut (200 Hz to 20 kHz) sit in the feedback, so each echo is filtered once more than the one before; both off by default.
-- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off.
+- **DLY-4** *Feedback*: 0 to 110 %, default 40 %. The time once round is exact to the sample for a free time that is a whole number of samples. Above 100 % a soft limit inside the loop keeps it from growing without end; it is linear below −6 dBFS and bends smoothly to a ceiling of 0 dBFS, applied to the feedback return *(proposed)*.
+- **DLY-5** A low cut (20 Hz to 5 kHz, default 100 Hz) and a high cut (200 Hz to 20 kHz, default 8 kHz) sit in the feedback, so each echo is filtered once more than the one before; both are 12 dB per octave and off by default *(proposed)*.
+- **DLY-6** *Freeze*: what is in the delay goes round without loss or new input until it is switched off. The input closes over 10 ms, feedback is exactly 100 % with the cuts and limit out of the loop, and the time is held at an integer number of samples. Switching a frozen delay off ends Freeze too, so that it rings out and stops *(proposed)*.
 
 ## Reverb
 
