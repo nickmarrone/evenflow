@@ -20,7 +20,7 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility };
+enum class EffectKind : std::uint8_t { utility, filter };
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -38,6 +38,12 @@ struct EffectSetting {
         list,     // the place in `choices`, from 0
     };
 
+    enum class Curve : std::uint8_t {
+        linear,
+        logarithmic, // frequencies, times and Qs, even in ratio
+        cubic,       // from 0 to max, the travel cubed
+    };
+
     std::string_view key; // in the document
     std::string_view name;
     Type type = Type::number;
@@ -46,6 +52,7 @@ struct EffectSetting {
     double initial = 0.0;
     std::string_view unit{};
     int decimals = 0; // shown
+    Curve curve = Curve::linear;
     std::span<const EffectSettingChoice> choices{};
 
     // How its values are moved along and modulated, a level as a gain.
@@ -92,6 +99,40 @@ struct UtilitySides {
     static constexpr std::size_t swapped = 3;
     static constexpr std::size_t mono = 4;
     static constexpr std::size_t count = 5;
+};
+
+// The filter's settings (FLT-1..6, FX-4), which are in the order they work in.
+struct FilterSetting {
+    static constexpr std::size_t type = 0;
+    static constexpr std::size_t slope = 1;
+    static constexpr std::size_t frequency = 2;  // in Hz
+    static constexpr std::size_t resonance = 3;  // in percent
+    static constexpr std::size_t drive = 4;      // in decibels
+    static constexpr std::size_t envelope = 5;   // in octaves
+    static constexpr std::size_t attack = 6;     // in milliseconds
+    static constexpr std::size_t release = 7;    // in milliseconds
+    static constexpr std::size_t lfo = 8;        // in octaves
+    static constexpr std::size_t lfo_waveform = 9;
+    static constexpr std::size_t lfo_synced = 10;
+    static constexpr std::size_t lfo_cycle = 11;
+    static constexpr std::size_t lfo_rate = 12; // in Hz
+    static constexpr std::size_t lfo_phase = 13; // in degrees
+    static constexpr std::size_t mix = 14;       // in percent
+    static constexpr std::size_t count = 15;
+};
+// What its Type can be (FLT-1), as the setting's values are.
+struct FilterType {
+    static constexpr std::size_t low_pass = 0;
+    static constexpr std::size_t high_pass = 1;
+    static constexpr std::size_t band_pass = 2;
+    static constexpr std::size_t notch = 3;
+    static constexpr std::size_t count = 4;
+};
+// What its Slope can be (FLT-1): 12 or 24 dB per octave.
+struct FilterSlope {
+    static constexpr std::size_t twelve = 0;
+    static constexpr std::size_t twenty_four = 1;
+    static constexpr std::size_t count = 2;
 };
 
 } // namespace evenflow::engine

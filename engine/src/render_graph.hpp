@@ -725,7 +725,8 @@ public:
                 .first = first,
                 .frames = frames,
                 .fade_frames = fade_frames,
-                .values = &destinations_};
+                .values = &destinations_,
+                .time = block_time_};
     }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
@@ -808,6 +809,8 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
+    // The time and transport of the block last run, for effects that follow it.
+    ModulationTime block_time_{};
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no

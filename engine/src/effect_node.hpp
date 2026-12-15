@@ -58,11 +58,12 @@ struct EffectNode {
     // Audio thread.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
     // Puts `frames` frames through it, in place.
-    void process(const DestinationValues& destinations, double* left, double* right,
-                 std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void process(const DestinationValues& destinations, const ModulationTime& time,
+                 double* left, double* right, std::size_t frames,
+                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // The same over silence, while it does not ring.
-    void skip(const DestinationValues& destinations, std::size_t frames,
-              std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void skip(const DestinationValues& destinations, const ModulationTime& time,
+              std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Whether silence that goes in may come out as a sound.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
     // Whether it began to put out a signal that is not finite since the last call
@@ -86,7 +87,8 @@ private:
         return playing.on.settled() && playing.on.value() == 0.0;
     }
     // Puts a block through the effect itself, with the settings read.
-    void run(double* left, double* right, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void run(const ModulationTime& time, double* left, double* right,
+             std::size_t frames) noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
 };
 

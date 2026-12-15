@@ -9,9 +9,11 @@
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -30,12 +32,14 @@ public:
     // from then on a switch or a list that changes is faded by the effect (FX-2).
     using Settings = std::span<const DestinationBlock>;
 
-    // Puts the next `frames` frames through it, in place.
-    virtual void process(Settings settings, double* left, double* right,
-                         std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    // Puts the next `frames` frames through it, in place. `time` is the transport
+    // and rate of the first frame, for an effect whose own LFO or time follows it.
+    virtual void process(Settings settings, const ModulationTime& time, double* left,
+                         double* right, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // The same over silence, while the effect does not ring: it costs next to
     // nothing (FX-5).
-    virtual void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    virtual void skip(Settings settings, const ModulationTime& time,
+                      std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // Whether silence that goes in may come out as more than -120 dBFS, from what
     // went in before (FX-5).
     [[nodiscard]] virtual bool rings() const noexcept EVENFLOW_REALTIME = 0;
@@ -43,8 +47,10 @@ public:
     virtual void reset() noexcept EVENFLOW_REALTIME = 0;
 };
 
-// UI thread; allocates. One for a device of this rate.
+// UI thread; allocates. One for a device of this rate, seeded by the device's
+// id so that its random LFO values are the device's own.
 [[nodiscard]] std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind,
-                                                                  double sample_rate);
+                                                                  double sample_rate,
+                                                                  std::uint64_t seed = 0);
 
 } // namespace evenflow::engine

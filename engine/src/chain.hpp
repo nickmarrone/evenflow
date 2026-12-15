@@ -65,6 +65,8 @@ struct ChainBlock {
     std::size_t fade_frames = 1;
     // Where the chain's settings and parameters are in these frames.
     const DestinationValues* values = nullptr;
+    // The time and transport of the first frame.
+    ModulationTime time{};
 };
 
 class Chain {
@@ -131,7 +133,7 @@ public:
     // Whether silence that goes in may come out as a sound of one of our effects
     // (FX-5). If not, and nothing needs_rounds(), skip() does for a block of silence.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
-    void skip(const DestinationValues& values, std::size_t frames,
+    void skip(const DestinationValues& values, const ModulationTime& time, std::size_t frames,
               std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Goes on from where the same chain is in the graph being replaced (RT-2), whose

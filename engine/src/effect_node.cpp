@@ -23,7 +23,8 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
         settings.push_back(destinations.add(EffectSettingDestination{device.id, n},
                                             table[n].range()));
     }
-    playing.effect = make_built_in_effect(device.effect, device_rate);
+    playing.effect = make_built_in_effect(device.effect, device_rate,
+                                          static_cast<std::uint64_t>(device.id));
     set(device);
 }
 
@@ -57,10 +58,10 @@ void EffectNode::read_settings(const DestinationValues& destinations) noexcept E
     }
 }
 
-void EffectNode::run(double* left, double* right,
+void EffectNode::run(const ModulationTime& time, double* left, double* right,
                      std::size_t frames) noexcept EVENFLOW_REALTIME
 {
-    playing.effect->process(values, left, right, frames);
+    playing.effect->process(values, time, left, right, frames);
     const bool broken = !all_finite(left, frames) || !all_finite(right, frames);
     if (broken) {
         std::fill_n(left, frames, 0.0);
@@ -71,8 +72,9 @@ void EffectNode::run(double* left, double* right,
     playing.broken = broken;
 }
 
-void EffectNode::process(const DestinationValues& destinations, double* left, double* right,
-                         std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void EffectNode::process(const DestinationValues& destinations, const ModulationTime& time,
+                         double* left, double* right, std::size_t frames,
+                         std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     GainRamp& on = playing.on;
     on.set_target(enabled ? 1.0 : 0.0, fade_frames);
@@ -83,17 +85,17 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
         return std::all_of(side, side + frames, [](double sample) { return sample == 0.0; });
     };
     if (!rings() && silent(left) && silent(right)) {
-        skip(destinations, frames, fade_frames);
+        skip(destinations, time, frames, fade_frames);
         return;
     }
     read_settings(destinations);
     if (on.settled()) {
-        run(left, right, frames);
+        run(time, left, right, frames);
         return;
     }
     std::copy_n(left, frames, dry_left.data());
     std::copy_n(right, frames, dry_right.data());
-    run(left, right, frames);
+    run(time, left, right, frames);
     for (std::size_t n = 0; n < frames; ++n) {
         const double share = on.next();
         left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
@@ -101,15 +103,15 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
     }
 }
 
-void EffectNode::skip(const DestinationValues& destinations, std::size_t frames,
-                      std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void EffectNode::skip(const DestinationValues& destinations, const ModulationTime& time,
+                      std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing.on.set_target(enabled ? 1.0 : 0.0, fade_frames);
     if (rests()) {
         return;
     }
     read_settings(destinations);
-    playing.effect->skip(values, frames);
+    playing.effect->skip(values, time, frames);
     playing.broken = false;
     playing.on.advance(frames);
 }
