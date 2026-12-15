@@ -20,10 +20,13 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
 {
     const std::span<const EffectSetting> table = type->settings;
     for (std::size_t n = 0; n < table.size(); ++n) {
-        settings.push_back(destinations.add(EffectSettingDestination{device.id, n},
-                                            table[n].range()));
+        settings.push_back(table[n].modulated
+                               ? destinations.add(EffectSettingDestination{device.id, n},
+                                                  table[n].range())
+                               : no_destination);
     }
-    playing.effect = make_built_in_effect(device.effect, device_rate);
+    playing.effect = make_built_in_effect(device.effect, device_rate, device.values);
+    playing.bypass.prepare(playing.effect->latency());
     set(device);
 }
 
@@ -46,14 +49,21 @@ void EffectNode::reserve_block(std::size_t frames)
 void EffectNode::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < settings.size(); ++n) {
-        destinations.set_base(settings[n], bases[n].load(std::memory_order_relaxed));
+        if (settings[n] != no_destination) {
+            destinations.set_base(settings[n], bases[n].load(std::memory_order_relaxed));
+        }
     }
 }
 
 void EffectNode::read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < settings.size(); ++n) {
-        values[n] = destinations.at(settings[n]);
+        if (settings[n] != no_destination) {
+            values[n] = destinations.at(settings[n]);
+        } else {
+            values[n] = DestinationBlock{};
+            values[n].value = bases[n].load(std::memory_order_relaxed);
+        }
     }
 }
 
@@ -74,9 +84,18 @@ void EffectNode::run(double* left, double* right,
 void EffectNode::process(const DestinationValues& destinations, double* left, double* right,
                          std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    if (frames == 0) {
+        return;
+    }
     GainRamp& on = playing.on;
     on.set_target(enabled ? 1.0 : 0.0, fade_frames);
+    const bool has_latency = !playing.bypass.passes_through();
     if (rests()) {
+        if (!has_latency) {
+            return;
+        }
+        // Off, but it still delays its input by its latency (TRK-3, FX-7).
+        playing.bypass.process({left, right}, frames, fade_frames);
         return;
     }
     const auto silent = [frames](const double* side) noexcept EVENFLOW_REALTIME {
@@ -87,13 +106,18 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
         return;
     }
     read_settings(destinations);
-    if (on.settled()) {
-        run(left, right, frames);
-        return;
+    const bool fading = !on.settled();
+    if (has_latency || fading) {
+        std::copy_n(left, frames, dry_left.data());
+        std::copy_n(right, frames, dry_right.data());
+        if (has_latency) {
+            playing.bypass.process({dry_left.data(), dry_right.data()}, frames, fade_frames);
+        }
     }
-    std::copy_n(left, frames, dry_left.data());
-    std::copy_n(right, frames, dry_right.data());
     run(left, right, frames);
+    if (!fading) {
+        return; // the pass-through was fed above, ready for when it is switched off
+    }
     for (std::size_t n = 0; n < frames; ++n) {
         const double share = on.next();
         left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
@@ -104,11 +128,21 @@ void EffectNode::process(const DestinationValues& destinations, double* left, do
 void EffectNode::skip(const DestinationValues& destinations, std::size_t frames,
                       std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    if (frames == 0) {
+        return;
+    }
     playing.on.set_target(enabled ? 1.0 : 0.0, fade_frames);
+    const bool has_latency = !playing.bypass.passes_through();
     if (rests()) {
+        if (has_latency) {
+            playing.bypass.skip(frames);
+        }
         return;
     }
     read_settings(destinations);
+    if (has_latency) {
+        playing.bypass.skip(frames);
+    }
     playing.effect->skip(values, frames);
     playing.broken = false;
     playing.on.advance(frames);
@@ -116,15 +150,26 @@ void EffectNode::skip(const DestinationValues& destinations, std::size_t frames,
 
 bool EffectNode::rings() const noexcept EVENFLOW_REALTIME
 {
+    if (!playing.bypass.drained()) {
+        return true;
+    }
     return !rests() && playing.effect->rings();
 }
 
 void EffectNode::take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME
 {
     // One made for another device rate begins anew.
-    if (old.sample_rate == sample_rate) {
-        std::swap(playing, old.playing);
+    if (old.sample_rate != sample_rate) {
+        return;
     }
+    if (old.playing.effect->latency() == playing.effect->latency()) {
+        std::swap(playing, old.playing);
+        return;
+    }
+    // Its latency changed with a new graph (FX-7): keep the sound in the
+    // pass-through and let it move to the new delay, and start the new effect.
+    playing.bypass.take_over_from(old.playing.bypass);
+    playing.on = old.playing.on;
 }
 
 } // namespace evenflow::engine

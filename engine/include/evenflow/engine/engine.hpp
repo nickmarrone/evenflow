@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/audio_callback.hpp>
+#include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -543,6 +544,10 @@ public:
     // unit the setting is in.
     [[nodiscard]] std::optional<double>
     modulated_effect_setting(const EffectSettingDestination& setting) noexcept;
+    // What an effect that comes with Evenflow published for its panel since the
+    // last call (CMP-7, S6): the input peak and the largest reduction since the
+    // previous read, in dB. None if no graph plays or it has no reading.
+    [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
     // The same for what is added to the pitch of a voice of a pitch and gate device
     // (CV-17), in semitones. Voices are counted from 0.
     [[nodiscard]] std::optional<double> modulated_voice_pitch(DeviceId device,

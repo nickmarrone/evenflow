@@ -93,6 +93,9 @@ public:
     // The kind of one of its effects that come with Evenflow; null if it has none
     // with that id.
     [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
+    // What an effect of Evenflow's own publishes for its panel since the last
+    // call (S6), if it has one with that id and it has a reading.
+    [[nodiscard]] std::optional<EffectReading> take_reading(DeviceId device) noexcept;
 
     // ---- Audio thread ---------------------------------------------------------
 

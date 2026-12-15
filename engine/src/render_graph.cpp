@@ -31,6 +31,19 @@ std::size_t frames_at_rate(std::size_t frames, std::uint32_t from, std::uint32_t
 
 } // namespace
 
+std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexcept
+{
+    if (std::optional<EffectReading> reading = main_.chain.take_reading(device)) {
+        return reading;
+    }
+    for (TrackNode& track : tracks_) {
+        if (std::optional<EffectReading> reading = track.chain.take_reading(device)) {
+            return reading;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<double>
 RenderGraph::modulated_setting(const EffectSettingDestination& setting) const noexcept
 {

@@ -9,6 +9,7 @@
 // of what went in before (FX-5).
 
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -28,18 +30,24 @@ struct EffectNode {
     // UI thread. Its settings join `destinations`.
     EffectNode(const EffectDevice& device, double device_rate, DestinationValues& destinations);
 
+    static constexpr std::size_t no_destination = static_cast<std::size_t>(-1);
+
     DeviceId id{};
     const EffectType* type = nullptr;
     bool enabled = true;
     double sample_rate = 0.0;
-    // Its settings among the graph's DestinationValues, and what each is set to, by
-    // the UI thread at any time (RenderGraph::set_mixer()).
-    std::vector<DestinationValues::Index> settings;
+    // Its settings among the graph's DestinationValues (no_destination for one
+    // that is not a Destination), and what each is set to, by the UI thread at
+    // any time (RenderGraph::set_mixer()).
+    std::vector<std::size_t> settings;
     std::vector<std::atomic<double>> bases;
 
     // What goes on across an edit (RT-2).
     struct Playing {
         std::unique_ptr<BuiltInEffect> effect;
+        // The input delayed by the effect's latency, for the dry side of a fade
+        // and for the pass-through while it is switched off (FX-7, TRK-3).
+        DelayLine<2> bypass;
         GainRamp on; // 1 while it is switched on, 0 while it is off
         bool broken = false; // what it put out last was not finite (SIG-5)
         bool untold = false; // that began, and take_broken() has not told of it
@@ -54,6 +62,17 @@ struct EffectNode {
     // UI thread.
     void set(const EffectDevice& device) noexcept;
     void reserve_block(std::size_t frames);
+
+    // Its latency in frames (FX-7).
+    [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME
+    {
+        return playing.effect != nullptr ? playing.effect->latency() : 0;
+    }
+    // What it publishes for its panel since the last call (S6), if anything.
+    [[nodiscard]] std::optional<EffectReading> take_reading() noexcept
+    {
+        return playing.effect != nullptr ? playing.effect->take_reading() : std::nullopt;
+    }
 
     // Audio thread.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
@@ -72,7 +91,11 @@ struct EffectNode {
         return std::exchange(playing.untold, false);
     }
     // Has the effect forget all that it heard.
-    void reset() noexcept EVENFLOW_REALTIME { playing.effect->reset(); }
+    void reset() noexcept EVENFLOW_REALTIME
+    {
+        playing.effect->reset();
+        playing.bypass.clear();
+    }
     // Goes on from the same effect in the graph being replaced. Nothing is freed:
     // what this one began with is left there.
     void take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME;

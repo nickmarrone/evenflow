@@ -7,8 +7,27 @@
 
 namespace evenflow::engine {
 
+namespace {
+
+bool logarithmic_range(const DestinationRange& range) noexcept EVENFLOW_REALTIME
+{
+    return range.curve == DestinationRange::Curve::logarithmic && range.min > 0.0
+           && range.max > range.min;
+}
+
+} // namespace
+
 double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIME
 {
+    if (logarithmic_range(*this)) {
+        if (!(value > min)) {
+            return 0.0; // NaN too
+        }
+        if (value >= max) {
+            return 1.0;
+        }
+        return std::log(value / min) / std::log(max / min);
+    }
     const double part = (value - min) / (max - min);
     if (!(part > 0.0)) {
         return 0.0; // NaN too
@@ -16,7 +35,15 @@ double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIM
     if (part >= 1.0) {
         return 1.0;
     }
-    return curve == Curve::volume ? std::cbrt(part) : part;
+    switch (curve) {
+    case Curve::linear:
+        return part;
+    case Curve::volume:
+        return std::cbrt(part);
+    case Curve::logarithmic:
+        return part; // a range that cannot be logarithmic (min <= 0)
+    }
+    return part;
 }
 
 double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIME
@@ -25,11 +52,31 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         const auto gaps = static_cast<double>(steps - 1);
         travel = std::round(travel * gaps) / gaps;
     }
-    return curve == Curve::volume ? volume_gain_at(travel, max) : min + travel * (max - min);
+    if (logarithmic_range(*this)) {
+        const double held = travel <= 0.0 ? 0.0 : travel >= 1.0 ? 1.0 : travel;
+        return min * std::pow(max / min, held);
+    }
+    switch (curve) {
+    case Curve::linear:
+    case Curve::logarithmic:
+        return min + travel * (max - min);
+    case Curve::volume:
+        return volume_gain_at(travel, max);
+    }
+    return min + travel * (max - min);
 }
 
 double DestinationRange::travel_of_setting(double setting) const noexcept
 {
+    if (logarithmic_range(*this)) {
+        if (!(setting > min)) {
+            return 0.0;
+        }
+        if (setting >= max) {
+            return 1.0;
+        }
+        return std::log(setting / min) / std::log(max / min);
+    }
     return curve == Curve::volume ? volume_travel(setting, max) : (setting - min) / (max - min);
 }
 

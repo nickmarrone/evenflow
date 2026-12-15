@@ -1103,6 +1103,25 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
     }
 }
 
+TEST_CASE("A logarithmic range moves evenly in ratios", "[engine][FX-2][MOD-2][S1]")
+{
+    const DestinationRange range{.min = 1.0,
+                                 .max = 20.0,
+                                 .curve = DestinationRange::Curve::logarithmic};
+    CHECK(range.travel_of(1.0) == 0.0);
+    CHECK(range.travel_of(20.0) == 1.0);
+    CHECK(range.value_at(0.0) == 1.0);
+    CHECK(range.value_at(1.0) == 20.0);
+    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0)).margin(1e-12));
+    CHECK(range.travel_of(std::sqrt(20.0)) == Approx(0.5).margin(1e-12));
+    CHECK(range.value_at(0.25) / range.value_at(0.0)
+          == Approx(range.value_at(0.5) / range.value_at(0.25)).margin(1e-12));
+    CHECK(range.travel_of(4.0) == Approx(std::log(4.0) / std::log(20.0)));
+    CHECK(range.setting_at(range.travel_of_setting(4.0)) == Approx(4.0));
+    CHECK(range.travel_of_setting(20.0) == 1.0);
+    CHECK(range.setting_at(0.5) == Approx(std::sqrt(20.0)).margin(1e-12));
+}
+
 TEST_CASE("A setting of the document is found on the travel and back",
           "[engine][MOD-3][MIX-8][SEND-3]")
 {

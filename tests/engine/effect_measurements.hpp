@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <utility>
 #include <vector>
@@ -59,9 +60,7 @@ inline std::vector<double> noise(std::uint32_t seed, std::size_t frames, double 
 class MeasuredEffect {
 public:
     MeasuredEffect(engine::EffectKind kind, double rate)
-        : type_(engine::effect_type(kind)),
-          values_(type_.initial()),
-          effect_(engine::make_built_in_effect(kind, rate))
+        : kind_(kind), rate_(rate), type_(engine::effect_type(kind)), values_(type_.initial())
     {
     }
 
@@ -74,8 +73,20 @@ public:
         moving_[setting] = std::move(value);
     }
 
+    [[nodiscard]] std::size_t latency()
+    {
+        ensure_effect();
+        return effect_->latency();
+    }
+    [[nodiscard]] std::optional<engine::EffectReading> take_reading()
+    {
+        ensure_effect();
+        return effect_->take_reading();
+    }
+
     [[nodiscard]] StereoSignal run(StereoSignal signal)
     {
+        ensure_effect();
         static constexpr std::size_t blocks[] = {64, 1, 480, 17, 256};
         const std::size_t frames = signal.left.size();
         std::size_t next = 0;
@@ -103,6 +114,15 @@ public:
     }
 
 private:
+    void ensure_effect()
+    {
+        if (!effect_) {
+            effect_ = engine::make_built_in_effect(kind_, rate_, values_);
+        }
+    }
+
+    engine::EffectKind kind_;
+    double rate_;
     const engine::EffectType& type_;
     std::vector<double> values_;
     std::map<std::size_t, std::function<double(std::size_t)>> moving_;
