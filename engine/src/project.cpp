@@ -100,6 +100,14 @@ Track& with_input(std::vector<Track>& tracks, TrackId id)
     return found;
 }
 
+// Throws unless `other` is a MIDI Track and not `track` itself.
+void require_other_midi_track(const std::vector<Track>& tracks, TrackId track, TrackId other)
+{
+    if (other == track || !accepts_midi_clips(find_track(tracks, other).kind)) {
+        throw std::invalid_argument("Project: notes go from a MIDI Track to another one");
+    }
+}
+
 // Where the sound of `track` goes on to, if it is in `group`: by its output to that
 // Group or to an Audio Track (TRK-20), and by the inputs of the Audio Tracks that take
 // it (TRK-23). Not by its Sends, which may close loops (SEND-6).
@@ -322,6 +330,12 @@ void Project::drop_loose_routes()
     for (Track& track : tracks_) {
         if (track.audio_input.track && gone(*track.audio_input.track)) {
             track.audio_input.track.reset();
+        }
+        if (track.midi_input.track && gone(*track.midi_input.track)) {
+            track.midi_input.track.reset();
+        }
+        if (track.midi_output && track.midi_output->track && gone(*track.midi_output->track)) {
+            track.midi_output.reset();
         }
     }
     // Back to Main or its Group, one at a time, unless its sound would come back to it
@@ -1930,10 +1944,14 @@ void Project::set_track_midi_output(TrackId track, std::optional<MidiOutputTarge
     if (!accepts_midi_clips(target.kind)) {
         throw IncompatibleSlot("Project: only a MIDI Track has a MIDI output");
     }
-    if (output && (output->port.empty() || output->channel < MidiOutputTarget::min_channel
+    if (output && (output->port.empty() != output->track.has_value()
+                   || output->channel < MidiOutputTarget::min_channel
                    || output->channel > MidiOutputTarget::max_channel)) {
         throw std::invalid_argument(
-            "Project: a MIDI output is a named port and a channel from 1 to 16");
+            "Project: a MIDI output is a named port or a track, and a channel from 1 to 16");
+    }
+    if (output && output->track) {
+        require_other_midi_track(tracks_, track, *output->track);
     }
     target.midi_output = std::move(output);
 }
@@ -1951,7 +1969,33 @@ void Project::set_track_midi_input(TrackId track, MidiInputSource input)
             "Project: a MIDI input is all ports or a named one, and all channels or one from 1 "
             "to 16");
     }
+    if (input.track) {
+        if (input.port || input.channel) {
+            throw std::invalid_argument(
+                "Project: a MIDI input is a port and a channel, or a track");
+        }
+        require_other_midi_track(tracks_, track, *input.track);
+        if (!loop_of_midi_input(track, *input.track).empty()) {
+            throw std::invalid_argument("Project: the track's notes would come back to it");
+        }
+    }
     target.midi_input = std::move(input);
+}
+
+std::vector<TrackId> Project::loop_of_midi_input(TrackId track, TrackId from) const
+{
+    (void)find_track(tracks_, track);
+    // Against the way of the notes: each track takes those of one other at most.
+    std::vector<TrackId> loop{from};
+    while (loop.back() != track) {
+        const std::optional<TrackId> before = find_track(tracks_, loop.back()).midi_input.track;
+        if (!before || loop.size() > tracks_.size()) {
+            return {};
+        }
+        loop.push_back(*before);
+    }
+    std::reverse(loop.begin() + 1, loop.end());
+    return loop;
 }
 
 MidiClip& Project::midi_clip_in(TrackId track, std::size_t scene)

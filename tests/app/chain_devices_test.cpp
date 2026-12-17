@@ -783,6 +783,78 @@ TEST_CASE("A MIDI port the device no longer has is shown as not found and kept",
     CHECK(rig.chain.set_midi_channel(target, 2).empty());
 }
 
+TEST_CASE("A MIDI Track takes the notes of another, or a port's", "[app][TRK-26][TRK-27]")
+{
+    Rig rig;
+    const TrackId first = rig.midi_track().id;
+    (void)rig.session.grid().add_midi_track();
+    const Track* other = nullptr;
+    for (const Track& track : rig.session.project().tracks()) {
+        if (track.kind == TrackKind::midi && track.id != first) {
+            other = &track;
+        }
+    }
+    REQUIRE(other != nullptr);
+    const TrackId second = other->id;
+    const std::string name = other->name;
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.set_midi_input_channel(target, 4).empty());
+    REQUIRE(rig.chain.set_midi_monitor(target, MidiMonitor::on).empty());
+
+    auto offered = rig.chain.midi_input_tracks(target);
+    REQUIRE(offered.size() == 1); // neither itself nor the Audio Track
+    CHECK(offered[0].id == second);
+    CHECK(offered[0].loop.empty());
+    CHECK(rig.chain.set_midi_input_track(target, second).empty());
+    CHECK(rig.midi_track().midi_input
+          == MidiInputSource{.monitor = MidiMonitor::on, .track = second});
+    CHECK(rig.session.editor().history().undo_name() == "Change MIDI Input Track");
+    CHECK(rig.chain.view().midi_input.track == name);
+    CHECK_FALSE(rig.chain.set_midi_input_channel(target, 3).empty());
+
+    // The other way round it would close a loop: listed, but refused.
+    const ChainModel::Target back{.project = target.project, .track = second};
+    offered = rig.chain.midi_input_tracks(back);
+    REQUIRE(offered.size() == 1);
+    CHECK_FALSE(offered[0].loop.empty());
+    CHECK_FALSE(rig.chain.set_midi_input_track(back, first).empty());
+
+    // A port takes its place.
+    CHECK(rig.chain.set_midi_input_port(target, std::nullopt).empty());
+    CHECK(rig.midi_track().midi_input == MidiInputSource{.monitor = MidiMonitor::on});
+}
+
+TEST_CASE("A MIDI Track plays the Instrument of another on a channel", "[app][TRK-26]")
+{
+    Rig rig;
+    (void)rig.session.grid().add_midi_track();
+    const auto target = rig.select_midi();
+    TrackId second{};
+    for (const Track& track : rig.session.project().tracks()) {
+        if (track.kind == TrackKind::midi && track.id != target.track) {
+            second = track.id;
+        }
+    }
+    const ChainModel::Target other{.project = target.project, .track = second};
+    CHECK(rig.chain.midi_output_tracks(target).empty()); // it has no Instrument yet
+    CHECK_FALSE(rig.chain.set_midi_output_track(target, second).empty());
+    REQUIRE(rig.chain.choose_instrument(other, choice_of(Kind::recorder_instrument)).empty());
+
+    REQUIRE(rig.chain.midi_output_tracks(target).size() == 1);
+    CHECK(rig.chain.set_midi_output_track(target, second).empty());
+    CHECK(rig.chain.set_midi_channel(target, 7).empty());
+    CHECK(rig.midi_track().midi_output == MidiOutputTarget::to_track(second, 7));
+    CHECK(rig.chain.view().midi_output.port_found);
+    CHECK(rig.chain.view().midi_output.track == rig.session.project().track(second).name);
+
+    // It is offered as long as it is chosen; a port keeps the channel.
+    REQUIRE(rig.chain.remove_instrument(other).empty());
+    CHECK(rig.chain.midi_output_tracks(target).size() == 1);
+    CHECK(rig.chain.set_midi_port(target, "Drums").empty());
+    CHECK(rig.midi_track().midi_output == MidiOutputTarget{"Drums", 7});
+    CHECK(rig.chain.midi_output_tracks(target).empty());
+}
+
 TEST_CASE("The notes of a MIDI Track reach the MIDI port and channel chosen for it",
           "[app][TRK-12][SYNC-6]")
 {

@@ -4,6 +4,7 @@
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/meter_model.hpp>
 #include <evenflow/app/project_editor.hpp>
+#include <evenflow/app/track_choice.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -60,13 +61,6 @@ public:
     struct InputView {
         engine::AudioInput chosen;
         std::string from;
-    };
-    // A track that could be an input or output of another. One that would close a loop
-    // is not to be offered: `loop` then says which, and is empty otherwise (TRK-27).
-    struct TrackChoice {
-        engine::TrackId id{};
-        std::string name;
-        std::string loop;
     };
     // How one strip looks.
     struct StripView {
@@ -178,8 +172,6 @@ public:
 
 private:
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
-    // "A > B > A", for the tracks of a loop; empty if there are none.
-    [[nodiscard]] std::string loop_text(const std::vector<engine::TrackId>& loop) const;
     [[nodiscard]] OutputView output_of(const engine::Track& track) const;
 
     ProjectEditor& editor_;

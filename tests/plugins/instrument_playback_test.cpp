@@ -99,6 +99,7 @@ struct Heard {
     std::int64_t key = 0;
     std::int64_t velocity = 0; // 0 for an off
     std::int64_t id = -1;
+    std::int64_t channel = 0; // from 0, as plugins count them
 };
 
 // The same without the id, to compare.
@@ -140,6 +141,8 @@ struct Rig {
     // What the engine played since the Rig was made.
     std::vector<float> left;
     std::vector<float> right;
+    // Tracks share the Instrument, each on a channel of its own (TRK-26).
+    bool shared = false;
 
     explicit Rig(std::vector<std::uint32_t> block_sizes = {64}, std::int32_t hundredths = 24'000,
                  tp::Format format = tp::Format::clap)
@@ -214,7 +217,7 @@ struct Rig {
             }
             const bool is_on = event.kind == "note_on";
             CHECK(event.integer("port") == 0);
-            CHECK(event.integer("channel") == 0);
+            CHECK((shared || event.integer("channel") == 0));
             CHECK(event.integer("offset") < event.integer("frames"));
             const double velocity = event.real("velocity");
             CHECK(velocity >= 0.0);
@@ -225,7 +228,8 @@ struct Rig {
                 .on = is_on,
                 .key = event.integer("key"),
                 .velocity = is_on ? std::llround(velocity * 127.0) : 0,
-                .id = event.integer("note_id")});
+                .id = event.integer("note_id"),
+                .channel = event.integer("channel")});
         }
         return result;
     }
@@ -849,3 +853,161 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
     CHECK(ends[1].integer("note_id") == more[1].integer("note_id"));
 }
 #endif
+
+// ---- Several tracks that play one Instrument (TRK-26) ---------------------------
+
+namespace {
+
+// The rig, with the tracks "Bass" and "Lead" sending to its track's Instrument on
+// channels 2 and 16: one before it in the Grid, one after.
+struct SharedRig : Rig {
+    TrackId bass = project.add_midi_track("Bass");
+    TrackId lead = project.add_midi_track("Lead");
+
+    explicit SharedRig(std::vector<std::uint32_t> block_sizes = {64},
+                       tp::Format format = tp::Format::clap)
+        : Rig(std::move(block_sizes), 24'000, format)
+    {
+        shared = true;
+        project.move_track(bass, 0);
+        project.set_track_midi_output(bass, MidiOutputTarget::to_track(track, 2));
+        project.set_track_midi_output(lead, MidiOutputTarget::to_track(track, 16));
+        for (const TrackId each : {bass, track, lead}) {
+            project.set_track_midi_input(each, MidiInputSource{.monitor = MidiMonitor::off});
+        }
+    }
+    // A clip on `on` that plays the notes once launched, which is before the next block.
+    void launch(TrackId on, const std::vector<MidiNote>& notes)
+    {
+        const ClipId id = project.create_midi_clip(on, 0).id;
+        for (const MidiNote& n : notes) {
+            project.add_midi_note(on, 0, n);
+        }
+        update();
+        REQUIRE(engine.launch_clip(on, id));
+    }
+    [[nodiscard]] std::vector<Heard> on_channel(std::int64_t channel) const
+    {
+        std::vector<Heard> result = heard();
+        std::erase_if(result, [&](const Heard& h) { return h.channel != channel; });
+        return result;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Tracks that share an Instrument play it on channels of their own, every note in place",
+          "[engine][TRK-26][PLG-24][RT-1][test_plugins][TEST-5]")
+{
+    const auto sizes = GENERATE(std::vector<std::uint32_t>{64}, std::vector<std::uint32_t>{37},
+                                std::vector<std::uint32_t>{4096},
+                                std::vector<std::uint32_t>{1, 480, 37, 1024});
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(sizes, vst3);
+    SharedRig rig(sizes, format);
+    // The same pitch at once on every channel, and notes that overlap across them.
+    rig.launch(rig.track, {note(60, 0, quarter, 100), note(72, 2 * quarter, quarter, 50)});
+    rig.launch(rig.bass, {note(60, 0, 2 * quarter, 90), note(36, quarter, quarter / 3, 80)});
+    rig.launch(rig.lead, {note(60, 0, quarter / 2, 70), note(84, quarter + 1, 2 * quarter, 60)});
+    rig.run_to(frame_of(bar) - 1);
+
+    CHECK(problems_of(rig.engine).empty());
+    CHECK(check_note_ids(rig.on_channel(0)).empty());
+    CHECK(check_note_ids(rig.on_channel(1)).empty());
+    CHECK(check_note_ids(rig.on_channel(15)).empty());
+    CHECK(without_ids(rig.on_channel(0))
+          == std::vector<Ev>{on(0, 60, 100), off(frame_of(quarter), 60),
+                             on(frame_of(2 * quarter), 72, 50), off(frame_of(3 * quarter), 72)});
+    CHECK(without_ids(rig.on_channel(1))
+          == std::vector<Ev>{on(0, 60, 90), on(frame_of(quarter), 36, 80),
+                             off(frame_of(quarter + quarter / 3), 36),
+                             off(frame_of(2 * quarter), 60)});
+    CHECK(without_ids(rig.on_channel(15))
+          == std::vector<Ev>{on(0, 60, 70), off(frame_of(quarter / 2), 60),
+                             on(frame_of(quarter + 1), 84, 60),
+                             off(frame_of(3 * quarter + 1), 84)});
+    CHECK(rig.heard().size() == 12);
+}
+
+TEST_CASE("A note held on a shared Instrument ends when the routing changes",
+          "[engine][TRK-26][MID-11][test_plugins][TEST-5]")
+{
+    SharedRig rig;
+    rig.launch(rig.bass, {note(40, 0, bar)});
+    rig.launch(rig.lead, {note(80, 0, bar)});
+    rig.run(640);
+    REQUIRE(rig.heard().size() == 2);
+
+    bool ends = true;
+    SECTION("to nowhere") { rig.project.set_track_midi_output(rig.bass, std::nullopt); }
+    SECTION("to a port")
+    {
+        rig.project.set_track_midi_output(rig.bass,
+                                          MidiOutputTarget{.port = "Synth", .channel = 2});
+    }
+    SECTION("to another channel")
+    {
+        rig.project.set_track_midi_output(rig.bass, MidiOutputTarget::to_track(rig.track, 3));
+    }
+    SECTION("the track deleted") { rig.project.remove_track(rig.bass); }
+    SECTION("an Instrument of its own")
+    {
+        (void)rig.project.set_instrument(rig.bass, other_instrument());
+    }
+    SECTION("something else")
+    {
+        rig.project.set_track_volume(rig.lead, -6.0);
+        ends = false;
+    }
+    rig.update();
+    rig.run(640);
+    CHECK(without_ids(rig.on_channel(1))
+          == (ends ? std::vector<Ev>{on(0, 40), off(640, 40)} : std::vector<Ev>{on(0, 40)}));
+    // The other track's plays on.
+    CHECK(without_ids(rig.on_channel(15)) == std::vector<Ev>{on(0, 80)});
+}
+
+TEST_CASE("A pitch that two tracks play on one channel sounds once, and ends with the last",
+          "[engine][TRK-26][PLG-24][test_plugins][TEST-5]")
+{
+    SharedRig rig;
+    rig.project.set_track_midi_output(rig.lead, MidiOutputTarget::to_track(rig.track, 2));
+    rig.launch(rig.bass, {note(60, 0, quarter)});
+    rig.launch(rig.lead, {note(60, quarter / 2, quarter, 50)});
+    rig.run_to(frame_of(2 * quarter));
+    const std::vector<Heard> heard = rig.on_channel(1);
+    CHECK(check_note_ids(heard).empty());
+    REQUIRE_FALSE(heard.empty());
+    CHECK(Ev{heard.back().frame, heard.back().on, heard.back().key, heard.back().velocity}
+          == off(frame_of(quarter + quarter / 2), 60));
+}
+
+TEST_CASE("A track that sends to one with no Instrument is silent until it has one",
+          "[engine][TRK-26][test_plugins][TEST-5]")
+{
+    SharedRig rig;
+    rig.project.remove_instrument(rig.track);
+    rig.launch(rig.bass, {note(40, 0, quarter), note(41, quarter, quarter)});
+    rig.run_to(frame_of(quarter / 2));
+    CHECK(rig.heard().empty());
+    (void)rig.project.set_instrument(rig.track, recorder());
+    rig.update();
+    rig.call_starts.clear(); // the new plugin counts its blocks from 0
+    rig.run_to(frame_of(2 * quarter) + 1);
+    CHECK(without_ids(rig.on_channel(1))
+          == std::vector<Ev>{on(frame_of(quarter), 41), off(frame_of(2 * quarter), 41)});
+}
+
+TEST_CASE("A soloed track is heard through the Instrument it shares",
+          "[engine][TRK-26][MIX-4][test_plugins][TEST-5]")
+{
+    SharedRig rig;
+    rig.launch(rig.bass, {note(57, 0, 2 * bar)});
+    rig.run(4'800);
+    REQUIRE_FALSE(silent(rig.left, 2'400, 4'800));
+    rig.project.set_track_solo(rig.bass, true);
+    rig.update();
+    rig.run(9'600);
+    CHECK_FALSE(silent(rig.left, 9'600, 14'400));
+}

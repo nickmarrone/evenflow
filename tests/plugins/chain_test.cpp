@@ -270,8 +270,8 @@ TEST_CASE("A chain that is silent drops the notes for its Instrument",
     const auto strike = [](Held& held) {
         REQUIRE(held.chain.notes() != nullptr);
         held.chain.notes()->begin_block();
-        held.chain.notes()->note_on(60, 100, 5);
-        held.chain.notes()->note_off(60, 9);
+        REQUIRE(held.chain.notes()->note_on(0, 60, 100, 5));
+        held.chain.notes()->note_off(0, 60, 9);
     };
     Held playing;
     playing.plugin({.plugin = instrument}, true, PluginRole::instrument);

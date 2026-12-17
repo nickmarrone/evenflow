@@ -296,13 +296,21 @@ enum class TrackKind : std::uint8_t { audio, midi, group, return_track };
 
 // Where a MIDI Track sends its notes (TRK-12): a MIDI output port, named as the
 // user named it in the device settings (PRJ-5), and a channel from 1 to 16.
-// The ports themselves are device settings that the Project never holds.
+// The ports themselves are device settings that the Project never holds. Or, in place of
+// a port, the Instrument of another MIDI Track, which the notes reach on the channel
+// (TRK-26); while that track has none, they go nowhere *(proposed)*.
 struct MidiOutputTarget {
     static constexpr std::uint8_t min_channel = 1;
     static constexpr std::uint8_t max_channel = 16;
 
-    std::string port;
+    std::string port = {}; // empty with a track
     std::uint8_t channel = min_channel;
+    std::optional<TrackId> track = {};
+
+    [[nodiscard]] static MidiOutputTarget to_track(TrackId track, std::uint8_t channel)
+    {
+        return {.port = {}, .channel = channel, .track = track};
+    }
 
     friend bool operator==(const MidiOutputTarget&, const MidiOutputTarget&) = default;
 };
@@ -372,6 +380,10 @@ struct MidiInputSource {
     std::optional<std::string> port = {};     // empty: all ports
     std::optional<std::uint8_t> channel = {}; // empty: all channels
     MidiMonitor monitor = MidiMonitor::automatic;
+    // In place of a port and a channel: another MIDI Track, whose notes it takes as that
+    // track sends them (TRK-26). It hears them by its monitor, but *Auto* always does
+    // *(proposed)*.
+    std::optional<TrackId> track = {};
 
     friend bool operator==(const MidiInputSource&, const MidiInputSource&) = default;
 };
@@ -792,13 +804,20 @@ public:
     // value is not valid (the clip is then unchanged).
 
     // Where a MIDI Track sends its notes (TRK-12); empty for nowhere. Throws
-    // std::invalid_argument for an empty port name or a channel not from 1 to
-    // 16, and IncompatibleSlot for an Audio Track.
+    // std::invalid_argument for an empty port name, a channel not from 1 to 16,
+    // a port as well as a track, or a track that is no other MIDI Track (TRK-26),
+    // and IncompatibleSlot for an Audio Track.
     void set_track_midi_output(TrackId track, std::optional<MidiOutputTarget> output);
-    // What a MIDI Track listens to, and when (TRK-10, TRK-11). Throws
-    // std::invalid_argument for an empty port name or a channel not from 1 to
-    // 16, and IncompatibleSlot for an Audio Track.
+    // What a MIDI Track listens to, and when (TRK-10, TRK-11, TRK-26). Throws
+    // std::invalid_argument for an empty port name, a channel not from 1 to 16, a
+    // track as well as a port or a channel, a track that is no other MIDI Track, and
+    // one that would close a loop; and IncompatibleSlot for an Audio Track.
     void set_track_midi_input(TrackId track, MidiInputSource input);
+    // The loop that `track` would close by taking the notes of `from` (TRK-27), as the
+    // tracks whose notes would go round it, from `from` on; empty if none. Notes sent to
+    // another track's Instrument are not among that track's own, so they close none.
+    // Throws std::out_of_range for a track there is not.
+    [[nodiscard]] std::vector<TrackId> loop_of_midi_input(TrackId track, TrackId from) const;
 
     // Creates an empty clip in the Slot, replacing any clip there (MID-1): one
     // bar of the Project's time signature long, looping.

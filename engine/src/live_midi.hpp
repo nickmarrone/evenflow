@@ -6,6 +6,7 @@
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
+#include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -24,12 +25,14 @@ struct LiveMidiEvent {
 
 // What a MIDI Track hears of the input ports: a bit for each port it listens
 // to, the first port's the lowest, and the channel from 0, as on the wire, or
-// every channel. Without a port it hears nothing.
+// every channel. Without a port it hears nothing. Or another MIDI Track's notes
+// (TRK-26), which come as if on the first port.
 struct HeardMidi {
     static constexpr std::uint8_t every_channel = 0xFF;
 
     std::uint64_t ports = 0;
     std::uint8_t channel = every_channel;
+    TrackId track{}; // none if it hears the ports
 
     [[nodiscard]] constexpr bool hears(const LiveMidiEvent& event) const noexcept
     {

@@ -116,6 +116,7 @@ says "None:" and why.
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `+ CV level`: `Level`; `+ Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset`, `Reset width`, `Run`; `x` removes either | CV level devices and clocks are set up |
 | `All ports`, `All ch`, `Auto`, `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 
 ## The clip (`clip_view`)

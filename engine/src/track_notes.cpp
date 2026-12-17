@@ -10,12 +10,45 @@
 namespace evenflow::engine {
 namespace {
 
+// The notes of `plugin` among those, if it is there.
+InstrumentNotes* find(std::span<InstrumentNotes* const> instruments,
+                      const HostedPlugin* plugin) noexcept EVENFLOW_REALTIME
+{
+    for (InstrumentNotes* const notes : instruments) {
+        if (notes->play(plugin)) {
+            return notes;
+        }
+    }
+    return nullptr;
+}
+
 constexpr std::uint8_t bit_of(NoteSource source) noexcept
 {
     return static_cast<std::uint8_t>(1U << static_cast<unsigned>(source));
 }
 
 } // namespace
+
+// ---- NoteTape -----------------------------------------------------------------
+
+void NoteTape::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    // With this start, every note that sounds has room to end.
+    constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
+    if (size_ + 1 + pitches <= events_.size()) {
+        events_[size_++] = {.frame = frame,
+                            .port = 0,
+                            .message = MidiMessage::note_on(0, pitch, velocity)};
+    }
+}
+
+void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    if (size_ < events_.size()) {
+        events_[size_++] = {.frame = frame, .port = 0, .message = MidiMessage::note_off(0, pitch)};
+    }
+}
 
 // ---- TrackNotes ---------------------------------------------------------------
 
@@ -35,7 +68,9 @@ void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t vel
         send_off(pitch, frame, out);
     }
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] | bit_of(source));
-    send_on(pitch, velocity, frame, out);
+    if (!send_on(pitch, velocity, frame, out)) {
+        played_by_[pitch] = 0; // left out whole: its end goes nowhere either
+    }
 }
 
 void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
@@ -67,12 +102,13 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
     }
 }
 
-void TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                          const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instrument != nullptr) {
-        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
-            out.instrument->note_on(pitch, velocity, frame);
+        InstrumentNotes* const notes = find(out.instruments, sent_to_.instrument);
+        if (notes != nullptr && !notes->note_on(sent_to_.channel, pitch, velocity, frame)) {
+            return false;
         }
     } else if (sent_to_.pitch_gate) {
         if (out.pitch_gate != nullptr) {
@@ -82,14 +118,18 @@ void TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
             frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity));
     }
+    if (out.tape != nullptr) {
+        out.tape->note_on(pitch, velocity, frame);
+    }
+    return true;
 }
 
 void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const
     noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instrument != nullptr) {
-        if (out.instrument != nullptr && out.instrument->play(sent_to_.instrument)) {
-            out.instrument->note_off(pitch, frame);
+        if (InstrumentNotes* const notes = find(out.instruments, sent_to_.instrument)) {
+            notes->note_off(sent_to_.channel, pitch, frame);
         }
     } else if (sent_to_.pitch_gate) {
         if (out.pitch_gate != nullptr) {
@@ -98,6 +138,9 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
             frame, MidiMessage::note_off(sent_to_.channel, pitch));
+    }
+    if (out.tape != nullptr) {
+        out.tape->note_off(pitch, frame);
     }
 }
 

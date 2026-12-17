@@ -2,6 +2,8 @@
 
 #include "mixer_view.hpp"
 
+#include "track_text.hpp"
+
 #include <evenflow/app/grid_layout.hpp>
 
 #include <algorithm>
@@ -39,17 +41,6 @@ struct Tap {
 constexpr std::array<Tap, 3> taps{{{engine::TapPoint::before_effects, "Before effects"},
                                    {engine::TapPoint::after_effects, "After effects"},
                                    {engine::TapPoint::after_strip, "After the strip"}}};
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
-
-// A choice, with the loop it would close, if it would (TRK-27).
-juce::String with_loop(const juce::String& text, const std::string& loop)
-{
-    return loop.empty() ? text : text + " (closes a loop: " + utf8(loop) + ")";
-}
 
 juce::String default_output(const MixerModel::OutputView& view)
 {
@@ -611,7 +602,7 @@ void MixerView::offer_outputs(Strip& strip, std::size_t track)
     if (!view.found) {
         add(utf8(view.chosen.hardware) + " (missing)", view.chosen, {});
     }
-    for (const MixerModel::TrackChoice& to : model_.output_tracks(track)) {
+    for (const TrackChoice& to : model_.output_tracks(track)) {
         add(utf8(to.name), AudioOutput::to_track(to.id), to.loop);
     }
     add("Sends only", AudioOutput::sends_only(), {});
@@ -646,7 +637,7 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
     juce::StringArray items{no_input};
     std::vector<std::optional<engine::TrackId>> inputs{std::nullopt};
     std::vector<int> barred;
-    for (const MixerModel::TrackChoice& from : model_.input_tracks(track)) {
+    for (const TrackChoice& from : model_.input_tracks(track)) {
         items.add(with_loop(utf8(from.name), from.loop));
         inputs.emplace_back(from.id);
         if (!from.loop.empty()) {

@@ -10,15 +10,16 @@
 namespace evenflow::engine {
 namespace {
 
-PluginEvent note_event(PluginEvent::Kind kind, std::uint8_t pitch, std::int32_t id,
-                       std::uint32_t offset, std::uint8_t velocity) noexcept EVENFLOW_REALTIME
+PluginEvent note_event(PluginEvent::Kind kind, std::uint8_t channel, std::uint8_t pitch,
+                       std::int32_t id, std::uint32_t offset,
+                       std::uint8_t velocity) noexcept EVENFLOW_REALTIME
 {
     PluginEvent event;
     event.kind = kind;
     event.offset = offset;
     event.note_id = id;
     event.port = 0;
-    event.channel = 0;
+    event.channel = channel;
     event.key = pitch;
     event.value = static_cast<double>(velocity) / static_cast<double>(MidiNote::max_velocity);
     return event;
@@ -34,59 +35,91 @@ void InstrumentNotes::begin_block() noexcept EVENFLOW_REALTIME
     skip_to(std::numeric_limits<std::uint64_t>::max());
     size_ = 0;
     next_ = 0;
+    in_order_ = true;
 }
 
-void InstrumentNotes::note_on(std::uint8_t pitch, std::uint8_t velocity,
+void InstrumentNotes::push(std::uint32_t frame, Key key, std::uint8_t velocity) noexcept
+    EVENFLOW_REALTIME
+{
+    in_order_ = in_order_ && (size_ == 0 || events_[size_ - 1].frame <= frame);
+    events_[size_] = Event{.frame = frame,
+                           .order = static_cast<std::uint16_t>(size_),
+                           .key = key,
+                           .velocity = velocity};
+    ++size_;
+}
+
+bool InstrumentNotes::note_on(std::uint8_t channel, std::uint8_t pitch, std::uint8_t velocity,
                               std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
-    // With this start, every note open has room to end.
-    if (size_ + open_count_ + 2 > capacity || open_[pitch] != no_note) {
-        return;
+    // With this start, every note held has room to end.
+    if (held_ == max_held || size_ + held_ + 2 > capacity) {
+        return false;
     }
-    const std::int32_t id = next_id_;
-    next_id_ = id == std::numeric_limits<std::int32_t>::max() ? 0 : id + 1;
-    open_[pitch] = id;
-    ++open_count_;
-    events_[size_++] = Event{.frame = frame, .id = id, .pitch = pitch, .velocity = velocity};
+    ++held_;
+    push(frame, static_cast<Key>(channel * pitches + pitch), velocity);
+    return true;
 }
 
-void InstrumentNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void InstrumentNotes::note_off(std::uint8_t channel, std::uint8_t pitch,
+                               std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
-    if (open_[pitch] == no_note) {
-        return; // its start was left out
+    if (held_ == 0 || size_ == capacity) {
+        return; // its start did not come here: the track was away then
     }
-    events_[size_++] = Event{.frame = frame, .id = open_[pitch], .pitch = pitch, .velocity = 0};
-    open_[pitch] = no_note;
-    --open_count_;
+    --held_;
+    push(frame, static_cast<Key>(channel * pitches + pitch), 0);
 }
 
 const InstrumentNotes::Event* InstrumentNotes::take(std::uint64_t end) noexcept EVENFLOW_REALTIME
 {
+    if (!in_order_) {
+        in_order_ = true;
+        std::sort(events_.begin() + static_cast<std::ptrdiff_t>(next_),
+                  events_.begin() + static_cast<std::ptrdiff_t>(size_),
+                  [](const Event& a, const Event& b) noexcept EVENFLOW_REALTIME {
+                      return a.frame != b.frame ? a.frame < b.frame : a.order < b.order;
+                  });
+    }
     return next_ < size_ && events_[next_].frame < end ? &events_[next_++] : nullptr;
 }
 
 void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t first,
                            std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
-    // All of it fits (see `capacity`), so no event is refused.
-    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
-        if (owed_[pitch]) {
-            owed_[pitch] = false;
-            (void)sandbox.add_event(slot, note_event(PluginEvent::Kind::note_off, pitch,
-                                                     playing_[pitch], 0, end_velocity));
-            playing_[pitch] = no_note;
+    // All of it fits (see `capacity`), so no event is refused. A pitch that is started
+    // again while it sounds ends once more than it is told to, and that uses the room of
+    // an end that will tell the plugin nothing.
+    const auto tell = [&](PluginEvent::Kind kind, std::size_t key, std::uint32_t offset,
+                          std::uint8_t velocity) noexcept EVENFLOW_REALTIME {
+        (void)sandbox.add_event(slot, note_event(kind, static_cast<std::uint8_t>(key / pitches),
+                                                 static_cast<std::uint8_t>(key % pitches),
+                                                 playing_[key], offset, velocity));
+    };
+    const auto end = [&](std::size_t key, std::uint32_t offset) noexcept EVENFLOW_REALTIME {
+        if (playing_[key] != no_note) {
+            tell(PluginEvent::Kind::note_off, key, offset, end_velocity);
+            playing_[key] = no_note;
+        }
+    };
+    for (std::size_t key = 0; owed_count_ != 0 && key < keys; ++key) {
+        if (owed_[key]) {
+            owed_[key] = false;
+            --owed_count_;
+            end(key, 0);
         }
     }
     while (const Event* event = take(std::uint64_t{first} + frames)) {
         const std::uint32_t offset = std::max(event->frame, first) - first;
+        std::uint16_t& players = players_[event->key];
         if (event->velocity != 0) {
-            playing_[event->pitch] = event->id;
-            (void)sandbox.add_event(slot, note_event(PluginEvent::Kind::note_on, event->pitch,
-                                                     event->id, offset, event->velocity));
-        } else if (playing_[event->pitch] == event->id) {
-            playing_[event->pitch] = no_note;
-            (void)sandbox.add_event(slot, note_event(PluginEvent::Kind::note_off, event->pitch,
-                                                     event->id, offset, end_velocity));
+            end(event->key, offset);
+            ++players;
+            playing_[event->key] = next_id_;
+            next_id_ = next_id_ == std::numeric_limits<std::int32_t>::max() ? 0 : next_id_ + 1;
+            tell(PluginEvent::Kind::note_on, event->key, offset, event->velocity);
+        } else if (players != 0 && --players == 0) {
+            end(event->key, offset);
         }
     }
 }
@@ -96,11 +129,23 @@ void InstrumentNotes::skip(std::uint32_t first, std::uint32_t frames) noexcept E
     skip_to(std::uint64_t{first} + frames);
 }
 
+void InstrumentNotes::owe_end(Key key) noexcept EVENFLOW_REALTIME
+{
+    if (playing_[key] != no_note && !owed_[key]) {
+        owed_[key] = true;
+        ++owed_count_;
+    }
+}
+
 void InstrumentNotes::skip_to(std::uint64_t end) noexcept EVENFLOW_REALTIME
 {
     while (const Event* event = take(end)) {
-        if (event->velocity == 0 && playing_[event->pitch] == event->id) {
-            owed_[event->pitch] = true;
+        std::uint16_t& players = players_[event->key];
+        if (event->velocity != 0) {
+            owe_end(event->key); // the note that ends for this one, which is lost
+            ++players;
+        } else if (players != 0 && --players == 0) {
+            owe_end(event->key);
         }
     }
 }

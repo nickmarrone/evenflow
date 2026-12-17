@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -35,20 +36,49 @@ class PitchGateVoices;
 struct MidiDestination {
     std::int32_t port = -1;
     std::uint8_t channel = 0;
-    // Which instance, only ever compared.
+    // Which instance, only ever compared: the track's own Instrument, or another track's
+    // (TRK-26).
     const HostedPlugin* instrument = nullptr;
     // The notes are for the track's pitch and gate device (CV-10).
     bool pitch_gate = false;
     friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
 };
 
+// What a MIDI Track sends in a block, for the tracks that take their notes from it
+// (TRK-26): starts and ends as if they came in on the first port and channel, in the
+// order of their frames. Full, it leaves out new notes whole. Audio thread only, once
+// made.
+class NoteTape {
+public:
+    // Off the audio thread: without it, there is room for nothing.
+    void prepare() { events_.resize(capacity); }
+
+    void begin_block() noexcept EVENFLOW_REALTIME { size_ = 0; }
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
+        EVENFLOW_REALTIME;
+    void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+
+    [[nodiscard]] std::span<const LiveMidiEvent> events() const noexcept EVENFLOW_REALTIME
+    {
+        return std::span<const LiveMidiEvent>(events_.data(), size_);
+    }
+
+private:
+    static constexpr std::size_t capacity = 2048;
+
+    std::vector<LiveMidiEvent> events_;
+    std::size_t size_ = 0;
+};
+
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
-// MIDI output ports, and the notes of the track's Instrument, if it has one:
-// a plugin's, or the voices of its pitch and gate device.
+// MIDI output ports, the notes of every plugin Instrument there is, the voices of the
+// track's own pitch and gate device, if it has one, and the tape of those that take its
+// notes, if any do.
 struct NoteOutputs {
     std::span<MidiBuffer* const> ports;
-    InstrumentNotes* instrument = nullptr;
+    std::span<InstrumentNotes* const> instruments;
     PitchGateVoices* pitch_gate = nullptr;
+    NoteTape* tape = nullptr;
 };
 
 enum class NoteSource : std::uint8_t { clips, preview, input };
@@ -78,9 +108,9 @@ public:
 
 private:
     // Notes of an Instrument that `out` no longer holds are let go of: it plays
-    // no more.
-    void send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                 const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
+    // no more. False if it has no room for the note.
+    [[nodiscard]] bool send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                               const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
     void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const noexcept
         EVENFLOW_REALTIME;
 
