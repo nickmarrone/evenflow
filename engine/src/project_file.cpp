@@ -412,7 +412,11 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     // A MIDI Track's output, only when it has one (TRK-12).
     if (track.midi_output) {
         Value& output = value.add("midi_output", Value::object(true));
-        output.add("port", Value::string(track.midi_output->port));
+        if (track.midi_output->track) {
+            output.add("track", id_value(*track.midi_output->track));
+        } else {
+            output.add("port", Value::string(track.midi_output->port));
+        }
         output.add("channel", Value::integer(track.midi_output->channel));
     }
     // What a MIDI Track listens to, and when (TRK-10, TRK-11), only when that
@@ -420,6 +424,9 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     // written is every one.
     if (track.midi_input != MidiInputSource{}) {
         Value& input = value.add("midi_input", Value::object(true));
+        if (track.midi_input.track) {
+            input.add("track", id_value(*track.midi_input.track));
+        }
         if (track.midi_input.port) {
             input.add("port", Value::string(*track.midi_input.port));
         }
@@ -1144,8 +1151,21 @@ private:
             }
             return *found;
         };
+        const auto check_other_midi = [&](const Value& route, const Track& track, TrackId other) {
+            const Value& at = member(route, "track");
+            if (other == track.id || !accepts_midi_clips(known(at, other).kind)) {
+                invalid(at, "notes go from a MIDI Track to another one");
+            }
+        };
         for (std::size_t n = 0; n < values.size(); ++n) {
             const Track& track = project.tracks_[n];
+            if (track.midi_output && track.midi_output->track) {
+                check_other_midi(member(values[n], "midi_output"), track,
+                                 *track.midi_output->track);
+            }
+            if (track.midi_input.track) {
+                check_other_midi(member(values[n], "midi_input"), track, *track.midi_input.track);
+            }
             if (track.audio_output.kind == AudioOutput::Kind::track) {
                 const Value& at = member(member(values[n], "audio_output"), "track");
                 if (track.audio_output.track == track.id
@@ -1165,6 +1185,15 @@ private:
                         invalid(at, "an input takes another track");
                     }
                 }
+            }
+        }
+        // Once every track there is to take notes from is known.
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            const Track& track = project.tracks_[n];
+            if (track.midi_input.track
+                && !project.loop_of_midi_input(track.id, *track.midi_input.track).empty()) {
+                invalid(member(member(values[n], "midi_input"), "track"),
+                        "the track's notes would come back to it");
             }
         }
         if (project.has_loop()) {
@@ -1215,9 +1244,16 @@ private:
                 invalid(output, "only a MIDI Track has a MIDI output");
             }
             MidiOutputTarget target;
-            target.port = text(output, "port");
-            if (target.port.empty()) {
-                invalid(member(output, "port"), "\"port\" must name a MIDI output port");
+            if (output.find("track") != nullptr) {
+                if (output.find("port") != nullptr) {
+                    invalid(output, "notes go to a port or to a track, not to both");
+                }
+                target.track = TrackId{whole_number(output, "track")};
+            } else {
+                target.port = text(output, "port");
+                if (target.port.empty()) {
+                    invalid(member(output, "port"), "\"port\" must name a MIDI output port");
+                }
             }
             const std::uint64_t channel = whole_number(output, "channel");
             if (channel < MidiOutputTarget::min_channel || channel > MidiOutputTarget::max_channel) {
@@ -1245,6 +1281,12 @@ private:
                     invalid(member(input, "channel"), "\"channel\" must be from 1 to 16");
                 }
                 track.midi_input.channel = static_cast<std::uint8_t>(channel);
+            }
+            if (input.find("track") != nullptr) {
+                if (track.midi_input.port || track.midi_input.channel) {
+                    invalid(input, "a track's notes have no port and no channel");
+                }
+                track.midi_input.track = TrackId{whole_number(input, "track")};
             }
             const std::string& monitor = text(input, "monitor");
             const auto found = std::ranges::find(monitor_kinds, monitor, monitor_name);

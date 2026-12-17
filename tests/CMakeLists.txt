@@ -98,6 +98,7 @@ add_executable(evenflow_tests
     engine/stretch_ahead_test.cpp
     engine/launch_quantization_test.cpp
     engine/live_midi_input_test.cpp
+    engine/track_notes_routing_test.cpp
     engine/live_tempo_test.cpp
     engine/loopback_device_test.cpp
     engine/collect_test.cpp

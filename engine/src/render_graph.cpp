@@ -133,6 +133,10 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
             if (track.output_track != nullptr && track.output_track->input_monitor) {
                 more = mark(track.output_track->block.from_solo) || more;
             }
+            // Its notes sound in another track's Instrument (TRK-26).
+            if (track.notes_to != nullptr) {
+                more = mark(track.notes_to->block.from_solo) || more;
+            }
             for (const SendNode& send : track.sends) {
                 if (send.target->input_monitor) {
                     more = mark(send.target->block.from_solo) || more;
@@ -201,6 +205,43 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
         }
     }
     return false;
+}
+
+void RenderGraph::route_notes(const Project& project)
+{
+    for (TrackNode& node : tracks_) {
+        if (InstrumentNotes* const notes = node.chain.notes()) {
+            instruments_.push_back(notes);
+        }
+    }
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        const Track& track = project.tracks()[n];
+        TrackNode& node = tracks_[n];
+        if (track.midi_input.track) {
+            node.notes_from = find(*track.midi_input.track);
+            node.notes_from->notes_sent.prepare();
+            node.midi_input = HeardMidi{.ports = 1, .track = node.notes_from->id};
+        }
+        // With an Instrument of its own, the notes are for it alone (TRK-12).
+        if (track.midi_output && track.midi_output->track && track.instrument() == nullptr
+            && track.pitch_gate() == nullptr) {
+            TrackNode& to = *find(*track.midi_output->track);
+            if (to.chain.notes() != nullptr) { // its destination is its own Instrument
+                node.notes_to = &to;
+                node.midi_destination = MidiDestination{
+                    .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1),
+                    .instrument = to.midi_destination.instrument};
+            }
+        }
+    }
+    for (TrackNode& node : tracks_) {
+        const auto place = note_order_.size();
+        for (TrackNode* from = &node;
+             from != nullptr && std::ranges::find(note_order_, from) == note_order_.end();
+             from = from->notes_from) {
+            note_order_.insert(note_order_.begin() + static_cast<std::ptrdiff_t>(place), from);
+        }
+    }
 }
 
 void RenderGraph::find_loops()
@@ -727,40 +768,49 @@ std::size_t RenderGraph::steps_left(std::span<Stretcher*> into) const noexcept E
     return count;
 }
 
+void RenderGraph::begin_midi() noexcept EVENFLOW_REALTIME
+{
+    for (InstrumentNotes* const notes : instruments_) {
+        notes->begin_block();
+    }
+}
+
 void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
-                              TrackId selected, std::span<MidiBuffer* const> ports) noexcept
+                              TrackId selected, std::span<MidiBuffer* const> ports,
+                              std::span<InstrumentNotes* const> instruments) noexcept
     EVENFLOW_REALTIME
 {
-    for (TrackNode& track : tracks_) {
-        InstrumentNotes* const notes = track.chain.notes();
-        if (notes != nullptr) {
-            notes->begin_block();
-        }
+    for (TrackNode* const node : note_order_) {
+        TrackNode& track = *node;
         PitchGateVoices* const voices =
             track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
         if (voices != nullptr) {
             voices->begin_block();
         }
-        // An Instrument on its way out fades with its notes held: ending them
-        // would cut off one that has no release.
+        track.notes_sent.begin_block();
         const NoteOutputs out{.ports = ports,
-                              .instrument = track.leaving ? nullptr : notes,
-                              .pitch_gate = voices};
+                              .instruments = instruments,
+                              .pitch_gate = voices,
+                              .tape = &track.notes_sent};
         if (replaced_) {
             // The notes of a track the edit removed end where they were sent.
             track.playing.notes.end_all(out);
             continue;
         }
+        // Another track's notes are heard whichever track is selected.
         const bool monitored = track.midi_monitor == MidiMonitor::on
                                || (track.midi_monitor == MidiMonitor::automatic
-                                   && track.id == selected);
+                                   && (track.notes_from != nullptr || track.id == selected));
         const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.
             track.playing.notes.end_all_of(NoteSource::input, out);
             track.playing.hearing = heard;
         }
-        BlockNotes sent(track.playing.notes, track.playing.previews, LiveNotes(live, heard),
+        const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()
+                                                             : live,
+                                 heard);
+        BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
                         track.midi_destination, out);
         if (track.kind == TrackKind::midi) {
             track.playing.player.render_midi(block, track.clips, sent);
@@ -769,13 +819,15 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
     }
 }
 
-void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
+                               std::span<InstrumentNotes* const> instruments) noexcept
+    EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
         PitchGateVoices* const voices =
             track.pitch_gate != nullptr ? &track.pitch_gate->voices : nullptr;
-        track.playing.notes.end_all(NoteOutputs{
-            .ports = ports, .instrument = track.chain.notes(), .pitch_gate = voices});
+        track.playing.notes.end_all(
+            NoteOutputs{.ports = ports, .instruments = instruments, .pitch_gate = voices});
         if (track.kind == TrackKind::midi) {
             track.playing.player = {};
         }
@@ -1217,7 +1269,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                        device);
         }
         // With an Instrument, the notes are for it alone (TRK-12).
-        if (track.midi_output && track.instrument() == nullptr && track.pitch_gate() == nullptr) {
+        if (track.midi_output && !track.midi_output->track && track.instrument() == nullptr
+            && track.pitch_gate() == nullptr) {
             // Where the track's output port is among the device's, if it is.
             const auto port = std::ranges::find(midi_ports, track.midi_output->port,
                                                 &MidiOutputPort::name);
@@ -1229,7 +1282,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
         for (std::size_t port = 0; port < midi_inputs.size(); ++port) {
-            if (midi_inputs[port].track
+            if (midi_inputs[port].track && !track.midi_input.track
                 && (!track.midi_input.port || *track.midi_input.port == midi_inputs[port].name)) {
                 node.midi_input.ports |= std::uint64_t{1} << port;
             }
@@ -1344,6 +1397,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (TrackNode& node : tracks_) {
         node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;
     }
+    route_notes(project);
     find_loops();
     compensate_latency();
     // Every Destination is known by now, and every voice that is a Source; the

@@ -113,8 +113,11 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         if (!midi_silenced_) {
             midi_silenced_ = true;
             const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
+            const RenderGraph* const newest = graphs_.playing();
+            const auto instruments = newest != nullptr ? newest->instruments()
+                                                       : std::span<InstrumentNotes* const>{};
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                graph.silence_midi(block.midi_outputs);
+                graph.silence_midi(block.midi_outputs, instruments);
             });
             for (std::size_t port = 0; port < ports; ++port) {
                 midi_clocks_[port].finish(*block.midi_outputs[port]);
@@ -207,8 +210,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     // The MIDI Tracks' notes of this block's ticks, on their frames, and those
     // that came in, on the frames they are due (SYNC-6). A
     // graph being replaced ends the notes of tracks the edit removed.
+    const auto instruments =
+        current != nullptr ? current->instruments() : std::span<InstrumentNotes* const>{};
+    graphs_.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.begin_midi(); });
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs);
+        graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
+                          instruments);
     });
     // They leave with the audio of the same time (LAT-1), give or take what the
     // user set for the port (SYNC-3).

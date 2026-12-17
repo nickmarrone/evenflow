@@ -1475,6 +1475,36 @@ TEST_CASE("MIDI clips are saved with their track, one note to a line (MID-3, PRJ
     check_same(bare, read_project_document(bare_document, folder.path()));
 }
 
+TEST_CASE("Notes between tracks are saved as they were set, and checked when opened",
+          "[engine][PRJ-3][TRK-26][TRK-27]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 1);
+    const TrackId bass = project.add_midi_track("Bass");
+    const TrackId synth = project.add_midi_track("Synth"); // after the one that names it
+    project.set_track_midi_output(bass, MidiOutputTarget::to_track(synth, 5));
+    project.set_track_midi_input(
+        bass, MidiInputSource{.monitor = MidiMonitor::on, .track = synth});
+    const std::string document = project_document(project);
+
+    const Project opened = read_project_document(document, folder.path());
+    check_same(project, opened);
+    CHECK(project_document(opened) == document);
+
+    // A loop, or a track that is not there, is no Project.
+    const auto changed = [&](const std::string& from, const std::string& to) {
+        std::string text = document;
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        return text.replace(at, from.size(), to);
+    };
+    const std::string name = "\"track\": " + std::to_string(static_cast<std::uint64_t>(synth));
+    CHECK_THROWS(read_project_document(changed(name, "\"track\": 9999"), folder.path()));
+    CHECK_THROWS(read_project_document(
+        changed(name, "\"track\": " + std::to_string(static_cast<std::uint64_t>(bass))),
+        folder.path()));
+}
+
 TEST_CASE("A MIDI clip is saved and reopened without any .mid file in the Project folder",
           "[engine][MID-2][PRJ-3]")
 {

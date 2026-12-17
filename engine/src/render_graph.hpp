@@ -327,12 +327,17 @@ struct TrackNode {
     // Whether what an Audio Track takes in is heard (TRK-25).
     bool input_monitor = true;
     std::vector<ClipNode> clips;
-    // Where a MIDI Track sends its notes (TRK-12).
+    // Where a MIDI Track sends its notes (TRK-12), and the track whose Instrument that
+    // is, if it is another's (TRK-26): null otherwise.
     MidiDestination midi_destination;
-    // What a MIDI Track hears of the input ports while its monitor is on, and
-    // when that is (TRK-10, TRK-11).
+    TrackNode* notes_to = nullptr;
+    // What a MIDI Track hears while its monitor is on, and when that is (TRK-10,
+    // TRK-11): the input ports, or the notes of this other track, if not null (TRK-26).
     HeardMidi midi_input;
+    TrackNode* notes_from = nullptr;
     MidiMonitor midi_monitor = MidiMonitor::automatic;
+    // The notes it sends in a block, if any track takes them.
+    NoteTape notes_sent;
     // A MIDI Track's Instrument, then the effects (TRK-1). A MIDI Track without an
     // Instrument has none.
     Chain chain;
@@ -768,18 +773,29 @@ public:
         return block;
     }
 
+    // Audio thread, once a device block, for every graph in play before the first
+    // render_midi(): its Instruments have no notes of this block yet.
+    void begin_midi() noexcept EVENFLOW_REALTIME;
+    // Audio thread: the notes of each of its plugin Instruments. Those of the newest
+    // graph are where notes go: an Instrument on its way out in an older one fades
+    // with its notes held, as ending them would cut off one that has no release.
+    [[nodiscard]] std::span<InstrumentNotes* const> instruments() const noexcept EVENFLOW_REALTIME
+    {
+        return instruments_;
+    }
+
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
-    // ticks of `block` into `ports` (SYNC-6), or to their Instruments in the chains
-    // (PLG-24), with those of `live`, what came in, that each track hears while
-    // `selected` is the selected track (MID-40). A stopped transport ends the clips'
-    // notes.
+    // ticks of `block` into `ports` (SYNC-6), or to one of `instruments` (PLG-24),
+    // with those of `live`, what came in, that each track hears while `selected` is
+    // the selected track (MID-40). A stopped transport ends the clips' notes.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
-                     TrackId selected, std::span<MidiBuffer* const> ports) noexcept
-        EVENFLOW_REALTIME;
+                     TrackId selected, std::span<MidiBuffer* const> ports,
+                     std::span<InstrumentNotes* const> instruments) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
-    void silence_midi(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    void silence_midi(std::span<MidiBuffer* const> ports,
+                      std::span<InstrumentNotes* const> instruments) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, for each run of `count` frames of a device block from
     // frame `first` on, after run_modulation() for the same: writes the
@@ -818,6 +834,9 @@ private:
     // out to the modulation (CV-17).
     void render_voices(std::size_t first, std::size_t frames,
                        double seconds_per_frame) noexcept EVENFLOW_REALTIME;
+    // Finds the tracks that notes go to and come from (TRK-26), and in which order the
+    // tracks play theirs.
+    void route_notes(const Project& project);
     // Finds the Sends that close a loop of Returns (SEND-6).
     void find_loops();
     // Whether what goes into the Return `from` goes on into `to`, by the Sends that
@@ -831,6 +850,8 @@ private:
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
+    std::vector<TrackNode*> note_order_; // each after the one whose notes it takes
+    std::vector<InstrumentNotes*> instruments_;
     MainNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;

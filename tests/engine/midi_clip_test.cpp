@@ -23,6 +23,7 @@
 
 using evenflow::engine::IncompatibleSlot;
 using evenflow::engine::MidiFileError;
+using evenflow::engine::MidiInputSource;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::Project;
@@ -686,4 +687,65 @@ TEST_CASE("A MIDI Track may send its notes to a named port and a channel", "[eng
     CHECK_THROWS_AS(project.set_track_midi_output(midi, MidiOutputTarget{.port = "Synth", .channel = 17}), std::invalid_argument);
     CHECK_THROWS_AS(project.set_track_midi_output(audio, MidiOutputTarget{.port = "Synth", .channel = 1}), IncompatibleSlot);
     CHECK_THROWS_AS(project.set_track_midi_output(TrackId{9999}, std::nullopt), std::out_of_range);
+}
+
+TEST_CASE("A MIDI Track may play another's Instrument, or take its notes", "[engine][TRK-26]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId synth = project.add_midi_track("Synth");
+    const TrackId bass = project.add_midi_track("Bass");
+    const TrackId audio = project.add_audio_track("Audio");
+
+    const auto output = MidiOutputTarget::to_track(synth, 2);
+    project.set_track_midi_output(bass, output);
+    CHECK(project.track(bass).midi_output == output);
+    for (const TrackId wrong : {bass, audio, TrackId{9999}}) {
+        CHECK_THROWS(project.set_track_midi_output(bass, MidiOutputTarget::to_track(wrong, 1)));
+    }
+    CHECK_THROWS_AS(project.set_track_midi_output(bass, MidiOutputTarget::to_track(synth, 17)),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_midi_output(
+                        bass, MidiOutputTarget{.port = "Synth", .channel = 1, .track = synth}),
+                    std::invalid_argument);
+    CHECK(project.track(bass).midi_output == output);
+
+    const MidiInputSource input{.track = synth};
+    project.set_track_midi_input(bass, input);
+    for (const TrackId wrong : {bass, audio, TrackId{9999}}) {
+        CHECK_THROWS(project.set_track_midi_input(bass, MidiInputSource{.track = wrong}));
+    }
+    CHECK_THROWS_AS(project.set_track_midi_input(
+                        bass, MidiInputSource{.port = "Keys", .track = synth}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_midi_input(
+                        bass, MidiInputSource{.channel = 1, .track = synth}),
+                    std::invalid_argument);
+    CHECK(project.track(bass).midi_input == input);
+
+    // Deleted, it is neither: the rest of the choice goes with it.
+    project.remove_track(synth);
+    CHECK_FALSE(project.track(bass).midi_output.has_value());
+    CHECK(project.track(bass).midi_input == MidiInputSource{});
+}
+
+TEST_CASE("Taking a track's notes may not close a loop", "[engine][TRK-27]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId a = project.add_midi_track("A");
+    const TrackId b = project.add_midi_track("B");
+    const TrackId c = project.add_midi_track("C");
+    project.set_track_midi_input(b, MidiInputSource{.track = a});
+    project.set_track_midi_input(c, MidiInputSource{.track = b});
+
+    CHECK(project.loop_of_midi_input(c, a).empty());
+    CHECK(project.loop_of_midi_input(a, c).size() == 3);
+    CHECK_THROWS_AS(project.set_track_midi_input(a, MidiInputSource{.track = c}),
+                    std::invalid_argument);
+    CHECK_FALSE(project.track(a).midi_input.track.has_value());
+    // Notes sent to a track's Instrument are not among its own notes: no loop.
+    project.set_track_midi_output(c, MidiOutputTarget::to_track(a, 1));
+    project.set_track_midi_output(b, MidiOutputTarget::to_track(a, 2));
+    CHECK(project.track(c).midi_output->track == a);
 }

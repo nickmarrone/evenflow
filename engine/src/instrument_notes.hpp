@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The notes on their way from a MIDI Track's player to its Instrument in the
-// Sandbox (PLG-24). The player writes a device block's notes; the graph then
-// sends them with each part of the block the Sandbox takes, on their frames,
+// The notes on their way from the MIDI Tracks that play an Instrument to its plugin in
+// the Sandbox (PLG-24): its own track's, and those of other tracks, each on a channel
+// (TRK-26). The tracks write a device block's notes, one track after the other; the
+// graph then sends them with each part of the block the Sandbox takes, on their frames,
 // each note's on and off under one id.
+//
+// What tracks share of a channel sounds once: a pitch that one of them starts while it
+// sounds is ended first, and it ends with the last that plays it.
 //
 // A note the plugin was told to start it is also told to end, whatever happens
 // on the way:
@@ -40,11 +44,13 @@ public:
     // A device block begins. What was not sent of the last one counts as not
     // taken.
     void begin_block() noexcept EVENFLOW_REALTIME;
-    // A note starts or ends on `frame` of the device block; frames come in
-    // order. A pitch that sounds ends before it starts again.
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
+    // A track's note starts or ends on `frame` of the device block, on a channel from 0.
+    // Each track's frames come in order, and its pitches end before they start again.
+    // False if there is no room for the note: it is left out, and its end must not come.
+    [[nodiscard]] bool note_on(std::uint8_t channel, std::uint8_t pitch, std::uint8_t velocity,
+                               std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void note_off(std::uint8_t channel, std::uint8_t pitch, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
-    void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     // Sends the notes of the `frames` frames of the device block from `first`
     // on to the plugin in `slot`, which add_to_block() has put in the Sandbox's
@@ -56,44 +62,56 @@ public:
 
 private:
     static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
-    static constexpr std::size_t capacity = Sandbox::event_capacity - pitches;
-    static_assert(Sandbox::event_capacity >= 2 * pitches);
+    static constexpr std::size_t channels = 16;
+    // How many notes the tracks can hold at once, all channels together.
+    static constexpr std::size_t max_held = 256;
+    static constexpr std::size_t capacity = Sandbox::event_capacity - max_held;
+    static_assert(Sandbox::event_capacity >= 2 * max_held);
     static constexpr std::int32_t no_note = -1;
+
+    // A pitch on a channel.
+    using Key = std::uint16_t;
+    static constexpr std::size_t keys = channels * pitches;
 
     struct Event {
         std::uint32_t frame = 0;
-        std::int32_t id = no_note;
-        std::uint8_t pitch = 0;
+        std::uint16_t order = 0; // in which the tracks wrote them
+        Key key = 0;
         std::uint8_t velocity = 0; // 0: it ends
     };
 
-    static constexpr std::array<std::int32_t, pitches> make_no_notes() noexcept
+    static constexpr std::array<std::int32_t, keys> make_no_notes() noexcept
     {
-        std::array<std::int32_t, pitches> notes{};
+        std::array<std::int32_t, keys> notes{};
         for (std::int32_t& id : notes) {
             id = no_note;
         }
         return notes;
     }
 
+    void push(std::uint32_t frame, Key key, std::uint8_t velocity) noexcept EVENFLOW_REALTIME;
     // The next queued event, if it falls before frame `end`.
     [[nodiscard]] const Event* take(std::uint64_t end) noexcept EVENFLOW_REALTIME;
     // The same as skip(), for events before frame `end`.
     void skip_to(std::uint64_t end) noexcept EVENFLOW_REALTIME;
+    // The plugin must still be told to end the note it plays there, if any.
+    void owe_end(Key key) noexcept EVENFLOW_REALTIME;
 
     const HostedPlugin* plugin_;
     // This device block's notes, and how far they have been sent. Always
-    // size_ + open_count_ <= capacity.
+    // size_ + held_ <= capacity.
     std::array<Event, capacity> events_{};
     std::size_t size_ = 0;
     std::size_t next_ = 0;
-    // The notes queued to start and not yet to end, by pitch.
-    std::array<std::int32_t, pitches> open_ = make_no_notes();
-    std::size_t open_count_ = 0;
-    // The notes the plugin plays, by pitch, and which of them it must still
-    // be told to end.
-    std::array<std::int32_t, pitches> playing_ = make_no_notes();
-    std::array<bool, pitches> owed_{};
+    bool in_order_ = true; // of their frames
+    // The notes queued to start and not yet to end.
+    std::size_t held_ = 0;
+    // As far as the events were taken: how many tracks play each key.
+    std::array<std::uint16_t, keys> players_{};
+    // The notes the plugin plays, and which of them it must still be told to end.
+    std::array<std::int32_t, keys> playing_ = make_no_notes();
+    std::array<bool, keys> owed_{};
+    std::size_t owed_count_ = 0;
     std::int32_t next_id_ = 0;
 };
 
