@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <fstream>
 #include <iterator>
@@ -153,22 +154,29 @@ bool PluginHost::state_refused(DeviceId device) const
 void PluginHost::set_hosting(PluginHosting hosting)
 {
     hosting_ = std::move(hosting);
-    std::erase_if(entries_, [](const Entry& entry) {
-        return entry.plugin == nullptr && entry.job == nullptr && !entry.crashed;
-    });
-    prune_cells();
-    for (const CellEntry& entry : cells_) {
-        const std::lock_guard lock(entry.cell->mutex);
-        entry.cell->failed = false;
-    }
+    hosting_changed_ = true;
+    changed_ = true;
 }
 
-void PluginHost::begin_compile(double sample_rate, std::uint32_t max_frames) noexcept
+void PluginHost::begin_compile(std::filesystem::path own_states, double sample_rate,
+                               std::uint32_t max_frames)
 {
+    own_states_ = std::move(own_states);
     sample_rate_ = sample_rate;
     max_frames_ = max_frames;
+    if (std::exchange(hosting_changed_, false)) {
+        std::erase_if(entries_, [](const Entry& entry) {
+            return entry.plugin == nullptr && entry.job == nullptr && !entry.crashed;
+        });
+        prune_cells();
+        for (const CellEntry& entry : cells_) {
+            const std::lock_guard lock(entry.cell->mutex);
+            entry.cell->failed = false;
+        }
+    }
     for (Entry& entry : entries_) {
         entry.used = false;
+        entry.crashed = entry.crashed && !entry.reload;
     }
 }
 
@@ -283,18 +291,21 @@ std::vector<DeviceId> PluginHost::crashed() const
     return devices;
 }
 
-bool PluginHost::reload(PluginReload plugin)
+bool PluginHost::reload(std::vector<PluginReload> plugins)
 {
-    const auto found = std::ranges::find_if(entries_, [&](const Entry& entry) {
-        return entry.id == plugin.device && entry.crashed;
-    });
-    if (found == entries_.end()) {
-        return false;
+    bool any = false;
+    for (PluginReload& plugin : plugins) {
+        const auto found = std::ranges::find_if(entries_, [&](const Entry& entry) {
+            return entry.id == plugin.device && entry.crashed;
+        });
+        if (found != entries_.end()) {
+            found->reload = true;
+            found->reload_folders = std::move(plugin.state_folders);
+            any = true;
+        }
     }
-    found->crashed = false;
-    found->reload = true;
-    found->reload_folders = std::move(plugin.state_folders);
-    return true;
+    changed_ = changed_ || any;
+    return any;
 }
 
 bool PluginHost::collect_changes()
@@ -328,7 +339,8 @@ bool PluginHost::collect_changes()
             any = true;
         }
     }
-    return any;
+    changed_ = changed_ || any;
+    return changed_;
 }
 
 std::vector<DevicePluginEdit> PluginHost::take_edits()
@@ -357,6 +369,95 @@ std::vector<DevicePluginEdit> PluginHost::take_edits()
         }
     }
     return edits;
+}
+
+PluginStateAnswer PluginHost::state(DeviceId device)
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    if (plugin == nullptr || state_refused(device)) {
+        return {};
+    }
+    try {
+        std::optional<std::string> bytes = plugin->sandbox().save_state(plugin->slot());
+        if (!bytes) {
+            return {};
+        }
+        return {.state = write_plugin_state({.bytes = std::move(*bytes),
+                                             .values = plugin->parameters().held_values()})};
+    } catch (const SandboxError&) {
+        return {.unreadable = true};
+    }
+}
+
+std::vector<PluginParameter> PluginHost::parameters(DeviceId device)
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    if (plugin == nullptr) {
+        return {};
+    }
+    try {
+        std::vector<PluginParameter> parameters = plugin->sandbox().parameters(plugin->slot());
+        for (const ParameterValue& held : plugin->parameters().held_values()) {
+            const auto found =
+                std::ranges::find(parameters, held.parameter, &PluginParameter::id);
+            if (found != parameters.end()) {
+                found->value = held.value;
+            }
+        }
+        return parameters;
+    } catch (const SandboxError&) {
+        return {};
+    }
+}
+
+std::optional<PluginParameter> PluginHost::parameter(DeviceId device,
+                                                     std::uint32_t parameter) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    const PluginParameter* const found =
+        plugin != nullptr ? plugin->parameters().find(parameter) : nullptr;
+    return found != nullptr ? std::optional(*found) : std::nullopt;
+}
+
+bool PluginHost::set_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    if (plugin == nullptr || !std::isfinite(value)) {
+        return false;
+    }
+    return plugin->parameters().set(parameter, value);
+}
+
+void PluginHost::open_editor(DeviceId device, const std::string& title, std::uint64_t owner)
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    if (plugin == nullptr) {
+        throw SandboxError("the plugin is not loaded");
+    }
+    plugin->sandbox().open_editor(plugin->slot(), title, owner);
+}
+
+void PluginHost::close_editor(DeviceId device)
+{
+    if (editor_state(device) != PluginEditorState::closed) {
+        const std::shared_ptr<HostedPlugin> plugin = find(device);
+        plugin->sandbox().close_editor(plugin->slot());
+    }
+}
+
+void PluginHost::title_editor(DeviceId device, const std::string& title)
+{
+    if (editor_state(device) != PluginEditorState::closed) {
+        const std::shared_ptr<HostedPlugin> plugin = find(device);
+        plugin->sandbox().title_editor(plugin->slot(), title);
+    }
+}
+
+PluginEditorState PluginHost::editor_state(DeviceId device) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    return plugin != nullptr ? plugin->sandbox().editor_state(plugin->slot())
+                             : PluginEditorState::closed;
 }
 
 std::vector<DeviceId> PluginHost::editors() const
@@ -404,6 +505,7 @@ void PluginHost::end_compile() noexcept
 {
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
     prune_cells();
+    changed_ = false;
 }
 
 std::shared_ptr<HostedPlugin> PluginHost::find(DeviceId device) const
@@ -488,9 +590,13 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
     }
     auto job = std::make_shared<LoadJob>();
     entry.cell = cell_for(*installed, device.id);
+    std::vector<std::filesystem::path> folders =
+        !entry.reload_folders.empty() ? entry.reload_folders
+        : !state_folders_.empty()     ? state_folders_
+                                      : std::vector{own_states_};
     loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
-                   folders = entry.reload_folders.empty() ? state_folders_ : entry.reload_folders, device_id = device.id] {
+                   folders = std::move(folders), device_id = device.id] {
         std::shared_ptr<Sandbox> sandbox;
         try {
             {

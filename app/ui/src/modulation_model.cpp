@@ -271,7 +271,7 @@ std::string ModulationModel::destination_name(
         }
     }
     if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
-        const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
+        const auto parameter = engine_.plugins().parameter(moved->device, moved->parameter);
         const engine::Track* const track = project.track_with(moved->device);
         if (const auto* const plugin =
                 track != nullptr ? track->device<engine::PluginDevice>(moved->device) : nullptr) {
@@ -323,7 +323,7 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
                      amount != nullptr ? amount->strength : 0.0};
     }
     if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
-        const auto parameter = engine_.plugin_parameter(moved->device, moved->parameter);
+        const auto parameter = engine_.plugins().parameter(moved->device, moved->parameter);
         if (!parameter || !engine::is_destination(*parameter)) {
             return std::nullopt;
         }
@@ -418,7 +418,7 @@ ModulationModel::View ModulationModel::view() const
         view.mapping_source = full_name(project, mapping_->source);
     }
     if (const auto touched = session_.touched()) {
-        const auto parameter = engine_.plugin_parameter(touched->device, touched->parameter);
+        const auto parameter = engine_.plugins().parameter(touched->device, touched->parameter);
         view.touched = TouchedView{
             .destination = *touched,
             .name = destination_name(*touched),
@@ -680,7 +680,7 @@ std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
 {
     const engine::PluginParameterDestination destination{device, parameter};
     if (mapping() && session_.project().has(destination)) {
-        const auto found = engine_.plugin_parameter(device, parameter);
+        const auto found = engine_.plugins().parameter(device, parameter);
         if (!found || !engine::is_destination(*found)) {
             mapping_.reset();
             return found ? "That parameter cannot be modulated."
@@ -692,7 +692,7 @@ std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
 
 ParameterSource ModulationModel::parameter_source()
 {
-    ParameterSource source = parameters_of(engine_);
+    ParameterSource source = parameters_of(engine_.plugins());
     source.modulation = [this](engine::DeviceId device, std::uint32_t parameter) {
         const engine::DestinationAmounts amounts = session_.project().amounts_to(
             engine::PluginParameterDestination{device, parameter});

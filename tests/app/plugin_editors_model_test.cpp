@@ -57,7 +57,7 @@ struct Rig {
     ProjectSession session{engine, files.path() / "Untitled"};
     StatusModel status;
     Upkeep upkeep{engine, session, status};
-    PluginEditorsModel editors{session, engine};
+    PluginEditorsModel editors{session, engine.plugins()};
     OfflineRenderer renderer{engine, stereo};
     TrackId track = session.project().add_audio_track("Bass");
     DeviceId first;
@@ -70,10 +70,10 @@ struct Rig {
           second(session.project().add_plugin_effect(
               track, found_plugin(tp::Kind::recorder_effect, format)))
     {
-        engine.set_plugin_hosting({.sandbox = EVENFLOW_SANDBOX,
-                                   .plugins = {found_plugin(tp::Kind::recorder_effect, format)},
-                                   .wait = std::chrono::seconds(10),
-                                   .loading = PluginLoading::blocking});
+        engine.plugins().set_hosting({.sandbox = EVENFLOW_SANDBOX,
+                                      .plugins = {found_plugin(tp::Kind::recorder_effect, format)},
+                                      .wait = std::chrono::seconds(10),
+                                      .loading = PluginLoading::blocking});
         engine.update(session.project());
     }
 
@@ -150,8 +150,8 @@ TEST_CASE("One command hides all the editors, and shows them again",
     CHECK_FALSE(rig.editors.any_shown());
 
     CHECK(rig.editors.hide_or_show() == "");
-    CHECK(rig.engine.plugin_editor_state(rig.first) == PluginEditorState::shown);
-    CHECK(rig.engine.plugin_editor_state(rig.second) == PluginEditorState::shown);
+    CHECK(rig.engine.plugins().editor_state(rig.first) == PluginEditorState::shown);
+    CHECK(rig.engine.plugins().editor_state(rig.second) == PluginEditorState::shown);
 }
 
 TEST_CASE("An editor that cannot be opened says why", "[app][PLG-30][test_plugins][TEST-5]")
@@ -168,7 +168,7 @@ TEST_CASE("The parameter panel and the plugin's editor follow each other",
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Rig rig(format, "edits");
-    ParameterPanelModel panel(parameters_of(rig.engine));
+    ParameterPanelModel panel(parameters_of(rig.engine.plugins()));
     panel.open(rig.first, "Recorder");
     const auto shown = [&] {
         for (const ParameterPanelModel::Row& row : panel.view().rows) {
@@ -227,7 +227,7 @@ TEST_CASE("The parameter touched in an editor is ready to map",
     };
 
     // A value the panel sets touches nothing.
-    REQUIRE(rig.engine.set_plugin_parameter(rig.first, tp::param_gain, 0.5));
+    REQUIRE(rig.engine.plugins().set_parameter(rig.first, tp::param_gain, 0.5));
     rig.tick();
     CHECK_FALSE(modulation.view().touched);
 

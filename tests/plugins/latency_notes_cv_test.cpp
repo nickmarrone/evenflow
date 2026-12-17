@@ -69,10 +69,10 @@ struct Session {
           device(tap, format)
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {found_plugin(tp::Kind::latent_effect)},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking});
+        engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {found_plugin(tp::Kind::latent_effect)},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
         engine.set_cv_outputs({{"Pitch", pitch_channel, 10.0},
                                {"Gate", gate_channel, 10.0},
                                {"Clock", clock_channel, 10.0},

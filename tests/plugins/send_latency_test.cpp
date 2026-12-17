@@ -74,10 +74,10 @@ struct Session {
     explicit Session(const std::vector<std::vector<float>>& clip)
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {latent_effect()},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking});
+        engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {latent_effect()},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
         file = sources.write("clip.wav", float_wav_file(48000, clip));
         direct = add_track(0.25);
         outer = project.add_group("outer");
@@ -300,7 +300,7 @@ TEST_CASE("A plugin that changes its latency while it plays lines up every way a
     RenderedChannels mix = renderer.render(4 * block);
     CHECK_FALSE(session.engine.poll_plugins());
 
-    REQUIRE(session.engine.set_plugin_parameter(effect, tp::param_latency,
+    REQUIRE(session.engine.plugins().set_parameter(effect, tp::param_latency,
                                                 static_cast<double>(changed)));
     bool compiled = false;
     for (int n = 0; n < 500 && !compiled; ++n) {

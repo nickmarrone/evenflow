@@ -130,18 +130,18 @@ TEST_CASE("A plugin loaded in the background comes into play without the Grid",
           "[app][plugins][PLG-13]")
 {
     Rig rig;
-    rig.engine.set_plugin_hosting({.sandbox = evenflow::test::real_programs().sandbox,
-                                   .plugins = {found_plugin(Kind::recorder_instrument)},
-                                   .wait = std::chrono::seconds(10),
-                                   .loading = PluginLoading::background});
+    rig.engine.plugins().set_hosting({.sandbox = evenflow::test::real_programs().sandbox,
+                                      .plugins = {found_plugin(Kind::recorder_instrument)},
+                                      .wait = std::chrono::seconds(10),
+                                      .loading = PluginLoading::background});
     rig.engine.prepare(stereo);
     rig.session.open(rig.save_song());
-    REQUIRE(rig.engine.loading_plugins().size() == 1);
+    REQUIRE(rig.engine.plugins().loading_devices().size() == 1);
     CHECK(wait_until([&] {
         rig.upkeep.tick();
-        return rig.engine.loading_plugins().empty();
+        return rig.engine.plugins().loading_devices().empty();
     }));
-    CHECK(rig.engine.missing_plugins().empty());
+    CHECK(rig.engine.plugins().missing().empty());
     rig.engine.release();
 }
 

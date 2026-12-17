@@ -2,7 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
-#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
@@ -44,8 +44,8 @@ struct ParameterSource {
 };
 
 // The engine's plugins, without mapping (see ModulationModel::parameter_source()
-// for that). The engine must outlive the source.
-[[nodiscard]] ParameterSource parameters_of(engine::Engine& engine);
+// for that). The host must outlive the source.
+[[nodiscard]] ParameterSource parameters_of(engine::PluginHost& host);
 
 // What the generic parameter panel shows and does (PLG-20): every parameter a
 // plugin publishes except those it marks hidden or read-only, searchable by

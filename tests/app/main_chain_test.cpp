@@ -79,10 +79,10 @@ struct Rig {
     }
     void play_plugins()
     {
-        engine.set_plugin_hosting({.sandbox = EVENFLOW_SANDBOX,
-                                   .plugins = {found_plugin(Kind::recorder_effect)},
-                                   .wait = 10s,
-                                   .loading = PluginLoading::blocking});
+        engine.plugins().set_hosting({.sandbox = EVENFLOW_SANDBOX,
+                                      .plugins = {found_plugin(Kind::recorder_effect)},
+                                      .wait = 10s,
+                                      .loading = PluginLoading::blocking});
     }
 };
 
@@ -229,7 +229,7 @@ TEST_CASE("The editor of an effect on Main opens, titled with Main",
     rig.play_plugins();
     const OfflineRenderer renderer(rig.engine, stereo);
     const DeviceId effect = rig.add_effect();
-    PluginEditorsModel editors{rig.session, rig.engine};
+    PluginEditorsModel editors{rig.session, rig.engine.plugins()};
     CHECK(editors.open(effect) == "");
 #ifdef __linux__
     CHECK(desktop.find("Main – " + found_plugin(Kind::recorder_effect).name).id != 0);
@@ -245,7 +245,7 @@ TEST_CASE("A crashed effect on Main is shown, listed by name and reloaded",
     StatusModel status;
     Upkeep upkeep{rig.engine, rig.session, status};
     const DeviceId effect = rig.add_effect();
-    const auto processes = rig.engine.plugin_sandbox_processes();
+    const auto processes = rig.engine.plugins().sandbox_processes();
     REQUIRE(processes.size() == 1);
     kill_process(processes.front());
     (void)renderer.render(2 * block);
@@ -257,5 +257,6 @@ TEST_CASE("A crashed effect on Main is shown, listed by name and reloaded",
     CHECK(status.entries()[0].message.starts_with(found_plugin(Kind::recorder_effect).name
                                                   + " crashed"));
     CHECK(rig.chain.reload_plugin(rig.chain.view().target, effect).empty());
+    upkeep.tick();
     CHECK(rig.chain.view().effects.at(0).status.state == State::ready);
 }

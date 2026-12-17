@@ -127,7 +127,7 @@ TEST_CASE("A plugin effect on an Audio Track processes its audio bit-exactly wit
     Session effected;
     const TrackId track = effected.add_track();
     const DeviceId device = effected.project.add_plugin_effect(track, recorder_effect(format));
-    effected.engine.set_plugin_hosting(hosting());
+    effected.engine.plugins().set_hosting(hosting());
     RenderedChannels wet;
     {
         OfflineRenderer renderer(effected.engine, stereo);
@@ -175,7 +175,7 @@ TEST_CASE("Two tracks' effects in one Sandbox keep their own audio",
     (void)effected.project.add_plugin_effect(first, recorder_effect());
     (void)effected.project.add_plugin_effect(second, recorder_effect());
     (void)effected.project.add_plugin_effect(second, recorder_effect());
-    effected.engine.set_plugin_hosting(hosting());
+    effected.engine.plugins().set_hosting(hosting());
     RenderedChannels wet;
     {
         OfflineRenderer renderer(effected.engine, stereo);
@@ -199,7 +199,7 @@ TEST_CASE("An edit keeps a plugin effect's instance playing",
     Session session;
     const TrackId track = session.add_track();
     (void)session.project.add_plugin_effect(track, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
@@ -241,14 +241,14 @@ TEST_CASE("The engine lists a plugin's parameters and sends a changed value as a
     Session session;
     const TrackId track = session.add_track();
     const DeviceId device = session.project.add_plugin_effect(track, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
     RenderedChannels wet = renderer.render(2 * block);
 
     // Every published parameter comes back, with its current value.
-    const std::vector<PluginParameter> listed = session.engine.plugin_parameters(device);
+    const std::vector<PluginParameter> listed = session.engine.plugins().parameters(device);
     REQUIRE(listed.size() == tp::spec_for(tp::Kind::recorder_effect).param_ids.size());
     const auto gain = std::find_if(listed.begin(), listed.end(), [](const PluginParameter& p) {
         return p.id == tp::param_gain;
@@ -258,14 +258,14 @@ TEST_CASE("The engine lists a plugin's parameters and sends a changed value as a
     CHECK(gain->value == 0.0);
     // A device that is not in the Project has none to list or set.
     const DeviceId stranger{static_cast<std::uint64_t>(device) + 1000};
-    CHECK(session.engine.plugin_parameters(stranger).empty());
-    CHECK_FALSE(session.engine.set_plugin_parameter(stranger, tp::param_gain, -6.0));
+    CHECK(session.engine.plugins().parameters(stranger).empty());
+    CHECK_FALSE(session.engine.plugins().set_parameter(stranger, tp::param_gain, -6.0));
     // Nor is a value that is not a number sent.
-    CHECK_FALSE(session.engine.set_plugin_parameter(device, tp::param_gain, std::nan("")));
+    CHECK_FALSE(session.engine.plugins().set_parameter(device, tp::param_gain, std::nan("")));
 
     // The change reaches the plugin as a parameter event, and takes effect
     // from the next block on.
-    CHECK(session.engine.set_plugin_parameter(device, tp::param_gain, -6.0));
+    CHECK(session.engine.plugins().set_parameter(device, tp::param_gain, -6.0));
     const RenderedChannels rest = renderer.render(2 * block);
     for (std::size_t c = 0; c < 2; ++c) {
         wet[c].insert(wet[c].end(), rest[c].begin(), rest[c].end());
@@ -284,7 +284,7 @@ TEST_CASE("The engine lists a plugin's parameters and sends a changed value as a
     CHECK(values[0].real("value") == -6.0);
     CHECK(values[0].integer("offset") == 0);
     // And the plugin now says so.
-    const auto after = session.engine.plugin_parameters(device);
+    const auto after = session.engine.plugins().parameters(device);
     const auto changed = std::find_if(after.begin(), after.end(), [](const PluginParameter& p) {
         return p.id == tp::param_gain;
     });
@@ -300,16 +300,16 @@ TEST_CASE("Several changes before a block reach the plugin as its latest value, 
     Session session;
     const TrackId track = session.add_track();
     const DeviceId device = session.project.add_plugin_effect(track, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
     (void)renderer.render(block);
 
     for (const double value : {-3.0, -6.0, -9.0}) {
-        CHECK(session.engine.set_plugin_parameter(device, tp::param_gain, value));
+        CHECK(session.engine.plugins().set_parameter(device, tp::param_gain, value));
     }
-    CHECK(session.engine.set_plugin_parameter(device, tp::param_tone, 0.75));
+    CHECK(session.engine.plugins().set_parameter(device, tp::param_tone, 0.75));
     (void)renderer.render(block);
     (void)renderer.render(block);
 
@@ -335,14 +335,14 @@ TEST_CASE("A value set while its plugin's chain is silent reaches the plugin onc
     const DeviceId missing = session.project.add_plugin_effect(held, absent);
     // Another track keeps the Sandbox running every block.
     (void)session.project.add_plugin_effect(playing, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
     (void)renderer.render(block);
 
     // The chain with a missing plugin plays silence, so the value waits.
-    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_gain, -6.0));
+    REQUIRE(session.engine.plugins().set_parameter(device, tp::param_gain, -6.0));
     (void)renderer.render(2 * block);
     CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value").empty());
 
@@ -374,7 +374,7 @@ TEST_CASE("A value set for a switched-off effect waits for it, and the chain sou
     const TrackId track = session.add_track();
     (void)session.project.add_plugin_effect(track, recorder_effect());
     const DeviceId last = session.project.add_plugin_effect(track, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
@@ -388,7 +388,7 @@ TEST_CASE("A value set for a switched-off effect waits for it, and the chain sou
     // Off, it takes no block, so the value waits.
     session.project.set_device(track, last, &PluginDevice::enabled, false);
     session.engine.update(session.project);
-    REQUIRE(session.engine.set_plugin_parameter(last, tp::param_gain, -6.0));
+    REQUIRE(session.engine.plugins().set_parameter(last, tp::param_gain, -6.0));
     append(renderer.render(2 * block));
     CHECK(tp::events_of_kind(tp::read_recorder_log(log.path()), "param_value").empty());
     CHECK(same_bits({wet[0].begin(), wet[0].end()}, {dry[0].begin(), dry[0].begin() + 3 * block}));
@@ -418,7 +418,7 @@ TEST_CASE("A plugin effect that is not installed plays silence and is reported",
     session.project.set_track_pan(session.tracks[1], -1.0);
     const DeviceId device = session.project.add_plugin_effect(missing, recorder_effect());
     // The scan found nothing.
-    session.engine.set_plugin_hosting(
+    session.engine.plugins().set_hosting(
         PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s,
                       .loading = PluginLoading::blocking});
     OfflineRenderer renderer(session.engine, stereo);
@@ -452,7 +452,7 @@ TEST_CASE("A plugin is found by its id in its own format only",
     session.project.set_track_pan(missing, 1.0);
     session.project.set_track_pan(session.tracks[1], -1.0);
     const DeviceId device = session.project.add_plugin_effect(missing, crossed);
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
@@ -480,7 +480,7 @@ TEST_CASE("A plugin that puts out a broken signal is silent and named, and the r
     const DeviceId device = session.project.add_plugin_effect(broken, latent);
     PluginHosting with_latent = hosting();
     with_latent.plugins.push_back(latent);
-    session.engine.set_plugin_hosting(with_latent);
+    session.engine.plugins().set_hosting(with_latent);
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
@@ -490,7 +490,7 @@ TEST_CASE("A plugin that puts out a broken signal is silent and named, and the r
     CHECK(problems_of(session.engine).empty());
 
     // It does so in every block, so it is told of once.
-    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_break, tp::break_always));
+    REQUIRE(session.engine.plugins().set_parameter(device, tp::param_break, tp::break_always));
     const RenderedChannels during = renderer.render(8 * block);
     CHECK_FALSE(silent(during[0]));
     CHECK(silent(during[1]));
@@ -499,7 +499,7 @@ TEST_CASE("A plugin that puts out a broken signal is silent and named, and the r
     CHECK(problems[0].kind == ProblemKind::broken_device);
     CHECK(problems[0].subject == static_cast<std::uint32_t>(device));
 
-    REQUIRE(session.engine.set_plugin_parameter(device, tp::param_break, 0.0));
+    REQUIRE(session.engine.plugins().set_parameter(device, tp::param_break, 0.0));
     const RenderedChannels after = renderer.render(4 * block);
     CHECK_FALSE(silent(after[0]));
     CHECK_FALSE(silent(after[1]));
@@ -516,7 +516,7 @@ TEST_CASE("A Sandbox that misses its deadline never stalls the audio thread",
     session.project.set_track_pan(with_effect, 1.0);
     session.project.set_track_pan(without, -1.0);
     (void)session.project.add_plugin_effect(with_effect, recorder_effect());
-    session.engine.set_plugin_hosting(hosting());
+    session.engine.plugins().set_hosting(hosting());
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
@@ -524,7 +524,8 @@ TEST_CASE("A Sandbox that misses its deadline never stalls the audio thread",
     CHECK_FALSE(silent(before[1]));
 
     // A short wait from now on; then the Sandbox dies.
-    session.engine.set_plugin_hosting(hosting(30ms));
+    session.engine.plugins().set_hosting(hosting(30ms));
+    (void)session.engine.poll_plugins();
     kill_process(sandbox_process(log.path()));
 
     const auto start = std::chrono::steady_clock::now();

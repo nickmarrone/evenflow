@@ -43,15 +43,15 @@ double within(const engine::PluginParameter& parameter, double value)
 
 } // namespace
 
-ParameterSource parameters_of(engine::Engine& engine)
+ParameterSource parameters_of(engine::PluginHost& host)
 {
     return ParameterSource{
-        .list = [&engine](engine::DeviceId device) { return engine.plugin_parameters(device); },
-        .set = [&engine](engine::DeviceId device, std::uint32_t id, double value) {
-            return engine.set_plugin_parameter(device, id, value);
+        .list = [&host](engine::DeviceId device) { return host.parameters(device); },
+        .set = [&host](engine::DeviceId device, std::uint32_t id, double value) {
+            return host.set_parameter(device, id, value);
         },
-        .value = [&engine](engine::DeviceId device, std::uint32_t id) -> std::optional<double> {
-            const auto found = engine.plugin_parameter(device, id);
+        .value = [&host](engine::DeviceId device, std::uint32_t id) -> std::optional<double> {
+            const auto found = host.parameter(device, id);
             return found ? std::optional(found->value) : std::nullopt;
         }};
 }

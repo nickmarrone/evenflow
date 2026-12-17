@@ -4,7 +4,7 @@
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/plugin_locations.hpp>
 #include <evenflow/app/plugin_scan_service.hpp>
-#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -34,9 +34,9 @@ struct PluginManagerSetup {
 // Finds the plugins in the background and tells the engine where they are
 // (PLG-1, PLG-3, PLG-13): start() begins a scan that never blocks the UI, and
 // poll(), called regularly from the UI thread, takes the result when it is
-// done and hands the plugins to Engine::set_plugin_hosting(). The engine then
-// compiles the Project it holds again, so a Project that was opened before the
-// scan finished plays its Instruments as soon as it does.
+// done and hands the plugins to PluginHost::set_hosting(). At its next poll the
+// engine compiles the Project it holds again, so a Project that was opened
+// before the scan finished plays its Instruments as soon as it does.
 //
 // The scan cannot keep the app from quitting: destroying the manager stops it
 // (see PluginScanService). The engine must outlive the manager.
@@ -44,7 +44,7 @@ struct PluginManagerSetup {
 // UI thread only.
 class PluginManager {
 public:
-    PluginManager(engine::Engine& engine, PluginManagerSetup setup);
+    PluginManager(engine::PluginHost& host, PluginManagerSetup setup);
 
     // Begins the scan. Does nothing if one is running or has run.
     void start();
@@ -79,7 +79,7 @@ private:
     [[nodiscard]] bool scanner_there() const;
     void begin(bool clean);
 
-    engine::Engine& engine_;
+    engine::PluginHost& host_;
     PluginManagerSetup setup_;
     PluginCatalog catalog_;
     bool started_ = false;

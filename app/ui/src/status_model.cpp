@@ -161,7 +161,7 @@ std::size_t StatusModel::drain(engine::Engine& engine, const engine::Project& pr
     return taken;
 }
 
-bool StatusModel::drop_found_plugins(const engine::Engine& engine)
+bool StatusModel::drop_found_plugins(const engine::PluginHost& host)
 {
     const auto missing_kind = [](const Entry& entry) {
         return entry.problem.kind == engine::ProblemKind::missing_plugin;
@@ -169,7 +169,7 @@ bool StatusModel::drop_found_plugins(const engine::Engine& engine)
     if (std::ranges::none_of(entries_, missing_kind)) {
         return false;
     }
-    const std::vector<engine::DeviceId> missing = engine.missing_plugins();
+    const std::vector<engine::DeviceId> missing = host.missing();
     return drop([&](const Entry& entry) {
         return missing_kind(entry)
                && std::ranges::none_of(missing, [&](engine::DeviceId device) {
@@ -186,10 +186,10 @@ bool StatusModel::drop_regained_clock(const engine::TransportState& transport)
     });
 }
 
-bool StatusModel::sync_plugin_state(engine::Engine& engine)
+bool StatusModel::sync_plugin_state(const engine::PluginHost& host)
 {
     bool changed = false;
-    const std::vector<engine::DeviceId> refused = engine.plugins_with_refused_state();
+    const std::vector<engine::DeviceId> refused = host.state_refused();
     // Devices that are not refused any more, or are gone.
     std::erase_if(state_refused_seen_, [&](engine::DeviceId device) {
         return std::ranges::find(refused, device) == refused.end();
@@ -207,16 +207,12 @@ bool StatusModel::sync_plugin_state(engine::Engine& engine)
             changed = true;
         }
     }
-    for (const engine::DeviceId device : engine.take_plugin_state_failures()) {
-        report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 1});
-        changed = true;
-    }
     return changed;
 }
 
-void StatusModel::sync_crashed_plugins(const engine::Engine& engine, const engine::Project& project)
+void StatusModel::sync_crashed_plugins(const engine::PluginHost& host, const engine::Project& project)
 {
-    const std::vector<engine::DeviceId> crashed = engine.crashed_plugins();
+    const std::vector<engine::DeviceId> crashed = host.crashed();
     // Its last late block may be heard of only after the crash itself.
     if (std::exchange(crash_just_listed_, false)) {
         resolve(engine::ProblemKind::sandbox_late);

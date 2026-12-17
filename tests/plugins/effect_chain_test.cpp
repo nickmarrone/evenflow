@@ -81,7 +81,7 @@ RenderedChannels played(bool on_main, const std::string& chain)
     add_chain(project, at, chain);
 
     Engine engine;
-    engine.set_plugin_hosting(
+    engine.plugins().set_hosting(
         PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                       .plugins = {found_plugin(tp::Kind::recorder_effect, tp::Format::clap)},
                       .wait = 10s,

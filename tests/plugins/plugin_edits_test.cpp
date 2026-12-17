@@ -70,7 +70,7 @@ struct Session {
         : format(of),
           device(project.add_plugin_effect(track, found_plugin(tp::Kind::recorder_effect, of)))
     {
-        engine.set_plugin_hosting(
+        engine.plugins().set_hosting(
             PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                           .plugins = {found_plugin(tp::Kind::recorder_effect, of)},
                           .wait = 10s,
@@ -80,7 +80,7 @@ struct Session {
 
     void set_mode(double mode)
     {
-        REQUIRE(engine.set_plugin_parameter(device, tp::param_mode, mode));
+        REQUIRE(engine.plugins().set_parameter(device, tp::param_mode, mode));
     }
 
     // Renders, taking the plugin's edits, until `done` or for too long.
@@ -92,7 +92,7 @@ struct Session {
                 return false;
             }
             (void)renderer.render(block);
-            for (const DevicePluginEdit& each : engine.take_plugin_edits()) {
+            for (const DevicePluginEdit& each : engine.plugins().take_edits()) {
                 CHECK(each.device == device);
                 taken.push_back(each.edit);
             }
@@ -117,7 +117,7 @@ struct Session {
 
     [[nodiscard]] double value(std::uint32_t id) const
     {
-        const auto parameter = engine.plugin_parameter(device, id);
+        const auto parameter = engine.plugins().parameter(device, id);
         REQUIRE(parameter);
         return parameter->value;
     }
@@ -187,11 +187,11 @@ TEST_CASE("The engine follows a control the user drags in a plugin's editor",
 
     // A value set here after that counts again.
     const double set = engine_value(format, tp::param_gain, -3.0);
-    REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_gain, set));
+    REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_gain, set));
     session.render_for(250ms);
     CHECK(session.value(tp::param_gain) == Approx(set));
     CHECK(session.sent(tp::param_gain).back() == Approx(set));
-    for (const PluginParameter& each : session.engine.plugin_parameters(session.device)) {
+    for (const PluginParameter& each : session.engine.plugins().parameters(session.device)) {
         if (each.id == tp::param_gain) {
             CHECK(each.value == Approx(set));
         }

@@ -2,7 +2,7 @@
 #pragma once
 
 #include <evenflow/app/project_session.hpp>
-#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <cstdint>
@@ -21,7 +21,7 @@ namespace evenflow::app {
 // only. The session and the engine must outlive it.
 class PluginEditorsModel {
 public:
-    PluginEditorsModel(ProjectSession& session, engine::Engine& engine);
+    PluginEditorsModel(ProjectSession& session, engine::PluginHost& host);
 
     // The app's window, which the editors stay above, as the desktop knows it; 0 or
     // nothing for none. Asked whenever an editor is opened.
@@ -46,7 +46,7 @@ private:
     [[nodiscard]] std::string title_of(engine::DeviceId device) const;
 
     ProjectSession& session_;
-    engine::Engine& engine_;
+    engine::PluginHost& host_;
     // What the window of each device was last titled.
     std::map<engine::DeviceId, std::string> titles_;
 };

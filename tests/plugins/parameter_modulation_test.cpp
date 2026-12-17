@@ -62,7 +62,7 @@ struct Session {
           lfo(project.add_lfo(track))
     {
         project.set_lfo_rate(lfo, rate_hz);
-        engine.set_plugin_hosting(
+        engine.plugins().set_hosting(
             PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                           .plugins = {found_plugin(tp::Kind::recorder_effect, tp::Format::clap),
                                       found_plugin(tp::Kind::recorder_effect, tp::Format::vst3)},
@@ -129,9 +129,9 @@ TEST_CASE("A value set while a parameter is modulated moves it at once, and stay
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     (void)renderer.render(2 * block);
-    REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_tone, 0.9));
-    REQUIRE(session.engine.plugin_parameter(session.device, tp::param_tone));
-    CHECK(session.engine.plugin_parameter(session.device, tp::param_tone)->value == 0.9);
+    REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_tone, 0.9));
+    REQUIRE(session.engine.plugins().parameter(session.device, tp::param_tone));
+    CHECK(session.engine.plugins().parameter(session.device, tp::param_tone)->value == 0.9);
     (void)renderer.render(2 * block);
 
     const auto values = session.events("param_value");
@@ -156,7 +156,7 @@ TEST_CASE("A Range mapping holds a parameter where it says, whatever its value i
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     (void)renderer.render(block);
-    REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_gain, -6.0));
+    REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_gain, -6.0));
     (void)renderer.render(block);
 
     const auto sent = session.events("param_mod");
@@ -324,7 +324,7 @@ TEST_CASE("The value the user set is held while points move a parameter, and com
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     (void)renderer.render(2 * block);
-    REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_tone, 0.625));
+    REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_tone, 0.625));
     (void)renderer.render(2 * block);
 
     // Not sent by itself: the points are around it from then on.
@@ -333,7 +333,7 @@ TEST_CASE("The value the user set is held while points move a parameter, and com
         CHECK(event.real("value") == Approx(base + 0.25 * sine(100.0, frame_of(event))));
     }
     // What the plugin has is not what the user set, but that is what is shown.
-    const auto shown = session.engine.plugin_parameters(session.device);
+    const auto shown = session.engine.plugins().parameters(session.device);
     const auto tone = std::ranges::find(shown, tp::param_tone, &PluginParameter::id);
     REQUIRE(tone != shown.end());
     CHECK(tone->value == 0.625);
@@ -362,11 +362,11 @@ TEST_CASE("The value the user set is what is saved of a parameter that points mo
         session.project.set_amount_range(session.map(tp::param_tone, 0.25), 0.9, 0.9);
         OfflineRenderer renderer(session.engine, stereo);
         session.engine.update(session.project);
-        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_mode, 1.0));
-        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_tone, 0.25));
-        REQUIRE(session.engine.set_plugin_parameter(session.device, tp::param_gain, gain));
+        REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_mode, 1.0));
+        REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_tone, 0.25));
+        REQUIRE(session.engine.plugins().set_parameter(session.device, tp::param_gain, gain));
         (void)renderer.render(2 * block);
-        const auto state = session.engine.plugin_state(session.device);
+        const auto state = session.engine.plugins().state(session.device).state;
         REQUIRE(state);
         evenflow::test::plugin_state::write_state_file(folder.path(), session.device, *state);
         return session.device;
@@ -374,12 +374,12 @@ TEST_CASE("The value the user set is what is saved of a parameter that points mo
 
     Session session(100.0, format);
     REQUIRE(session.device == device);
-    session.engine.set_plugin_state_folders({folder.path() / "state"});
+    session.engine.plugins().set_state_folders({folder.path() / "state"});
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
-    CHECK(session.engine.plugins_with_refused_state().empty());
+    CHECK(session.engine.plugins().state_refused().empty());
     const auto check_values = [&] {
-        for (const PluginParameter& each : session.engine.plugin_parameters(device)) {
+        for (const PluginParameter& each : session.engine.plugins().parameters(device)) {
             if (each.id == tp::param_mode) {
                 CHECK(each.value == 1.0);
             } else if (each.id == tp::param_tone) {
@@ -412,7 +412,7 @@ TEST_CASE("A state file whose values are cut short is refused, and the plugin ha
         OfflineRenderer renderer(session.engine, stereo);
         session.engine.update(session.project);
         (void)renderer.render(block);
-        state = session.engine.plugin_state(session.device).value_or("");
+        state = session.engine.plugins().state(session.device).state.value_or("");
     }
     // The mark is 16 bytes, the count 4, and the one value 12.
     REQUIRE(state.size() > 32);
@@ -420,12 +420,12 @@ TEST_CASE("A state file whose values are cut short is refused, and the plugin ha
     evenflow::test::plugin_state::write_state_file(folder.path(), session.device,
                                                    state.substr(0, length));
     Session other(100.0, tp::Format::vst3);
-    other.engine.set_plugin_state_folders({folder.path() / "state"});
+    other.engine.plugins().set_state_folders({folder.path() / "state"});
     OfflineRenderer renderer(other.engine, stereo);
     other.engine.update(other.project);
-    CHECK(other.engine.plugins_with_refused_state() == std::vector<DeviceId>{other.device});
-    CHECK_FALSE(other.engine.missing_plugins().size() > 0);
-    CHECK(other.engine.plugin_parameter(other.device, tp::param_tone)->value == 0.5);
+    CHECK(other.engine.plugins().state_refused() == std::vector<DeviceId>{other.device});
+    CHECK_FALSE(other.engine.plugins().missing().size() > 0);
+    CHECK(other.engine.plugins().parameter(other.device, tp::param_tone)->value == 0.5);
 }
 
 TEST_CASE("An Amount on a parameter that is hidden, read-only or not there does nothing",
@@ -442,6 +442,6 @@ TEST_CASE("An Amount on a parameter that is hidden, read-only or not there does 
     CHECK(session.events("param_mod").empty());
     CHECK(session.events("param_value").empty());
     CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_hidden));
-    CHECK_FALSE(session.engine.plugin_parameter(session.device, 12345));
-    CHECK_FALSE(session.engine.set_plugin_parameter(session.device, 12345, 1.0));
+    CHECK_FALSE(session.engine.plugins().parameter(session.device, 12345));
+    CHECK_FALSE(session.engine.plugins().set_parameter(session.device, 12345, 1.0));
 }

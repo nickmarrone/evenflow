@@ -71,7 +71,7 @@ struct Session {
     {
         project.set_launch_quantization(LaunchQuantization::none());
         file = sources.write("clip.wav", float_wav_file(48000, clip));
-        engine.set_plugin_hosting(hosting());
+        engine.plugins().set_hosting(hosting());
     }
 
     TrackId add_track()
@@ -268,7 +268,7 @@ TEST_CASE("A plugin that changes its latency while it plays is compensated again
 
     // The blocks go on while the plugin is activated again, and the engine
     // hears of the new latency from its regular poll.
-    REQUIRE(latent.engine.set_plugin_parameter(effect, tp::param_latency,
+    REQUIRE(latent.engine.plugins().set_parameter(effect, tp::param_latency,
                                                static_cast<double>(new_latency)));
     bool compiled = false;
     for (int n = 0; n < 500 && !compiled; ++n) {

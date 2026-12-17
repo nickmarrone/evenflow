@@ -47,7 +47,7 @@ struct Session {
     Session()
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_plugin_hosting(
+        engine.plugins().set_hosting(
             PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                           .plugins = {found_plugin(tp::Kind::latent_effect),
                                       found_plugin(tp::Kind::recorder_instrument)},

@@ -55,9 +55,9 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
     {
         Rig rig(project);
         rig.engine.update(project);
-        REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, saved));
+        REQUIRE(rig.engine.plugins().set_parameter(device, tp::param_gain, saved));
         rig.run_block();
-        state = rig.engine.plugin_state(device).value_or("");
+        state = rig.engine.plugins().state(device).state.value_or("");
         REQUIRE_FALSE(state.empty());
     }
 
@@ -67,15 +67,15 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
         Rig rig(project);
         rig.engine.update(project);
         CHECK(gain_of(rig.engine, device) == saved);
-        CHECK(rig.engine.plugins_with_refused_state().empty());
-        CHECK(rig.engine.missing_plugins().empty());
+        CHECK(rig.engine.plugins().state_refused().empty());
+        CHECK(rig.engine.plugins().missing().empty());
     }
     SECTION("no state file leaves it at its defaults, unflagged")
     {
         Rig rig(project);
         rig.engine.update(project);
         CHECK(gain_of(rig.engine, device) == defaults);
-        CHECK(rig.engine.plugins_with_refused_state().empty());
+        CHECK(rig.engine.plugins().state_refused().empty());
     }
     SECTION("it is also given in the background, before the graph that plays it")
     {
@@ -91,18 +91,19 @@ TEST_CASE("A plugin's state file is loaded into it before it plays",
         const std::filesystem::path second = folder.path() / "second";
         write_state_file(second, device, state, false);
         Rig rig(project);
-        rig.engine.set_plugin_state_folders({first, second});
+        rig.engine.plugins().set_state_folders({first, second});
         rig.engine.update(project);
         CHECK(gain_of(rig.engine, device) == saved);
 
         // The first holds a state of its own: that one wins.
         Rig other(project);
         other.engine.update(project);
-        REQUIRE(other.engine.set_plugin_parameter(device, tp::param_gain, other_saved));
+        REQUIRE(other.engine.plugins().set_parameter(device, tp::param_gain, other_saved));
         other.run_block();
-        write_state_file(first, device, other.engine.plugin_state(device).value_or(""), false);
+        write_state_file(first, device, other.engine.plugins().state(device).state.value_or(""),
+                         false);
         Rig third(project);
-        third.engine.set_plugin_state_folders({first, second});
+        third.engine.plugins().set_state_folders({first, second});
         third.engine.update(project);
         CHECK(gain_of(third.engine, device) == other_saved);
     }
@@ -123,33 +124,33 @@ TEST_CASE("A state that cannot be read or is refused leaves the plugin at its de
         write_state_file(folder.path(), device, "these bytes are not a state");
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().state_refused() == std::vector<DeviceId>{device});
         // It plays, at its defaults, and the plugin next to it is not touched.
-        CHECK(rig.engine.missing_plugins().empty());
+        CHECK(rig.engine.plugins().missing().empty());
         CHECK(gain_of(rig.engine, device) == 0.0);
-        const auto parameters = rig.engine.plugin_parameters(device);
+        const auto parameters = rig.engine.plugins().parameters(device);
         CHECK(std::ranges::all_of(parameters, [](const PluginParameter& parameter) {
             return parameter.value == parameter.default_value;
         }));
         CHECK(gain_of(rig.engine, other) == 0.0);
         // A Save has nothing of its own to write for it: the file is not its to
         // replace.
-        CHECK_FALSE(rig.engine.plugin_state(device).has_value());
-        CHECK(rig.engine.plugin_state(other).has_value());
+        CHECK_FALSE(rig.engine.plugins().state(device).state.has_value());
+        CHECK(rig.engine.plugins().state(other).state.has_value());
     }
     SECTION("a state cut short, which a plugin that wants more refuses")
     {
         Rig made(project);
         made.engine.update(project);
-        REQUIRE(made.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        REQUIRE(made.engine.plugins().set_parameter(device, tp::param_gain, -9.0));
         made.run_block();
-        std::string state = made.engine.plugin_state(device).value_or("");
+        std::string state = made.engine.plugins().state(device).state.value_or("");
         REQUIRE(state.size() > 8);
         state.resize(state.size() - 8);
         write_state_file(folder.path(), device, state);
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().state_refused() == std::vector<DeviceId>{device});
         CHECK(gain_of(rig.engine, device) == 0.0);
     }
     SECTION("a state the plugin takes in part, then refuses")
@@ -159,15 +160,15 @@ TEST_CASE("A state that cannot be read or is refused leaves the plugin at its de
         const tp::ScopedEnvironment padding(tp::state_padding_env, "64");
         Rig made(project);
         made.engine.update(project);
-        REQUIRE(made.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+        REQUIRE(made.engine.plugins().set_parameter(device, tp::param_gain, -9.0));
         made.run_block();
-        std::string state = made.engine.plugin_state(device).value_or("");
+        std::string state = made.engine.plugins().state(device).state.value_or("");
         REQUIRE(state.size() > 64);
         state.back() = static_cast<char>(state.back() ^ 0x55);
         write_state_file(folder.path(), device, state);
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().state_refused() == std::vector<DeviceId>{device});
         CHECK(gain_of(rig.engine, device) == 0.0);
     }
     SECTION("an empty file")
@@ -175,7 +176,7 @@ TEST_CASE("A state that cannot be read or is refused leaves the plugin at its de
         write_state_file(folder.path(), device, "");
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().state_refused() == std::vector<DeviceId>{device});
     }
     SECTION("a file that cannot be read")
     {
@@ -183,19 +184,19 @@ TEST_CASE("A state that cannot be read or is refused leaves the plugin at its de
         std::filesystem::create_directories(state_file(folder.path(), device));
         Rig rig(project);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().state_refused() == std::vector<DeviceId>{device});
         CHECK(gain_of(rig.engine, device) == 0.0);
-        CHECK(rig.engine.missing_plugins().empty());
+        CHECK(rig.engine.plugins().missing().empty());
     }
     SECTION("the flag goes when the device does")
     {
         write_state_file(folder.path(), device, "these bytes are not a state");
         Rig rig(project);
         rig.engine.update(project);
-        REQUIRE_FALSE(rig.engine.plugins_with_refused_state().empty());
+        REQUIRE_FALSE(rig.engine.plugins().state_refused().empty());
         project.remove_device(track, device);
         rig.engine.update(project);
-        CHECK(rig.engine.plugins_with_refused_state().empty());
+        CHECK(rig.engine.plugins().state_refused().empty());
     }
 }
 
@@ -209,9 +210,9 @@ TEST_CASE("A new Project loads its plugins afresh, with their own state",
     const DeviceId device = project.add_plugin_effect(track, recorder_effect());
     Rig rig(project);
     rig.engine.update(project);
-    REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, -9.0));
+    REQUIRE(rig.engine.plugins().set_parameter(device, tp::param_gain, -9.0));
     rig.run_block();
-    const std::string state = rig.engine.plugin_state(device).value_or("");
+    const std::string state = rig.engine.plugins().state(device).state.value_or("");
     REQUIRE_FALSE(state.empty());
     write_state_file(folder.path(), device, state);
 
@@ -219,7 +220,7 @@ TEST_CASE("A new Project loads its plugins afresh, with their own state",
     // carry on, with whatever it holds.
     rig.engine.update(project);
     CHECK(gain_of(rig.engine, device) == -9.0);
-    rig.engine.forget_plugins();
+    rig.engine.plugins().forget();
     std::filesystem::remove(state_file(folder.path(), device));
     rig.engine.update(project);
     CHECK(gain_of(rig.engine, device) == 0.0);
@@ -236,13 +237,16 @@ TEST_CASE("A plugin that keeps no state gives none, and a Save writes no file fo
     const DeviceId device = project.add_plugin_effect(track, recorder_effect());
     Rig rig(project);
     rig.engine.update(project);
-    REQUIRE(rig.engine.missing_plugins().empty());
+    REQUIRE(rig.engine.plugins().missing().empty());
 
-    CHECK_FALSE(rig.engine.plugin_state(device).has_value());
+    CHECK_FALSE(rig.engine.plugins().state(device).state.has_value());
     save_project(project, {},
-                 PluginStateSource{.current = [&](DeviceId id) { return rig.engine.plugin_state(id); },
+                 PluginStateSource{.current =
+                                       [&](DeviceId id) {
+                                           return rig.engine.plugins().state(id).state;
+                                       },
                                    .folders = {}});
     // An empty file would be a state the plugin is then asked to take.
     CHECK_FALSE(std::filesystem::exists(state_file(folder.path(), device)));
-    CHECK(rig.engine.plugins_with_refused_state().empty());
+    CHECK(rig.engine.plugins().state_refused().empty());
 }

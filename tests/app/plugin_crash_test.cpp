@@ -77,7 +77,7 @@ struct Rig {
     }
     void set_gain(DeviceId device, double value)
     {
-        REQUIRE(engine.set_plugin_parameter(device, tp::param_gain, value));
+        REQUIRE(engine.plugins().set_parameter(device, tp::param_gain, value));
         (void)renderer.render(block);
     }
     void autosave()
@@ -90,7 +90,7 @@ struct Rig {
     // The Sandbox dies, and the app's regular work finds out.
     void crash()
     {
-        const auto processes = engine.plugin_sandbox_processes();
+        const auto processes = engine.plugins().sandbox_processes();
         REQUIRE(processes.size() == 1);
         kill_process(processes.front());
         (void)renderer.render(2 * block);
@@ -110,10 +110,10 @@ struct Rig {
 private:
     Engine& hosted()
     {
-        engine.set_plugin_hosting({.sandbox = EVENFLOW_SANDBOX,
-                                   .plugins = {found_plugin(Kind::recorder_effect)},
-                                   .wait = 250ms,
-                                   .loading = PluginLoading::blocking});
+        engine.plugins().set_hosting({.sandbox = EVENFLOW_SANDBOX,
+                                      .plugins = {found_plugin(Kind::recorder_effect)},
+                                      .wait = 250ms,
+                                      .loading = PluginLoading::blocking});
         return engine;
     }
 };
@@ -128,7 +128,10 @@ TEST_CASE("The chain shows a crashed plugin, and reloads that one",
     const DeviceId two = rig.add_effect();
     rig.session.save_as(rig.song);
     const ChainModel::Target target = rig.chain.view().target;
-    const auto state_of = [&](std::size_t n) { return rig.chain.view().effects.at(n).status.state; };
+    const auto state_of = [&](std::size_t n) {
+        (void)rig.engine.poll_plugins();
+        return rig.chain.view().effects.at(n).status.state;
+    };
     CHECK(state_of(0) == State::ready);
 
     rig.crash();
@@ -207,6 +210,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
     {
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == 0.0);
     }
     SECTION("the save")
@@ -215,6 +219,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
         rig.set_gain(device, -3.0);
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == -9.0);
     }
     SECTION("an autosave after it")
@@ -225,6 +230,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
         rig.set_gain(device, -1.0);
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == -3.0);
     }
     SECTION("a save after that")
@@ -236,6 +242,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
         rig.session.save();
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == -1.0);
     }
     SECTION("not a recovery copy the user turned down")
@@ -248,6 +255,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
         (void)rig.renderer.render(block);
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == -9.0);
     }
     SECTION("a recovery copy that was restored")
@@ -260,6 +268,7 @@ TEST_CASE("A reload takes the plugin's state from the last save or autosave, whi
         (void)rig.renderer.render(block);
         rig.crash();
         REQUIRE(rig.session.reload_crashed_plugins());
+        (void)rig.engine.poll_plugins();
         CHECK(gain_of(rig.engine, device) == -3.0);
     }
 }
@@ -289,5 +298,32 @@ TEST_CASE("Saving while a plugin has crashed keeps the latest state there is of 
     CHECK_FALSE(fs::exists(autosave_state_folder(where)));
     CHECK(fs::is_regular_file(state_file(where, device)));
     REQUIRE(rig.session.reload_crashed_plugins());
+    (void)rig.engine.poll_plugins();
     CHECK(gain_of(rig.engine, device) == (autosaved ? -3.0 : -9.0));
+}
+
+TEST_CASE("A save that cannot get a plugin's state says so, and leaves its file as it was",
+          "[app][PRJ-13][UI-22][test_plugins]")
+{
+    Rig rig;
+    const DeviceId device = rig.add_effect();
+    rig.set_gain(device, -9.0);
+    rig.session.save_as(rig.song);
+    CHECK(rig.session.take_unread_plugin_states().empty());
+    const auto saved = fs::last_write_time(state_file(rig.song, device));
+    rig.set_gain(device, -3.0);
+
+    // Its Sandbox ends, and nothing has noticed yet when the Project is saved.
+    const std::vector<std::int64_t> processes = rig.engine.plugins().sandbox_processes();
+    REQUIRE(processes.size() == 1);
+    evenflow::test::kill_process(processes.front());
+    rig.session.save();
+
+    // In brackets, as Catch cannot print a file's time with Apple's library.
+    CHECK((fs::last_write_time(state_file(rig.song, device)) == saved));
+    rig.upkeep.tick();
+    const auto listed = rig.listed(ProblemKind::plugin_state);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].problem.subject == static_cast<std::uint32_t>(device));
+    CHECK(rig.session.take_unread_plugin_states().empty()); // handed over once
 }

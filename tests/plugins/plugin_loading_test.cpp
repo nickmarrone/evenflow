@@ -73,9 +73,9 @@ struct Rig {
         if (installed.empty()) {
             installed = {recorder_effect(), recorder_instrument()};
         }
-        engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = std::move(installed),
-                                                .wait = 10s});
+        engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = std::move(installed),
+                                                   .wait = 10s});
         engine.prepare(AudioFormat{.sample_rate = 48000.0,
                                    .max_block_frames = block,
                                    .output_channels = 2});
@@ -110,7 +110,7 @@ struct Rig {
     std::size_t run_while_loading(std::size_t limit = 3000)
     {
         std::size_t ran = 0;
-        while (!engine.loading_plugins().empty() && ran < limit) {
+        while (!engine.plugins().loading_devices().empty() && ran < limit) {
             run_block();
             ++ran;
             (void)engine.poll_plugins();
@@ -189,16 +189,16 @@ TEST_CASE("Inserting a slow-loading plugin into a playing chain interrupts nothi
         // so its place still passes the sound through.
         (void)rig.project.add_audio_track("idle");
         rig.update();
-        CHECK(rig.engine.loading_plugins() == std::vector<DeviceId>{inserted});
-        CHECK(rig.engine.missing_plugins().empty());
-        CHECK(rig.engine.plugin_parameters(inserted).empty());
+        CHECK(rig.engine.plugins().loading_devices() == std::vector<DeviceId>{inserted});
+        CHECK(rig.engine.plugins().missing().empty());
+        CHECK(rig.engine.plugins().parameters(inserted).empty());
 
         // Audio goes on, block after block, while the Sandbox loads it.
         blocks_while_loading = rig.run_while_loading();
-        REQUIRE(rig.engine.loading_plugins().empty());
+        REQUIRE(rig.engine.plugins().loading_devices().empty());
         rig.run(30);
-        CHECK(rig.engine.missing_plugins().empty());
-        CHECK_FALSE(rig.engine.plugin_parameters(inserted).empty());
+        CHECK(rig.engine.plugins().missing().empty());
+        CHECK_FALSE(rig.engine.plugins().parameters(inserted).empty());
 
         CHECK(rig.problems().empty()); // no late Sandbox, no missing plugin
         // Three instances, none loaded or activated twice, none unloaded.
@@ -239,17 +239,17 @@ TEST_CASE("A plugin that will not load is loading, then missing; one not install
     broken.id = "org.example.broken";
     PluginInfo uninstalled = recorder_effect();
     uninstalled.id = "org.example.not-installed";
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {recorder_effect(), broken},
-                                                .wait = 10s});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {recorder_effect(), broken},
+                                                   .wait = 10s});
     const DeviceId failing = rig.project.add_plugin_effect(rig.tracks[0], broken);
     const DeviceId absent = rig.project.add_plugin_effect(rig.tracks[0], uninstalled);
     rig.update();
-    CHECK(rig.engine.missing_plugins() == std::vector<DeviceId>{absent});
+    CHECK(rig.engine.plugins().missing() == std::vector<DeviceId>{absent});
 
     REQUIRE(rig.engine.wait_for_plugin_loads(10s));
-    CHECK(rig.engine.loading_plugins().empty());
-    CHECK(rig.engine.missing_plugins() == std::vector<DeviceId>{failing, absent});
+    CHECK(rig.engine.plugins().loading_devices().empty());
+    CHECK(rig.engine.plugins().missing() == std::vector<DeviceId>{failing, absent});
     rig.launch_all();
     rig.run(2);
     // Each is posted as missing once (PLG-50), and the track plays silence.
@@ -285,12 +285,12 @@ TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no b
     Rig wet(1);
     {
         const DeviceId device = wet.project.add_plugin_effect(wet.tracks[0], recorder_effect());
-        wet.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                    .plugins = {recorder_effect()},
-                                                    .wait = 10s,
-                                                    .loading = PluginLoading::blocking});
+        wet.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                       .plugins = {recorder_effect()},
+                                                       .wait = 10s,
+                                                       .loading = PluginLoading::blocking});
         wet.update();
-        REQUIRE(wet.engine.set_plugin_parameter(device, tp::param_gain, -12.0));
+        REQUIRE(wet.engine.plugins().set_parameter(device, tp::param_gain, -12.0));
         wet.launch_all();
         wet.run(3 * segment);
     }
@@ -298,12 +298,12 @@ TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no b
 
     Rig rig(1);
     const DeviceId device = rig.project.add_plugin_effect(rig.tracks[0], recorder_effect());
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {recorder_effect()},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {recorder_effect()},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
     rig.update();
-    REQUIRE(rig.engine.set_plugin_parameter(device, tp::param_gain, -12.0));
+    REQUIRE(rig.engine.plugins().set_parameter(device, tp::param_gain, -12.0));
     rig.launch_all();
     rig.run(segment); // on
     CHECK(std::ranges::count(rig.processed(), 0) == static_cast<std::ptrdiff_t>(segment));
@@ -315,8 +315,8 @@ TEST_CASE("A switched-off effect passes its input through bit-exactly, gets no b
     CHECK(std::ranges::count(rig.processed(), 0) == static_cast<std::ptrdiff_t>(segment));
     CHECK(rig.count("open") == 1);
     CHECK(rig.count("close") == 0);
-    CHECK(rig.engine.missing_plugins().empty());
-    CHECK_FALSE(rig.engine.plugin_parameters(device).empty()); // still answers
+    CHECK(rig.engine.plugins().missing().empty());
+    CHECK_FALSE(rig.engine.plugins().parameters(device).empty()); // still answers
 
     rig.project.set_device(rig.tracks[0], device, &PluginDevice::enabled, true);
     rig.update();
@@ -351,10 +351,10 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
                                                 .length = 64 * ticks_per_quarter_note,
                                                 .velocity = 100});
     const ClipId clip = rig.project.track(midi).slots.at(0).midi_clip->id;
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {recorder_instrument()},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {recorder_instrument()},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
     rig.update();
     REQUIRE(rig.engine.launch_clip(midi, clip));
     rig.run(segment);
@@ -393,10 +393,10 @@ TEST_CASE("Notes for a switched-off Instrument go to no other device",
                                                 .length = ticks_per_quarter_note / 16,
                                                 .velocity = 100});
     const ClipId clip = rig.project.track(midi).slots.at(0).midi_clip->id;
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {recorder_instrument(), recorder_effect()},
-                                                .wait = 10s,
-                                                .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {recorder_instrument(), recorder_effect()},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
     rig.update();
     REQUIRE(rig.engine.launch_clip(midi, clip));
     rig.run(10);
