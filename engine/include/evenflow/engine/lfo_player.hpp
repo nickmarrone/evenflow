@@ -26,6 +26,8 @@ struct ModulationTime {
     bool playing = false;
     // Playing starts with the first frame.
     bool starts = false;
+    // The Project's bar length, for a cycle counted in bars.
+    Tick ticks_per_bar = TimeSignature{}.ticks_per_bar();
 };
 
 // Used by one thread at a time; trivially copyable.

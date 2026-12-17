@@ -51,8 +51,8 @@ void UtilityEffect::aim(Settings settings, std::size_t frame) noexcept EVENFLOW_
     right_.of_right.set_target(right * sides.right_of_right, fade_frames_);
 }
 
-void UtilityEffect::process(Settings settings, double* left, double* right,
-                            std::size_t frames) noexcept EVENFLOW_REALTIME
+void UtilityEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
+                            double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -103,7 +103,8 @@ void UtilityEffect::process(Settings settings, double* left, double* right,
     }
 }
 
-void UtilityEffect::skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME
+void UtilityEffect::skip(Settings settings, const ModulationTime& /*time*/,
+                         std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -119,14 +120,6 @@ void UtilityEffect::reset() noexcept EVENFLOW_REALTIME
 {
     left_ = {};
     right_ = {};
-}
-
-std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double sample_rate)
-{
-    switch (kind) {
-    case EffectKind::utility: break;
-    }
-    return std::make_unique<UtilityEffect>(sample_rate);
 }
 
 } // namespace evenflow::engine

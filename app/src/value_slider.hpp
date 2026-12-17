@@ -43,6 +43,9 @@ public:
 
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
+    // The travel of the slider is the setting's own (ControlSpec::Curve).
+    double valueToProportionOfLength(double value) override;
+    double proportionOfLengthToValue(double proportion) override;
 
 private:
     ControlModel model_;

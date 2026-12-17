@@ -634,7 +634,15 @@ void AppWindow::drag_to(const Path& from, const Path& to, const std::string& hel
 
 void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)
 {
-    desktop_->move_to(ready(path).centre());
+    const Part target = ready(path);
+    scroll_at(path, {target.width / 2, target.height / 2}, notches_up, held);
+}
+
+void AppWindow::scroll_at(const Path& path, Point offset, int notches_up,
+                          const std::string& held)
+{
+    const Part target = ready(path);
+    desktop_->move_to({target.x + offset.x, target.y + offset.y});
     std::this_thread::sleep_for(30ms);
     hold(held, true);
     for (int n = 0; n < std::abs(notches_up); ++n) {

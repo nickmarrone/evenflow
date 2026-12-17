@@ -1447,6 +1447,10 @@ private:
         if (!setting) {
             invalid(member(value, "setting"), "the effect has no setting \"" + key + "\"");
         }
+        if (!effect_type(effect->effect).settings[*setting].modulated) {
+            invalid(member(value, "setting"),
+                    "the effect's setting \"" + key + "\" cannot be modulated");
+        }
         return {.device = device, .setting = *setting};
     }
 

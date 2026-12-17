@@ -677,6 +677,10 @@ public:
     [[nodiscard]] std::optional<double>
     modulated_setting(const EffectSettingDestination& setting) const noexcept;
 
+    // What an effect of Evenflow's own published for its panel since the last
+    // call, if the graph has it and it has a reading.
+    [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+
     // Audio thread: renders the `frames` frames of the device block from frame
     // `first` on of every track of `stage`, in parallel on `bus.pool` (none: on this
     // thread), and works out what its strip's volume, pan, mute and solo make of
@@ -725,7 +729,8 @@ public:
                 .first = first,
                 .frames = frames,
                 .fade_frames = fade_frames,
-                .values = &destinations_};
+                .values = &destinations_,
+                .time = modulation_time_};
     }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
@@ -808,6 +813,9 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
+    // The time (tempo and transport) of the block being rendered, for the
+    // built-in effects as for the modulation.
+    ModulationTime modulation_time_{};
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no

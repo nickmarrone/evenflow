@@ -9,13 +9,58 @@
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace evenflow::engine {
+
+// What an effect that has something to show publishes from the audio thread
+// (CMP-7): the peak of the input and the largest gain reduction, both in dB, the
+// reduction as a positive amount of attenuation.
+struct EffectReading {
+    double input_db = -std::numeric_limits<double>::infinity();
+    double reduction_db = 0.0;
+    friend bool operator==(const EffectReading&, const EffectReading&) = default;
+};
+
+// Lock-free hand-over of an effect's readings, one audio thread and one UI thread.
+class PublishedEffectReading {
+public:
+    PublishedEffectReading() = default;
+    // Audio thread: raises each value to the new one if it is larger.
+    void publish(double input_db, double reduction_db) noexcept EVENFLOW_REALTIME
+    {
+        raise(input_db_, input_db);
+        raise(reduction_db_, reduction_db);
+    }
+    // Either thread: what was published since the last read; the peaks start again.
+    [[nodiscard]] EffectReading read() noexcept EVENFLOW_REALTIME
+    {
+        return {.input_db = input_db_.exchange(-std::numeric_limits<double>::infinity(),
+                                               std::memory_order_relaxed),
+                .reduction_db = reduction_db_.exchange(0.0, std::memory_order_relaxed)};
+    }
+
+private:
+    static void raise(std::atomic<double>& held, double value) noexcept EVENFLOW_REALTIME
+    {
+        if (value > held.load(std::memory_order_relaxed)) {
+            held.store(value, std::memory_order_relaxed);
+        }
+    }
+
+    std::atomic<double> input_db_{-std::numeric_limits<double>::infinity()};
+    std::atomic<double> reduction_db_{0.0};
+    static_assert(std::atomic<double>::is_always_lock_free);
+};
 
 class BuiltInEffect {
 public:
@@ -28,23 +73,38 @@ public:
     // settings, in the table's order, over the next `frames` frames: a level as a
     // gain (EffectSetting::base_of()). The first ones it is given it has at once;
     // from then on a switch or a list that changes is faded by the effect (FX-2).
+    // `time` is the tempo and transport over the same frames.
     using Settings = std::span<const DestinationBlock>;
 
     // Puts the next `frames` frames through it, in place.
-    virtual void process(Settings settings, double* left, double* right,
-                         std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    virtual void process(Settings settings, const ModulationTime& time, double* left,
+                         double* right, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // The same over silence, while the effect does not ring: it costs next to
     // nothing (FX-5).
-    virtual void skip(Settings settings, std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
+    virtual void skip(Settings settings, const ModulationTime& time,
+                      std::size_t frames) noexcept EVENFLOW_REALTIME = 0;
     // Whether silence that goes in may come out as more than -120 dBFS, from what
     // went in before (FX-5).
     [[nodiscard]] virtual bool rings() const noexcept EVENFLOW_REALTIME = 0;
     // Forgets all that went in before: it goes on as a new one would (SIG-5).
     virtual void reset() noexcept EVENFLOW_REALTIME = 0;
+    // UI thread, before it plays: how many frames it delays its output (FX-7). One
+    // whose settings change that is heard with the new delay once its settings have it,
+    // which a new graph sees to.
+    [[nodiscard]] virtual std::size_t latency() const noexcept { return 0; }
+    // What its panel shows of the last block (CMP-7); none, ever, from an effect that
+    // shows no reading.
+    [[nodiscard]] virtual std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME
+    {
+        return std::nullopt;
+    }
 };
 
-// UI thread; allocates. One for a device of this rate.
-[[nodiscard]] std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind,
-                                                                  double sample_rate);
+// UI thread; allocates. One for a device of this rate, seeded by the device's
+// id so that its random LFO values are the device's own, with the document's
+// settings where it needs them to set its latency (empty: the initial values).
+[[nodiscard]] std::unique_ptr<BuiltInEffect>
+make_built_in_effect(EffectKind kind, double sample_rate, std::uint64_t seed = 0,
+                     std::span<const double> settings = {});
 
 } // namespace evenflow::engine

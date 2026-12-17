@@ -45,8 +45,11 @@ std::size_t Chain::reported_latency() const noexcept
 {
     std::size_t frames = 0;
     for (const Entry& entry : entries_) {
-        const auto* const plugin = std::get_if<Plugin>(&entry);
-        frames += plugin != nullptr ? plugin->latency : 0;
+        if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            frames += plugin->latency;
+        } else if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+            frames += effect->latency();
+        }
     }
     return frames;
 }
@@ -55,8 +58,13 @@ std::size_t Chain::running_latency() const noexcept
 {
     std::size_t frames = 0;
     for (const Entry& entry : entries_) {
-        const auto* const plugin = std::get_if<Plugin>(&entry);
-        frames += plugin != nullptr && plugin->runs() ? plugin->latency : 0;
+        if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            frames += plugin->runs() ? plugin->latency : 0;
+        } else if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+            // An effect of Evenflow's own delays its pass-through while switched
+            // off too (TRK-3, FX-7).
+            frames += effect->latency();
+        }
     }
     return frames;
 }
@@ -65,9 +73,12 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late) cons
 {
     for (const Entry& entry : entries_) {
         if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
-            for (const DestinationValues::Index setting : effect->settings) {
-                destinations.set_lateness(setting, late);
+            for (const std::size_t setting : effect->settings) {
+                if (setting != EffectNode::no_destination) {
+                    destinations.set_lateness(setting, late);
+                }
             }
+            late += effect->latency();
         } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
             for (const PluginParameters::Modulated& parameter : plugin->modulated) {
                 destinations.set_lateness(parameter.destination, late);
@@ -97,6 +108,17 @@ const EffectType* Chain::effect_type_of(DeviceId device) const noexcept
         }
     }
     return nullptr;
+}
+
+std::optional<EffectReading> Chain::take_reading(DeviceId device) noexcept
+{
+    for (Entry& entry : entries_) {
+        auto* const effect = std::get_if<EffectNode>(&entry);
+        if (effect != nullptr && effect->id == device) {
+            return effect->take_reading();
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<DeviceId> Chain::take_missing() noexcept EVENFLOW_REALTIME
@@ -184,8 +206,8 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
 {
     for (; place_ < end; ++place_) {
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
-            effect->process(*block_.values, block_.left, block_.right, block_.frames,
-                            block_.fade_frames);
+            effect->process(*block_.values, block_.time, block_.left, block_.right,
+                            block_.frames, block_.fade_frames);
         }
     }
 }
@@ -328,12 +350,13 @@ bool Chain::rings() const noexcept EVENFLOW_REALTIME
     });
 }
 
-void Chain::skip(const DestinationValues& values, std::size_t frames,
-                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void Chain::skip(const DestinationValues& values, const ModulationTime& time,
+                 std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
-            effect->skip(values, frames, fade_frames);
+        auto* const effect = std::get_if<EffectNode>(&entry);
+        if (effect != nullptr) {
+            effect->skip(values, time, frames, fade_frames);
         }
     }
 }

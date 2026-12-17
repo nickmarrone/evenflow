@@ -63,8 +63,10 @@ struct ChainBlock {
     std::size_t frames = 0;
     // How long switching an effect fades.
     std::size_t fade_frames = 1;
-    // Where the chain's settings and parameters are in these frames.
+    // Where the chain's settings and parameters are in these frames, and the
+    // time (tempo and transport) they are for.
     const DestinationValues* values = nullptr;
+    ModulationTime time{};
 };
 
 class Chain {
@@ -93,6 +95,9 @@ public:
     // The kind of one of its effects that come with Evenflow; null if it has none
     // with that id.
     [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
+    // What an effect of Evenflow's own publishes for its panel since the last
+    // call, if it has one with that id and it has a reading.
+    [[nodiscard]] std::optional<EffectReading> take_reading(DeviceId device) noexcept;
 
     // ---- Audio thread ---------------------------------------------------------
 
@@ -131,8 +136,8 @@ public:
     // Whether silence that goes in may come out as a sound of one of our effects
     // (FX-5). If not, and nothing needs_rounds(), skip() does for a block of silence.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
-    void skip(const DestinationValues& values, std::size_t frames,
-              std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void skip(const DestinationValues& values, const ModulationTime& time,
+              std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Goes on from where the same chain is in the graph being replaced (RT-2), whose
     // plugins then are this one's to run. False if that cannot be: it has an

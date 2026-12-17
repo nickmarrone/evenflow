@@ -4,6 +4,7 @@
 // (ADR 0010), tested without rendering any audio.
 
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/effects.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -161,6 +162,33 @@ TEST_CASE("Offsets add to the Base Value as fractions of the range", "[engine][M
     }
     REQUIRE(one.values.modulated(volume).has_value());
     CHECK(*one.values.modulated(volume) == values.back());
+}
+
+TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
+          "[engine][MOD-2][FX-2]")
+{
+    const EffectSetting& frequency =
+        effect_type(EffectKind::parametric_eq)
+            .settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    One one(frequency.range(), 1000.0, {lfo(1, 50.0)}, {offset(1, 1, 0.2)});
+    const std::vector<double> values = one.run(1000);
+    const double base_travel =
+        std::log(1000.0 / frequency.min) / std::log(frequency.max / frequency.min);
+    const double span = std::log(frequency.max / frequency.min);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const double travel = base_travel + 0.2 * sine(50.0, n);
+        const double wanted = frequency.min * std::exp(span * travel);
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(wanted).margin(1e-8));
+        // An offset moves it by the same number of octaves at any frequency.
+        const double octaves = std::log2(values[n]);
+        const double next_travel = base_travel + 0.2 * sine(50.0, n + 1);
+        const double next = frequency.min * std::exp(span * next_travel);
+        CHECK(std::log2(next) - octaves
+              == Approx(0.2 * span / std::log(2.0)
+                        * (sine(50.0, n + 1) - sine(50.0, n)))
+                     .margin(1e-8));
+    }
 }
 
 TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8]")
@@ -1103,6 +1131,34 @@ TEST_CASE("A Source that is handed its output reaches a Destination as late as t
     }
 }
 
+TEST_CASE("A logarithmic Destination runs evenly in octaves",
+          "[engine][FX-2][MOD-2][MOD-13]")
+{
+    const DestinationRange octaves{.min = 50.0,
+                                   .max = 1000.0,
+                                   .curve = DestinationRange::Curve::logarithmic};
+    CHECK(octaves.travel_of(50.0) == 0.0);
+    CHECK(octaves.travel_of(1000.0) == 1.0);
+    CHECK(octaves.travel_of(100.0) == Approx(std::log(2.0) / std::log(20.0)));
+    CHECK(octaves.value_at(0.0) == 50.0);
+    CHECK(octaves.value_at(1.0) == 1000.0);
+    CHECK(octaves.value_at(0.5) == Approx(std::sqrt(50.0 * 1000.0)));
+    CHECK(octaves.travel_of(octaves.value_at(0.3)) == Approx(0.3));
+    CHECK(octaves.travel_of_setting(250.0) == Approx(std::log(5.0) / std::log(20.0)));
+    CHECK(octaves.setting_at(octaves.travel_of_setting(250.0)) == Approx(250.0));
+    CHECK(octaves.travel_of_setting(octaves.setting_at(0.4)) == Approx(0.4));
+
+    // An LFO offsets it on the travel, so equal LFO steps make equal ratios.
+    One one(octaves, 250.0, {lfo(1, 50.0)}, {offset(1, 1, 0.3)});
+    const double base = octaves.travel_of_setting(250.0);
+    const std::vector<double> values = one.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(50.0 * std::pow(20.0, base + 0.3 * sine(50.0, n)))
+                                   .margin(1e-9));
+    }
+}
+
 TEST_CASE("A setting of the document is found on the travel and back",
           "[engine][MOD-3][MIX-8][SEND-3]")
 {
@@ -1120,4 +1176,68 @@ TEST_CASE("A setting of the document is found on the travel and back",
     const DestinationRange level = DestinationRange::cv_level(10.0);
     CHECK(level.travel_of_setting(5.0) == Approx(0.75));
     CHECK(level.setting_at(0.25) == Approx(-5.0));
+}
+
+TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DLY-5]")
+{
+    constexpr DestinationRange range{
+        .min = 20.0, .max = 20000.0, .curve = DestinationRange::Curve::logarithmic};
+    CHECK(range.value_at(0.0) == 20.0);
+    CHECK(range.value_at(0.25) == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
+    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+    CHECK(range.value_at(1.0) == 20000.0);
+    CHECK(range.travel_of(200.0) == Approx(1.0 / 3.0).margin(1e-12));
+    CHECK(range.travel_of(range.value_at(0.37)) == Approx(0.37).margin(1e-12));
+    CHECK(range.setting_at(range.travel_of_setting(440.0)) == Approx(440.0).margin(1e-9));
+
+    // An LFO's offset moves it evenly in octaves.
+    DestinationValues values;
+    const ModulationDestination destination = volume;
+    const Lfo lfo_ramp{.id = ModulatorId{1},
+                       .waveform = LfoWaveform::ramp_up,
+                       .rate_hz = 1.0};
+    values.add_lfo(lfo_ramp);
+    const DestinationValues::Index index = values.add(destination, range);
+    const ModulationTime time{.seconds_per_frame = 1.0 / 4000.0};
+    values.connect({{.id = AmountId{1},
+                     .source = ModulatorId{1},
+                     .destination = destination,
+                     .strength = 0.5}});
+    values.reserve_block(3601);
+    values.set_base(index, std::sqrt(20.0 * 20000.0));
+    values.run(3601, time, 100);
+    const DestinationBlock block = values.at(index);
+    const double quarter = block.at(1000);
+    const double half = block.at(2000);
+    const double three_quarter = block.at(3000);
+    CHECK(half / quarter == Approx(three_quarter / half).margin(1e-9));
+    CHECK(quarter == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
+    CHECK(half == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+
+    // The delay's logarithmic settings ask for that curve.
+    const EffectType& delay = effect_type(EffectKind::delay);
+    CHECK(delay.settings[DelaySetting::left_time].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::low_cut_frequency].range().curve
+          == DestinationRange::Curve::logarithmic);
+    CHECK(delay.settings[DelaySetting::offset].range().curve
+          == DestinationRange::Curve::linear);
+}
+
+TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
+          "[engine][MOD-1][FX-2]")
+{
+    const DestinationRange range{.min = 0.0,
+                                 .max = 5000.0,
+                                 .curve = DestinationRange::Curve::cubic};
+    CHECK(range.value_at(0.0) == 0.0);
+    CHECK(range.value_at(1.0) == Approx(5000.0));
+    CHECK(range.value_at(0.5) == Approx(625.0));
+    for (const double travel : {0.0, 0.1, 0.25, 0.5, 0.9, 1.0}) {
+        INFO("travel " << travel);
+        CHECK(range.travel_of(range.value_at(travel)) == Approx(travel).margin(1e-12));
+    }
+    CHECK(range.travel_of_setting(0.0) == 0.0);
+    CHECK(range.travel_of_setting(5000.0) == Approx(1.0));
+    CHECK(range.setting_at(0.5) == Approx(625.0));
 }

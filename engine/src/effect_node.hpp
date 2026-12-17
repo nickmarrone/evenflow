@@ -9,6 +9,7 @@
 // of what went in before (FX-5).
 
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -28,13 +30,16 @@ struct EffectNode {
     // UI thread. Its settings join `destinations`.
     EffectNode(const EffectDevice& device, double device_rate, DestinationValues& destinations);
 
+    static constexpr std::size_t no_destination = static_cast<std::size_t>(-1);
+
     DeviceId id{};
     const EffectType* type = nullptr;
     bool enabled = true;
     double sample_rate = 0.0;
-    // Its settings among the graph's DestinationValues, and what each is set to, by
-    // the UI thread at any time (RenderGraph::set_mixer()).
-    std::vector<DestinationValues::Index> settings;
+    // Its settings among the graph's DestinationValues (no_destination for one
+    // that is not a Destination), and what each is set to, by the UI thread at
+    // any time (RenderGraph::set_mixer()).
+    std::vector<std::size_t> settings;
     std::vector<std::atomic<double>> bases;
 
     // What goes on across an edit (RT-2).
@@ -45,24 +50,39 @@ struct EffectNode {
         bool untold = false; // that began, and take_broken() has not told of it
     };
     Playing playing;
+    // The input delayed by the effect's latency, for the dry side of a fade and for
+    // the pass-through while it is switched off (FX-7, TRK-3). Its sound goes on
+    // across an edit too, and fades to the new latency if that changed.
+    DelayLine<2> bypass;
 
     // Scratch for the block: what its settings are, and what went in.
     std::vector<DestinationBlock> values;
     std::vector<double> dry_left;
     std::vector<double> dry_right;
+    std::vector<double> open;
 
     // UI thread.
     void set(const EffectDevice& device) noexcept;
     void reserve_block(std::size_t frames);
 
+    // Its latency in frames (FX-7), as the graph was made for it.
+    [[nodiscard]] std::size_t latency() const noexcept EVENFLOW_REALTIME { return latency_; }
+    // What its panel shows of what it did since the last call (CMP-7), if it has
+    // something to show.
+    [[nodiscard]] std::optional<EffectReading> take_reading() noexcept
+    {
+        return readings_ ? std::optional(readings_->read()) : std::nullopt;
+    }
+
     // Audio thread.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
     // Puts `frames` frames through it, in place.
-    void process(const DestinationValues& destinations, double* left, double* right,
-                 std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void process(const DestinationValues& destinations, const ModulationTime& time,
+                 double* left, double* right, std::size_t frames,
+                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // The same over silence, while it does not ring.
-    void skip(const DestinationValues& destinations, std::size_t frames,
-              std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void skip(const DestinationValues& destinations, const ModulationTime& time,
+              std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Whether silence that goes in may come out as a sound.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
     // Whether it began to put out a signal that is not finite since the last call
@@ -72,7 +92,11 @@ struct EffectNode {
         return std::exchange(playing.untold, false);
     }
     // Has the effect forget all that it heard.
-    void reset() noexcept EVENFLOW_REALTIME { playing.effect->reset(); }
+    void reset() noexcept EVENFLOW_REALTIME
+    {
+        playing.effect->reset();
+        bypass.clear();
+    }
     // Goes on from the same effect in the graph being replaced. Nothing is freed:
     // what this one began with is left there.
     void take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME;
@@ -80,14 +104,37 @@ struct EffectNode {
     void come_in() noexcept EVENFLOW_REALTIME { playing.on.set_target(0.0, 0); }
 
 private:
-    // Whether it is switched off, and no longer fading.
+    void publish_reading() noexcept EVENFLOW_REALTIME
+    {
+        if (const std::optional<EffectReading> reading = playing.effect->reading();
+            reading && readings_) {
+            readings_->publish(reading->input_db, reading->reduction_db);
+        }
+    }
+    // Whether it is switched off, no longer fading, and (if it rings out) has
+    // nothing left in it.
     [[nodiscard]] bool rests() const noexcept EVENFLOW_REALTIME
     {
-        return playing.on.settled() && playing.on.value() == 0.0;
+        if (!(playing.on.settled() && playing.on.value() == 0.0)) {
+            return false;
+        }
+        return type == nullptr || !type->rings_out || !playing.effect->rings();
     }
     // Puts a block through the effect itself, with the settings read.
-    void run(double* left, double* right, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void run(const ModulationTime& time, double* left, double* right,
+             std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // The same for one that rings out when off (FX-6).
+    void run_ringing(const ModulationTime& time, double* left, double* right,
+                     std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // How long switching it on or off takes, where the chain's own fade is `fade_frames`.
+    [[nodiscard]] std::size_t
+    switching_frames(std::size_t fade_frames) const noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
+
+    // Here rather than in the effect, which the audio thread takes to the next graph
+    // while the UI thread reads them. None of an effect that shows no reading.
+    std::unique_ptr<PublishedEffectReading> readings_;
+    std::size_t latency_ = 0;
 };
 
 } // namespace evenflow::engine
