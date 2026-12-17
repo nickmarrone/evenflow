@@ -319,7 +319,8 @@ TEST_CASE("A save that cannot get a plugin's state says so, and leaves its file 
     evenflow::test::kill_process(processes.front());
     rig.session.save();
 
-    CHECK(fs::last_write_time(state_file(rig.song, device)) == saved);
+    // In brackets, as Catch cannot print a file's time with Apple's library.
+    CHECK((fs::last_write_time(state_file(rig.song, device)) == saved));
     rig.upkeep.tick();
     const auto listed = rig.listed(ProblemKind::plugin_state);
     REQUIRE(listed.size() == 1);
