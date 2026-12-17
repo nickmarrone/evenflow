@@ -143,7 +143,8 @@ public:
     {
         std::string list;
         for (const SettingWord<Value>& one : words) {
-            list += (list.empty() ? "" : " or ") + quoted(one.word);
+            list += (list.empty() ? "" : &one == &words.back() ? " or " : ", ");
+            list += quoted(one.word);
         }
         return list;
     }

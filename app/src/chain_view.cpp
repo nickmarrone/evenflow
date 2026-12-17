@@ -5,6 +5,7 @@
 #include "choice_box.hpp"
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
+#include "tap_points.hpp"
 #include "track_text.hpp"
 #include "value_slider.hpp"
 
@@ -43,6 +44,10 @@ constexpr int built_in_effect_width = 240;
 constexpr int effect_setting_width = 217;
 constexpr int effect_setting_label_width = 76;
 constexpr int effect_setting_now_width = 60;
+constexpr int sidechain_width = 400;
+constexpr int sidechain_caption_width = 130;
+constexpr int sidechain_tap_width = 128;
+constexpr int listen_width = 60;
 constexpr int cv_width = 300;
 constexpr int clock_width = 420;
 constexpr int clock_reset_run_width = 360;
@@ -115,8 +120,12 @@ std::string structure_of(const ChainModel::View& view)
         key += " p" + std::to_string(static_cast<std::uint64_t>(view.pitch_gate->id)) + "x"
                + std::to_string(view.pitch_gate->voices.size());
     }
+    if (view.instrument_sidechain.shown) {
+        key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device)) + "s";
+    }
     for (const auto& effect : view.effects) {
-        key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id));
+        key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id))
+               + (effect.sidechain.shown ? "s" : "");
     }
     for (const auto& device : view.cv_devices) {
         key += " c" + std::to_string(static_cast<std::uint64_t>(device.id)) + "/"
@@ -1477,6 +1486,97 @@ private:
     std::string said_;
 };
 
+// What a plugin listens to besides the sound it plays (SIDE-1..5): beside the plugin's
+// own card.
+class SidechainCard final : public Card {
+public:
+    SidechainCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device), gain_(ChainModel::sidechain_gain_control())
+    {
+        add_button(source_, "The track this device listens to", "Source");
+        source_.onClick = [this] {
+            const auto choose = [chain = &model(), target = target_,
+                                 device = device_](std::optional<engine::TrackId> source) {
+                return chain->set_sidechain_source(target, device, source);
+            };
+            show_names(source_, {}, std::nullopt, "None: only what it plays",
+                       [choose](const std::optional<std::string>&) { return choose({}); },
+                       {.tracks = model().sidechain_tracks(),
+                        .current = current_,
+                        .chosen = choose});
+        };
+        add_button(listen_, "Plays what this device listens to in place of its output");
+        listen_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
+        listen_.onClick = [this] {
+            done(model().listen_to_sidechain(target_, device_, !listen_.getToggleState()));
+        };
+
+        tap_.setTitle("Tap point");
+        tap_.setTooltip("Where the audio is taken from that track");
+        tap_.offer(tap_names(), 1);
+        tap_.on_choice = [this] {
+            done(model().set_sidechain_tap(target_, device_, tap_of(tap_.getSelectedId())));
+        };
+        keep_focus_away(tap_);
+        addAndMakeVisible(tap_);
+
+        gain_.setTitle("Gain");
+        gain_.setSliderStyle(juce::Slider::LinearHorizontal);
+        gain_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
+        gain_.setTooltip("How loud this device hears that track; double-click for 0 dB");
+        gain_.onValueChange = [this] {
+            done(model().set_sidechain_gain(target_, device_, gain_.getValue(),
+                                            gain_.gesture()));
+        };
+        keep_focus_away(gain_);
+        addAndMakeVisible(gain_);
+    }
+
+    int width() const override { return sidechain_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const ChainModel::SidechainView& sidechain =
+            found != view.effects.end() ? found->sidechain : view.instrument_sidechain;
+        set_caption(sidechain.late ? "Sidechain: 1 block late" : "Sidechain", sidechain.late);
+        current_ = sidechain.source;
+        source_.setButtonText(current_ ? utf8(sidechain.track) : juce::String("No source"));
+        tap_.follow(tap_item(sidechain.tap));
+        gain_.follow(sidechain.gain);
+        listen_.setToggleState(sidechain.listening, juce::dontSendNotification);
+        listen_.setEnabled(current_.has_value());
+        tap_.setEnabled(current_.has_value());
+        gain_.setEnabled(current_.has_value());
+    }
+
+    void resized() override
+    {
+        auto top = first_row().withTrimmedLeft(sidechain_caption_width + gap);
+        listen_.setBounds(top.removeFromRight(listen_width));
+        top.removeFromRight(gap);
+        source_.setBounds(top);
+        auto row = second_row();
+        tap_.setBounds(row.removeFromLeft(sidechain_tap_width));
+        row.removeFromLeft(gap);
+        gain_.setBounds(row);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withWidth(sidechain_caption_width);
+    }
+
+private:
+    engine::DeviceId device_;
+    std::optional<engine::TrackId> current_;
+    juce::TextButton source_{"No source"};
+    juce::TextButton listen_{"Listen"};
+    ChoiceBox tap_;
+    ValueSlider gain_;
+};
+
 // A clock output device (CV-30, CV-31): the CV output, the rate, and the pulse
 // width as a share of the period or a fixed time.
 class ClockCard final : public Card {
@@ -1687,6 +1787,10 @@ public:
             if (view.takes_instrument) {
                 add<MidiInCard>("MIDI in", owner, view.target);
                 add<InstrumentCard>("Instrument", owner, view.target);
+                if (view.instrument_sidechain.shown) {
+                    add<SidechainCard>("Instrument sidechain", owner, view.target,
+                                       view.instrument_device);
+                }
                 add<MidiOutCard>("MIDI out", owner, view.target);
             }
             if (view.pitch_gate) {
@@ -1719,6 +1823,10 @@ public:
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
                 add<EffectCard>(title, owner, view.target, view.effects[n]);
+                if (view.effects[n].sidechain.shown) {
+                    add<SidechainCard>(title + " sidechain", owner, view.target,
+                                       view.effects[n].id);
+                }
                 if (view.effects[n].built_in) {
                     if (auto graph =
                             make_effect_graph(owner, view.target, view.effects[n])) {

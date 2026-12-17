@@ -218,6 +218,18 @@ public:
         std::size_t untaken = 0;
     };
 
+    // What a device listens to besides the sound it plays (SIDE-1).
+    struct SidechainView {
+        // It can listen to something, or has been told to.
+        bool shown = false;
+        std::optional<engine::TrackId> source;
+        std::string track = {}; // the source's name
+        engine::TapPoint tap = engine::TapPoint::after_effects;
+        double gain = 0.0; // on sidechain_gain_control()
+        bool listening = false; // it is heard in place of the device's output (SIDE-4)
+        bool late = false;      // by an audio block, as it closes a loop (SIDE-5)
+    };
+
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
     struct EffectView {
         engine::DeviceId id{};
@@ -230,6 +242,7 @@ public:
         engine::EffectKind kind = engine::EffectKind::utility;
         std::vector<EffectSettingView> settings = {};
         OutputsView outputs = {}; // a plugin's
+        SidechainView sidechain = {};
         // For a compressor: its last readings and their history.
         std::optional<CompressorReadingsView> compressor = std::nullopt;
     };
@@ -280,6 +293,7 @@ public:
         // Switched on (TRK-3). Off, the Instrument plays nothing.
         bool instrument_enabled = true;
         OutputsView instrument_outputs;
+        SidechainView instrument_sidechain;
         // The pitch and gate device, which takes the Instrument's place: when
         // it is there, `instrument` is empty (CV-10).
         std::optional<PitchGateView> pitch_gate;
@@ -380,6 +394,23 @@ public:
     std::string add_output_tracks(const Target& target, engine::DeviceId device);
     // How many it has, and how many no track takes, as they are now.
     [[nodiscard]] OutputsView outputs_of(engine::DeviceId device) const;
+
+    // ---- Sidechains (SIDE-1..5) ---------------------------------------------
+
+    // Makes the plugin listen to this track, or, with none, to nothing but what it plays.
+    std::string set_sidechain_source(const Target& target, engine::DeviceId device,
+                                     std::optional<engine::TrackId> source);
+    // The tracks it can listen to.
+    [[nodiscard]] std::vector<TrackChoice> sidechain_tracks() const;
+    std::string set_sidechain_tap(const Target& target, engine::DeviceId device,
+                                  engine::TapPoint tap);
+    // As its slider moves; the bottom of the control is silence.
+    std::string set_sidechain_gain(const Target& target, engine::DeviceId device, double value,
+                                   Gesture gesture = {});
+    [[nodiscard]] static ControlSpec sidechain_gain_control();
+    // Plays what the plugin listens to in place of its output, or no longer: for one
+    // device at a time, and no undo step (SIDE-4).
+    std::string listen_to_sidechain(const Target& target, engine::DeviceId device, bool listen);
 
     // ---- Reloading a plugin that crashed (PLG-12) ---------------------------
 
@@ -484,6 +515,7 @@ private:
                                              const std::vector<engine::DeviceId>& loading,
                                              const std::vector<engine::DeviceId>& crashed) const;
 
+    [[nodiscard]] SidechainView sidechain_of(const engine::PluginDevice& device) const;
     // The further outputs of a plugin that no track takes.
     [[nodiscard]] std::vector<engine::PluginOutput> untaken_outputs(engine::DeviceId device) const;
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;

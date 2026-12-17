@@ -113,6 +113,7 @@ says "None:" and why.
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
 | `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
 | `Outputs...`: how many are `not heard`, `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
+| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` | A plugin's sidechain is set up from its card |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)`: `1 voice`, `Rotate`, `Pitch`, `Gate`, `Velocity` | The pitch and gate device has voices, outputs and settings |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |

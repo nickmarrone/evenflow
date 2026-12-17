@@ -68,9 +68,13 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 - **SIDE-1** A device or Modulator that listens to a second signal has a *sidechain* section: the compressor, the filter's envelope, the follower ([FOL-1](04-modulators.md)), and any plugin with a sidechain input.
 - **SIDE-2** The *source* is none (default), in which case a built-in device listens to its own input, or any track at any tap point of TRK-24.
 - **SIDE-3** *Gain* is −inf to +24 dB, default 0 dB. *Mix* is 0–100 %, default 100 %: how much of what the device listens to is the source, the rest being its own input. A plugin has no mix, as it decides itself what to do with its sidechain *(proposed)*.
+  - *Detail (proposed).* A VST3 plugin is told that it has a sidechain by being switched off and on again, so setting its source, or setting it to none, can silence it for a moment.
 - **SIDE-4** *Listen* plays what the device listens to in place of its output, for setting it up. It is on for one device at a time in the Project, is not saved, and is not an undo step.
+  - *Detail (proposed).* It can be switched on only where there is a source, goes off when the source is set to none, and does nothing while the device is off.
 - **SIDE-5** The source arrives in time with the signal it acts on ([LAT-1](../m1/01-engine-and-audio-io.md)). Where a sidechain closes a loop, it is one audio block late, and is shown as such.
+  - *Detail (proposed).* A device that listens to its own track before the effects closes no loop, unless an Instrument makes that sound.
 - **SIDE-6** Deleting the source track sets the source to none; undo brings both back.
+  - *Detail (proposed).* Duplicating tracks together makes the copies listen to the copies; a track copied alone listens to what the original does.
 
 ## Timing
 
