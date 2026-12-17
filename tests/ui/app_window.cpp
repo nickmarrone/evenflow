@@ -388,7 +388,8 @@ void AppWindow::start()
         },
         patience);
     if (!shown || !app_->running()) {
-        FAIL("the app did not show its window: " << app_->log_tail());
+        // Room for a sanitizer's whole report.
+        FAIL("the app did not show its window: " << app_->log_tail(40'000));
     }
 }
 
@@ -554,6 +555,7 @@ void AppWindow::click_point(Point at, Button button, int times, const std::strin
     }
     hold(held, false);
     last_click_ = at;
+    last_button_ = button;
     last_click_time_ = std::chrono::steady_clock::now();
 }
 
@@ -715,12 +717,27 @@ void AppWindow::set(const Path& slider, const std::string& text)
 
 void AppWindow::pick(const std::vector<std::string>& items)
 {
-    for (const std::string& item : items) {
-        const Path path{"menu item:" + item};
+    const Point opener = last_click_;
+    const Button button = last_button_;
+    bool opened_again = false;
+    for (std::size_t n = 0; n < items.size();) {
+        const Path path{"menu item:" + items[n]};
+        if (n != 0 && !opened_again) {
+            const Path parent{"menu item:" + items[n - 1]};
+            wait_until(words(path) + " shows, or its menu has gone",
+                       [&] { return shows(path) || !shows(parent); });
+            if (!shows(path)) {
+                opened_again = true;
+                click_point(opener, button, 1, {});
+                n = 0;
+                continue;
+            }
+        }
         wait_for(path);
         // A menu takes no notice of a click in its first moments.
         std::this_thread::sleep_for(300ms);
         click(path);
+        ++n;
     }
 }
 

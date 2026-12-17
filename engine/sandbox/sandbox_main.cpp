@@ -878,6 +878,8 @@ int run(const std::string& name, std::int64_t parent_id)
 {
     quiet_crashes();
     const ipc::ParentWatch parent(parent_id);
+    // Time for the main thread to see it too and close the plugins in order.
+    ipc::end_with_parent(parent_id, 5s);
     ipc::SharedMemory memory;
     try {
         memory = ipc::SharedMemory::open(name, sizeof(Sandbox::Shared));

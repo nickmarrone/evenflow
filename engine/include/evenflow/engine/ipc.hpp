@@ -168,4 +168,10 @@ private:
 #endif
 };
 
+// Starts a thread that ends this process, whatever its other threads are stuck
+// in, once `parent` has been gone for `grace`. For a process that runs plugins:
+// one that hangs must not outlive an app that was killed. Throws
+// std::system_error if the thread cannot start.
+void end_with_parent(std::int64_t parent, std::chrono::milliseconds grace);
+
 } // namespace evenflow::engine::ipc
