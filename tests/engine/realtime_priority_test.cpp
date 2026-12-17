@@ -15,7 +15,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <mutex>
 #include <set>
 #include <thread>
 
@@ -143,15 +142,15 @@ TEST_CASE("Workers refused real-time priority leave the tasks to those that have
 
     // Every task is still done, by no more threads than that.
     std::array<std::atomic<int>, 64> done{};
-    std::mutex mutex;
+    std::array<std::thread::id, 64> done_by{};
     std::set<std::thread::id> threads;
     auto task = [&](std::size_t index) noexcept {
         ++done[index];
-        const std::scoped_lock lock(mutex);
-        threads.insert(std::this_thread::get_id());
+        done_by[index] = std::this_thread::get_id(); // a lock is not for a worker
     };
     for (int round = 1; round <= 50; ++round) {
         pool.run(done.size(), task);
+        threads.insert(done_by.begin(), done_by.end());
         for (const auto& times : done) {
             REQUIRE(times.load() == round);
         }
