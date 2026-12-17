@@ -9,10 +9,14 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <mutex>
+#include <set>
 #include <thread>
 
 #if defined(__linux__)
@@ -69,13 +73,15 @@ TEST_CASE("A pool's workers take real-time priority when asked to", "[engine][RT
 {
     WorkerPool pool(3);
     const auto caller = std::this_thread::get_id();
-    // Each task waits for the others, so that each runs on a thread of its own.
+    // Each task waits for the others, so that each runs on a thread of its own; but not for
+    // ever, as a worker that is refused may take no more tasks.
     const auto workers_ahead = [&] {
         std::atomic<int> met{0};
         std::atomic<int> ahead{0};
         auto task = [&](std::size_t) noexcept {
             ++met;
-            while (met.load() < 3) {
+            const auto enough = std::chrono::steady_clock::now() + 100ms;
+            while (met.load() < 3 && std::chrono::steady_clock::now() < enough) {
             }
             if (std::this_thread::get_id() != caller && runs_ahead()) {
                 ++ahead;
@@ -100,6 +106,80 @@ TEST_CASE("A pool's workers take real-time priority when asked to", "[engine][RT
         SKIP("this system grants no real-time priority here");
     }
     CHECK(ahead == 2);
+}
+
+namespace {
+
+// A system that grants the priority to so many threads and refuses the rest.
+std::atomic<int> grants_left{0};
+
+bool ask_a_system_with_few(std::chrono::nanoseconds) noexcept
+{
+    return grants_left.fetch_sub(1) > 0;
+}
+
+// The threads a pool settles on, once its workers have asked.
+std::size_t settles_on(const WorkerPool& pool, std::size_t threads)
+{
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (pool.active_threads() != threads && std::chrono::steady_clock::now() < end) {
+        std::this_thread::sleep_for(1ms);
+    }
+    std::this_thread::sleep_for(20ms); // and it stays
+    return pool.active_threads();
+}
+
+} // namespace
+
+TEST_CASE("Workers refused real-time priority leave the tasks to those that have it",
+          "[engine][RT-3][PERF-1]")
+{
+    grants_left = 4;
+    WorkerPool pool(8, &ask_a_system_with_few);
+    CHECK(pool.active_threads() == 8);
+    pool.make_realtime(block);
+    CHECK(settles_on(pool, 5) == 5);
+    CHECK(grants_left.load() == -3);
+
+    // Every task is still done, by no more threads than that.
+    std::array<std::atomic<int>, 64> done{};
+    std::mutex mutex;
+    std::set<std::thread::id> threads;
+    auto task = [&](std::size_t index) noexcept {
+        ++done[index];
+        const std::scoped_lock lock(mutex);
+        threads.insert(std::this_thread::get_id());
+    };
+    for (int round = 1; round <= 50; ++round) {
+        pool.run(done.size(), task);
+        for (const auto& times : done) {
+            REQUIRE(times.load() == round);
+        }
+    }
+    CHECK(threads.size() <= 5);
+
+    // A lower limit still takes those with the priority, and a higher one no others.
+    pool.limit(3);
+    CHECK(pool.active_threads() == 3);
+    pool.limit(8);
+    CHECK(pool.active_threads() == 5);
+}
+
+TEST_CASE("Where few workers have real-time priority, or none, all take tasks",
+          "[engine][RT-3]")
+{
+    grants_left = GENERATE(0, 2);
+    WorkerPool pool(8, &ask_a_system_with_few);
+    const int refused = grants_left.load() - 7;
+    pool.make_realtime(block);
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (grants_left.load() != refused && std::chrono::steady_clock::now() < end) {
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(settles_on(pool, 8) == 8);
+    // With a lower limit, the two are half of those wanted, or more.
+    pool.limit(5);
+    CHECK(pool.active_threads() == (refused == -7 ? 5U : 3U));
 }
 
 TEST_CASE("Workers with real-time priority outlast a long stretch without a pause",
