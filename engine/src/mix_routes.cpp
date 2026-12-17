@@ -72,19 +72,29 @@ void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGr
     }
     TrackNode* const from =
         track.gone_on && !track.leaving ? current(graphs, own, track.id) : &track;
-    TrackNode* const into = current(graphs, own, send.to);
+    const bool is_sidechain = send.kind == SendNode::Kind::sidechain;
+    MixPlace* into = nullptr;
+    if (is_sidechain && send.to == main_track) {
+        MainNode& main = graphs.front()->main();
+        into = main.chain.side(send.listener).left != nullptr ? &main.place : nullptr;
+    } else if (TrackNode* const found = current(graphs, own, send.to)) {
+        // A Device that an edit took away, or its source, listens no more.
+        into = !is_sidechain || found->chain.side(send.listener).left != nullptr ? &found->place
+                                                                                 : nullptr;
+    }
     if (from == nullptr || into == nullptr) {
         return;
     }
     send.from = from;
     send.into = into;
-    MixPlace& place = into->place;
-    (place.last_send != nullptr ? place.last_send->next : place.first_send) = &send;
-    place.last_send = &send;
+    SendNode*& first = is_sidechain ? into->first_sidechain : into->first_send;
+    SendNode*& last = is_sidechain ? into->last_sidechain : into->last_send;
+    (last != nullptr ? last->next : first) = &send;
+    last = &send;
     if (send.output && !send.cut && !from->chain.takes(*send.output)) {
         send.stop(fade_frames); // the newer graph does not keep that output any more
     }
-    if (send.is_input && !send.output && send.tap == TapPoint::before_effects) {
+    if (send.is_dry() && !send.hears_own_input()) {
         from->place.dry_taken = true;
     }
 }
@@ -127,7 +137,7 @@ void connect_all(std::span<RenderGraph* const> graphs,
 bool takes_in(const TrackNode& track) noexcept EVENFLOW_REALTIME
 {
     return sums_tracks(track.kind) || track.place.first_input != nullptr
-           || track.place.first_send != nullptr;
+           || track.place.first_send != nullptr || track.place.first_sidechain != nullptr;
 }
 
 // Puts each Group, Return and Audio Track with an input after all that goes into it.
@@ -163,8 +173,9 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
                     }
                 }
                 for (const SendNode& send : nodes[n].sends) {
-                    if (send.from != nullptr && send.needs_source()) {
-                        put_after(send.from->place, send.into->place);
+                    if (send.from != nullptr && send.needs_source() && !send.into->last
+                        && !send.hears_own_input()) {
+                        put_after(send.from->place, *send.into);
                     }
                 }
             }
@@ -218,6 +229,24 @@ bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME
         }
     }
     return false;
+}
+
+void fill_sides(const MixPlace& into, Chain& chain, std::size_t frames,
+                std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    chain.clear_sides(frames);
+    for (SendNode* send = into.first_sidechain; send != nullptr; send = send->next) {
+        const Chain::Side side = chain.side(send->listener);
+        send->add_to(side.left, side.right, frames, fade_frames);
+    }
+}
+
+void skip_sides(const MixPlace& into, std::size_t frames, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (SendNode* send = into.first_sidechain; send != nullptr; send = send->next) {
+        send->skip(frames, fade_frames);
+    }
 }
 
 void add_inputs(const MixPlace& into, double* left, double* right, std::size_t frames) noexcept

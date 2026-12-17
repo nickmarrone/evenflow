@@ -3,6 +3,7 @@
 #include "chain.hpp"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace evenflow::engine {
@@ -23,6 +24,11 @@ void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
         if (plugin.is_instrument) {
             notes_ = std::make_unique<InstrumentNotes>(*plugin.hosted);
         }
+    }
+    plugin.has_source = device.sidechain.source.has_value();
+    if (plugin.has_source || (plugin.hosted != nullptr && plugin.hosted->takes_sidechain())) {
+        plugin.side = std::make_unique<SideInput>();
+        plugin.side->delay.prepare(plugin.latency);
     }
     entries_.emplace_back(std::move(plugin));
 }
@@ -48,6 +54,14 @@ void Chain::take(PluginOutput output)
     }
 }
 
+bool Chain::has_instrument() const noexcept
+{
+    return std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        return plugin != nullptr && plugin->is_instrument;
+    });
+}
+
 void Chain::reserve_block(std::size_t frames)
 {
     for (Entry& entry : entries_) {
@@ -57,6 +71,10 @@ void Chain::reserve_block(std::size_t frames)
             for (Further& output : plugin->further) {
                 output.left.assign(frames, 0.0);
                 output.right.assign(frames, 0.0);
+            }
+            if (plugin->side != nullptr) {
+                plugin->side->left.assign(frames, 0.0);
+                plugin->side->right.assign(frames, 0.0);
             }
         }
     }
@@ -121,13 +139,21 @@ std::size_t Chain::running_latency_to(DeviceId device) const noexcept
     return latency_to(device, true);
 }
 
-std::size_t Chain::latency_to(DeviceId device, bool running) const noexcept
+std::size_t Chain::running_latency_before(DeviceId device) const noexcept
+{
+    return latency_to(device, true, false);
+}
+
+std::size_t Chain::latency_to(DeviceId device, bool running, bool inclusive) const noexcept
 {
     std::size_t frames = 0;
     for (const Entry& entry : entries_) {
         if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
             frames += effect->latency();
         } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            if (plugin->id == device && !inclusive) {
+                break;
+            }
             frames += !running || plugin->runs() ? plugin->latency : 0;
             if (plugin->id == device) {
                 break;
@@ -227,8 +253,49 @@ void Chain::reset() noexcept EVENFLOW_REALTIME
         } else if (auto* const plugin = std::get_if<Plugin>(&entry);
                    plugin != nullptr && plugin->hosted != nullptr) {
             plugin->hosted->reset();
+            if (plugin->side != nullptr) {
+                plugin->side->delay.clear();
+            }
         }
     }
+}
+
+Chain::Side Chain::side(DeviceId device) noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        auto* const plugin = std::get_if<Plugin>(&entry);
+        if (plugin != nullptr && plugin->id == device && plugin->side != nullptr) {
+            return {plugin->side->left.data(), plugin->side->right.data()};
+        }
+    }
+    return {};
+}
+
+void Chain::clear_sides(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        auto* const plugin = std::get_if<Plugin>(&entry);
+        if (plugin != nullptr && plugin->side != nullptr) {
+            std::fill_n(plugin->side->left.data(), frames, 0.0);
+            std::fill_n(plugin->side->right.data(), frames, 0.0);
+        }
+    }
+}
+
+void Chain::send_side(const HostedPlugin& hosted, SideInput& side, bool listened) noexcept
+    EVENFLOW_REALTIME
+{
+    const std::size_t frames = block_.frames;
+    if (hosted.takes_sidechain()) {
+        const std::array<float*, 2> to = hosted.sandbox().give_sidechain(hosted.slot());
+        for (std::size_t n = 0; n < frames; ++n) {
+            to[0][n] = static_cast<float>(side.left[n]);
+            to[1][n] = static_cast<float>(side.right[n]);
+        }
+    }
+    side.delay.process({side.left.data(), side.right.data()}, frames, block_.fade_frames);
+    side.listening.set_target(listened ? 1.0 : 0.0, block_.fade_frames);
+    heard_ = side.listening.settled() && !listened ? nullptr : &side;
 }
 
 void Chain::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME
@@ -286,6 +353,13 @@ void Chain::take_output() noexcept EVENFLOW_REALTIME
     const Sandbox& sandbox = tail_->sandbox();
     std::copy_n(sandbox.output(tail_->slot(), 0), block_.frames, block_.left);
     std::copy_n(sandbox.output(tail_->slot(), 1), block_.frames, block_.right);
+    if (SideInput* const side = std::exchange(heard_, nullptr)) {
+        for (std::size_t n = 0; n < block_.frames; ++n) {
+            const double part = side->listening.next();
+            block_.left[n] += part * (side->left[n] - block_.left[n]);
+            block_.right[n] += part * (side->right[n] - block_.right[n]);
+        }
+    }
 }
 
 void Chain::take_sides() noexcept EVENFLOW_REALTIME
@@ -353,6 +427,7 @@ Chain::Sound Chain::further_output(PluginOutput output) const noexcept EVENFLOW_
 void Chain::fall_silent() noexcept EVENFLOW_REALTIME
 {
     state_ = State::silent;
+    heard_ = nullptr;
     if (notes_ != nullptr && tail_ == nullptr) {
         notes_->skip(static_cast<std::uint32_t>(block_.first),
                      static_cast<std::uint32_t>(block_.frames));
@@ -367,6 +442,7 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     tail_ = nullptr;
     in_ = nullptr;
     instrument_ = nullptr;
+    heard_ = nullptr;
     forget_further();
     if (block.dry_left != nullptr) {
         std::copy_n(block.left, block.frames, block.dry_left);
@@ -408,14 +484,15 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
     const auto& values = *block_.values;
     const std::size_t frames = block_.frames;
     // The run takes in the block's sound, or straight what the run before put out,
-    // floats as they are. Effects of ours in between are run on the block's.
+    // floats as they are. Effects of ours in between are run on the block's, and so is a
+    // sidechain that is heard in place of what that put out.
     const HostedPlugin* before = tail_;
     const bool effects_between =
         std::any_of(entries_.begin() + static_cast<std::ptrdiff_t>(place_),
                     entries_.begin() + static_cast<std::ptrdiff_t>(head), [](const Entry& entry) {
                         return std::holds_alternative<EffectNode>(entry);
                     });
-    if (before != nullptr && effects_between) {
+    if (before != nullptr && (effects_between || heard_ != nullptr)) {
         take_output();
         before = nullptr;
     }
@@ -458,6 +535,14 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         instrument_ = plugin->is_instrument ? &hosted : instrument_;
         tail_ = &hosted;
         is_head = false;
+        if (plugin->side != nullptr) {
+            send_side(hosted, *plugin->side,
+                      plugin->has_source && block_.listened == plugin->id);
+            if (heard_ != nullptr) {
+                ++place_; // what comes after it takes its turn on what is heard
+                break;
+            }
+        }
     }
     in_ = sandbox;
     return next_running(place_) != entries_.size();
@@ -522,6 +607,10 @@ bool Chain::take_over_from(Chain& old) noexcept EVENFLOW_REALTIME
             }
             if (before->id == plugin->id) {
                 plugin->reported = before->reported;
+                if (plugin->side != nullptr && before->side != nullptr) {
+                    plugin->side->listening = before->side->listening;
+                    plugin->side->delay.take_over_from(before->side->delay);
+                }
             }
             shared = shared || (plugin->hosted != nullptr && plugin->hosted == before->hosted);
             if (plugin->is_instrument && before->is_instrument && notes_ != nullptr

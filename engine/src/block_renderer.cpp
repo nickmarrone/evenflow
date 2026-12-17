@@ -148,7 +148,9 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
     bool any_solo = false;
+    const DeviceId listened{listened_.load(std::memory_order_relaxed)};
     graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.listen_to(listened);
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
         const bool soloed = graph.read_solo();
         any_solo = any_solo || (soloed && &graph == current);
@@ -205,6 +207,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     if (current != nullptr) {
         MainNode& main = current->main();
         add_inputs(main.place, left, right, frames);
+        fill_sides(main.place, main.chain, frames, fade_frames_);
         main.chain.begin(current->chain_block(left, right, first, frames, fade_frames_));
         if (main.chain.needs_rounds()) {
             performance_.end_phase(BlockPhase::main);

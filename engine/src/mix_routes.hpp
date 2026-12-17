@@ -4,7 +4,7 @@
 // Which sound goes into which sum: every track's into the Group it is in, into
 // Main (GRP-1), into an Audio Track or into a hardware output (TRK-20), by its Sends
 // into Returns (SEND-1), and from its tap points into the Audio Tracks that take it in
-// (TRK-23), across all the graphs that sound.
+// (TRK-23) and the Devices that listen to it (SIDE-1), across all the graphs that sound.
 //
 // What a sum takes in must be rendered before it, so the tracks render in
 // stages: those that take nothing in first, then each Group, Return and
@@ -30,6 +30,7 @@
 
 namespace evenflow::engine {
 
+class Chain;
 class RenderGraph;
 struct SendNode;
 struct MixPlace;
@@ -56,6 +57,9 @@ struct MixPlace {
     // The Sends that a Return takes in, or what an Audio Track takes in at a tap point.
     SendNode* first_send = nullptr;
     SendNode* last_send = nullptr;
+    // What the Devices of its chain listen to.
+    SendNode* first_sidechain = nullptr;
+    SendNode* last_sidechain = nullptr;
     // Something takes its sound before its effects.
     bool dry_taken = false;
     // When it renders: 0 for a track that takes nothing in.
@@ -72,6 +76,12 @@ struct MixPlace {
 
 // Whether anything that goes into `into`, a track's place, made a sound in this block.
 [[nodiscard]] bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME;
+// Puts what the Devices of `chain`, whose place `into` is, listen to where they take it
+// (Chain::side()), or moves on as that does while none of it sounds.
+void fill_sides(const MixPlace& into, Chain& chain, std::size_t frames,
+                std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+void skip_sides(const MixPlace& into, std::size_t frames, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME;
 // Adds all that goes into `into` to `left` and `right`, after each one's strip, in
 // 64 bits (SIG-4).
 void add_inputs(const MixPlace& into, double* left, double* right, std::size_t frames) noexcept

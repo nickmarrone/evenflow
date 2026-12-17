@@ -186,6 +186,13 @@ public:
     // at the next prepare(), which starts them. The mix is the same sample
     // for sample with any number. UI thread.
     void set_render_threads(std::size_t threads);
+    // Plays what this Device listens to in place of its output (SIDE-4), until the next
+    // call; DeviceId{} for none. It is no part of the Project. UI thread.
+    void listen_to_sidechain(DeviceId device) noexcept;
+    [[nodiscard]] DeviceId sidechain_listened_to() const noexcept { return listened_; }
+    // Whether what this Device listens to comes one audio block late, as it closes a loop
+    // (SIDE-5), in the render graph that plays. UI thread.
+    [[nodiscard]] bool sidechain_is_late(DeviceId device) const noexcept;
     // The threads that render now (1 before prepare()). UI thread.
     [[nodiscard]] std::size_t render_threads() const noexcept;
 
@@ -556,6 +563,7 @@ private:
     GraphsInPlay<RenderGraph> graphs_;
     // Renders them into left_ and right_, a block at a time.
     std::unique_ptr<BlockRenderer> block_renderer_;
+    DeviceId listened_{}; // what it was told to listen to
 
     // Audio thread only (and prepare(), while no block is processed).
     // Launches that arrived in a block where the transport was stopped, kept

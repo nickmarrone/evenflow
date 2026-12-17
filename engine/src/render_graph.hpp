@@ -312,6 +312,9 @@ struct TrackBlock {
     bool to_solo = false;
     // Whether solo lets what it puts out go on to its Group or Main.
     bool output_open = true;
+    // Whether a Device listens to it or to what it goes on to, and it is itself not heard
+    // because of solo: what goes into it then goes on doing so (MIX-12).
+    bool feeds_sidechain = false;
     // Whether solo lets an Audio Track's clip be heard, not only what it takes in.
     bool clip_open = true;
 };
@@ -353,7 +356,7 @@ struct TrackNode {
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     MixerSettings mixer;
     // Its Sends, in the order of the Returns: only those in use (SEND-7). Then what
-    // Audio Tracks take in from it (TRK-23).
+    // Audio Tracks take in from it (TRK-23), and the Devices that listen to it (SIDE-1).
     std::vector<SendNode> sends;
 
     TrackPlaying playing;
@@ -661,6 +664,13 @@ public:
     // TrackPlayer::steps_left().
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
 
+    // Whether what this Device listens to comes a block late, as it closes a loop
+    // (SIDE-5). UI thread.
+    [[nodiscard]] bool sidechain_is_late(DeviceId device) const noexcept;
+    // Audio thread, before a block: the Device whose sidechain is heard in place of its
+    // output (SIDE-4), or none.
+    void listen_to(DeviceId device) noexcept EVENFLOW_REALTIME { listened_ = device; }
+
     // UI thread, while the graph is not played or before it is handed over:
     // makes room in every track for blocks of up to `frames` frames, and gives the
     // loops of Sends their delay: `device_frames`, the longest block of the device,
@@ -757,7 +767,8 @@ public:
                 .frames = frames,
                 .fade_frames = fade_frames,
                 .values = &destinations_,
-                .time = modulation_time_};
+                .time = modulation_time_,
+                .listened = listened_};
     }
     // The same of one of its tracks, from what that started with.
     [[nodiscard]] ChainBlock chain_block(TrackNode& track, std::size_t first, std::size_t frames,
@@ -837,7 +848,8 @@ private:
     // Finds the tracks that notes go to and come from (TRK-26), and in which order the
     // tracks play theirs.
     void route_notes(const Project& project);
-    // Finds the Sends that close a loop of Returns (SEND-6).
+    // Finds the Sends that close a loop of Returns (SEND-6), and the sidechains that close
+    // one (SIDE-5).
     void find_loops();
     // Whether what goes into the Return `from` goes on into `to`, by the Sends that
     // close no loop.
@@ -872,6 +884,7 @@ private:
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
+    DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
     // A newer graph has taken over: this one only fades out, and plays no

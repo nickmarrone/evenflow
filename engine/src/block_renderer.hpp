@@ -65,6 +65,12 @@ public:
     // How long a block waits for its plugins, all together; nothing for half as long
     // as the block lasts. Once one is late, those after it get half of that again.
     void set_plugin_wait(std::optional<std::chrono::nanoseconds> wait) noexcept;
+    // The Device whose sidechain is heard in place of its output (SIDE-4): none for
+    // DeviceId{}.
+    void listen_to(DeviceId device) noexcept
+    {
+        listened_.store(static_cast<std::uint64_t>(device), std::memory_order_relaxed);
+    }
 
     // ---- Audio thread ---------------------------------------------------------
 
@@ -107,6 +113,7 @@ private:
     std::size_t asked_threads_ = 0;    // 0: the default
     // In nanoseconds; -1 for half the block.
     std::atomic<std::int64_t> plugin_wait_{-1};
+    std::atomic<std::uint64_t> listened_{0};
 
     double seconds_per_frame_ = 0.0;
     std::size_t fade_frames_ = 1;
