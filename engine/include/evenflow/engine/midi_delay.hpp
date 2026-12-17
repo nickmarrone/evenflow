@@ -8,15 +8,26 @@
 // nothing that is on its way. The delay may change from block to block (LAT-2):
 // when it shrinks, what is overdue leaves at once, in order; when it grows, what
 // has not left yet waits longer.
+//
+// A track's delay (TRK-30) adds to the port's for the events it sends: each is
+// held for its own, set as it arrives, so that one track's notes may pass
+// another's, but never their own.
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace evenflow::engine {
+
+// How much more, or less, the events of one source wait (MidiEvent::source).
+struct MidiSourceDelay {
+    std::uint32_t source = 0;
+    std::int64_t frames = 0;
+};
 
 class MidiDelay {
 public:
@@ -30,9 +41,10 @@ public:
 
     // Audio thread, once a block, when `port` holds what the block's `frames`
     // frames ask to send: puts there instead what leaves in this block with a
-    // delay of `delay` frames. What does not fit in `port` leaves in the next.
-    void process(MidiBuffer& port, std::uint32_t frames, std::size_t delay) noexcept
-        EVENFLOW_REALTIME;
+    // delay of `delay` frames, and for the events of a source in `sources` that
+    // one's more. What does not fit in `port` leaves in the next.
+    void process(MidiBuffer& port, std::uint32_t frames, std::size_t delay,
+                 std::span<const MidiSourceDelay> sources = {}) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, as the engine stops: sends what waits at the block's first
     // frame, but starts no note (MID-11) and sends no clock any more, only its Stop.
@@ -40,21 +52,17 @@ public:
 
 private:
     struct Waiting {
-        std::uint64_t frame = 0; // when it was asked for, on the port's own count
+        // When it was asked for, on the port's own count, with its source's delay.
+        std::int64_t frame = 0;
         MidiMessage message;
+        std::uint32_t source = 0;
     };
 
-    [[nodiscard]] const Waiting& first() const noexcept EVENFLOW_REALTIME
-    {
-        return ring_[first_];
-    }
-    void drop_first() noexcept EVENFLOW_REALTIME;
-
-    std::vector<Waiting> ring_;
+    // In the order they came; the frames of one source never go down.
+    std::vector<Waiting> waiting_;
     std::size_t capacity_;
-    std::size_t first_ = 0;
     std::size_t size_ = 0;
-    std::uint64_t now_ = 0; // the first frame of the block
+    std::int64_t now_ = 0; // the first frame of the block
 };
 
 } // namespace evenflow::engine

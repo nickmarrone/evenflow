@@ -116,7 +116,7 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-            frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity));
+            frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity), sent_to_.source);
     }
     if (out.tape != nullptr) {
         out.tape->note_on(pitch, velocity, frame);
@@ -137,7 +137,7 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-            frame, MidiMessage::note_off(sent_to_.channel, pitch));
+            frame, MidiMessage::note_off(sent_to_.channel, pitch), sent_to_.source);
     }
     if (out.tape != nullptr) {
         out.tape->note_off(pitch, frame);

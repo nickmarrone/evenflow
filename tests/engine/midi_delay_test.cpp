@@ -10,16 +10,24 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
 using evenflow::engine::MidiBuffer;
 using evenflow::engine::MidiDelay;
 using evenflow::engine::MidiMessage;
+using evenflow::engine::MidiSourceDelay;
 
 namespace {
 
 using Sent = std::vector<std::pair<std::uint64_t, MidiMessage>>;
+// Asked for by a source (MidiEvent::source).
+struct Tagged {
+    std::uint64_t frame = 0;
+    MidiMessage message;
+    std::uint32_t source = 0;
+};
 
 MidiMessage on(std::uint8_t pitch)
 {
@@ -44,6 +52,17 @@ struct Port {
         delay.process(buffer, frames, latency);
         take(frames);
     }
+    void block(std::uint32_t frames, std::size_t latency, const std::vector<Tagged>& asked,
+               std::span<const MidiSourceDelay> sources)
+    {
+        buffer.clear();
+        for (const Tagged& event : asked) {
+            REQUIRE(buffer.push(static_cast<std::uint32_t>(event.frame), event.message,
+                                event.source));
+        }
+        delay.process(buffer, frames, latency, sources);
+        take(frames);
+    }
     void finish()
     {
         buffer.clear();
@@ -54,6 +73,7 @@ struct Port {
     {
         for (const auto& event : buffer.events()) {
             REQUIRE(event.frame < frames);
+            REQUIRE(event.source == 0); // what leaves names no track
             sent.emplace_back(now + event.frame, event.message);
         }
         now += frames;
@@ -137,4 +157,32 @@ TEST_CASE("A MIDI delay that is full sends the oldest early and loses nothing",
     CHECK(port.sent == Sent{{63, on(60)}, {63, on(61)}});
     port.block(2000, 1000);
     CHECK(port.sent == Sent{{63, on(60)}, {63, on(61)}, {1002, off(60)}, {1003, off(61)}});
+}
+
+TEST_CASE("Each source waits for its own delay as well", "[engine][TRK-30][LAT-1]")
+{
+    Port port;
+    const std::vector<MidiSourceDelay> sources{{.source = 7, .frames = 30},
+                                               {.source = 8, .frames = -10}};
+    port.block(64, 10,
+               {{.frame = 0, .message = on(60), .source = 7},
+                {.frame = 0, .message = on(61), .source = 8},
+                {.frame = 0, .message = on(62), .source = 9}},
+               sources);
+    port.block(64, 10, {}, sources);
+    CHECK(port.sent == Sent{{0, on(61)}, {10, on(62)}, {40, on(60)}});
+}
+
+TEST_CASE("A source whose delay shrinks keeps the order of its messages",
+          "[engine][TRK-30][LAT-2][MID-11]")
+{
+    Port port;
+    const std::vector<MidiSourceDelay> long_one{{.source = 7, .frames = 200}};
+    port.block(64, 0, {{.frame = 0, .message = on(60), .source = 7}}, long_one);
+    // Its note off comes with no delay: it may not leave before its note on.
+    port.block(64, 0, {{.frame = 0, .message = off(60), .source = 7}}, {});
+    for (int n = 0; n < 4; ++n) {
+        port.block(64, 0);
+    }
+    CHECK(port.sent == Sent{{200, on(60)}, {200, off(60)}});
 }

@@ -243,6 +243,27 @@ void Project::set_track_input(TrackId track, TrackId from, PluginOutput output)
     with_input(tracks_, track).audio_input.output = output;
 }
 
+std::int64_t TrackDelay::frames(double sample_rate) const noexcept
+{
+    const double limit = max_ms * sample_rate / 1000.0;
+    const double asked = unit == Unit::ms ? amount * sample_rate / 1000.0 : amount;
+    return static_cast<std::int64_t>(std::llround(std::clamp(asked, -limit, limit)));
+}
+
+void Project::set_track_delay(TrackId track, TrackDelay delay)
+{
+    if (std::isnan(delay.amount)) {
+        throw std::invalid_argument("Project: a delay is a number");
+    }
+    const double limit =
+        delay.unit == TrackDelay::Unit::ms ? TrackDelay::max_ms : TrackDelay::max_samples;
+    delay.amount = std::clamp(delay.amount, -limit, limit);
+    if (delay.unit == TrackDelay::Unit::samples) {
+        delay.amount = std::round(delay.amount);
+    }
+    find_track(tracks_, track).delay = delay;
+}
+
 void Project::set_input_monitor(TrackId track, bool monitor)
 {
     with_input(tracks_, track).audio_input.monitor = monitor;
@@ -703,7 +724,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                          .modulators = {},
                          .sends = {},
                          .audio_output = {},
-                         .audio_input = {}});
+                         .audio_input = {},
+                         .delay = {}});
     arrange_sends();
     return id;
 }
@@ -2303,7 +2325,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators, sends, audio_output, audio_input] = track;
+                 modulators, sends, audio_output, audio_input, delay] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -2318,7 +2340,8 @@ Track head_of(const Track& track)
                  .modulators = modulators,
                  .sends = sends,
                  .audio_output = audio_output,
-                 .audio_input = audio_input};
+                 .audio_input = audio_input,
+                 .delay = delay};
 }
 
 // The id of the clip in the Slot, if it holds one.

@@ -76,6 +76,10 @@ struct MidiMessage {
 struct MidiEvent {
     std::uint32_t frame = 0;
     MidiMessage message;
+    // On the way to a hardware port, whose it is: the low bits of the TrackId of the
+    // track that sent it, so it can wait for that track's delay (TRK-30). 0 for none,
+    // and always 0 once it leaves.
+    std::uint32_t source = 0;
 
     friend constexpr bool operator==(const MidiEvent&, const MidiEvent&) noexcept = default;
 };
@@ -104,7 +108,8 @@ public:
 
     // Audio thread. Adds an event after those at or before `frame`. Returns
     // false, changing nothing, if the buffer is full.
-    bool push(std::uint32_t frame, MidiMessage message) noexcept EVENFLOW_REALTIME
+    bool push(std::uint32_t frame, MidiMessage message, std::uint32_t source = 0) noexcept
+        EVENFLOW_REALTIME
     {
         if (size_ == events_.size()) {
             ++dropped_;
@@ -115,7 +120,7 @@ public:
             events_[at] = events_[at - 1];
             --at;
         }
-        events_[at] = MidiEvent{frame, message};
+        events_[at] = MidiEvent{.frame = frame, .message = message, .source = source};
         ++size_;
         return true;
     }

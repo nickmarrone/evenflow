@@ -225,8 +225,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     // They leave with the audio of the same time (LAT-1), give or take what the
     // user set for the port (SYNC-3).
     for (std::size_t port = 0; port < ports; ++port) {
-        midi_delays_[port].process(*block.midi_outputs[port], block.frames,
-                                   current != nullptr ? current->midi_output_delay(port) : 0);
+        midi_delays_[port].process(
+            *block.midi_outputs[port], block.frames,
+            current != nullptr ? current->midi_output_delay(port) : 0,
+            current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
     }
 
     const std::size_t capacity = left_.size();
