@@ -259,6 +259,18 @@ public:
             add(setting.key, setting_value(setting, values[n]));
         }
     }
+    void sidechain(std::string_view key, const Sidechain& sidechain)
+    {
+        if (sidechain == Sidechain{}) {
+            return;
+        }
+        Value& entry = entry_.add(std::string(key), Value::object(true));
+        if (sidechain.source) {
+            entry.add("source", id_value(*sidechain.source));
+        }
+        SettingWriter(entry).word("tap", sidechain.tap, tap_point_words);
+        entry.add("gain_db", decibels_value(sidechain.gain_db));
+    }
     template <typename Item>
     void each(std::string_view key, const std::vector<Item>& items, std::size_t)
     {
@@ -289,19 +301,6 @@ void fill_device(Value& entry, const Device& device)
             Kind::describe(kind, writer);
         },
         device);
-}
-
-constexpr TapPoint tap_points[] = {TapPoint::before_effects, TapPoint::after_effects,
-                                   TapPoint::after_strip};
-
-std::string tap_name(TapPoint tap)
-{
-    switch (tap) {
-    case TapPoint::before_effects: return "before_effects";
-    case TapPoint::after_effects: return "after_effects";
-    case TapPoint::after_strip: break;
-    }
-    return "after_strip";
 }
 
 constexpr MidiMonitor monitor_kinds[] = {MidiMonitor::automatic, MidiMonitor::on,
@@ -460,7 +459,7 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         if (track.audio_input.track) {
             input.add("track", id_value(*track.audio_input.track));
         }
-        input.add("tap", Value::string(tap_name(track.audio_input.tap)));
+        SettingWriter(input).word("tap", track.audio_input.tap, tap_point_words);
         input.add("monitor", Value::boolean(track.audio_input.monitor));
         if (const auto& output = track.audio_input.output) {
             input.add("device", id_value(output->device));
@@ -789,6 +788,21 @@ public:
             }
         }
     }
+    // Whether there is such a track is for when they have all been read.
+    void sidechain(std::string_view key, Sidechain& sidechain) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        const Value& entry = member(object_, key);
+        if (entry.find("source") != nullptr) {
+            sidechain.source = TrackId{whole_number(entry, "source")};
+        }
+        SettingReader(entry).word("tap", sidechain.tap, tap_point_words);
+        if (entry.find("gain_db") != nullptr) {
+            sidechain.gain_db = decibels(entry, "gain_db", Sidechain::max_gain_db);
+        }
+    }
     template <typename Item>
     void each(std::string_view key, std::vector<Item>& items, std::size_t most) const
     {
@@ -1067,7 +1081,7 @@ struct ProjectFileAccess {
             }
         }
         read_sends(array(root, "tracks"), project);
-        read_routes(array(root, "tracks"), project);
+        read_routes(root, project);
         read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
@@ -1144,10 +1158,12 @@ private:
         }
     }
 
-    // Checks the outputs to tracks and the inputs of the tracks read from `values`, once
-    // all are known (TRK-20, TRK-23): neither may close a loop (TRK-27).
-    static void read_routes(const std::vector<Value>& values, const Project& project)
+    // Checks the outputs to tracks, the inputs and the sidechains read from `root`, once the
+    // tracks are all known (TRK-20, TRK-23, SIDE-2): neither of the first two may close a
+    // loop (TRK-27).
+    static void read_routes(const Value& root, const Project& project)
     {
+        const std::vector<Value>& values = array(root, "tracks");
         const auto known = [&](const Value& at, TrackId id) -> const Track& {
             const auto found = std::ranges::find(project.tracks_, id, &Track::id);
             if (found == project.tracks_.end()) {
@@ -1196,6 +1212,19 @@ private:
                     invalid(member(input, "device"), "there is no such plugin on the input's track");
                 }
             }
+        }
+        const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
+            for (std::size_t n = 0; n < devices.size(); ++n) {
+                const auto* const plugin = std::get_if<PluginDevice>(&devices[n]);
+                if (plugin != nullptr && plugin->sidechain.source) {
+                    (void)known(member(member(array(chain, "chain")[n], "sidechain"), "source"),
+                                *plugin->sidechain.source);
+                }
+            }
+        };
+        check_sidechains(member(root, "main"), project.main_.devices);
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            check_sidechains(values[n], project.tracks_[n].devices);
         }
         // Once every track there is to take notes from is known.
         for (std::size_t n = 0; n < values.size(); ++n) {
@@ -1330,12 +1359,8 @@ private:
             if (input.find("track") != nullptr) {
                 track.audio_input.track = TrackId{whole_number(input, "track")};
             }
-            const auto tap = std::ranges::find(tap_points, text(input, "tap"), tap_name);
-            if (tap == std::end(tap_points)) {
-                invalid(member(input, "tap"), "\"tap\" must be \"before_effects\", "
-                                              "\"after_effects\" or \"after_strip\"");
-            }
-            track.audio_input.tap = *tap;
+            (void)member(input, "tap");
+            SettingReader(input).word("tap", track.audio_input.tap, tap_point_words);
             track.audio_input.monitor = boolean(input, "monitor");
             if (input.find("output") != nullptr) {
                 const auto number = whole_number(input, "output");

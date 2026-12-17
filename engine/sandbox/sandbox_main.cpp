@@ -353,8 +353,9 @@ public:
     // to `further`, one after the other, and are silent when `out` is. `sidechain` is like
     // `in`, or null for none.
     bool process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const float* const* sidechain, const PluginEvent* events, std::uint32_t event_count, bool reset,
-                 std::uint32_t wanted, protocol::FurtherOutput* further) noexcept
+                 const float* const* sidechain, const PluginEvent* events,
+                 std::uint32_t event_count, bool reset, std::uint32_t wanted,
+                 protocol::FurtherOutput* further) noexcept
     {
         const auto silence = [&]() noexcept {
             std::fill_n(out[0], frames, 0.0f);

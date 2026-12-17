@@ -136,6 +136,7 @@ add_executable(evenflow_tests
     engine/plugin_effect_test.cpp
     engine/group_playback_test.cpp
     engine/return_playback_test.cpp
+    engine/sidechain_test.cpp
     engine/solo_playback_test.cpp
     engine/group_test.cpp
     engine/return_test.cpp

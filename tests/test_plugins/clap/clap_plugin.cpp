@@ -708,7 +708,8 @@ private:
         if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
             return &params;
         }
-        if (plugin_kind == Kind::latent_effect && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
+        if ((plugin_kind == Kind::latent_effect || plugin_kind == Kind::sidechain)
+            && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
             return &latency;
         }
         if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) {
