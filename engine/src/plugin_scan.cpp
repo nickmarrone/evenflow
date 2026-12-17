@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
@@ -560,7 +561,7 @@ FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
     }
 
     const detail::ProcessOutcome outcome = detail::run_process(
-        options.scanner, {file, result_path}, options.timeout, options.cancel);
+        options.scanner, {file, result_path, std::to_string(ipc::current_process_id())}, options.timeout, options.cancel);
     const std::optional<std::string> text = read_whole_file(result_path);
     fs::remove(result_path, error);
 
