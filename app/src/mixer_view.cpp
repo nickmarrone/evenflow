@@ -5,6 +5,7 @@
 #include <evenflow/app/grid_layout.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -26,7 +27,34 @@ constexpr int send_level_height = 22;
 constexpr int send_gap = 5;
 constexpr int send_height = send_gap + send_name_height + send_level_height;
 constexpr int pre_width = 38;
+constexpr int monitor_width = 44;
 constexpr int output_height = row_gap + row_height;
+
+constexpr const char* no_input = "No input";
+// The tap points (TRK-24), as the strips name them.
+struct Tap {
+    engine::TapPoint point;
+    const char* name;
+};
+constexpr std::array<Tap, 3> taps{{{engine::TapPoint::before_effects, "Before effects"},
+                                   {engine::TapPoint::after_effects, "After effects"},
+                                   {engine::TapPoint::after_strip, "After the strip"}}};
+
+juce::String utf8(const std::string& text)
+{
+    return juce::String::fromUTF8(text.c_str());
+}
+
+// A choice, with the loop it would close, if it would (TRK-27).
+juce::String with_loop(const juce::String& text, const std::string& loop)
+{
+    return loop.empty() ? text : text + " (closes a loop: " + utf8(loop) + ")";
+}
+
+juce::String default_output(const MixerModel::OutputView& view)
+{
+    return view.group.empty() ? juce::String("Main") : utf8(view.group);
+}
 
 void cover(juce::TextButton& map)
 {
@@ -88,6 +116,18 @@ MixerView::Strip::Strip()
     solo.setMouseClickGrabsKeyboardFocus(false);
     output.setTooltip("Where this track's audio goes");
     output.setMouseClickGrabsKeyboardFocus(false);
+    input.setTooltip("The track whose audio this one takes in");
+    input.setMouseClickGrabsKeyboardFocus(false);
+    tap.setTooltip("Where the audio is taken from that track");
+    tap.setMouseClickGrabsKeyboardFocus(false);
+    juce::StringArray points;
+    for (const Tap& at : taps) {
+        points.add(at.name);
+    }
+    tap.offer(points, 1);
+    monitor.setTooltip("Whether what this track takes in is heard");
+    monitor.setMouseClickGrabsKeyboardFocus(false);
+    monitor.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
     name.setJustificationType(juce::Justification::centred);
     modulated.setJustificationType(juce::Justification::centredRight);
     modulated_pan.setJustificationType(juce::Justification::centredLeft);
@@ -144,27 +184,9 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     addAndMakeVisible(select_main_);
     addAndMakeVisible(main_->meter);
     addAndMakeVisible(main_->volume);
-    show_sends_.setTooltip("Shows the strips' Sends to the Returns");
-    show_sends_.setMouseClickGrabsKeyboardFocus(false);
-    show_sends_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
-    show_sends_.setToggleState(true, juce::dontSendNotification);
-    show_sends_.onClick = [this] {
-        show_sends_.setToggleState(!show_sends_.getToggleState(), juce::dontSendNotification);
-        show_state();
-        height_changed();
-    };
-    addAndMakeVisible(show_sends_);
-    show_outputs_.setTooltip("Shows where each strip's audio goes");
-    show_outputs_.setMouseClickGrabsKeyboardFocus(false);
-    show_outputs_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
-    show_outputs_.setToggleState(true, juce::dontSendNotification);
-    show_outputs_.onClick = [this] {
-        show_outputs_.setToggleState(!show_outputs_.getToggleState(),
-                                     juce::dontSendNotification);
-        show_state();
-        height_changed();
-    };
-    addAndMakeVisible(show_outputs_);
+    make_row_button(show_inputs_, "Shows what each Audio Track takes in");
+    make_row_button(show_outputs_, "Shows where each strip's audio goes");
+    make_row_button(show_sends_, "Shows the strips' Sends to the Returns");
     vbar_.setAutoHide(false);
     vbar_.setTitle("Strips");
     vbar_.addListener(this);
@@ -189,9 +211,25 @@ void MixerView::told(const std::string& message) const
     }
 }
 
+void MixerView::make_row_button(juce::TextButton& button, const juce::String& tip)
+{
+    button.setTooltip(tip);
+    button.setMouseClickGrabsKeyboardFocus(false);
+    button.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
+    button.setToggleState(true, juce::dontSendNotification);
+    button.onClick = [this, &button] {
+        button.setToggleState(!button.getToggleState(), juce::dontSendNotification);
+        show_state();
+        height_changed();
+    };
+    addAndMakeVisible(button);
+}
+
 int MixerView::wanted_height() const
 {
-    return min_height + (show_outputs_.getToggleState() ? output_height : 0)
+    return min_height
+           + (show_inputs_.getToggleState() ? (any_tap_ ? 2 : 1) * output_height : 0)
+           + (show_outputs_.getToggleState() ? output_height : 0)
            + (show_sends_.getToggleState() ? static_cast<int>(returns_) * send_height : 0);
 }
 
@@ -220,11 +258,63 @@ void MixerView::name_controls(Strip& strip, const juce::String& track)
     strip.mute.setTitle(track + " mute");
     strip.solo.setTitle(track + " solo");
     strip.output.setTitle(track + " output");
+    strip.input.setTitle(track + " input");
+    strip.tap.setTitle(track + " input tap point");
+    strip.monitor.setTitle(track + " input monitor");
     strip.modulated.setTitle(track + " volume now");
     strip.modulated_pan.setTitle(track + " pan now");
     strip.map_volume.setTitle("Map " + track + " volume");
     strip.map_pan.setTitle("Map " + track + " pan");
     strip.map_mute.setTitle("Map " + track + " mute");
+}
+
+void MixerView::make_routing(Strip& s, engine::TrackId track)
+{
+    const auto position = [this, track] { return model_.track_position(track); };
+    s.output.on_open = [this, position, &s] {
+        if (const auto at = position()) {
+            offer_outputs(s, *at);
+        }
+    };
+    s.output.on_choice = [this, position, &s] {
+        const auto item = static_cast<std::size_t>(s.output.getSelectedId() - 1);
+        const auto at = position();
+        if (at && item < s.outputs.size()) {
+            model_.set_output(*at, s.outputs[item]);
+        }
+    };
+    s.input.on_open = [this, position, &s] {
+        if (const auto at = position()) {
+            offer_inputs(s, *at);
+        }
+    };
+    s.input.on_choice = [this, position, &s] {
+        const auto item = static_cast<std::size_t>(s.input.getSelectedId() - 1);
+        const auto at = position();
+        const auto view = at ? model_.strip(*at).input : std::nullopt;
+        if (view && item < s.inputs.size()) {
+            model_.set_input(*at, s.inputs[item], view->chosen.tap);
+            show_state();
+        }
+    };
+    s.tap.on_choice = [this, position, &s] {
+        const auto item = static_cast<std::size_t>(s.tap.getSelectedId() - 1);
+        const auto at = position();
+        const auto view = at ? model_.strip(*at).input : std::nullopt;
+        if (view && item < taps.size()) {
+            model_.set_input(*at, view->chosen.track, taps[item].point);
+        }
+    };
+    s.monitor.onClick = [this, position, &s] {
+        if (const auto at = position()) {
+            model_.set_input_monitor(*at, !s.monitor.getToggleState());
+            show_state();
+        }
+    };
+    content_->addChildComponent(s.input);
+    content_->addChildComponent(s.tap);
+    content_->addChildComponent(s.monitor);
+    content_->addChildComponent(s.output);
 }
 
 void MixerView::make_strip(Strip& s, engine::TrackId track)
@@ -260,13 +350,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
             show_state(); // the others' Solo buttons follow at once
         }
     };
-    s.output.on_choice = [this, position, &s] {
-        const auto item = static_cast<std::size_t>(s.output.getSelectedId() - 1);
-        const auto at = position();
-        if (at && item < s.outputs.size()) {
-            model_.set_output(*at, s.outputs[item]);
-        }
-    };
+    make_routing(s, track);
     s.meter.on_clear_clip = [this, position] {
         if (const auto at = position()) {
             model_.reset_clip(*at);
@@ -281,7 +365,6 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     content_->addAndMakeVisible(s.pan);
     content_->addAndMakeVisible(s.mute);
     content_->addAndMakeVisible(s.solo);
-    content_->addChildComponent(s.output);
     content_->addChildComponent(s.modulated);
     content_->addChildComponent(s.modulated_pan);
     content_->addChildComponent(s.map_volume);
@@ -431,6 +514,17 @@ void MixerView::layout(Strip& strip, int column)
     strip.map_mute.setBounds(strip.mute.getBounds());
     buttons.removeFromLeft(4);
     strip.solo.setBounds(buttons);
+    if (show_inputs_.getToggleState()) {
+        area.removeFromTop(row_gap);
+        auto row = area.removeFromTop(row_height);
+        strip.monitor.setBounds(row.removeFromRight(monitor_width));
+        row.removeFromRight(4);
+        strip.input.setBounds(row);
+        if (any_tap_) {
+            area.removeFromTop(row_gap);
+            strip.tap.setBounds(area.removeFromTop(row_height));
+        }
+    }
     if (show_outputs_.getToggleState()) {
         area.removeFromTop(row_gap);
         strip.output.setBounds(area.removeFromTop(row_height));
@@ -482,25 +576,87 @@ void MixerView::show_solo(Strip& strip, const MixerModel::StripView& view)
 
 void MixerView::show_output(Strip& strip, const MixerModel::OutputView& view)
 {
+    using Kind = engine::AudioOutput::Kind;
+    strip.output.setVisible(show_outputs_.getToggleState());
+    strip.output.show_text([&view] {
+        switch (view.chosen.kind) {
+            case Kind::hardware:
+                return utf8(view.chosen.hardware) + (view.found ? "" : " (missing)");
+            case Kind::track: return utf8(view.track);
+            case Kind::sends_only: return juce::String("Sends only");
+            case Kind::main_or_group: break;
+        }
+        return default_output(view);
+    }());
+}
+
+void MixerView::offer_outputs(Strip& strip, std::size_t track)
+{
     using engine::AudioOutput;
-    juce::StringArray items{view.group.empty() ? juce::String("Main")
-                                               : juce::String::fromUTF8(view.group.c_str())};
-    std::vector<AudioOutput> outputs{AudioOutput{}};
+    const MixerModel::OutputView view = model_.strip(track).output;
+    juce::StringArray items;
+    std::vector<AudioOutput> outputs;
+    std::vector<int> barred;
+    const auto add = [&](const juce::String& text, AudioOutput output, const std::string& loop) {
+        items.add(with_loop(text, loop));
+        outputs.push_back(std::move(output));
+        if (!loop.empty()) {
+            barred.push_back(items.size());
+        }
+    };
+    add(default_output(view), {}, model_.default_output_loop(track));
     for (const std::string& name : view.hardware) {
-        items.add(juce::String::fromUTF8(name.c_str()));
-        outputs.push_back(AudioOutput::to_hardware(name));
+        add(utf8(name), AudioOutput::to_hardware(name), {});
     }
     if (!view.found) {
-        items.add(juce::String::fromUTF8(view.chosen.hardware.c_str()) + " (missing)");
-        outputs.push_back(view.chosen);
+        add(utf8(view.chosen.hardware) + " (missing)", view.chosen, {});
     }
-    items.add("Sends only");
-    outputs.push_back(AudioOutput::sends_only());
+    for (const MixerModel::TrackChoice& to : model_.output_tracks(track)) {
+        add(utf8(to.name), AudioOutput::to_track(to.id), to.loop);
+    }
+    add("Sends only", AudioOutput::sends_only(), {});
     const auto chosen = std::ranges::find(outputs, view.chosen);
-    if (strip.output.offer(items, static_cast<int>(chosen - outputs.begin()) + 1)) {
+    if (strip.output.offer(items, static_cast<int>(chosen - outputs.begin()) + 1, barred)) {
         strip.outputs = std::move(outputs);
     }
-    strip.output.setVisible(show_outputs_.getToggleState());
+}
+
+void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputView>& view)
+{
+    const bool shown = view && show_inputs_.getToggleState();
+    strip.input.setVisible(shown);
+    strip.monitor.setVisible(shown);
+    strip.takes_input = view && view->chosen.track;
+    strip.tap.setVisible(shown && strip.takes_input);
+    if (!view) {
+        return;
+    }
+    strip.input.show_text(strip.takes_input ? utf8(view->from) : juce::String(no_input));
+    strip.monitor.setToggleState(view->chosen.monitor, juce::dontSendNotification);
+    const auto tap = std::ranges::find(taps, view->chosen.tap, &Tap::point);
+    strip.tap.follow(static_cast<int>(tap - taps.begin()) + 1);
+}
+
+void MixerView::offer_inputs(Strip& strip, std::size_t track)
+{
+    const auto view = model_.strip(track).input;
+    if (!view) {
+        return;
+    }
+    juce::StringArray items{no_input};
+    std::vector<std::optional<engine::TrackId>> inputs{std::nullopt};
+    std::vector<int> barred;
+    for (const MixerModel::TrackChoice& from : model_.input_tracks(track)) {
+        items.add(with_loop(utf8(from.name), from.loop));
+        inputs.emplace_back(from.id);
+        if (!from.loop.empty()) {
+            barred.push_back(items.size());
+        }
+    }
+    const auto chosen = std::ranges::find(inputs, view->chosen.track);
+    if (strip.input.offer(items, static_cast<int>(chosen - inputs.begin()) + 1, barred)) {
+        strip.inputs = std::move(inputs);
+    }
 }
 
 void MixerView::resized()
@@ -518,9 +674,10 @@ void MixerView::resized()
     main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
                             layout::column_width - 8, row_height);
     auto hide = main_->volume.getBounds().translated(0, row_height + row_gap);
-    show_outputs_.setBounds(hide.removeFromLeft(hide.getWidth() / 2 - 2));
+    show_sends_.setBounds(hide.translated(0, row_height + row_gap));
+    show_inputs_.setBounds(hide.removeFromLeft(hide.getWidth() / 2 - 2));
     hide.removeFromLeft(4);
-    show_sends_.setBounds(hide);
+    show_outputs_.setBounds(hide);
     vbar_.setBounds(getWidth() - layout::scrollbar_width, 0, layout::scrollbar_width, getHeight());
     vbar_.setRangeLimits(0.0, content_->getHeight());
     scroll_y_ = layout::clamp_scroll(scroll_y_, content_->getHeight(), getHeight());
@@ -590,6 +747,7 @@ void MixerView::timerCallback()
 void MixerView::show_state()
 {
     bool sends_changed = false;
+    bool any_tap = false;
     std::size_t returns = 0;
     for (std::size_t n = 0; n < strips_.size(); ++n) {
         const auto position = model_.track_position(ids_[n]);
@@ -608,6 +766,8 @@ void MixerView::show_state()
         show_mute(strip, view);
         show_solo(strip, view);
         show_output(strip, view.output);
+        show_input(strip, view.input);
+        any_tap = any_tap || strip.takes_input;
         // MOD-6: the mark, and the value moving.
         show_modulation(strip.volume, strip.modulated, view.modulated, view.driven);
         if (strip.modulated.isVisible()) {
@@ -641,8 +801,9 @@ void MixerView::show_state()
         returns = view.sends.size();
     }
     show_sends_.setEnabled(returns > 0);
-    if (sends_changed || returns != returns_) {
+    if (sends_changed || returns != returns_ || any_tap != any_tap_) {
         returns_ = returns;
+        any_tap_ = any_tap;
         height_changed();
     }
     select_main_.setToggleState(grid_.selection().kind == GridModel::Selection::Kind::main,

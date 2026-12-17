@@ -82,6 +82,8 @@ says "None:" and why.
 | `Main` | Effects are put on Main from the mixer |
 | A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
+| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
