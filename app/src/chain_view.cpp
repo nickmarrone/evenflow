@@ -30,6 +30,7 @@ constexpr int add_width = 190;
 constexpr int row_height = 24;
 constexpr int parameters_width = 100;
 constexpr int editor_width = 60;
+constexpr int outputs_width = 84;
 constexpr int gap = 6;
 constexpr int power_width = 48;
 constexpr int move_width = 28;
@@ -211,6 +212,30 @@ protected:
     }
     [[nodiscard]] virtual juce::Rectangle<int> caption_area() const { return first_row(); }
 
+    // The button of a plugin's further outputs (PLG-61, PLG-62), at the end of the first
+    // row, for a plugin that has any. The caption goes beside it.
+    void add_outputs_button(juce::TextButton& button)
+    {
+        add_button(button, "Says how many of the plugin's further outputs are not heard, and "
+                           "adds tracks for them");
+        button.setVisible(false);
+    }
+    void show_outputs_button(juce::TextButton& button, const ChainModel::OutputsView& outputs)
+    {
+        if (button.isVisible() != (outputs.count > 0)) {
+            button.setVisible(outputs.count > 0);
+            repaint();
+        }
+    }
+    void place_outputs_button(juce::TextButton& button) const
+    {
+        button.setBounds(first_row().removeFromRight(outputs_width));
+    }
+    [[nodiscard]] juce::Rectangle<int> beside(const juce::TextButton& button) const
+    {
+        return first_row().withTrimmedRight(button.isVisible() ? outputs_width + gap : 0);
+    }
+
     void set_caption(const juce::String& caption, bool warning)
     {
         if (caption != caption_ || warning != warning_) {
@@ -251,6 +276,10 @@ protected:
     void show_parameters(engine::DeviceId device, const std::string& title)
     {
         owner_.show_parameters(device, title);
+    }
+    void show_outputs(juce::Component& under, engine::DeviceId device)
+    {
+        owner_.show_outputs(under, target_, device);
     }
     void show_editor(engine::DeviceId device) { done(owner_.editors_.open(device)); }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
@@ -306,6 +335,8 @@ public:
         };
         add_button(editor_, "Opens the Instrument's own window");
         editor_.onClick = [this] { show_editor(device_); };
+        add_outputs_button(outputs_);
+        outputs_.onClick = [this] { show_outputs(outputs_, device_); };
         add_button(power_, "Switches the Instrument off: it then plays nothing and is not run",
                    "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
@@ -319,6 +350,7 @@ public:
         enabled_ = view.instrument_enabled;
         power_.setButtonText(enabled_ ? "On" : "Off");
         power_.setEnabled(view.instrument.has_value());
+        show_outputs_button(outputs_, view.instrument_outputs);
         if (pitch_gate_) {
             // The device makes CV, not sound: it has no parameters to list and
             // nothing to switch off.
@@ -366,9 +398,17 @@ public:
         parameters_.setBounds(row.removeFromLeft(parameters_width));
         row.removeFromLeft(gap);
         editor_.setBounds(row.removeFromLeft(editor_width));
+        place_outputs_button(outputs_);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return beside(outputs_);
     }
 
 private:
+    juce::TextButton outputs_{"Outputs..."};
     juce::TextButton pick_{"Choose..."};
     juce::TextButton remove_{"Remove"};
     juce::TextButton parameters_{"Parameters..."};
@@ -843,6 +883,8 @@ public:
         };
         add_button(editor_, "Opens the effect's own window");
         editor_.onClick = [this] { show_editor(device_); };
+        add_outputs_button(outputs_);
+        outputs_.onClick = [this] { show_outputs(outputs_, device_); };
         add_button(power_,
                    "Switches the effect off: it then passes the audio through and is not run",
                    "Power");
@@ -870,6 +912,7 @@ public:
             plugin_ = found->status.text;
             crashed_ = found->status.state == InstrumentStatus::State::crashed;
             show_parameters_or_reload(parameters_, found->status);
+            show_outputs_button(outputs_, found->outputs);
             editor_.setEnabled(runs(found->status));
             earlier_.setEnabled(position_ > 0);
             later_.setEnabled(position_ + 1 < view.effects.size());
@@ -888,9 +931,17 @@ public:
         editor_.setBounds(row.removeFromRight(editor_width));
         row.removeFromRight(gap);
         parameters_.setBounds(row.removeFromRight(parameters_width));
+        place_outputs_button(outputs_);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return beside(outputs_);
     }
 
 private:
+    juce::TextButton outputs_{"Outputs..."};
     engine::DeviceId device_;
     bool built_in_;
     juce::TextButton remove_{"Remove"};
@@ -2040,6 +2091,29 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
     } catch (const std::exception& problem) {
         juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
     }
+}
+
+void ChainView::show_outputs(juce::Component& under, const ChainModel::Target& target,
+                             engine::DeviceId device)
+{
+    // A track can have taken one since the cards were last brought up to date.
+    const ChainModel::OutputsView outputs = model_.outputs_of(device);
+    juce::PopupMenu menu;
+    // The first one, which goes on through the track, is not counted.
+    menu.addItem(outputs.untaken == 0
+                     ? juce::String("Each further output has a track")
+                     : juce::String(outputs.untaken) + " of " + juce::String(outputs.count)
+                           + " further outputs not heard",
+                 false, false, [] {});
+    juce::Component::SafePointer<ChainView> self(this);
+    menu.addItem("Add tracks for outputs",
+                 outputs.untaken > 0 && target.track != engine::main_track, false,
+                 [self, target, device] {
+                     if (self != nullptr) {
+                         self->done(self->model_.add_output_tracks(target, device));
+                     }
+                 });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
 }
 
 void ChainView::show_effects(juce::Component& under)

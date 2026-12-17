@@ -284,7 +284,12 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
         const auto at = position();
         const auto view = at ? model_.strip(*at).input : std::nullopt;
         if (view && item < s.inputs.size()) {
-            model_.set_input(*at, s.inputs[item], view->chosen.tap);
+            const engine::AudioInput& input = s.inputs[item];
+            if (input.output) {
+                model_.set_input(*at, *input.track, *input.output);
+            } else {
+                model_.set_input(*at, input.track, view->chosen.tap);
+            }
             show_state();
         }
     };
@@ -617,12 +622,12 @@ void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputVi
     const bool shown = view && show_inputs_.getToggleState();
     strip.input.setVisible(shown);
     strip.monitor.setVisible(shown);
-    strip.takes_input = view && view->chosen.track;
-    strip.tap.setVisible(shown && strip.takes_input);
+    strip.has_tap = view && view->chosen.track && !view->chosen.output;
+    strip.tap.setVisible(shown && strip.has_tap);
     if (!view) {
         return;
     }
-    strip.input.show_text(strip.takes_input ? utf8(view->from) : juce::String(no_input));
+    strip.input.show_text(view->chosen.track ? utf8(view->from) : juce::String(no_input));
     strip.monitor.setToggleState(view->chosen.monitor, juce::dontSendNotification);
     const auto tap = std::ranges::find(taps, view->chosen.tap, &Tap::point);
     strip.tap.follow(static_cast<int>(tap - taps.begin()) + 1);
@@ -635,16 +640,18 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
         return;
     }
     juce::StringArray items{no_input};
-    std::vector<std::optional<engine::TrackId>> inputs{std::nullopt};
+    std::vector<engine::AudioInput> inputs(1);
     std::vector<int> barred;
     for (const TrackChoice& from : model_.input_tracks(track)) {
         items.add(with_loop(utf8(from.name), from.loop));
-        inputs.emplace_back(from.id);
+        inputs.push_back({.track = from.id, .output = from.output});
         if (!from.loop.empty()) {
             barred.push_back(items.size());
         }
     }
-    const auto chosen = std::ranges::find(inputs, view->chosen.track);
+    const auto chosen = std::ranges::find_if(inputs, [&view](const engine::AudioInput& input) {
+        return input.track == view->chosen.track && input.output == view->chosen.output;
+    });
     if (strip.input.offer(items, static_cast<int>(chosen - inputs.begin()) + 1, barred)) {
         strip.inputs = std::move(inputs);
     }
@@ -758,7 +765,7 @@ void MixerView::show_state()
         show_solo(strip, view);
         show_output(strip, view.output);
         show_input(strip, view.input);
-        any_tap = any_tap || strip.takes_input;
+        any_tap = any_tap || strip.has_tap;
         // MOD-6: the mark, and the value moving.
         show_modulation(strip.volume, strip.modulated, view.modulated, view.driven);
         if (strip.modulated.isVisible()) {

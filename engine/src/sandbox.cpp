@@ -6,6 +6,7 @@
 #include "sandbox_protocol.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <new>
 #include <string_view>
@@ -236,6 +237,41 @@ std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
             break; // the plugin has fewer than it said: take what came
         }
     } while (next < shared_->parameter_total);
+    return result;
+}
+
+std::vector<std::string> Sandbox::outputs(SandboxSlot slot)
+{
+    std::vector<std::string> result;
+    {
+        const std::lock_guard lock(control_mutex_);
+        unload_deferred_locked();
+        result = outputs_locked(slot);
+    }
+    unload_deferred();
+    return result;
+}
+
+std::vector<std::string> Sandbox::outputs_locked(SandboxSlot slot)
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    if (index >= slot_capacity || !used_[index]) {
+        throw SandboxError("no plugin in that slot");
+    }
+    shared_->command = Command::list_outputs;
+    shared_->slot = index;
+    request("listing a plugin's outputs");
+    const std::uint32_t count = std::min(shared_->output_count, further_outputs);
+    std::vector<std::string> result;
+    result.reserve(count);
+    for (std::uint32_t n = 0; n < count; ++n) {
+        std::string name =
+            text_of(shared_->output_names[n], sizeof shared_->output_names[n]);
+        if (name.empty()) {
+            name = "Output " + std::to_string(n + 2);
+        }
+        result.push_back(std::move(name));
+    }
     return result;
 }
 
@@ -527,6 +563,7 @@ bool Sandbox::begin_block(std::uint32_t frames) noexcept EVENFLOW_REALTIME
     }
     shared_->frames = std::min(frames, max_block_frames);
     shared_->entry_count = 0;
+    further_wanted_ = 0;
     return true;
 }
 
@@ -538,8 +575,29 @@ void Sandbox::add_to_block(SandboxSlot slot, bool chained, bool reset) noexcept 
     }
     shared_->entries[shared_->entry_count++] =
         sandbox_protocol::Entry{.slot = index, .chained = chained ? 1u : 0u,
-                                .reset = reset ? 1u : 0u};
+                                .reset = reset ? 1u : 0u, .outputs = 0, .further_at = 0};
     shared_->slots[index].event_count = 0;
+}
+
+std::optional<std::uint32_t> Sandbox::want_outputs(std::uint32_t outputs) noexcept
+    EVENFLOW_REALTIME
+{
+    const auto count = static_cast<std::uint32_t>(std::popcount(outputs));
+    if (shared_->entry_count == 0 || count > further_in_block - further_wanted_) {
+        return std::nullopt;
+    }
+    sandbox_protocol::Entry& entry = shared_->entries[shared_->entry_count - 1];
+    entry.outputs = outputs;
+    entry.further_at = further_wanted_;
+    further_wanted_ += count;
+    return entry.further_at;
+}
+
+const float* Sandbox::further_output(std::uint32_t place, std::size_t channel) const noexcept
+    EVENFLOW_REALTIME
+{
+    return shared_->further[std::min(place, further_in_block - 1)]
+        .channels[std::min<std::size_t>(channel, 1)];
 }
 
 std::uint32_t Sandbox::times_broken(SandboxSlot slot) const noexcept EVENFLOW_REALTIME

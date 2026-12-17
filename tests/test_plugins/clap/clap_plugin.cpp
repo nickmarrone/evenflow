@@ -300,6 +300,10 @@ private:
             }
             if (stereo_out) {
                 render(in, out, position, end - position);
+                for (std::uint32_t n = 1; n < process.audio_outputs_count; ++n) {
+                    core_.render_further(n - 1, out[0], out[1], process.audio_outputs[n].data32,
+                                         position, end - position);
+                }
             }
             position = end;
         }
@@ -414,12 +418,23 @@ private:
 
     static std::uint32_t audio_port_count(const clap_plugin_t*, bool is_input)
     {
-        return is_input ? (plugin_spec.takes_audio_input ? 1u : 0u) : 1u;
+        return is_input ? (plugin_spec.takes_audio_input ? 1u : 0u)
+                        : 1u + static_cast<std::uint32_t>(plugin_spec.further_outputs.size());
     }
 
     static bool audio_port_get(const clap_plugin_t*, std::uint32_t index, bool is_input,
                                clap_audio_port_info_t* info)
     {
+        if (!is_input && index > 0 && index <= plugin_spec.further_outputs.size()) {
+            const OutputSpec& output = plugin_spec.further_outputs[index - 1];
+            info->id = 1 + index;
+            copy_text(info->name, sizeof info->name, output.name);
+            info->flags = 0;
+            info->channel_count = output.channels;
+            info->port_type = output.channels == 1 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
+            info->in_place_pair = CLAP_INVALID_ID;
+            return true;
+        }
         if (index != 0 || (is_input && !plugin_spec.takes_audio_input)) {
             return false;
         }

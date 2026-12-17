@@ -520,6 +520,7 @@ private:
 // One bus as the plugin has it, with room for every channel; the main buses'
 // first two channels point into the shared memory instead, block by block.
 struct Bus {
+    std::string name;
     std::vector<std::vector<float>> storage;
     std::vector<float*> pointers;
 };
@@ -723,6 +724,7 @@ public:
         if (processor_->process(data) != kResultOk) {
             std::fill_n(out[0], frames, 0.0f);
             std::fill_n(out[1], frames, 0.0f);
+            silence_further(frames);
             return;
         }
         hear_outputs();
@@ -730,6 +732,24 @@ public:
         if (output_buffers_[0].numChannels == 1) {
             std::copy_n(out[0], frames, out[1]);
         }
+    }
+
+    [[nodiscard]] std::vector<std::string> further_outputs() const override
+    {
+        std::vector<std::string> names;
+        for (std::size_t n = 1; n < outputs_.size(); ++n) {
+            names.push_back(outputs_[n].name);
+        }
+        return names;
+    }
+
+    [[nodiscard]] Channels further_output(std::size_t n) noexcept override
+    {
+        if (n + 1 >= outputs_.size() || outputs_[n + 1].pointers.empty()) {
+            return {};
+        }
+        const std::vector<float*>& channels = outputs_[n + 1].pointers;
+        return {channels[0], channels[channels.size() > 1 ? 1 : 0]};
     }
 
 private:
@@ -787,7 +807,8 @@ private:
         list_parameter_slots();
     }
 
-    // Stereo main buses where the plugin takes them; the others stay off.
+    // Stereo main buses where the plugin takes them. The other outputs are on too, as a
+    // track may take them at any time (PLG-60); the other inputs stay off.
     void set_up_buses()
     {
         const int32 audio_in = component_->getBusCount(vst::kAudio, vst::kInput);
@@ -822,7 +843,12 @@ private:
                 (void)processor_->getBusArrangement(direction, n, arrangement);
                 const auto index = static_cast<std::size_t>(n);
                 buffers[index].numChannels = vst::SpeakerArr::getChannelCount(arrangement);
-                (void)component_->activateBus(vst::kAudio, direction, n, n == 0);
+                vst::BusInfo info{};
+                if (component_->getBusInfo(vst::kAudio, direction, n, info) == kResultOk) {
+                    buses[index].name = vst::StringConvert::convert(info.name);
+                }
+                (void)component_->activateBus(vst::kAudio, direction, n,
+                                              n == 0 || direction == vst::kOutput);
             }
         };
         read_buses(vst::kInput, audio_in, inputs_, input_buffers_);

@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/project.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,9 @@ struct TrackChoice {
     engine::TrackId id{};
     std::string name;
     std::string loop;
+    // For an input: a further output of a plugin on that track, in place of its sound
+    // (PLG-60).
+    std::optional<engine::PluginOutput> output{};
 };
 
 // "A > B > A", for the tracks of a loop; empty if there are none.

@@ -2,6 +2,8 @@
 
 #include <evenflow/app/chain_model.hpp>
 
+#include <evenflow/app/plugin_outputs.hpp>
+
 #include <evenflow/app/mixer_model.hpp>
 
 #include <algorithm>
@@ -167,6 +169,27 @@ ChainModel::poll_compressor(const engine::EffectDevice& effect) const
     return view;
 }
 
+std::vector<engine::PluginOutput> ChainModel::untaken_outputs(engine::DeviceId device) const
+{
+    const std::size_t count = engine_.plugins().outputs(device).size();
+    std::vector<engine::PluginOutput> untaken;
+    for (std::uint32_t number = 1; number <= count; ++number) {
+        const engine::PluginOutput output{device, number};
+        if (std::ranges::none_of(session_.project().tracks(), [&output](const engine::Track& t) {
+                return t.audio_input.output == output;
+            })) {
+            untaken.push_back(output);
+        }
+    }
+    return untaken;
+}
+
+ChainModel::OutputsView ChainModel::outputs_of(engine::DeviceId device) const
+{
+    return {.count = engine_.plugins().outputs(device).size(),
+            .untaken = untaken_outputs(device).size()};
+}
+
 ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) const
 {
     const engine::EffectType& type = engine::effect_type(effect.effect);
@@ -236,6 +259,7 @@ ChainModel::View ChainModel::view() const
         view.instrument_enabled = instrument->enabled;
         view.instrument_id = instrument->plugin_id;
         view.instrument_device = instrument->id;
+        view.instrument_outputs = outputs_of(instrument->id);
     }
 
     view.cv_outputs = available.cv;
@@ -301,7 +325,8 @@ ChainModel::View ChainModel::view() const
             const auto& plugin = std::get<engine::PluginDevice>(device);
             view.effects.push_back({.id = plugin.id,
                                     .status = status_of(plugin, missing, loading, crashed),
-                                    .enabled = plugin.enabled});
+                                    .enabled = plugin.enabled,
+                                    .outputs = outputs_of(plugin.id)});
         }
     }
 
@@ -808,6 +833,45 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
         return change_device<engine::EffectDevice>(target, device, name, switch_it);
     }
     return change_device<engine::PluginDevice>(target, device, name, switch_it);
+}
+
+std::string ChainModel::add_output_tracks(const Target& target, engine::DeviceId device)
+{
+    return edit(target, "Add Tracks for Outputs", [&](const engine::Track& track) -> std::string {
+        if (track.device<engine::PluginDevice>(device) == nullptr) {
+            return device_gone;
+        }
+        if (track.id == engine::main_track) {
+            return "Main cannot give a plugin's outputs to tracks: they would come back to it.";
+        }
+        const std::vector<engine::PluginOutput> untaken = untaken_outputs(device);
+        if (untaken.empty()) {
+            return "Each further output of that plugin has a track already.";
+        }
+        engine::Project& project = session_.project();
+        const engine::TrackId from = track.id;
+        const std::optional<engine::TrackId> group = track.group;
+        const std::vector<std::string> names = engine_.plugins().outputs(device);
+        // The next track in the same Group, or in none; a Return is after them all.
+        std::optional<engine::TrackId> before;
+        const auto& tracks = project.tracks();
+        const auto at = std::ranges::find(tracks, from, &engine::Track::id);
+        const std::size_t next =
+            project.track_end(static_cast<std::size_t>(at - tracks.begin()));
+        if (next < tracks.size() && tracks[next].group == group
+            && tracks[next].kind != engine::TrackKind::return_track) {
+            before = tracks[next].id;
+        }
+        std::vector<engine::TrackId> added;
+        for (const engine::PluginOutput& output : untaken) {
+            added.push_back(project.add_audio_track(output_name(names, output.number)));
+        }
+        project.place_tracks(added, group, before);
+        for (std::size_t n = 0; n < added.size(); ++n) {
+            project.set_track_input(added[n], from, untaken[n]);
+        }
+        return {};
+    });
 }
 
 std::string ChainModel::reload_plugin(const Target& target, engine::DeviceId device)

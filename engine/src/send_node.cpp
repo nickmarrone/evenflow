@@ -11,6 +11,9 @@ namespace evenflow::engine {
 
 std::size_t SendNode::reported_tap(const TrackNode& track) const noexcept
 {
+    if (output) {
+        return track.input_latency + track.chain.reported_latency_to(output->device);
+    }
     return track.input_latency
            + (is_input && tap == TapPoint::before_effects ? track.chain.reported_dry_latency()
                                                           : track.chain.reported_latency());
@@ -18,6 +21,9 @@ std::size_t SendNode::reported_tap(const TrackNode& track) const noexcept
 
 std::size_t SendNode::running_tap(const TrackNode& track) const noexcept
 {
+    if (output) {
+        return track.input_latency + track.chain.running_latency_to(output->device);
+    }
     return track.input_latency
            + (is_input && tap == TapPoint::before_effects ? track.chain.running_dry_latency()
                                                           : track.chain.running_latency());
@@ -44,9 +50,23 @@ void SendNode::clear_delays() noexcept EVENFLOW_REALTIME
     playing.stopped = {};
 }
 
+Chain::Sound SendNode::source() const noexcept EVENFLOW_REALTIME
+{
+    if (output) {
+        return from->chain.further_output(*output);
+    }
+    const TrackBlock& block = from->block;
+    if (!block.sounds) {
+        return {};
+    }
+    const bool dry = is_input && tap == TapPoint::before_effects;
+    return dry ? Chain::Sound{block.dry_left.data(), block.dry_right.data()}
+               : Chain::Sound{block.tap_left, block.tap_right};
+}
+
 bool SendNode::block_sounds() const noexcept EVENFLOW_REALTIME
 {
-    return from->block.sounds || !delay.drained();
+    return source().left != nullptr || !delay.drained();
 }
 
 bool SendNode::sounds() const noexcept EVENFLOW_REALTIME
@@ -143,11 +163,9 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
         skip_block(frames, fade_frames);
         return;
     }
-    const TrackBlock& block = from->block;
-    if (block.sounds) {
-        const bool dry = is_input && tap == TapPoint::before_effects;
-        std::copy_n(dry ? block.dry_left.data() : block.tap_left, frames, left.data());
-        std::copy_n(dry ? block.dry_right.data() : block.tap_right, frames, right.data());
+    if (const Chain::Sound sound = source(); sound.left != nullptr) {
+        std::copy_n(sound.left, frames, left.data());
+        std::copy_n(sound.right, frames, right.data());
     } else {
         std::fill_n(left.data(), frames, 0.0);
         std::fill_n(right.data(), frames, 0.0);

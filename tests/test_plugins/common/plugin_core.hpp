@@ -174,6 +174,26 @@ public:
         }
     }
 
+    // What further output `number` (from 0) puts out with `left` and `right` on the first,
+    // into `out`, one pointer for each of its channels.
+    void render_further(std::size_t number, const float* left, const float* right,
+                        float* const* out, std::uint32_t start, std::uint32_t count)
+    {
+        const OutputSpec& output = spec_.further_outputs[number];
+        for (std::uint32_t channel = 0; channel < output.channels; ++channel) {
+            const float* const in = channel == 0 ? left : right;
+            for (std::uint32_t i = start; i < start + count; ++i) {
+                out[channel][i] = output.share * in[i];
+            }
+        }
+        const double breaks = value(param_break);
+        mended_ = breaks < break_once ? 0.0 : mended_;
+        if (number + 1 == spec_.further_outputs.size() && count > 0
+            && (breaks >= break_always || (breaks >= break_once && mended_ != breaks))) {
+            out[0][start + count - 1] = std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+
     // Called for every note-on and parameter change; crashes if it is the command.
     void crash_if_commanded_by_note(std::int16_t key)
     {

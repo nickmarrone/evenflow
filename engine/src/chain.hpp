@@ -82,6 +82,9 @@ public:
     void add(const PluginDevice& device, ResolvedPlugin resolved,
              const std::vector<ModulationAmount>& amounts, DestinationValues& destinations);
     void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations);
+    // Has it keep what one of its plugins puts out on a further output (PLG-60), for
+    // further_output(), once the plugin is added. Nothing if it has no such plugin.
+    void take(PluginOutput output);
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
@@ -91,6 +94,9 @@ public:
     // The same of its Instrument alone: how late the sound is before the effects.
     [[nodiscard]] std::size_t reported_dry_latency() const noexcept;
     [[nodiscard]] std::size_t running_dry_latency() const noexcept;
+    // The same of all up to `device` and with it: how late what it puts out is.
+    [[nodiscard]] std::size_t reported_latency_to(DeviceId device) const noexcept;
+    [[nodiscard]] std::size_t running_latency_to(DeviceId device) const noexcept;
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
     void set_lateness(DestinationValues& destinations, std::size_t late) const;
@@ -140,6 +146,16 @@ public:
     void late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME;
     void finish() noexcept EVENFLOW_REALTIME;
 
+    // Whether it keeps `output`: take().
+    [[nodiscard]] bool takes(PluginOutput output) const noexcept EVENFLOW_REALTIME;
+    // What its plugin put out there in the block that is finished. Null if it did not
+    // play, or the chain does not keep it.
+    struct Sound {
+        const double* left = nullptr;
+        const double* right = nullptr;
+    };
+    [[nodiscard]] Sound further_output(PluginOutput output) const noexcept EVENFLOW_REALTIME;
+
     // Whether silence that goes in may come out as a sound of one of our effects
     // (FX-5). If not, and nothing needs_rounds(), skip() does for a block of silence.
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
@@ -153,6 +169,13 @@ public:
     [[nodiscard]] bool take_over_from(Chain& old) noexcept EVENFLOW_REALTIME;
 
 private:
+    // A further output of a plugin that something takes.
+    struct Further {
+        std::uint32_t number = 0; // PluginOutput::number
+        std::vector<double> left;
+        std::vector<double> right;
+        bool played = false; // in this block
+    };
     struct Plugin {
         DeviceId id{};
         // Null: missing, or it did not load (PLG-50). Also null while `loading`, and
@@ -168,6 +191,13 @@ private:
         std::uint32_t latency = 0;
         // Its parameters that are Destinations.
         std::vector<PluginParameters::Modulated> modulated{};
+        // Of its further outputs those that are taken, by number, and a bit for each: what
+        // Sandbox::want_outputs() takes.
+        std::vector<Further> further{};
+        std::uint32_t wanted = 0;
+        // Where the Sandbox puts them, from when it is sent its block until they are
+        // taken from there.
+        std::optional<std::uint32_t> sent_to{};
         // It was told of as missing.
         bool reported = false;
 
@@ -194,6 +224,7 @@ private:
         silent,  // it cannot play
     };
 
+    [[nodiscard]] std::size_t latency_to(DeviceId device, bool running) const noexcept;
     [[nodiscard]] bool has_missing() const noexcept EVENFLOW_REALTIME;
     // The first plugin from entry `from` on that runs: entries_.size() if none does.
     [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
@@ -202,9 +233,12 @@ private:
     void run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME;
     // The output of the last plugin sent becomes the block's sound.
     void take_output() noexcept EVENFLOW_REALTIME;
-    // What the Instrument put out, if the last call of send_next() sent it its block,
-    // becomes the sound before the effects.
-    void take_dry() noexcept EVENFLOW_REALTIME;
+    // Takes what else is wanted of the plugins that the last call of send_next() sent
+    // their block: what the Instrument put out becomes the sound before the effects, and
+    // the further outputs are kept.
+    void take_sides() noexcept EVENFLOW_REALTIME;
+    // Nothing was put out on any further output.
+    void forget_further() noexcept EVENFLOW_REALTIME;
     // Silence from here on; drops the notes, if the Instrument has not been sent them.
     void fall_silent() noexcept EVENFLOW_REALTIME;
 

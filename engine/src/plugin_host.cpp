@@ -92,12 +92,14 @@ std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcep
 
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames,
-                           const std::vector<PluginParameter>& parameters)
+                           const std::vector<PluginParameter>& parameters,
+                           std::vector<std::string> outputs)
     : sandbox_(std::move(sandbox)),
       slot_(slot),
       sample_rate_(sample_rate),
       max_frames_(max_frames),
       parameters_(parameters),
+      outputs_(std::move(outputs)),
       times_broken_(sandbox_->times_broken(slot))
 {
 }
@@ -410,6 +412,12 @@ std::vector<PluginParameter> PluginHost::parameters(DeviceId device)
     }
 }
 
+std::vector<std::string> PluginHost::outputs(DeviceId device) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    return plugin != nullptr ? plugin->outputs() : std::vector<std::string>{};
+}
+
 std::optional<PluginParameter> PluginHost::parameter(DeviceId device,
                                                      std::uint32_t parameter) const
 {
@@ -639,8 +647,14 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                 } catch (const SandboxError&) {
                     parameters.clear();
                 }
-                job->result =
-                    std::make_shared<HostedPlugin>(sandbox, slot, rate, frames, parameters);
+                std::vector<std::string> outputs;
+                try {
+                    outputs = sandbox->outputs(slot);
+                } catch (const SandboxError&) {
+                    outputs.clear();
+                }
+                job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames,
+                                                             parameters, std::move(outputs));
                 if (state) {
                     job->result->parameters().hold(state->values);
                 }

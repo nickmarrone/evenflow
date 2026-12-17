@@ -123,10 +123,10 @@ private:
         std::vector<engine::AudioOutput> outputs;
         // What an Audio Track takes in, and what each item stands for.
         ChoiceBox input;
-        std::vector<std::optional<engine::TrackId>> inputs;
+        std::vector<engine::AudioInput> inputs;
         ChoiceBox tap;
         juce::TextButton monitor{"Mon"};
-        bool takes_input = false;
+        bool has_tap = false; // its input is a track, at a tap point
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;

@@ -103,6 +103,12 @@ public:
             addAudioInput(STR16("Stereo In"), vst::SpeakerArr::kStereo);
         }
         addAudioOutput(STR16("Stereo Out"), vst::SpeakerArr::kStereo);
+        for (const OutputSpec& output : plugin_spec.further_outputs) {
+            const std::u16string name(output.name.begin(), output.name.end());
+            addAudioOutput(name.c_str(),
+                           output.channels == 1 ? vst::SpeakerArr::kMono : vst::SpeakerArr::kStereo,
+                           vst::kAux);
+        }
         addEventInput(STR16("Notes In"), 1);
         return Steinberg::kResultOk;
     }
@@ -290,6 +296,10 @@ private:
             std::fill_n(out[0], frames, 0.0f);
             std::fill_n(out[1], frames, 0.0f);
             core_.render_instrument(out[0], out[1], frames);
+            for (std::size_t n = 1; n < static_cast<std::size_t>(data.numOutputs); ++n) {
+                core_.render_further(n - 1, out[0], out[1], data.outputs[n].channelBuffers32, 0,
+                                     frames);
+            }
         }
     }
 

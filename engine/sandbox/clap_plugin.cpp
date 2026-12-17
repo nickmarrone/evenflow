@@ -378,6 +378,17 @@ public:
 
     void deactivate() noexcept override { plugin_->deactivate(plugin_); }
 
+    [[nodiscard]] std::vector<std::string> further_outputs() const override
+    {
+        std::vector<std::string> names;
+        for (std::size_t n = 0; n < outputs_.size(); ++n) {
+            if (static_cast<int>(n) != main_output_) {
+                names.push_back(outputs_[n].name);
+            }
+        }
+        return names;
+    }
+
     std::uint32_t latency() override
     {
         const auto* ext = static_cast<const clap_plugin_latency_t*>(
@@ -556,12 +567,26 @@ public:
         if (plugin_->process(plugin_, &data) == CLAP_PROCESS_ERROR) {
             std::fill_n(out[0], frames, 0.0f);
             std::fill_n(out[1], frames, 0.0f);
+            silence_further(frames);
             return;
         }
         // A mono output plays on both sides (TRK-4).
         if (main_output_ >= 0 && outputs_[static_cast<std::size_t>(main_output_)].channels == 1) {
             std::copy_n(out[0], frames, out[1]);
         }
+    }
+
+    [[nodiscard]] Channels further_output(std::size_t n) noexcept override
+    {
+        if (main_output_ < 0) {
+            return {}; // it has no outputs
+        }
+        const std::size_t index = n < static_cast<std::size_t>(main_output_) ? n : n + 1;
+        if (index >= outputs_.size() || outputs_[index].pointers.empty()) {
+            return {};
+        }
+        const std::vector<float*>& channels = outputs_[index].pointers;
+        return {channels[0], channels[channels.size() > 1 ? 1 : 0]};
     }
 
 private:
@@ -682,6 +707,7 @@ private:
     // instead, block by block.
     struct Port {
         std::uint32_t channels = 0;
+        std::string name;
         std::vector<std::vector<float>> storage;
         std::vector<float*> pointers;
     };
@@ -781,6 +807,7 @@ private:
             }
             Port& port = list[n];
             port.channels = info.channel_count;
+            port.name.assign(info.name, std::find(info.name, std::end(info.name), '\0'));
             port.storage.assign(info.channel_count, std::vector<float>(frames, 0.0f));
             for (std::vector<float>& channel : port.storage) {
                 port.pointers.push_back(channel.data());

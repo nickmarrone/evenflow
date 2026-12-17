@@ -59,9 +59,10 @@ void connect(MixRoute& route, const TrackNode& from, MixPlace* to) noexcept EVEN
     to->last_input = &route;
 }
 
-// Makes the way of one of the Sends of `track`, in `own`, if it has one.
+// Makes the way of one of the Sends of `track`, in `own`, if it has one. `fade_frames` are
+// for one that stops.
 void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGraph& own,
-                  TrackNode& track) noexcept EVENFLOW_REALTIME
+                  TrackNode& track, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     send.from = nullptr;
     send.into = nullptr;
@@ -80,13 +81,17 @@ void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGr
     MixPlace& place = into->place;
     (place.last_send != nullptr ? place.last_send->next : place.first_send) = &send;
     place.last_send = &send;
-    if (send.is_input && send.tap == TapPoint::before_effects) {
+    if (send.output && !send.cut && !from->chain.takes(*send.output)) {
+        send.stop(fade_frames); // the newer graph does not keep that output any more
+    }
+    if (send.is_input && !send.output && send.tap == TapPoint::before_effects) {
         from->place.dry_taken = true;
     }
 }
 
-// Makes every route. The stages are still to be found.
-void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
+// Makes every route; `fade_frames` as for connect_send(). The stages are still to be found.
+void connect_all(std::span<RenderGraph* const> graphs,
+                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (RenderGraph* const graph : graphs) {
         graph->main().place = {};
@@ -104,7 +109,7 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
     for (RenderGraph* const graph : graphs) {
         for (TrackNode& track : graph->tracks()) {
             for (SendNode& send : track.sends) {
-                connect_send(send, graphs, *graph, track);
+                connect_send(send, graphs, *graph, track, fade_frames);
             }
             if (track.gone_on && !track.leaving) {
                 continue; // silent: it sounds in a newer graph
@@ -125,8 +130,8 @@ bool takes_in(const TrackNode& track) noexcept EVENFLOW_REALTIME
            || track.place.first_send != nullptr;
 }
 
-// Puts each Group, Return and Audio Track with an input after all that goes into it. Returns false if there is
-// no such order, as something goes into itself.
+// Puts each Group, Return and Audio Track with an input after all that goes into it.
+// Returns false if there is no such order, as something goes into itself.
 bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
 {
     std::size_t sums = 0;
@@ -176,11 +181,12 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
 std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
-    connect_all(graphs);
+    connect_all(graphs, fade_frames);
     if (!find_stages(graphs)) {
         // Two edits at once turned Groups inside out: one that still fades out of
         // another now holds it; or the Sends between two Returns, or the input of an
-        // Audio Track. Such tracks move, and the Sends and inputs that an edit took away stop, at once.
+        // Audio Track. Such tracks move, and the Sends and inputs that an edit took away
+        // stop, at once.
         constexpr std::size_t to_the_end = std::numeric_limits<std::size_t>::max();
         for (RenderGraph* const graph : graphs) {
             for (TrackNode& track : graph->tracks()) {
@@ -192,7 +198,7 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_f
                 }
             }
         }
-        connect_all(graphs);
+        connect_all(graphs, fade_frames);
         (void)find_stages(graphs);
     }
     std::size_t last = 0;

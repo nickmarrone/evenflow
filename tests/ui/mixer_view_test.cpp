@@ -335,3 +335,36 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
     }
     CHECK(app.value({"Mixer", "choice:Audio 2 output"}) == "Main");
 }
+
+TEST_CASE("A plugin's further outputs go to tracks of their own, or are chosen as inputs",
+          "[ui][PLG-60][PLG-61][PLG-62][TRK-23][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true}};
+    widen(app);
+    add_midi_track(app);
+    app.click({"Grid", "track:MIDI 1"});
+    choose_instrument(app, "Evenflow Test Several Outputs (CLAP)");
+    const Path outputs{"Chain", "component:Instrument", "Outputs..."};
+    app.wait_for(outputs);
+
+    // One is chosen from a strip. It has no tap point.
+    const Path input{"Mixer", "choice:Audio 1 input"};
+    app.choose(input, "MIDI 1: High");
+    app.wait_value(input, "MIDI 1: High");
+    CHECK_FALSE(app.shows({"Mixer", "choice:Audio 1 input tap point"}));
+
+    // The menu says how many are left, and gives them tracks.
+    app.click(outputs);
+    const Path count{"menu item:1 of 2 further outputs not heard"};
+    app.wait_for(count);
+    CHECK_FALSE(app.part(count).enabled);
+    app.pick({"Add tracks for outputs"});
+    app.wait_value({"Mixer", "choice:Low input"}, "MIDI 1: Low");
+    app.click(outputs);
+    app.wait_for({"menu item:Each further output has a track"});
+    CHECK_FALSE(app.part({"menu item:Add tracks for outputs"}).enabled);
+    app.press("escape");
+    app.wait_gone({"menu item:Add tracks for outputs"});
+    app.press("ctrl+z");
+    app.wait_gone({"Mixer", "choice:Low input"});
+}

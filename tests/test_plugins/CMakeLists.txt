@@ -89,10 +89,12 @@ evenflow_add_test_plugin(CLAP recorder-instrument recorder_instrument)
 evenflow_add_test_plugin(CLAP recorder-effect recorder_effect)
 evenflow_add_test_plugin(CLAP crash crash)
 evenflow_add_test_plugin(CLAP latent-effect latent_effect)
+evenflow_add_test_plugin(CLAP several-outputs several_outputs)
 evenflow_add_test_plugin(VST3 recorder-instrument recorder_instrument)
 evenflow_add_test_plugin(VST3 recorder-effect recorder_effect)
 evenflow_add_test_plugin(VST3 crash crash)
 evenflow_add_test_plugin(VST3 latent-effect latent_effect)
+evenflow_add_test_plugin(VST3 several-outputs several_outputs)
 
 get_property(EVENFLOW_TEST_PLUGIN_TARGETS GLOBAL PROPERTY EVENFLOW_TEST_PLUGIN_TARGETS)
 

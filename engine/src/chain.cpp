@@ -32,11 +32,32 @@ void Chain::add(const EffectDevice& device, double sample_rate, DestinationValue
     entries_.emplace_back(std::in_place_type<EffectNode>, device, sample_rate, destinations);
 }
 
+void Chain::take(PluginOutput output)
+{
+    if (output.number == 0 || output.number > Sandbox::further_outputs || takes(output)) {
+        return;
+    }
+    for (Entry& entry : entries_) {
+        auto* const plugin = std::get_if<Plugin>(&entry);
+        if (plugin != nullptr && plugin->id == output.device) {
+            const auto after =
+                std::ranges::upper_bound(plugin->further, output.number, {}, &Further::number);
+            plugin->further.insert(after, Further{.number = output.number, .left = {}, .right = {}});
+            plugin->wanted |= 1u << (output.number - 1);
+        }
+    }
+}
+
 void Chain::reserve_block(std::size_t frames)
 {
     for (Entry& entry : entries_) {
         if (auto* const effect = std::get_if<EffectNode>(&entry)) {
             effect->reserve_block(frames);
+        } else if (auto* const plugin = std::get_if<Plugin>(&entry)) {
+            for (Further& output : plugin->further) {
+                output.left.assign(frames, 0.0);
+                output.right.assign(frames, 0.0);
+            }
         }
     }
 }
@@ -86,6 +107,32 @@ std::size_t Chain::running_dry_latency() const noexcept
         const auto* const plugin = std::get_if<Plugin>(&entry);
         frames += plugin != nullptr && plugin->is_instrument && plugin->runs() ? plugin->latency
                                                                                : 0;
+    }
+    return frames;
+}
+
+std::size_t Chain::reported_latency_to(DeviceId device) const noexcept
+{
+    return latency_to(device, false);
+}
+
+std::size_t Chain::running_latency_to(DeviceId device) const noexcept
+{
+    return latency_to(device, true);
+}
+
+std::size_t Chain::latency_to(DeviceId device, bool running) const noexcept
+{
+    std::size_t frames = 0;
+    for (const Entry& entry : entries_) {
+        if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+            frames += effect->latency();
+        } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            frames += !running || plugin->runs() ? plugin->latency : 0;
+            if (plugin->id == device) {
+                break;
+            }
+        }
     }
     return frames;
 }
@@ -241,7 +288,7 @@ void Chain::take_output() noexcept EVENFLOW_REALTIME
     std::copy_n(sandbox.output(tail_->slot(), 1), block_.frames, block_.right);
 }
 
-void Chain::take_dry() noexcept EVENFLOW_REALTIME
+void Chain::take_sides() noexcept EVENFLOW_REALTIME
 {
     if (instrument_ != nullptr && block_.dry_left != nullptr) {
         const Sandbox& sandbox = instrument_->sandbox();
@@ -249,6 +296,58 @@ void Chain::take_dry() noexcept EVENFLOW_REALTIME
         std::copy_n(sandbox.output(instrument_->slot(), 1), block_.frames, block_.dry_right);
     }
     instrument_ = nullptr;
+    for (Entry& entry : entries_) {
+        auto* const plugin = std::get_if<Plugin>(&entry);
+        if (plugin == nullptr || !plugin->sent_to) {
+            continue;
+        }
+        const Sandbox& sandbox = plugin->hosted->sandbox();
+        std::uint32_t place = *std::exchange(plugin->sent_to, std::nullopt);
+        for (Further& output : plugin->further) {
+            std::copy_n(sandbox.further_output(place, 0), block_.frames, output.left.data());
+            std::copy_n(sandbox.further_output(place, 1), block_.frames, output.right.data());
+            output.played = true;
+            ++place;
+        }
+    }
+}
+
+void Chain::forget_further() noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (auto* const plugin = std::get_if<Plugin>(&entry)) {
+            plugin->sent_to = std::nullopt;
+            for (Further& output : plugin->further) {
+                output.played = false;
+            }
+        }
+    }
+}
+
+bool Chain::takes(PluginOutput output) const noexcept EVENFLOW_REALTIME
+{
+    return std::any_of(entries_.begin(), entries_.end(), [output](const Entry& entry) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        return plugin != nullptr && plugin->id == output.device
+               && std::ranges::find(plugin->further, output.number, &Further::number)
+                      != plugin->further.end();
+    });
+}
+
+Chain::Sound Chain::further_output(PluginOutput output) const noexcept EVENFLOW_REALTIME
+{
+    for (const Entry& entry : entries_) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        if (plugin == nullptr || plugin->id != output.device) {
+            continue;
+        }
+        for (const Further& each : plugin->further) {
+            if (each.number == output.number && each.played) {
+                return {each.left.data(), each.right.data()};
+            }
+        }
+    }
+    return {};
 }
 
 void Chain::fall_silent() noexcept EVENFLOW_REALTIME
@@ -268,6 +367,7 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     tail_ = nullptr;
     in_ = nullptr;
     instrument_ = nullptr;
+    forget_further();
     if (block.dry_left != nullptr) {
         std::copy_n(block.left, block.frames, block.dry_left);
         std::copy_n(block.right, block.frames, block.dry_right);
@@ -291,7 +391,7 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
 bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
 {
     in_ = nullptr;
-    take_dry();
+    take_sides();
     if (state_ != State::playing) {
         return false;
     }
@@ -321,7 +421,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
     }
     run_effects_to(head);
     for (bool is_head = true; place_ < entries_.size(); ++place_) {
-        const auto* const plugin = std::get_if<Plugin>(&entries_[place_]);
+        auto* const plugin = std::get_if<Plugin>(&entries_[place_]);
         if (plugin == nullptr) {
             break;
         }
@@ -334,6 +434,9 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         }
         const SandboxSlot slot = hosted.slot();
         sandbox->add_to_block(slot, !is_head, hosted.take_reset());
+        if (plugin->wanted != 0) {
+            plugin->sent_to = sandbox->want_outputs(plugin->wanted);
+        }
         if (is_head) {
             float* const left = sandbox->input(slot, 0);
             float* const right = sandbox->input(slot, 1);
@@ -364,13 +467,18 @@ void Chain::late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME
 {
     if (in_ == &sandbox) {
         instrument_ = nullptr;
+        for (Entry& entry : entries_) {
+            if (auto* const plugin = std::get_if<Plugin>(&entry)) {
+                plugin->sent_to = std::nullopt;
+            }
+        }
         fall_silent();
     }
 }
 
 void Chain::finish() noexcept EVENFLOW_REALTIME
 {
-    take_dry();
+    take_sides();
     if (state_ == State::silent) {
         std::fill_n(block_.left, block_.frames, 0.0);
         std::fill_n(block_.right, block_.frames, 0.0);
@@ -393,6 +501,7 @@ bool Chain::rings() const noexcept EVENFLOW_REALTIME
 void Chain::skip(const DestinationValues& values, const ModulationTime& time,
                  std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    forget_further();
     for (Entry& entry : entries_) {
         auto* const effect = std::get_if<EffectNode>(&entry);
         if (effect != nullptr) {

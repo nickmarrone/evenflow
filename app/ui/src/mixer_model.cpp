@@ -2,6 +2,8 @@
 
 #include <evenflow/app/mixer_model.hpp>
 
+#include <evenflow/app/plugin_outputs.hpp>
+
 #include <evenflow/engine/mixer.hpp>
 
 #include <algorithm>
@@ -90,11 +92,32 @@ std::vector<TrackChoice> MixerModel::input_tracks(std::size_t track) const
 {
     const engine::TrackId to = id(track);
     std::vector<TrackChoice> choices;
+    const std::optional<engine::PluginOutput>& chosen = project_.tracks()[track].audio_input.output;
     for (const engine::Track& from : project_.tracks()) {
-        if (from.id != to) {
-            choices.push_back({.id = from.id,
-                               .name = from.name,
-                               .loop = loop_text(project_, project_.loop_of_input(to, from.id))});
+        if (from.id == to) {
+            continue;
+        }
+        const std::string loop = loop_text(project_, project_.loop_of_input(to, from.id));
+        choices.push_back({.id = from.id, .name = from.name, .loop = loop});
+        for (const engine::Device& device : from.devices) {
+            const auto* const plugin = std::get_if<engine::PluginDevice>(&device);
+            if (plugin == nullptr) {
+                continue;
+            }
+            const std::vector<std::string> names = engine_.plugins().outputs(plugin->id);
+            const auto add = [&](std::uint32_t number) {
+                choices.push_back({.id = from.id,
+                                   .name = from.name + ": " + output_name(names, number),
+                                   .loop = loop,
+                                   .output = engine::PluginOutput{plugin->id, number}});
+            };
+            for (std::uint32_t number = 1; number <= names.size(); ++number) {
+                add(number);
+            }
+            // The one it takes is listed while the plugin is not loaded too.
+            if (chosen && chosen->device == plugin->id && chosen->number > names.size()) {
+                add(chosen->number);
+            }
         }
     }
     return choices;
@@ -129,9 +152,15 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .output = output_of(column),
                    .input = std::nullopt};
     if (column.kind == engine::TrackKind::audio) {
-        const std::optional<engine::TrackId> from = column.audio_input.track;
-        view.input = InputView{.chosen = column.audio_input,
-                               .from = from ? project_.track(*from).name : std::string{}};
+        const engine::AudioInput& input = column.audio_input;
+        view.input = InputView{.chosen = input,
+                               .from = input.track ? project_.track(*input.track).name
+                                                   : std::string{}};
+        if (input.output) {
+            view.input->from +=
+                ": " + output_name(engine_.plugins().outputs(input.output->device),
+                                   input.output->number);
+        }
     }
     if (column.kind == engine::TrackKind::return_track) {
         view.solo_safe = column.mixer.solo_safe;
@@ -199,6 +228,17 @@ void MixerModel::set_input(std::size_t track, std::optional<engine::TrackId> fro
         return;
     }
     editor_.edit("Change Input", [&] { project_.set_track_input(to, from, tap); });
+}
+
+void MixerModel::set_input(std::size_t track, engine::TrackId from, engine::PluginOutput output)
+{
+    const engine::TrackId to = id(track);
+    const std::optional<std::size_t> at = track_position(from);
+    if (!at || project_.tracks()[*at].device<engine::PluginDevice>(output.device) == nullptr
+        || !project_.loop_of_input(to, from).empty()) {
+        return;
+    }
+    editor_.edit("Change Input", [&] { project_.set_track_input(to, from, output); });
 }
 
 void MixerModel::set_input_monitor(std::size_t track, bool monitor)

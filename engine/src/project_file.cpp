@@ -462,6 +462,10 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         }
         input.add("tap", Value::string(tap_name(track.audio_input.tap)));
         input.add("monitor", Value::boolean(track.audio_input.monitor));
+        if (const auto& output = track.audio_input.output) {
+            input.add("device", id_value(output->device));
+            input.add("output", Value::integer(output->number));
+        }
     }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
@@ -1185,6 +1189,12 @@ private:
                         invalid(at, "an input takes another track");
                     }
                 }
+                if (const auto& output = track.audio_input.output;
+                    output
+                    && (!track.audio_input.track
+                        || !project.is_plugin_on(*track.audio_input.track, output->device))) {
+                    invalid(member(input, "device"), "there is no such plugin on the input's track");
+                }
             }
         }
         // Once every track there is to take notes from is known.
@@ -1327,6 +1337,15 @@ private:
             }
             track.audio_input.tap = *tap;
             track.audio_input.monitor = boolean(input, "monitor");
+            if (input.find("output") != nullptr) {
+                const auto number = whole_number(input, "output");
+                if (number < 1 || number > std::numeric_limits<std::uint32_t>::max()) {
+                    invalid(member(input, "output"), "a plugin's further outputs count from 1");
+                }
+                track.audio_input.output =
+                    PluginOutput{.device = DeviceId{whole_number(input, "device")},
+                                 .number = static_cast<std::uint32_t>(number)};
+            }
         }
 
         read_modulators(value, track.modulators, ids);

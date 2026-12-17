@@ -56,8 +56,8 @@ public:
         // The name of the Audio Track it goes to, if it is to one.
         std::string track;
     };
-    // What an Audio Track takes in (TRK-23), and the name of the track it is from:
-    // empty if none.
+    // What an Audio Track takes in (TRK-23), and the name of the track it is from, with
+    // that of the output if it is a plugin's (PLG-60): empty if none.
     struct InputView {
         engine::AudioInput chosen;
         std::string from;
@@ -128,7 +128,10 @@ public:
     // that is heard (TRK-25), and the tracks it could take.
     void set_input(std::size_t track, std::optional<engine::TrackId> from, engine::TapPoint tap);
     void set_input_monitor(std::size_t track, bool monitor);
+    // Each track is followed by the further outputs of its plugins (PLG-60), which are
+    // taken with the second set_input(). Main's are not offered: they would close a loop.
     [[nodiscard]] std::vector<TrackChoice> input_tracks(std::size_t track) const;
+    void set_input(std::size_t track, engine::TrackId from, engine::PluginOutput output);
     // The Send to the Return `to` (SEND-3, SEND-4): its level in dB, at most 0,
     // which stays while driven, and whether it takes the signal before the
     // fader. Throw std::out_of_range if there is no such Return.
