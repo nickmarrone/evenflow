@@ -322,6 +322,8 @@ public:
     // Whether a device has been given to it: before that no plugin is loaded,
     // since none can be told its sample rate. UI thread.
     [[nodiscard]] bool prepared() const noexcept { return device_rate_ != 0; }
+    // The rate prepare() was given, in samples a second: 0 before. UI thread.
+    [[nodiscard]] std::uint32_t device_rate() const noexcept { return device_rate_; }
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A

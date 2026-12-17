@@ -252,6 +252,34 @@ TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
     app.wait_for(output);
 }
 
+TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][UI-31]")
+{
+    AppWindow app;
+    const Path delay{"Mixer", "slider:Audio 1 delay"};
+    const Path unit{"Mixer", "button:Audio 1 delay unit"};
+    const Path show{"Mixer", "button:Delays"};
+    // They start hidden.
+    wait_off(app, show);
+    CHECK_FALSE(app.shows(delay));
+    app.click(show);
+    wait_on(app, show);
+    app.wait_value(delay, "0.0 ms");
+    app.set(delay, "-12.5");
+    app.wait_value(delay, "-12.5 ms");
+    // The other unit keeps the time, at the device's rate.
+    app.click(unit);
+    app.wait_value(delay, "-600 smp");
+    app.press("ctrl+z");
+    app.wait_value(delay, "-12.5 ms");
+    app.press("ctrl+z");
+    app.wait_value(delay, "0.0 ms");
+
+    app.click(show);
+    wait_off(app, show);
+    app.wait_gone(delay);
+    app.wait_gone(unit);
+}
+
 TEST_CASE("A strip shows its output missing while the device lacks it",
           "[ui][TRK-22][serial]")
 {
