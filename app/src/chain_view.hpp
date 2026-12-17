@@ -104,10 +104,19 @@ private:
     void show_effects(juce::Component& under);
     // Scrolls the cards of the device with this title into sight, if there is one.
     void show_card(const juce::String& title);
+    // What a menu of names does with the one picked, or with none; and with a track.
+    using PickName = std::function<std::string(const std::optional<std::string>&)>;
+    using PickTrack = std::function<std::string(engine::TrackId)>;
+    // The tracks a menu offers after its names, and the one that is ticked.
+    struct TrackItems {
+        std::vector<TrackChoice> tracks;
+        std::optional<engine::TrackId> current;
+        PickTrack chosen;
+    };
     // A menu of `names`, "None" first when `none` says so, with `current` ticked.
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
-                    std::function<std::string(const std::optional<std::string>&)> chosen);
+                    PickName chosen, const TrackItems& tracks = {});
 
     ChainModel& model_;
     ModulationModel& modulation_;

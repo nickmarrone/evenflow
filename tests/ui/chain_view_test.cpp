@@ -629,6 +629,36 @@ TEST_CASE("What a MIDI Track plays from and sends to is chosen",
     pick_for(app, out, "None: send nowhere", "No port");
 }
 
+TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
+          "[ui][TRK-26][TRK-27][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true}};
+    add_midi_track(app);
+    choose_instrument(app, test_instrument + " (CLAP)");
+    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: " + test_instrument);
+    add_midi_track(app, "MIDI 2");
+
+    const Path out{"Chain", "component:MIDI out", "Port"};
+    pick_for(app, out, "MIDI 1", "MIDI 1");
+    pick_for(app, {"Chain", "component:MIDI out", "Channel"}, "2", "Ch 2");
+    const Path in{"Chain", "component:MIDI in", "Port"};
+    const Path in_channel{"Chain", "component:MIDI in", "Channel"};
+    pick_for(app, in, "MIDI 1", "MIDI 1");
+    app.wait_until(in_channel, "is not for another track's notes",
+                   [](const Part& part) { return !part.enabled; });
+
+    // Back on the first, the second is listed with the loop, and not to be chosen.
+    app.click({"Grid", "track:MIDI 1"});
+    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: " + test_instrument);
+    const Path item{"menu item:MIDI 2 (closes a loop: MIDI 2 > MIDI 1 > MIDI 2)"};
+    app.click(in);
+    app.wait_for(item);
+    CHECK_FALSE(app.part(item).enabled);
+    app.press("escape");
+    app.wait_gone(item);
+    CHECK(app.value(in) == "All ports");
+}
+
 TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][PLG-30][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "yes"}};

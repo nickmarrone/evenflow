@@ -66,16 +66,7 @@ MixerModel::OutputView MixerModel::output_of(const engine::Track& track) const
     return view;
 }
 
-std::string MixerModel::loop_text(const std::vector<engine::TrackId>& loop) const
-{
-    std::string text;
-    for (const engine::TrackId track : loop) {
-        text += project_.track(track).name + " > ";
-    }
-    return loop.empty() ? text : text + project_.track(loop.front()).name;
-}
-
-std::vector<MixerModel::TrackChoice> MixerModel::output_tracks(std::size_t track) const
+std::vector<TrackChoice> MixerModel::output_tracks(std::size_t track) const
 {
     const engine::TrackId from = id(track);
     std::vector<TrackChoice> choices;
@@ -84,7 +75,7 @@ std::vector<MixerModel::TrackChoice> MixerModel::output_tracks(std::size_t track
             const auto output = engine::AudioOutput::to_track(to.id);
             choices.push_back({.id = to.id,
                                .name = to.name,
-                               .loop = loop_text(project_.loop_of_output(from, output))});
+                               .loop = loop_text(project_, project_.loop_of_output(from, output))});
         }
     }
     return choices;
@@ -92,10 +83,10 @@ std::vector<MixerModel::TrackChoice> MixerModel::output_tracks(std::size_t track
 
 std::string MixerModel::default_output_loop(std::size_t track) const
 {
-    return loop_text(project_.loop_of_output(id(track), {}));
+    return loop_text(project_, project_.loop_of_output(id(track), {}));
 }
 
-std::vector<MixerModel::TrackChoice> MixerModel::input_tracks(std::size_t track) const
+std::vector<TrackChoice> MixerModel::input_tracks(std::size_t track) const
 {
     const engine::TrackId to = id(track);
     std::vector<TrackChoice> choices;
@@ -103,7 +94,7 @@ std::vector<MixerModel::TrackChoice> MixerModel::input_tracks(std::size_t track)
         if (from.id != to) {
             choices.push_back({.id = from.id,
                                .name = from.name,
-                               .loop = loop_text(project_.loop_of_input(to, from.id))});
+                               .loop = loop_text(project_, project_.loop_of_input(to, from.id))});
         }
     }
     return choices;

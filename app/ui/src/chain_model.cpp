@@ -276,16 +276,22 @@ ChainModel::View ChainModel::view() const
         || std::ranges::find(available.midi_inputs, *track.midi_input.port)
                != available.midi_inputs.end();
     view.midi_input_ports = available.midi_inputs;
+    if (track.midi_input.track) {
+        view.midi_input.track = session_.project().track(*track.midi_input.track).name;
+    }
 
     view.midi_output.shown = midi;
     view.midi_output.in_use = midi && track.instrument() == nullptr
                               && track.pitch_gate() == nullptr;
     view.midi_output.target = track.midi_output;
     view.midi_output.port_found =
-        !track.midi_output
+        !track.midi_output || track.midi_output->track
         || std::ranges::find(available.midi_outputs, track.midi_output->port)
                != available.midi_outputs.end();
     view.midi_output_ports = available.midi_outputs;
+    if (track.midi_output && track.midi_output->track) {
+        view.midi_output.track = session_.project().track(*track.midi_output->track).name;
+    }
 
     view.takes_effects = !midi || track.instrument() != nullptr;
     for (const engine::Device& device : track.devices) {
@@ -1007,6 +1013,7 @@ std::string ChainModel::set_midi_input_port(const Target& target,
                 }
             }
             input.port = port;
+            input.track.reset();
             return {};
         });
 }
@@ -1019,6 +1026,9 @@ std::string ChainModel::set_midi_input_channel(const Target& target, std::option
                 input.channel.reset();
                 return {};
             }
+            if (input.track) {
+                return "The notes of another track are taken whatever their channel.";
+            }
             if (*channel < engine::MidiInputSource::min_channel
                 || *channel > engine::MidiInputSource::max_channel) {
                 return "A MIDI channel is from 1 to 16.";
@@ -1026,6 +1036,42 @@ std::string ChainModel::set_midi_input_channel(const Target& target, std::option
             input.channel = static_cast<std::uint8_t>(*channel);
             return {};
         });
+}
+
+std::string ChainModel::set_midi_input_track(const Target& target, engine::TrackId from)
+{
+    return change_midi_input(
+        target, "Change MIDI Input Track", [&](engine::MidiInputSource& input) -> std::string {
+            const std::vector<TrackChoice> offered = midi_input_tracks(target);
+            const auto choice = std::ranges::find(offered, from, &TrackChoice::id);
+            if (choice == offered.end()) {
+                return track_gone;
+            }
+            if (!choice->loop.empty()) {
+                return "That would close a loop: " + choice->loop + ".";
+            }
+            input = {.monitor = input.monitor, .track = from};
+            return {};
+        });
+}
+
+std::vector<TrackChoice> ChainModel::midi_input_tracks(const Target& target) const
+{
+    std::vector<TrackChoice> choices;
+    const engine::Track* to = find(target);
+    if (to == nullptr || to->kind != engine::TrackKind::midi) {
+        return choices;
+    }
+    const engine::Project& project = session_.project();
+    for (const engine::Track& from : project.tracks()) {
+        if (from.id != to->id && from.kind == engine::TrackKind::midi) {
+            choices.push_back(
+                {.id = from.id,
+                 .name = from.name,
+                 .loop = loop_text(project, project.loop_of_midi_input(to->id, from.id))});
+        }
+    }
+    return choices;
 }
 
 std::string ChainModel::set_midi_monitor(const Target& target, engine::MidiMonitor monitor)
@@ -1065,6 +1111,43 @@ std::string ChainModel::set_midi_port(const Target& target, const std::optional<
     });
 }
 
+std::string ChainModel::set_midi_output_track(const Target& target, engine::TrackId to)
+{
+    return edit(target, "Change MIDI Output Track", [&](const engine::Track& track) -> std::string {
+        if (track.kind != engine::TrackKind::midi) {
+            return "Only a MIDI Track has a MIDI output.";
+        }
+        const std::vector<TrackChoice> offered = midi_output_tracks(target);
+        if (std::ranges::find(offered, to, &TrackChoice::id) == offered.end()) {
+            return "That track has no Instrument to play.";
+        }
+        // The channel stays here too.
+        const std::uint8_t channel =
+            track.midi_output ? track.midi_output->channel : engine::MidiOutputTarget::min_channel;
+        const auto output = engine::MidiOutputTarget::to_track(to, channel);
+        if (track.midi_output != output) {
+            session_.project().set_track_midi_output(target.track, output);
+        }
+        return {};
+    });
+}
+
+std::vector<TrackChoice> ChainModel::midi_output_tracks(const Target& target) const
+{
+    std::vector<TrackChoice> choices;
+    const engine::Track* from = find(target);
+    if (from == nullptr || from->kind != engine::TrackKind::midi) {
+        return choices;
+    }
+    for (const engine::Track& to : session_.project().tracks()) {
+        const bool now = from->midi_output && from->midi_output->track == to.id;
+        if (to.id != from->id && (to.instrument() != nullptr || now)) {
+            choices.push_back({.id = to.id, .name = to.name, .loop = {}});
+        }
+    }
+    return choices;
+}
+
 std::string ChainModel::set_midi_channel(const Target& target, int channel)
 {
     return edit(target, "Change MIDI Channel", [&](const engine::Track& track) -> std::string {
@@ -1072,7 +1155,7 @@ std::string ChainModel::set_midi_channel(const Target& target, int channel)
             return "Only a MIDI Track has a MIDI output.";
         }
         if (!track.midi_output) {
-            return "Choose a MIDI output port first.";
+            return "Choose a MIDI output first.";
         }
         if (channel < engine::MidiOutputTarget::min_channel
             || channel > engine::MidiOutputTarget::max_channel) {
@@ -1081,9 +1164,9 @@ std::string ChainModel::set_midi_channel(const Target& target, int channel)
         if (track.midi_output->channel == channel) {
             return {};
         }
-        session_.project().set_track_midi_output(
-            target.track,
-            engine::MidiOutputTarget{track.midi_output->port, static_cast<std::uint8_t>(channel)});
+        engine::MidiOutputTarget output = *track.midi_output;
+        output.channel = static_cast<std::uint8_t>(channel);
+        session_.project().set_track_midi_output(target.track, std::move(output));
         return {};
     });
 }

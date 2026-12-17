@@ -3,10 +3,11 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
-#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/track_choice.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
@@ -232,6 +233,8 @@ public:
         engine::MidiInputSource source;
         // False if the track names a port the device does not have now.
         bool port_found = true;
+        // The name of the track it takes its notes from, if it does (TRK-26).
+        std::string track;
     };
 
     // Where a MIDI Track sends its notes (TRK-12).
@@ -244,6 +247,8 @@ public:
         std::optional<engine::MidiOutputTarget> target;
         // False if the track names a port the device does not have now.
         bool port_found = true;
+        // The name of the track whose Instrument it plays, if it does (TRK-26).
+        std::string track;
     };
 
     struct View {
@@ -428,6 +433,10 @@ public:
     std::string set_midi_input_port(const Target& target, const std::optional<std::string>& port);
     // The channel it listens to, 1 to 16, or, with none, all of them.
     std::string set_midi_input_channel(const Target& target, std::optional<int> channel);
+    // Makes it play the notes of another MIDI Track instead (TRK-26), and the tracks it
+    // could take them from.
+    std::string set_midi_input_track(const Target& target, engine::TrackId from);
+    [[nodiscard]] std::vector<TrackChoice> midi_input_tracks(const Target& target) const;
     // When it is heard: while the track is selected, always or never.
     std::string set_midi_monitor(const Target& target, engine::MidiMonitor monitor);
 
@@ -436,7 +445,11 @@ public:
     // Sends a MIDI Track's notes to the device's MIDI output port `port` (on
     // the channel it has, or the first), or, with none, nowhere.
     std::string set_midi_port(const Target& target, const std::optional<std::string>& port);
-    // The channel, 1 to 16, of a track that has a port.
+    // Sends them to the Instrument of another MIDI Track instead (TRK-26), and the
+    // tracks that have one, or that it sends to now.
+    std::string set_midi_output_track(const Target& target, engine::TrackId to);
+    [[nodiscard]] std::vector<TrackChoice> midi_output_tracks(const Target& target) const;
+    // The channel, 1 to 16, of a track that has a port or a track to send to.
     std::string set_midi_channel(const Target& target, int channel);
 
 private:

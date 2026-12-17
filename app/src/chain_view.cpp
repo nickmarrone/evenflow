@@ -5,6 +5,7 @@
 #include "choice_box.hpp"
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
+#include "track_text.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
@@ -254,9 +255,9 @@ protected:
     void show_editor(engine::DeviceId device) { done(owner_.editors_.open(device)); }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
-                    std::function<std::string(const std::optional<std::string>&)> chosen)
+                    PickName chosen, const TrackItems& tracks = {})
     {
-        owner_.show_names(under, names, current, none, std::move(chosen));
+        owner_.show_names(under, names, current, none, std::move(chosen), tracks);
     }
 
     ChainView& owner_;
@@ -385,14 +386,19 @@ class MidiInCard final : public Card {
 public:
     MidiInCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
-        add_button(port_, "The MIDI input port this track plays from; name ports in the audio "
-                          "settings",
+        add_button(port_, "The MIDI input port this track plays from, or another MIDI Track whose "
+                          "notes it takes; name ports in the audio settings",
                    "Port");
         port_.onClick = [this] {
             show_names(port_, ports_, current_.port, "All ports",
                        [chain = &model(), target = target_](const std::optional<std::string>& port) {
                            return chain->set_midi_input_port(target, port);
-                       });
+                       },
+                       {.tracks = model().midi_input_tracks(target_),
+                        .current = current_.track,
+                        .chosen = [chain = &model(), target = target_](engine::TrackId from) {
+                            return chain->set_midi_input_track(target, from);
+                        }});
         };
         add_button(channel_, "The MIDI channel this track plays, 1 to 16, or all of them",
                    "Channel");
@@ -435,9 +441,11 @@ public:
         current_ = view.midi_input.source;
         ports_ = view.midi_input_ports;
         set_caption("MIDI in", missing);
-        port_.setButtonText(!current_.port ? juce::String("All ports")
-                            : missing      ? juce::String(*current_.port) + " (missing)"
-                                           : juce::String(*current_.port));
+        port_.setButtonText(current_.track   ? utf8(view.midi_input.track)
+                            : !current_.port ? juce::String("All ports")
+                            : missing        ? juce::String(*current_.port) + " (missing)"
+                                             : juce::String(*current_.port));
+        channel_.setEnabled(!current_.track);
         channel_.setButtonText(current_.channel ? "Ch " + juce::String(int{*current_.channel})
                                                 : juce::String("All ch"));
         monitor_.setButtonText(name_of(current_.monitor));
@@ -480,16 +488,22 @@ class MidiOutCard final : public Card {
 public:
     MidiOutCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
     {
-        add_button(port_, "The MIDI output port this track's notes are sent to", "Port");
+        add_button(port_, "The MIDI output port this track's notes are sent to, or another MIDI Track "
+                          "whose Instrument they play", "Port");
         port_.onClick = [this] {
-            show_names(port_, ports_, current_port_, "None: send nowhere",
+            show_names(port_, ports_, port_name(), "None: send nowhere",
                        [chain = &model(), target = target_](const std::optional<std::string>& port) {
                            return chain->set_midi_port(target, port);
-                       });
+                       },
+                       {.tracks = model().midi_output_tracks(target_),
+                        .current = current_ ? current_->track : std::nullopt,
+                        .chosen = [chain = &model(), target = target_](engine::TrackId to) {
+                            return chain->set_midi_output_track(target, to);
+                        }});
         };
         add_button(channel_, "The MIDI channel, 1 to 16", "Channel");
         channel_.onClick = [this] {
-            show_names(channel_, channel_names(), std::to_string(current_channel_), {},
+            show_names(channel_, channel_names(), std::to_string(channel()), {},
                        [chain = &model(), target = target_](const std::optional<std::string>& channel) {
                            return channel ? chain->set_midi_channel(
                                                 target, juce::String(*channel).getIntValue())
@@ -504,16 +518,15 @@ public:
     {
         const auto& output = view.midi_output;
         ports_ = view.midi_output_ports;
-        current_port_ = output.target ? std::optional<std::string>(output.target->port)
-                                      : std::nullopt;
-        current_channel_ = output.target ? output.target->channel : 1;
+        current_ = output.target;
         const bool missing = output.target && !output.port_found;
         set_caption(output.in_use ? "MIDI out" : "MIDI out: the Instrument plays",
                     missing);
-        port_.setButtonText(!output.target ? juce::String("No port")
-                            : missing      ? juce::String(output.target->port) + " (missing)"
-                                           : juce::String(output.target->port));
-        channel_.setButtonText("Ch " + juce::String(current_channel_));
+        port_.setButtonText(!current_         ? juce::String("No port")
+                            : current_->track ? utf8(output.track)
+                            : missing         ? juce::String(current_->port) + " (missing)"
+                                              : juce::String(current_->port));
+        channel_.setButtonText("Ch " + juce::String(channel()));
         port_.setEnabled(output.in_use);
         channel_.setEnabled(output.in_use && output.target.has_value());
     }
@@ -527,11 +540,19 @@ public:
     }
 
 private:
+    [[nodiscard]] std::optional<std::string> port_name() const
+    {
+        return current_ && !current_->track ? std::optional(current_->port) : std::nullopt;
+    }
+    [[nodiscard]] int channel() const
+    {
+        return current_ ? current_->channel : engine::MidiOutputTarget::min_channel;
+    }
+
     juce::TextButton port_{"No port"};
     juce::TextButton channel_{"Ch 1"};
     std::vector<std::string> ports_;
-    std::optional<std::string> current_port_;
-    int current_channel_ = 1;
+    std::optional<engine::MidiOutputTarget> current_;
 };
 
 // How many voices the pitch and gate device has (CV-10), and which of them plays
@@ -2047,7 +2068,7 @@ void ChainView::show_effects(juce::Component& under)
 
 void ChainView::show_names(juce::Component& under, const std::vector<std::string>& names,
                            const std::optional<std::string>& current, const juce::String& none,
-                           std::function<std::string(const std::optional<std::string>&)> chosen)
+                           PickName chosen, const TrackItems& tracks)
 {
     juce::Component::SafePointer<ChainView> self(this);
     const auto pick = [self, chosen](std::optional<std::string> name) {
@@ -2059,13 +2080,24 @@ void ChainView::show_names(juce::Component& under, const std::vector<std::string
     };
     juce::PopupMenu menu;
     if (none.isNotEmpty()) {
-        menu.addItem(none, true, !current.has_value(), pick(std::nullopt));
+        menu.addItem(none, true, !current.has_value() && !tracks.current, pick(std::nullopt));
     }
-    if (names.empty()) {
+    if (names.empty() && tracks.tracks.empty()) {
         menu.addItem("Nothing to choose from", false, false, [] {});
     }
     for (const std::string& name : names) {
         menu.addItem(juce::String(name), true, current == name, pick(name));
+    }
+    if (!tracks.tracks.empty()) {
+        menu.addSectionHeader("Tracks");
+    }
+    for (const TrackChoice& track : tracks.tracks) {
+        menu.addItem(with_loop(utf8(track.name), track.loop), track.loop.empty(),
+                     tracks.current == track.id, [self, chosen = tracks.chosen, id = track.id] {
+                         if (self != nullptr) {
+                             self->done(chosen(id));
+                         }
+                     });
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
 }
