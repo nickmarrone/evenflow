@@ -142,6 +142,7 @@ const std::set<std::string> test_plugin_ids{"org.evenflow.test.recorder-instrume
                                             "org.evenflow.test.recorder-effect",
                                             "org.evenflow.test.latent-effect",
                                             "org.evenflow.test.several-outputs",
+                                            "org.evenflow.test.sidechain",
                                             "org.evenflow.test.crash"};
 
 // A VST3 class id as the scan gives it: the four words of the id in hex.
@@ -301,11 +302,11 @@ TEST_CASE("The CLAP test plugins are found and listed", "[engine][plugins][PLG-1
     const ScanReport report = scan_plugins(folders, cache, real_scanner());
 
     CHECK(report.failures.empty());
-    CHECK(report.files_found == 5);
-    CHECK(report.files_scanned == 5);
+    CHECK(report.files_found == 6);
+    CHECK(report.files_scanned == 6);
     CHECK(report.files_cached == 0);
     CHECK(ids_of(report) == test_plugin_ids);
-    REQUIRE(report.plugins.size() == 5);
+    REQUIRE(report.plugins.size() == 6);
 
     const PluginInfo* instrument = plugin_with_id(report, "org.evenflow.test.recorder-instrument");
     REQUIRE(instrument != nullptr);
@@ -323,7 +324,7 @@ TEST_CASE("The CLAP test plugins are found and listed", "[engine][plugins][PLG-1
     CHECK(std::count(effect->features.begin(), effect->features.end(), "audio-effect") == 1);
     CHECK(std::count(effect->features.begin(), effect->features.end(), "instrument") == 0);
 
-    CHECK(cache.size() == 5);
+    CHECK(cache.size() == 6);
 }
 
 TEST_CASE("VST3 bundles are found beside CLAP files, and nothing inside a bundle is",
@@ -351,11 +352,12 @@ TEST_CASE("The VST3 test plugins are found and listed, as instruments and effect
     const ScanReport report = scan_plugins(folders, cache, real_scanner());
 
     CHECK(report.failures.empty());
-    CHECK(report.files_found == 5);
+    CHECK(report.files_found == 6);
     CHECK(ids_of(report) == std::set<std::string>{vst3_id(Kind::recorder_instrument),
                                                   vst3_id(Kind::recorder_effect),
                                                   vst3_id(Kind::latent_effect),
                                                   vst3_id(Kind::several_outputs),
+                                                  vst3_id(Kind::sidechain),
                                                   vst3_id(Kind::crash)});
 
     const PluginInfo* instrument = plugin_with_id(report, vst3_id(Kind::recorder_instrument));

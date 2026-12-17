@@ -102,6 +102,9 @@ public:
         if (plugin_spec.takes_audio_input) {
             addAudioInput(STR16("Stereo In"), vst::SpeakerArr::kStereo);
         }
+        if (plugin_spec.takes_sidechain) {
+            addAudioInput(STR16("Sidechain"), vst::SpeakerArr::kStereo, vst::kAux, 0);
+        }
         addAudioOutput(STR16("Stereo Out"), vst::SpeakerArr::kStereo);
         for (const OutputSpec& output : plugin_spec.further_outputs) {
             const std::u16string name(output.name.begin(), output.name.end());
@@ -130,6 +133,9 @@ public:
     {
         if (state != 0) {
             core_.activate(sample_rate_, max_frames_);
+            if (plugin_spec.takes_sidechain) {
+                core_.log().event("sidechain", {{"on", std::int64_t{listens() ? 1 : 0}}});
+            }
         } else if (active_) {
             core_.deactivate();
         }
@@ -289,8 +295,12 @@ private:
                 return;
             }
             float** in = data.inputs[0].channelBuffers32;
+            // As plugins do, it listens only to a bus that the host switched on.
+            float** side =
+                listens() && data.numInputs > 1 ? data.inputs[1].channelBuffers32 : nullptr;
             for (std::size_t channel = 0; channel < 2; ++channel) {
-                core_.render_effect(channel, in[channel], out[channel], frames);
+                core_.render_effect(channel, in[channel], out[channel], frames,
+                                    side != nullptr ? side[channel] : nullptr);
             }
         } else {
             std::fill_n(out[0], frames, 0.0f);
@@ -301,6 +311,11 @@ private:
                                      frames);
             }
         }
+    }
+
+    [[nodiscard]] bool listens()
+    {
+        return plugin_spec.takes_sidechain && audioInputs.size() > 1 && audioInputs[1]->isActive();
     }
 
     PluginCore core_;

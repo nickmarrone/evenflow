@@ -179,6 +179,7 @@ add_executable(evenflow_tests
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp
     plugins/plugin_outputs_test.cpp
+    plugins/plugin_sidechain_test.cpp
     plugins/plugin_state_test.cpp
     plugins/process_support.cpp
     plugins/sandbox_crash_test.cpp

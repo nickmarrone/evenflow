@@ -363,12 +363,19 @@ public:
 
     // ---- Main thread ----
 
-    void activate(double sample_rate, std::uint32_t max_frames) override
+    void activate(double sample_rate, std::uint32_t max_frames, bool) override
     {
         const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(
             plugin_->get_extension(plugin_, CLAP_EXT_AUDIO_PORTS));
         read_ports(ports, true, max_frames, inputs_, input_buffers_, main_input_);
         read_ports(ports, false, max_frames, outputs_, output_buffers_, main_output_);
+        // The first other input with a channel takes the sidechain.
+        sidechain_ = -1;
+        for (std::size_t n = 0; n < inputs_.size() && sidechain_ < 0; ++n) {
+            if (static_cast<int>(n) != main_input_ && inputs_[n].channels > 0) {
+                sidechain_ = static_cast<int>(n);
+            }
+        }
         midi_notes_ = takes_only_midi_notes();
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
             throw std::runtime_error("the plugin refused to activate");
@@ -377,6 +384,8 @@ public:
     }
 
     void deactivate() noexcept override { plugin_->deactivate(plugin_); }
+
+    [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
 
     [[nodiscard]] std::vector<std::string> further_outputs() const override
     {
@@ -529,9 +538,14 @@ public:
     void reset() noexcept override { plugin_->reset(plugin_); }
 
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const PluginEvent* events, std::uint32_t event_count) noexcept override
+                 const float* const* sidechain, const PluginEvent* events,
+                 std::uint32_t event_count) noexcept override
     {
         // The main ports use the shared memory; any others their own buffers.
+        if (sidechain_ >= 0) {
+            const Port& port = inputs_[static_cast<std::size_t>(sidechain_)];
+            fill_sidechain(port.pointers.data(), port.channels, sidechain, frames);
+        }
         if (main_input_ >= 0) {
             Port& port = inputs_[static_cast<std::size_t>(main_input_)];
             for (std::size_t c = 0; c < std::min<std::size_t>(port.channels, 2); ++c) {
@@ -852,6 +866,7 @@ private:
     std::vector<clap_audio_buffer_t> input_buffers_;
     std::vector<clap_audio_buffer_t> output_buffers_;
     int main_input_ = -1;
+    int sidechain_ = -1; // the input that takes one
     int main_output_ = -1;
     bool midi_notes_ = false;
     std::vector<ClapEvent> events_;
