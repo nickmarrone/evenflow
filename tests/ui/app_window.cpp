@@ -388,7 +388,8 @@ void AppWindow::start()
         },
         patience);
     if (!shown || !app_->running()) {
-        FAIL("the app did not show its window: " << app_->log_tail());
+        // Room for a sanitizer's whole report.
+        FAIL("the app did not show its window: " << app_->log_tail(40'000));
     }
 }
 
