@@ -3,13 +3,14 @@
 // The scanner process (PLG-1, PLG-2): asks one plugin file, CLAP or VST3, what
 // plugins it offers and writes the answer for its parent.
 //
-//     evenflow-plugin-scanner <plugin file> <result file>
+//     evenflow-plugin-scanner <plugin file> <result file> <parent process id>
 //
 // It loads the file and reads the plugin factory's descriptions (for VST3,
 // its audio processor classes); it never creates a plugin. Whatever the plugin does while loading, it does here, so a
-// crash or hang costs the parent only this process. Exit codes are in
+// crash or hang costs the parent only this process, and a hang ends with the parent. Exit codes are in
 // <evenflow/engine/plugin_scan.hpp>.
 
+#include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
@@ -17,11 +18,15 @@
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <public.sdk/source/vst/hosting/module.h>
 
+#include <charconv>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -162,7 +167,16 @@ ScannerOutput scan(const fs::path& file)
     return plugin_format_of(file) == PluginFormat::vst3 ? scan_vst3(file) : scan_clap(file);
 }
 
-int run(const fs::path& file, const fs::path& result_file)
+// The process id in `text`, or 0 if it is none.
+std::int64_t process_id_of(const std::string& text)
+{
+    std::int64_t id = 0;
+    const char* const end = text.data() + text.size();
+    const auto [rest, error] = std::from_chars(text.data(), end, id);
+    return error == std::errc{} && rest == end && id > 0 ? id : 0;
+}
+
+int run(const fs::path& file, const fs::path& result_file, std::int64_t parent)
 {
 #ifdef _WIN32
     // Crashing is a plugin's business here, so never stop on a dialog.
@@ -179,6 +193,8 @@ int run(const fs::path& file, const fs::path& result_file)
     prctl(PR_SET_DUMPABLE, 0);
 #endif
 
+    ipc::end_with_parent(parent, std::chrono::milliseconds(0));
+
     const ScannerOutput output = scan(file);
     write_result(result_file, output);
     // Skip the plugin library's static destructors and leak checks: the answer
@@ -194,9 +210,11 @@ int wmain(int argc, wchar_t** argv)
 int main(int argc, char** argv)
 #endif
 {
-    if (argc != 3) {
-        std::fputs("usage: evenflow-plugin-scanner <plugin file> <result file>\n", stderr);
+    const std::int64_t parent = argc == 4 ? process_id_of(fs::path{argv[3]}.string()) : 0;
+    if (parent == 0) {
+        std::fputs("usage: evenflow-plugin-scanner <plugin file> <result file> <parent process id>\n",
+                   stderr);
         return scanner_exit_usage;
     }
-    return run(fs::path{argv[1]}, fs::path{argv[2]});
+    return run(fs::path{argv[1]}, fs::path{argv[2]}, parent);
 }

@@ -48,6 +48,7 @@ add_library(evenflow_engine
     src/mixer.cpp
     src/metronome.cpp
     src/musical_time.cpp
+    src/ipc.cpp
     src/offline_renderer.cpp
     src/parametric_eq_effect.cpp
     src/performance_monitor.cpp
