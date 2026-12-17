@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,10 +42,13 @@ namespace evenflow::app {
 // not any more, and says so (MIX-13).
 //
 // Under these a track's strip has its output (TRK-20, UI-31): Main or its Group,
-// a hardware output by name, or its Sends only; one the device lacks now is
-// offered as missing (TRK-22). Then a Send to each Return, by the Return's name:
+// a hardware output by name, an Audio Track, or its Sends only; one the device lacks now is
+// offered as missing (TRK-22). An Audio Track's has its input above that: the track
+// it takes, "Mon", which is lit while that is heard (TRK-25), and where it taps
+// it (TRK-24). A track that would close a loop is listed there with the loop, and
+// cannot be chosen (TRK-27). Then a Send to each Return, by the Return's name:
 // its level, and a button that makes it pre-fader and then is lit (SEND-4).
-// "Outputs" and "Sends" in Main's strip hide those rows on all strips at once.
+// "Inputs", "Outputs" and "Sends" in Main's strip hide those rows on all strips at once.
 // They make the strips taller: the view wants that height, and scrolls the
 // strips up and down, all but Main's, where it gets less.
 //
@@ -61,7 +65,7 @@ class MixerView final : public juce::Component,
                         private juce::ScrollBar::Listener,
                         private SharedScroll::Listener {
 public:
-    // The height the strips need without their outputs and Sends, which the view
+    // The height the strips need without their inputs, outputs and Sends, which the view
     // always gets.
     static constexpr int min_height = 142;
 
@@ -117,6 +121,12 @@ private:
         // Where the track's audio goes, and what each of its items stands for.
         ChoiceBox output;
         std::vector<engine::AudioOutput> outputs;
+        // What an Audio Track takes in, and what each item stands for.
+        ChoiceBox input;
+        std::vector<std::optional<engine::TrackId>> inputs;
+        ChoiceBox tap;
+        juce::TextButton monitor{"Mon"};
+        bool takes_input = false;
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
@@ -140,6 +150,14 @@ private:
     static void show_mute(Strip& strip, const MixerModel::StripView& view);
     static void show_solo(Strip& strip, const MixerModel::StripView& view);
     void show_output(Strip& strip, const MixerModel::OutputView& view);
+    void show_input(Strip& strip, const std::optional<MixerModel::InputView>& view);
+    // Lists where the audio of the track at this position could go, or what it could
+    // take in, as the list opens.
+    void offer_outputs(Strip& strip, std::size_t track);
+    void offer_inputs(Strip& strip, std::size_t track);
+    void make_routing(Strip& strip, engine::TrackId track);
+    // A button in Main's strip that shows a row of all strips.
+    void make_row_button(juce::TextButton& button, const juce::String& tip);
     void apply_scroll();
     void height_changed();
     [[nodiscard]] int view_width() const;
@@ -158,9 +176,11 @@ private:
     juce::TextButton select_main_{"Main"}; // in place of its strip's name
     juce::TextButton show_sends_{"Sends"};
     juce::TextButton show_outputs_{"Outputs"};
+    juce::TextButton show_inputs_{"Inputs"};
     juce::ScrollBar vbar_{true};
     int scroll_y_ = 0;
     std::size_t returns_ = 0; // how many Sends each strip has
+    bool any_tap_ = false;    // some strip has an input, so there is a row for taps
 };
 
 } // namespace evenflow::app

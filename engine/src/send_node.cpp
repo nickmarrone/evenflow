@@ -9,6 +9,20 @@
 
 namespace evenflow::engine {
 
+std::size_t SendNode::reported_tap(const TrackNode& track) const noexcept
+{
+    return track.input_latency
+           + (is_input && tap == TapPoint::before_effects ? track.chain.reported_dry_latency()
+                                                          : track.chain.reported_latency());
+}
+
+std::size_t SendNode::running_tap(const TrackNode& track) const noexcept
+{
+    return track.input_latency
+           + (is_input && tap == TapPoint::before_effects ? track.chain.running_dry_latency()
+                                                          : track.chain.running_latency());
+}
+
 void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     left.assign(frames, 0.0);
@@ -44,7 +58,8 @@ void SendNode::aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing.pre.set_target(pre_fader.load(std::memory_order_relaxed) ? 1.0 : 0.0, fade_frames);
     playing.waits = playing.waits && !delay.filled();
-    const bool there = !playing.waits && (closes_loop || !leaving);
+    const bool let = uses_strip() || from->hearing(open).let;
+    const bool there = !playing.waits && let && (closes_loop || !leaving);
     playing.share.set_target(there ? 1.0 : 0.0, fade_frames);
 }
 
@@ -115,7 +130,9 @@ void SendNode::skip_block(std::size_t frames, std::size_t fade_frames) noexcept 
     aim(fade_frames);
     playing.pre.advance(frames);
     playing.share.advance(frames);
-    strip.skip(frames, from->hearing(open));
+    if (uses_strip()) {
+        strip.skip(frames, from->hearing(open));
+    }
     delay.skip(frames);
 }
 
@@ -128,8 +145,9 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
     }
     const TrackBlock& block = from->block;
     if (block.sounds) {
-        std::copy_n(block.tap_left, frames, left.data());
-        std::copy_n(block.tap_right, frames, right.data());
+        const bool dry = is_input && tap == TapPoint::before_effects;
+        std::copy_n(dry ? block.dry_left.data() : block.tap_left, frames, left.data());
+        std::copy_n(dry ? block.dry_right.data() : block.tap_right, frames, right.data());
     } else {
         std::fill_n(left.data(), frames, 0.0);
         std::fill_n(right.data(), frames, 0.0);
@@ -139,13 +157,22 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
+    if (!uses_strip()) {
+        pre.advance(frames);
+        for (std::size_t n = 0; n < frames; ++n) {
+            const double by = share.next();
+            to_left[n] += by * left[n];
+            to_right[n] += by * right[n];
+        }
+        return;
+    }
     strip.work_out(frames, from->hearing(open));
     if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);
         return;
     }
-    const DestinationBlock sent = values->at(level);
+    const DestinationBlock sent = is_input ? DestinationBlock{.value = 1.0} : values->at(level);
     if (sent.steady && pre.settled() && share.settled()
         && strip.state() == StripGains::State::steady) {
         const StripGains::Gains gains = strip.at(0);

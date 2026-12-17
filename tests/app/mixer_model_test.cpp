@@ -315,3 +315,97 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
     CHECK(mixer.strip(at).output.group == "Drums");
     CHECK(mixer.strip(at).output.found);
 }
+
+TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whether it is heard",
+          "[app][TRK-23][TRK-24][TRK-25][UI-31]")
+{
+    using evenflow::engine::TapPoint;
+    App app;
+    app.project.remove_track(app.project.tracks()[1].id);
+    const auto source = app.project.tracks()[0].id;
+    const auto taker = app.project.add_audio_track("Taker");
+    const auto midi = app.project.add_midi_track("Keys");
+    app.engine.update(app.project);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    const std::size_t at = mixer.track_position(taker).value();
+
+    CHECK_FALSE(mixer.strip(mixer.track_position(midi).value()).input);
+    REQUIRE(mixer.strip(at).input);
+    CHECK_FALSE(mixer.strip(at).input->chosen.track);
+    CHECK(mixer.strip(at).input->from.empty());
+    // It could take any other track.
+    const auto offered = mixer.input_tracks(at);
+    REQUIRE(offered.size() == 2);
+    CHECK(offered[0].id == source);
+    CHECK(offered[0].name == app.project.track(source).name);
+    CHECK(offered[0].loop.empty());
+    CHECK(offered[1].id == midi);
+
+    mixer.set_input(at, source, TapPoint::before_effects);
+    CHECK(mixer.strip(at).input->chosen.track == source);
+    CHECK(mixer.strip(at).input->chosen.tap == TapPoint::before_effects);
+    CHECK(mixer.strip(at).input->from == app.project.track(source).name);
+    CHECK(editor.history().undo_name() == "Change Input");
+    mixer.set_input_monitor(at, false);
+    CHECK_FALSE(mixer.strip(at).input->chosen.monitor);
+    CHECK(editor.history().undo_name() == "Turn Off Monitor");
+    mixer.set_input_monitor(at, true);
+    CHECK(mixer.strip(at).input->chosen.monitor);
+
+    // One that went away while it was offered changes nothing.
+    app.project.remove_track(midi);
+    mixer.set_input(at, midi, TapPoint::after_effects);
+    CHECK(mixer.strip(at).input->chosen.track == source);
+}
+
+TEST_CASE("What would close a loop is not offered, and says which", "[app][TRK-20][TRK-27]")
+{
+    using evenflow::engine::AudioOutput;
+    using evenflow::engine::TapPoint;
+    App app;
+    app.project.remove_track(app.project.tracks()[1].id);
+    const auto first = app.project.tracks()[0].id;
+    app.project.rename_track(first, "One");
+    const auto second = app.project.add_audio_track("Two");
+    const auto third = app.project.add_audio_track("Three");
+    const auto midi = app.project.add_midi_track("Keys");
+    app.engine.update(app.project);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    const auto at = [&mixer](auto track) { return mixer.track_position(track).value(); };
+
+    // Only Audio Tracks take an output in, and not their own.
+    const auto outputs = mixer.output_tracks(at(midi));
+    REQUIRE(outputs.size() == 3);
+    CHECK(outputs[0].name == "One");
+    CHECK(mixer.output_tracks(at(first)).size() == 2);
+
+    mixer.set_output(at(first), AudioOutput::to_track(second));
+    CHECK(mixer.strip(at(first)).output.track == "Two");
+    mixer.set_input(at(third), second, TapPoint::after_effects);
+
+    const auto back = mixer.output_tracks(at(third));
+    REQUIRE(back.size() == 2);
+    CHECK(back[0].loop == "Three > One > Two > Three");
+    CHECK(back[1].loop == "Three > Two > Three");
+    const auto inputs = mixer.input_tracks(at(first));
+    REQUIRE(inputs.size() == 3);
+    CHECK(inputs[0].loop == "Two > One > Two");
+    CHECK(inputs[1].loop == "Three > One > Two > Three");
+    CHECK(inputs[2].loop.empty());
+
+    // Chosen all the same, as from a list that is out of date, it changes nothing.
+    mixer.set_output(at(third), AudioOutput::to_track(first));
+    CHECK(app.project.track(third).audio_output == AudioOutput{});
+    mixer.set_input(at(first), third, TapPoint::after_effects);
+    CHECK_FALSE(app.project.track(first).audio_input.track);
+
+    // A Group that goes into a track can close one with the default output.
+    const auto group = app.project.add_group("Drums");
+    app.project.set_track_output(second, AudioOutput::sends_only());
+    app.project.set_track_group(second, group);
+    CHECK(mixer.default_output_loop(at(second)).empty());
+    app.project.set_track_output(group, AudioOutput::to_track(first));
+    CHECK(mixer.default_output_loop(at(second)) == "Two > Drums > One > Two");
+}

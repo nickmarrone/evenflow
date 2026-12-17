@@ -59,6 +59,10 @@ struct ChainBlock {
     // The sound that goes in, and what the chain makes of it in its place.
     double* left = nullptr;
     double* right = nullptr;
+    // Where to put the sound as it is before the effects (TRK-24): what goes in, or with
+    // an Instrument what that puts out. Null if nothing asks for it.
+    double* dry_left = nullptr;
+    double* dry_right = nullptr;
     std::size_t first = 0;
     std::size_t frames = 0;
     // How long switching an effect fades.
@@ -84,6 +88,9 @@ public:
     // add themselves, in frames (LAT-1).
     [[nodiscard]] std::size_t reported_latency() const noexcept;
     [[nodiscard]] std::size_t running_latency() const noexcept;
+    // The same of its Instrument alone: how late the sound is before the effects.
+    [[nodiscard]] std::size_t reported_dry_latency() const noexcept;
+    [[nodiscard]] std::size_t running_dry_latency() const noexcept;
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
     void set_lateness(DestinationValues& destinations, std::size_t late) const;
@@ -195,6 +202,9 @@ private:
     void run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME;
     // The output of the last plugin sent becomes the block's sound.
     void take_output() noexcept EVENFLOW_REALTIME;
+    // What the Instrument put out, if the last call of send_next() sent it its block,
+    // becomes the sound before the effects.
+    void take_dry() noexcept EVENFLOW_REALTIME;
     // Silence from here on; drops the notes, if the Instrument has not been sent them.
     void fall_silent() noexcept EVENFLOW_REALTIME;
 
@@ -211,6 +221,7 @@ private:
     std::size_t place_ = 0; // the next entry to have its turn
     const HostedPlugin* tail_ = nullptr; // the last plugin sent, if any was
     const Sandbox* in_ = nullptr;        // which Sandbox the last call sent to
+    const HostedPlugin* instrument_ = nullptr; // the Instrument, if it sent to that
 };
 
 } // namespace evenflow::engine

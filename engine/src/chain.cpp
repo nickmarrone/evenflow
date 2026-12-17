@@ -69,6 +69,27 @@ std::size_t Chain::running_latency() const noexcept
     return frames;
 }
 
+std::size_t Chain::reported_dry_latency() const noexcept
+{
+    std::size_t frames = 0;
+    for (const Entry& entry : entries_) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        frames += plugin != nullptr && plugin->is_instrument ? plugin->latency : 0;
+    }
+    return frames;
+}
+
+std::size_t Chain::running_dry_latency() const noexcept
+{
+    std::size_t frames = 0;
+    for (const Entry& entry : entries_) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        frames += plugin != nullptr && plugin->is_instrument && plugin->runs() ? plugin->latency
+                                                                               : 0;
+    }
+    return frames;
+}
+
 void Chain::set_lateness(DestinationValues& destinations, std::size_t late) const
 {
     for (const Entry& entry : entries_) {
@@ -220,6 +241,16 @@ void Chain::take_output() noexcept EVENFLOW_REALTIME
     std::copy_n(sandbox.output(tail_->slot(), 1), block_.frames, block_.right);
 }
 
+void Chain::take_dry() noexcept EVENFLOW_REALTIME
+{
+    if (instrument_ != nullptr && block_.dry_left != nullptr) {
+        const Sandbox& sandbox = instrument_->sandbox();
+        std::copy_n(sandbox.output(instrument_->slot(), 0), block_.frames, block_.dry_left);
+        std::copy_n(sandbox.output(instrument_->slot(), 1), block_.frames, block_.dry_right);
+    }
+    instrument_ = nullptr;
+}
+
 void Chain::fall_silent() noexcept EVENFLOW_REALTIME
 {
     state_ = State::silent;
@@ -236,6 +267,11 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     place_ = 0;
     tail_ = nullptr;
     in_ = nullptr;
+    instrument_ = nullptr;
+    if (block.dry_left != nullptr) {
+        std::copy_n(block.left, block.frames, block.dry_left);
+        std::copy_n(block.right, block.frames, block.dry_right);
+    }
     if (!needs_rounds()) {
         run_effects_to(entries_.size());
         return;
@@ -255,6 +291,7 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
 bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
 {
     in_ = nullptr;
+    take_dry();
     if (state_ != State::playing) {
         return false;
     }
@@ -315,6 +352,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
                          static_cast<std::uint32_t>(frames));
         }
         hosted.parameters().send(*sandbox, slot, plugin->modulated, values, frames);
+        instrument_ = plugin->is_instrument ? &hosted : instrument_;
         tail_ = &hosted;
         is_head = false;
     }
@@ -325,12 +363,14 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
 void Chain::late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME
 {
     if (in_ == &sandbox) {
+        instrument_ = nullptr;
         fall_silent();
     }
 }
 
 void Chain::finish() noexcept EVENFLOW_REALTIME
 {
+    take_dry();
     if (state_ == State::silent) {
         std::fill_n(block_.left, block_.frames, 0.0);
         std::fill_n(block_.right, block_.frames, 0.0);

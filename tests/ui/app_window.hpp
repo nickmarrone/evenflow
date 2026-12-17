@@ -151,7 +151,8 @@ public:
 
     // Picks an item from the menu bar: {"File", "Save"}.
     void pick_from_menu(const std::vector<std::string>& items);
-    // Picks from the menu that is open.
+    // Picks from the menu that is open, which the last click has opened. JUCE can close
+    // a menu on a slow machine while a submenu opens; it is then opened once more.
     void pick(const std::vector<std::string>& items);
     // Picks from a combo box.
     void choose(const Path& box, const std::string& item);
@@ -209,6 +210,7 @@ private:
     std::unique_ptr<support::PipeWireDaemon> sound_;
     std::unique_ptr<support::ChildProcess> app_;
     Point last_click_{-1, -1};
+    Button last_button_ = Button::left;
     std::chrono::steady_clock::time_point last_click_time_;
 };
 

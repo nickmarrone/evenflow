@@ -152,10 +152,11 @@ TEST_CASE("A child process that hangs is ended by kill and by its destructor",
     // The scanner never gets to write its answer here.
     const auto answer = std::filesystem::temp_directory_path() /
                         ("evenflow-ipc-test-" + std::to_string(current_process_id()) + ".out");
+    const std::string parent = std::to_string(current_process_id());
     ChildProcess first =
-        ChildProcess::start(EVENFLOW_PLUGIN_SCANNER, {bundle.string(), answer.string()});
+        ChildProcess::start(EVENFLOW_PLUGIN_SCANNER, {bundle.string(), answer.string(), parent});
     ChildProcess second =
-        ChildProcess::start(EVENFLOW_PLUGIN_SCANNER, {bundle.string(), answer.string()});
+        ChildProcess::start(EVENFLOW_PLUGIN_SCANNER, {bundle.string(), answer.string(), parent});
     tp::clear_environment("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
 
     CHECK(first.running());
@@ -171,6 +172,26 @@ TEST_CASE("A child process that hangs is ended by kill and by its destructor",
     // Ending a process waits for it, so nothing is left to see it by.
     const ParentWatch watch(id);
     CHECK_FALSE(watch.alive());
+    std::error_code ignored;
+    std::filesystem::remove(answer, ignored);
+}
+
+TEST_CASE("A scanner whose plugin hangs ends when the app has gone",
+          "[engine][PLG-2][PLG-11][test_plugins][TEST-5]")
+{
+    namespace tp = evenflow::test_plugins;
+    // Stands in for an app that was killed while it scanned.
+    ChildProcess app = ChildProcess::start(EVENFLOW_PLUGIN_SCANNER, {});
+    REQUIRE(app.wait_for_exit(10s));
+
+    tp::set_environment("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR", "hang");
+    const auto bundle = tp::plugin_bundle(tp::Format::clap, "crash");
+    const auto answer = std::filesystem::temp_directory_path() /
+                        ("evenflow-ipc-test-" + std::to_string(current_process_id()) + ".out");
+    ChildProcess scanner = ChildProcess::start(
+        EVENFLOW_PLUGIN_SCANNER, {bundle.string(), answer.string(), std::to_string(app.id())});
+    tp::clear_environment("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
+    CHECK(scanner.wait_for_exit(10s));
     std::error_code ignored;
     std::filesystem::remove(answer, ignored);
 }

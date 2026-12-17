@@ -50,7 +50,7 @@ std::optional<std::size_t> MixerModel::track_position(engine::TrackId track) con
 
 MixerModel::OutputView MixerModel::output_of(const engine::Track& track) const
 {
-    OutputView view{.chosen = track.audio_output, .group = {}, .hardware = {}, .found = true};
+    OutputView view{.chosen = track.audio_output, .group = {}, .hardware = {}, .found = true, .track = {}};
     if (track.group) {
         view.group = project_.track(*track.group).name;
     }
@@ -60,7 +60,53 @@ MixerModel::OutputView MixerModel::output_of(const engine::Track& track) const
     view.found = track.audio_output.kind != engine::AudioOutput::Kind::hardware
                  || std::ranges::find(view.hardware, track.audio_output.hardware)
                         != view.hardware.end();
+    if (track.audio_output.kind == engine::AudioOutput::Kind::track) {
+        view.track = project_.track(track.audio_output.track).name;
+    }
     return view;
+}
+
+std::string MixerModel::loop_text(const std::vector<engine::TrackId>& loop) const
+{
+    std::string text;
+    for (const engine::TrackId track : loop) {
+        text += project_.track(track).name + " > ";
+    }
+    return loop.empty() ? text : text + project_.track(loop.front()).name;
+}
+
+std::vector<MixerModel::TrackChoice> MixerModel::output_tracks(std::size_t track) const
+{
+    const engine::TrackId from = id(track);
+    std::vector<TrackChoice> choices;
+    for (const engine::Track& to : project_.tracks()) {
+        if (to.id != from && to.kind == engine::TrackKind::audio) {
+            const auto output = engine::AudioOutput::to_track(to.id);
+            choices.push_back({.id = to.id,
+                               .name = to.name,
+                               .loop = loop_text(project_.loop_of_output(from, output))});
+        }
+    }
+    return choices;
+}
+
+std::string MixerModel::default_output_loop(std::size_t track) const
+{
+    return loop_text(project_.loop_of_output(id(track), {}));
+}
+
+std::vector<MixerModel::TrackChoice> MixerModel::input_tracks(std::size_t track) const
+{
+    const engine::TrackId to = id(track);
+    std::vector<TrackChoice> choices;
+    for (const engine::Track& from : project_.tracks()) {
+        if (from.id != to) {
+            choices.push_back({.id = from.id,
+                               .name = from.name,
+                               .loop = loop_text(project_.loop_of_input(to, from.id))});
+        }
+    }
+    return choices;
 }
 
 MixerModel::StripView MixerModel::strip(std::size_t track) const
@@ -89,7 +135,13 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .mute_driven = mute.range,
                    .modulated_mute = std::nullopt,
                    .sends = {},
-                   .output = output_of(column)};
+                   .output = output_of(column),
+                   .input = std::nullopt};
+    if (column.kind == engine::TrackKind::audio) {
+        const std::optional<engine::TrackId> from = column.audio_input.track;
+        view.input = InputView{.chosen = column.audio_input,
+                               .from = from ? project_.track(*from).name : std::string{}};
+    }
     if (column.kind == engine::TrackKind::return_track) {
         view.solo_safe = column.mixer.solo_safe;
     }
@@ -139,8 +191,29 @@ void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 
 void MixerModel::set_output(std::size_t track, engine::AudioOutput output)
 {
-    editor_.edit("Change Output",
-                 [&] { project_.set_track_output(id(track), std::move(output)); });
+    const engine::TrackId from = id(track);
+    // It was offered a moment ago, and the Project can have changed since.
+    if ((output.kind == engine::AudioOutput::Kind::track && !track_position(output.track))
+        || !project_.loop_of_output(from, output).empty()) {
+        return;
+    }
+    editor_.edit("Change Output", [&] { project_.set_track_output(from, std::move(output)); });
+}
+
+void MixerModel::set_input(std::size_t track, std::optional<engine::TrackId> from,
+                           engine::TapPoint tap)
+{
+    const engine::TrackId to = id(track);
+    if (from && (!track_position(*from) || !project_.loop_of_input(to, *from).empty())) {
+        return;
+    }
+    editor_.edit("Change Input", [&] { project_.set_track_input(to, from, tap); });
+}
+
+void MixerModel::set_input_monitor(std::size_t track, bool monitor)
+{
+    editor_.edit(monitor ? "Turn On Monitor" : "Turn Off Monitor",
+                 [&] { project_.set_input_monitor(id(track), monitor); });
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)

@@ -2,12 +2,13 @@
 #pragma once
 
 // Which sound goes into which sum: every track's into the Group it is in, into
-// Main (GRP-1), or into a hardware output (TRK-20), and by its Sends into Returns
-// (SEND-1), across all the graphs that sound.
+// Main (GRP-1), into an Audio Track or into a hardware output (TRK-20), by its Sends
+// into Returns (SEND-1), and from its tap points into the Audio Tracks that take it in
+// (TRK-23), across all the graphs that sound.
 //
 // What a sum takes in must be rendered before it, so the tracks render in
-// stages: those that take nothing in first, then each Group and Return one stage
-// after the last of what goes into it. Those of one stage do not depend on each other, and
+// stages: those that take nothing in first, then each Group, Return and
+// Audio Track with an input one stage after the last of what goes into it. Those of one stage do not depend on each other, and
 // so render at the same time (RT-3). A Send that closes a loop brings what went into
 // it a block earlier (SEND-6), so it asks for no order.
 //
@@ -37,23 +38,27 @@ struct TrackNode;
 // One track's way into a sum, as an entry in the list of what that takes in.
 struct MixRoute {
     const TrackNode* from = nullptr;
-    MixPlace* to = nullptr; // a Group's, Main's or a hardware output's; null if none
+    MixPlace* to = nullptr; // a track's, Main's or a hardware output's; null if none
     const MixRoute* next = nullptr;
 };
 
 // A node's place in the mix.
 struct MixPlace {
+    // The track whose place it is: null if Main's or a hardware output's.
+    TrackNode* track = nullptr;
     // Its ways out: where its sound goes, and where it went until an edit moved it.
     MixRoute output;
     MixRoute former_output;
-    // What it takes in, if it is a Group, Main or a hardware output, in the order it
-    // is summed: the tracks' order, then that of the graphs being replaced.
+    // The outputs it takes in, unless it is a Return, in the order they
+    // are summed: the tracks' order, then that of the graphs being replaced.
     const MixRoute* first_input = nullptr;
     MixRoute* last_input = nullptr;
-    // The same of a Return, which takes in Sends.
+    // The Sends that a Return takes in, or what an Audio Track takes in at a tap point.
     SendNode* first_send = nullptr;
     SendNode* last_send = nullptr;
-    // When it renders: 0 for a track with a sound of its own.
+    // Something takes its sound before its effects.
+    bool dry_taken = false;
+    // When it renders: 0 for a track that takes nothing in.
     std::size_t stage = 0;
     // Main's and the hardware outputs': they are summed after all the stages.
     bool last = false;
@@ -65,7 +70,7 @@ struct MixPlace {
 [[nodiscard]] std::size_t connect_mix(std::span<RenderGraph* const> graphs,
                                       std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
-// Whether anything that goes into `into`, a Group's place, made a sound in this block.
+// Whether anything that goes into `into`, a track's place, made a sound in this block.
 [[nodiscard]] bool takes_in_sound(const MixPlace& into) noexcept EVENFLOW_REALTIME;
 // Adds all that goes into `into` to `left` and `right`, after each one's strip, in
 // 64 bits (SIG-4).

@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <utility>
 
 using namespace evenflow::test::ui;
 
@@ -269,4 +270,68 @@ TEST_CASE("A strip shows its output missing while the device lacks it",
     app.enter(settings("editor:Out 3+4 name"), "Cue");
     app.click(settings("button:Apply"));
     app.wait_value(output, "Cue");
+}
+
+TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
+          "[ui][TRK-23][TRK-24][TRK-25][UI-31]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    const Path input{"Mixer", "choice:Audio 1 input"};
+    const Path tap{"Mixer", "choice:Audio 1 input tap point"};
+    const Path monitor{"Mixer", "button:Audio 1 input monitor"};
+    app.wait_value(input, "No input");
+    CHECK_FALSE(app.shows({"Mixer", "choice:MIDI 1 input"}));
+    CHECK_FALSE(app.shows(tap));
+
+    app.choose(input, "MIDI 1");
+    app.wait_value(input, "MIDI 1");
+    app.wait_value(tap, "After effects");
+    app.choose(tap, "Before effects");
+    app.wait_value(tap, "Before effects");
+    wait_on(app, monitor);
+    app.click(monitor);
+    wait_off(app, monitor);
+    app.press("ctrl+z");
+    wait_on(app, monitor);
+
+    const Path show{"Mixer", "button:Inputs"};
+    wait_on(app, show);
+    app.click(show);
+    wait_off(app, show);
+    app.wait_gone(input);
+    app.wait_gone(tap);
+    app.click(show);
+    app.wait_for(input);
+    app.choose(input, "No input");
+    app.wait_value(input, "No input");
+    app.wait_gone(tap);
+}
+
+TEST_CASE("A track goes into an Audio Track, and what would close a loop says so",
+          "[ui][TRK-20][TRK-27]")
+{
+    AppWindow app;
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Audio Track"});
+    const Path output{"Mixer", "choice:Audio 1 output"};
+    app.wait_value(output, "Main");
+    app.choose(output, "Audio 2");
+    app.wait_value(output, "Audio 2");
+
+    // Listed on both sides, with the loop, but not to be chosen.
+    for (const auto& [box, loop] :
+         {std::pair{"choice:Audio 2 output", "Audio 2 > Audio 1 > Audio 2"},
+          std::pair{"choice:Audio 1 input", "Audio 2 > Audio 1 > Audio 2"}}) {
+        INFO(box);
+        const bool is_input = std::string{box}.ends_with("input");
+        const Path item{"menu item:" + std::string{is_input ? "Audio 2" : "Audio 1"}
+                        + " (closes a loop: " + loop + ")"};
+        app.click({"Mixer", box});
+        app.wait_for(item);
+        CHECK_FALSE(app.part(item).enabled);
+        app.press("escape");
+        app.wait_gone(item);
+    }
+    CHECK(app.value({"Mixer", "choice:Audio 2 output"}) == "Main");
 }

@@ -120,9 +120,9 @@ TEST_CASE("A document with an output that makes no sense is refused", "[engine][
         changed.replace(at, written.size(), "\"audio_output\": " + output);
         return changed;
     };
-    CHECK_THROWS_MATCHES(read_project_document(with(R"({"to": "speakers"})"), project.folder()),
-                         std::runtime_error,
-                         MessageMatches(ContainsSubstring("\"hardware\" or \"sends_only\"")));
+    CHECK_THROWS_MATCHES(
+        read_project_document(with(R"({"to": "speakers"})"), project.folder()), std::runtime_error,
+        MessageMatches(ContainsSubstring(R"("hardware", "sends_only" or "track")")));
     CHECK_THROWS_MATCHES(
         read_project_document(with(R"({"to": "hardware", "name": ""})"), project.folder()),
         std::runtime_error, MessageMatches(ContainsSubstring("names a hardware output")));
