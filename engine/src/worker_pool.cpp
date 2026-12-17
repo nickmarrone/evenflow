@@ -61,6 +61,9 @@ WorkerPool::WorkerPool(std::size_t threads, AskPriority ask_priority)
     limit_ = wanted;
     active_.store(wanted, std::memory_order_relaxed);
     workers_.reserve(wanted - 1);
+    // A worker chooses among all of them as soon as it has its answer, so it waits
+    // until they are all here.
+    const std::scoped_lock lock(choosing_);
     for (std::size_t n = 0; n + 1 < wanted; ++n) {
         workers_.emplace_back([this, n] { work(n); });
     }
