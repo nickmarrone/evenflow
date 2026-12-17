@@ -20,6 +20,7 @@ enum class Kind
     recorder_effect,      // passes audio through a gain, records everything it receives
     crash,                // an instrument that crashes on command
     latent_effect,        // passes audio through a gain, late by the latency it reports
+    several_outputs,      // an instrument that plays the same on three outputs (TEST-8)
 };
 
 // Parameter ids are the same in every plugin and format. A plugin publishes the
@@ -32,7 +33,8 @@ inline constexpr std::uint32_t param_crash_mode = 4;  // stepped, 2 choices: how
 inline constexpr std::uint32_t param_hidden = 5;      // continuous, marked hidden (PLG-20)
 inline constexpr std::uint32_t param_meter = 6;       // continuous, marked read-only (PLG-20)
 inline constexpr std::uint32_t param_latency = 7;     // stepped, frames: what the latent effect delays by
-// Stepped, 3 choices: from break_once on, the latent effect puts out a broken signal.
+// Stepped, 3 choices: from break_once on, the latent effect puts out a broken signal, and
+// the instrument with several outputs does so on its last one.
 inline constexpr std::uint32_t param_break = 8;
 inline constexpr std::size_t param_slots = 9;
 
@@ -83,6 +85,21 @@ inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_
                                                               param_crash_mode};
 inline constexpr std::array<std::uint32_t, 3> latent_param_ids{param_gain, param_latency,
                                                                param_break};
+
+inline constexpr std::array<std::uint32_t, 2> several_outputs_param_ids{param_gain, param_break};
+
+// An output of a plugin after its first, and how much of what it plays there it puts
+// out here.
+struct OutputSpec
+{
+    std::string_view name;
+    std::uint32_t channels;
+    float share;
+};
+inline constexpr std::array<OutputSpec, 2> further_outputs{{
+    {"Low", 2, 0.5f},
+    {"High", 1, 0.25f},
+}};
 
 // What a plugin does to its own parameters when its Mode becomes `mode`, if a test
 // asked for that (recorder_log.hpp).
@@ -143,6 +160,7 @@ struct PluginSpec
     // VST3 class ids (processor and controller), as four 32-bit words each.
     std::array<std::uint32_t, 4> vst3_processor_id;
     std::array<std::uint32_t, 4> vst3_controller_id;
+    std::span<const OutputSpec> further_outputs = {};
 };
 
 constexpr PluginSpec spec_for(Kind kind)
@@ -175,6 +193,16 @@ constexpr PluginSpec spec_for(Kind kind)
                 latent_param_ids,
                 {0x45564E46, 0x54455354, 0x4C41544E, 0x00000001},
                 {0x45564E46, 0x54455354, 0x4C41544E, 0x00000002}};
+    case Kind::several_outputs:
+        return {"several-outputs",
+                "org.evenflow.test.several-outputs",
+                "Evenflow Test Several Outputs",
+                "Plays a sine per note, on three outputs",
+                false,
+                several_outputs_param_ids,
+                {0x45564E46, 0x54455354, 0x4F555453, 0x00000001},
+                {0x45564E46, 0x54455354, 0x4F555453, 0x00000002},
+                further_outputs};
     case Kind::crash:
     default:
         return {"crash",
