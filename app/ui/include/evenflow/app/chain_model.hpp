@@ -211,6 +211,13 @@ public:
         std::vector<double> history = {};
     };
 
+    // The outputs a plugin has after its first (PLG-60): how many, and how many of them
+    // no track takes, which are not heard (PLG-62).
+    struct OutputsView {
+        std::size_t count = 0;
+        std::size_t untaken = 0;
+    };
+
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
     struct EffectView {
         engine::DeviceId id{};
@@ -222,6 +229,7 @@ public:
         bool built_in = false;
         engine::EffectKind kind = engine::EffectKind::utility;
         std::vector<EffectSettingView> settings = {};
+        OutputsView outputs = {}; // a plugin's
         // For a compressor: its last readings and their history.
         std::optional<CompressorReadingsView> compressor = std::nullopt;
     };
@@ -271,6 +279,7 @@ public:
         engine::DeviceId instrument_device{};
         // Switched on (TRK-3). Off, the Instrument plays nothing.
         bool instrument_enabled = true;
+        OutputsView instrument_outputs;
         // The pitch and gate device, which takes the Instrument's place: when
         // it is there, `instrument` is empty (CV-10).
         std::optional<PitchGateView> pitch_gate;
@@ -362,6 +371,15 @@ public:
     // process, but stays loaded; an Instrument that is off plays nothing.
     // Switching a device to the state it is in does nothing.
     std::string set_device_enabled(const Target& target, engine::DeviceId device, bool enabled);
+
+    // ---- A plugin's further outputs (PLG-61) --------------------------------
+
+    // Adds an Audio Track for each further output of the plugin that no track takes,
+    // named after it, after the plugin's track and in the same Group: one undo step.
+    // A message if there is none, or on Main, where each would close a loop.
+    std::string add_output_tracks(const Target& target, engine::DeviceId device);
+    // How many it has, and how many no track takes, as they are now.
+    [[nodiscard]] OutputsView outputs_of(engine::DeviceId device) const;
 
     // ---- Reloading a plugin that crashed (PLG-12) ---------------------------
 
@@ -466,6 +484,8 @@ private:
                                              const std::vector<engine::DeviceId>& loading,
                                              const std::vector<engine::DeviceId>& crashed) const;
 
+    // The further outputs of a plugin that no track takes.
+    [[nodiscard]] std::vector<engine::PluginOutput> untaken_outputs(engine::DeviceId device) const;
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
     [[nodiscard]] CompressorReadingsView poll_compressor(const engine::EffectDevice& effect) const;
 

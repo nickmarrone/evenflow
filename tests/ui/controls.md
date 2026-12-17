@@ -83,6 +83,7 @@ says "None:" and why.
 | A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
 | An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
@@ -111,6 +112,7 @@ says "None:" and why.
 | `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
 | `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
+| `Outputs...`: how many are `not heard`, `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)`: `1 voice`, `Rotate`, `Pitch`, `Gate`, `Velocity` | The pitch and gate device has voices, outputs and settings |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |

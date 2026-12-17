@@ -58,7 +58,9 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 ## Plugins with several outputs
 
 - **PLG-60** Where a plugin has more than one audio output, the first goes on through its own track, and each further one can be chosen as the input of an Audio Track, by the name the plugin gives it.
+  - *Detail (proposed).* It is listed after the plugin's track, as `<track>: <output>`, and an output without a name goes by its place, such as `Output 3`. It has no tap point: it is taken as the plugin gives it, before the rest of the chain, so the volume and mute of the plugin's track do not change it. Deleting or replacing the plugin sets the input to none. The outputs of a plugin on Main are not offered, as they would close a loop (TRK-27). A plugin can have up to 32 further outputs.
 - **PLG-61** *Add tracks for outputs* adds an Audio Track for each further output that has none, named after the output, below the plugin's track, as one undo step.
+  - *Detail (proposed).* In the Grid, below means after it. The new tracks go into the Group the plugin's track is in.
 - **PLG-62** An output that no track takes is not heard, and the plugin's menu shows how many there are.
 
 ## Sidechains

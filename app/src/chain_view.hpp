@@ -102,6 +102,8 @@ private:
     // Opens the parameter panel for the plugin of `device`, under `title`.
     void show_parameters(engine::DeviceId device, const std::string& title);
     void show_effects(juce::Component& under);
+    void show_outputs(juce::Component& under, const ChainModel::Target& target,
+                      engine::DeviceId device);
     // Scrolls the cards of the device with this title into sight, if there is one.
     void show_card(const juce::String& title);
     // What a menu of names does with the one picked, or with none; and with a track.
