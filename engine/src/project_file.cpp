@@ -291,6 +291,19 @@ void fill_device(Value& entry, const Device& device)
         device);
 }
 
+constexpr TapPoint tap_points[] = {TapPoint::before_effects, TapPoint::after_effects,
+                                   TapPoint::after_strip};
+
+std::string tap_name(TapPoint tap)
+{
+    switch (tap) {
+    case TapPoint::before_effects: return "before_effects";
+    case TapPoint::after_effects: return "after_effects";
+    case TapPoint::after_strip: break;
+    }
+    return "after_strip";
+}
+
 constexpr MidiMonitor monitor_kinds[] = {MidiMonitor::automatic, MidiMonitor::on,
                                          MidiMonitor::off};
 
@@ -416,13 +429,32 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         input.add("monitor", Value::string(monitor_name(track.midi_input.monitor)));
     }
     // Where its audio goes, only when that is not Main or its Group (TRK-20).
-    if (track.audio_output.kind != AudioOutput::Kind::main_or_group) {
+    switch (track.audio_output.kind) {
+    case AudioOutput::Kind::main_or_group: break;
+    case AudioOutput::Kind::hardware: {
         Value& output = value.add("audio_output", Value::object(true));
-        const bool hardware = track.audio_output.kind == AudioOutput::Kind::hardware;
-        output.add("to", Value::string(hardware ? "hardware" : "sends_only"));
-        if (hardware) {
-            output.add("name", Value::string(track.audio_output.hardware));
+        output.add("to", Value::string("hardware"));
+        output.add("name", Value::string(track.audio_output.hardware));
+        break;
+    }
+    case AudioOutput::Kind::sends_only:
+        value.add("audio_output", Value::object(true)).add("to", Value::string("sends_only"));
+        break;
+    case AudioOutput::Kind::track: {
+        Value& output = value.add("audio_output", Value::object(true));
+        output.add("to", Value::string("track"));
+        output.add("track", id_value(track.audio_output.track));
+        break;
+    }
+    }
+    // An Audio Track's input (TRK-23), only when it is not as it starts.
+    if (track.audio_input != AudioInput{}) {
+        Value& input = value.add("audio_input", Value::object(true));
+        if (track.audio_input.track) {
+            input.add("track", id_value(*track.audio_input.track));
         }
+        input.add("tap", Value::string(tap_name(track.audio_input.tap)));
+        input.add("monitor", Value::boolean(track.audio_input.monitor));
     }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
@@ -1024,6 +1056,7 @@ struct ProjectFileAccess {
             }
         }
         read_sends(array(root, "tracks"), project);
+        read_routes(array(root, "tracks"), project);
         read_modulators(root, project.modulators_, ids);
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
@@ -1097,6 +1130,46 @@ private:
                 send->level_db = decibels(entry, "level_db", Send::max_level_db);
                 send->pre_fader = boolean(entry, "pre_fader");
             }
+        }
+    }
+
+    // Checks the outputs to tracks and the inputs of the tracks read from `values`, once
+    // all are known (TRK-20, TRK-23): neither may close a loop (TRK-27).
+    static void read_routes(const std::vector<Value>& values, const Project& project)
+    {
+        const auto known = [&](const Value& at, TrackId id) -> const Track& {
+            const auto found = std::ranges::find(project.tracks_, id, &Track::id);
+            if (found == project.tracks_.end()) {
+                invalid(at, "there is no track " + std::to_string(static_cast<std::uint64_t>(id)));
+            }
+            return *found;
+        };
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            const Track& track = project.tracks_[n];
+            if (track.audio_output.kind == AudioOutput::Kind::track) {
+                const Value& at = member(member(values[n], "audio_output"), "track");
+                if (track.audio_output.track == track.id
+                    || known(at, track.audio_output.track).kind != TrackKind::audio) {
+                    invalid(at, "an output to a track goes to an Audio Track");
+                }
+            }
+            if (values[n].find("audio_input") != nullptr) {
+                const Value& input = member(values[n], "audio_input");
+                if (track.kind != TrackKind::audio) {
+                    invalid(input, "only an Audio Track has an input");
+                }
+                if (track.audio_input.track) {
+                    const Value& at = member(input, "track");
+                    (void)known(at, *track.audio_input.track);
+                    if (*track.audio_input.track == track.id) {
+                        invalid(at, "an input takes another track");
+                    }
+                }
+            }
+        }
+        if (project.has_loop()) {
+            invalid(member(values.front(), "id"),
+                    "a track's output or input closes a loop, which only a Send may");
         }
     }
 
@@ -1192,9 +1265,26 @@ private:
                 }
             } else if (to == "sends_only") {
                 track.audio_output = AudioOutput::sends_only();
+            } else if (to == "track") {
+                // Checked once all the tracks are known (read_routes()).
+                track.audio_output = AudioOutput::to_track(TrackId{whole_number(output, "track")});
             } else {
-                invalid(member(output, "to"), "\"to\" must be \"hardware\" or \"sends_only\"");
+                invalid(member(output, "to"),
+                        "\"to\" must be \"hardware\", \"sends_only\" or \"track\"");
             }
+        }
+        if (value.find("audio_input") != nullptr) {
+            const Value& input = member(value, "audio_input");
+            if (input.find("track") != nullptr) {
+                track.audio_input.track = TrackId{whole_number(input, "track")};
+            }
+            const auto tap = std::ranges::find(tap_points, text(input, "tap"), tap_name);
+            if (tap == std::end(tap_points)) {
+                invalid(member(input, "tap"), "\"tap\" must be \"before_effects\", "
+                                              "\"after_effects\" or \"after_strip\"");
+            }
+            track.audio_input.tap = *tap;
+            track.audio_input.monitor = boolean(input, "monitor");
         }
 
         read_modulators(value, track.modulators, ids);

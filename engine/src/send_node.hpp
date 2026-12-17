@@ -22,6 +22,11 @@
 // which add_to() takes it in the next block. A loop that grows without end would in
 // time put out what is not finite, so one that got too loud begins anew from silence
 // (SIG-5).
+//
+// What an Audio Track takes in from another track (TRK-23) comes to it in the same way:
+// it is held here, with the track it is taken from, as a Send with no level whose
+// `to` is that Audio Track. It takes the sound at a tap point (TRK-24), before the strip
+// without what a mute does, and never closes a loop (TRK-27).
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -75,7 +80,10 @@ struct SendNode {
     static constexpr double loudest_in_loop = 1e15;
 
     TrackId to{};
-    TrackNode* target = nullptr; // that Return, in the same graph
+    TrackNode* target = nullptr; // that Return, or Audio Track, in the same graph
+    // It is what that Audio Track takes in, and where it takes it.
+    bool is_input = false;
+    TapPoint tap = TapPoint::after_effects;
     // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
@@ -122,7 +130,7 @@ struct SendNode {
     // It can lead from one graph to another while an edit fades.
     const TrackNode* from = nullptr;
     TrackNode* into = nullptr;
-    SendNode* next = nullptr; // the next one into the same Return
+    SendNode* next = nullptr; // the next one into the same track
 
     // Scratch for the block, each at least as long as the longest one.
     std::vector<double> left;
@@ -131,6 +139,22 @@ struct SendNode {
     // Scratch for what goes into the loop's delay, of the same length.
     std::vector<double> late_left;
     std::vector<double> late_right;
+
+    // Whether it is heard through the strip of the track it comes from: any Send is, as
+    // even a pre-fader one is muted with it, but not what is taken in before the strip.
+    [[nodiscard]] bool uses_strip() const noexcept EVENFLOW_REALTIME
+    {
+        return !is_input || tap == TapPoint::after_strip;
+    }
+    // Whether both are the same way out of their track, each in its own graph.
+    [[nodiscard]] bool same_way(const SendNode& other) const noexcept EVENFLOW_REALTIME
+    {
+        return to == other.to && is_input == other.is_input && tap == other.tap;
+    }
+    // UI thread: how late the sound is where it takes it, by what the plugins of that
+    // track report, or by what those that run add (Chain).
+    [[nodiscard]] std::size_t reported_tap(const TrackNode& track) const noexcept;
+    [[nodiscard]] std::size_t running_tap(const TrackNode& track) const noexcept;
 
     // UI thread: makes room for blocks of at most `frames` frames, on a device whose
     // blocks have `device_frames`.

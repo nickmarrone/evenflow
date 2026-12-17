@@ -154,7 +154,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         any_solo = any_solo || (soloed && &graph == current);
     });
     graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.follow_solo(any_solo);
+        graph.follow_solo(any_solo, fade_frames_, ramp_frames_);
     });
     performance_.end_phase(BlockPhase::modulation);
 
@@ -185,8 +185,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             performance_.end_phase(BlockPhase::plugins);
         }
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            graph.mix_tracks(stage, bus, first, frames, fade_frames_, ramp_frames_,
-                             ticks_per_frame);
+            graph.mix_tracks(stage, bus, first, frames, fade_frames_, ticks_per_frame);
         });
     }
     // What goes round a loop of Sends is heard in a block to come (SEND-6).

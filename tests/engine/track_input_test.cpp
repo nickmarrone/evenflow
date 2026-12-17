@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Audio from one track to another, as the Project holds it, saves it and takes it
+// back: an Audio Track's input (TRK-23, TRK-24, TRK-25), an output to an Audio Track
+// (TRK-20), and the loops neither may close (TRK-27). How it plays is in
+// tests/engine/track_input_playback_test.cpp.
+
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_exception.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace evenflow::engine;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::MessageMatches;
+
+namespace {
+
+Project reopened(const Project& project)
+{
+    return read_project_document(project_document(project), project.folder());
+}
+
+// kick, bass, Drums {snare}, echo (a Return)
+struct Tracks {
+    Project project{std::filesystem::temp_directory_path(), 2};
+    TrackId kick = project.add_audio_track("kick");
+    TrackId bass = project.add_audio_track("bass");
+    TrackId drums = project.add_group("Drums");
+    TrackId snare = project.add_midi_track("snare");
+    TrackId echo = project.add_return("echo");
+
+    Tracks() { project.set_track_group(snare, drums); }
+};
+
+} // namespace
+
+TEST_CASE("An Audio Track's input takes another track at a tap point",
+          "[engine][TRK-23][TRK-24][TRK-25][PRJ-2]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    for (const Track& track : project.tracks()) {
+        CHECK(track.audio_input == AudioInput{});
+        CHECK_FALSE(track.audio_input.track);
+        CHECK(track.audio_input.tap == TapPoint::after_effects);
+        CHECK(track.audio_input.monitor);
+    }
+    CHECK_THAT(project_document(project), !ContainsSubstring("audio_input"));
+
+    // Any track but itself, at any of the three points.
+    project.set_track_input(tracks.bass, tracks.snare, TapPoint::before_effects);
+    project.set_track_input(tracks.kick, tracks.drums);
+    CHECK(project.track(tracks.bass).audio_input
+          == AudioInput{.track = tracks.snare, .tap = TapPoint::before_effects, .monitor = true});
+    CHECK(project.track(tracks.kick).audio_input.tap == TapPoint::after_effects);
+    project.set_input_monitor(tracks.kick, false);
+    CHECK_FALSE(project.track(tracks.kick).audio_input.monitor);
+    const Project opened = reopened(project);
+    for (const Track& track : project.tracks()) {
+        CHECK(opened.track(track.id).audio_input == track.audio_input);
+    }
+    CHECK(project_document(opened) == project_document(project));
+    project.set_track_input(tracks.bass, tracks.echo, TapPoint::after_strip);
+    CHECK(reopened(project).track(tracks.bass).audio_input.tap == TapPoint::after_strip);
+    const TrackId copy = project.duplicate_track(tracks.bass);
+    CHECK(project.track(copy).audio_input == project.track(tracks.bass).audio_input);
+
+    // None again; the monitor stays as it was set.
+    project.set_track_input(tracks.kick, std::nullopt);
+    CHECK(project.track(tracks.kick).audio_input
+          == AudioInput{.track = std::nullopt, .tap = TapPoint::after_effects, .monitor = false});
+
+    CHECK_THROWS_AS(project.set_track_input(tracks.snare, tracks.kick), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.drums, tracks.kick), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.echo, tracks.kick), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.kick, tracks.kick), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_input_monitor(tracks.snare, false), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.kick, TrackId{999}), std::out_of_range);
+    CHECK_THROWS_AS(project.set_track_input(TrackId{999}, tracks.kick), std::out_of_range);
+    CHECK_FALSE(project.track(tracks.kick).audio_input.track);
+}
+
+TEST_CASE("A track's output may be an Audio Track", "[engine][TRK-20][TRK-23]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    project.set_track_output(tracks.kick, AudioOutput::to_track(tracks.bass));
+    project.set_track_output(tracks.drums, AudioOutput::to_track(tracks.bass));
+    project.set_track_output(tracks.echo, AudioOutput::to_track(tracks.kick));
+    CHECK(project.track(tracks.kick).audio_output.kind == AudioOutput::Kind::track);
+    CHECK(project.track(tracks.kick).audio_output.track == tracks.bass);
+    const Project opened = reopened(project);
+    for (const Track& track : project.tracks()) {
+        CHECK(opened.track(track.id).audio_output == track.audio_output);
+    }
+    CHECK(project_document(opened) == project_document(project));
+
+    // Only an Audio Track has an input, and none is its own.
+    for (const TrackId to : {tracks.snare, tracks.drums, tracks.echo}) {
+        CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(to)),
+                        std::invalid_argument);
+    }
+    CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.bass)),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(TrackId{999})),
+                    std::out_of_range);
+    CHECK(project.track(tracks.bass).audio_output == AudioOutput{});
+}
+
+TEST_CASE("An input or output that would close a loop is refused, and says why",
+          "[engine][TRK-27]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    project.set_track_output(tracks.kick, AudioOutput::to_track(tracks.bass));
+    CHECK(project.loop_of_output(tracks.kick, AudioOutput::to_track(tracks.bass)).empty());
+    CHECK(project.loop_of_input(tracks.kick, tracks.drums).empty());
+
+    // kick goes to bass, so bass cannot go to kick, nor be kick's input.
+    CHECK(project.loop_of_output(tracks.bass, AudioOutput::to_track(tracks.kick))
+          == std::vector{tracks.bass, tracks.kick});
+    CHECK(project.loop_of_input(tracks.kick, tracks.bass)
+          == std::vector{tracks.bass, tracks.kick});
+    CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.kick)),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.kick, tracks.bass), std::invalid_argument);
+    CHECK(project.track(tracks.bass).audio_output == AudioOutput{});
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{});
+
+    // A Group's sound is what it holds: what goes into it cannot take it in.
+    project.set_track_output(tracks.kick, AudioOutput{});
+    project.set_track_input(tracks.bass, tracks.drums);
+    CHECK_THROWS_AS(project.set_track_group(tracks.bass, tracks.drums), std::invalid_argument);
+    // A new Group goes where the first track is, in Drums.
+    const TrackId pad = project.add_audio_track("pad");
+    project.set_track_input(pad, tracks.drums);
+    CHECK_THROWS_AS(project.group_tracks({tracks.snare, pad}, "All"), std::invalid_argument);
+    CHECK_FALSE(project.track(pad).group);
+    CHECK(project.track(tracks.snare).group == tracks.drums);
+    CHECK(project.tracks().size() == 6);
+    // Where the first track is not in a Group, nor is the new Group.
+    CHECK(project.track(project.group_tracks({tracks.bass, pad}, "Both")).group == std::nullopt);
+    project.ungroup(project.track(tracks.bass).group.value());
+    project.remove_track(pad);
+    project.set_track_group(tracks.kick, tracks.drums);
+    CHECK(project.loop_of_output(tracks.bass, AudioOutput::to_track(tracks.kick))
+          == std::vector{tracks.bass, tracks.kick, tracks.drums});
+    CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.kick)),
+                    std::invalid_argument);
+    // One with an output of its own adds nothing to its Group.
+    project.set_track_output(tracks.kick, AudioOutput::sends_only());
+    project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.kick));
+    CHECK(project.loop_of_output(tracks.kick, AudioOutput{})
+          == std::vector{tracks.kick, tracks.drums, tracks.bass});
+    CHECK_THROWS_AS(project.set_track_output(tracks.kick, AudioOutput{}), std::invalid_argument);
+
+    // Sends may close loops (SEND-6).
+    project.set_send_level(tracks.kick, tracks.echo, -6.0);
+    CHECK(project.loop_of_output(tracks.echo, AudioOutput::to_track(tracks.kick)).empty());
+    project.set_track_output(tracks.echo, AudioOutput::to_track(tracks.kick));
+    CHECK(project.loop_of_input(tracks.kick, tracks.echo).empty());
+
+    CHECK_THROWS_AS((void)project.loop_of_input(tracks.bass, TrackId{999}), std::out_of_range);
+}
+
+TEST_CASE("What is removed is taken out of the outputs and inputs it was in",
+          "[engine][TRK-20][TRK-23][GRP-2]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    project.set_track_output(tracks.kick, AudioOutput::to_track(tracks.bass));
+    project.set_track_input(tracks.kick, tracks.snare, TapPoint::before_effects);
+    project.remove_track(tracks.bass);
+    CHECK(project.track(tracks.kick).audio_output == AudioOutput{});
+    CHECK(project.track(tracks.kick).audio_input.track == tracks.snare);
+    project.remove_track(tracks.drums); // and snare in it
+    CHECK_FALSE(project.track(tracks.kick).audio_input.track);
+    CHECK(project.track(tracks.kick).audio_input.tap == TapPoint::before_effects);
+
+    Tracks again;
+    again.project.set_track_input(again.kick, again.drums);
+    again.project.ungroup(again.drums);
+    CHECK_FALSE(again.project.track(again.kick).audio_input.track);
+}
+
+TEST_CASE("Undo puts a track's input back", "[engine][TRK-23][PRJ-30]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    const ProjectSnapshot before = project.snapshot();
+    project.set_track_input(tracks.kick, tracks.bass, TapPoint::after_strip);
+    project.set_input_monitor(tracks.kick, false);
+    const ProjectSnapshot after = project.snapshot(&before);
+    project.restore(before);
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{});
+    project.restore(after);
+    CHECK(project.track(tracks.kick).audio_input
+          == AudioInput{.track = tracks.bass, .tap = TapPoint::after_strip, .monitor = false});
+}
+
+TEST_CASE("A document with an input or output that makes no sense is refused",
+          "[engine][TRK-20][TRK-23][TRK-27]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    project.set_track_input(tracks.kick, tracks.bass, TapPoint::after_strip);
+    const std::string document = project_document(project);
+    const std::string written =
+        R"("audio_input": {"track": )" + std::to_string(static_cast<std::uint64_t>(tracks.bass))
+        + R"(, "tap": "after_strip", "monitor": true})";
+    const std::size_t at = document.find(written);
+    REQUIRE(at != std::string::npos);
+    const auto with = [&](const std::string& routes) {
+        std::string changed = document;
+        changed.replace(at, written.size(), routes);
+        return changed;
+    };
+    const auto refused = [&](const std::string& routes, const std::string& why) {
+        CHECK_THROWS_MATCHES(read_project_document(with(routes), project.folder()),
+                             std::runtime_error, MessageMatches(ContainsSubstring(why)));
+    };
+    const std::string bass = std::to_string(static_cast<std::uint64_t>(tracks.bass));
+    const std::string kick = std::to_string(static_cast<std::uint64_t>(tracks.kick));
+    const std::string snare = std::to_string(static_cast<std::uint64_t>(tracks.snare));
+    refused(R"("audio_input": {"track": 999, "tap": "after_strip", "monitor": true})",
+            "there is no track 999");
+    refused(R"("audio_input": {"track": )" + kick + R"(, "tap": "after_strip", "monitor": true})",
+            "an input takes another track");
+    refused(R"("audio_input": {"track": )" + bass + R"(, "tap": "later", "monitor": true})",
+            R"("before_effects", "after_effects" or "after_strip")");
+    refused(R"("audio_output": {"to": "track", "track": )" + snare + "}",
+            "an output to a track goes to an Audio Track");
+    refused(R"("audio_output": {"to": "track", "track": )" + kick + "}",
+            "an output to a track goes to an Audio Track");
+    refused(R"("audio_output": {"to": "track", "track": )" + bass
+                + R"(}, "audio_input": {"track": )" + bass
+                + R"(, "tap": "after_strip", "monitor": true})",
+            "closes a loop");
+    CHECK(reopened(project).track(tracks.kick).audio_input
+          == project.track(tracks.kick).audio_input);
+}

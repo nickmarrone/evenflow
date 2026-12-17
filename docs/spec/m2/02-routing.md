@@ -19,7 +19,7 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 - **SEND-3** A Send has a *level* from −inf to 0 dB, default −inf *(proposed)*. The level is a Destination, with the travel of a volume fader scaled to end at 0 dB ([MIX-8](../m1/05-tracks-and-mixer.md)).
 - **SEND-4** Each Send is *post-fader* (default) or *pre-fader*. Post-fader takes the signal after the track's volume and pan, pre-fader after its chain and before both.
 - **SEND-5** A track that is muted, or silent because another is soloed, sends nothing, pre-fader or post-fader *(proposed)*.
-- **SEND-6** A Return may send to another Return, to an earlier one or to itself. Where Sends close a loop, the signal goes round it one audio block later, at the Send that closes it. Which one that is depends only on the order of the Returns, not on when they were made *(proposed)*.
+- **SEND-6** A Return may send to another Return, to an earlier one or to itself. Where Sends close a loop, the signal goes round it one audio block later, at the Send that closes it. Which one that is depends only on the order of the Returns, not on when they were made *(proposed)*. A Send can also close a loop through an Audio Track that takes in what the Return goes to; of several such Sends, the one that closes it is the last in the order of the tracks *(proposed)*.
 - **SEND-7** A Send at −inf that nothing modulates costs nothing, and closes no loop.
 - **SIG-5** A device or a loop that puts out something that is not a number, or is infinite, has that block replaced by silence, is reset, and is named in the status area *(proposed)*. A loop counts as infinite above 300 dB, which only one that grows without end reaches, and everything its sound goes on to, up to Main, is reset with it, so that nothing of it is heard later *(proposed)*. Other finite levels are never limited ([SIG-2](../m1/01-engine-and-audio-io.md)). Such samples in an audio file are read as silence *(proposed)*.
 
@@ -30,7 +30,7 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
   - every track on the way from a soloed one to its hardware output or Main: the Groups around it, the tracks it goes to, the Returns it sends to;
   - if a Group is soloed, every track in it;
   - if a Return is soloed, every track that sends to it, through those Sends only.
-- **MIX-11** A Return or a Group heard only because it is on the way carries only what comes from the soloed tracks. This holds too where it goes on to a soloed Return: that Return gets from it only what comes from the soloed tracks *(proposed)*.
+- **MIX-11** A Return or a Group heard only because it is on the way carries only what comes from the soloed tracks. This holds too where it goes on to a soloed Return: that Return gets from it only what comes from the soloed tracks *(proposed)*. An Audio Track that is only on the way from a soloed one is heard without its clip *(proposed)*.
 - **MIX-12** Soloing never changes a sidechain: a track that is silent because another is soloed still drives the effects that listen to it (SIDE-4). Muting does not change one either unless it listens after the strip *(proposed)*.
 - **MIX-13** A modified click on a Return's solo makes it *solo safe*: it is never silenced by another track's solo. Off by default; saved with the Project *(proposed)*. It goes on putting out what it still holds, such as the rest of an echo, and what solo-safe Returns send to each other; a track silent because another is soloed sends nothing to it (SEND-5) *(proposed)*.
 
@@ -46,11 +46,11 @@ This adds to [Tracks and mixer](../m1/05-tracks-and-mixer.md).
 
 ## Where a track's audio comes from
 
-- **TRK-23** An Audio Track may have an *input*: another track, at a tap point, or an extra output of a plugin (PLG-60). The tracks whose output it is are added to it. The input runs through the track's chain together with the track's clip.
-- **TRK-24** The tap points of a track are: *before effects* (an Audio Track's clip and input; a MIDI Track's Instrument), *after effects* (after the chain, before volume and pan; default) and *after the strip* (what the track sends on). Taking a signal at a tap point changes nothing for the track it is taken from.
-- **TRK-25** An Audio Track's input has a monitor switch, on by default. While it is off the input is not heard *(proposed)*. Hardware inputs and recording come in milestone 4.
+- **TRK-23** An Audio Track may have an *input*: another track, at a tap point, or an extra output of a plugin (PLG-60). The tracks whose output it is are added to it. The input runs through the track's chain together with the track's clip. When the track it takes is deleted, it takes none; the tracks whose output was a deleted Audio Track go to Main or their Group again, or to their Sends only where that would close a loop *(proposed)*.
+- **TRK-24** The tap points of a track are: *before effects* (an Audio Track's clip and input; a MIDI Track's Instrument), *after effects* (after the chain, before volume and pan; default) and *after the strip* (what the track sends on). Taking a signal at a tap point changes nothing for the track it is taken from. A Group's or Return's sound *before effects* is what it takes in *(proposed)*. A mute is heard only after the strip, as with a sidechain (MIX-12); solo applies at every tap point, as to a Send (SEND-5) *(proposed)*.
+- **TRK-25** An Audio Track's input has a monitor switch, on by default. While it is off the input is not heard *(proposed)*, nor are the tracks whose output it is *(proposed)*. Hardware inputs and recording come in milestone 4.
 - **TRK-26** A MIDI Track may take its notes from another MIDI Track, before or after that track's MIDI effects, and may send its notes to the Instrument of another MIDI Track on a channel from 1 to 16. The second is how several tracks play one multi-timbral plugin.
-- **TRK-27** An input or output that would close a loop is not offered, and says why. Only Sends (SEND-6) and sidechains (SIDE-5) may close loops *(proposed)*.
+- **TRK-27** An input or output that would close a loop is not offered, and says why: it is listed with the tracks that the loop would go through, and cannot be chosen *(proposed)*. Only Sends (SEND-6) and sidechains (SIDE-5) may close loops *(proposed)*.
 
 ## Plugins with several outputs
 

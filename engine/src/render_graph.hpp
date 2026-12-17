@@ -231,13 +231,13 @@ private:
         EVENFLOW_REALTIME;
 };
 
-// Where a track's sound goes (TRK-20): into the Group it is in, Main, a hardware
+// Where a track's sound goes (TRK-20): into the Group it is in, an Audio Track, Main, a hardware
 // output of the device, known by its first channel, or nowhere: to its Sends only,
 // or to a hardware output the device lacks (TRK-22).
 struct WayOut {
-    enum class To : std::uint8_t { main, group, hardware, nowhere };
+    enum class To : std::uint8_t { main, track, hardware, nowhere };
     To to = To::main;
-    TrackId group{};           // the Group's, if it goes to one
+    TrackId track{};           // the Group or Audio Track, if it goes to one
     std::uint32_t channel = 0; // the hardware output's left channel, if it goes to one
 
     friend bool operator==(const WayOut&, const WayOut&) = default;
@@ -258,6 +258,10 @@ struct TrackPlaying {
     // much of it has moved since: 0 to 1. Settled at any other time.
     WayOut former_output;
     GainRamp moved;
+    // How much is heard of what an Audio Track takes in, by its monitor (TRK-25), and of
+    // its clip, which is silent while the track only carries what is soloed (MIX-10).
+    GainRamp input_share;
+    GainRamp clip_share;
     // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
@@ -286,6 +290,12 @@ struct TrackBlock {
     const double* tap_right = nullptr;
     std::vector<double> early_left;
     std::vector<double> early_right;
+    // The same before its effects, if anything takes it there (MixPlace::dry_taken).
+    std::vector<double> dry_left;
+    std::vector<double> dry_right;
+    // Scratch: what an Audio Track takes in, while its monitor changes or is off.
+    std::vector<double> in_left;
+    std::vector<double> in_right;
     // While the track moves from one sum to another (TrackPlaying::moved): how much
     // of it has, for each frame.
     bool moving = false;
@@ -302,6 +312,8 @@ struct TrackBlock {
     bool to_solo = false;
     // Whether solo lets what it puts out go on to its Group or Main.
     bool output_open = true;
+    // Whether solo lets an Audio Track's clip be heard, not only what it takes in.
+    bool clip_open = true;
 };
 
 struct TrackNode {
@@ -309,9 +321,11 @@ struct TrackNode {
     TrackKind kind = TrackKind::audio;
     // The Group it is in, in the same graph: null if in none.
     TrackNode* group = nullptr;
-    // Where its sound goes, and the Group that is, if it is one: null otherwise.
+    // Where its sound goes, and the track that is, if it is one: null otherwise.
     WayOut output;
-    TrackNode* output_group = nullptr;
+    TrackNode* output_track = nullptr;
+    // Whether what an Audio Track takes in is heard (TRK-25).
+    bool input_monitor = true;
     std::vector<ClipNode> clips;
     // Where a MIDI Track sends its notes (TRK-12).
     MidiDestination midi_destination;
@@ -333,7 +347,8 @@ struct TrackNode {
     DestinationValues::Index mute = 0;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
     MixerSettings mixer;
-    // Its Sends, in the order of the Returns: only those in use (SEND-7).
+    // Its Sends, in the order of the Returns: only those in use (SEND-7). Then what
+    // Audio Tracks take in from it (TRK-23).
     std::vector<SendNode> sends;
 
     TrackPlaying playing;
@@ -341,9 +356,10 @@ struct TrackNode {
     StripGains strip;
     TrackBlock block;
     MixPlace place;
-    // How many frames late the sound is that it starts from: what a Group or a Return
-    // takes in (LAT-1).
+    // How many frames late the sound is that it starts from: what it takes in (LAT-1).
     std::size_t input_latency = 0;
+    // Makes an Audio Track's clip as late as that.
+    DelayLine<2> clip_delay;
     // Holds the track's sound back until it is as late as all that goes into the
     // same sum (LAT-1).
     DelayLine<2> delay;
@@ -373,8 +389,8 @@ struct TrackNode {
     {
         return {.let = open && !leaving, .ramp_frames = block.ramp_frames};
     }
-    // Audio thread: whether it has a sound to start from in this block: what a Group
-    // or a Return takes in, or clips.
+    // Audio thread: whether it has a sound to start from in this block: what it
+    // takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
     // Audio thread: whether a Send still holds some of its sound back.
     [[nodiscard]] bool sends_wait() const noexcept EVENFLOW_REALTIME
@@ -383,10 +399,12 @@ struct TrackNode {
             return !send.delay.drained();
         });
     }
-    // Audio thread: marks it as `heard_broken`, and all that its Sends lead to.
+    // Audio thread: marks it as `heard_broken`, and all that its sound goes on to.
     void spread_broken() noexcept EVENFLOW_REALTIME;
     // Audio thread: its chain and its delays forget what they heard.
     void forget_sound() noexcept EVENFLOW_REALTIME;
+    // Audio thread: sets out for what monitor and solo let of that be heard.
+    void aim_shares() noexcept EVENFLOW_REALTIME;
     // Audio thread: puts that into its block.
     void render_sound(std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
@@ -630,7 +648,10 @@ public:
     // Audio thread, after that: finds out which ways through the mix stay open, from
     // each track to what it goes into and to the Returns it sends to (MIX-10).
     // `any_solo` is the answer for the graph in play; without it, all do.
-    void follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME;
+    // Gains change over `ramp_frames` frames in this block, those of a track that leaves
+    // over `fade_frames`.
+    void follow_solo(bool any_solo, std::size_t fade_frames,
+                     std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // After a block: what its tracks' clips left to do before the next, as
     // TrackPlayer::steps_left().
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
@@ -685,12 +706,11 @@ public:
     // `first` on of every track of `stage`, in parallel on `bus.pool` (none: on this
     // thread), and works out what its strip's volume, pan, mute and solo make of
     // them. What they go into adds them after that (add_inputs()); nothing is
-    // limited (SIG-2). Gains change over `ramp_frames` frames. Each track's level,
+    // limited (SIG-2). Gains change over the frames follow_solo() got. Each track's level,
     // as it adds to the sum, is measured and published (MIX-5). `frames` is at
     // most what reserve_block() made room for.
     void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
-                    std::size_t fade_frames, std::size_t ramp_frames,
-                    double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                    std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // Audio thread, once every stage has rendered: takes what goes round each loop of
     // Sends, for a block to come (SEND-6). Returns whether one got too loud (SIG-5). All
     // that its sound went into is then to forget it: for that, once every graph has
@@ -726,11 +746,26 @@ public:
     {
         return {.left = left,
                 .right = right,
+                .dry_left = nullptr,
+                .dry_right = nullptr,
                 .first = first,
                 .frames = frames,
                 .fade_frames = fade_frames,
                 .values = &destinations_,
                 .time = modulation_time_};
+    }
+    // The same of one of its tracks, from what that started with.
+    [[nodiscard]] ChainBlock chain_block(TrackNode& track, std::size_t first, std::size_t frames,
+                                         std::size_t fade_frames) const noexcept EVENFLOW_REALTIME
+    {
+        TrackBlock& own = track.block;
+        ChainBlock block =
+            chain_block(own.out_left.data(), own.out_right.data(), first, frames, fade_frames);
+        if (track.place.dry_taken) {
+            block.dry_left = own.dry_left.data();
+            block.dry_right = own.dry_right.data();
+        }
+        return block;
     }
 
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the

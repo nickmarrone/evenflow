@@ -90,6 +90,36 @@ double checked_volume(double volume_db)
     return checked_level(volume_db, MixerStrip::max_volume_db);
 }
 
+// An Audio Track, which may have an input (TRK-23); throws for another kind.
+Track& with_input(std::vector<Track>& tracks, TrackId id)
+{
+    Track& found = find_track(tracks, id);
+    if (found.kind != TrackKind::audio) {
+        throw std::invalid_argument("Project: only an Audio Track has an input");
+    }
+    return found;
+}
+
+// Where the sound of `track` goes on to, if it is in `group`: by its output to that
+// Group or to an Audio Track (TRK-20), and by the inputs of the Audio Tracks that take
+// it (TRK-23). Not by its Sends, which may close loops (SEND-6).
+std::vector<TrackId> ways_from(const std::vector<Track>& tracks, const Track& track,
+                               std::optional<TrackId> group)
+{
+    std::vector<TrackId> next;
+    if (track.audio_output.kind == AudioOutput::Kind::main_or_group && group) {
+        next.push_back(*group);
+    } else if (track.audio_output.kind == AudioOutput::Kind::track) {
+        next.push_back(track.audio_output.track);
+    }
+    for (const Track& other : tracks) {
+        if (other.audio_input.track == track.id) {
+            next.push_back(other.id);
+        }
+    }
+    return next;
+}
+
 // The Send of `track` to the Return `to`, const or not.
 template <typename SomeTrack>
 auto& find_send(SomeTrack& track, TrackId to)
@@ -167,7 +197,142 @@ void Project::set_track_output(TrackId track, AudioOutput output)
     if (output.kind != AudioOutput::Kind::hardware) {
         output.hardware.clear();
     }
+    if (output.kind != AudioOutput::Kind::track) {
+        output.track = {};
+    } else if (output.track == track
+               || find_track(tracks_, output.track).kind != TrackKind::audio) {
+        throw std::invalid_argument("Project: an output to a track goes to another Audio Track");
+    }
+    if (!loop_of_output(track, output).empty()) {
+        throw std::invalid_argument("Project: the track's sound would come back to it");
+    }
     target.audio_output = std::move(output);
+}
+
+void Project::set_track_input(TrackId track, std::optional<TrackId> from, TapPoint tap)
+{
+    Track& target = with_input(tracks_, track);
+    if (from && *from == track) {
+        throw std::invalid_argument("Project: an input takes another track");
+    }
+    if (from && !loop_of_input(track, *from).empty()) {
+        throw std::invalid_argument("Project: the track's sound would come back to it");
+    }
+    target.audio_input.track = from;
+    target.audio_input.tap = tap;
+}
+
+void Project::set_input_monitor(TrackId track, bool monitor)
+{
+    with_input(tracks_, track).audio_input.monitor = monitor;
+}
+
+std::vector<TrackId> Project::loop_of_output(TrackId track, const AudioOutput& output) const
+{
+    const Track& from = find_track(tracks_, track);
+    std::optional<TrackId> to;
+    if (output.kind == AudioOutput::Kind::main_or_group) {
+        to = from.group;
+    } else if (output.kind == AudioOutput::Kind::track) {
+        to = output.track;
+    }
+    std::vector<TrackId> loop = to ? way_between(*to, track) : std::vector<TrackId>{};
+    if (!loop.empty()) {
+        loop.insert(loop.begin(), track);
+    }
+    return loop;
+}
+
+std::vector<TrackId> Project::loop_of_input(TrackId track, TrackId from) const
+{
+    (void)find_track(tracks_, from);
+    std::vector<TrackId> loop = way_between(track, from);
+    if (!loop.empty()) {
+        loop.insert(loop.begin(), from);
+    }
+    return loop;
+}
+
+std::vector<TrackId> Project::way_between(TrackId from, TrackId to,
+                                          const std::vector<TrackId>& moved,
+                                          std::optional<TrackId> into) const
+{
+    // Each track found, and where in this list the one it was found from is.
+    std::vector<std::pair<TrackId, std::size_t>> found{{from, 0}};
+    for (std::size_t n = 0; n < found.size(); ++n) {
+        const Track& track = find_track(tracks_, found[n].first);
+        const bool is_moved = std::ranges::find(moved, track.id) != moved.end();
+        for (const TrackId next : ways_from(tracks_, track, is_moved ? into : track.group)) {
+            if (next == to) {
+                std::vector<TrackId> way{found[n].first};
+                for (std::size_t at = n; at != 0;) {
+                    at = found[at].second;
+                    way.push_back(found[at].first);
+                }
+                std::ranges::reverse(way);
+                return way;
+            }
+            if (std::ranges::find(found, next, &std::pair<TrackId, std::size_t>::first)
+                == found.end()) {
+                found.emplace_back(next, n);
+            }
+        }
+    }
+    return {};
+}
+
+bool Project::has_loop() const
+{
+    // Takes away the tracks that nothing left goes into, as long as there are any: a
+    // track left over is in a loop, or after one.
+    std::vector<std::vector<std::size_t>> next(tracks_.size());
+    std::vector<std::size_t> into(tracks_.size(), 0);
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        for (const TrackId to : ways_from(tracks_, tracks_[n], tracks_[n].group)) {
+            const std::size_t at = position_of(to);
+            next[n].push_back(at);
+            ++into[at];
+        }
+    }
+    std::vector<std::size_t> loose;
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        if (into[n] == 0) {
+            loose.push_back(n);
+        }
+    }
+    std::size_t taken = 0;
+    while (!loose.empty()) {
+        const std::size_t n = loose.back();
+        loose.pop_back();
+        ++taken;
+        for (const std::size_t at : next[n]) {
+            if (--into[at] == 0) {
+                loose.push_back(at);
+            }
+        }
+    }
+    return taken != tracks_.size();
+}
+
+void Project::drop_loose_routes()
+{
+    const auto gone = [this](TrackId id) {
+        return std::ranges::find(tracks_, id, &Track::id) == tracks_.end();
+    };
+    for (Track& track : tracks_) {
+        if (track.audio_input.track && gone(*track.audio_input.track)) {
+            track.audio_input.track.reset();
+        }
+    }
+    // Back to Main or its Group, one at a time, unless its sound would come back to it
+    // from there.
+    for (Track& track : tracks_) {
+        if (track.audio_output.kind == AudioOutput::Kind::track
+            && gone(track.audio_output.track)) {
+            track.audio_output = loop_of_output(track.id, {}).empty() ? AudioOutput{}
+                                                                      : AudioOutput::sends_only();
+        }
+    }
 }
 
 void Project::set_solo_safe(TrackId track, bool solo_safe)
@@ -375,6 +540,10 @@ void Project::place_tracks(const std::vector<TrackId>& tracks, std::optional<Tra
     if (before && tracks_[position_of(*before)].group != group) {
         throw std::invalid_argument("Project: the track to go before is in another Group");
     }
+    // Into the Group, the sound of what moves must not come back to it (TRK-27).
+    if (group && !way_between(*group, *group, moved, group).empty()) {
+        throw std::invalid_argument("Project: the track's sound would come back to it");
+    }
     // One that moves itself marks the place of the next that stays.
     while (before && std::ranges::find(moved, *before) != moved.end()) {
         const std::size_t next = track_end(position_of(*before));
@@ -405,6 +574,11 @@ TrackId Project::group_tracks(const std::vector<TrackId>& tracks, std::string na
         throw std::invalid_argument("Project: a Return is in no Group");
     }
     const TrackId first = held.front();
+    // The new Group goes where the first is, so all goes there as if it were not.
+    const std::optional<TrackId> around = tracks_[position_of(first)].group;
+    if (around && !way_between(*around, *around, held, around).empty()) {
+        throw std::invalid_argument("Project: the track's sound would come back to it");
+    }
     const TrackId group = add_group(std::move(name));
     place_tracks({group}, tracks_[position_of(first)].group, first);
     place_tracks(held, group, std::nullopt);
@@ -424,6 +598,7 @@ void Project::ungroup(TrackId group)
         }
     }
     tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(position));
+    drop_loose_routes();
     drop_loose_amounts();
 }
 
@@ -471,7 +646,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                          .midi_input = {},
                          .modulators = {},
                          .sends = {},
-                         .audio_output = {}});
+                         .audio_output = {},
+                         .audio_input = {}});
     arrange_sends();
     return id;
 }
@@ -496,6 +672,7 @@ void Project::remove_track(TrackId track)
     tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
                   tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(from)));
     arrange_sends();
+    drop_loose_routes();
     drop_loose_amounts();
 }
 
@@ -2023,7 +2200,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators, sends, audio_output] = track;
+                 modulators, sends, audio_output, audio_input] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -2037,7 +2214,8 @@ Track head_of(const Track& track)
                  .midi_input = midi_input,
                  .modulators = modulators,
                  .sends = sends,
-                 .audio_output = audio_output};
+                 .audio_output = audio_output,
+                 .audio_input = audio_input};
 }
 
 // The id of the clip in the Slot, if it holds one.

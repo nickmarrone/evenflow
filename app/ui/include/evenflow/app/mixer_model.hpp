@@ -52,6 +52,21 @@ public:
         // False while the chosen hardware output is not one of them: the track
         // is silent, and the choice is kept for when it is back.
         bool found = true;
+        // The name of the Audio Track it goes to, if it is to one.
+        std::string track;
+    };
+    // What an Audio Track takes in (TRK-23), and the name of the track it is from:
+    // empty if none.
+    struct InputView {
+        engine::AudioInput chosen;
+        std::string from;
+    };
+    // A track that could be an input or output of another. One that would close a loop
+    // is not to be offered: `loop` then says which, and is empty otherwise (TRK-27).
+    struct TrackChoice {
+        engine::TrackId id{};
+        std::string name;
+        std::string loop;
     };
     // How one strip looks.
     struct StripView {
@@ -79,6 +94,8 @@ public:
         // One to each Return, in their order (SEND-2).
         std::vector<SendView> sends;
         OutputView output;
+        // Empty for a track that takes none.
+        std::optional<InputView> input;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -106,8 +123,18 @@ public:
     // Pan from -1 to +1 (MIX-2). Like the mute, it stays while driven.
     void set_pan(std::size_t track, double pan, Gesture gesture = {});
     void set_mute(std::size_t track, bool mute);
-    // Where the track's audio goes (TRK-20). It takes a new render graph.
+    // Where the track's audio goes (TRK-20). It takes a new render graph. An output
+    // that is not to be offered any more changes nothing, and the same goes for an input.
     void set_output(std::size_t track, engine::AudioOutput output);
+    // The Audio Tracks it could go to, and the loop that Main, or the Group it is in,
+    // would close.
+    [[nodiscard]] std::vector<TrackChoice> output_tracks(std::size_t track) const;
+    [[nodiscard]] std::string default_output_loop(std::size_t track) const;
+    // What an Audio Track takes in, and where it taps that (TRK-23, TRK-24), whether
+    // that is heard (TRK-25), and the tracks it could take.
+    void set_input(std::size_t track, std::optional<engine::TrackId> from, engine::TapPoint tap);
+    void set_input_monitor(std::size_t track, bool monitor);
+    [[nodiscard]] std::vector<TrackChoice> input_tracks(std::size_t track) const;
     // The Send to the Return `to` (SEND-3, SEND-4): its level in dB, at most 0,
     // which stays while driven, and whether it takes the signal before the
     // fader. Throw std::out_of_range if there is no such Return.
@@ -151,6 +178,8 @@ public:
 
 private:
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
+    // "A > B > A", for the tracks of a loop; empty if there are none.
+    [[nodiscard]] std::string loop_text(const std::vector<engine::TrackId>& loop) const;
     [[nodiscard]] OutputView output_of(const engine::Track& track) const;
 
     ProjectEditor& editor_;
