@@ -85,7 +85,7 @@ says "None:" and why.
 | An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
-| A track's delay (`<track> delay`) and its unit (`<track> delay unit`); `Delays` | A strip's delay is set in ms or samples, and hidden |
+| A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Delays` | A strip's delay is set in ms or samples, and hidden |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
