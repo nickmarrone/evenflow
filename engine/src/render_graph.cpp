@@ -111,7 +111,8 @@ bool RenderGraph::read_solo() noexcept EVENFLOW_REALTIME
     return any;
 }
 
-void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
+void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
+                              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
         track.block.from_solo = track.block.soloed;
@@ -128,10 +129,14 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
             if (!track.block.from_solo) {
                 continue;
             }
-            more = (track.output_group != nullptr && mark(track.output_group->block.from_solo))
-                   || more;
+            // An input that is not monitored is no way (TRK-25).
+            if (track.output_track != nullptr && track.output_track->input_monitor) {
+                more = mark(track.output_track->block.from_solo) || more;
+            }
             for (const SendNode& send : track.sends) {
-                more = mark(send.target->block.from_solo) || more;
+                if (send.target->input_monitor) {
+                    more = mark(send.target->block.from_solo) || more;
+                }
             }
         }
     }
@@ -143,9 +148,12 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
             if (track.block.from_solo || track.block.to_solo) {
                 continue;
             }
-            bool leads = track.output_group != nullptr && track.output_group->block.to_solo;
+            const auto is_way = [](const TrackNode& to) noexcept EVENFLOW_REALTIME {
+                return to.block.to_solo && to.input_monitor;
+            };
+            bool leads = track.output_track != nullptr && is_way(*track.output_track);
             for (const SendNode& send : track.sends) {
-                leads = leads || send.target->block.to_solo;
+                leads = leads || is_way(*send.target);
             }
             track.block.to_solo = leads;
             more = more || leads;
@@ -155,7 +163,11 @@ void RenderGraph::follow_solo(bool any_solo) noexcept EVENFLOW_REALTIME
         const bool all = !any_solo || track.block.from_solo;
         const bool safe = track.mixer.solo_safe.load(std::memory_order_relaxed);
         track.block.output_open =
-            all || (track.output_group != nullptr ? track.output_group->block.to_solo : safe);
+            all || (track.output_track != nullptr ? track.output_track->block.to_solo : safe);
+        track.block.ramp_frames = track.leaving ? fade_frames : ramp_frames;
+        // What is only on the way from a soloed track brings nothing of its own.
+        track.block.clip_open =
+            !any_solo || !track.block.from_solo || track.block.to_solo || safe;
         for (SendNode& send : track.sends) {
             // Solo-safe Returns go on sending to each other, or to themselves, so that
             // what is left in a loop of them does not stop short.
@@ -173,9 +185,18 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
         if (found[n] == to) {
             return true;
         }
-        for (const SendNode& send : find(found[n])->sends) {
-            if (!send.closes_loop && std::ranges::find(found, send.to) == found.end()) {
-                found.push_back(send.to);
+        const auto add = [&found](TrackId next) {
+            if (std::ranges::find(found, next) == found.end()) {
+                found.push_back(next);
+            }
+        };
+        const TrackNode& track = *find(found[n]);
+        if (track.output_track != nullptr) {
+            add(track.output_track->id);
+        }
+        for (const SendNode& send : track.sends) {
+            if (!send.closes_loop) {
+                add(send.to);
             }
         }
     }
@@ -184,12 +205,13 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
 
 void RenderGraph::find_loops()
 {
-    // Only Returns take in Sends. Their Sends are added one by one, in the order of
-    // the Returns, each unless it closes a loop with those before it.
+    // Outputs and inputs close none by themselves (TRK-27). The Sends are added one by
+    // one, in the order of the tracks, each unless it closes a loop with those and with
+    // the Sends before it.
     for (TrackNode& track : tracks_) {
         for (SendNode& send : track.sends) {
             send.target = find(send.to);
-            send.closes_loop = track.kind == TrackKind::return_track;
+            send.closes_loop = !send.is_input;
         }
     }
     for (TrackNode& track : tracks_) {
@@ -202,8 +224,8 @@ void RenderGraph::find_loops()
 void RenderGraph::compensate_latency()
 {
     // What a Group holds comes after it, so from the last track on, all that goes
-    // into one is known when its turn comes. A Return that sends to a later one
-    // takes another pass.
+    // into one is known when its turn comes. A Return that sends to a later one,
+    // or an Audio Track that takes in an earlier track, takes another pass.
     const auto arrive = [](std::size_t& into, std::size_t late) {
         const bool later = late > into;
         into = std::max(into, late);
@@ -216,8 +238,8 @@ void RenderGraph::compensate_latency()
             TrackNode& track = tracks_[n];
             const std::size_t late = track.input_latency + track.chain.reported_latency();
             switch (track.output.to) {
-            case WayOut::To::group:
-                changed = arrive(track.output_group->input_latency, late) || changed;
+            case WayOut::To::track:
+                changed = arrive(track.output_track->input_latency, late) || changed;
                 break;
             case WayOut::To::main:
                 changed = arrive(main_.input_latency, late) || changed;
@@ -232,7 +254,8 @@ void RenderGraph::compensate_latency()
             }
             for (const SendNode& send : track.sends) {
                 if (!send.closes_loop) {
-                    changed = arrive(send.target->input_latency, late) || changed;
+                    changed = arrive(send.target->input_latency, send.reported_tap(track))
+                              || changed;
                 }
             }
         }
@@ -252,8 +275,8 @@ void RenderGraph::compensate_latency()
     // How late each track's sound is where it goes.
     const auto arrives = [this](const TrackNode& track) {
         switch (track.output.to) {
-        case WayOut::To::group:
-            return track.output_group->input_latency;
+        case WayOut::To::track:
+            return track.output_track->input_latency;
         case WayOut::To::main:
             break;
         case WayOut::To::hardware:
@@ -265,6 +288,9 @@ void RenderGraph::compensate_latency()
     };
     for (TrackNode& track : tracks_) {
         const std::size_t late = arrives(track);
+        if (track.kind == TrackKind::audio) {
+            track.clip_delay.prepare(track.input_latency);
+        }
         track.delay.prepare(late - track.input_latency - track.chain.running_latency());
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
@@ -273,12 +299,16 @@ void RenderGraph::compensate_latency()
         }
         for (SendNode& send : track.sends) {
             // One that closes a loop is as late as the loop makes it (LAT-4).
-            const std::size_t tap = track.input_latency + track.chain.running_latency();
+            const std::size_t tap = send.running_tap(track);
             const std::size_t there = send.closes_loop ? tap : send.target->input_latency;
             send.delay.prepare(there - tap);
-            destinations_.set_lateness(send.level, there);
-            for (const DestinationValues::Index reading : send.strip_readings) {
-                destinations_.set_lateness(reading, there);
+            if (!send.is_input) {
+                destinations_.set_lateness(send.level, there);
+            }
+            if (send.uses_strip()) {
+                for (const DestinationValues::Index reading : send.strip_readings) {
+                    destinations_.set_lateness(reading, there);
+                }
             }
         }
         track.chain.set_lateness(destinations_, track.input_latency);
@@ -308,12 +338,18 @@ void TrackNode::spread_broken() noexcept EVENFLOW_REALTIME
             send.into->spread_broken();
         }
     }
+    for (const MixRoute* const route : {&place.output, &place.former_output}) {
+        if (route->to != nullptr && route->to->track != nullptr) {
+            route->to->track->spread_broken();
+        }
+    }
 }
 
 void TrackNode::forget_sound() noexcept EVENFLOW_REALTIME
 {
     chain.reset();
     delay.clear();
+    clip_delay.clear();
     for (SendNode& send : sends) {
         send.clear_delays();
     }
@@ -323,6 +359,7 @@ void RenderGraph::clear_delays() noexcept
 {
     for (TrackNode& track : tracks_) {
         track.delay.clear();
+        track.clip_delay.clear();
         for (SendNode& send : track.sends) {
             send.clear_delays();
         }
@@ -351,6 +388,10 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
             track.block.moved.assign(frames, 0.0);
             track.block.early_left.assign(frames, 0.0);
             track.block.early_right.assign(frames, 0.0);
+            track.block.dry_left.assign(frames, 0.0);
+            track.block.dry_right.assign(frames, 0.0);
+            track.block.in_left.assign(frames, 0.0);
+            track.block.in_right.assign(frames, 0.0);
         }
         track.strip.reserve_block(frames);
         for (SendNode& send : track.sends) {
@@ -453,7 +494,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         destinations_.set_base(track.mute,
                                track.mixer.mute.load(std::memory_order_relaxed) ? 1.0 : 0.0);
         for (const SendNode& send : track.sends) {
-            destinations_.set_base(send.level, send.gain.load(std::memory_order_relaxed));
+            if (!send.is_input) {
+                destinations_.set_base(send.level, send.gain.load(std::memory_order_relaxed));
+            }
         }
         track.chain.set_bases(destinations_);
     }
@@ -475,8 +518,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
                              std::size_t frames, std::size_t fade_frames,
-                             std::size_t ramp_frames, double ticks_per_frame) noexcept
-    EVENFLOW_REALTIME
+                             double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     // Each track on a thread of its own: its clips, its strip, its meter, into
     // its own buffers (RT-3).
@@ -490,7 +532,6 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 block.moved[n] = moved.next();
             }
         }
-        block.ramp_frames = track.leaving ? fade_frames : ramp_frames;
         const StripGains::Hearing hearing = track.hearing(block.output_open);
 
         track.playing.meter.configure(bus.meter_slot_frames);
@@ -513,7 +554,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             return;
         } else {
             track.render_sound(frames, fade_frames, ticks_per_frame);
-            track.chain.begin(chain_block(out_left, out_right, first, frames, fade_frames));
+            track.chain.begin(chain_block(track, first, frames, fade_frames));
             track.chain.finish();
         }
         block.tap_left = out_left;
@@ -596,9 +637,7 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
             track.render_sound(frames, fade_frames, ticks_per_frame);
-            track.chain.begin(chain_block(track.block.out_left.data(),
-                                          track.block.out_right.data(), first, frames,
-                                          fade_frames));
+            track.chain.begin(chain_block(track, first, frames, fade_frames));
         }
     };
     for_each_track(bus, tracks_, stage, begin);
@@ -607,23 +646,29 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
 
 bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
 {
-    switch (kind) {
-    case TrackKind::group: return takes_in_sound(place);
-    case TrackKind::return_track:
-        for (const SendNode* send = place.first_send; send != nullptr; send = send->next) {
-            if (send->sounds()) {
-                return true;
-            }
-        }
-        return false;
-    case TrackKind::audio:
-    case TrackKind::midi: break;
+    if (!playing.player.idle() || !clip_delay.drained() || takes_in_sound(place)) {
+        return true;
     }
-    return !playing.player.idle();
+    for (const SendNode* send = place.first_send; send != nullptr; send = send->next) {
+        if (send->sounds()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void TrackNode::aim_shares() noexcept EVENFLOW_REALTIME
+{
+    playing.input_share.set_target(input_monitor ? 1.0 : 0.0, block.ramp_frames);
+    playing.clip_share.set_target(block.clip_open ? 1.0 : 0.0, block.ramp_frames);
 }
 
 void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    aim_shares();
+    playing.input_share.advance(frames);
+    playing.clip_share.advance(frames);
+    clip_delay.skip(frames);
     for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
         send->skip(frames, fade_frames);
     }
@@ -636,17 +681,40 @@ void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
     double* const right = block.out_right.data();
     std::fill_n(left, frames, 0.0);
     std::fill_n(right, frames, 0.0);
-    switch (kind) {
-    case TrackKind::group: add_inputs(place, left, right, frames); break;
-    case TrackKind::return_track:
-        for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
-            send->add_to(left, right, frames, fade_frames);
-        }
-        break;
-    case TrackKind::audio:
-    case TrackKind::midi:
+    aim_shares();
+    const auto is_whole = [](const GainRamp& share) noexcept EVENFLOW_REALTIME {
+        return share.settled() && share.value() == 1.0;
+    };
+    if (!sums_tracks(kind)) {
         playing.player.render_audio(clips, left, right, frames, fade_frames, ticks_per_frame);
-        break;
+        clip_delay.process({left, right}, frames, fade_frames);
+        if (!is_whole(playing.clip_share)) {
+            for (std::size_t n = 0; n < frames; ++n) {
+                const double by = playing.clip_share.next();
+                left[n] *= by;
+                right[n] *= by;
+            }
+        }
+    }
+    const auto take_in = [&](double* to_left, double* to_right) noexcept EVENFLOW_REALTIME {
+        add_inputs(place, to_left, to_right, frames);
+        for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
+            send->add_to(to_left, to_right, frames, fade_frames);
+        }
+    };
+    if (is_whole(playing.input_share)) {
+        take_in(left, right);
+        return;
+    }
+    double* const in_left = block.in_left.data();
+    double* const in_right = block.in_right.data();
+    std::fill_n(in_left, frames, 0.0);
+    std::fill_n(in_right, frames, 0.0);
+    take_in(in_left, in_right);
+    for (std::size_t n = 0; n < frames; ++n) {
+        const double by = playing.input_share.next();
+        left[n] += by * in_left[n];
+        right[n] += by * in_right[n];
     }
 }
 
@@ -984,14 +1052,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             const auto found =
                 std::ranges::find(hardware, track.audio_output.hardware, &HardwareOutput::name);
             return found != hardware.end()
-                       ? WayOut{.to = WayOut::To::hardware, .group = {}, .channel = found->left}
-                       : WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
+                       ? WayOut{.to = WayOut::To::hardware, .track = {}, .channel = found->left}
+                       : WayOut{.to = WayOut::To::nowhere, .track = {}, .channel = 0};
         }
+        case AudioOutput::Kind::track:
+            return WayOut{.to = WayOut::To::track, .track = track.audio_output.track, .channel = 0};
         case AudioOutput::Kind::sends_only:
-        case AudioOutput::Kind::track: // Heard only once the Engine takes inputs.
-            return WayOut{.to = WayOut::To::nowhere, .group = {}, .channel = 0};
+            return WayOut{.to = WayOut::To::nowhere, .track = {}, .channel = 0};
         }
-        return group != nullptr ? WayOut{.to = WayOut::To::group, .group = group->id, .channel = 0}
+        return group != nullptr ? WayOut{.to = WayOut::To::track, .track = group->id, .channel = 0}
                                 : WayOut{};
     };
     for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
@@ -1042,25 +1111,45 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 sent_to.push_back(send.to);
             }
         }
-        node.sends = std::vector<SendNode>(sent_to.size());
-        for (std::size_t n = 0; n < sent_to.size(); ++n) {
-            SendNode& send = node.sends[n];
-            send.to = sent_to[n];
-            send.values = &destinations_;
-            send.level = destinations_.add(SendLevelDestination{track.id, send.to},
-                                           DestinationRange::send_level());
+        // The Audio Tracks that take it in (TRK-23).
+        std::vector<const Track*> takers;
+        for (const Track& taker : project.tracks()) {
+            if (taker.audio_input.track == track.id) {
+                takers.push_back(&taker);
+            }
+        }
+        // What the strip does, in the time of where it is heard.
+        const auto follow_strip = [&](SendNode& send) {
             const auto reading = static_cast<std::uint64_t>(send.to);
             send.strip_readings = {destinations_.add_reading(node.volume, reading),
                                    destinations_.add_reading(node.pan, reading),
                                    destinations_.add_reading(node.mute, reading)};
             const auto [volume, pan, mute] = send.strip_readings;
             send.strip.follow(destinations_, volume, pan, mute);
+        };
+        node.sends = std::vector<SendNode>(sent_to.size() + takers.size());
+        for (std::size_t n = 0; n < takers.size(); ++n) {
+            SendNode& input = node.sends[sent_to.size() + n];
+            input.to = takers[n]->id;
+            input.is_input = true;
+            input.tap = takers[n]->audio_input.tap;
+            if (input.uses_strip()) {
+                follow_strip(input);
+            }
+        }
+        for (std::size_t n = 0; n < sent_to.size(); ++n) {
+            SendNode& send = node.sends[n];
+            send.to = sent_to[n];
+            send.values = &destinations_;
+            send.level = destinations_.add(SendLevelDestination{track.id, send.to},
+                                           DestinationRange::send_level());
+            follow_strip(send);
         }
         node.kind = track.kind;
+        node.input_monitor = track.audio_input.monitor;
         // It comes earlier in the Project, so it is compiled by now.
         node.group = track.group ? find(*track.group) : nullptr;
         node.output = way_out(track, node.group);
-        node.output_group = node.output.to == WayOut::To::group ? node.group : nullptr;
         // A MIDI Track without an Instrument has no audio to put through an effect.
         const bool has_audio = track.kind != TrackKind::midi || track.instrument() != nullptr;
         // The chain, in order. Every kind of Device is compiled here: one that
@@ -1250,6 +1339,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
             main_.chain.add(*effect, sample_rate, destinations_);
         }
+    }
+    // An Audio Track can come after what goes into it, so once all are compiled.
+    for (TrackNode& node : tracks_) {
+        node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;
     }
     find_loops();
     compensate_latency();
@@ -1460,8 +1553,11 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
         return;
     }
     delay.take_over_from(old.delay);
+    clip_delay.take_over_from(old.clip_delay);
     for (SendNode& send : sends) {
-        const auto before = std::ranges::find(old.sends, send.to, &SendNode::to);
+        const auto before =
+            std::ranges::find_if(old.sends, [&send](const SendNode& other) noexcept
+                                                EVENFLOW_REALTIME { return send.same_way(other); });
         if (before != old.sends.end()) {
             send.take_over_from(*before, fade_frames);
         } else {
@@ -1512,13 +1608,18 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         }
     }
     // Tracks the edit removed fade out in the old graph: their clips do, and at
-    // the strip what comes after them, an Instrument, a Group's effects, what Sends
-    // still bring a Return, or sound that is late.
+    // the strip what comes after them, an Instrument, a Group's effects, what still
+    // comes into a Return or an Audio Track, or sound that is late.
     for (TrackNode& old : previous.tracks()) {
         const bool late = previous.main_.input_latency != 0
-                          || (old.output.to == WayOut::To::hardware && previous.latency_ != 0);
+                          || (previous.latency_ != 0
+                              && (old.output.to == WayOut::To::hardware || !old.sends.empty()));
+        const bool takes_in =
+            old.kind == TrackKind::return_track
+            || (old.kind == TrackKind::audio
+                && (old.place.first_input != nullptr || old.place.first_send != nullptr));
         const bool sounds_on = old.chain.notes() != nullptr || late
-                               || old.kind == TrackKind::return_track || old.chain.rings()
+                               || takes_in || old.chain.rings()
                                || (old.kind == TrackKind::group && old.chain.needs_rounds());
         if (sounds_on && find(old.id) == nullptr) {
             old.leaving = true;

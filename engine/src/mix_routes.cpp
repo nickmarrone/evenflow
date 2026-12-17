@@ -28,8 +28,8 @@ MixPlace* sum_of(std::span<RenderGraph* const> graphs, RenderGraph& own,
                  const WayOut& output) noexcept EVENFLOW_REALTIME
 {
     switch (output.to) {
-    case WayOut::To::group:
-        if (TrackNode* const found = current(graphs, own, output.group)) {
+    case WayOut::To::track:
+        if (TrackNode* const found = current(graphs, own, output.track)) {
             return &found->place;
         }
         break;
@@ -80,6 +80,9 @@ void connect_send(SendNode& send, std::span<RenderGraph* const> graphs, RenderGr
     MixPlace& place = into->place;
     (place.last_send != nullptr ? place.last_send->next : place.first_send) = &send;
     place.last_send = &send;
+    if (send.is_input && send.tap == TapPoint::before_effects) {
+        from->place.dry_taken = true;
+    }
 }
 
 // Makes every route. The stages are still to be found.
@@ -94,6 +97,7 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
         }
         for (TrackNode& track : graph->tracks()) {
             track.place = {};
+            track.place.track = &track;
             track.place.stage = sums_tracks(track.kind) ? 1 : 0;
         }
     }
@@ -114,18 +118,26 @@ void connect_all(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
     }
 }
 
-// Puts each Group and Return after all that goes into it. Returns false if there is
+// Whether it is there to sum others, or does.
+bool takes_in(const TrackNode& track) noexcept EVENFLOW_REALTIME
+{
+    return sums_tracks(track.kind) || track.place.first_input != nullptr
+           || track.place.first_send != nullptr;
+}
+
+// Puts each Group, Return and Audio Track with an input after all that goes into it. Returns false if there is
 // no such order, as something goes into itself.
 bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
 {
     std::size_t sums = 0;
     for (RenderGraph* const graph : graphs) {
         sums += static_cast<std::size_t>(std::ranges::count_if(
-            graph->tracks(), [](const TrackNode& track) { return sums_tracks(track.kind); }));
+            graph->tracks(),
+            [](const TrackNode& track) noexcept EVENFLOW_REALTIME { return takes_in(track); }));
     }
     // What is in a Group comes after it, so from the last track to the first one
-    // pass finds them all, and another that nothing changes. Sends and routes from
-    // one graph to another can take more, but not more than there are sums.
+    // pass finds them all, and another that nothing changes. Sends, inputs and routes
+    // from one graph to another can take more, but not more than there are sums.
     for (std::size_t pass = 0; pass <= sums + 1; ++pass) {
         bool changed = false;
         const auto put_after = [&changed](const MixPlace& from,
@@ -167,8 +179,8 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_f
     connect_all(graphs);
     if (!find_stages(graphs)) {
         // Two edits at once turned Groups inside out: one that still fades out of
-        // another now holds it; or the Sends between two Returns. Such tracks move,
-        // and the Sends that an edit took away stop, at once.
+        // another now holds it; or the Sends between two Returns, or the input of an
+        // Audio Track. Such tracks move, and the Sends and inputs that an edit took away stop, at once.
         constexpr std::size_t to_the_end = std::numeric_limits<std::size_t>::max();
         for (RenderGraph* const graph : graphs) {
             for (TrackNode& track : graph->tracks()) {
@@ -212,7 +224,7 @@ void add_inputs(const MixPlace& into, double* left, double* right, std::size_t f
             continue; // it has moved
         }
         // The gains are the strip's for a frame. While the track moves to another
-        // Group, each of the two gets its part.
+        // sum, each of the two gets its part.
         const auto add = [&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
             const double* const in_left = block.out_left.data();
             const double* const in_right = block.out_right.data();

@@ -148,6 +148,7 @@ add_executable(evenflow_tests
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
     engine/track_input_test.cpp
+    engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
@@ -163,6 +164,7 @@ add_executable(evenflow_tests
     plugins/crash_plugins_test.cpp
     plugins/recorder_log_test.cpp
     plugins/send_latency_test.cpp
+    plugins/track_input_latency_test.cpp
     plugins/group_effects_playback_test.cpp
     plugins/instrument_playback_test.cpp
     plugins/parameter_modulation_test.cpp
