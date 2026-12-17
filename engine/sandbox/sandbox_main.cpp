@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -185,6 +186,18 @@ public:
         return plugin_->list_parameters(first, filled, records, capacity);
     }
 
+    // What it calls its outputs after the first (PLG-60), as many as `names` takes.
+    std::uint32_t list_outputs(char (*names)[protocol::parameter_text_capacity],
+                               std::size_t capacity)
+    {
+        const std::vector<std::string> all = plugin_->further_outputs();
+        const std::size_t count = std::min(all.size(), capacity);
+        for (std::size_t n = 0; n < count; ++n) {
+            sandbox::copy_text(names[n], sizeof names[n], all[n]);
+        }
+        return static_cast<std::uint32_t>(count);
+    }
+
     // The plugin's state, in pieces (PRJ-13). The piece at `offset` goes to
     // `piece` (up to `capacity` bytes, `count` of them). The first piece,
     // offset 0, makes the plugin save and keeps what it wrote for the rest.
@@ -331,12 +344,21 @@ public:
     // with `events`, or writes silence if the plugin is not ready. With `reset`, the
     // plugin first forgets what it heard. If what it puts out is not finite, the block
     // is silent and the plugin is reset (SIG-5); returns whether that is so and was
-    // not in the block before.
+    // not in the block before. The outputs after the first that `wanted` has a bit for go
+    // to `further`, one after the other, and are silent when `out` is.
     bool process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const PluginEvent* events, std::uint32_t event_count, bool reset) noexcept
+                 const PluginEvent* events, std::uint32_t event_count, bool reset,
+                 std::uint32_t wanted, protocol::FurtherOutput* further) noexcept
     {
-        std::fill_n(out[0], frames, 0.0f);
-        std::fill_n(out[1], frames, 0.0f);
+        const auto silence = [&]() noexcept {
+            std::fill_n(out[0], frames, 0.0f);
+            std::fill_n(out[1], frames, 0.0f);
+            for (int n = 0; n < std::popcount(wanted); ++n) {
+                std::fill_n(further[n].channels[0], frames, 0.0f);
+                std::fill_n(further[n].channels[1], frames, 0.0f);
+            }
+        };
+        silence();
         if (!ready_.load(std::memory_order_acquire)) {
             return false;
         }
@@ -355,6 +377,11 @@ public:
         } else if (reset) {
             plugin_->reset();
         }
+        // So that what the plugin leaves alone is silent.
+        for_wanted(wanted, [&](sandbox::PluginInstance::Channels from, std::size_t) noexcept {
+            std::fill_n(from.left, frames, 0.0f);
+            std::fill_n(from.right, frames, 0.0f);
+        });
         if (!missed_.empty()) {
             // What it missed comes first, at the start of the block.
             const auto room = static_cast<std::uint32_t>(Sandbox::event_capacity - missed_.size());
@@ -367,15 +394,37 @@ public:
         }
         const bool was_broken = broken_;
         broken_ = !all_finite(out[0], frames) || !all_finite(out[1], frames);
+        for_wanted(wanted, [&](sandbox::PluginInstance::Channels from, std::size_t n) noexcept {
+            std::copy_n(from.left, frames, further[n].channels[0]);
+            std::copy_n(from.right, frames, further[n].channels[1]);
+            broken_ = broken_ || !all_finite(from.left, frames) || !all_finite(from.right, frames);
+        });
         if (broken_) {
-            std::fill_n(out[0], frames, 0.0f);
-            std::fill_n(out[1], frames, 0.0f);
+            silence();
             plugin_->reset();
         }
         return broken_ && !was_broken;
     }
 
 private:
+    // Calls `body` with each of the plugin's outputs after the first that `wanted` has a bit
+    // for, and which of those it is.
+    template <class Body>
+    void for_wanted(std::uint32_t wanted, Body&& body) noexcept
+    {
+        std::size_t place = 0;
+        for (std::size_t n = 0; n < Sandbox::further_outputs; ++n) {
+            if ((wanted >> n & 1u) == 0) {
+                continue;
+            }
+            if (const sandbox::PluginInstance::Channels from = plugin_->further_output(n);
+                from.left != nullptr) {
+                body(from, place);
+            }
+            ++place;
+        }
+    }
+
     // Keeps the events of a block the plugin cannot play because it is being
     // activated again, so that no note hangs and no parameter keeps an old
     // value: every note, and the last value of each parameter.
@@ -733,6 +782,10 @@ private:
                 instance_for(true).list_parameters(shared_.first_parameter, shared_.parameter_count,
                                                    shared_.parameters, protocol::parameter_batch);
             return;
+        case protocol::Command::list_outputs:
+            shared_.output_count =
+                instance_for(true).list_outputs(shared_.output_names, Sandbox::further_outputs);
+            return;
         case protocol::Command::save_state:
             shared_.state_available =
                 instance_for(true).save_state_piece(shared_.state_offset, shared_.state_total,
@@ -826,8 +879,14 @@ private:
                                   chained ? previous[1] : slot.input[1]};
             float* const out[2] = {slot.output[0], slot.output[1]};
             const std::uint32_t events = std::min(slot.event_count, Sandbox::event_capacity);
-            if (instances_[entry.slot]->process(frames, in, out, slot.events, events,
-                                                entry.reset != 0)) {
+            // Never outside the memory, whatever the engine says.
+            const auto further = static_cast<std::uint32_t>(std::popcount(entry.outputs));
+            const bool fits = further <= Sandbox::further_in_block
+                              && entry.further_at <= Sandbox::further_in_block - further;
+            if (instances_[entry.slot]->process(
+                    frames, in, out, slot.events, events, entry.reset != 0,
+                    fits ? entry.outputs : 0,
+                    shared_.further + (fits ? entry.further_at : 0))) {
                 shared_.broken[entry.slot].fetch_add(1, std::memory_order_release);
             }
             previous[0] = out[0];

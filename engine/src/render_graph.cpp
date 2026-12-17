@@ -1185,6 +1185,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             input.to = takers[n]->id;
             input.is_input = true;
             input.tap = takers[n]->audio_input.tap;
+            input.output = takers[n]->audio_input.output;
             if (input.uses_strip()) {
                 follow_strip(input);
             }
@@ -1267,6 +1268,12 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         for (const Device& device : track.devices) {
             std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock, add_effect},
                        device);
+        }
+        // What other tracks take of its plugins' further outputs (PLG-60).
+        for (const SendNode& send : node.sends) {
+            if (send.output) {
+                node.chain.take(*send.output);
+            }
         }
         // With an Instrument, the notes are for it alone (TRK-12).
         if (track.midi_output && !track.midi_output->track && track.instrument() == nullptr

@@ -54,7 +54,8 @@ struct Rig {
                          tp::plugin_bundle(tp::Format::clap, tp::spec_for(kind).slug),
                          tp::plugin_id(tp::Format::clap, kind), rate, frames);
         auto plugin = std::make_shared<HostedPlugin>(
-            boxes[box], slot, rate, static_cast<std::uint32_t>(frames), sandbox.parameters(slot));
+            boxes[box], slot, rate, static_cast<std::uint32_t>(frames), sandbox.parameters(slot),
+            sandbox.outputs(slot));
         REQUIRE(plugin->parameters().set(tp::param_gain, gain_db));
         return plugin;
     }

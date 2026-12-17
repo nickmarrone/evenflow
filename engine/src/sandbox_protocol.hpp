@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 8;
+inline constexpr std::uint32_t version = 9;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -81,6 +81,7 @@ enum class Command : std::uint32_t {
     activate,  // slot, sample_rate, max_frames
     unload,    // slot
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
+    list_outputs, // slot; reply: output_count, output_names
     save_state, // slot, state_offset; reply: state_available, state_total, state_count, state
     load_state, // slot, state_offset, state_total, state_count, state
     open_editor,  // slot, title, owner; one that is open is brought to the front
@@ -110,6 +111,10 @@ struct Entry {
     std::uint32_t slot = 0;
     std::uint32_t chained = 0; // nonzero: its input is the previous entry's output
     std::uint32_t reset = 0;   // nonzero: it forgets what it heard before this block
+    // Which of its outputs after the first are wanted, bit n for further output n, and
+    // where they go: the first of them to further[further_at], the next to the one after.
+    std::uint32_t outputs = 0;
+    std::uint32_t further_at = 0;
 };
 
 // What one plugin instance gets and gives in a block.
@@ -118,6 +123,11 @@ struct SlotMemory {
     float output[2][Sandbox::max_block_frames];
     std::uint32_t event_count;
     PluginEvent events[Sandbox::event_capacity];
+};
+
+// An output of a plugin after its first, in a block.
+struct FurtherOutput {
+    float channels[2][Sandbox::max_block_frames];
 };
 
 // Names the signals by (Windows); POSIX keeps them in the memory itself.
@@ -163,6 +173,10 @@ struct Sandbox::Shared {
     std::uint32_t parameter_total;                    // list_parameters: all the plugin has
     std::uint32_t parameter_count;                    // list_parameters: how many are in `parameters`
     sandbox_protocol::ParameterRecord parameters[sandbox_protocol::parameter_batch];
+    // list_outputs: how many outputs the plugin has after its first, and what it calls
+    // them (each ends with a 0).
+    std::uint32_t output_count;
+    char output_names[Sandbox::further_outputs][sandbox_protocol::parameter_text_capacity];
     // save_state and load_state: one piece of a plugin's state, state_count
     // bytes of the state_total that begin at state_offset. A save asks for the
     // piece at state_offset (0 makes the plugin save, the rest are served from
@@ -206,6 +220,8 @@ struct Sandbox::Shared {
     std::uint32_t entry_count;
     sandbox_protocol::Entry entries[Sandbox::slot_capacity];
     sandbox_protocol::SlotMemory slots[Sandbox::slot_capacity];
+    // Shared out among the plugins of a block that have further outputs wanted.
+    sandbox_protocol::FurtherOutput further[Sandbox::further_in_block];
 };
 
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free,

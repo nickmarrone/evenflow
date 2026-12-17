@@ -352,6 +352,15 @@ enum class TapPoint : std::uint8_t {
     after_strip,    // what it sends on, after its volume and pan
 };
 
+// A further audio output of a plugin (PLG-60): of those that do not go on through the
+// plugin's own track. Its first output does, so `number` counts from 1.
+struct PluginOutput {
+    DeviceId device{};
+    std::uint32_t number = 1;
+
+    friend bool operator==(const PluginOutput&, const PluginOutput&) = default;
+};
+
 // An Audio Track's input (TRK-23): the sound of another track, taken at a tap point,
 // to which the tracks whose output it is are added. It runs through the track's chain
 // together with the track's clip. While `monitor` is off, it is not heard (TRK-25).
@@ -359,6 +368,8 @@ struct AudioInput {
     std::optional<TrackId> track{}; // the track it is taken from, if any
     TapPoint tap = TapPoint::after_effects;
     bool monitor = true;
+    // In place of the tap point: a further output of a plugin on that track (PLG-60).
+    std::optional<PluginOutput> output{};
 
     friend bool operator==(const AudioInput&, const AudioInput&) = default;
 };
@@ -681,6 +692,12 @@ public:
     // `track` is no Audio Track, `from` is the track itself, or it would close a loop.
     void set_track_input(TrackId track, std::optional<TrackId> from,
                          TapPoint tap = TapPoint::after_effects);
+    // The same, of a further output of a plugin on the track `from` (PLG-60). Throws
+    // std::out_of_range too for a device that is not on `from`, and
+    // std::invalid_argument for one that is no plugin and for an output's number 0.
+    // Whether the plugin has such an output is not known here: one that it does not
+    // have is silent.
+    void set_track_input(TrackId track, TrackId from, PluginOutput output);
     // Whether an Audio Track's input is heard (TRK-25). Throws as set_track_input().
     void set_input_monitor(TrackId track, bool monitor);
     // The loop that `output` would close (TRK-27), as the tracks whose sound would go
@@ -1129,6 +1146,7 @@ private:
     [[nodiscard]] bool has_loop() const;
     // Forgets the outputs and inputs that lead to tracks there are no longer.
     void drop_loose_routes();
+    [[nodiscard]] bool is_plugin_on(TrackId track, DeviceId device) const;
     // Moves the tracks from position `from` up to `end` to before the one at
     // `to`, which is none of them; returns the first one's new position.
     std::size_t move_tracks(std::size_t from, std::size_t end, std::size_t to);

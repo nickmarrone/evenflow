@@ -46,6 +46,9 @@ public:
     virtual std::uint32_t list_parameters(std::uint32_t first, std::uint32_t& filled,
                                           engine::sandbox_protocol::ParameterRecord* records,
                                           std::size_t capacity) = 0;
+    // What the plugin calls its outputs after the first, in its order (PLG-60). While it
+    // is activated.
+    [[nodiscard]] virtual std::vector<std::string> further_outputs() const = 0;
     // Saves its state into `bytes`; false if it has none. Throws
     // std::runtime_error if it fails or the state is larger than
     // Sandbox::max_state_bytes.
@@ -103,11 +106,30 @@ public:
     // not.
     virtual void between_blocks() noexcept {}
     // Runs one block from `in` into `out` (two channels each, `frames` long,
-    // at most the activated maximum) with `events`; `out` is silent on entry.
+    // at most the activated maximum) with `events`; `out` is silent on entry. The outputs
+    // after the first go to further_output().
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
+    // The channels of number `n` of further_outputs(), for left and right, which are the
+    // same if it has only one (TRK-4). Null if there is no such output, or no sound in it.
+    // process() adds nothing to what is in them, but may leave it as it is.
+    struct Channels {
+        float* left = nullptr;
+        float* right = nullptr;
+    };
+    [[nodiscard]] virtual Channels further_output(std::size_t n) noexcept = 0;
 
 protected:
+    // Audio thread: for a process() that failed.
+    void silence_further(std::uint32_t frames) noexcept
+    {
+        for (std::size_t n = 0; n < engine::Sandbox::further_outputs; ++n) {
+            if (const Channels out = further_output(n); out.left != nullptr) {
+                std::fill_n(out.left, frames, 0.0f);
+                std::fill_n(out.right, frames, 0.0f);
+            }
+        }
+    }
     // Main thread: calls add_edit() for any edits that wait elsewhere.
     virtual void collect_edits() {}
     // Main thread: the plugin did this to one of its parameters.

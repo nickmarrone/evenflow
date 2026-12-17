@@ -5,6 +5,7 @@
 // (TRK-20), and the loops neither may close (TRK-27). How it plays is in
 // tests/engine/track_input_playback_test.cpp.
 
+#include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
@@ -189,6 +190,82 @@ TEST_CASE("What is removed is taken out of the outputs and inputs it was in",
     again.project.set_track_input(again.kick, again.drums);
     again.project.ungroup(again.drums);
     CHECK_FALSE(again.project.track(again.kick).audio_input.track);
+}
+
+TEST_CASE("An Audio Track's input takes a further output of a plugin",
+          "[engine][PLG-60][TRK-23][TRK-27][PRJ-2][PRJ-30]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    PluginInfo drums;
+    drums.format = PluginFormat::vst3;
+    drums.id = "drums";
+    drums.name = "Drums";
+    drums.features = {"Instrument"};
+    const DeviceId plugin = project.set_instrument(tracks.snare, drums);
+    const DeviceId effect =
+        project.add_device(tracks.snare, EffectDevice::of(EffectKind::utility));
+    project.set_input_monitor(tracks.kick, false);
+    const ProjectSnapshot before = project.snapshot();
+    project.set_track_input(tracks.kick, tracks.snare, PluginOutput{.device = plugin, .number = 2});
+    const AudioInput taken{.track = tracks.snare,
+                           .tap = TapPoint::after_effects,
+                           .monitor = false,
+                           .output = PluginOutput{.device = plugin, .number = 2}};
+    CHECK(project.track(tracks.kick).audio_input == taken);
+    const Project opened = reopened(project);
+    CHECK(opened.track(tracks.kick).audio_input == taken);
+    CHECK(project_document(opened) == project_document(project));
+    CHECK(project.track(project.duplicate_track(tracks.kick)).audio_input == taken);
+
+    const std::string document = project_document(project);
+    const auto refused = [&](const std::string& from, const std::string& to,
+                             const std::string& why) {
+        std::string changed = document;
+        const std::size_t at = changed.find(from);
+        REQUIRE(at != std::string::npos);
+        changed.replace(at, from.size(), to);
+        CHECK_THROWS_MATCHES(read_project_document(changed, project.folder()), std::runtime_error,
+                             MessageMatches(ContainsSubstring(why)));
+    };
+    refused(R"("output": 2)", R"("output": 0)", "count from 1");
+    const auto number = [](auto id) { return std::to_string(static_cast<std::uint64_t>(id)); };
+    refused(R"("device": )" + number(plugin) + R"(, "output")",
+            R"("device": )" + number(effect) + R"(, "output")", "no such plugin");
+
+    // Only of a plugin on that track, and not where the sound would come back.
+    CHECK_THROWS_AS(project.set_track_input(tracks.bass, tracks.snare, {effect, 1}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.bass, tracks.snare, {plugin, 0}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_track_input(tracks.bass, tracks.kick, {plugin, 1}),
+                    std::out_of_range);
+    CHECK_THROWS_AS(project.set_track_input(tracks.echo, tracks.snare, {plugin, 1}),
+                    std::invalid_argument);
+    project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.kick));
+    drums.features = {"Fx"};
+    const DeviceId on_kick = project.add_plugin_effect(tracks.kick, drums);
+    CHECK_THROWS_AS(project.set_track_input(tracks.bass, tracks.kick, {on_kick, 1}),
+                    std::invalid_argument);
+    CHECK(project.track(tracks.bass).audio_input == AudioInput{});
+
+    // Without the plugin there is no input (TRK-23), and undo brings both back.
+    const ProjectSnapshot with = project.snapshot(&before);
+    SECTION("removed") { project.remove_device(tracks.snare, plugin); }
+    SECTION("removed as the Instrument") { project.remove_instrument(tracks.snare); }
+    SECTION("replaced")
+    {
+        drums.features = {"Instrument"};
+        (void)project.set_instrument(tracks.snare, drums);
+    }
+    SECTION("removed with its track") { project.remove_track(tracks.snare); }
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{.monitor = false});
+    project.restore(with);
+    CHECK(project.track(tracks.kick).audio_input == taken);
+
+    // Another choice takes its place.
+    project.set_track_input(tracks.kick, tracks.snare, TapPoint::after_strip);
+    CHECK_FALSE(project.track(tracks.kick).audio_input.output);
 }
 
 TEST_CASE("Undo puts a track's input back", "[engine][TRK-23][PRJ-30]")

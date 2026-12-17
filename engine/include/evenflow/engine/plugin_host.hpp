@@ -94,9 +94,11 @@ struct PluginHosting {
 // the last of them lets go, which is always on the UI thread.
 class HostedPlugin {
 public:
-    // `parameters` is what the plugin publishes, with the values it has.
+    // `parameters` is what the plugin publishes, with the values it has, and `outputs`
+    // the names of its outputs after the first.
     HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
-                 std::uint32_t max_frames, const std::vector<PluginParameter>& parameters);
+                 std::uint32_t max_frames, const std::vector<PluginParameter>& parameters,
+                 std::vector<std::string> outputs);
     ~HostedPlugin();
     HostedPlugin(const HostedPlugin&) = delete;
     HostedPlugin& operator=(const HostedPlugin&) = delete;
@@ -107,6 +109,7 @@ public:
     [[nodiscard]] SandboxSlot slot() const noexcept { return slot_; }
     [[nodiscard]] PluginParameters& parameters() noexcept { return parameters_; }
     [[nodiscard]] const PluginParameters& parameters() const noexcept { return parameters_; }
+    [[nodiscard]] const std::vector<std::string>& outputs() const noexcept { return outputs_; }
 
     // ---- Audio thread ----
 
@@ -130,6 +133,7 @@ private:
     double sample_rate_;
     std::uint32_t max_frames_;
     PluginParameters parameters_;
+    std::vector<std::string> outputs_;
     // Audio thread.
     std::uint32_t times_broken_;
     bool reset_wanted_ = false;
@@ -253,6 +257,9 @@ public:
     // Sandbox does not answer. A round trip to the Sandbox. A value just set shows
     // once the plugin has run the block it went with.
     [[nodiscard]] std::vector<PluginParameter> parameters(DeviceId device);
+    // The names of its further audio outputs (PLG-60), by PluginOutput::number from 1 on;
+    // empty if it has none, or the device has no plugin loaded. Does not ask the Sandbox.
+    [[nodiscard]] std::vector<std::string> outputs(DeviceId device) const;
     // One of them as the engine knows it, its value the one last set, here or (as
     // of take_edits()) in the plugin's editor; none if the device has no plugin
     // loaded, or the plugin no such parameter. Does not ask the Sandbox.

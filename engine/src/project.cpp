@@ -228,6 +228,19 @@ void Project::set_track_input(TrackId track, std::optional<TrackId> from, TapPoi
     }
     target.audio_input.track = from;
     target.audio_input.tap = tap;
+    target.audio_input.output.reset();
+}
+
+void Project::set_track_input(TrackId track, TrackId from, PluginOutput output)
+{
+    if (!std::holds_alternative<PluginDevice>(device(from, output.device))) {
+        throw std::invalid_argument("Project: only a plugin has further outputs");
+    }
+    if (output.number == 0) {
+        throw std::invalid_argument("Project: a plugin's first output goes through its own track");
+    }
+    set_track_input(track, from, with_input(tracks_, track).audio_input.tap);
+    with_input(tracks_, track).audio_input.output = output;
 }
 
 void Project::set_input_monitor(TrackId track, bool monitor)
@@ -322,14 +335,25 @@ bool Project::has_loop() const
     return taken != tracks_.size();
 }
 
+bool Project::is_plugin_on(TrackId track, DeviceId device) const
+{
+    const std::vector<Device>& devices = devices_on(track);
+    const auto found = std::ranges::find(devices, device, id_of);
+    return found != devices.end() && std::holds_alternative<PluginDevice>(*found);
+}
+
 void Project::drop_loose_routes()
 {
     const auto gone = [this](TrackId id) {
         return std::ranges::find(tracks_, id, &Track::id) == tracks_.end();
     };
     for (Track& track : tracks_) {
-        if (track.audio_input.track && gone(*track.audio_input.track)) {
-            track.audio_input.track.reset();
+        AudioInput& input = track.audio_input;
+        if (input.track
+            && (gone(*input.track)
+                || (input.output && !is_plugin_on(*input.track, input.output->device)))) {
+            input.track.reset();
+            input.output.reset();
         }
         if (track.midi_input.track && gone(*track.midi_input.track)) {
             track.midi_input.track.reset();
@@ -1261,6 +1285,7 @@ DeviceId Project::add_device(TrackId track, Device device)
         devices.push_back(std::move(device));
     } else if (instrument_position_taken(devices)) {
         devices.front() = std::move(device);
+        drop_loose_routes();
         drop_loose_amounts();
     } else {
         devices.insert(devices.begin(), std::move(device));
@@ -1294,6 +1319,7 @@ void Project::remove_device(TrackId track, DeviceId device)
 {
     auto& devices = devices_on(track);
     devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(place_of(devices, device)));
+    drop_loose_routes();
     drop_loose_amounts();
 }
 
@@ -1302,6 +1328,7 @@ void Project::remove_instrument(TrackId track)
     auto& devices = devices_on(track);
     if (instrument_position_taken(devices)) {
         devices.erase(devices.begin());
+        drop_loose_routes();
         drop_loose_amounts();
     }
 }
@@ -1327,6 +1354,7 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
     }
     check_settings(changed);
     now = std::move(changed);
+    drop_loose_routes(); // of a plugin it no longer is (PLG-60)
     drop_loose_amounts(); // of the voices it no longer has (CV-17)
 }
 

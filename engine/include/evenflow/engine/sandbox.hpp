@@ -158,6 +158,10 @@ public:
     static constexpr std::uint32_t slot_capacity = 64;
     // The longest latency it lets a plugin report, in frames.
     static constexpr std::uint32_t max_latency = 1u << 18;
+    // How many outputs a plugin may have after its first; any more are left out.
+    static constexpr std::uint32_t further_outputs = 32;
+    // How many of those can be wanted in one block, of all its plugins together.
+    static constexpr std::uint32_t further_in_block = 128;
     // How many events one plugin instance takes in one block.
     static constexpr std::uint32_t event_capacity = 2048;
     // How many bytes of a plugin's state cross to or from the Sandbox in one
@@ -212,6 +216,10 @@ public:
     // from a block is seen once the plugin has processed that block. Throws
     // SandboxError if the slot holds no plugin or the Sandbox does not answer.
     [[nodiscard]] std::vector<PluginParameter> parameters(SandboxSlot slot);
+    // The names of the outputs the plugin in `slot` has after its first, in its order
+    // (PLG-60), at most further_outputs. One the plugin does not name gets one. Otherwise
+    // as parameters().
+    [[nodiscard]] std::vector<std::string> outputs(SandboxSlot slot);
     // The plugin's own state in `slot` (PRJ-13): the opaque bytes the plugin
     // writes for itself, which only it can read. Empty if the plugin has no
     // state to save. A state larger than state_chunk crosses in pieces, all in
@@ -277,6 +285,12 @@ public:
     // `reset` has the plugin forget what it heard before, as after silence.
     void add_to_block(SandboxSlot slot, bool chained,
                       bool reset = false) noexcept EVENFLOW_REALTIME;
+    // Asks for outputs after the first of `slot`, right after add_to_block(): bit n of
+    // `outputs` for number n of outputs(). Returns where they are once the block is done:
+    // further_output() has the first of them there, the next one after it and so on.
+    // Nothing if the block has no room for them.
+    [[nodiscard]] std::optional<std::uint32_t> want_outputs(std::uint32_t outputs) noexcept
+        EVENFLOW_REALTIME;
     // Where `slot`'s input goes for this block: `channel` 0 (left) or 1
     // (right), max_block_frames floats. Write the block's frames before
     // submit().
@@ -295,6 +309,12 @@ public:
     // `slot`'s output in the block that is done: `channel` 0 or 1, as many
     // frames as the block.
     [[nodiscard]] const float* output(SandboxSlot slot, std::size_t channel) const noexcept
+        EVENFLOW_REALTIME;
+
+    // What want_outputs() put at `place`, as output(), until the next submit(). Silence if
+    // the plugin has no such output.
+    [[nodiscard]] const float* further_output(std::uint32_t place,
+                                              std::size_t channel) const noexcept
         EVENFLOW_REALTIME;
 
     // How many times the plugin in `slot` has begun to put out a signal that is not a
@@ -328,6 +348,7 @@ private:
                                           std::uint32_t max_frames);
     void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
     [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
+    [[nodiscard]] std::vector<std::string> outputs_locked(SandboxSlot slot);
     [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
     void load_state_locked(SandboxSlot slot, std::string_view state);
     // Writes the slot of a request, which holds a plugin, or throws SandboxError.
@@ -360,6 +381,8 @@ private:
     std::uint32_t last_load_ = 0; // under control_mutex_
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over
+    // Audio thread: how many of further_in_block the block has given out.
+    std::uint32_t further_wanted_ = 0;
     bool late_reported_ = false;     // audio thread, see late_reported()
     double late_seconds_ = 0.0;      // audio thread, see count_block()
     std::atomic<bool> too_late_{false}; // set by the audio thread, never cleared

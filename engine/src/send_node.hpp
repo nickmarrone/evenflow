@@ -26,7 +26,8 @@
 // What an Audio Track takes in from another track (TRK-23) comes to it in the same way:
 // it is held here, with the track it is taken from, as a Send with no level whose
 // `to` is that Audio Track. It takes the sound at a tap point (TRK-24), before the strip
-// without what a mute does, and never closes a loop (TRK-27).
+// without what a mute does, and never closes a loop (TRK-27). Or it takes a further output
+// of a plugin in that track's chain (PLG-60), which the chain keeps for it.
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -34,12 +35,14 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include "chain.hpp"
 #include "loop_delay.hpp"
 #include "strip_gains.hpp"
 
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -84,6 +87,8 @@ struct SendNode {
     // It is what that Audio Track takes in, and where it takes it.
     bool is_input = false;
     TapPoint tap = TapPoint::after_effects;
+    // Or the further output of a plugin of that track (PLG-60), whatever `tap` is.
+    std::optional<PluginOutput> output;
     // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
     // Set by the UI thread at any time (RenderGraph::set_mixer()).
@@ -144,12 +149,13 @@ struct SendNode {
     // even a pre-fader one is muted with it, but not what is taken in before the strip.
     [[nodiscard]] bool uses_strip() const noexcept EVENFLOW_REALTIME
     {
-        return !is_input || tap == TapPoint::after_strip;
+        return !is_input || (!output && tap == TapPoint::after_strip);
     }
     // Whether both are the same way out of their track, each in its own graph.
     [[nodiscard]] bool same_way(const SendNode& other) const noexcept EVENFLOW_REALTIME
     {
-        return to == other.to && is_input == other.is_input && tap == other.tap;
+        return to == other.to && is_input == other.is_input && tap == other.tap
+               && output == other.output;
     }
     // UI thread: how late the sound is where it takes it, by what the plugins of that
     // track report, or by what those that run add (Chain).
@@ -204,6 +210,8 @@ struct SendNode {
     [[nodiscard]] bool has_left() const noexcept EVENFLOW_REALTIME;
 
 private:
+    // The sound of this block where it takes it: null if there is none.
+    [[nodiscard]] Chain::Sound source() const noexcept EVENFLOW_REALTIME;
     void aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Adds what it makes of this block's sound of the track it comes from.
     void add_block(double* to_left, double* to_right, std::size_t frames,
