@@ -47,7 +47,7 @@ struct SessionRig {
     explicit SessionRig(bool installed, PluginLoading loading = PluginLoading::blocking)
         : session(engine, files.path() / "Untitled", {}, [this] { return now; })
     {
-        engine.set_plugin_hosting(
+        engine.plugins().set_hosting(
             {.sandbox = EVENFLOW_SANDBOX,
              .plugins = installed ? std::vector<PluginInfo>{found_plugin(Kind::recorder_effect)}
                                   : std::vector<PluginInfo>{},
@@ -75,7 +75,7 @@ struct SessionRig {
     }
     void set_gain(DeviceId device, double value)
     {
-        REQUIRE(engine.set_plugin_parameter(device, tp::param_gain, value));
+        REQUIRE(engine.plugins().set_parameter(device, tp::param_gain, value));
         run_block();
     }
     DeviceId first_effect()
@@ -118,8 +118,8 @@ TEST_CASE("A plugin's state round-trips through Save and Open", "[app][plugins][
     fresh.session.open(song);
     REQUIRE(fresh.first_effect() == device);
     CHECK(gain_of(fresh.engine, device) == -3.5);
-    CHECK(fresh.engine.plugins_with_refused_state().empty());
-    CHECK(fresh.engine.missing_plugins().empty());
+    CHECK(fresh.engine.plugins().state_refused().empty());
+    CHECK(fresh.engine.plugins().missing().empty());
 }
 
 TEST_CASE("The same Project opened again in a session loads each plugin afresh",
@@ -168,7 +168,7 @@ TEST_CASE("Opening without the plugin keeps its state file untouched, through Sa
     rig.session.open(song);
     // Missing: it keeps its place in the chain and is shown as missing.
     CHECK(rig.session.project().tracks().at(0).effects().size() == 1);
-    CHECK(rig.engine.missing_plugins() == std::vector<DeviceId>{device});
+    CHECK(rig.engine.plugins().missing() == std::vector<DeviceId>{device});
     StatusModel status;
     (void)rig.session.project().add_audio_track("Changed");
     rig.run_block();
@@ -196,12 +196,12 @@ TEST_CASE("Opening without the plugin keeps its state file untouched, through Sa
     CHECK(read_file(state_file(copy, device)) == state);
 
     // The plugin turns up later (the scan finishes): it loads with its state.
-    rig.engine.set_plugin_hosting({.sandbox = EVENFLOW_SANDBOX,
-                                   .plugins = {found_plugin(Kind::recorder_effect)},
-                                   .wait = std::chrono::seconds(10),
-                                   .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting({.sandbox = EVENFLOW_SANDBOX,
+                                      .plugins = {found_plugin(Kind::recorder_effect)},
+                                      .wait = std::chrono::seconds(10),
+                                      .loading = PluginLoading::blocking});
     rig.engine.update(rig.session.project());
-    CHECK(rig.engine.missing_plugins().empty());
+    CHECK(rig.engine.plugins().missing().empty());
     CHECK(gain_of(rig.engine, device) == -9.0);
 }
 
@@ -222,15 +222,15 @@ TEST_CASE("A state that cannot be loaded is shown as a problem and is not overwr
     SessionRig rig(true);
     rig.session.open(song);
     StatusModel status;
-    CHECK(status.sync_plugin_state(rig.engine));
+    CHECK(status.sync_plugin_state(rig.engine.plugins()));
     REQUIRE(status.entries().size() == 1);
     CHECK(status.entries()[0].problem.kind == ProblemKind::plugin_state);
     CHECK(status.entries()[0].problem.subject == static_cast<std::uint32_t>(device));
     CHECK(StatusModel::describe(status.entries()[0].problem).find("defaults") != std::string::npos);
     CHECK(gain_of(rig.engine, device) == 0.0);
-    CHECK(rig.engine.missing_plugins().empty());
+    CHECK(rig.engine.plugins().missing().empty());
     // Listed once, however often the UI looks.
-    CHECK_FALSE(status.sync_plugin_state(rig.engine));
+    CHECK_FALSE(status.sync_plugin_state(rig.engine.plugins()));
     CHECK(status.entries().size() == 1);
 
     // Saving does not replace the file the plugin could not read.
@@ -240,7 +240,7 @@ TEST_CASE("A state that cannot be loaded is shown as a problem and is not overwr
     // It is no problem once the device is gone.
     rig.session.project().remove_device(rig.session.project().tracks().at(0).id, device);
     rig.engine.update(rig.session.project());
-    CHECK(status.sync_plugin_state(rig.engine));
+    CHECK(status.sync_plugin_state(rig.engine.plugins()));
     CHECK(status.entries().empty());
 }
 
@@ -300,7 +300,7 @@ TEST_CASE("A recovery copy keeps its plugins' state apart from the saved one, an
     {
         SessionRig rig(false);
         rig.session.open_recovered(song);
-        CHECK(rig.engine.missing_plugins() == std::vector<DeviceId>{device});
+        CHECK(rig.engine.plugins().missing() == std::vector<DeviceId>{device});
         rig.session.save();
         SessionRig later(true);
         later.session.open(song);

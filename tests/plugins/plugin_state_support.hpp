@@ -42,12 +42,12 @@ struct Rig {
     explicit Rig(const engine::Project&,
                  engine::PluginLoading loading = engine::PluginLoading::blocking)
     {
-        engine.set_plugin_hosting(engine::PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                        .plugins = {recorder_effect(),
-                                                                    recorder_effect(
-                                                                        test_plugins::Format::vst3)},
-                                                        .wait = std::chrono::seconds(10),
-                                                        .loading = loading});
+        engine.plugins().set_hosting(engine::PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                           .plugins = {recorder_effect(),
+                                                                       recorder_effect(
+                                                                           test_plugins::Format::vst3)},
+                                                           .wait = std::chrono::seconds(10),
+                                                           .loading = loading});
         engine.prepare(engine::AudioFormat{.sample_rate = 48000.0,
                                            .max_block_frames = block,
                                            .output_channels = 2});
@@ -89,7 +89,7 @@ inline std::string read_file(const std::filesystem::path& file)
 
 inline double gain_of(engine::Engine& engine, engine::DeviceId device)
 {
-    const auto parameters = engine.plugin_parameters(device);
+    const auto parameters = engine.plugins().parameters(device);
     const auto found = std::ranges::find_if(parameters, [](const engine::PluginParameter& parameter) {
         return parameter.id == test_plugins::param_gain;
     });

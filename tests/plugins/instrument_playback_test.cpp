@@ -155,7 +155,7 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         (void)project.set_instrument(track, recorder(format));
         engine.set_midi_outputs({{"Synth"}});
-        engine.set_plugin_hosting(hosting());
+        engine.plugins().set_hosting(hosting());
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
         engine.prepare(AudioFormat{.sample_rate = static_cast<double>(sample_rate),
                                    .max_block_frames = largest,
@@ -699,8 +699,10 @@ TEST_CASE("An Instrument that is not installed plays silence and is reported",
     Rig rig;
     rig.project.set_track_midi_output(rig.track, MidiOutputTarget{.port = "Synth", .channel = 1});
     const ClipId clip = rig.clip(0, {note(60, 0, bar)});
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s,
-                                                  .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {},
+                                                   .wait = 10s,
+                                                   .loading = PluginLoading::blocking});
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(64);
@@ -715,7 +717,8 @@ TEST_CASE("An Instrument that is not installed plays silence and is reported",
 
     // Once it is found, the notes that start from then on play.
     const std::uint64_t at = rig.frames_run;
-    rig.engine.set_plugin_hosting(hosting());
+    rig.engine.plugins().set_hosting(hosting());
+    (void)rig.engine.poll_plugins();
     rig.run_to(frame_of(bar) + 64);
     rig.call_starts.erase(rig.call_starts.begin(),
                           rig.call_starts.begin()
@@ -790,7 +793,8 @@ TEST_CASE("A Sandbox that dies leaves the Instrument's track silent, and the res
     rig.run(1024);
     CHECK_FALSE(silent(rig.right, 0, rig.frames_run));
 
-    rig.engine.set_plugin_hosting(hosting(30ms));
+    rig.engine.plugins().set_hosting(hosting(30ms));
+    (void)rig.engine.poll_plugins();
     kill_process(sandbox_process(rig));
     const std::uint64_t at = rig.frames_run;
     rig.run_to(frame_of(2 * quarter));
@@ -817,7 +821,8 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
     rig.run(1024);
     REQUIRE(check_note_ids(rig.heard()) == std::set<std::int64_t>{60});
 
-    rig.engine.set_plugin_hosting(hosting(20ms));
+    rig.engine.plugins().set_hosting(hosting(20ms));
+    (void)rig.engine.poll_plugins();
     const std::int64_t process = sandbox_process(rig);
     evenflow::test::stop_process(process);
     rig.run_to(frame_of(bar) + 64);
@@ -825,7 +830,8 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
 
     // Going again: blocks are refused until it has caught up with the late
     // one, so run them until the plugin has heard the end of its note.
-    rig.engine.set_plugin_hosting(hosting(10s));
+    rig.engine.plugins().set_hosting(hosting(10s));
+    (void)rig.engine.poll_plugins();
     evenflow::test::resume_process(process);
     const auto deadline = std::chrono::steady_clock::now() + 10s;
     while (rig.logged().size() < 4 && std::chrono::steady_clock::now() < deadline) {

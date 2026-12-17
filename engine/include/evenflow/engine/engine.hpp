@@ -128,7 +128,7 @@ struct TrackPlayback {
 //
 // A track's plugins (an Audio Track's effects; a MIDI Track's Instrument and
 // the effects after it) run in Sandbox processes (ADR 0005, PLG-10, PLG-11),
-// loaded by update() from the plugins set_plugin_hosting() names: one shared
+// loaded by update() from the plugins PluginHost::set_hosting() names: one shared
 // Sandbox, one for each vendor, or one for each plugin, as the hosting says
 // (plus the plugins it sets to run alone). Each block the tracks with plugins
 // hand their audio, or the notes for their Instrument on their frames with
@@ -284,18 +284,20 @@ public:
     // heard on (TRK-11), from the next block on. UI thread; never allocates.
     void set_selected_track(std::optional<TrackId> track) noexcept;
 
-    // Where the plugins are and how long a block waits for the Sandbox
-    // (PLG-11). The Project last handed over by update() is compiled again
-    // with them, loading what it can of the plugins that were missing. Until
-    // it is called, every plugin is missing.
-    void set_plugin_hosting(PluginHosting hosting);
+    // The plugins of the Project last handed over by update(): where they are
+    // found and what they load from, their parameters, editors and state. Until
+    // PluginHost::set_hosting() is called, every plugin is missing. What changes
+    // there is played from the next poll_plugins(). UI thread.
+    [[nodiscard]] PluginHost& plugins() noexcept { return plugins_; }
+    [[nodiscard]] const PluginHost& plugins() const noexcept { return plugins_; }
 
-    // Compiles the Project last handed over again if plugins finished loading
-    // since (PLG-13), so the graph it hands over runs them; until then they play
-    // as pass-throughs. Also if a plugin changed its latency, so that it is
-    // compensated again (LAT-2), and if a Sandbox failed (crashed_plugins()). Call it regularly from the UI thread, as
-    // reclaim() is (a timer): it costs next to nothing while neither happened.
-    // Returns whether it handed over a graph. (update() takes both in too.)
+    // Compiles the Project last handed over again if its plugins changed since:
+    // one finished loading (PLG-13; until then it plays as a pass-through),
+    // reports another latency, which is compensated again (LAT-2), or crashed
+    // (PluginHost::crashed()); or the hosting was set, or a reload asked for. Call
+    // it regularly from the UI thread, as reclaim() is (a timer): it costs next
+    // to nothing while none of that happened. Returns whether it handed over a
+    // graph. (update() takes it all in too.)
     bool poll_plugins();
 
     // How late everything leaves the engine so that it leaves together, in
@@ -313,108 +315,6 @@ public:
     // Whether a device has been given to it: before that no plugin is loaded,
     // since none can be told its sample rate. UI thread.
     [[nodiscard]] bool prepared() const noexcept { return device_rate_ != 0; }
-
-    // The devices of the Project last handed over that are still loading
-    // (PLG-13): their place in the chain passes audio through until they are
-    // ready.
-    [[nodiscard]] std::vector<DeviceId> loading_plugins() const;
-
-    // The process ids of the Sandboxes running the plugins of the Project last
-    // handed over, each once (PLG-10): how many there are follows the mode in
-    // the hosting, and a Sandbox none of them is in has ended or is ending.
-    // Only plugins that finished loading count.
-    [[nodiscard]] std::vector<std::int64_t> plugin_sandbox_processes() const;
-
-    // The plugins of the Project last handed over that cannot play: not
-    // installed, or would not load (PLG-50); not those still loading, nor those
-    // that crashed. Empty before prepare(): nothing has been loaded yet. missing_plugin problems say the same when it
-    // happens; this says whether it is still so.
-    [[nodiscard]] std::vector<DeviceId> missing_plugins() const;
-
-    // The plugins of the Project last handed over that crashed (PLG-12): every
-    // one that was in a Sandbox that ended, or that missed its deadline again
-    // and again (Sandbox::count_block()). Each plays silence until it is reloaded
-    // or leaves the Project. poll_plugins() is what notices.
-    [[nodiscard]] std::vector<DeviceId> crashed_plugins() const;
-
-    // Loads crashed plugins again, each with its state file (PLG-12), and hands
-    // over the Project with them, as update() does for a plugin added to it. One
-    // that has not crashed is left as it is. Returns whether any is reloaded.
-    bool reload_plugins(std::vector<PluginReload> plugins);
-
-    // Where the plugins of the Project find their state files (PRJ-13): for
-    // each, the first `<folder>/<device id>.bin` that exists, tried in order,
-    // when it loads. Empty (the default): the `state` folder of the Project's
-    // own folder. Applies to plugins that load from now on; a recovery copy's
-    // state is read first from `autosave/state` (PRJ-22).
-    void set_plugin_state_folders(std::vector<std::filesystem::path> folders);
-
-    // The next update() is for a different Project: the plugins of the last are
-    // let go, and each plugin of the new one loads afresh, with its own state.
-    // (Without it, an instance of the same plugin under the same device id
-    // would carry on into the new Project.)
-    void forget_plugins();
-
-    // The state of the plugin of `device`, as it is now, for a Save (PRJ-13):
-    // the plugin's own opaque bytes, with the values the user set
-    // of the parameters that modulation moves by their value. Empty if there is none to give: the device
-    // is missing or still loading, its state was refused when it loaded (what
-    // is on disk is then left alone), the plugin has no state, or the Sandbox
-    // does not answer (then plugin_state_failures() names it). A round trip to
-    // the Sandbox: UI thread only, never the audio thread. A parameter value
-    // just set shows once the plugin has run the block it went with.
-    [[nodiscard]] std::optional<std::string> plugin_state(DeviceId device);
-
-    // The devices whose state plugin_state() could not get from the Sandbox
-    // since the last call, once each.
-    [[nodiscard]] std::vector<DeviceId> take_plugin_state_failures();
-
-    // Plugins that loaded but whose state file could not be read, or that
-    // refused it (PRJ-13): each is at its defaults, and the UI says so, as it
-    // does for a missing plugin.
-    [[nodiscard]] std::vector<DeviceId> plugins_with_refused_state() const;
-
-    // The parameters the plugin of `device` publishes, hidden and read-only
-    // ones included, with their current values (PLG-20); empty if the device is
-    // not a plugin of the Project last handed over by update(), or is missing,
-    // or the Sandbox does not answer. A round trip to the Sandbox, so a UI-thread
-    // call that never comes from the audio thread. A value just set shows once
-    // the plugin has run the block it went with.
-    [[nodiscard]] std::vector<PluginParameter> plugin_parameters(DeviceId device);
-
-    // Sets the plain value of a parameter of the plugin of `device` (PLG-20),
-    // in the plugin's own range. It reaches the plugin as a parameter event on
-    // the first frame of the next block it runs (PLG-23). Never blocks or
-    // allocates. Several values for one parameter before a block are sent as the
-    // last. False, doing nothing, if the device has no plugin loaded, or the
-    // plugin no such parameter.
-    bool set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
-    // Takes over the values the plugins gave their own parameters, as when the
-    // user moves a control in a plugin's editor (PLG-22), and returns what the
-    // plugins did since the last call, in the order each did it: gestures and the
-    // values that were news. Call it regularly; it does not wait for a Sandbox.
-    [[nodiscard]] std::vector<DevicePluginEdit> take_plugin_edits();
-    // One of them as the engine knows it, its value the one last set, here or (as
-    // of take_plugin_edits()) in the plugin's editor; none if the device has no
-    // plugin loaded, or the plugin no such parameter. Does not ask the Sandbox.
-    [[nodiscard]] std::optional<PluginParameter>
-    plugin_parameter(DeviceId device, std::uint32_t parameter) const;
-
-    // Opens the editor of the plugin of `device` in a floating window titled
-    // `title`, or brings the one it has to the front (PLG-30). `owner` is as in
-    // Sandbox::open_editor(). It waits for the plugin, so UI thread only. Throws
-    // SandboxError, saying why: the plugin has no editor, or none is loaded.
-    void open_plugin_editor(DeviceId device, const std::string& title, std::uint64_t owner = 0);
-    // Closes it, or gives it another title; nothing without one. Throw SandboxError
-    // if the Sandbox does not answer.
-    void close_plugin_editor(DeviceId device);
-    void title_plugin_editor(DeviceId device, const std::string& title);
-    // The plugins with their editor open, shown or hidden, and which it is. The user
-    // may close one at any time. Neither waits for a Sandbox.
-    [[nodiscard]] std::vector<DeviceId> plugin_editors() const;
-    [[nodiscard]] PluginEditorState plugin_editor_state(DeviceId device) const;
-    // Shows all of those, or hides them for later. Throws SandboxError as above.
-    void show_plugin_editors(bool show);
 
     // Whether the CV output on `channel` is asked for a voltage beyond what it
     // can produce, as of the Project in play (CV-4): the UI shows it. A
@@ -648,9 +548,6 @@ private:
     };
     std::vector<Stretchers> stretchers_;
     PluginHost plugins_;
-    // Set by set_plugin_state_folders(); empty: the Project's own.
-    std::vector<std::filesystem::path> plugin_state_folders_;
-    std::vector<DeviceId> plugin_state_failures_;
 
     std::size_t compensated_latency_ = 0; // UI thread
 

@@ -164,7 +164,19 @@ struct PluginReload {
     std::vector<std::filesystem::path> state_folders{};
 };
 
-// The engine's plugin instances (used inside Engine; UI thread only).
+// What PluginHost::state() found.
+struct PluginStateAnswer {
+    // None if there is none to give.
+    std::optional<std::string> state{};
+    // There is one, but the Sandbox did not answer.
+    bool unreadable = false;
+};
+
+// The plugins of the Project its Engine plays (Engine::plugins()). UI thread only.
+//
+// The Engine asks it for the instances when it compiles the Project. A plugin is
+// named by its device, and what is said of the devices is as of the last compile,
+// but for crashes and finished loads, which Engine::poll_plugins() notices.
 class PluginHost {
 public:
     PluginHost();
@@ -173,28 +185,116 @@ public:
     PluginHost(const PluginHost&) = delete;
     PluginHost& operator=(const PluginHost&) = delete;
 
-    // New settings. Plugins that could not load are tried again at the next
-    // compile; instances already loaded stay, and crashed ones stay crashed.
+    // ---- What loads, and from where ----
+
+    // Where the plugins are, how they are run, and how long a block waits for them
+    // (PLG-11). It counts from the next compile, which Engine::poll_plugins() makes:
+    // plugins that could not load are tried again; instances already loaded stay,
+    // and crashed ones stay crashed.
     void set_hosting(PluginHosting hosting);
     [[nodiscard]] const PluginHosting& hosting() const noexcept { return hosting_; }
 
     // Where a plugin that loads finds its state file (PRJ-13): the first of
     // `<folder>/<device id>.bin`, in order, that exists. A plugin with none
-    // loads with its defaults. Applies to loads that begin from now on.
+    // loads with its defaults. Empty (the default): the `state` folder of the
+    // Project's own folder. Applies to loads that begin from now on; a recovery
+    // copy's state is read first from `autosave/state` (PRJ-22).
     void set_state_folders(std::vector<std::filesystem::path> folders);
-    // Lets go of every instance and load in progress, so the next compile
-    // loads each plugin of a different Project afresh, with its own state.
-    // Instances unload once no graph holds them either.
+
+    // The next Engine::update() is for a different Project: lets go of every
+    // instance and load in progress, so each plugin of the new one loads afresh,
+    // with its own state. (Without it, an instance of the same plugin under the
+    // same device id would carry on into the new Project.) Instances unload once
+    // no graph holds them either.
     void forget() noexcept;
-    // Devices whose plugin loaded but whose state file could not be read, or
-    // was refused by the plugin: the plugin is at its defaults (PRJ-13).
-    // Flagged until the device leaves the Project or the Project is replaced.
+
+    // Loads crashed plugins again, each with its state file (PLG-12), into a
+    // Sandbox that runs, from the next compile, which Engine::poll_plugins() makes.
+    // One that has not crashed is left as it is. Returns whether any is reloaded.
+    bool reload(std::vector<PluginReload> plugins);
+
+    // ---- How they are ----
+
+    // Whether any is still loading, and which (PLG-13): their place in the chain
+    // passes audio through until they are ready.
+    [[nodiscard]] bool loading() const noexcept;
+    [[nodiscard]] std::vector<DeviceId> loading_devices() const;
+    // Those that cannot play: not installed, or would not load (PLG-50); not those
+    // still loading, nor those that crashed. Empty before Engine::prepare(): nothing
+    // has been loaded yet. missing_plugin problems say the same when it happens;
+    // this says whether it is still so.
+    [[nodiscard]] std::vector<DeviceId> missing() const;
+    // Those that crashed (PLG-12): every one that was in a Sandbox that ended, or
+    // that missed its deadline again and again (Sandbox::count_block()). Each plays
+    // silence until it is reloaded or leaves the Project.
+    [[nodiscard]] std::vector<DeviceId> crashed() const;
+    // Those that loaded but whose state file could not be read, or that refused it
+    // (PRJ-13): each is at its defaults. So until the device leaves the Project or
+    // the Project is replaced.
     [[nodiscard]] std::vector<DeviceId> state_refused() const;
     [[nodiscard]] bool state_refused(DeviceId device) const;
+    // The process ids of the Sandboxes that hold a plugin, each once, in no
+    // particular order (PLG-10): with the mode, one for the lot, one for each
+    // vendor, or one for each instance. Only plugins that finished loading count.
+    [[nodiscard]] std::vector<std::int64_t> sandbox_processes() const;
 
-    // A compile for blocks of up to `max_frames` frames at `sample_rate`
-    // begins: resolve() each plugin it plays, then end_compile().
-    void begin_compile(double sample_rate, std::uint32_t max_frames) noexcept;
+    // ---- One plugin ----
+
+    // Its state as it is now, for a Save (PRJ-13): the plugin's own opaque bytes,
+    // with the values the user set of the parameters that modulation moves by their
+    // value. There is none if the device is missing or still loading, its state was
+    // refused when it loaded (what is on disk is then left alone), or the plugin has
+    // no state. A round trip to the Sandbox. A parameter value just set shows once
+    // the plugin has run the block it went with.
+    [[nodiscard]] PluginStateAnswer state(DeviceId device);
+
+    // The parameters it publishes, hidden and read-only ones included, with their
+    // current values (PLG-20); empty if the device has no plugin loaded, or the
+    // Sandbox does not answer. A round trip to the Sandbox. A value just set shows
+    // once the plugin has run the block it went with.
+    [[nodiscard]] std::vector<PluginParameter> parameters(DeviceId device);
+    // One of them as the engine knows it, its value the one last set, here or (as
+    // of take_edits()) in the plugin's editor; none if the device has no plugin
+    // loaded, or the plugin no such parameter. Does not ask the Sandbox.
+    [[nodiscard]] std::optional<PluginParameter> parameter(DeviceId device,
+                                                           std::uint32_t parameter) const;
+    // Sets the plain value of one (PLG-20), in the plugin's own range. It reaches the
+    // plugin as a parameter event on the first frame of the next block it runs
+    // (PLG-23). Never blocks or allocates. Several values for one parameter before a
+    // block are sent as the last. False, doing nothing, if the device has no plugin
+    // loaded, or the plugin no such parameter.
+    bool set_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept;
+    // Takes over the values the plugins gave their own parameters, as when the user
+    // moves a control in a plugin's editor (PLG-22), and returns what the plugins did
+    // since the last call, in the order each did it: gestures and the values that were
+    // news. Call it regularly; it does not wait for a Sandbox.
+    [[nodiscard]] std::vector<DevicePluginEdit> take_edits();
+
+    // Opens its editor in a floating window titled `title`, or brings the one it has
+    // to the front (PLG-30). `owner` is as in Sandbox::open_editor(). It waits for the
+    // plugin. Throws SandboxError, saying why: the plugin has no editor, or none is
+    // loaded.
+    void open_editor(DeviceId device, const std::string& title, std::uint64_t owner = 0);
+    // Closes it, or gives it another title; nothing without one. Throw SandboxError
+    // if the Sandbox does not answer.
+    void close_editor(DeviceId device);
+    void title_editor(DeviceId device, const std::string& title);
+    // The plugins with their editor open, shown or hidden, and which it is. The user
+    // may close one at any time. Neither waits for a Sandbox.
+    [[nodiscard]] std::vector<DeviceId> editors() const;
+    [[nodiscard]] PluginEditorState editor_state(DeviceId device) const;
+    // Shows all of those, or hides them for later. Throws SandboxError as above.
+    void show_editors(bool show);
+
+private:
+    // Compiling the Project is the Engine's part.
+    friend class Engine;
+
+    // A compile for blocks of up to `max_frames` frames at `sample_rate` begins:
+    // resolve() each plugin it plays, then end_compile(). `own_states` is the state
+    // folder of the Project itself.
+    void begin_compile(std::filesystem::path own_states, double sample_rate,
+                       std::uint32_t max_frames);
     // The instance that plays `device`: the one it had, activated again if
     // the rate or block size changed, or a new one. A new one starts loading
     // (PLG-13) and is reported as loading until it is ready (it is not, if the
@@ -202,47 +302,23 @@ public:
     // plugin is not installed or will not load (PLG-50), and before the engine
     // has a rate.
     [[nodiscard]] ResolvedPlugin resolve(const PluginDevice& device);
+    // Lets go of the instances of plugins the compile did not resolve: each
+    // unloads once no graph holds it either.
+    void end_compile() noexcept;
     // Takes in what happened in the Sandboxes since the last call: what each load
     // that finished made is now the instance of its device (or, if it failed, its
     // device is missing), and a plugin may report another latency than the one
     // resolve() gave (LAT-2). The plugins of a Sandbox that failed
     // (Sandbox::failed()) are crashed from then on, and what is left of it is
-    // ended. True if there was any of it, which is when the Project is to be
-    // compiled again.
+    // ended. True if there was any of it, or the hosting was set or a reload asked
+    // for, since the last compile: the Project is to be compiled again.
     [[nodiscard]] bool collect_changes();
-    // What the plugins did to their own parameters since the last call, in order
-    // for each (PLG-22), after taking over the values (PluginParameters::follow()).
-    // Of those, only the news.
-    [[nodiscard]] std::vector<DevicePluginEdit> take_edits();
-    // The devices whose plugin has its editor open, shown or hidden (PLG-30).
-    [[nodiscard]] std::vector<DeviceId> editors() const;
-    // Shows or hides them all. Throws SandboxError.
-    void show_editors(bool show);
-    // The devices whose plugin crashed (PLG-12): each lost its instance because
-    // its Sandbox failed, its own doing or not, and has none until reloaded.
-    [[nodiscard]] std::vector<DeviceId> crashed() const;
-    // The next compile loads a crashed plugin again, into a Sandbox that runs.
-    // False if the device has none.
-    bool reload(PluginReload plugin);
-    // Whether any device is still loading, and which.
-    [[nodiscard]] bool loading() const noexcept;
-    [[nodiscard]] std::vector<DeviceId> loading_devices() const;
-    // Lets go of the instances of plugins the compile did not resolve: each
-    // unloads once no graph holds it either.
-    void end_compile() noexcept;
+
     // The instance that plays `device` as of the last compile; null if it has
     // none (it is not in the Project, not installed, would not load or is still
     // loading).
     [[nodiscard]] std::shared_ptr<HostedPlugin> find(DeviceId device) const;
-    // The devices of the last compile that cannot play: not installed, or
-    // would not load (PLG-50); not those still loading, nor those that crashed.
-    [[nodiscard]] std::vector<DeviceId> missing() const;
-    // The process ids of the Sandboxes that hold a plugin of the last compile,
-    // each once, in no particular order: with the mode, one for the lot, one for
-    // each vendor, or one for each instance (PLG-10).
-    [[nodiscard]] std::vector<std::int64_t> sandbox_processes() const;
 
-private:
     // A load in progress on the loader thread.
     struct LoadJob {
         std::atomic<bool> done{false};
@@ -275,7 +351,7 @@ private:
         std::uint32_t latency = 0; // as resolve() gave it
         // Its Sandbox failed (PLG-12): `plugin` is null until it is reloaded.
         bool crashed = false;
-        // To be loaded again by the next compile (reload()).
+        // To be loaded again by the next compile (reload()); until then it is crashed.
         bool reload = false;
         // Where that reads the state, if not in state_folders_.
         std::vector<std::filesystem::path> reload_folders{};
@@ -300,7 +376,12 @@ private:
     void prune_cells();
 
     PluginHosting hosting_;
+    // Set by set_hosting(): the next compile tries again what could not load.
+    bool hosting_changed_ = false;
+    // Something a compile has not taken in yet.
+    bool changed_ = false;
     std::vector<std::filesystem::path> state_folders_;
+    std::filesystem::path own_states_; // the Project's, for when there are none
     std::vector<CellEntry> cells_;
     std::vector<Entry> entries_;
     double sample_rate_ = 0.0;

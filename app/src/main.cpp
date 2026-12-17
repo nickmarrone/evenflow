@@ -768,7 +768,7 @@ private:
         PluginSettings saved = load_plugin_settings(settings_file, &trouble).value_or(PluginSettings{});
         const auto cache_file = plugin_scan_cache_file(path_of(settings_folder()));
         plugins_ = std::make_unique<PluginManager>(
-            engine_, PluginManagerSetup{.programs = plugin_programs_beside(executable),
+            engine_.plugins(), PluginManagerSetup{.programs = plugin_programs_beside(executable),
                                         .folders = saved.folders(standard),
                                         .cache_file = cache_file});
         plugin_settings_ = std::make_unique<PluginSettingsModel>(
@@ -781,7 +781,7 @@ private:
         chain_ = std::make_unique<ChainModel>(
             *session_, engine_, plugins_->catalog(),
             [this] { return device_ports_of(audio_.settings()); });
-        editors_ = std::make_unique<PluginEditorsModel>(*session_, engine_);
+        editors_ = std::make_unique<PluginEditorsModel>(*session_, engine_.plugins());
         clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);

@@ -124,7 +124,7 @@ TEST_CASE("A Project opened before the scan is done plays its Instrument once it
     const fs::path song = rig.files.path() / "Song";
     save_song(song, true);
     rig.session.open(song);
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
 
     // No scan has started, so the plugin is nowhere: its track is silent.
     rig.launch();
@@ -136,6 +136,7 @@ TEST_CASE("A Project opened before the scan is done plays its Instrument once it
     REQUIRE(wait_until([&] { return manager.poll(); }));
     CHECK_FALSE(manager.scanning());
     CHECK(manager.catalog().scanned());
+    CHECK(rig.engine.poll_plugins());
 
     // The engine now has the plugins, and the Project plays through its Instrument.
     rig.launch();
@@ -149,7 +150,7 @@ TEST_CASE("A plugin said to be missing is no longer once it is found, or taken o
     const fs::path song = rig.files.path() / "Song";
     save_song(song, true);
     rig.session.open(song);
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     StatusModel status;
     const auto missing = [&] {
         return std::ranges::count(status.entries(), ProblemKind::missing_plugin,
@@ -160,20 +161,21 @@ TEST_CASE("A plugin said to be missing is no longer once it is found, or taken o
     CHECK(status.drain(rig.engine, rig.session.project()) > 0);
     // It is missing for now, and stays listed, whatever else is.
     status.report({ProblemKind::lost_sync, 0, 0});
-    CHECK_FALSE(status.drop_found_plugins(rig.engine));
+    CHECK_FALSE(status.drop_found_plugins(rig.engine.plugins()));
     REQUIRE(missing() == 1);
 
     SECTION("found by the scan")
     {
         manager.start();
         REQUIRE(wait_until([&] { return manager.poll(); }));
+        CHECK(rig.engine.poll_plugins());
     }
     SECTION("taken out of the Project")
     {
         rig.session.project().remove_instrument(rig.session.project().tracks().at(0).id);
         rig.engine.update(rig.session.project());
     }
-    CHECK(status.drop_found_plugins(rig.engine));
+    CHECK(status.drop_found_plugins(rig.engine.plugins()));
     (void)rig.loudest(1);
     (void)status.drain(rig.engine, rig.session.project());
     CHECK(missing() == 0);
@@ -195,10 +197,10 @@ TEST_CASE("An installed Instrument that will not load says so, and stays a probl
     found.report.plugins[0].file = rig.files.path() / "gone.clap";
     PluginCatalog catalog;
     catalog.scan_done(found);
-    rig.engine.set_plugin_hosting({.sandbox = evenflow::test::real_programs().sandbox,
-                                   .plugins = catalog.plugins(),
-                                   .wait = std::chrono::seconds(10),
-                                   .loading = evenflow::engine::PluginLoading::blocking});
+    rig.engine.plugins().set_hosting({.sandbox = evenflow::test::real_programs().sandbox,
+                                      .plugins = catalog.plugins(),
+                                      .wait = std::chrono::seconds(10),
+                                      .loading = evenflow::engine::PluginLoading::blocking});
 
     ChainModel chain(rig.session, rig.engine, catalog);
     const auto view = chain.view();
@@ -208,7 +210,7 @@ TEST_CASE("An installed Instrument that will not load says so, and stays a probl
     StatusModel status;
     (void)rig.loudest(1);
     CHECK(status.drain(rig.engine, rig.session.project()) == 1);
-    CHECK_FALSE(status.drop_found_plugins(rig.engine));
+    CHECK_FALSE(status.drop_found_plugins(rig.engine.plugins()));
     CHECK(status.entries().size() == 1);
 }
 
@@ -216,7 +218,7 @@ TEST_CASE("Choosing an instrument in the picker makes the track play through it,
           "[app][plugins][TRK-1][PLG-13]")
 {
     Rig rig;
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
     ChainModel chain(rig.session, rig.engine, manager.catalog());
@@ -250,7 +252,7 @@ TEST_CASE("Choosing an instrument in the picker makes the track play through it,
 TEST_CASE("The scan finds its plugins without the window waiting for it", "[app][plugins][PLG-1]")
 {
     Rig rig;
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
 
     manager.start();
 
@@ -269,7 +271,7 @@ TEST_CASE("Without the scanner program no plugin is found and the status area sa
     Rig rig;
     PluginManagerSetup setup = rig.setup();
     setup.programs.scanner = rig.files.path() / "no-scanner";
-    PluginManager manager(rig.engine, setup);
+    PluginManager manager(rig.engine.plugins(), setup);
 
     manager.start();
 
@@ -286,7 +288,7 @@ TEST_CASE("Without the Sandbox program instruments are found but cannot play",
     Rig rig;
     PluginManagerSetup setup = rig.setup();
     setup.programs.sandbox = rig.files.path() / "no-sandbox";
-    PluginManager manager(rig.engine, setup);
+    PluginManager manager(rig.engine.plugins(), setup);
 
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
@@ -302,7 +304,7 @@ TEST_CASE("Quitting during a scan does not wait for it", "[app][plugins][PLG-2]"
 {
     Rig rig;
     {
-        PluginManager manager(rig.engine, rig.setup());
+        PluginManager manager(rig.engine.plugins(), rig.setup());
         manager.start();
         // Gone before the scan is taken, as when the window closes.
     }
@@ -313,7 +315,7 @@ TEST_CASE("A rescan finds a plugin added since, and the catalog keeps the old li
           "[app][plugins][PLG-1][PLG-3]")
 {
     Rig rig;
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
     REQUIRE(manager.catalog().plugins().size() == 2);
@@ -339,7 +341,7 @@ TEST_CASE("A rescan finds a plugin added since, and the catalog keeps the old li
 TEST_CASE("A clean rescan scans every file again", "[app][plugins][PLG-3]")
 {
     Rig rig;
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
 
@@ -358,9 +360,10 @@ TEST_CASE("A rescan that no longer finds a plugin in use leaves it playing until
     const fs::path song = rig.files.path() / "Song";
     save_song(song, true);
     rig.session.open(song);
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
+    CHECK(rig.engine.poll_plugins());
     rig.launch();
     REQUIRE(rig.loudest(200) > 0.01f);
     rig.stop();
@@ -381,7 +384,7 @@ TEST_CASE("A rescan without the scanner program does nothing and says so", "[app
     Rig rig;
     PluginManagerSetup setup = rig.setup();
     setup.programs.scanner = rig.files.path() / "no-scanner";
-    PluginManager manager(rig.engine, setup);
+    PluginManager manager(rig.engine.plugins(), setup);
     manager.start();
 
     CHECK_FALSE(manager.rescan(rig.plugins.folders(), false));
@@ -408,7 +411,7 @@ TEST_CASE("The Sandbox mode and the plugins run alone reach the engine's Sandbox
         DYNAMIC_SECTION(test.what)
         {
             Rig rig;
-            PluginManager manager(rig.engine, rig.setup());
+            PluginManager manager(rig.engine.plugins(), rig.setup());
             std::vector<PluginKey> alone;
             if (test.effect_alone) {
                 alone.push_back({PluginFormat::clap,
@@ -424,7 +427,7 @@ TEST_CASE("The Sandbox mode and the plugins run alone reach the engine's Sandbox
             const TrackId audio = project.add_audio_track("Audio");
             (void)project.add_plugin_effect(audio, found_plugin(Kind::recorder_effect));
             rig.engine.update(project);
-            CHECK(rig.engine.plugin_sandbox_processes().size() == test.processes);
+            CHECK(rig.engine.plugins().sandbox_processes().size() == test.processes);
         }
     }
 }
@@ -433,19 +436,19 @@ TEST_CASE("A change of mode after the scan applies to the plugins that load from
           "[app][plugins][PLG-10]")
 {
     Rig rig;
-    PluginManager manager(rig.engine, rig.setup());
+    PluginManager manager(rig.engine.plugins(), rig.setup());
     manager.start();
     REQUIRE(wait_until([&] { return manager.poll(); }));
     Project project{rig.files.path() / "scratch", 4};
     const TrackId keys = project.add_midi_track("Keys");
     (void)project.set_instrument(keys, found_plugin(Kind::recorder_instrument));
     rig.engine.update(project);
-    CHECK(rig.engine.plugin_sandbox_processes().size() == 1);
+    CHECK(rig.engine.plugins().sandbox_processes().size() == 1);
 
     manager.set_sandbox_options(SandboxMode::each_alone, {});
-    CHECK(rig.engine.plugin_sandbox_processes().size() == 1); // the loaded one stays
+    CHECK(rig.engine.plugins().sandbox_processes().size() == 1); // the loaded one stays
     const TrackId audio = project.add_audio_track("Audio");
     (void)project.add_plugin_effect(audio, found_plugin(Kind::recorder_effect));
     rig.engine.update(project);
-    CHECK(rig.engine.plugin_sandbox_processes().size() == 2);
+    CHECK(rig.engine.plugins().sandbox_processes().size() == 2);
 }

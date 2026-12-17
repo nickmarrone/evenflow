@@ -19,8 +19,8 @@ std::string say_missing(std::string_view program)
 
 } // namespace
 
-PluginManager::PluginManager(engine::Engine& engine, PluginManagerSetup setup)
-    : engine_(engine), setup_(std::move(setup))
+PluginManager::PluginManager(engine::PluginHost& host, PluginManagerSetup setup)
+    : host_(host), setup_(std::move(setup))
 {
 }
 
@@ -70,7 +70,7 @@ void PluginManager::start()
     if (!scanner_there()) {
         // Nothing to scan with: the scan is done, with nothing found.
         catalog_.scan_done({});
-        engine_.set_plugin_hosting(hosting());
+        host_.set_hosting(hosting());
         return;
     }
     begin(false);
@@ -87,7 +87,7 @@ void PluginManager::set_sandbox_options(engine::SandboxMode mode,
     // Before a scan has landed the engine has no plugins to load, and the first
     // hosting it is given carries these.
     if (catalog_.scanned()) {
-        engine_.set_plugin_hosting(hosting());
+        host_.set_hosting(hosting());
     }
 }
 
@@ -108,9 +108,9 @@ bool PluginManager::poll()
         return false;
     }
     catalog_.scan_done(*result);
-    // The engine compiles the Project it holds again with the plugins found,
+    // At its next poll the engine compiles the Project it holds again with them,
     // loading what it can of the ones that were missing.
-    engine_.set_plugin_hosting(hosting());
+    host_.set_hosting(hosting());
     return true;
 }
 

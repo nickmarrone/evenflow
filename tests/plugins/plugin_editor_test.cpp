@@ -70,7 +70,7 @@ struct Session {
           first(project.add_plugin_effect(track, found_plugin(tp::Kind::recorder_effect, of))),
           second(project.add_plugin_effect(track, found_plugin(tp::Kind::recorder_effect, of)))
     {
-        engine.set_plugin_hosting(
+        engine.plugins().set_hosting(
             PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                           .plugins = {found_plugin(tp::Kind::recorder_effect, of)},
                           .wait = 10s,
@@ -87,7 +87,7 @@ struct Session {
                 return false;
             }
             (void)renderer.render(block);
-            for (const DevicePluginEdit& each : engine.take_plugin_edits()) {
+            for (const DevicePluginEdit& each : engine.plugins().take_edits()) {
                 taken.push_back(each);
             }
             std::this_thread::sleep_for(1ms);
@@ -113,7 +113,7 @@ struct Session {
     }
     [[nodiscard]] PluginEditorState state(DeviceId device) const
     {
-        return engine.plugin_editor_state(device);
+        return engine.plugins().editor_state(device);
     }
 };
 
@@ -128,12 +128,12 @@ TEST_CASE("A plugin's editor opens in a window with the title it is given",
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "plain");
     CHECK(session.state(session.first) == State::closed);
-    CHECK(session.engine.plugin_editors().empty());
+    CHECK(session.engine.plugins().editors().empty());
 
-    session.engine.open_plugin_editor(session.first, "Bass – Équaliser");
+    session.engine.plugins().open_editor(session.first, "Bass – Équaliser");
     CHECK(session.state(session.first) == State::shown);
     CHECK(session.state(session.second) == State::closed);
-    CHECK(session.engine.plugin_editors() == std::vector{session.first});
+    CHECK(session.engine.plugins().editors() == std::vector{session.first});
     REQUIRE(session.told("open").size() == 1);
     CHECK(session.told("open")[0].integer("a") != 0);
 #ifdef __linux__
@@ -149,23 +149,23 @@ TEST_CASE("A plugin's editor opens in a window with the title it is given",
 #endif
 
     // Opening it again only brings it to the front, with the title of now.
-    session.engine.open_plugin_editor(session.first, "Lead – Équaliser");
-    session.engine.title_plugin_editor(session.second, "Nobody");
+    session.engine.plugins().open_editor(session.first, "Lead – Équaliser");
+    session.engine.plugins().title_editor(session.second, "Nobody");
     CHECK(session.told("open").size() == 1);
 #ifdef __linux__
     CHECK(session.desktop.find("Lead – Équaliser").id == window.id);
-    session.engine.title_plugin_editor(session.first, "Drums – Équaliser");
+    session.engine.plugins().title_editor(session.first, "Drums – Équaliser");
     CHECK(session.desktop.find("Drums – Équaliser").id == window.id);
 #endif
 
-    session.engine.close_plugin_editor(session.first);
+    session.engine.plugins().close_editor(session.first);
     CHECK(session.state(session.first) == State::closed);
     CHECK(session.told("close").size() == 1);
 #ifdef __linux__
     CHECK(session.desktop.find("Drums – Équaliser").id == 0);
 #endif
 
-    session.engine.open_plugin_editor(session.first, "Again");
+    session.engine.plugins().open_editor(session.first, "Again");
     CHECK(session.state(session.first) == State::shown);
     CHECK(session.told("open").size() == 2);
 }
@@ -176,14 +176,14 @@ TEST_CASE("Several editors are open at once, and all hide and show together",
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "plain");
-    session.engine.open_plugin_editor(session.first, "One");
-    session.engine.open_plugin_editor(session.second, "Two");
-    CHECK(session.engine.plugin_editors() == std::vector{session.first, session.second});
+    session.engine.plugins().open_editor(session.first, "One");
+    session.engine.plugins().open_editor(session.second, "Two");
+    CHECK(session.engine.plugins().editors() == std::vector{session.first, session.second});
 
-    session.engine.show_plugin_editors(false);
+    session.engine.plugins().show_editors(false);
     CHECK(session.state(session.first) == State::hidden);
     CHECK(session.state(session.second) == State::hidden);
-    CHECK(session.engine.plugin_editors().size() == 2);
+    CHECK(session.engine.plugins().editors().size() == 2);
 #ifdef __linux__
     CHECK(session.desktop.find("One").id != 0);
     CHECK_FALSE(session.desktop.find("One").mapped);
@@ -191,11 +191,11 @@ TEST_CASE("Several editors are open at once, and all hide and show together",
 #endif
 
     // Opening one that is hidden shows that one.
-    session.engine.open_plugin_editor(session.second, "Two");
+    session.engine.plugins().open_editor(session.second, "Two");
     CHECK(session.state(session.first) == State::hidden);
     CHECK(session.state(session.second) == State::shown);
 
-    session.engine.show_plugin_editors(true);
+    session.engine.plugins().show_editors(true);
     CHECK(session.state(session.first) == State::shown);
     CHECK(session.state(session.second) == State::shown);
     CHECK(session.told("open").size() == 2);
@@ -216,7 +216,7 @@ TEST_CASE("A control moved in the plugin's editor moves in the engine, and the r
                    : tp::normalized_from_plain(tp::param_spec(tp::param_gain), plain);
     };
     Session session(format, "edits");
-    session.engine.open_plugin_editor(session.second, "Bass");
+    session.engine.plugins().open_editor(session.second, "Bass");
     REQUIRE(session.until([&] {
         return !session.taken.empty() && session.taken.back().edit.kind == PluginEdit::Kind::end;
     }));
@@ -225,12 +225,12 @@ TEST_CASE("A control moved in the plugin's editor moves in the engine, and the r
         CHECK(each.edit.parameter == tp::param_gain);
     }
     CHECK(session.taken.front().edit.kind == PluginEdit::Kind::begin);
-    const auto now = session.engine.plugin_parameter(session.second, tp::param_gain);
+    const auto now = session.engine.plugins().parameter(session.second, tp::param_gain);
     REQUIRE(now);
     CHECK(now->value == Approx(value_of(-24.0)));
 
     const double set = value_of(-3.0);
-    REQUIRE(session.engine.set_plugin_parameter(session.second, tp::param_gain, set));
+    REQUIRE(session.engine.plugins().set_parameter(session.second, tp::param_gain, set));
     CHECK(session.until([&] {
         // The editor of a CLAP plugin has what the plugin has.
         const auto events = tp::events_of_kind(tp::read_recorder_log(session.log.path()),
@@ -246,7 +246,7 @@ TEST_CASE("A plugin gets the room it asks for its editor", "[engine][PLG-30][tes
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "grows");
-    session.engine.open_plugin_editor(session.first, "Grows");
+    session.engine.plugins().open_editor(session.first, "Grows");
     REQUIRE(session.until_told("size"));
     CHECK(session.told("size")[0].integer("a") == tp::grown_editor_size.width);
     CHECK(session.told("size")[0].integer("b") == tp::grown_editor_size.height);
@@ -263,7 +263,7 @@ TEST_CASE("The engine knows when a plugin with a window of its own has closed it
           "[engine][PLG-30][test_plugins][TEST-5]")
 {
     Session session(tp::Format::clap, "floating edits closes");
-    session.engine.open_plugin_editor(session.first, "Floats", 1234);
+    session.engine.plugins().open_editor(session.first, "Floats", 1234);
     CHECK(session.state(session.first) == State::shown);
     CHECK(session.told("open").empty());
     CHECK(session.told("title").size() == 1);
@@ -282,24 +282,24 @@ TEST_CASE("A plugin goes with its editor open", "[engine][PLG-30][test_plugins][
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "edits");
-    session.engine.open_plugin_editor(session.first, "Goes");
-    session.engine.open_plugin_editor(session.second, "Stays");
+    session.engine.plugins().open_editor(session.first, "Goes");
+    session.engine.plugins().open_editor(session.second, "Stays");
     session.project.remove_device(session.track, session.first);
     session.engine.update(session.project);
     // It goes once nothing plays it any more.
     CHECK(session.until_told("close"));
     CHECK(session.state(session.first) == State::closed);
-    CHECK(session.engine.plugin_editors() == std::vector{session.second});
+    CHECK(session.engine.plugins().editors() == std::vector{session.second});
 
     // As one does whose Sandbox ends.
-    for (const std::int64_t process : session.engine.plugin_sandbox_processes()) {
+    for (const std::int64_t process : session.engine.plugins().sandbox_processes()) {
         evenflow::test::kill_process(process);
     }
     CHECK(session.until([&] {
         (void)session.engine.poll_plugins();
         return session.state(session.second) == State::closed;
     }));
-    CHECK(session.engine.plugin_editors().empty());
+    CHECK(session.engine.plugins().editors().empty());
 }
 
 TEST_CASE("An editor that cannot open says why", "[engine][PLG-30][test_plugins][TEST-5]")
@@ -307,14 +307,14 @@ TEST_CASE("An editor that cannot open says why", "[engine][PLG-30][test_plugins]
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "");
-    CHECK_THROWS_WITH(session.engine.open_plugin_editor(session.first, "None"),
+    CHECK_THROWS_WITH(session.engine.plugins().open_editor(session.first, "None"),
                       ContainsSubstring("has no editor of its own"));
-    CHECK_THROWS_WITH(session.engine.open_plugin_editor(DeviceId{999}, "None"),
+    CHECK_THROWS_WITH(session.engine.plugins().open_editor(DeviceId{999}, "None"),
                       ContainsSubstring("not loaded"));
     CHECK(session.state(session.first) == State::closed);
     // Nothing to do, so nothing to say.
-    CHECK_NOTHROW(session.engine.close_plugin_editor(session.first));
-    CHECK_NOTHROW(session.engine.show_plugin_editors(true));
+    CHECK_NOTHROW(session.engine.plugins().close_editor(session.first));
+    CHECK_NOTHROW(session.engine.plugins().show_editors(true));
 }
 
 #ifdef __linux__
@@ -325,8 +325,8 @@ TEST_CASE("The user closes an editor's window", "[engine][PLG-30][PLG-31][test_p
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "plain");
     const std::uint64_t owner = session.desktop.make_window();
-    session.engine.open_plugin_editor(session.first, "One", owner);
-    session.engine.open_plugin_editor(session.second, "Two", owner);
+    session.engine.plugins().open_editor(session.first, "One", owner);
+    session.engine.plugins().open_editor(session.second, "Two", owner);
     CHECK(session.desktop.find("One").above == owner);
 
     session.desktop.ask_to_close(session.desktop.find("One").id);
@@ -342,7 +342,7 @@ TEST_CASE("The user resizes an editor as far as the plugin lets them",
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
     Session session(format, "resizable");
-    session.engine.open_plugin_editor(session.first, "Wide");
+    session.engine.plugins().open_editor(session.first, "Wide");
     const TestDesktop::Window window = session.desktop.find("Wide");
     session.desktop.resize(window.id, 500, 400);
     CHECK(session.until([&] {

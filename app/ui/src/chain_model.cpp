@@ -220,9 +220,9 @@ ChainModel::View ChainModel::view() const
     }
     const engine::Track& track = main ? session_.project().main() : tracks[selection.track];
     const DevicePorts available = ports();
-    const std::vector<engine::DeviceId> missing = engine_.missing_plugins();
-    const std::vector<engine::DeviceId> loading = engine_.loading_plugins();
-    const std::vector<engine::DeviceId> crashed = engine_.crashed_plugins();
+    const std::vector<engine::DeviceId> missing = engine_.plugins().missing();
+    const std::vector<engine::DeviceId> loading = engine_.plugins().loading_devices();
+    const std::vector<engine::DeviceId> crashed = engine_.plugins().crashed();
     const bool midi = track.kind == engine::TrackKind::midi;
 
     view.shown = true;

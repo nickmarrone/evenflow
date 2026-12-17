@@ -107,7 +107,7 @@ struct Session {
     explicit Session(const std::vector<std::vector<float>>& clip)
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_plugin_hosting(hosting());
+        engine.plugins().set_hosting(hosting());
         const auto file = sources.write("clip.wav", float_wav_file(48000, clip));
         const auto add = [&](std::optional<TrackId> group, double pan) {
             tracks.push_back(project.add_audio_track("track"));
@@ -217,7 +217,7 @@ TEST_CASE("A Group's effect acts on everything in it and on nothing else",
     });
     REQUIRE(all > alone);
     const double turned_down = level([](Session& session, DeviceId effect) {
-        REQUIRE(session.engine.set_plugin_parameter(effect, tp::param_gain, -20.0));
+        REQUIRE(session.engine.plugins().set_parameter(effect, tp::param_gain, -20.0));
     });
     CHECK(turned_down == Approx(alone + 0.1 * (all - alone)).epsilon(1.0e-4));
 }
@@ -343,7 +343,7 @@ TEST_CASE("Plugins late on a track, a Group and Main share a bounded wait in a b
 {
     const tp::ScopedLog log;
     Session session(test_clip(8 * block));
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone));
     (void)session.project.add_plugin_effect(session.in_inner, recorder_effect());
     (void)session.project.add_plugin_effect(session.inner, recorder_effect());
     (void)session.project.add_plugin_effect(main_track, recorder_effect());
@@ -352,7 +352,8 @@ TEST_CASE("Plugins late on a track, a Group and Main share a bounded wait in a b
     session.launch_all();
     CHECK_FALSE(silent(renderer.render(block)[0]));
 
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 300ms));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone, 300ms));
+    (void)session.engine.poll_plugins();
     const auto processes = processes_of(log, tp::Format::clap);
     REQUIRE(processes.size() == 3);
     for (const std::int64_t process : processes) {
@@ -385,7 +386,7 @@ TEST_CASE("A Sandbox that dies on a Group silences what is in the Group and noth
 
     const tp::ScopedLog log;
     Session session(clip);
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone));
     (void)session.project.add_plugin_effect(session.alone, recorder_effect(tp::Format::vst3));
     (void)session.project.add_plugin_effect(session.outer, recorder_effect());
     OfflineRenderer renderer(session.engine, stereo);
@@ -394,7 +395,8 @@ TEST_CASE("A Sandbox that dies on a Group silences what is in the Group and noth
     CHECK_FALSE(same_bits(renderer.render(before)[0],
                           {outside[0].begin(), outside[0].begin() + before}));
 
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 500ms));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone, 500ms));
+    (void)session.engine.poll_plugins();
     const auto processes = processes_of(log, tp::Format::clap);
     REQUIRE(processes.size() == 1);
     kill_process(processes.front());
@@ -426,7 +428,7 @@ TEST_CASE("A Sandbox that dies on a track leaves the plugins that come after it 
     RenderedChannels others;
     {
         Session session(clip);
-        session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+        session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone));
         add_healthy(session);
         session.project.set_track_mute(session.in_inner, true);
         others = session.play(before + after);
@@ -435,7 +437,7 @@ TEST_CASE("A Sandbox that dies on a track leaves the plugins that come after it 
 
     const tp::ScopedLog log;
     Session session(clip);
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone));
     (void)session.project.add_plugin_effect(session.in_inner, recorder_effect());
     add_healthy(session);
     OfflineRenderer renderer(session.engine, stereo);
@@ -444,7 +446,8 @@ TEST_CASE("A Sandbox that dies on a track leaves the plugins that come after it 
     CHECK_FALSE(same_bits(renderer.render(before)[0],
                           {others[0].begin(), others[0].begin() + before}));
 
-    session.engine.set_plugin_hosting(hosting(SandboxMode::each_alone, 1s));
+    session.engine.plugins().set_hosting(hosting(SandboxMode::each_alone, 1s));
+    (void)session.engine.poll_plugins();
     const auto processes = processes_of(log, tp::Format::clap);
     REQUIRE(processes.size() == 1);
     kill_process(processes.front());

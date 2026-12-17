@@ -912,10 +912,10 @@ struct EffectRig {
         // (AUD-31), fades its stretcher in and out of the file's own sound.
         rig.session.grid().set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
-        rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                    .plugins = {found_plugin(Kind::recorder_effect)},
-                                                    .wait = 10s,
-                                                    .loading = PluginLoading::blocking});
+        rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                       .plugins = {found_plugin(Kind::recorder_effect)},
+                                                       .wait = 10s,
+                                                       .loading = PluginLoading::blocking});
         target = rig.select_audio();
     }
 
@@ -944,7 +944,7 @@ TEST_CASE("A CLAP effect added in the chain is heard, and gone when removed",
     REQUIRE_FALSE(silent(dry[0]));
 
     REQUIRE(rig.chain.add_effect(fixture.target, choice_of(Kind::recorder_effect)).empty());
-    REQUIRE(rig.engine.missing_plugins().empty());
+    REQUIRE(rig.engine.plugins().missing().empty());
     const RenderedChannels wet = renderer.render(4 * block);
 
     // The audio passes through it to the bit, and the plugin ran in the Sandbox.
@@ -977,7 +977,7 @@ TEST_CASE("A value changed in the parameter panel reaches the effect as a parame
     const DeviceId device = rig.chain.view().effects.at(0).id;
     (void)renderer.render(2 * block);
 
-    ParameterPanelModel panel(parameters_of(rig.engine));
+    ParameterPanelModel panel(parameters_of(rig.engine.plugins()));
     panel.open(device, "Effect");
 
     // The recorder effect publishes five parameters; one is hidden and one
@@ -1031,7 +1031,7 @@ TEST_CASE("A value changed in the parameter panel reaches an Instrument as a par
 {
     Rig rig;
     const tp::ScopedLog log;
-    rig.engine.set_plugin_hosting(
+    rig.engine.plugins().set_hosting(
         PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                       .plugins = {found_plugin(Kind::recorder_instrument)},
                       .wait = 10s,
@@ -1039,10 +1039,10 @@ TEST_CASE("A value changed in the parameter panel reaches an Instrument as a par
     const auto target = rig.select_midi();
     OfflineRenderer renderer(rig.engine, format);
     REQUIRE(rig.chain.choose_instrument(target, choice_of(Kind::recorder_instrument)).empty());
-    REQUIRE(rig.engine.missing_plugins().empty());
+    REQUIRE(rig.engine.plugins().missing().empty());
     (void)renderer.render(2 * block);
 
-    ParameterPanelModel panel(parameters_of(rig.engine));
+    ParameterPanelModel panel(parameters_of(rig.engine.plugins()));
     panel.open(rig.chain.view().instrument_device, "Instrument");
     REQUIRE(panel.view().rows.size() == 3);
     CHECK(panel.set_value(tp::param_tone, 0.125).empty());
@@ -1171,10 +1171,10 @@ TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sand
     REQUIRE_FALSE(silent(renderer.render(4 * block)[0]));
 
     // A short wait from now on; then the Sandbox dies.
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {found_plugin(Kind::recorder_effect)},
-                                                .wait = 30ms,
-                                                .loading = PluginLoading::blocking});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {found_plugin(Kind::recorder_effect)},
+                                                   .wait = 30ms,
+                                                   .loading = PluginLoading::blocking});
     const auto opened = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "open");
     REQUIRE_FALSE(opened.empty());
     kill_process(opened.back().integer("pid"));
@@ -1605,9 +1605,9 @@ TEST_CASE("The chain shows a device as loading until the engine has it, and swit
     Rig rig;
     const tp::ScopedLog log;
     const Environment environment;
-    rig.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                .plugins = {found_plugin(Kind::recorder_effect)},
-                                                .wait = 10s});
+    rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                   .plugins = {found_plugin(Kind::recorder_effect)},
+                                                   .wait = 10s});
     const auto target = rig.select_audio();
     OfflineRenderer renderer(rig.engine, format);
     REQUIRE(rig.chain.add_effect(target, choice_of(Kind::recorder_effect)).empty());
@@ -1634,7 +1634,7 @@ TEST_CASE("The chain shows a device as loading until the engine has it, and swit
     REQUIRE(rig.chain.set_device_enabled(target, device, true).empty());
     (void)renderer.render(4 * block);
     CHECK(processed() > on);
-    CHECK(rig.engine.missing_plugins().empty());
+    CHECK(rig.engine.plugins().missing().empty());
 }
 
 // ---- Clock output devices (CV-30, CV-31) ----------------------------------------

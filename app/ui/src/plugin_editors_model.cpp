@@ -8,8 +8,8 @@
 
 namespace evenflow::app {
 
-PluginEditorsModel::PluginEditorsModel(ProjectSession& session, engine::Engine& engine)
-    : session_(session), engine_(engine)
+PluginEditorsModel::PluginEditorsModel(ProjectSession& session, engine::PluginHost& host)
+    : session_(session), host_(host)
 {
 }
 
@@ -28,7 +28,7 @@ std::string PluginEditorsModel::open(engine::DeviceId device)
         if (title.empty()) {
             return "That device is no longer in the chain.";
         }
-        engine_.open_plugin_editor(device, title, owner ? owner() : 0);
+        host_.open_editor(device, title, owner ? owner() : 0);
         titles_.insert_or_assign(device, std::move(title));
         return {};
     } catch (const std::exception& error) {
@@ -38,13 +38,13 @@ std::string PluginEditorsModel::open(engine::DeviceId device)
 
 bool PluginEditorsModel::any_open() const
 {
-    return !engine_.plugin_editors().empty();
+    return !host_.editors().empty();
 }
 
 bool PluginEditorsModel::any_shown() const
 {
-    return std::ranges::any_of(engine_.plugin_editors(), [this](engine::DeviceId device) {
-        return engine_.plugin_editor_state(device) == engine::PluginEditorState::shown;
+    return std::ranges::any_of(host_.editors(), [this](engine::DeviceId device) {
+        return host_.editor_state(device) == engine::PluginEditorState::shown;
     });
 }
 
@@ -52,7 +52,7 @@ std::string PluginEditorsModel::hide_or_show()
 {
     const bool show = !any_shown();
     try {
-        engine_.show_plugin_editors(show);
+        host_.show_editors(show);
         return {};
     } catch (const std::exception& error) {
         return std::string(show ? "Could not show the plugin windows: "
@@ -64,7 +64,7 @@ std::string PluginEditorsModel::hide_or_show()
 void PluginEditorsModel::follow() noexcept
 {
     try {
-        for (const engine::DeviceId device : engine_.plugin_editors()) {
+        for (const engine::DeviceId device : host_.editors()) {
             std::string title = title_of(device);
             std::string& last = titles_[device];
             if (title.empty() || title == last) {
@@ -72,7 +72,7 @@ void PluginEditorsModel::follow() noexcept
             }
             // Remembered first: a plugin that does not answer is not asked again.
             last = std::move(title);
-            engine_.title_plugin_editor(device, last);
+            host_.title_editor(device, last);
         }
     } catch (...) {
         // The window keeps its old title.

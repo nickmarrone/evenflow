@@ -23,7 +23,7 @@ void Upkeep::tick() noexcept
         // Compiling allocates; if that failed, the next tick tries again.
     }
     try {
-        for (const engine::DevicePluginEdit& made : engine_.take_plugin_edits()) {
+        for (const engine::DevicePluginEdit& made : engine_.plugins().take_edits()) {
             if (made.edit.kind == engine::PluginEdit::Kind::begin) {
                 session_.touch({made.device, made.edit.parameter});
             }
@@ -47,11 +47,14 @@ void Upkeep::follow_status()
         generation_ = session_.generation();
     }
     (void)status_.drain(engine_, session_.project());
-    (void)status_.drop_found_plugins(engine_);
+    (void)status_.drop_found_plugins(engine_.plugins());
     // The transport says it has lost the clock before the engine reports it.
     (void)status_.drop_regained_clock(engine_.transport().state());
-    (void)status_.sync_plugin_state(engine_);
-    status_.sync_crashed_plugins(engine_, session_.project());
+    (void)status_.sync_plugin_state(engine_.plugins());
+    for (const engine::DeviceId device : session_.take_unread_plugin_states()) {
+        status_.report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 1});
+    }
+    status_.sync_crashed_plugins(engine_.plugins(), session_.project());
     (void)status_.sync_media(session_.project());
     const std::optional<std::string> autosave = session_.autosaver().last_error();
     status_.follow(engine::ProblemKind::autosave,

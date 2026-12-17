@@ -72,7 +72,7 @@ void ProjectSession::save()
     // that the plugins could not give is carried from its recovery copy.
     engine::save_project(*project_, {}, plugin_states_to_save());
     recovered_ = false;
-    engine_.set_plugin_state_folders(state_folders());
+    engine_.plugins().set_state_folders(state_folders());
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
@@ -83,7 +83,7 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
     recovered_ = false;
-    engine_.set_plugin_state_folders(state_folders());
+    engine_.plugins().set_state_folders(state_folders());
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
@@ -145,10 +145,24 @@ std::vector<std::filesystem::path> ProjectSession::state_folders() const
     return folders;
 }
 
+std::optional<std::string> ProjectSession::plugin_state(engine::DeviceId device)
+{
+    engine::PluginStateAnswer answer = engine_.plugins().state(device);
+    if (answer.unreadable && std::ranges::count(unread_plugin_states_, device) == 0) {
+        unread_plugin_states_.push_back(device);
+    }
+    return std::move(answer.state);
+}
+
+std::vector<engine::DeviceId> ProjectSession::take_unread_plugin_states()
+{
+    return std::exchange(unread_plugin_states_, {});
+}
+
 engine::PluginStateSource ProjectSession::plugin_states()
 {
     return engine::PluginStateSource{
-        .current = [this](engine::DeviceId device) { return engine_.plugin_state(device); },
+        .current = [this](engine::DeviceId device) { return plugin_state(device); },
         .folders = state_folders()};
 }
 
@@ -156,14 +170,14 @@ engine::PluginStateSource ProjectSession::plugin_states_to_save()
 {
     engine::PluginStateSource states = plugin_states();
     states.current = [this](engine::DeviceId device) -> std::optional<std::string> {
-        if (auto state = engine_.plugin_state(device)) {
+        if (auto state = plugin_state(device)) {
             return state;
         }
         // It crashed, say. The save removes the recovery copy, so what that holds
         // of the plugin goes into the saved state. A state the plugin refused is
         // left where it is (PRJ-13).
         if (!autosaver_.holds_state(device)
-            || std::ranges::count(engine_.plugins_with_refused_state(), device) > 0) {
+            || engine_.plugins().state_refused(device)) {
             return std::nullopt;
         }
         autosaver_.wait_idle();
@@ -192,7 +206,7 @@ bool ProjectSession::reload_plugins(const std::vector<engine::DeviceId>& devices
         }
         plugins.push_back({.device = device, .state_folders = std::move(folders)});
     }
-    return engine_.reload_plugins(std::move(plugins));
+    return engine_.plugins().reload(std::move(plugins));
 }
 
 void ProjectSession::watch_for_autosave()
@@ -230,8 +244,8 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     ++generation_;
     touched_.reset();
     // A different Project: its plugins load afresh, each with its own state.
-    engine_.forget_plugins();
-    engine_.set_plugin_state_folders(state_folders());
+    engine_.plugins().forget();
+    engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);
     engine_.transport().set_tempo(project_->tempo());
     editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_);

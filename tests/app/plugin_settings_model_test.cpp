@@ -82,7 +82,7 @@ struct Rig {
         PluginSettings saved = load_plugin_settings(settings_file(), &trouble).value_or(PluginSettings{});
         const std::vector<ScanFolder> standard = system.folders();
         manager = std::make_unique<PluginManager>(
-            engine,
+            engine.plugins(),
             PluginManagerSetup{.programs = evenflow::test::real_programs(),
                                .folders = saved.folders(standard),
                                .cache_file = cache_file(),
@@ -266,7 +266,7 @@ TEST_CASE("An edit that cannot be saved still applies and says so", "[app][plugi
     rig.restart();
     // A file where the settings folder should be.
     std::ofstream(rig.settings.path() / "blocked") << "file";
-    PluginManager manager(rig.engine, {.programs = evenflow::test::real_programs(),
+    PluginManager manager(rig.engine.plugins(), {.programs = evenflow::test::real_programs(),
                                        .folders = rig.system.folders(),
                                        .cache_file = rig.cache_file()});
     PluginSettingsModel model(
@@ -402,7 +402,7 @@ TEST_CASE("A clean rescan tries a disabled plugin again", "[app][plugins][PLG-2]
 TEST_CASE("Without the scanner program a rescan says why it cannot run", "[app][plugins][PLG-2][UI-10]")
 {
     Rig rig;
-    PluginManager manager(rig.engine,
+    PluginManager manager(rig.engine.plugins(),
                           {.programs = {.scanner = rig.settings.path() / "no-scanner",
                                         .sandbox = rig.settings.path() / "no-sandbox"},
                            .folders = rig.system.folders(),

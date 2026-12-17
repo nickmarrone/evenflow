@@ -91,7 +91,7 @@ struct Rig {
         }
         project.set_track_pan(left, -1.0);
         project.set_track_pan(right, 1.0);
-        engine.set_plugin_state_folders({files.path() / "Project" / "state"});
+        engine.plugins().set_state_folders({files.path() / "Project" / "state"});
     }
 
     DeviceId add_effect(TrackId track, tp::Kind kind)
@@ -146,7 +146,7 @@ struct Rig {
     // Writes the plugin's state where the Project keeps it, as a Save does.
     void save_state(DeviceId device)
     {
-        const auto state = engine.plugin_state(device);
+        const auto state = engine.plugins().state(device).state;
         REQUIRE(state);
         write_state_file(files.path() / "Project", device, *state);
     }
@@ -154,7 +154,7 @@ struct Rig {
 private:
     Engine& hosting_with(PluginHosting hosted)
     {
-        engine.set_plugin_hosting(std::move(hosted));
+        engine.plugins().set_hosting(std::move(hosted));
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(12'000));
         return engine;
     }
@@ -182,10 +182,10 @@ TEST_CASE("A plugin that crashes during playback goes silent, and a reload resto
                                        .length = ticks_per_quarter_note,
                                        .velocity = 100});
     rig.play();
-    REQUIRE(rig.engine.set_plugin_parameter(crash, tp::param_gain, -9.0));
+    REQUIRE(rig.engine.plugins().set_parameter(crash, tp::param_gain, -9.0));
     RenderedChannels played = rig.render(block);
     rig.save_state(crash);
-    CHECK(rig.engine.crashed_plugins().empty());
+    CHECK(rig.engine.plugins().crashed().empty());
 
     const auto play_on = [&](std::size_t frames) {
         const RenderedChannels more = rig.render(frames);
@@ -199,19 +199,20 @@ TEST_CASE("A plugin that crashes during playback goes silent, and a reload resto
 
     // Shown as crashed, not as missing or loading.
     REQUIRE(rig.take_in_crash());
-    CHECK(rig.engine.crashed_plugins() == std::vector{crash});
-    CHECK(rig.engine.missing_plugins().empty());
-    CHECK(rig.engine.loading_plugins().empty());
-    CHECK_FALSE(rig.engine.plugin_state(crash));
+    CHECK(rig.engine.plugins().crashed() == std::vector{crash});
+    CHECK(rig.engine.plugins().missing().empty());
+    CHECK(rig.engine.plugins().loading_devices().empty());
+    CHECK_FALSE(rig.engine.plugins().state(crash).state);
     CHECK_FALSE(rig.engine.poll_plugins()); // told once
-    CHECK(rig.engine.plugin_sandbox_processes().size() == 1);
+    CHECK(rig.engine.plugins().sandbox_processes().size() == 1);
     (void)rig.engine.stop_track(rig.notes);
     play_on(after);
 
     // Reloaded into a fresh Sandbox, with its state.
     const std::int64_t before = rig.process_of(tp::Kind::crash);
-    CHECK(rig.engine.reload_plugins({{.device = crash}}));
-    CHECK(rig.engine.crashed_plugins().empty());
+    CHECK(rig.engine.plugins().reload({{.device = crash}}));
+    (void)rig.engine.poll_plugins();
+    CHECK(rig.engine.plugins().crashed().empty());
     CHECK(gain_of(rig.engine, crash) == -9.0);
     CHECK(rig.process_of(tp::Kind::crash) != before);
     CHECK(gain_of(rig.engine, effect) == 0.0);
@@ -235,29 +236,87 @@ TEST_CASE("Every plugin of a crashed Sandbox is crashed, and each is reloaded on
     const std::int64_t first = rig.process_of(tp::Kind::recorder_effect);
     kill_process(first);
     rig.notice_crash();
-    CHECK(rig.engine.crashed_plugins() == std::vector{one, two});
-    CHECK(rig.engine.plugin_sandbox_processes().empty());
+    CHECK(rig.engine.plugins().crashed() == std::vector{one, two});
+    CHECK(rig.engine.plugins().sandbox_processes().empty());
 
     // An edit, or other settings, do not bring them back by themselves.
     rig.engine.update(rig.project);
-    rig.engine.set_plugin_hosting(hosting(SandboxMode::shared));
-    CHECK(rig.engine.crashed_plugins() == std::vector{one, two});
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared));
+    CHECK(rig.engine.plugins().crashed() == std::vector{one, two});
 
-    CHECK(rig.engine.reload_plugins({{.device = one}}));
-    CHECK(rig.engine.crashed_plugins() == std::vector{two});
+    CHECK(rig.engine.plugins().reload({{.device = one}}));
+    (void)rig.engine.poll_plugins();
+    CHECK(rig.engine.plugins().crashed() == std::vector{two});
     RenderedChannels played = rig.render(4 * block);
     CHECK_FALSE(silent(played[0]));
     CHECK(silent(played[1]));
-    CHECK(rig.engine.reload_plugins({{.device = two}}));
-    CHECK(rig.engine.crashed_plugins().empty());
+    CHECK(rig.engine.plugins().reload({{.device = two}}));
+    (void)rig.engine.poll_plugins();
+    CHECK(rig.engine.plugins().crashed().empty());
     played = rig.render(4 * block);
     CHECK_FALSE(silent(played[0]));
     CHECK_FALSE(silent(played[1]));
     // They share one again.
-    CHECK(rig.engine.plugin_sandbox_processes().size() == 1);
+    CHECK(rig.engine.plugins().sandbox_processes().size() == 1);
 
     // Nothing is reloaded that has not crashed.
-    CHECK_FALSE(rig.engine.reload_plugins({{.device = one}, {.device = DeviceId{9999}}}));
+    CHECK_FALSE(rig.engine.plugins().reload({{.device = one}, {.device = DeviceId{9999}}}));
+}
+
+TEST_CASE("A reload and another hosting take effect at the engine's next poll",
+          "[engine][PLG-12][PLG-13][test_plugins]")
+{
+    Rig rig(hosting(SandboxMode::shared));
+    const DeviceId effect = rig.add_effect(rig.left, tp::Kind::recorder_effect);
+    rig.play();
+    CHECK_FALSE(rig.engine.poll_plugins());
+
+    kill_process(rig.process_of(tp::Kind::recorder_effect));
+    rig.notice_crash();
+    REQUIRE(rig.engine.plugins().crashed() == std::vector{effect});
+
+    CHECK(rig.engine.plugins().reload({{.device = effect}}));
+    CHECK(rig.engine.plugins().crashed() == std::vector{effect});
+    CHECK(silent(rig.render(block)[0]));
+    CHECK(rig.engine.poll_plugins());
+    CHECK(rig.engine.plugins().crashed().empty());
+    CHECK_FALSE(silent(rig.render(4 * block)[0]));
+    CHECK_FALSE(rig.engine.poll_plugins()); // once
+
+    // What plays stays when the plugin is no longer found, and a new device is missing.
+    rig.engine.plugins().set_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX, .plugins = {}, .wait = 10s,
+                      .loading = PluginLoading::blocking});
+    const DeviceId absent = rig.add_effect(rig.left, tp::Kind::recorder_effect);
+    rig.engine.update(rig.project);
+    CHECK_FALSE(rig.engine.poll_plugins()); // the update took the hosting in too
+    CHECK(rig.engine.plugins().missing() == std::vector{absent});
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared));
+    CHECK(rig.engine.plugins().missing() == std::vector{absent});
+    CHECK(rig.engine.poll_plugins());
+    CHECK(rig.engine.plugins().missing().empty());
+}
+
+TEST_CASE("A plugin's state is given, or there is none, or it could not be read",
+          "[engine][PRJ-13][test_plugins]")
+{
+    Rig rig(hosting(SandboxMode::shared));
+    const DeviceId effect = rig.add_effect(rig.left, tp::Kind::recorder_effect);
+    rig.play();
+
+    const evenflow::engine::PluginStateAnswer given = rig.engine.plugins().state(effect);
+    CHECK(given.state.has_value());
+    CHECK_FALSE(given.unreadable);
+
+    const evenflow::engine::PluginStateAnswer none = rig.engine.plugins().state(DeviceId{9999});
+    CHECK_FALSE(none.state.has_value());
+    CHECK_FALSE(none.unreadable);
+
+    // Its Sandbox ended and nobody has noticed yet.
+    kill_process(rig.process_of(tp::Kind::recorder_effect));
+    const evenflow::engine::PluginStateAnswer unread = rig.engine.plugins().state(effect);
+    CHECK_FALSE(unread.state.has_value());
+    CHECK(unread.unreadable);
 }
 
 TEST_CASE("A reload reads the state from the folders it is given", "[engine][PLG-12][test_plugins]")
@@ -265,12 +324,12 @@ TEST_CASE("A reload reads the state from the folders it is given", "[engine][PLG
     Rig rig(hosting(SandboxMode::shared, 250ms));
     const DeviceId effect = rig.add_effect(rig.left, tp::Kind::recorder_effect);
     rig.play();
-    REQUIRE(rig.engine.set_plugin_parameter(effect, tp::param_gain, -9.0));
+    REQUIRE(rig.engine.plugins().set_parameter(effect, tp::param_gain, -9.0));
     (void)rig.render(block);
     rig.save_state(effect);
-    REQUIRE(rig.engine.set_plugin_parameter(effect, tp::param_gain, -3.0));
+    REQUIRE(rig.engine.plugins().set_parameter(effect, tp::param_gain, -3.0));
     (void)rig.render(block);
-    const auto later = rig.engine.plugin_state(effect);
+    const auto later = rig.engine.plugins().state(effect).state;
     REQUIRE(later);
     const auto copy = rig.files.path() / "copy";
     write_state_file(copy, effect, *later, false);
@@ -278,7 +337,8 @@ TEST_CASE("A reload reads the state from the folders it is given", "[engine][PLG
     const auto crash_and_reload = [&](std::vector<std::filesystem::path> folders) {
         kill_process(rig.process_of(tp::Kind::recorder_effect));
         rig.notice_crash();
-        REQUIRE(rig.engine.reload_plugins({{.device = effect, .state_folders = std::move(folders)}}));
+        REQUIRE(rig.engine.plugins().reload({{.device = effect, .state_folders = std::move(folders)}}));
+        (void)rig.engine.poll_plugins();
         return gain_of(rig.engine, effect);
     };
     CHECK(crash_and_reload({copy}) == -3.0);
@@ -296,14 +356,14 @@ TEST_CASE("A crashed plugin keeps its latency, so that the other tracks do not m
         Rig rig(hosting(SandboxMode::each_alone, 250ms));
         const DeviceId latent = rig.add_effect(rig.left, tp::Kind::latent_effect);
         rig.play();
-        REQUIRE(rig.engine.set_plugin_parameter(latent, tp::param_latency, 100.0));
+        REQUIRE(rig.engine.plugins().set_parameter(latent, tp::param_latency, 100.0));
         (void)rig.render(2 * block);
         (void)rig.engine.poll_plugins(); // compensates for it
         (void)rig.render(4 * block);
         if (crash) {
             kill_process(rig.process_of(tp::Kind::latent_effect));
             rig.notice_crash();
-            CHECK(rig.engine.crashed_plugins() == std::vector{latent});
+            CHECK(rig.engine.plugins().crashed() == std::vector{latent});
         } else {
             (void)rig.render(2 * block);
         }
@@ -326,22 +386,23 @@ TEST_CASE("A Sandbox that ends while it loads a plugin leaves that one crashed t
     Rig rig(hosting(SandboxMode::shared));
     const DeviceId loaded = rig.add_effect(rig.left, tp::Kind::recorder_effect);
     rig.engine.update(rig.project);
-    const auto processes = rig.engine.plugin_sandbox_processes();
+    const auto processes = rig.engine.plugins().sandbox_processes();
     REQUIRE(processes.size() == 1);
 
-    rig.engine.set_plugin_hosting(hosting(SandboxMode::shared, 10s, PluginLoading::background));
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared, 10s, PluginLoading::background));
     const DeviceId loading = rig.add_effect(rig.right, tp::Kind::recorder_effect);
     rig.engine.update(rig.project);
-    REQUIRE(rig.engine.loading_plugins() == std::vector{loading});
+    REQUIRE(rig.engine.plugins().loading_devices() == std::vector{loading});
     std::this_thread::sleep_for(50ms);
     kill_process(processes.front());
     REQUIRE(rig.engine.wait_for_plugin_loads(30s));
-    CHECK(rig.engine.crashed_plugins() == std::vector{loaded, loading});
-    CHECK(rig.engine.missing_plugins().empty());
+    CHECK(rig.engine.plugins().crashed() == std::vector{loaded, loading});
+    CHECK(rig.engine.plugins().missing().empty());
 
-    rig.engine.set_plugin_hosting(hosting(SandboxMode::shared));
-    CHECK(rig.engine.reload_plugins({{.device = loaded}, {.device = loading}}));
-    CHECK(rig.engine.crashed_plugins().empty());
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared));
+    CHECK(rig.engine.plugins().reload({{.device = loaded}, {.device = loading}}));
+    (void)rig.engine.poll_plugins();
+    CHECK(rig.engine.plugins().crashed().empty());
     CHECK(gain_of(rig.engine, loading) == 0.0);
 }
 
@@ -353,17 +414,18 @@ TEST_CASE("A crashed plugin reloads in the background while the rest plays",
     rig.play();
     kill_process(rig.process_of(tp::Kind::recorder_effect));
     rig.notice_crash();
-    rig.engine.set_plugin_hosting(hosting(SandboxMode::shared, 10s, PluginLoading::background));
-    REQUIRE(rig.engine.reload_plugins({{.device = effect}}));
-    CHECK(rig.engine.loading_plugins() == std::vector{effect});
-    CHECK(rig.engine.crashed_plugins().empty());
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared, 10s, PluginLoading::background));
+    REQUIRE(rig.engine.plugins().reload({{.device = effect}}));
+    (void)rig.engine.poll_plugins();
+    CHECK(rig.engine.plugins().loading_devices() == std::vector{effect});
+    CHECK(rig.engine.plugins().crashed().empty());
     CHECK_FALSE(silent(rig.render(block)[1]));
     const auto give_up = std::chrono::steady_clock::now() + 30s;
-    while (!rig.engine.loading_plugins().empty() && std::chrono::steady_clock::now() < give_up) {
+    while (!rig.engine.plugins().loading_devices().empty() && std::chrono::steady_clock::now() < give_up) {
         (void)rig.engine.poll_plugins();
         std::this_thread::sleep_for(5ms);
     }
-    CHECK(rig.engine.loading_plugins().empty());
+    CHECK(rig.engine.plugins().loading_devices().empty());
     CHECK_FALSE(silent(rig.render(4 * block)[0]));
 }
 
@@ -376,7 +438,7 @@ TEST_CASE("A crashed plugin that leaves the Project is forgotten", "[engine][PLG
     rig.notice_crash();
     rig.project.remove_device(rig.left, effect);
     rig.engine.update(rig.project);
-    CHECK(rig.engine.crashed_plugins().empty());
+    CHECK(rig.engine.plugins().crashed().empty());
     CHECK_FALSE(silent(rig.render(4 * block)[0]));
 }
 
@@ -421,17 +483,18 @@ TEST_CASE("A Sandbox that stops answering is ended, and its plugins are crashed"
     // Not at once: it may catch up.
     (void)rig.render(48000);
     CHECK_FALSE(rig.engine.poll_plugins());
-    CHECK(rig.engine.crashed_plugins().empty());
+    CHECK(rig.engine.plugins().crashed().empty());
     const RenderedChannels late = rig.render(5 * 48000);
     CHECK_FALSE(silent(late[1]));
     const auto start = std::chrono::steady_clock::now();
     CHECK(rig.engine.poll_plugins());
-    CHECK(rig.engine.crashed_plugins() == std::vector{effect});
+    CHECK(rig.engine.plugins().crashed() == std::vector{effect});
     // It is not asked to unload anything, which it would not answer.
     CHECK(std::chrono::steady_clock::now() - start < 5s);
-    CHECK(rig.engine.plugin_sandbox_processes().empty());
-    rig.engine.set_plugin_hosting(hosting(SandboxMode::shared));
-    CHECK(rig.engine.reload_plugins({{.device = effect}}));
+    CHECK(rig.engine.plugins().sandbox_processes().empty());
+    rig.engine.plugins().set_hosting(hosting(SandboxMode::shared));
+    CHECK(rig.engine.plugins().reload({{.device = effect}}));
+    (void)rig.engine.poll_plugins();
     CHECK_FALSE(silent(rig.render(4 * block)[0]));
 }
 #endif

@@ -179,7 +179,11 @@ public:
     // neither, so its plugins start with their defaults. No edit: there is
     // nothing to undo. Return whether there was any to reload.
     bool reload_plugins(const std::vector<engine::DeviceId>& devices);
-    bool reload_crashed_plugins() { return reload_plugins(engine_.crashed_plugins()); }
+    bool reload_crashed_plugins() { return reload_plugins(engine_.plugins().crashed()); }
+
+    // The plugins whose state a save or an autosave could not get since the last
+    // call, once each: the plugin did not answer, and its file was left as it was.
+    [[nodiscard]] std::vector<engine::DeviceId> take_unread_plugin_states();
 
     // Call regularly (about once a second) from the UI thread: writes a
     // recovery copy when an autosave interval has passed and the Project has
@@ -201,6 +205,8 @@ private:
     [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;
     // What an autosave asks the engine's plugins for; and what a save does, which
     // takes the state of one that crashed from the recovery copy it replaces.
+    // The state of a plugin as it is now, if there is one and the plugin answers.
+    [[nodiscard]] std::optional<std::string> plugin_state(engine::DeviceId device);
     [[nodiscard]] engine::PluginStateSource plugin_states();
     [[nodiscard]] engine::PluginStateSource plugin_states_to_save();
     void watch_for_autosave();
@@ -225,6 +231,7 @@ private:
     std::string saved_document_;
     engine::BackgroundWorker autosave_worker_;
     engine::Autosaver autosaver_;
+    std::vector<engine::DeviceId> unread_plugin_states_;
 };
 
 } // namespace evenflow::app

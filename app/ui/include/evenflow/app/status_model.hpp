@@ -46,26 +46,24 @@ public:
 
     // Removes the missing plugins the engine no longer misses: found by a scan
     // since, replaced, or taken out of the Project. Returns whether any were.
-    bool drop_found_plugins(const engine::Engine& engine);
+    bool drop_found_plugins(const engine::PluginHost& host);
 
     // Removes the lost clock once the transport is in time with it again, or has
     // stopped (SYNC-13). Returns whether it was listed.
     bool drop_regained_clock(const engine::TransportState& transport);
 
     // Lists the plugins that loaded without their state (PRJ-13): its file could
-    // not be read, or the plugin refused it, so they are at their defaults;
-    // and the ones whose state a save could not get, whose file was left as it
-    // was. Drops the first when the plugin is no longer so (taken out of the
-    // Project, or the Project replaced). Each is listed once, and a dismissed
-    // one stays dismissed while it is still so. Returns whether the list
-    // changed.
-    bool sync_plugin_state(engine::Engine& engine);
+    // not be read, or the plugin refused it, so they are at their defaults.
+    // Drops one when it is no longer so (taken out of the Project, or the Project
+    // replaced). Each is listed once, and a dismissed one stays dismissed while it
+    // is still so. Returns whether the list changed.
+    bool sync_plugin_state(const engine::PluginHost& host);
 
     // Lists the plugins of `project` that crashed (PLG-12), as one entry however
     // many there are: those of one Sandbox go together. It takes the place of the
     // one that said the Sandbox was late, which is how a crash begins. Dropped
     // once they are reloaded or gone; dismissed, it comes back if others crash.
-    void sync_crashed_plugins(const engine::Engine& engine, const engine::Project& project);
+    void sync_crashed_plugins(const engine::PluginHost& host, const engine::Project& project);
 
     // Lists the media files that clips name and that are missing or unusable
     // (AUD-50, UI-22): one entry for each file, naming it and saying why and how

@@ -5,7 +5,6 @@
 #include <evenflow/engine/resample.hpp>
 
 #include "block_renderer.hpp"
-#include "plugin_state.hpp"
 #include "render_graph.hpp"
 #include "stretch_engine.hpp"
 
@@ -523,170 +522,6 @@ bool Engine::cv_level_clipping(DeviceId device) const noexcept
     return found != levels.end() && graph->cv_lines()[found->line].is_clipping();
 }
 
-std::vector<PluginParameter> Engine::plugin_parameters(DeviceId device)
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    if (plugin == nullptr) {
-        return {};
-    }
-    try {
-        std::vector<PluginParameter> parameters = plugin->sandbox().parameters(plugin->slot());
-        for (const ParameterValue& held : plugin->parameters().held_values()) {
-            const auto found =
-                std::ranges::find(parameters, held.parameter, &PluginParameter::id);
-            if (found != parameters.end()) {
-                found->value = held.value;
-            }
-        }
-        return parameters;
-    } catch (const SandboxError&) {
-        return {};
-    }
-}
-
-bool Engine::set_plugin_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    if (plugin == nullptr || !std::isfinite(value)) {
-        return false;
-    }
-    return plugin->parameters().set(parameter, value);
-}
-
-std::vector<DevicePluginEdit> Engine::take_plugin_edits()
-{
-    return plugins_.take_edits();
-}
-
-std::optional<PluginParameter> Engine::plugin_parameter(DeviceId device,
-                                                        std::uint32_t parameter) const
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    const PluginParameter* const found =
-        plugin != nullptr ? plugin->parameters().find(parameter) : nullptr;
-    return found != nullptr ? std::optional(*found) : std::nullopt;
-}
-
-void Engine::open_plugin_editor(DeviceId device, const std::string& title, std::uint64_t owner)
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    if (plugin == nullptr) {
-        throw SandboxError("the plugin is not loaded");
-    }
-    plugin->sandbox().open_editor(plugin->slot(), title, owner);
-}
-
-void Engine::close_plugin_editor(DeviceId device)
-{
-    if (plugin_editor_state(device) != PluginEditorState::closed) {
-        const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-        plugin->sandbox().close_editor(plugin->slot());
-    }
-}
-
-void Engine::title_plugin_editor(DeviceId device, const std::string& title)
-{
-    if (plugin_editor_state(device) != PluginEditorState::closed) {
-        const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-        plugin->sandbox().title_editor(plugin->slot(), title);
-    }
-}
-
-std::vector<DeviceId> Engine::plugin_editors() const
-{
-    return plugins_.editors();
-}
-
-PluginEditorState Engine::plugin_editor_state(DeviceId device) const
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    return plugin != nullptr ? plugin->sandbox().editor_state(plugin->slot())
-                             : PluginEditorState::closed;
-}
-
-void Engine::show_plugin_editors(bool show)
-{
-    plugins_.show_editors(show);
-}
-
-void Engine::set_plugin_state_folders(std::vector<std::filesystem::path> folders)
-{
-    plugin_state_folders_ = std::move(folders);
-    if (!plugin_state_folders_.empty()) {
-        plugins_.set_state_folders(plugin_state_folders_);
-    } else if (compiled_project_) {
-        plugins_.set_state_folders({compiled_project_->folder() / "state"});
-    }
-}
-
-void Engine::forget_plugins()
-{
-    plugins_.forget();
-}
-
-std::optional<std::string> Engine::plugin_state(DeviceId device)
-{
-    const std::shared_ptr<HostedPlugin> plugin = plugins_.find(device);
-    if (plugin == nullptr || plugins_.state_refused(device)) {
-        return std::nullopt;
-    }
-    try {
-        std::optional<std::string> bytes = plugin->sandbox().save_state(plugin->slot());
-        if (!bytes) {
-            return std::nullopt;
-        }
-        return write_plugin_state({.bytes = std::move(*bytes),
-                                   .values = plugin->parameters().held_values()});
-    } catch (const SandboxError&) {
-        if (std::ranges::find(plugin_state_failures_, device) == plugin_state_failures_.end()) {
-            plugin_state_failures_.push_back(device);
-        }
-        return std::nullopt;
-    }
-}
-
-std::vector<DeviceId> Engine::take_plugin_state_failures()
-{
-    return std::exchange(plugin_state_failures_, {});
-}
-
-std::vector<DeviceId> Engine::plugins_with_refused_state() const
-{
-    return plugins_.state_refused();
-}
-
-std::vector<std::int64_t> Engine::plugin_sandbox_processes() const
-{
-    return plugins_.sandbox_processes();
-}
-
-std::vector<DeviceId> Engine::missing_plugins() const
-{
-    return plugins_.missing();
-}
-
-std::vector<DeviceId> Engine::loading_plugins() const
-{
-    return plugins_.loading_devices();
-}
-
-std::vector<DeviceId> Engine::crashed_plugins() const
-{
-    return plugins_.crashed();
-}
-
-bool Engine::reload_plugins(std::vector<PluginReload> plugins)
-{
-    bool any = false;
-    for (PluginReload& plugin : plugins) {
-        any = plugins_.reload(std::move(plugin)) || any;
-    }
-    if (any && compiled_project_) {
-        compile(*compiled_project_);
-    }
-    return any;
-}
-
 bool Engine::poll_plugins()
 {
     if (!plugins_.collect_changes() || !compiled_project_) {
@@ -708,15 +543,6 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
             return false;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-}
-
-void Engine::set_plugin_hosting(PluginHosting hosting)
-{
-    block_renderer_->set_plugin_wait(hosting.wait);
-    plugins_.set_hosting(std::move(hosting));
-    if (compiled_project_) {
-        compile(*compiled_project_);
     }
 }
 
@@ -803,10 +629,9 @@ void Engine::compile(const Project& project)
     convert_clips(project);
     // Loads that finished since are in this graph.
     (void)plugins_.collect_changes();
-    if (plugin_state_folders_.empty()) {
-        plugins_.set_state_folders({project.folder() / "state"});
-    }
-    plugins_.begin_compile(device_rate_, static_cast<std::uint32_t>(left_.size()));
+    block_renderer_->set_plugin_wait(plugins_.hosting().wait);
+    plugins_.begin_compile(project.folder() / "state", device_rate_,
+                           static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },

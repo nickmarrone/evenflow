@@ -185,7 +185,7 @@ struct Rig {
 private:
     Engine& prepared(PluginHosting hosted)
     {
-        session.engine.set_plugin_hosting(std::move(hosted));
+        session.engine.plugins().set_hosting(std::move(hosted));
         return session.engine;
     }
 };
@@ -234,12 +234,12 @@ TEST_CASE("Each Sandbox mode runs the plugins in the expected number of Sandbox 
             }
             Rig rig(installed, hosting(installed, test.mode, alone));
             rig.load();
-            CHECK(rig.session.engine.plugin_sandbox_processes().size() == test.processes);
+            CHECK(rig.session.engine.plugins().sandbox_processes().size() == test.processes);
             // The plugins say the same: the pids their `open` events name.
             CHECK(rig.session.opened().size() == 4);
             CHECK(rig.session.opened_processes().size() == test.processes);
             // And they are the processes the engine reports.
-            const std::vector<std::int64_t> reported = rig.session.engine.plugin_sandbox_processes();
+            const std::vector<std::int64_t> reported = rig.session.engine.plugins().sandbox_processes();
             CHECK(std::set<std::int64_t>(reported.begin(), reported.end())
                   == rig.session.opened_processes());
         }
@@ -295,7 +295,7 @@ TEST_CASE("A Sandbox with no plugin left ends, so the processes follow the mode"
     Plugins installed("Acme", "Bolt", "Acme");
     Rig rig(installed, hosting(installed, SandboxMode::by_vendor));
     rig.load();
-    REQUIRE(rig.session.engine.plugin_sandbox_processes().size() == 2);
+    REQUIRE(rig.session.engine.plugins().sandbox_processes().size() == 2);
 
     // The only plugin of the second vendor goes.
     const TrackId third = rig.session.tracks[2];
@@ -303,7 +303,7 @@ TEST_CASE("A Sandbox with no plugin left ends, so the processes follow the mode"
     rig.session.engine.update(rig.session.project);
     (void)rig.renderer.render(2 * block);
     rig.session.engine.reclaim();
-    CHECK(rig.session.engine.plugin_sandbox_processes().size() == 1);
+    CHECK(rig.session.engine.plugins().sandbox_processes().size() == 1);
     const auto closed = tp::events_of_kind(tp::read_recorder_log(rig.session.log.path()), "close");
     CHECK(closed.size() == 1);
 }
@@ -316,15 +316,15 @@ TEST_CASE("Changing the mode applies to plugins loaded from then on",
     const TrackId one = rig.session.add_track();
     (void)rig.session.project.add_plugin_effect(one, installed.effect_a);
     rig.session.engine.update(rig.session.project);
-    REQUIRE(rig.session.engine.plugin_sandbox_processes().size() == 1);
+    REQUIRE(rig.session.engine.plugins().sandbox_processes().size() == 1);
 
-    rig.session.engine.set_plugin_hosting(hosting(installed, SandboxMode::each_alone));
+    rig.session.engine.plugins().set_hosting(hosting(installed, SandboxMode::each_alone));
     // The instance that is loaded stays; the one that loads next gets a Sandbox of its own.
-    CHECK(rig.session.engine.plugin_sandbox_processes().size() == 1);
+    CHECK(rig.session.engine.plugins().sandbox_processes().size() == 1);
     const TrackId two = rig.session.add_track();
     (void)rig.session.project.add_plugin_effect(two, installed.effect_a);
     rig.session.engine.update(rig.session.project);
-    CHECK(rig.session.engine.plugin_sandbox_processes().size() == 2);
+    CHECK(rig.session.engine.plugins().sandbox_processes().size() == 2);
 }
 
 namespace {
@@ -344,7 +344,7 @@ struct Chains {
 
     Chains(const std::vector<std::vector<PluginInfo>>& chains, PluginHosting hosted)
     {
-        session.engine.set_plugin_hosting(std::move(hosted));
+        session.engine.plugins().set_hosting(std::move(hosted));
         session.engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(12'000));
         renderer.emplace(session.engine, stereo);
         for (std::size_t n = 0; n < chains.size(); ++n) {
@@ -404,7 +404,7 @@ TEST_CASE("A chain of plugins spanning Sandboxes processes bit-exactly within th
 
             Chains played(test.chains, hosting(installed, SandboxMode::by_vendor));
             const RenderedChannels wet = played.render(frames);
-            CHECK(played.session.engine.plugin_sandbox_processes().size() == test.processes);
+            CHECK(played.session.engine.plugins().sandbox_processes().size() == test.processes);
             // Unchanged to the bit, and not a sample late (PLG-11).
             CHECK(same_bits(wet[0], dry[0]));
             CHECK(same_bits(wet[1], dry[1]));
@@ -422,14 +422,14 @@ TEST_CASE("A parameter reaches a plugin in any Sandbox of a chain that spans the
     const RenderedChannels dry = dry_chains(1, frames);
 
     Chains played(chains, hosting(installed, SandboxMode::each_alone));
-    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 2);
+    REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 2);
     RenderedChannels wet = played.render(2 * block);
     // The last plugin of the chain, in the second Sandbox, takes a value (VST3
     // values are normalised: -6 dB of the gain's -60 to 12 is 0.75)...
-    REQUIRE(played.session.engine.set_plugin_parameter(played.devices[1], tp::param_gain, 0.75));
+    REQUIRE(played.session.engine.plugins().set_parameter(played.devices[1], tp::param_gain, 0.75));
     append(wet, played.render(2 * block));
     // ...and then the first, in the first Sandbox.
-    REQUIRE(played.session.engine.set_plugin_parameter(played.devices[0], tp::param_gain, -6.0));
+    REQUIRE(played.session.engine.plugins().set_parameter(played.devices[0], tp::param_gain, -6.0));
     append(wet, played.render(2 * block));
 
     CHECK(same_bits(slice(wet[0], 0, 2 * block), slice(dry[0], 0, 2 * block)));
@@ -451,7 +451,7 @@ TEST_CASE("An Instrument and an effect of another vendor sound as they do in one
     std::vector<RenderedChannels> heard;
     for (const SandboxMode mode : {SandboxMode::shared, SandboxMode::by_vendor}) {
         Session session;
-        session.engine.set_plugin_hosting(hosting(installed, mode));
+        session.engine.plugins().set_hosting(hosting(installed, mode));
         OfflineRenderer renderer(session.engine, stereo);
         const TrackId notes = session.project.add_midi_track("Notes");
         (void)session.project.set_instrument(notes, installed.instrument_c);
@@ -463,7 +463,7 @@ TEST_CASE("An Instrument and an effect of another vendor sound as they do in one
                                                .velocity = 100});
         session.project.set_launch_quantization(LaunchQuantization::none());
         session.engine.update(session.project);
-        CHECK(session.engine.plugin_sandbox_processes().size()
+        CHECK(session.engine.plugins().sandbox_processes().size()
               == (mode == SandboxMode::shared ? 1u : 2u));
         REQUIRE(session.engine.launch_clip(notes, clip));
         heard.push_back(renderer.render(frames));
@@ -486,7 +486,7 @@ TEST_CASE("A Sandbox that dies silences only its own plugins",
     CAPTURE(static_cast<int>(mode));
 
     Chains played(chains, hosting(installed, mode));
-    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 2);
+    REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 2);
     RenderedChannels wet = played.render(before);
     CHECK(same_bits(wet[0], slice(dry[0], 0, before)));
     CHECK(same_bits(wet[1], slice(dry[1], 0, before)));
@@ -495,7 +495,8 @@ TEST_CASE("A Sandbox that dies silences only its own plugins",
     // one is waited for first and uses the block's whole deadline, so the
     // other must be done by then: room for a slow debug build on a busy
     // machine. Once late, the dead one is not waited for again.
-    played.session.engine.set_plugin_hosting(hosting(installed, mode, {}, 500ms));
+    played.session.engine.plugins().set_hosting(hosting(installed, mode, {}, 500ms));
+    (void)played.session.engine.poll_plugins();
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::clap).at(0));
     const auto start = std::chrono::steady_clock::now();
     append(wet, played.render(after));
@@ -516,11 +517,12 @@ TEST_CASE("In one Sandbox, the plugins of every track are silenced when it dies"
     const Plugins installed("Acme", "Bolt", "Acme");
     const std::vector<std::vector<PluginInfo>> chains{{installed.effect_a}, {installed.effect_b}};
     Chains played(chains, hosting(installed, SandboxMode::shared));
-    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 1);
+    REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 1);
     const RenderedChannels wet = played.render(2 * block);
     REQUIRE_FALSE(silent(wet[0]));
     REQUIRE_FALSE(silent(wet[1]));
-    played.session.engine.set_plugin_hosting(hosting(installed, SandboxMode::shared, {}, 30ms));
+    played.session.engine.plugins().set_hosting(hosting(installed, SandboxMode::shared, {}, 30ms));
+    (void)played.session.engine.poll_plugins();
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::clap).at(0));
     const RenderedChannels late = played.render(2 * block);
     CHECK(silent(late[0]));
@@ -545,7 +547,7 @@ TEST_CASE("A plugin that crashes leaves the plugins in other Sandboxes playing",
         MidiNote{.pitch = static_cast<std::uint8_t>(tp::crash_note_key),
                  .start = ticks_per_quarter_note / 16, .length = ticks_per_quarter_note, .velocity = 100});
     played.session.engine.update(played.session.project);
-    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 3);
+    REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 3);
     REQUIRE(played.session.engine.launch_clip(notes, clip));
     const RenderedChannels wet = played.render(frames);
 
@@ -567,8 +569,9 @@ TEST_CASE("Several late Sandboxes cost one deadline in a block, not one each",
     const std::vector<std::vector<PluginInfo>> chains{{installed.effect_a}, {installed.effect_b}};
     Chains played(chains, hosting(installed, SandboxMode::each_alone));
     (void)played.render(block);
-    played.session.engine.set_plugin_hosting(
+    played.session.engine.plugins().set_hosting(
         hosting(installed, SandboxMode::each_alone, {}, 300ms));
+    (void)played.session.engine.poll_plugins();
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::clap).at(0));
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::vst3).at(0));
     const auto start = std::chrono::steady_clock::now();
@@ -593,9 +596,10 @@ TEST_CASE("A Sandbox late in one round leaves no fresh deadline for the next",
         {installed.effect_b}, {installed.effect_a, installed.effect_b}};
     Chains played(chains, hosting(installed, SandboxMode::each_alone));
     (void)played.render(block);
-    REQUIRE(played.session.engine.plugin_sandbox_processes().size() == 3);
-    played.session.engine.set_plugin_hosting(
+    REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 3);
+    played.session.engine.plugins().set_hosting(
         hosting(installed, SandboxMode::each_alone, {}, 300ms));
+    (void)played.session.engine.poll_plugins();
     const auto killed = played.session.processes_of(tp::Kind::recorder_effect, tp::Format::vst3);
     REQUIRE(killed.size() == 2);
     for (const std::int64_t process : killed) {

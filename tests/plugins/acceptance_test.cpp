@@ -118,7 +118,7 @@ void check_every_destination(const Project& project, TrackId track, ClipId clip,
     constexpr std::size_t frames = 10'000;
     Engine engine;
     engine.set_cv_outputs({{"Mod", mod_channel, span}});
-    engine.set_plugin_hosting(hosting());
+    engine.plugins().set_hosting(hosting());
     Tap tap{engine};
     LoopbackDevice device{tap, format};
     engine.update(project);

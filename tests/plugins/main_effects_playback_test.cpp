@@ -89,7 +89,7 @@ struct Session {
     {
         project.set_launch_quantization(LaunchQuantization::none());
         file = sources.write("clip.wav", float_wav_file(48000, clip));
-        engine.set_plugin_hosting(hosting());
+        engine.plugins().set_hosting(hosting());
         for (std::size_t n = 0; n < count; ++n) {
             tracks.push_back(project.add_audio_track("track " + std::to_string(n)));
             clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
@@ -177,7 +177,7 @@ TEST_CASE("An effect on Main processes the sum of the tracks within the block",
     }
     SECTION("each effect in a Sandbox of its own")
     {
-        session.engine.set_plugin_hosting(hosting(10s, SandboxMode::each_alone));
+        session.engine.plugins().set_hosting(hosting(10s, SandboxMode::each_alone));
         (void)session.project.add_plugin_effect(session.tracks[0], recorder_effect());
         (void)session.project.add_plugin_effect(main_track, recorder_effect());
         (void)session.project.add_plugin_effect(main_track, recorder_effect());
@@ -206,7 +206,7 @@ TEST_CASE("Main's effects change everything the tracks play, and nothing once sw
     OfflineRenderer renderer(session.engine, stereo);
     session.engine.update(session.project);
     session.launch_all();
-    REQUIRE(session.engine.set_plugin_parameter(effect, tp::param_gain, -6.0));
+    REQUIRE(session.engine.plugins().set_parameter(effect, tp::param_gain, -6.0));
     const RenderedChannels wet = renderer.render(4 * block);
     const auto reduced = static_cast<float>(std::pow(10.0, -6.0 / 20.0));
     for (std::size_t n = 0; n < wet[0].size(); ++n) {
@@ -226,10 +226,10 @@ TEST_CASE("An effect on Main that cannot play makes Main silent, and is reported
     Session session(test_clip(8 * block));
     const DeviceId device = session.project.add_plugin_effect(main_track, recorder_effect());
     // The scan found nothing.
-    session.engine.set_plugin_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                    .plugins = {},
-                                                    .wait = 10s,
-                                                    .loading = PluginLoading::blocking});
+    session.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                                                       .plugins = {},
+                                                       .wait = 10s,
+                                                       .loading = PluginLoading::blocking});
     const RenderedChannels out = session.play(4 * block);
     CHECK(silent(out[0]));
     CHECK(silent(out[1]));
@@ -253,7 +253,8 @@ TEST_CASE("A Sandbox of Main's effects that dies is not waited for, and can be s
     session.launch_all();
     CHECK_FALSE(silent(renderer.render(2 * block)[0]));
 
-    session.engine.set_plugin_hosting(hosting(30ms));
+    session.engine.plugins().set_hosting(hosting(30ms));
+    (void)session.engine.poll_plugins();
     REQUIRE(processes(log.path()).size() == 1);
     kill_process(*processes(log.path()).begin());
     const auto start = std::chrono::steady_clock::now();
@@ -271,8 +272,8 @@ TEST_CASE("A Sandbox of Main's effects that dies is not waited for, and can be s
         std::this_thread::sleep_for(1ms);
     }
     // Reloaded, it plays again.
-    session.engine.set_plugin_hosting(hosting());
-    REQUIRE(session.engine.reload_plugins({{.device = device}}));
+    session.engine.plugins().set_hosting(hosting());
+    REQUIRE(session.engine.plugins().reload({{.device = device}}));
     session.engine.update(session.project);
     CHECK_FALSE(silent(renderer.render(2 * block)[0]));
 }
@@ -359,7 +360,7 @@ TEST_CASE("The metronome is as late as Main's effects, and does not go through t
         OfflineRenderer renderer(session.engine, three);
         session.engine.update(session.project);
         if (effects) {
-            REQUIRE(session.engine.set_plugin_parameter(gain, tp::param_gain, -24.0));
+            REQUIRE(session.engine.plugins().set_parameter(gain, tp::param_gain, -24.0));
         }
         session.engine.transport().play();
         return renderer.render(frames);
