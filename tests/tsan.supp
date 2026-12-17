@@ -1,0 +1,10 @@
+# ThreadSanitizer suppressions for the tests (the tsan preset).
+#
+# PipeWire's libjack receives its file descriptors in one of its threads and writes to
+# them in another. Its libraries are not built for ThreadSanitizer, which therefore does
+# not see how the one hands them to the other, and now and then reports a race between
+# the two as a JACK client starts. Neither thread runs any of our code then.
+#
+# Name the library that receives them, never libjack.so: that one calls our audio
+# callback, so it is in the stack of every race of ours there, which must be reported.
+race:libpipewire-module-protocol-native.so

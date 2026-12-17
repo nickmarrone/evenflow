@@ -90,7 +90,9 @@
       "name": "tsan",
       "inherits": "base",
       "configurePreset": "tsan",
-      "environment": { "TSAN_OPTIONS": "halt_on_error=1" }
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=1:suppressions=${sourceDir}/tests/tsan.supp"
+      }
     },
     { "name": "rtsan", "inherits": "base", "configurePreset": "rtsan" }
   ],
