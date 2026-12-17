@@ -15,6 +15,12 @@
 // Between runs each worker sleeps on a counting wake-up of its own, the kind
 // the audio thread already posts to the Sandbox (ADR 0014): posting it never
 // blocks. A run wakes only workers the thread limit lets in.
+//
+// A system grants only so many threads the priority to run ahead of others. A worker
+// without it can be put aside in the middle of a task, and then the audio thread waits.
+// So as soon as at least half the workers wanted have the priority, the others take no
+// tasks.
+//
 // No task outlives its run, so a render graph can be swapped or freed, and
 // the engine stopped, between any two runs.
 //
@@ -25,12 +31,14 @@
 
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/realtime_priority.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -46,6 +54,9 @@ public:
     // on the audio thread or a worker, so it must be real-time safe (RT-1).
     using Task = void (*)(void* context, std::size_t index) noexcept;
 
+    // Asks the system for priority for the thread that calls it; whether it got it.
+    using AskPriority = bool (*)(std::chrono::nanoseconds block) noexcept;
+
     // The most threads a pool has, the calling thread included.
     static constexpr std::size_t max_threads = 256;
 
@@ -54,7 +65,8 @@ public:
     // max_threads as max_threads). UI thread; starts threads. Where the
     // system cannot give the workers a wake-up (macOS before 14.4), the pool
     // has no workers and every task runs on the calling thread.
-    explicit WorkerPool(std::size_t threads);
+    explicit WorkerPool(std::size_t threads,
+                        AskPriority ask_priority = &request_realtime_priority);
     // Stops and joins the workers, once they are done with what they were left
     // and have begun. No run() may be in progress.
     ~WorkerPool();
@@ -66,12 +78,14 @@ public:
     // The threads it has, the calling thread included.
     [[nodiscard]] std::size_t threads() const noexcept { return workers_.size() + 1; }
     // Uses at most `threads` of them (at least 1) from the next run on, the
-    // others sleeping. Any thread, real-time safe.
+    // others sleeping. Any thread but the audio thread.
     void limit(std::size_t threads) noexcept;
     // Has the workers ask the system to run them ahead of ordinary threads
     // (request_realtime_priority()), so that nothing else on the machine makes a
     // block late; `block` is how long a block lasts. Each asks by itself when it
     // is next free. A caller that keeps a device's time asks for its own thread.
+    // Once all have their answer, those refused take no more tasks if at least half of
+    // the workers the limit lets in can be ones that were granted it.
     void make_realtime(std::chrono::nanoseconds block) noexcept;
     // The threads runs use now.
     [[nodiscard]] std::size_t active_threads() const noexcept
@@ -176,7 +190,9 @@ private:
     void leave(std::size_t count, Task task, void* context) noexcept EVENFLOW_REALTIME;
     void run_part(std::size_t offset, std::size_t count, Task task, void* context,
                   Waiting waiting) noexcept EVENFLOW_REALTIME;
-    // Wakes those of the first `helpers` workers that sleep.
+    // Decides which workers take tasks. `choosing_` is held.
+    void choose_workers() noexcept;
+    // Wakes those that sleep of the first `helpers` workers that take tasks.
     void wake(std::size_t helpers) noexcept EVENFLOW_REALTIME;
     // A worker's life: `index` is its place among the workers, from 0.
     void work(std::size_t index) noexcept;
@@ -192,7 +208,14 @@ private:
         ipc::SignalStorage storage{};
         ipc::CrossProcessSignal wake;
         std::atomic<bool> sleeping{false};
+        std::atomic<bool> takes_tasks{true};
+        // What it was told when it asked for priority. Guarded by `choosing_`.
+        enum class Answer : std::uint8_t { none, granted, refused };
+        Answer answer = Answer::none;
     };
+    AskPriority ask_priority_;
+    std::mutex choosing_;  // never taken by the audio thread, nor by a worker at a task
+    std::size_t limit_ = 1; // guarded by `choosing_`
     std::unique_ptr<Sleeper[]> sleepers_; // one per worker
     std::vector<std::thread> workers_; // last: everything above exists before they start
 };

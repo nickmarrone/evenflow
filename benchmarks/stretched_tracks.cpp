@@ -17,6 +17,7 @@
 #include <chrono>
 #include <iomanip>
 #include <memory>
+#include <semaphore>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -42,11 +43,20 @@ class PacedDevice {
 public:
     explicit PacedDevice(engine::Engine& engine) : engine_(engine)
     {
+        // The system gives a user only so many threads with real-time priority. This one
+        // asks before the engine's, as no block can be on time without it.
+        thread_ = std::thread([this] {
+            realtime_ = engine::request_realtime_priority(block_time);
+            asked_.release();
+            prepared_.acquire();
+            run();
+        });
+        asked_.acquire();
         engine_.prepare({.sample_rate = sample_rate,
                          .max_block_frames = block_frames,
                          .output_channels = 2,
                          .realtime = true});
-        thread_ = std::thread([this] { run(); });
+        prepared_.release();
     }
     ~PacedDevice()
     {
@@ -60,14 +70,16 @@ public:
     PacedDevice& operator=(PacedDevice&&) = delete;
 
     [[nodiscard]] double slowest_ms() const noexcept { return slowest_ms_.load(); }
+    // False if the system refused it real-time priority.
+    [[nodiscard]] bool realtime() const noexcept { return realtime_; }
     [[nodiscard]] bool heard() const noexcept { return heard_.load(); }
 
 private:
+    static constexpr auto block_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(block_frames / sample_rate));
+
     void run()
     {
-        const auto block_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::duration<double>(block_frames / sample_rate));
-        (void)engine::request_realtime_priority(block_time);
         std::vector<float> left(block_frames);
         std::vector<float> right(block_frames);
         float* outputs[] = {left.data(), right.data()};
@@ -93,6 +105,9 @@ private:
     std::atomic<double> slowest_ms_{0.0};
     std::atomic<bool> heard_{false};
     std::atomic<bool> stop_{false};
+    bool realtime_ = false; // written before asked_
+    std::binary_semaphore asked_{0};
+    std::binary_semaphore prepared_{0};
     std::thread thread_;
 };
 
@@ -175,6 +190,10 @@ Result stretched_tracks(const Options& options, JobProgress& progress)
         separator = ", ";
     }
     measured << ")";
+    if (!device.realtime()) {
+        measured << "; the audio thread got no real-time priority, so this says little about "
+                    "the engine";
+    }
     return {.passed = dropouts == 0, .measured = measured.str()};
 }
 

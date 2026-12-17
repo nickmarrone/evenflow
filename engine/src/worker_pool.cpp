@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-#include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "spin_pause.hpp"
@@ -42,7 +41,8 @@ std::size_t default_render_threads() noexcept
     return cores > 1 ? std::size_t{cores} - 1 : 1;
 }
 
-WorkerPool::WorkerPool(std::size_t threads)
+WorkerPool::WorkerPool(std::size_t threads, AskPriority ask_priority)
+    : ask_priority_(ask_priority)
 {
     const std::size_t wanted = std::clamp<std::size_t>(threads, 1, max_threads);
     if (wanted == 1) {
@@ -58,11 +58,15 @@ WorkerPool::WorkerPool(std::size_t threads)
         return; // no wake-up for workers: everything runs on the calling thread
     }
     sleepers_ = std::move(sleepers);
+    limit_ = wanted;
+    active_.store(wanted, std::memory_order_relaxed);
     workers_.reserve(wanted - 1);
+    // A worker chooses among all of them as soon as it has its answer, so it waits
+    // until they are all here.
+    const std::scoped_lock lock(choosing_);
     for (std::size_t n = 0; n + 1 < wanted; ++n) {
         workers_.emplace_back([this, n] { work(n); });
     }
-    active_.store(wanted, std::memory_order_relaxed);
 }
 
 WorkerPool::~WorkerPool()
@@ -79,8 +83,29 @@ WorkerPool::~WorkerPool()
 
 void WorkerPool::limit(std::size_t threads) noexcept
 {
-    active_.store(std::clamp<std::size_t>(threads, 1, workers_.size() + 1),
-                  std::memory_order_relaxed);
+    const std::scoped_lock lock(choosing_);
+    limit_ = std::clamp<std::size_t>(threads, 1, workers_.size() + 1);
+    choose_workers();
+}
+
+void WorkerPool::choose_workers() noexcept
+{
+    const std::size_t wanted = limit_ - 1;
+    std::size_t granted = 0;
+    bool all_answered = true;
+    for (std::size_t n = 0; n < workers_.size(); ++n) {
+        granted += sleepers_[n].answer == Sleeper::Answer::granted ? 1U : 0U;
+        all_answered = all_answered && sleepers_[n].answer != Sleeper::Answer::none;
+    }
+    const bool only_granted = all_answered && granted != 0 && 2 * granted >= wanted;
+    std::size_t chosen = 0;
+    for (std::size_t n = 0; n < workers_.size(); ++n) {
+        const bool takes = chosen < wanted
+                           && (!only_granted || sleepers_[n].answer == Sleeper::Answer::granted);
+        sleepers_[n].takes_tasks.store(takes, std::memory_order_relaxed);
+        chosen += takes ? 1U : 0U;
+    }
+    active_.store(chosen + 1, std::memory_order_relaxed);
 }
 
 void WorkerPool::make_realtime(std::chrono::nanoseconds block) noexcept
@@ -147,9 +172,12 @@ void WorkerPool::wait_for_left() noexcept EVENFLOW_REALTIME
 
 void WorkerPool::wake(std::size_t helpers) noexcept EVENFLOW_REALTIME
 {
-    // The first `helpers` workers are the ones the limit lets in. Only those
-    // asleep need waking; one awake finds the job by itself (see work()).
-    for (std::size_t n = 0; n < helpers; ++n) {
+    // Only those asleep need waking; one awake finds the job by itself (see work()).
+    for (std::size_t n = 0; n < workers_.size() && helpers != 0; ++n) {
+        if (!sleepers_[n].takes_tasks.load(std::memory_order_relaxed)) {
+            continue;
+        }
+        --helpers;
         if (sleepers_[n].sleeping.load(std::memory_order_seq_cst)) {
             sleepers_[n].wake.post();
         }
@@ -223,6 +251,7 @@ void WorkerPool::work(std::size_t index) noexcept
     std::chrono::nanoseconds::rep realtime_block = 0;
     bool realtime = false;
     Clock::time_point rested = Clock::now();
+    Sleeper& sleeper = sleepers_[index];
     for (;;) {
         if (stopping_.load(std::memory_order_acquire)) {
             return;
@@ -232,11 +261,12 @@ void WorkerPool::work(std::size_t index) noexcept
         const auto wanted = realtime_block_.load(std::memory_order_relaxed);
         if (wanted != realtime_block) {
             realtime_block = wanted;
-            realtime = request_realtime_priority(std::chrono::nanoseconds(wanted));
+            realtime = ask_priority_(std::chrono::nanoseconds(wanted));
+            const std::scoped_lock lock(choosing_);
+            sleeper.answer = realtime ? Sleeper::Answer::granted : Sleeper::Answer::refused;
+            choose_workers();
         }
-        // Worker `index` is render thread index + 1; beyond the limit it
-        // stays out.
-        const bool taking = index + 1 < active_.load(std::memory_order_relaxed);
+        const bool taking = sleeper.takes_tasks.load(std::memory_order_relaxed);
         if (taking) {
             // A run has the audio thread waiting, so its tasks go first.
             while (run_.take_one() || left_.take_one()) {
@@ -245,7 +275,6 @@ void WorkerPool::work(std::size_t index) noexcept
         // Marked asleep before it looks for a job one last time, and a job is
         // published before wake() looks for sleepers: so either this sees the
         // job or wake() sees it asleep (both seq_cst).
-        Sleeper& sleeper = sleepers_[index];
         sleeper.sleeping.store(true, std::memory_order_seq_cst);
         const Clock::time_point idle = Clock::now();
         if (!taking || !(run_.work_left() || left_.work_left())) {
