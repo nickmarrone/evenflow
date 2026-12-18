@@ -47,27 +47,31 @@ const engine::ModulationAmount* amount_of(const engine::Project& project, engine
     return found == amounts.end() ? nullptr : &*found;
 }
 
-// Where the LFO has a setting, any but Steps, and how many of its control's units
-// are 1 there.
-struct LfoField {
-    double engine::Lfo::*value;
-    double units = 100.0; // in percent
-};
-
-LfoField field_of(ModulationModel::LfoSetting setting) noexcept
+// Where the Modulator, an LFO, has a setting, any but Steps: Level and Bias are
+// the Modulator's, the others its LFO's.
+template <class Modulator>
+auto& field_of(Modulator& modulator, ModulationModel::LfoSetting setting) noexcept
 {
     using enum ModulationModel::LfoSetting;
+    auto& lfo = *modulator.lfo();
     switch (setting) {
-    case jitter: return {&engine::Lfo::jitter};
-    case smooth: return {&engine::Lfo::smooth};
-    case level: return {&engine::Lfo::level};
-    case bias: return {&engine::Lfo::bias};
-    case phase: return {&engine::Lfo::phase_degrees, 1.0};
+    case jitter: return lfo.jitter;
+    case smooth: return lfo.smooth;
+    case level: return modulator.level;
+    case bias: return modulator.bias;
+    case phase: return lfo.phase_degrees;
     case shape:
     case steps: break;
     }
-    return {&engine::Lfo::shape};
+    return lfo.shape;
 }
+
+// How many of its control's units are 1 of the setting: most are in percent.
+double units_of(ModulationModel::LfoSetting setting) noexcept
+{
+    return setting == ModulationModel::LfoSetting::phase ? 1.0 : 100.0;
+}
+
 
 // It has two values, so an Offset of the default strength would never move it
 // from one to the other.
@@ -97,11 +101,6 @@ std::string voice_name(std::size_t voice, engine::VoiceOutput output)
     return "Voice " + std::to_string(voice + 1) + name;
 }
 
-std::string lfo_name(std::size_t place, bool projects)
-{
-    return (projects ? "Project LFO " : "LFO ") + std::to_string(place + 1);
-}
-
 // "Bass: Voice 1 pitch"; "?" if the device is gone.
 std::string voice_name(const engine::Project& project, engine::DeviceId device, std::size_t voice,
                        engine::VoiceOutput output)
@@ -122,22 +121,19 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
         return voice_name(project, voice->device, voice->voice, voice->output);
     }
     const auto id = std::get<engine::ModulatorId>(source);
-    const auto place = [id](const std::vector<engine::Lfo>& lfos) -> std::optional<std::size_t> {
-        const auto found = std::ranges::find(lfos, id, &engine::Lfo::id);
-        if (found == lfos.end()) {
-            return std::nullopt;
-        }
-        return static_cast<std::size_t>(found - lfos.begin());
-    };
-    if (const auto n = place(project.modulators())) {
-        return lfo_name(*n, true);
+    const engine::Modulator* const modulator = project.find_modulator(id);
+    if (modulator == nullptr) {
+        return {};
     }
-    for (const engine::Track& track : project.tracks()) {
-        if (const auto n = place(track.modulators)) {
-            return track.name + ": " + lfo_name(*n, false);
-        }
+    const std::optional<engine::TrackId> owner = project.modulator_track(id);
+    if (!owner) {
+        return modulator->name;
     }
-    return {};
+    if (*owner == engine::main_track) {
+        return "Main: " + modulator->name;
+    }
+    const engine::Track* const track = track_of(project, *owner);
+    return (track != nullptr ? track->name : std::string("?")) + ": " + modulator->name;
 }
 
 
@@ -392,6 +388,49 @@ struct Shown<engine::EffectSettingDestination> {
     }
 };
 
+// A Modulator's setting: in its kind's table, as an effect's are.
+template <>
+struct Shown<engine::ModulatorSettingDestination> {
+    static const engine::EffectSetting* setting_of(const engine::Project& project,
+                                                   const engine::ModulatorSettingDestination& set)
+    {
+        const engine::Modulator* const modulator = project.find_modulator(set.modulator);
+        if (modulator == nullptr) {
+            return nullptr;
+        }
+        const auto settings = engine::modulator_settings(modulator->kind);
+        return set.setting < settings.size() ? &settings[set.setting] : nullptr;
+    }
+    static std::string name(const Seen& seen, const engine::ModulatorSettingDestination& set)
+    {
+        const engine::EffectSetting* const setting = setting_of(seen.project, set);
+        return setting != nullptr
+                   ? full_name(seen.project, set.modulator) + " " + std::string(setting->name)
+                   : std::string("?");
+    }
+    static ControlSpec control(const Seen& seen, const engine::DestinationReach& reach,
+                               const engine::ModulatorSettingDestination& set)
+    {
+        const engine::EffectSetting* const setting = setting_of(seen.project, set);
+        return setting != nullptr ? ChainModel::effect_setting_control(*setting)
+                                  : between(reach.range.min, reach.range.max);
+    }
+    static double to_control(const engine::Project& project,
+                             const engine::ModulatorSettingDestination& set, double value)
+    {
+        const engine::EffectSetting* const setting = setting_of(project, set);
+        return setting != nullptr ? ChainModel::control_from_effect_setting(*setting, value)
+                                  : value;
+    }
+    static double from_control(const engine::Project& project,
+                               const engine::ModulatorSettingDestination& set, double value)
+    {
+        const engine::EffectSetting* const setting = setting_of(project, set);
+        return setting != nullptr ? ChainModel::effect_setting_from_control(*setting, value)
+                                  : value;
+    }
+};
+
 template <typename Kind>
 using ShownOf = Shown<std::remove_cvref_t<Kind>>;
 
@@ -462,7 +501,7 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
                  reach->base_value};
 }
 
-const std::vector<engine::Lfo>* ModulationModel::find(const Target& target) const
+const std::vector<engine::Modulator>* ModulationModel::find(const Target& target) const
 {
     if (target.project != session_.generation()) {
         return nullptr;
@@ -470,17 +509,21 @@ const std::vector<engine::Lfo>* ModulationModel::find(const Target& target) cons
     if (!target.track) {
         return &session_.project().modulators();
     }
+    if (*target.track == engine::main_track) {
+        return &session_.project().main().modulators;
+    }
     const engine::Track* const track = track_of(session_.project(), *target.track);
     return track != nullptr ? &track->modulators : nullptr;
 }
 
 std::string ModulationModel::missing(const Target& target, engine::ModulatorId id) const
 {
-    const std::vector<engine::Lfo>* const lfos = find(target);
-    if (lfos == nullptr) {
+    const std::vector<engine::Modulator>* const modulators = find(target);
+    if (modulators == nullptr) {
         return track_gone;
     }
-    return std::ranges::count(*lfos, id, &engine::Lfo::id) == 0 ? lfo_gone : std::string();
+    return std::ranges::count(*modulators, id, &engine::Modulator::id) == 0 ? lfo_gone
+                                                                           : std::string();
 }
 
 bool ModulationModel::has(const Picked& picked) const
@@ -499,18 +542,33 @@ ModulationModel::View ModulationModel::view() const
             view.selected_name = name;
         }
     };
-    const auto add = [&](const Target& target, const std::vector<engine::Lfo>& lfos) {
-        for (std::size_t n = 0; n < lfos.size(); ++n) {
-            const engine::Lfo& lfo = lfos[n];
-            view.lfos.push_back({.id = lfo.id,
-                                 .target = target,
-                                 .name = lfo_name(n, !target.track),
-                                 .settings = lfo});
-            list(lfo.id, view.lfos.back().name);
+    const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators) {
+        for (const engine::Modulator& modulator : modulators) {
+            if (modulator.lfo() == nullptr) {
+                continue;
+            }
+            LfoView shown{.id = modulator.id,
+                          .target = target,
+                          .name = modulator.name,
+                          .modulator = modulator,
+                          .output = engine_.modulator_output(modulator.id)};
+            for (std::size_t n = 0; n < lfo_settings.size(); ++n) {
+                shown.modulation[n] = control_modulation(
+                    project, engine_,
+                    engine::ModulatorSettingDestination{modulator.id,
+                                                        setting_index(lfo_settings[n])});
+            }
+            view.lfos.push_back(std::move(shown));
+            list(modulator.id, view.lfos.back().name);
         }
     };
     view.project = {session_.generation(), std::nullopt};
     add(view.project, project.modulators());
+    view.owners.push_back({view.project, "Project"});
+    view.owners.push_back({{session_.generation(), engine::main_track}, "Main"});
+    for (const engine::Track& track : project.tracks()) {
+        view.owners.push_back({{session_.generation(), track.id}, track.name});
+    }
 
     const GridModel::Selection selection = session_.grid().selection();
     using Kind = GridModel::Selection::Kind;
@@ -532,6 +590,11 @@ ModulationModel::View ModulationModel::view() const
                 }
             }
         }
+    }
+    if (selection.kind == Kind::main) {
+        view.track = Target{session_.generation(), engine::main_track};
+        view.track_name = "Main";
+        add(*view.track, project.main().modulators);
     }
     if (mapping()) {
         view.mapping = mapping_->source;
@@ -608,7 +671,7 @@ std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorI
         return reason;
     }
     return edit("Remove LFO", [&]() -> std::string {
-        session_.project().remove_lfo(id);
+        session_.project().remove_modulator(id);
         if (mapping_ && mapping_->source == engine::ModulationSource{id}) {
             mapping_.reset();
         }
@@ -617,14 +680,14 @@ std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorI
 }
 
 template <class Change>
-std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorId id,
-                                        std::string name, Gesture gesture, Change&& change)
+std::string ModulationModel::change_modulator(const Target& target, engine::ModulatorId id,
+                                              std::string name, Gesture gesture, Change&& change)
 {
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    const engine::Lfo& now = session_.project().lfo(id);
-    engine::Lfo changed = now;
+    const engine::Modulator& now = session_.project().modulator(id);
+    engine::Modulator changed = now;
     if (std::string reason = std::forward<Change>(change)(changed); !reason.empty()) {
         return reason;
     }
@@ -634,10 +697,22 @@ std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorI
     return edit(
         std::move(name),
         [&]() -> std::string {
-            session_.project().set_lfo(changed);
+            session_.project().set_modulator(changed);
             return {};
         },
         gesture, Delivery::every(drag_interval));
+}
+
+template <class Change>
+std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorId id,
+                                        std::string name, Gesture gesture, Change&& change)
+{
+    return change_modulator(target, id, std::move(name), gesture,
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::Lfo* const lfo = modulator.lfo();
+                                return lfo != nullptr ? std::forward<Change>(change)(*lfo)
+                                                      : std::string(lfo_gone);
+                            });
 }
 
 std::string ModulationModel::set_lfo_rate(const Target& target, engine::ModulatorId id,
@@ -712,8 +787,14 @@ std::string ModulationModel::set_lfo_waveform(const Target& target, engine::Modu
 std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId id,
                                      LfoSetting setting, double value, Gesture gesture)
 {
-    return change_lfo(target, id, "Change LFO " + lfo_setting_name(setting), gesture,
-                      [&](engine::Lfo& lfo) -> std::string {
+    if (std::string reason = refusal_while_driven(
+            session_.project(), engine::ModulatorSettingDestination{id, setting_index(setting)});
+        !reason.empty() && missing(target, id).empty()) {
+        return reason;
+    }
+    return change_modulator(target, id, "Change LFO " + lfo_setting_name(setting), gesture,
+                      [&](engine::Modulator& modulator) -> std::string {
+                          engine::Lfo& lfo = *modulator.lfo();
                           if (!takes(lfo, setting)) {
                               return "That waveform does not take " + lfo_setting_name(setting) + ".";
                           }
@@ -726,8 +807,7 @@ std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId i
                               const int steps = static_cast<int>(std::lround(clamped));
                               lfo.steps = steps < engine::Lfo::min_steps ? 0 : steps;
                           } else {
-                              const LfoField field = field_of(setting);
-                              lfo.*field.value = clamped / field.units;
+                              field_of(modulator, setting) = clamped / units_of(setting);
                           }
                           return {};
                       });
@@ -740,6 +820,105 @@ std::string ModulationModel::set_lfo_hold(const Target& target, engine::Modulato
                           lfo.hold = hold;
                           return {};
                       });
+}
+
+// ---- Modulators -----------------------------------------------------------------
+
+std::string ModulationModel::rename_modulator(const Target& target, engine::ModulatorId id,
+                                              const std::string& name)
+{
+    return change_modulator(target, id, "Rename LFO", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                if (name.empty()) {
+                                    return "An LFO needs a name.";
+                                }
+                                modulator.name = name;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_modulator_colour(const Target& target, engine::ModulatorId id,
+                                                  std::optional<engine::Colour> colour)
+{
+    return change_modulator(target, id, "Change LFO Colour", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                modulator.colour = colour;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_modulator_on(const Target& target, engine::ModulatorId id,
+                                              bool on)
+{
+    return change_modulator(target, id, on ? "Switch LFO On" : "Switch LFO Off", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                modulator.on = on;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::duplicate_modulator(const Target& target, engine::ModulatorId id,
+                                                 bool with_amounts)
+{
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    return edit(with_amounts ? "Duplicate LFO with Mappings" : "Duplicate LFO",
+                [&]() -> std::string {
+                    select(session_.project().duplicate_modulator(id, with_amounts));
+                    return {};
+                });
+}
+
+std::string ModulationModel::move_modulator(const Target& target, engine::ModulatorId id,
+                                            const Target& to)
+{
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    if (find(to) == nullptr) {
+        return track_gone;
+    }
+    if (to == target) {
+        return {};
+    }
+    return edit("Move LFO", [&]() -> std::string {
+        session_.project().move_modulator(id, to.track);
+        return {};
+    });
+}
+
+std::string ModulationModel::click_lfo_setting(engine::ModulatorId lfo, LfoSetting setting)
+{
+    if (mapping() && mapping_->source == engine::ModulationSource{lfo}) {
+        mapping_.reset();
+        return "An LFO cannot modulate its own settings.";
+    }
+    return map_to(engine::ModulatorSettingDestination{lfo, setting_index(setting)}, lfo_gone);
+}
+
+std::size_t ModulationModel::setting_index(LfoSetting setting) noexcept
+{
+    using enum LfoSetting;
+    switch (setting) {
+    case shape: return engine::LfoSetting::shape;
+    case steps: return engine::LfoSetting::steps;
+    case jitter: return engine::LfoSetting::jitter;
+    case smooth: return engine::LfoSetting::smooth;
+    case level: return engine::ModulatorSetting::level;
+    case bias: return engine::ModulatorSetting::bias;
+    case phase: break;
+    }
+    return engine::LfoSetting::phase;
+}
+
+double ModulationModel::lfo_control_from_setting(LfoSetting setting, double value) noexcept
+{
+    if (setting != LfoSetting::steps) {
+        return value * units_of(setting);
+    }
+    // The Destination counts Off, then the steps from the fewest.
+    return value < 0.5 ? engine::Lfo::min_steps - 1.0 : value + engine::Lfo::min_steps - 1.0;
 }
 
 // ---- Mapping ------------------------------------------------------------------
@@ -1068,7 +1247,7 @@ std::string ModulationModel::lfo_setting_name(LfoSetting setting)
 
 ControlSpec ModulationModel::lfo_control(LfoSetting setting)
 {
-    const double first = lfo_control_value(engine::Lfo{}, setting);
+    const double first = lfo_control_value(engine::Modulator{.kind = engine::Lfo{}}, setting);
     if (setting == LfoSetting::steps) {
         // The value below the fewest steps there can be is off.
         return {.min = first,
@@ -1089,13 +1268,12 @@ ControlSpec ModulationModel::lfo_control(LfoSetting setting)
             .decimals = 0};
 }
 
-double ModulationModel::lfo_control_value(const engine::Lfo& lfo, LfoSetting setting)
+double ModulationModel::lfo_control_value(const engine::Modulator& lfo, LfoSetting setting)
 {
     if (setting == LfoSetting::steps) {
-        return std::max(lfo.steps, engine::Lfo::min_steps - 1);
+        return std::max(lfo.lfo()->steps, engine::Lfo::min_steps - 1);
     }
-    const LfoField field = field_of(setting);
-    return lfo.*field.value * field.units;
+    return field_of(lfo, setting) * units_of(setting);
 }
 
 bool ModulationModel::takes(const engine::Lfo& lfo, LfoSetting setting) noexcept

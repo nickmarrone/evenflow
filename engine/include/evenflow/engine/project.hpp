@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
+#include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -47,13 +48,6 @@ public:
     using std::invalid_argument::invalid_argument;
 };
 
-// A colour, as red, green and blue from 0 to 255.
-struct Colour {
-    std::uint8_t red = 0;
-    std::uint8_t green = 0;
-    std::uint8_t blue = 0;
-    friend constexpr bool operator==(const Colour&, const Colour&) noexcept = default;
-};
 
 // Why a clip's media is not loaded (AUD-50). It is a state found when the file
 // is looked for, never part of the document (PRJ-3): the clip keeps every
@@ -456,9 +450,9 @@ struct Track {
     std::optional<MidiOutputTarget> midi_output;
     // What a MIDI Track plays live (MID-40). As constructed on an Audio Track.
     MidiInputSource midi_input;
-    // The track's Modulators (LFO-1), in the order they were added. Their
-    // Amounts are the Project's (Project::amounts()).
-    std::vector<Lfo> modulators;
+    // The track's Modulators (LFO-1, MOD-17), in their order. Their Amounts are
+    // the Project's (Project::amounts()).
+    std::vector<Modulator> modulators;
     // One for each Return (SEND-2), in their order, as Project keeps them.
     std::vector<Send> sends;
     // Where its audio goes (TRK-20). A track moved into a Group or out of one keeps
@@ -550,7 +544,7 @@ private:
 
     std::vector<Scene> scenes_;
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
-    std::vector<Lfo> modulators_;
+    std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
@@ -1076,22 +1070,43 @@ public:
     // std::invalid_argument for a value out of range; the Project is then
     // unchanged.
 
-    // Adds a sine LFO to the Project itself or to the track, after its others. It is
-    // synced, a cycle a bar (LFO-3).
+    // Adds a sine LFO to the Project itself or to the track, Main included, after
+    // its others. It is synced, a cycle a bar (LFO-3), and named "LFO 1", "LFO 2",
+    // ... ("Project LFO 1", ... for the Project's own) by the first number its
+    // owner has not given another (MOD-17).
     ModulatorId add_lfo();
     ModulatorId add_lfo(TrackId track);
-    // The Project's own Modulators, in the order they were added; a track's
-    // are in Track::modulators.
-    [[nodiscard]] const std::vector<Lfo>& modulators() const noexcept { return modulators_; }
-    // Removes the LFO and its Amounts (MOD-12).
-    void remove_lfo(ModulatorId lfo);
-    // Gives the LFO with the id of `lfo` its settings, if all are within their
-    // limits (check_settings()).
-    void set_lfo(const Lfo& lfo);
+    // The Project's own Modulators, in their order; a track's are in
+    // Track::modulators.
+    [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
+    {
+        return modulators_;
+    }
+    // Removes the Modulator and its Amounts (MOD-12), those to its settings too.
+    void remove_modulator(ModulatorId modulator);
+    // Gives the Modulator with the id of `modulator` its name, colour, switch and
+    // settings, if all are within their limits (check_settings()). It stays where
+    // it is.
+    void set_modulator(const Modulator& modulator);
+    // Gives the LFO these settings.
+    void set_lfo(ModulatorId lfo, const Lfo& settings);
     // Lets the LFO run freely, at this rate.
     void set_lfo_rate(ModulatorId lfo, double rate_hz);
-    // The track that holds the LFO; nothing if it is the Project's own.
-    [[nodiscard]] std::optional<TrackId> lfo_track(ModulatorId lfo) const;
+    // A copy of the Modulator after it, named as it is with " copy" (MOD-18).
+    // `with_amounts` copies its Amounts as well: those from it, but for a Range
+    // mapping, which its Destination can have only one of (MOD-5); those to its
+    // settings; and those that move the strengths of these.
+    ModulatorId duplicate_modulator(ModulatorId modulator, bool with_amounts);
+    // Moves the Modulator to the end of another owner's, a track's or, with
+    // none, the Project's. It keeps its id, so its Amounts go with it (MOD-18).
+    void move_modulator(ModulatorId modulator, std::optional<TrackId> owner);
+    // The track that holds the Modulator, perhaps Main; nothing if it is the
+    // Project's own.
+    [[nodiscard]] std::optional<TrackId> modulator_track(ModulatorId modulator) const;
+    [[nodiscard]] const Modulator& modulator(ModulatorId modulator) const;
+    // The same, or null if there is none.
+    [[nodiscard]] const Modulator* find_modulator(ModulatorId modulator) const noexcept;
+    // Its LFO; throws std::out_of_range if it is another kind.
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
 
     // Whether the Destination is in the Project, so that an Amount can reach it.
@@ -1172,7 +1187,9 @@ private:
     [[nodiscard]] const std::vector<Device>& devices_on(TrackId track) const;
     [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
     void replace_device(TrackId track, DeviceId device, Device changed);
-    Lfo& lfo_in(ModulatorId lfo);
+    Modulator& modulator_in(ModulatorId modulator);
+    // The Modulators of the track, Main included, or of the Project.
+    std::vector<Modulator>& modulators_of(std::optional<TrackId> owner);
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these.
     void drop_loose_amounts();
@@ -1196,7 +1213,7 @@ private:
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;
     std::vector<Track> tracks_;
-    std::vector<Lfo> modulators_; // the Project's own
+    std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;

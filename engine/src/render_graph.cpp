@@ -1656,12 +1656,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     compensate_latency();
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
-    for (const Lfo& lfo : project.modulators()) {
-        destinations_.add_lfo(lfo, ticks_per_bar);
+    for (const Modulator& modulator : project.modulators()) {
+        destinations_.add_modulator(modulator, ticks_per_bar);
+    }
+    for (const Modulator& modulator : project.main().modulators) {
+        destinations_.add_modulator(modulator, ticks_per_bar);
     }
     for (const Track& track : project.tracks()) {
-        for (const Lfo& lfo : track.modulators) {
-            destinations_.add_lfo(lfo, ticks_per_bar);
+        for (const Modulator& modulator : track.modulators) {
+            destinations_.add_modulator(modulator, ticks_per_bar);
         }
     }
     destinations_.connect(project.amounts());

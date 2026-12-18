@@ -116,27 +116,6 @@ TEST_CASE("Smooth slews random steps, and leaves slow movement alone", "[engine]
     }
 }
 
-TEST_CASE("Level scales the output and Bias shifts it, within its range", "[engine][LFO-6]")
-{
-    const Lfo plain{.waveform = LfoWaveform::triangle, .rate_hz = rate};
-    Lfo changed = plain;
-    changed.level = 0.5;
-    changed.bias = GENERATE(0.0, 0.25, -1.0);
-    LfoPlayer one(plain);
-    LfoPlayer other(changed);
-    const std::vector<double> expected = run(one, cycle);
-    const std::vector<double> values = run(other, cycle);
-    for (std::size_t n = 0; n < cycle; ++n) {
-        REQUIRE(values[n]
-                == Approx(std::clamp(0.5 * expected[n] + changed.bias, -1.0, 1.0)).margin(1e-12));
-    }
-
-    Lfo none = plain;
-    none.level = 0.0;
-    LfoPlayer still(none);
-    CHECK(std::ranges::all_of(run(still, cycle), [](double value) { return value == 0.0; }));
-}
-
 TEST_CASE("Hold freezes the output and lets it go on from there", "[engine][LFO-9]")
 {
     const Lfo plain{.waveform = GENERATE(LfoWaveform::sine, LfoWaveform::random),
@@ -190,14 +169,12 @@ TEST_CASE("A held LFO keeps its output when its waveform changes, and goes over 
           == Approx(lfo_output(released, static_cast<double>(500 + ramp) / cycle, 0)).margin(1e-9));
 }
 
-TEST_CASE("An LFO's settings change without a step", "[engine][LFO-5][LFO-6][RT-2]")
+TEST_CASE("An LFO's settings change without a step", "[engine][LFO-5][RT-2]")
 {
     // Not far from its highest, where all of them make a difference.
     const Lfo plain{.waveform = LfoWaveform::triangle, .rate_hz = rate};
     Lfo changed = plain;
     SECTION("Jitter") { changed.jitter = 1.0; }
-    SECTION("Level") { changed.level = 0.0; }
-    SECTION("Bias") { changed.bias = -1.0; }
     LfoPlayer player(plain);
     std::vector<double> values{run(player, 1100).back()};
     player = edited(player, changed);

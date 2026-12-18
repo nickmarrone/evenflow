@@ -160,6 +160,8 @@ says "None:" and why.
 | `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
+| `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners), `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Map <setting>` and `<setting> now` of an LFO's panel | None: the same control as a mixer's `Map` and `now`; "One LFO moves another's rate" tests what it does |
 
 ## A plugin's parameters (`parameter_panel`)
 

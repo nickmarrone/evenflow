@@ -47,6 +47,7 @@ add_library(evenflow_engine
     src/level_meter.cpp
     src/lfo.cpp
     src/lfo_player.cpp
+    src/modulator.cpp
     src/mixer.cpp
     src/metronome.cpp
     src/musical_time.cpp

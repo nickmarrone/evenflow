@@ -42,6 +42,7 @@ struct EveryKind {
     DeviceId effect = project.add_device(audio, EffectDevice{});
     DeviceId gate = project.add_device(midi, PitchGateDevice{});
     ModulatorId lfo = project.add_lfo(audio);
+    ModulatorId other = project.add_lfo(audio);
     AmountId first = project.add_offset(lfo, TrackPanDestination{audio}, 0.5);
     std::vector<ModulationDestination> destinations{
         TrackVolumeDestination{audio},
@@ -53,6 +54,7 @@ struct EveryKind {
         TrackMuteDestination{audio},
         SendLevelDestination{.track = audio, .to = room},
         EffectSettingDestination{.device = effect, .setting = UtilitySetting::width},
+        ModulatorSettingDestination{.modulator = other, .setting = LfoSetting::rate},
     };
 
     EveryKind()
@@ -70,7 +72,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 9,
+    static_assert(std::variant_size_v<ModulationDestination> == 10,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -108,11 +110,16 @@ TEST_CASE("Every kind of Destination does what each must",
                                                                  {every.effect, DeviceId{912}},
                                                                  {every.gate, DeviceId{913}}};
         const std::vector<std::pair<AmountId, AmountId>> amounts{{every.first, AmountId{920}}};
+        const std::vector<std::pair<ModulatorId, ModulatorId>> modulators{
+            {every.other, ModulatorId{930}}};
         for (const ModulationDestination& destination : every.destinations) {
             INFO(destination_key(destination));
             CHECK(every.project.has(destination));
             const auto copy = copied_destination(
-                destination, {.tracks = tracks, .devices = devices, .amounts = amounts});
+                destination, {.tracks = tracks,
+                              .devices = devices,
+                              .amounts = amounts,
+                              .modulators = modulators});
             REQUIRE(copy);
             CHECK(copy->index() == destination.index());
             CHECK(*copy != destination);

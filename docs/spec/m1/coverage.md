@@ -256,7 +256,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | LFO-3 | `app/modulation_model_test.cpp`, `engine/lfo_player_test.cpp`, `engine/modulation_document_test.cpp` |
 | LFO-4 | `app/modulation_model_test.cpp`, `engine/lfo_test.cpp`, `engine/modulation_document_test.cpp` |
 | LFO-5 | `app/modulation_model_test.cpp`, `engine/lfo_player_test.cpp`, `engine/lfo_test.cpp` |
-| LFO-6 | `app/modulation_model_test.cpp`, `engine/lfo_player_test.cpp`, `engine/modulation_document_test.cpp` |
+| LFO-6 | `app/modulation_model_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | LFO-7 | `engine/lfo_player_test.cpp`, `engine/modulation_document_test.cpp`, `engine/modulation_playback_test.cpp` |
 | LFO-8 | `app/modulation_model_test.cpp`, `engine/lfo_player_test.cpp`, `engine/modulation_playback_test.cpp` |
 | LFO-9 | `app/modulation_model_test.cpp`, `engine/lfo_player_test.cpp`, `engine/modulation_document_test.cpp` |

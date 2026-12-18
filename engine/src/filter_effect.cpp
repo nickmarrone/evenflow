@@ -57,7 +57,6 @@ FilterEffect::FilterEffect(double sample_rate, std::uint64_t seed)
           1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds)))),
       key_(sample_rate, {.mix = FilterSetting::sidechain_mix})
 {
-    lfo_template_.id = ModulatorId{seed_};
     reset();
 }
 
@@ -290,7 +289,7 @@ double FilterEffect::voice_value(const LfoVoice& voice, double phase_offset) con
                                ? voice.config.waveform
                                : 0]
             .value;
-    return lfo_output(lfo, wrapped, cycle);
+    return lfo_output(lfo, wrapped, cycle, seed_);
 }
 
 void FilterEffect::step_lfo(const SettingsAt& at, const ModulationTime& time, double& left_out,
@@ -738,7 +737,6 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     envelope_ = 0.0;
     key_.reset();
     lfo_template_ = {};
-    lfo_template_.id = ModulatorId{seed_};
     lfo_current_ = {};
     lfo_old_ = {};
     lfo_fading_ = false;

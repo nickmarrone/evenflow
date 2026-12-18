@@ -444,6 +444,9 @@ public:
     // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) noexcept;
+    // The Modulator's output at the last frame rendered, from -1 to +1, after its
+    // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
+    [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
     // What an effect that comes with Evenflow published for its panel since the
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.

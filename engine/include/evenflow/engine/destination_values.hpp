@@ -14,6 +14,14 @@
 //
 //  - A Source is a Modulator, which runs here, or a signal that something else in
 //    the graph makes, such as a voice's gate (CV-17), handed over block by block.
+//  - A Modulator's settings are Destinations (MOD-19), worked out before it runs,
+//    so that one Modulator moves another. Where Modulators move each other in a
+//    loop, the one that closes it goes by where its setting was a block before; a
+//    Destination worked out before its Source has run reads that Source's last
+//    block. A modulated setting of the waveform takes effect every
+//    `setting_frames` frames, Level and Bias at every frame.
+//  - Switching a Modulator off fades out all its Amounts in the ramp: Offsets
+//    add nothing, and a Range mapping leaves the control's value (MOD-17).
 //  - The value is the Base Value plus the sum of the Offsets, added on the
 //    Destination's travel and clamped to it. Without Amounts it is the Base
 //    Value itself, exactly.
@@ -41,6 +49,7 @@
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -160,10 +169,15 @@ public:
     using Index = std::size_t;
     using SourceIndex = std::size_t;
 
+    // How often a modulated setting of a Modulator's waveform takes effect.
+    static constexpr std::size_t setting_frames = 16;
+
     // UI thread, when compiling; these allocate. The Sources and the
     // Destinations first, then all the Amounts at once: one is left out if either
-    // end of it is not here. The Offsets' strengths join the Destinations.
-    void add_lfo(const Lfo& lfo, Tick ticks_per_bar = TimeSignature{}.ticks_per_bar());
+    // end of it is not here. The Offsets' strengths join the Destinations, as a
+    // Modulator's settings do when it is added.
+    void add_modulator(const Modulator& modulator,
+                       Tick ticks_per_bar = TimeSignature{}.ticks_per_bar());
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
@@ -214,15 +228,41 @@ public:
     // along a volume's curve in decibels rather than as a gain.
     [[nodiscard]] std::optional<double>
     modulated_setting(const ModulationDestination& destination) const noexcept;
+    // Any thread: the Modulator's output at the last frame run, -1 to +1, for
+    // what shows it (UI-34); nothing if it is not here or has not run.
+    [[nodiscard]] std::optional<double> output_of(ModulatorId modulator) const noexcept;
 
 private:
-    // A Source: an LFO (LFO-1, LFO-2), running freely from phase 0, or one whose
-    // output is handed over.
+    // A setting of a Modulator that is a Destination.
+    struct SettingLink {
+        std::size_t setting = 0;
+        Index destination = 0;
+        // It is worked out after the Modulator, in a loop: so it goes by where it
+        // was at the end of the block before.
+        bool closes_loop = false;
+    };
+
+    // A Source: a Modulator, running freely from phase 0, or one whose output is
+    // handed over.
     struct Source {
         ModulationSource id{};
         std::optional<LfoPlayer> lfo{};
+        // A Modulator's settings, as compiled, and its own Destinations: its Level,
+        // its Bias, and its kind's settings.
+        std::optional<Lfo> settings{};
+        std::optional<SettingLink> level{};
+        std::optional<SettingLink> bias{};
+        std::vector<SettingLink> links{};
         // Its output is from 0 to 1, rather than from -1 to +1.
         bool unipolar = false;
+        // Whether it is switched on, and how much of its Amounts there is for it:
+        // for each frame of the block last run, and all of it if `steady`.
+        bool on = true;
+        GainRamp presence{};
+        std::vector<double> present{};
+        bool steady = true;
+        // For output_of(): NaN until it has run.
+        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
         // What was handed over for the next run(), if anything.
         const double* given = nullptr;
         // How late the latest of the Destinations it moves is, in frames.
@@ -234,8 +274,16 @@ private:
         std::size_t known = 0;    // how many went in, at most all of them
 
         void reserve_block(std::size_t frames);
-        void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
-            EVENFLOW_REALTIME;
+        // Puts a value in the ring.
+        void put(double value) noexcept EVENFLOW_REALTIME
+        {
+            output[position] = value;
+            position = position + 1 == output.size() ? 0 : position + 1;
+        }
+        [[nodiscard]] double presence_at(std::size_t frame) const noexcept EVENFLOW_REALTIME
+        {
+            return steady ? presence.value() : present[frame];
+        }
         // The output `frames` frames before the next one to go in. Before the first
         // known, it is at that one: it rests there until its time comes.
         [[nodiscard]] double ago(std::size_t frames) const noexcept EVENFLOW_REALTIME;
@@ -337,24 +385,40 @@ private:
                                      std::uint64_t reading) const noexcept;
     // Has the Amount move a Destination, or a reading of one.
     void connect_to(Index destination, const ModulationAmount& amount);
-    // Puts each Destination after the strengths that it needs, but where a loop
-    // closes.
+    // Puts each Destination after the strengths and the Modulators that it needs,
+    // and each Modulator after its settings, but where a loop closes.
     void put_in_order();
     // Makes each strength as late as what its Amount moves, and has the Sources
     // remember enough.
     void spread_lateness();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    void run(Source& source, std::size_t frames, const ModulationTime& time,
+             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // Runs the LFO's waveform over the block, into `values`.
+    void run_lfo(Source& source, double* values, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Where the setting is at the frame, or the whole block if it does not change.
+    [[nodiscard]] double setting_at(const SettingLink& link, std::size_t frame) const noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] bool setting_moves(const SettingLink& link) const noexcept EVENFLOW_REALTIME;
     // Adds the Offset to each of `values`, when it is all there and nothing about
     // it ramps: only its Source moves it, and its strength if that is modulated.
     // The Source was `first` frames before its next one at the first of them.
     void add_settled(Offset& offset, double* values, std::size_t frames,
                      std::size_t first) const noexcept EVENFLOW_REALTIME;
 
+    // What to work out: a Destination, or a Source.
+    struct Step {
+        bool source = false;
+        std::size_t index = 0;
+    };
+
     std::vector<Source> sources_;
     std::vector<Destination> destinations_;
     // The order to work them out in.
-    std::vector<Index> order_;
+    std::vector<Step> order_;
+    // The LFOs' output, before Level and Bias, for the block.
+    std::vector<double> raw_{};
 };
 
 } // namespace evenflow::engine

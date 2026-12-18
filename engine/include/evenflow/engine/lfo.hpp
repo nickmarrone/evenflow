@@ -13,10 +13,6 @@
 
 namespace evenflow::engine {
 
-// A Modulator's stable identity, unique across the Project like every other id,
-// so a Source can name it wherever it lives, on a Track or on the Project.
-enum class ModulatorId : std::uint64_t {};
-
 // The LFO's waveforms (LFO-2). Over a cycle:
 enum class LfoWaveform : std::uint8_t {
     sine,      // from 0 up to +1, down to -1 and back
@@ -97,9 +93,10 @@ inline constexpr std::array<SettingWord<LfoCycle>, 22> lfo_cycle_words{
      {{.bars = 4}, "4 bars"},
      {{.bars = 8}, "8 bars"}}};
 
-// An LFO (LFO-1): a bipolar Modulator, its output from -1 to +1. It lists its
-// settings in `describe` (settings.hpp). As it is here it runs freely, as one does
-// that a document says no more about; a new one is synced (Project::add_lfo()).
+// An LFO (LFO-1): a kind of Modulator (modulator.hpp), bipolar, its output from -1
+// to +1 before the Modulator's Level and Bias. It lists its settings in `describe`
+// (settings.hpp). As it is here it runs freely, as one does that a document says no
+// more about; a new one is synced (Project::add_lfo()).
 struct Lfo {
     // LFO-3. The x10 range is ten times the other, at both ends.
     static constexpr double min_rate_hz = 0.01;
@@ -110,7 +107,6 @@ struct Lfo {
     static constexpr int min_steps = 2;
     static constexpr int max_steps = 24;
 
-    ModulatorId id{};
     LfoWaveform waveform = LfoWaveform::sine;
     // LFO-3: what it runs at, either by a rate of its own or in step with the
     // transport, a cycle in `cycle`. Each is kept while the other is used. The rate
@@ -133,10 +129,6 @@ struct Lfo {
     // from -1 to +1 takes it that part of half a cycle.
     double jitter = 0.0;
     double smooth = 0.0;
-    // LFO-6: what the output is multiplied by, from 0 to 1, and then shifted by, from
-    // -1 to +1; it goes no further than -1 and +1.
-    double level = 1.0;
-    double bias = 0.0;
     // LFO-9: the output stays where it is.
     bool hold = false;
 
@@ -153,8 +145,6 @@ struct Lfo {
         settings.whole("steps", lfo.steps, 0, max_steps);
         settings.number("jitter", lfo.jitter, 0.0, 1.0);
         settings.number("smooth", lfo.smooth, 0.0, 1.0);
-        settings.number("level", lfo.level, 0.0, 1.0);
-        settings.number("bias", lfo.bias, -1.0, 1.0);
         settings.flag("hold", lfo.hold, false);
     }
 
@@ -164,7 +154,7 @@ struct Lfo {
         return times_ten || rate_hz > max_rate_hz;
     }
 
-    // Whether the two have the same output at the same place, but for Level and Bias.
+    // Whether the two have the same output at the same place.
     [[nodiscard]] bool same_waveform(const Lfo& other) const noexcept EVENFLOW_REALTIME
     {
         return waveform == other.waveform && shape == other.shape && steps == other.steps
@@ -181,9 +171,9 @@ void check_settings(const Lfo& lfo);
 // The output at `phase`, from 0 to below 1, of the cycle counted as `cycle`, before
 // Smooth, Level and Bias (LfoPlayer), its Phase not counted in. It goes by nothing
 // else, so an LFO can be worked out for any time; a random one has the same values in
-// the same cycles.
-[[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle) noexcept
-    EVENFLOW_REALTIME;
+// the same cycles. `seed` picks the series of random values: its Modulator's id.
+[[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,
+                                std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
 
 // `output` bent by `curve`, both from -1 to +1 (MOD-4): -1, 0 and +1 stay, and half
 // of it becomes 0.5 + 0.4 * curve. Its slope is finite everywhere, so a smooth

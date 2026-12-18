@@ -8,8 +8,8 @@
 
 namespace evenflow::engine {
 
-LfoPlayer::LfoPlayer(const Lfo& lfo, Tick ticks_per_bar) noexcept
-    : lfo_(lfo), cycle_ticks_(static_cast<double>(lfo.cycle.ticks(ticks_per_bar))),
+LfoPlayer::LfoPlayer(const Lfo& lfo, Tick ticks_per_bar, std::uint64_t seed) noexcept
+    : lfo_(lfo), seed_(seed), ticks_per_bar_(ticks_per_bar), cycle_ticks_(static_cast<double>(lfo.cycle.ticks(ticks_per_bar))),
       offset_(std::fmod(lfo.phase_degrees / 360.0, 1.0))
 {
 }
@@ -17,24 +17,47 @@ LfoPlayer::LfoPlayer(const Lfo& lfo, Tick ticks_per_bar) noexcept
 void LfoPlayer::start_block(const ModulationTime& time, std::size_t ramp_frames) noexcept
     EVENFLOW_REALTIME
 {
-    const double step = lfo_.synced ? time.ticks_per_frame / cycle_ticks_
-                                    : lfo_.rate_hz * time.seconds_per_frame;
-    // Synced, it stands still with the transport, though Smooth goes on.
-    step_ = lfo_.synced && !time.playing ? 0.0 : step;
-    // From -1 to +1 in `smooth` halves of a cycle.
-    furthest_ = lfo_.smooth > 0.0 ? 4.0 * step / lfo_.smooth
-                                  : std::numeric_limits<double>::infinity();
+    time_ = time;
+    ramp_frames_ = ramp_frames;
+    set_steps();
     if (!held()) {
         if (lfo_.synced) {
             follow(time);
         } else if (time.starts) {
-            // As if it had not run before (LFO-8), but for its Level and Bias.
-            running_ = {.level = running_.level, .bias = running_.bias};
+            // As if it had not run before (LFO-8).
+            running_ = {};
         }
     }
     running_.leaving.set_target(0.0, ramp_frames);
-    running_.level.set_target(lfo_.level, ramp_frames);
-    running_.bias.set_target(lfo_.bias, ramp_frames);
+}
+
+void LfoPlayer::set_steps() noexcept EVENFLOW_REALTIME
+{
+    const double step = lfo_.synced ? time_.ticks_per_frame / cycle_ticks_
+                                    : lfo_.rate_hz * time_.seconds_per_frame;
+    // Synced, it stands still with the transport, though Smooth goes on.
+    step_ = lfo_.synced && !time_.playing ? 0.0 : step;
+    // From -1 to +1 in `smooth` halves of a cycle.
+    furthest_ = lfo_.smooth > 0.0 ? 4.0 * step / lfo_.smooth
+                                  : std::numeric_limits<double>::infinity();
+}
+
+void LfoPlayer::change(const Lfo& lfo) noexcept EVENFLOW_REALTIME
+{
+    if (lfo == lfo_) {
+        return;
+    }
+    const bool same = lfo.same_waveform(lfo_);
+    lfo_ = lfo;
+    cycle_ticks_ = static_cast<double>(lfo.cycle.ticks(ticks_per_bar_));
+    offset_ = std::fmod(lfo.phase_degrees / 360.0, 1.0);
+    set_steps();
+    if (!same && running_.started) {
+        running_.left_at = running_.output;
+        running_.leaving = {};
+        running_.leaving.set_target(1.0, 0);
+        running_.leaving.set_target(0.0, ramp_frames_);
+    }
 }
 
 void LfoPlayer::follow(const ModulationTime& time) noexcept EVENFLOW_REALTIME
@@ -81,7 +104,8 @@ double LfoPlayer::next() noexcept EVENFLOW_REALTIME
         const double place = now.phase + offset_;
         const double ended = std::floor(place);
         const double output = lfo_output(
-            lfo_, place - ended, static_cast<std::uint64_t>(now.cycle) + (ended > 0.0 ? 1U : 0U));
+            lfo_, place - ended, static_cast<std::uint64_t>(now.cycle) + (ended > 0.0 ? 1U : 0U),
+            seed_);
         now.smoothed = now.started
                            ? std::clamp(output, now.smoothed - furthest_, now.smoothed + furthest_)
                            : output;
@@ -90,7 +114,7 @@ double LfoPlayer::next() noexcept EVENFLOW_REALTIME
         now.phase += step_;
         wrap();
     }
-    return std::clamp(now.output * now.level.next() + now.bias.next(), -1.0, 1.0);
+    return now.output;
 }
 
 void LfoPlayer::retrigger() noexcept EVENFLOW_REALTIME

@@ -213,7 +213,10 @@ TEST_CASE("A parameter of an effect on Main is mapped and named after Main",
     REQUIRE(modulation.click_plugin_parameter(effect, tp::param_gain).empty());
     modulation.cancel_mapping();
     const ModulationModel::View view = modulation.view();
-    CHECK_FALSE(view.track.has_value()); // Main has no LFOs of its own
+    // Main can hold Modulators of its own (MOD-17); this one is the Project's.
+    REQUIRE(view.track.has_value());
+    CHECK(view.track->track == main_track);
+    CHECK(view.lfos.size() == 1);
     REQUIRE(view.amounts.size() == 1);
     const std::string plugin = found_plugin(Kind::recorder_effect).name;
     CHECK(view.amounts[0].destination.starts_with("Main: "));

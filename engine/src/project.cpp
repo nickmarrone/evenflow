@@ -811,10 +811,10 @@ TrackId Project::duplicate_track(TrackId track)
                 listeners.push_back(sidechain);
             }
         }
-        for (Lfo& lfo : copy.modulators) {
-            const ModulatorId copied = lfo.id;
-            lfo.id = ModulatorId{new_id()};
-            lfos.emplace_back(copied, lfo.id);
+        for (Modulator& modulator : copy.modulators) {
+            const ModulatorId copied = modulator.id;
+            modulator.id = ModulatorId{new_id()};
+            lfos.emplace_back(copied, modulator.id);
         }
     }
     for (Sidechain* const sidechain : listeners) {
@@ -828,7 +828,7 @@ TrackId Project::duplicate_track(TrackId track)
     std::vector<std::pair<AmountId, AmountId>> copied; // likewise
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination, {.tracks = tracks, .devices = devices,
-                                                .amounts = copied});
+                                                .amounts = copied, .modulators = lfos});
     };
     // An Amount is copied with the one whose strength it moves, which may come
     // after it: so until no more are found.
@@ -879,69 +879,217 @@ double checked_strength(double strength)
 
 } // namespace
 
+namespace {
+
+// "LFO 1", "LFO 2", ...: the first that none of `modulators` has.
+std::string first_free_name(const std::vector<Modulator>& modulators, const ModulatorKind& kind,
+                            bool projects)
+{
+    const std::string stem = modulator_stem(kind, projects);
+    for (int n = 1;; ++n) {
+        std::string name = stem + std::to_string(n);
+        if (std::ranges::count(modulators, name, &Modulator::name) == 0) {
+            return name;
+        }
+    }
+}
+
+} // namespace
+
+std::vector<Modulator>& Project::modulators_of(std::optional<TrackId> owner)
+{
+    if (!owner) {
+        return modulators_;
+    }
+    return *owner == main_track ? main_.modulators : find_track(tracks_, *owner).modulators;
+}
+
 ModulatorId Project::add_lfo()
 {
     const ModulatorId id{new_id()};
-    modulators_.push_back(Lfo{.id = id, .synced = true});
+    Modulator lfo{.id = id, .kind = Lfo{.synced = true}};
+    lfo.name = first_free_name(modulators_, lfo.kind, true);
+    modulators_.push_back(std::move(lfo));
     return id;
 }
 
 ModulatorId Project::add_lfo(TrackId track)
 {
-    Track& target = find_track(tracks_, track);
+    std::vector<Modulator>& modulators = modulators_of(track);
     const ModulatorId id{new_id()};
-    target.modulators.push_back(Lfo{.id = id, .synced = true});
+    Modulator lfo{.id = id, .kind = Lfo{.synced = true}};
+    lfo.name = first_free_name(modulators, lfo.kind, false);
+    modulators.push_back(std::move(lfo));
     return id;
 }
 
 namespace {
 
-// The LFO with this id among the Project's own or on one of `tracks`, const or
-// not.
-template <typename Lfos, typename Tracks>
-auto& find_lfo(Lfos& projects, Tracks& tracks, ModulatorId id)
+// The Modulator with this id among the Project's own, on Main or on one of
+// `tracks`, const or not; null if none has it.
+template <typename Modulators, typename Track, typename Tracks>
+auto find_modulator_in(Modulators& projects, Track& main, Tracks& tracks, ModulatorId id)
+    -> decltype(&projects.front())
 {
-    if (const auto own = std::ranges::find(projects, id, &Lfo::id); own != projects.end()) {
-        return *own;
+    if (const auto own = std::ranges::find(projects, id, &Modulator::id); own != projects.end()) {
+        return &*own;
+    }
+    if (const auto on_main = std::ranges::find(main.modulators, id, &Modulator::id);
+        on_main != main.modulators.end()) {
+        return &*on_main;
     }
     for (auto& track : tracks) {
-        const auto found = std::ranges::find(track.modulators, id, &Lfo::id);
+        const auto found = std::ranges::find(track.modulators, id, &Modulator::id);
         if (found != track.modulators.end()) {
-            return *found;
+            return &*found;
         }
     }
-    throw std::out_of_range("Project: no such LFO");
+    return nullptr;
 }
 
 } // namespace
 
-Lfo& Project::lfo_in(ModulatorId lfo)
+const Modulator* Project::find_modulator(ModulatorId modulator) const noexcept
 {
-    return find_lfo(modulators_, tracks_, lfo);
+    return find_modulator_in(modulators_, main_, tracks_, modulator);
+}
+
+Modulator& Project::modulator_in(ModulatorId modulator)
+{
+    Modulator* const found = find_modulator_in(modulators_, main_, tracks_, modulator);
+    if (found == nullptr) {
+        throw std::out_of_range("Project: no such Modulator");
+    }
+    return *found;
+}
+
+const Modulator& Project::modulator(ModulatorId modulator) const
+{
+    const Modulator* const found = find_modulator(modulator);
+    if (found == nullptr) {
+        throw std::out_of_range("Project: no such Modulator");
+    }
+    return *found;
 }
 
 const Lfo& Project::lfo(ModulatorId lfo) const
 {
-    return find_lfo(modulators_, tracks_, lfo);
+    const Lfo* const found = modulator(lfo).lfo();
+    if (found == nullptr) {
+        throw std::out_of_range("Project: that Modulator is not an LFO");
+    }
+    return *found;
 }
 
-std::optional<TrackId> Project::lfo_track(ModulatorId lfo) const
+std::optional<TrackId> Project::modulator_track(ModulatorId modulator) const
 {
+    if (std::ranges::count(main_.modulators, modulator, &Modulator::id) > 0) {
+        return main_track;
+    }
     for (const Track& track : tracks_) {
-        if (std::ranges::count(track.modulators, lfo, &Lfo::id) > 0) {
+        if (std::ranges::count(track.modulators, modulator, &Modulator::id) > 0) {
             return track.id;
         }
     }
-    (void)this->lfo(lfo); // throws unless it is the Project's own
+    (void)this->modulator(modulator); // throws unless it is the Project's own
     return std::nullopt;
 }
 
-void Project::remove_lfo(ModulatorId lfo)
+void Project::remove_modulator(ModulatorId modulator)
 {
-    const std::optional<TrackId> track = lfo_track(lfo);
-    std::vector<Lfo>& modulators = track ? find_track(tracks_, *track).modulators : modulators_;
-    std::erase_if(modulators, [lfo](const Lfo& found) { return found.id == lfo; });
+    std::erase_if(modulators_of(modulator_track(modulator)),
+                  [modulator](const Modulator& found) { return found.id == modulator; });
     drop_loose_amounts();
+}
+
+void Project::set_modulator(const Modulator& modulator)
+{
+    Modulator& target = modulator_in(modulator.id);
+    check_settings(modulator);
+    target = modulator;
+}
+
+void Project::set_lfo(ModulatorId lfo, const Lfo& settings)
+{
+    Modulator changed = modulator(lfo);
+    if (changed.lfo() == nullptr) {
+        throw std::out_of_range("Project: that Modulator is not an LFO");
+    }
+    changed.kind = settings;
+    set_modulator(changed);
+}
+
+void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
+{
+    Lfo changed = this->lfo(lfo);
+    changed.rate_hz = rate_hz;
+    changed.synced = false;
+    set_lfo(lfo, changed);
+}
+
+ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amounts)
+{
+    std::vector<Modulator>& modulators = modulators_of(modulator_track(modulator));
+    const auto original = std::ranges::find(modulators, modulator, &Modulator::id);
+    Modulator copy = *original;
+    copy.id = ModulatorId{new_id()};
+    copy.name += " copy";
+    const ModulatorId id = copy.id;
+    modulators.insert(original + 1, std::move(copy));
+    if (!with_amounts) {
+        return id;
+    }
+    const std::array<std::pair<ModulatorId, ModulatorId>, 1> copies{{{modulator, id}}};
+    std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
+    const auto redirected = [&](const ModulationDestination& destination) {
+        return copied_destination(destination, {.amounts = copied, .modulators = copies});
+    };
+    const auto from_it = [modulator](const ModulationAmount& amount) {
+        const auto* const source = std::get_if<ModulatorId>(&amount.source);
+        return source != nullptr && *source == modulator;
+    };
+    // An Amount is copied with the one whose strength it moves, which may come
+    // after it: so until no more are found.
+    for (std::size_t before = 0;;) {
+        for (const ModulationAmount& amount : amounts_) {
+            const bool to_it = redirected(amount.destination).has_value();
+            const bool from = from_it(amount) && (amount.mode == ModulationMode::offset || to_it);
+            if (!copy_among(copied, amount.id) && (to_it || from)) {
+                copied.emplace_back(amount.id, AmountId{new_id()});
+            }
+        }
+        if (copied.size() == before) {
+            break;
+        }
+        before = copied.size();
+    }
+    std::vector<ModulationAmount> amounts;
+    for (const ModulationAmount& original_amount : amounts_) {
+        if (const std::optional<AmountId> own = copy_among(copied, original_amount.id)) {
+            ModulationAmount amount = original_amount;
+            amount.id = *own;
+            if (from_it(amount)) {
+                amount.source = id;
+            }
+            amount.destination =
+                redirected(original_amount.destination).value_or(original_amount.destination);
+            amounts.push_back(amount);
+        }
+    }
+    amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    return id;
+}
+
+void Project::move_modulator(ModulatorId modulator, std::optional<TrackId> owner)
+{
+    std::vector<Modulator>& to = modulators_of(owner); // throws for no such track
+    std::vector<Modulator>& from = modulators_of(modulator_track(modulator));
+    if (&from == &to) {
+        return;
+    }
+    const auto moved = std::ranges::find(from, modulator, &Modulator::id);
+    to.push_back(std::move(*moved));
+    from.erase(moved);
 }
 
 namespace {
@@ -975,11 +1123,7 @@ bool Project::has(const ModulationSource& source) const noexcept
         return has_voice(tracks_, voice->device, voice->voice);
     }
     const auto* const modulator = std::get_if<ModulatorId>(&source);
-    const auto holds = [modulator](const std::vector<Lfo>& modulators) {
-        return std::ranges::count(modulators, *modulator, &Lfo::id) > 0;
-    };
-    return modulator != nullptr
-           && (holds(modulators_) || std::ranges::any_of(tracks_, holds, &Track::modulators));
+    return modulator != nullptr && find_modulator(*modulator) != nullptr;
 }
 
 bool Project::has(const ModulationDestination& destination) const noexcept
@@ -1016,21 +1160,6 @@ void Project::drop_loose_amounts()
          found = std::ranges::find_if(amounts_, loose)) {
         amounts_.erase(found);
     }
-}
-
-void Project::set_lfo(const Lfo& lfo)
-{
-    Lfo& target = lfo_in(lfo.id);
-    check_settings(lfo);
-    target = lfo;
-}
-
-void Project::set_lfo_rate(ModulatorId lfo, double rate_hz)
-{
-    Lfo changed = this->lfo(lfo);
-    changed.rate_hz = rate_hz;
-    changed.synced = false;
-    set_lfo(changed);
 }
 
 ModulationAmount& Project::amount(AmountId amount)
@@ -2406,7 +2535,7 @@ std::size_t bytes_of(const Track& head) noexcept
     for (const Device& device : head.devices) {
         bytes += extra_bytes_of(device);
     }
-    bytes += head.modulators.capacity() * sizeof(Lfo);
+    bytes += head.modulators.capacity() * sizeof(Modulator);
     bytes += head.sends.capacity() * sizeof(Send);
     return bytes;
 }
@@ -2431,7 +2560,7 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
 {
     std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
                         + tracks_.capacity() * sizeof(tracks_.front())
-                        + modulators_.capacity() * sizeof(Lfo)
+                        + modulators_.capacity() * sizeof(Modulator)
                         + amounts_.capacity() * sizeof(ModulationAmount) + bytes_of(main_)
                         - sizeof(Track); // in the snapshot itself
     for (const Scene& scene : scenes_) {

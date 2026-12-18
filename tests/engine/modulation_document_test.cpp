@@ -9,6 +9,7 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -36,7 +37,9 @@ TrackId volume_track(const ModulationAmount& amount)
 
 // What a new LFO's line in the file says after its rate.
 const std::string first_settings =
-    R"(, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0)";
+    R"(, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0)";
+// And what it says before its waveform.
+const std::string first_modulator = R"("name": "Project LFO 1", "level": 1, "bias": 0, )";
 
 } // namespace
 
@@ -50,26 +53,29 @@ TEST_CASE("A track holds sine LFOs, a cycle a bar until set", "[engine][LFO-1][L
     const ModulatorId second = project.add_lfo(track);
     CHECK(first != second);
     REQUIRE(project.track(track).modulators.size() == 2);
-    const Lfo& lfo = project.track(track).modulators[0];
-    CHECK(lfo.id == first);
+    const Modulator& modulator = project.track(track).modulators[0];
+    CHECK(modulator.id == first);
+    CHECK(modulator.name == "LFO 1");
+    CHECK(project.track(track).modulators[1].name == "LFO 2");
+    const Lfo& lfo = project.lfo(first);
     CHECK(lfo.waveform == LfoWaveform::sine);
     CHECK(lfo.synced);
     CHECK(lfo.cycle == LfoCycle{.bars = 1});
     CHECK(lfo.phase_degrees == 0.0);
-    CHECK(project.lfo_track(first) == track);
+    CHECK(project.modulator_track(first) == track);
 
     project.set_lfo_rate(first, 4.5);
-    CHECK(project.track(track).modulators[0].rate_hz == 4.5);
-    CHECK_FALSE(project.track(track).modulators[0].synced);
+    CHECK(project.lfo(first).rate_hz == 4.5);
+    CHECK_FALSE(project.lfo(first).synced);
     CHECK_THROWS_AS(project.set_lfo_rate(first, 400.5), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(first, 0.0), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(first, not_a_number), std::invalid_argument);
     CHECK_THROWS_AS(project.set_lfo_rate(ModulatorId{999}, 1.0), std::out_of_range);
-    CHECK(project.track(track).modulators[0].rate_hz == 4.5);
+    CHECK(project.lfo(first).rate_hz == 4.5);
 
-    project.remove_lfo(second);
+    project.remove_modulator(second);
     CHECK(project.track(track).modulators.size() == 1);
-    CHECK_THROWS_AS(project.remove_lfo(second), std::out_of_range);
+    CHECK_THROWS_AS(project.remove_modulator(second), std::out_of_range);
     CHECK_THROWS_AS(project.add_lfo(TrackId{999}), std::out_of_range);
 }
 
@@ -86,24 +92,33 @@ TEST_CASE("An LFO's settings are set together or not at all",
     lfo.waveform = LfoWaveform::triangle;
     lfo.shape = -0.5;
     lfo.steps = 8;
-    project.set_lfo(lfo);
+    project.set_lfo(own, lfo);
     CHECK(project.lfo(own) == lfo);
-    CHECK(project.lfo(projects) == Lfo{.id = projects, .synced = true});
+    CHECK(project.lfo(projects) == Lfo{.synced = true});
 
     Lfo wrong = lfo;
     wrong.rate_hz = 2.0;
     wrong.steps = 25;
-    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_lfo(own, wrong), std::invalid_argument);
     CHECK(project.lfo(own) == lfo);
     wrong = lfo;
     wrong.cycle = {.bars = 3}; // not one of those there are
-    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_lfo(own, wrong), std::invalid_argument);
     wrong = lfo;
     wrong.phase_degrees = 361.0;
-    CHECK_THROWS_AS(project.set_lfo(wrong), std::invalid_argument);
-    wrong = lfo;
-    wrong.id = ModulatorId{999};
-    CHECK_THROWS_AS(project.set_lfo(wrong), std::out_of_range);
+    CHECK_THROWS_AS(project.set_lfo(own, wrong), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_lfo(ModulatorId{999}, lfo), std::out_of_range);
+
+    Modulator modulator = project.modulator(own);
+    modulator.level = 1.5;
+    CHECK_THROWS_AS(project.set_modulator(modulator), std::invalid_argument);
+    modulator.level = 0.5;
+    modulator.bias = -1.5;
+    CHECK_THROWS_AS(project.set_modulator(modulator), std::invalid_argument);
+    modulator.bias = -0.5;
+    modulator.name.clear();
+    CHECK_THROWS_AS(project.set_modulator(modulator), std::invalid_argument);
+    CHECK(project.modulator(own).level == 1.0);
 }
 
 TEST_CASE("An LFO's settings are saved and opened",
@@ -113,8 +128,7 @@ TEST_CASE("An LFO's settings are saved and opened",
     Project project(folder.path(), 0);
     for (const auto& [waveform, word] : lfo_waveform_words) {
         const ModulatorId id = project.add_lfo();
-        project.set_lfo({.id = id,
-                         .waveform = waveform,
+        project.set_lfo(id, {.waveform = waveform,
                          .rate_hz = 250.0,
                          .times_ten = true,
                          .synced = true,
@@ -124,17 +138,21 @@ TEST_CASE("An LFO's settings are saved and opened",
                          .steps = 5,
                          .jitter = 0.125,
                          .smooth = 0.75,
-                         .level = 0.5,
-                         .bias = -0.5,
                          .hold = true});
+        Modulator modulator = project.modulator(id);
+        modulator.level = 0.5;
+        modulator.bias = -0.5;
+        project.set_modulator(modulator);
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": 3, "kind": "lfo", "waveform": "ramp_up", "rate_hz": 250, )"
+               ContainsSubstring(R"({"id": 3, "kind": "lfo", "name": "Project LFO 3", )"
+                                 R"("level": 0.5, "bias": -0.5, )"
+                                 R"("waveform": "ramp_up", "rate_hz": 250, )"
                                  R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
                                  R"("phase_degrees": 90, )"
                                  R"("shape": 0.25, "steps": 5, "jitter": 0.125, "smooth": 0.75, )"
-                                 R"("level": 0.5, "bias": -0.5, "hold": true})"));
+                                 R"("hold": true})"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulators() == project.modulators());
 }
@@ -145,7 +163,7 @@ TEST_CASE("Every cycle a synced LFO can have is saved and opened", "[engine][LFO
     Project project(folder.path(), 0);
     for (const auto& [cycle, word] : lfo_cycle_words) {
         const ModulatorId id = project.add_lfo();
-        project.set_lfo({.id = id, .synced = true, .cycle = cycle});
+        project.set_lfo(id, {.synced = true, .cycle = cycle});
     }
     const Project opened = read_project_document(project_document(project), folder.path());
     CHECK(opened.modulators() == project.modulators());
@@ -162,8 +180,13 @@ TEST_CASE("An LFO saved with no more than its rate opens as a free one at it",
     const auto at = document.find(first_settings);
     REQUIRE(at != std::string::npos);
     document.erase(at, first_settings.size());
-    CHECK(read_project_document(document, folder.path()).lfo(lfo)
-          == Lfo{.id = lfo, .rate_hz = 100.0});
+    const auto before = document.find(first_modulator);
+    REQUIRE(before != std::string::npos);
+    document.erase(before, first_modulator.size());
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.lfo(lfo) == Lfo{.rate_hz = 100.0});
+    // A file from before Modulators had names: each is named by its place.
+    CHECK(opened.modulator(lfo) == project.modulator(lfo));
 }
 
 TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wanted",
@@ -263,7 +286,7 @@ TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][
     (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
     const AmountId stays = project.add_offset(other, TrackVolumeDestination{kept}, 0.5);
 
-    project.remove_lfo(lfo);
+    project.remove_modulator(lfo);
     REQUIRE(project.amounts().size() == 1);
     CHECK(project.amounts()[0].id == stays);
 
@@ -272,7 +295,7 @@ TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][
     project.remove_track(track);
     REQUIRE(project.amounts().size() == 1);
     CHECK(project.amounts()[0].id == stays);
-    CHECK_THROWS_AS(project.lfo_track(again), std::out_of_range);
+    CHECK_THROWS_AS(project.modulator_track(again), std::out_of_range);
 }
 
 TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GRID-6]")
@@ -285,9 +308,10 @@ TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GR
 
     const TrackId copy = project.duplicate_track(track);
     REQUIRE(project.track(copy).modulators.size() == 1);
-    const Lfo& copied = project.track(copy).modulators[0];
+    const Modulator& copied = project.track(copy).modulators[0];
     CHECK(copied.id != lfo);
-    CHECK(copied.rate_hz == 3.0);
+    CHECK(copied.name == "LFO 1");
+    CHECK(copied.lfo()->rate_hz == 3.0);
     REQUIRE(project.amounts().size() == 2);
     const ModulationAmount& amount = project.amounts()[1];
     CHECK(amount.id != project.amounts()[0].id);
@@ -326,8 +350,8 @@ TEST_CASE("The Project holds LFOs of its own", "[engine][LFO-1][MOD-11]")
     REQUIRE(project.modulators().size() == 2);
     CHECK(project.modulators()[0].id == lfo);
     CHECK(project.modulators()[1].id == second);
-    CHECK(project.lfo_track(lfo) == std::nullopt);
-    CHECK(project.lfo_track(tracks) == track);
+    CHECK(project.modulator_track(lfo) == std::nullopt);
+    CHECK(project.modulator_track(tracks) == track);
 
     project.set_lfo_rate(lfo, 3.0);
     CHECK(project.lfo(lfo).rate_hz == 3.0);
@@ -336,11 +360,11 @@ TEST_CASE("The Project holds LFOs of its own", "[engine][LFO-1][MOD-11]")
     // It drives any track, and outlives them all.
     (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
     const AmountId kept = project.add_offset(second, TrackVolumeDestination{track}, 0.5);
-    project.remove_lfo(lfo);
+    project.remove_modulator(lfo);
     REQUIRE(project.modulators().size() == 1);
     REQUIRE(project.amounts().size() == 1);
     CHECK(project.amounts()[0].id == kept);
-    CHECK_THROWS_AS(project.remove_lfo(lfo), std::out_of_range);
+    CHECK_THROWS_AS(project.remove_modulator(lfo), std::out_of_range);
     project.remove_track(track);
     CHECK(project.amounts().empty());
     CHECK(project.modulators().size() == 1);
@@ -423,7 +447,7 @@ TEST_CASE("The Project's LFOs can be undone, saved and opened", "[engine][PRJ-30
     (void)project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
     const ProjectSnapshot mapped = project.snapshot(&with_lfo);
 
-    project.remove_lfo(lfo);
+    project.remove_modulator(lfo);
     CHECK(project.modulators().empty());
     CHECK(project.amounts().empty());
     project.restore(mapped);
@@ -432,7 +456,8 @@ TEST_CASE("The Project's LFOs can be undone, saved and opened", "[engine][PRJ-30
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"(
   "modulators": [
-    {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5)" + first_settings + R"(}
+    {"id": 2, "kind": "lfo", )" + first_modulator + R"("waveform": "sine", "rate_hz": 2.5)"
+                                          + first_settings + R"(}
   ],)"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulators() == project.modulators());
@@ -697,7 +722,7 @@ TEST_CASE("Removing an Amount removes those that move it, and undo brings them b
     };
     project.remove_amount(first);
     only_apart_is_left();
-    project.remove_lfo(lfo); // the first one's Source
+    project.remove_modulator(lfo); // the first one's Source
     only_apart_is_left();
     project.remove_track(other); // and its Destination
     only_apart_is_left();
@@ -824,7 +849,8 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
-        {"id": 2, "kind": "lfo", "waveform": "sine", "rate_hz": 2.5)" + first_settings + R"(}
+        {"id": 2, "kind": "lfo", "name": "LFO 1", "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
+                                               + first_settings + R"(}
       ],)"));
     CHECK_THAT(document,
                ContainsSubstring(R"(  "modulation": [
@@ -992,4 +1018,121 @@ TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][
     refused(R"("mode": "offset")", R"("mode": "sideways")");
     refused(R"("strength": 0.25)", R"("strength": 2)");
     refused(R"({"id": 4, "source")", R"({"id": 3, "source")");
+}
+
+TEST_CASE("A Modulator's name, colour and switch are saved and opened", "[engine][MOD-17][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const ModulatorId own = project.add_lfo();
+    CHECK(project.modulator(own).name == "Project LFO 1");
+    Modulator changed = project.modulator(lfo);
+    CHECK(changed.on);
+    CHECK_FALSE(changed.colour);
+    changed.name = "Wobble";
+    changed.colour = Colour{.red = 10, .green = 200, .blue = 30};
+    changed.on = false;
+    project.set_modulator(changed);
+    CHECK(project.modulator(lfo) == changed);
+
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Wobble", "on": false)"));
+    const Project opened = read_project_document(document, folder.path());
+    CHECK(opened.modulator(lfo) == changed);
+    CHECK(opened.modulators() == project.modulators());
+
+    // One that is not there cannot be set.
+    changed.id = ModulatorId{999};
+    CHECK_THROWS_AS(project.set_modulator(changed), std::out_of_range);
+}
+
+TEST_CASE("A Modulator is duplicated with or without its Amounts", "[engine][MOD-18][MOD-19]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const ModulatorId other = project.add_lfo(track);
+    project.set_lfo_rate(lfo, 3.0);
+    const AmountId out = project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
+    (void)project.add_offset(other, AmountDestination{out}, 0.5); // on its strength
+    (void)project.add_offset(
+        other, ModulatorSettingDestination{.modulator = lfo, .setting = LfoSetting::rate}, 0.1);
+    const std::size_t before = project.amounts().size();
+
+    const bool with_amounts = GENERATE(false, true);
+    CAPTURE(with_amounts);
+    const ModulatorId copy = project.duplicate_modulator(lfo, with_amounts);
+    CHECK(copy != lfo);
+    // Right after the original, named for it.
+    REQUIRE(project.track(track).modulators.size() == 3);
+    const Modulator& copied = project.track(track).modulators[1];
+    CHECK(copied.id == copy);
+    CHECK(copied.name == "LFO 1 copy");
+    CHECK(project.lfo(copy) == project.lfo(lfo));
+    if (!with_amounts) {
+        CHECK(project.amounts().size() == before);
+        return;
+    }
+    // Its own Offset, the one on that Offset's strength, and the one to its rate.
+    REQUIRE(project.amounts().size() == before + 3);
+    const auto from_copy = std::ranges::count_if(project.amounts(), [&](const auto& amount) {
+        return amount.source == ModulationSource{copy};
+    });
+    CHECK(from_copy == 1);
+    CHECK(std::ranges::count(project.amounts(),
+                             ModulationDestination{ModulatorSettingDestination{
+                                 .modulator = copy, .setting = LfoSetting::rate}},
+                             &ModulationAmount::destination)
+          == 1);
+    const auto copied_out = std::ranges::find(project.amounts(), ModulationSource{copy},
+                                              &ModulationAmount::source);
+    CHECK(std::ranges::count(project.amounts(), ModulationDestination{AmountDestination{copied_out->id}},
+                             &ModulationAmount::destination)
+          == 1);
+}
+
+TEST_CASE("A Range mapping is not duplicated with its Modulator", "[engine][MOD-18][MOD-5]")
+{
+    Project project("modulation-test", 1);
+    const TrackId track = project.add_audio_track("Drums");
+    const ModulatorId lfo = project.add_lfo(track);
+    const AmountId ranged = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
+    project.set_amount_range(ranged, -20.0, 0.0);
+    const ModulatorId copy = project.duplicate_modulator(lfo, true);
+    CHECK(project.amounts().size() == 1);
+    CHECK(project.amounts()[0].source == ModulationSource{lfo});
+    CHECK(project.find_modulator(copy) != nullptr);
+}
+
+TEST_CASE("A Modulator moved to another owner keeps its Amounts", "[engine][MOD-18][MOD-17]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId drums = project.add_audio_track("Drums");
+    const TrackId bass = project.add_audio_track("Bass");
+    const ModulatorId lfo = project.add_lfo(drums);
+    const AmountId amount = project.add_offset(lfo, TrackVolumeDestination{drums}, 0.25);
+    const std::vector<ModulationAmount> amounts = project.amounts();
+
+    project.move_modulator(lfo, bass);
+    CHECK(project.track(drums).modulators.empty());
+    REQUIRE(project.track(bass).modulators.size() == 1);
+    CHECK(project.modulator_track(lfo) == bass);
+    CHECK(project.amounts() == amounts);
+
+    project.move_modulator(lfo, main_track);
+    CHECK(project.modulator_track(lfo) == main_track);
+    project.move_modulator(lfo, std::nullopt);
+    CHECK(project.modulator_track(lfo) == std::nullopt);
+    REQUIRE(project.modulators().size() == 1);
+    CHECK(project.amounts() == amounts);
+    CHECK(project.amounts()[0].id == amount);
+    CHECK_THROWS_AS(project.move_modulator(lfo, TrackId{999}), std::out_of_range);
+
+    // Where it went is saved, and it still drives the track it did.
+    const Project opened = read_project_document(project_document(project), folder.path());
+    CHECK(opened.modulators() == project.modulators());
+    CHECK(opened.amounts() == amounts);
 }
