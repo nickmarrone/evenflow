@@ -469,8 +469,9 @@ Part AppWindow::part(const Path& path) const
 void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
 {
     if (!support::wait_until(condition, patience)) {
-        FAIL("waited in vain: " << what
-                                << (app_->running() ? "" : " (the app has gone)"));
+        FAIL("waited in vain: " << what << (app_->running() ? "" : " (the app has gone)")
+                                << "\nThe app's log ends:\n"
+                                << app_->log_tail());
     }
 }
 
@@ -499,12 +500,18 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
     const bool reached = support::wait_until(
         [&] {
             const auto found = look().find(path);
-            last = found.size() == 1 ? found.front().value : "(not there)";
+            last = found.size() == 1 ? found.front().value
+                   : found.empty()    ? std::string("(not there)")
+                                      : "(" + std::to_string(found.size()) + " of them)";
             return last == value;
         },
         patience);
     if (!reached) {
-        FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"');
+        FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"'
+                         << "\nThe app's log ends:\n"
+                         << app_->log_tail() << '\n'
+                         << words({path.front()}) << " holds:\n"
+                         << look().text({path.front()}));
     }
 }
 
