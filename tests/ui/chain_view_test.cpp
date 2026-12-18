@@ -446,6 +446,55 @@ TEST_CASE("The delay is set from its card",
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
+          "[ui][SIDE-1][SIDE-2][SIDE-4][CMP-6][FLT-4][serial]")
+{
+    AppWindow app{{.sound = true}};
+    widen(app);
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Audio Track"});
+    app.wait_for({"Grid", "track:Audio 2"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Compressor"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor");
+
+    const std::string card = "component:Effect 1 sidechain";
+    const Path source{"Chain", card, "Source"};
+    const Path listen{"Chain", card, "Listen"};
+    app.wait_value(source, "No source");
+    CHECK_FALSE(app.part(listen).enabled);
+    pick_for(app, source, "Audio 2", "Audio 2");
+    app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
+
+    const std::string settings = "component:Effect 1 settings";
+    const Path mix{"Chain", settings, "slider:Sidechain Mix"};
+    const Path low_cut{"Chain", settings, "toggle:Sidechain Low Cut"};
+    const Path low_cut_frequency{"Chain", settings, "slider:Sidechain Low Cut Freq"};
+    const Path high_cut{"Chain", settings, "toggle:Sidechain High Cut"};
+    const Path high_cut_frequency{"Chain", settings, "slider:Sidechain High Cut Freq"};
+    app.wait_value(mix, "100%");
+    app.set(mix, "50");
+    app.wait_value(mix, "50%");
+    app.click(low_cut);
+    wait_on(app, low_cut);
+    app.set(low_cut_frequency, "200");
+    app.wait_value(low_cut_frequency, "200 Hz");
+    app.click(high_cut);
+    wait_on(app, high_cut);
+    app.set(high_cut_frequency, "4000");
+    app.wait_value(high_cut_frequency, "4.00 kHz");
+    app.click(listen);
+    wait_on(app, listen);
+    app.click(listen);
+    app.wait_until(listen, "off", [](const Part& part) { return !part.on; });
+
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Filter"});
+    app.wait_value({"Chain", "component:Effect 2 sidechain", "Source"}, "No source");
+    app.wait_value({"Chain", "component:Effect 2 settings", "slider:Sidechain Mix"}, "100%");
+}
+
 TEST_CASE("The compressor is set from its card",
           "[ui][FX-1][FX-2][FX-4][CMP-1][CMP-2][CMP-3][CMP-4][CMP-5][CMP-7][UI-21][serial]")
 {
