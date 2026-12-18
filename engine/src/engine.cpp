@@ -930,16 +930,21 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
     }
 }
 
+bool Engine::retrigger(ModulatorId modulator, bool held) noexcept
+{
+    return retriggers_.try_push({.modulator = modulator, .held = held});
+}
+
 bool Engine::retrigger_lfo(ModulatorId lfo) noexcept
 {
-    return retriggers_.try_push(lfo);
+    return retrigger(lfo, true) && retrigger(lfo, false);
 }
 
 void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
 {
-    while (const auto lfo = retriggers_.try_pop()) {
+    while (const auto press = retriggers_.try_pop()) {
         if (RenderGraph* const graph = graphs_.playing()) {
-            graph->retrigger(*lfo);
+            graph->retrigger(press->modulator, press->held);
         }
     }
 }

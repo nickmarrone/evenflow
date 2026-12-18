@@ -129,7 +129,10 @@ add_executable(evenflow_tests
     engine/kernels/peaks_test.cpp
     engine/kernels/phase_test.cpp
     engine/kernels/rate_filter_test.cpp
+    engine/envelope_document_test.cpp
     engine/envelope_player_test.cpp
+    engine/envelope_playback_test.cpp
+    engine/modulator_trigger_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp

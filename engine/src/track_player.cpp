@@ -139,6 +139,10 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
     }
     due_in_ = not_due;
     lead_ = not_due;
+    change_count_ = 0;
+    if (now_.kind != Action::Kind::none) {
+        changes_[change_count_++] = {.frame = 0, .starts = now_.kind == Action::Kind::launch};
+    }
     if (waiting_.kind != Action::Kind::launch || waiting_.clip != audio_.prepared().clip) {
         audio_.drop_prepared();
     }
@@ -149,6 +153,10 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
         due_in_ = 0; // overdue, which consecutive blocks never allow: at once
     } else if (block.contains(waiting_.tick)) {
         due_in_ = block.sample_offset(waiting_.tick);
+    }
+    if (due_in_ != not_due) {
+        changes_[change_count_++] = {.frame = static_cast<std::uint32_t>(due_in_),
+                                     .starts = waiting_.kind == Action::Kind::launch};
     } else if (waiting_.kind == Action::Kind::launch) {
         const double lead = static_cast<double>(waiting_.tick - block.end_tick())
                             / block.rate().ticks_per_sample();

@@ -9,6 +9,8 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <variant>
 
 namespace evenflow::engine {
 namespace {
@@ -79,6 +81,58 @@ constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "hold", .name = "Hold", .type = EffectSetting::Type::flag},
 }};
 
+constexpr std::array<EffectSettingChoice, envelope_mode_words.size()> mode_choices{{
+    {.word = "held", .name = "Held"},
+    {.word = "once", .name = "Once"},
+    {.word = "loop", .name = "Loop"},
+}};
+
+// One of the five times (ENV-2): fine at the bottom, where most are.
+constexpr EffectSetting envelope_time(std::string_view key, std::string_view name,
+                                      double initial) noexcept
+{
+    return {.key = key,
+            .name = name,
+            .max = Envelope::max_seconds,
+            .initial = initial,
+            .unit = "s",
+            .decimals = 3,
+            .curve = EffectSetting::Curve::cubic};
+}
+
+constexpr EffectSetting envelope_curve(std::string_view key, std::string_view name,
+                                       double initial) noexcept
+{
+    return {.key = key,
+            .name = name,
+            .min = -Envelope::max_curve,
+            .max = Envelope::max_curve,
+            .initial = initial,
+            .decimals = 2};
+}
+
+constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
+    lfo_settings[ModulatorSetting::level],
+    lfo_settings[ModulatorSetting::bias],
+    envelope_time("delay_s", "Delay", 0.0),
+    envelope_time("attack_s", "Attack", 0.005),
+    envelope_time("hold_s", "Hold", 0.0),
+    envelope_time("decay_s", "Decay", 0.3),
+    {.key = "sustain", .name = "Sustain", .max = 1.0, .initial = 0.7, .decimals = 2},
+    envelope_time("release_s", "Release", 0.2),
+    envelope_curve("attack_curve", "Attack Curve", 0.0),
+    envelope_curve("decay_curve", "Decay Curve", 0.5),
+    envelope_curve("release_curve", "Release Curve", 0.5),
+    {.key = "mode",
+     .name = "Mode",
+     .type = EffectSetting::Type::list,
+     .max = last_of(mode_choices.size()),
+     .choices = mode_choices},
+    {.key = "from_zero", .name = "From Zero", .type = EffectSetting::Type::flag},
+    {.key = "velocity", .name = "Velocity", .max = 1.0, .decimals = 2},
+    {.key = "legato", .name = "Legato", .type = EffectSetting::Type::flag},
+}};
+
 std::size_t nearest(double value, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     // A NaN is the first.
@@ -93,14 +147,14 @@ double within(double value, double least, double most) noexcept EVENFLOW_REALTIM
 
 } // namespace
 
-const char* modulator_kind_word(const ModulatorKind&) noexcept
+const char* modulator_kind_word(const ModulatorKind& kind) noexcept
 {
-    return "lfo";
+    return std::holds_alternative<Envelope>(kind) ? "envelope" : "lfo";
 }
 
-const char* modulator_kind_name(const ModulatorKind&) noexcept
+const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 {
-    return "LFO";
+    return std::holds_alternative<Envelope>(kind) ? "Envelope" : "LFO";
 }
 
 std::string modulator_stem(const ModulatorKind& kind, bool projects)
@@ -120,8 +174,11 @@ void check_settings(const Modulator& modulator)
     std::visit([](const auto& kind) { check_settings(kind); }, modulator.kind);
 }
 
-std::span<const EffectSetting> modulator_settings(const ModulatorKind&) noexcept
+std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept
 {
+    if (std::holds_alternative<Envelope>(kind)) {
+        return envelope_settings;
+    }
     return lfo_settings;
 }
 
@@ -132,6 +189,24 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
     }
     if (setting == ModulatorSetting::bias) {
         return modulator.bias;
+    }
+    if (const Envelope* const envelope = modulator.envelope()) {
+        switch (setting) {
+        case EnvelopeSetting::delay: return envelope->delay_s;
+        case EnvelopeSetting::attack: return envelope->attack_s;
+        case EnvelopeSetting::hold: return envelope->hold_s;
+        case EnvelopeSetting::decay: return envelope->decay_s;
+        case EnvelopeSetting::sustain: return envelope->sustain;
+        case EnvelopeSetting::release: return envelope->release_s;
+        case EnvelopeSetting::attack_curve: return envelope->attack_curve;
+        case EnvelopeSetting::decay_curve: return envelope->decay_curve;
+        case EnvelopeSetting::release_curve: return envelope->release_curve;
+        case EnvelopeSetting::mode: return static_cast<double>(envelope->mode);
+        case EnvelopeSetting::from_zero: return envelope->from_zero ? 1.0 : 0.0;
+        case EnvelopeSetting::velocity: return envelope->velocity;
+        case EnvelopeSetting::legato: return envelope->legato ? 1.0 : 0.0;
+        default: return 0.0;
+        }
     }
     const Lfo& lfo = std::get<Lfo>(modulator.kind);
     const auto place_of = [](const auto& words, const auto& value) {
@@ -180,6 +255,33 @@ void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENF
     case LfoSetting::jitter: lfo.jitter = within(value, 0.0, 1.0); break;
     case LfoSetting::smooth: lfo.smooth = within(value, 0.0, 1.0); break;
     case LfoSetting::hold: lfo.hold = nearest(value, 2) == 1; break;
+    default: break;
+    }
+}
+
+void set_envelope_setting(Envelope& envelope, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME
+{
+    constexpr double most = Envelope::max_seconds;
+    constexpr double bend = Envelope::max_curve;
+    switch (setting) {
+    case EnvelopeSetting::delay: envelope.delay_s = within(value, 0.0, most); break;
+    case EnvelopeSetting::attack: envelope.attack_s = within(value, 0.0, most); break;
+    case EnvelopeSetting::hold: envelope.hold_s = within(value, 0.0, most); break;
+    case EnvelopeSetting::decay: envelope.decay_s = within(value, 0.0, most); break;
+    case EnvelopeSetting::sustain: envelope.sustain = within(value, 0.0, 1.0); break;
+    case EnvelopeSetting::release: envelope.release_s = within(value, 0.0, most); break;
+    case EnvelopeSetting::attack_curve: envelope.attack_curve = within(value, -bend, bend); break;
+    case EnvelopeSetting::decay_curve: envelope.decay_curve = within(value, -bend, bend); break;
+    case EnvelopeSetting::release_curve:
+        envelope.release_curve = within(value, -bend, bend);
+        break;
+    case EnvelopeSetting::mode:
+        envelope.mode = envelope_mode_words[nearest(value, envelope_mode_words.size())].value;
+        break;
+    case EnvelopeSetting::from_zero: envelope.from_zero = nearest(value, 2) == 1; break;
+    case EnvelopeSetting::velocity: envelope.velocity = within(value, 0.0, 1.0); break;
+    case EnvelopeSetting::legato: envelope.legato = nearest(value, 2) == 1; break;
     default: break;
     }
 }

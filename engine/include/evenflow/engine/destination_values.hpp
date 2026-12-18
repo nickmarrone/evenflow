@@ -14,6 +14,10 @@
 //
 //  - A Source is a Modulator, which runs here, or a signal that something else in
 //    the graph makes, such as a voice's gate (CV-17), handed over block by block.
+//  - A Modulator that something starts (MOD-21) is pressed and let go on the frames
+//    its trigger falls on (MOD-22), as the graph says (press(), let_go()); the
+//    transport's starts and stops are known here. It is held while anything
+//    holds it.
 //  - A Modulator's settings are Destinations (MOD-19), worked out before it runs,
 //    so that one Modulator moves another. Where Modulators move each other in a
 //    loop, the one that closes it goes by where its setting was a block before; a
@@ -46,6 +50,7 @@
 //    reading for each (add_reading()): a Destination of the same name with the same
 //    control and the same Amounts, in its own time (LAT-4).
 
+#include <evenflow/engine/envelope_player.hpp>
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
@@ -54,6 +59,7 @@
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -176,8 +182,16 @@ public:
     // Destinations first, then all the Amounts at once: one is left out if either
     // end of it is not here. The Offsets' strengths join the Destinations, as a
     // Modulator's settings do when it is added.
-    void add_modulator(const Modulator& modulator,
-                       Tick ticks_per_bar = TimeSignature{}.ticks_per_bar());
+    // `owner` is the track it is on, if it is not the Project's own: the track
+    // of its trigger unless the trigger names another.
+    SourceIndex add_modulator(const Modulator& modulator,
+                              Tick ticks_per_bar = TimeSignature{}.ticks_per_bar(),
+                              std::optional<TrackId> owner = std::nullopt);
+    // Its trigger, with the track it takes its notes or launches from, if any.
+    [[nodiscard]] const ModulatorTrigger& trigger(SourceIndex source) const noexcept
+    {
+        return sources_[source].trigger;
+    }
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
@@ -205,8 +219,17 @@ public:
     // where it is going in `ramp_frames` frames.
     void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
-    // Starts the LFO's cycle again at the next run(), if it is here (LFO-8).
-    void retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME;
+    // What triggers a Modulator presses it, at `velocity` from 0 to 1, or lets it
+    // go, on a frame of the next run(): a note, a clip, the Retrigger control
+    // (MOD-21). For each Source, in the order of their frames. An envelope starts
+    // when pressed and is let go once nothing holds it; an LFO that runs freely
+    // starts its cycle again (LFO-8). At most `max_presses` in a run.
+    static constexpr std::size_t max_presses = 32;
+    void press(SourceIndex source, std::size_t frame, double velocity = 1.0) noexcept
+        EVENFLOW_REALTIME;
+    void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
+    // The same by hand, at the first frame of the next run(), if it is here.
+    void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
     // Whether the value will be the control's alone from the next run() on: no
     // Amount moves it, and none that an edit took away is still fading out. For
     // the block last run, see DestinationBlock::modulated.
@@ -244,12 +267,26 @@ private:
 
     // A Source: a Modulator, running freely from phase 0, or one whose output is
     // handed over.
+    // A press, or a let-go, of a Modulator's trigger.
+    struct Press {
+        std::size_t frame = 0;
+        double velocity = 1.0;
+        bool down = true;
+    };
+
     struct Source {
         ModulationSource id{};
         std::optional<LfoPlayer> lfo{};
+        std::optional<EnvelopePlayer> envelope{};
         // A Modulator's settings, as compiled, and its own Destinations: its Level,
         // its Bias, and its kind's settings.
         std::optional<Lfo> settings{};
+        std::optional<Envelope> envelope_settings{};
+        ModulatorTrigger trigger{};
+        // The presses of the next run(), in order, and how many presses hold it.
+        std::array<Press, max_presses> presses{};
+        std::size_t press_count = 0;
+        std::size_t held = 0;
         std::optional<SettingLink> level{};
         std::optional<SettingLink> bias{};
         std::vector<SettingLink> links{};
@@ -395,8 +432,18 @@ private:
         EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
-    // Runs the LFO's waveform over the block, into `values`.
+    // Runs the LFO's waveform, or the envelope, over the block, into `values`.
     void run_lfo(Source& source, double* values, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void run_envelope(Source& source, double* values, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
+    // Has `run(from, to)` run each stretch of the block between the Source's
+    // presses, none longer than `most`, and carries out each press before the
+    // stretch it starts.
+    template <typename Run>
+    void run_between_presses(Source& source, std::size_t frames, std::size_t most,
+                             const Run& run) noexcept EVENFLOW_REALTIME;
+    static void add_press(Source& source, const Press& press) noexcept EVENFLOW_REALTIME;
+    static void carry_out(Source& source, const Press& press) noexcept EVENFLOW_REALTIME;
     // Where the setting is at the frame, or the whole block if it does not change.
     [[nodiscard]] double setting_at(const SettingLink& link, std::size_t frame) const noexcept
         EVENFLOW_REALTIME;
@@ -417,8 +464,10 @@ private:
     std::vector<Destination> destinations_;
     // The order to work them out in.
     std::vector<Step> order_;
-    // The LFOs' output, before Level and Bias, for the block.
+    // The Modulators' output, before Level and Bias, for the block.
     std::vector<double> raw_{};
+    // Whether the transport played in the last run, for its stops.
+    bool was_playing_ = false;
 };
 
 } // namespace evenflow::engine
