@@ -175,3 +175,39 @@ TEST_CASE("A sidechain that closes a loop is shown as late, and a deleted source
     rig.session.editor().undo();
     CHECK(rig.shown().source == rig.kick);
 }
+
+TEST_CASE("A compressor and a filter show a sidechain as a plugin does, and no other effect",
+          "[app][SIDE-1][SIDE-2][SIDE-4][CMP-6][FLT-4]")
+{
+    Rig rig;
+    REQUIRE(rig.chain.add_effect(rig.target, EffectKind::compressor).empty());
+    REQUIRE(rig.chain.add_effect(rig.target, EffectKind::filter).empty());
+    REQUIRE(rig.chain.add_effect(rig.target, EffectKind::utility).empty());
+    const auto effects = rig.chain.view().effects;
+    REQUIRE(effects.size() == 4);
+    const DeviceId compressor = effects[1].id;
+    const DeviceId utility = effects[3].id;
+    CHECK(effects[1].sidechain.shown);
+    CHECK(effects[2].sidechain.shown);
+    CHECK_FALSE(effects[3].sidechain.shown);
+
+    CHECK_FALSE(rig.chain.listen_to_sidechain(rig.target, compressor, true).empty());
+    REQUIRE(rig.chain.set_sidechain_source(rig.target, compressor, rig.kick).empty());
+    REQUIRE(rig.chain.set_sidechain_tap(rig.target, compressor, TapPoint::before_effects)
+                .empty());
+    REQUIRE(rig.chain.set_sidechain_gain(rig.target, compressor, -6.0).empty());
+    const ChainModel::SidechainView shown = rig.chain.view().effects[1].sidechain;
+    CHECK(shown.source == rig.kick);
+    CHECK(shown.track == "Kick");
+    CHECK(shown.tap == TapPoint::before_effects);
+    CHECK(shown.gain == Catch::Approx(-6.0));
+    CHECK(rig.session.editor().history().undo_name() == "Change Sidechain Gain");
+
+    REQUIRE(rig.chain.listen_to_sidechain(rig.target, compressor, true).empty());
+    CHECK(rig.chain.view().effects[1].sidechain.listening);
+    REQUIRE(rig.chain.set_sidechain_source(rig.target, compressor, std::nullopt).empty());
+    CHECK(rig.engine.sidechain_listened_to() == DeviceId{});
+
+    CHECK_FALSE(rig.chain.set_sidechain_source(rig.target, utility, rig.kick).empty());
+    CHECK_FALSE(rig.chain.listen_to_sidechain(rig.target, utility, true).empty());
+}

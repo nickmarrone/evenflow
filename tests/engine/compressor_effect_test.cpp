@@ -772,10 +772,10 @@ TEST_CASE("A compressor's settings are in the table and the document",
     const std::vector<double> initial = values_of(project);
     CHECK(initial
           == std::vector<double>{-20.0, 4.0, 0.0, 6.0, 10.0, 100.0, 0.0, 0.0,
-                                 0.0, 0.0, 0.0, 100.0});
+                                 0.0, 0.0, 0.0, 100.0, 100.0, 0.0, 100.0, 0.0, 8000.0});
 
     const std::vector<double> wanted{ -30.0, 8.0, 1.0, 3.0, 0.5, 1500.0, 1.0, 1.0,
-                                      4.0, 1.0, 2.0, 70.0 };
+                                      4.0, 1.0, 2.0, 70.0, 40.0, 1.0, 150.0, 1.0, 6000.0 };
     for (std::size_t n = 0; n < wanted.size(); ++n) {
         project.set_effect_setting(track, device, n, wanted[n]);
     }
@@ -794,6 +794,11 @@ TEST_CASE("A compressor's settings are in the table and the document",
     CHECK_THAT(document, ContainsSubstring("\"makeup_auto\": true"));
     CHECK_THAT(document, ContainsSubstring("\"look_ahead\": \"5\""));
     CHECK_THAT(document, ContainsSubstring("\"mix\": 70"));
+    CHECK_THAT(document, ContainsSubstring("\"sidechain_mix\": 40"));
+    CHECK_THAT(document, ContainsSubstring("\"sidechain_low_cut\": true"));
+    CHECK_THAT(document, ContainsSubstring("\"sidechain_low_cut_frequency\": 150"));
+    CHECK_THAT(document, ContainsSubstring("\"sidechain_high_cut\": true"));
+    CHECK_THAT(document, ContainsSubstring("\"sidechain_high_cut_frequency\": 6000"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(project_document(opened) == document);
     CHECK(opened.track(track).device<EffectDevice>(device)->values == wanted);

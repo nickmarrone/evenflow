@@ -371,9 +371,9 @@ void Project::drop_loose_routes()
     };
     const auto drop_sidechains = [&gone](std::vector<Device>& devices) {
         for (Device& device : devices) {
-            auto* const plugin = std::get_if<PluginDevice>(&device);
-            if (plugin != nullptr && plugin->sidechain.source && gone(*plugin->sidechain.source)) {
-                plugin->sidechain.source.reset();
+            Sidechain* const sidechain = sidechain_of(device);
+            if (sidechain != nullptr && sidechain->source && gone(*sidechain->source)) {
+                sidechain->source.reset();
             }
         }
     };
@@ -464,6 +464,7 @@ void Project::take_mixer_from(const Project& other) noexcept
                 found != others.end() ? std::get_if<EffectDevice>(&*found) : nullptr;
             if (source != nullptr && source->values.size() == effect->values.size()) {
                 std::ranges::copy(source->values, effect->values.begin());
+                effect->sidechain.gain_db = source->sidechain.gain_db;
             }
         }
     };
@@ -805,9 +806,9 @@ TrackId Project::duplicate_track(TrackId track)
             set_id(device, DeviceId{new_id()});
             devices.emplace_back(copied, id_of(device));
             // Its own track's sound, or that of one copied with it *(proposed)*.
-            if (auto* const plugin = std::get_if<PluginDevice>(&device);
-                plugin != nullptr && plugin->sidechain.source) {
-                listeners.push_back(&plugin->sidechain);
+            if (Sidechain* const sidechain = sidechain_of(device);
+                sidechain != nullptr && sidechain->source) {
+                listeners.push_back(sidechain);
             }
         }
         for (Lfo& lfo : copy.modulators) {
@@ -1291,9 +1292,9 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
         throw std::invalid_argument("Project: a Device keeps its id and its position");
     }
     check_settings(changed);
-    if (const auto* const plugin = std::get_if<PluginDevice>(&changed);
-        plugin != nullptr && plugin->sidechain.source) {
-        (void)find_track(tracks_, *plugin->sidechain.source);
+    if (const Sidechain* const sidechain = sidechain_of(changed);
+        sidechain != nullptr && sidechain->source) {
+        (void)find_track(tracks_, *sidechain->source);
     }
     now = std::move(changed);
     drop_loose_routes(); // of a plugin it no longer is (PLG-60)

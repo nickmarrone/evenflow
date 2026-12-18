@@ -48,6 +48,7 @@
 
 #include "block_sandboxes.hpp"
 #include "effect_node.hpp"
+#include "side_input.hpp"
 #include "instrument_notes.hpp"
 
 #include <cstddef>
@@ -203,13 +204,6 @@ private:
         std::vector<double> right;
         bool played = false; // in this block
     };
-    // What a Device listens to (SIDE-1).
-    struct SideInput {
-        std::vector<double> left;
-        std::vector<double> right;
-        GainRamp listening; // how much it is heard in place of the Device's output
-        DelayLine<2> delay; // makes it as late as that output
-    };
     struct Plugin {
         DeviceId id{};
         // Null: missing, or it did not load (PLG-50). Also null while `loading`, and
@@ -262,6 +256,9 @@ private:
         silent,  // it cannot play
     };
 
+    // What it listens to, if it has a sidechain.
+    [[nodiscard]] static SideInput* side_of(Entry& entry) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static DeviceId id_of(const Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::size_t latency_to(DeviceId device, bool running,
                                          bool inclusive = true) const noexcept;
     // Hands the plugin, which is in its Sandbox's block, what it listens to.

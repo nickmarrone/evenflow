@@ -308,6 +308,9 @@ struct EffectDevice {
     std::vector<double> values = effect_type(EffectKind::utility).initial();
     // Whether it takes part in the chain (TRK-3), as for a plugin.
     bool enabled = true;
+    // What it listens to, if its effect has a sidechain (SIDE-1): none for one that
+    // has not.
+    Sidechain sidechain{};
 
     // One with the settings it starts with. `on_return` selects Mix's default
     // where the effect is added off a Return (FX-4).
@@ -322,6 +325,9 @@ struct EffectDevice {
     {
         settings.effect("effect", device.effect, device.values);
         settings.flag("enabled", device.enabled, true);
+        if (effect_type(device.effect).sidechain) {
+            settings.sidechain("sidechain", device.sidechain);
+        }
     }
 
     friend bool operator==(const EffectDevice&, const EffectDevice&) = default;
@@ -332,6 +338,10 @@ using Device =
     std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice, EffectDevice>;
 
 [[nodiscard]] DeviceId id_of(const Device& device) noexcept;
+// What the Device listens to (SIDE-1), if it is one that can: a plugin, or an effect
+// that comes with Evenflow and has a sidechain. Null for any other.
+[[nodiscard]] const Sidechain* sidechain_of(const Device& device) noexcept;
+[[nodiscard]] Sidechain* sidechain_of(Device& device) noexcept;
 void set_id(Device& device, DeviceId id) noexcept;
 
 // Whether the Device plays a MIDI Track's notes, and so goes in its Instrument

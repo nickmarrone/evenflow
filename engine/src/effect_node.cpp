@@ -41,6 +41,11 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
     if (playing.effect->reading()) {
         readings_ = std::make_unique<PublishedEffectReading>();
     }
+    if (type->sidechain) {
+        side = std::make_unique<SideInput>();
+        side->delay.prepare(latency_);
+        has_source = device.sidechain.source.has_value();
+    }
     if (device.effect == EffectKind::parametric_eq) {
         input_ = std::make_unique<RecentSound>();
         output_ = std::make_unique<RecentSound>();
@@ -68,6 +73,10 @@ void EffectNode::reserve_block(std::size_t frames)
         dry_left.assign(frames, 0.0);
         dry_right.assign(frames, 0.0);
         open.assign(frames, 0.0);
+    }
+    if (side && side->left.size() < frames) {
+        side->left.assign(frames, 0.0);
+        side->right.assign(frames, 0.0);
     }
 }
 
@@ -154,9 +163,42 @@ std::size_t EffectNode::switching_frames(std::size_t fade_frames) const noexcept
         1, static_cast<std::size_t>(std::lround(sample_rate * ringing_fade_seconds)));
 }
 
+bool EffectNode::side_sounds(std::size_t frames) const noexcept EVENFLOW_REALTIME
+{
+    if (!side) {
+        return false;
+    }
+    const auto sounds = [frames](const std::vector<double>& buffer) noexcept EVENFLOW_REALTIME {
+        return std::any_of(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(frames),
+                           [](double sample) { return sample != 0.0; });
+    };
+    return !(side->listening.settled() && side->listening.value() == 0.0)
+           || (has_source && (sounds(side->left) || sounds(side->right)));
+}
+
+void EffectNode::listen_to_side(double* left, double* right, std::size_t frames,
+                                std::size_t fade_frames, bool listened) noexcept EVENFLOW_REALTIME
+{
+    if (!side) {
+        return;
+    }
+    // As late as what comes out (FX-7).
+    side->delay.process({side->left.data(), side->right.data()}, frames, fade_frames);
+    GainRamp& listening = side->listening;
+    listening.set_target(listened && has_source ? 1.0 : 0.0, fade_frames);
+    if (listening.settled() && listening.value() == 0.0) {
+        return;
+    }
+    for (std::size_t n = 0; n < frames; ++n) {
+        const double part = listening.next();
+        left[n] += part * (side->left[n] - left[n]);
+        right[n] += part * (side->right[n] - right[n]);
+    }
+}
+
 void EffectNode::process(const DestinationValues& destinations, const ModulationTime& time,
-                         double* left, double* right, std::size_t frames,
-                         std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+                         double* left, double* right, std::size_t frames, std::size_t fade_frames,
+                         bool listened) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -165,21 +207,25 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
     on.set_target(enabled ? 1.0 : 0.0, switching_frames(fade_frames));
     const bool has_latency = !bypass.passes_through();
     if (rests()) {
-        if (!has_latency) {
-            return;
-        }
         // Off, but it still delays its input by its latency (TRK-3, FX-7).
-        bypass.process({left, right}, frames, fade_frames);
+        if (has_latency) {
+            bypass.process({left, right}, frames, fade_frames);
+        }
+        // Listen plays what reaches it, as it does not listen (SIDE-4).
+        listen_to_side(left, right, frames, fade_frames, listened);
         return;
     }
-    const auto silent = [frames](const double* side) noexcept EVENFLOW_REALTIME {
-        return std::all_of(side, side + frames, [](double sample) { return sample == 0.0; });
+    const auto silent = [frames](const double* channel) noexcept EVENFLOW_REALTIME {
+        return std::all_of(channel, channel + frames, [](double sample) { return sample == 0.0; });
     };
-    if (!rings() && silent(left) && silent(right)) {
+    if (!rings() && silent(left) && silent(right) && !side_sounds(frames)) {
         skip(destinations, time, frames, fade_frames);
         return;
     }
     read_settings(destinations);
+    if (side) {
+        playing.effect->hear_sidechain(side->left.data(), side->right.data(), has_source);
+    }
     if (input_) {
         input_->write(left, right, frames);
     }
@@ -206,6 +252,7 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
         }
     }
     // Otherwise the pass-through was fed above, ready for when it is switched off.
+    listen_to_side(left, right, frames, fade_frames, listened);
     if (output_) {
         output_->write(left, right, frames);
     }
@@ -229,6 +276,13 @@ void EffectNode::skip(const DestinationValues& destinations, const ModulationTim
     if (has_latency) {
         bypass.skip(frames);
     }
+    if (side) {
+        if (!side->delay.passes_through()) {
+            side->delay.skip(frames);
+        }
+        side->listening.advance(frames);
+        playing.effect->hear_sidechain(side->left.data(), side->right.data(), has_source);
+    }
     playing.effect->skip(values, time, frames);
     publish_reading();
     playing.broken = false;
@@ -237,7 +291,7 @@ void EffectNode::skip(const DestinationValues& destinations, const ModulationTim
 
 bool EffectNode::rings() const noexcept EVENFLOW_REALTIME
 {
-    if (!bypass.drained()) {
+    if (!bypass.drained() || (side && !side->delay.drained())) {
         return true;
     }
     return !rests() && playing.effect->rings();
@@ -251,6 +305,10 @@ void EffectNode::take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME
     }
     bypass.take_over_from(old.bypass);
     std::swap(playing, old.playing);
+    if (side && old.side) {
+        side->listening = old.side->listening;
+        side->delay.take_over_from(old.side->delay);
+    }
     // What nobody has read yet.
     if (readings_ && old.readings_) {
         const EffectReading unread = old.readings_->read();

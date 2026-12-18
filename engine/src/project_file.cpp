@@ -1277,10 +1277,10 @@ private:
         }
         const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
             for (std::size_t n = 0; n < devices.size(); ++n) {
-                const auto* const plugin = std::get_if<PluginDevice>(&devices[n]);
-                if (plugin != nullptr && plugin->sidechain.source) {
+                const Sidechain* const sidechain = sidechain_of(devices[n]);
+                if (sidechain != nullptr && sidechain->source) {
                     (void)known(member(member(array(chain, "chain")[n], "sidechain"), "source"),
-                                *plugin->sidechain.source);
+                                *sidechain->source);
                 }
             }
         };

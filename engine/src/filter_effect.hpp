@@ -3,12 +3,14 @@
 
 // The filter (FLT-1..6, FX-4): a TPT/ZDF state-variable filter with a stereo
 // envelope follower and LFO of its own, a soft-saturating drive that runs at
-// twice the rate when it is on, and a dry/wet mix.
+// twice the rate when it is on, and a dry/wet mix. Its envelope follows its input,
+// or its sidechain (FLT-4).
 
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
 
+#include "sidechain_key.hpp"
 
 #include <array>
 #include <cstddef>
@@ -26,6 +28,11 @@ public:
               std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
+    void hear_sidechain(double* left, double* right,
+                        bool from_source) noexcept EVENFLOW_REALTIME override
+    {
+        key_.listen_to(left, right, from_source);
+    }
 
     // For measurements: what the filter last worked with.
     [[nodiscard]] double cutoff_hz(std::size_t side) const noexcept
@@ -187,6 +194,8 @@ private:
     CoreState path1_[2][2]{};
     CoreState path2_[2][2]{};
     HalfbandState halfband_[2]{};
+    // What its envelope follows (FLT-4): its input, or its sidechain.
+    SidechainKey key_;
 };
 
 } // namespace evenflow::engine

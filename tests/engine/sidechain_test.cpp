@@ -151,3 +151,51 @@ TEST_CASE("The mixer's copy takes a sidechain's gain, not its source", "[engine]
     playing.take_mixer_from(tracks.project);
     CHECK(tracks.of(playing) == Sidechain{.source = tracks.kick, .gain_db = -12.0});
 }
+
+TEST_CASE("A compressor and a filter have sidechains as a plugin has, and no other effect",
+          "[engine][SIDE-2][SIDE-3][SIDE-6][CMP-6][FLT-4][PRJ-2]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    CHECK(effect_type(EffectKind::compressor).sidechain);
+    CHECK(effect_type(EffectKind::filter).sidechain);
+    CHECK_FALSE(effect_type(EffectKind::utility).sidechain);
+    const DeviceId compressor =
+        project.add_device(tracks.bass, EffectDevice::of(EffectKind::compressor));
+    const DeviceId filter = project.add_device(main_track, EffectDevice::of(EffectKind::filter));
+    const DeviceId utility = project.add_device(tracks.bass, EffectDevice::of(EffectKind::utility));
+    const Sidechain wanted{.source = tracks.kick, .tap = TapPoint::before_effects, .gain_db = -6.0};
+    project.set_device(tracks.bass, compressor, &EffectDevice::sidechain, wanted);
+    project.set_device(main_track, filter, &EffectDevice::sidechain, Sidechain{.source = tracks.bass});
+    CHECK_THROWS_AS(project.set_device(tracks.bass, utility, &EffectDevice::sidechain,
+                                       Sidechain{.source = tracks.kick}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.set_device(tracks.bass, compressor, &EffectDevice::sidechain,
+                                       Sidechain{.source = TrackId{999}}),
+                    std::out_of_range);
+
+    const Project opened = opened_from(project_document(project), project);
+    CHECK(opened.track(tracks.bass).device<EffectDevice>(compressor)->sidechain == wanted);
+    CHECK(opened.main().device<EffectDevice>(filter)->sidechain.source == tracks.bass);
+    CHECK(project_document(opened) == project_document(project));
+    // One that has no sidechain says nothing of one.
+    const std::string document = project_document(project);
+    CHECK(document.find("\"sidechain\"") != document.rfind("\"sidechain\"")); // two of them
+    const std::string utility_id = "\"id\": " + std::to_string(static_cast<std::uint64_t>(utility));
+    const std::size_t at = document.find(utility_id);
+    REQUIRE(at != std::string::npos);
+    CHECK(document.find("\"sidechain\"", at) == std::string::npos);
+
+    // A copy listens to the same; the mixer's copy takes the gain; deleting the source
+    // leaves it listening to nothing.
+    const TrackId copy = project.duplicate_track(tracks.bass);
+    CHECK(std::get<EffectDevice>(project.track(copy).devices[1]).sidechain.source == tracks.kick);
+    Project playing = project;
+    project.set_device(tracks.bass, compressor, &EffectDevice::sidechain,
+                       Sidechain{.source = tracks.bass, .gain_db = 3.0});
+    playing.take_mixer_from(project);
+    CHECK(playing.track(tracks.bass).device<EffectDevice>(compressor)->sidechain
+          == Sidechain{.source = tracks.kick, .tap = TapPoint::before_effects, .gain_db = 3.0});
+    project.remove_track(tracks.bass);
+    CHECK_FALSE(project.main().device<EffectDevice>(filter)->sidechain.source);
+}

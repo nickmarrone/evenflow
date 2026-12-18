@@ -5,9 +5,12 @@
 // compressor with its gain computer in decibels (Giannoulis, Massberg and
 // Reiss, JAES 60(6), 2012), peak or RMS detection, decoupled attack and release
 // in decibels, auto release, manual or auto make-up, look-ahead with a running
-// maximum, exact neutral and Mix. It listens to its own input.
+// maximum, exact neutral and Mix. It listens to its own input, or to its sidechain
+// (CMP-6) through a low and a high cut (sidechain_key.hpp).
 
 #include <evenflow/engine/built_in_effect.hpp>
+
+#include "sidechain_key.hpp"
 
 #include <array>
 #include <cstddef>
@@ -28,6 +31,11 @@ public:
               std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
+    void hear_sidechain(double* left, double* right,
+                        bool from_source) noexcept EVENFLOW_REALTIME override
+    {
+        key_.listen_to(left, right, from_source);
+    }
     [[nodiscard]] std::size_t latency() const noexcept override { return latency_frames_; }
     [[nodiscard]] std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME override
     {
@@ -91,6 +99,8 @@ private:
     GainRamp neutral_mix_{};
 
     EffectReading reading_{}; // of the last block
+    // What the detector listens to (CMP-6).
+    SidechainKey key_;
 };
 
 } // namespace evenflow::engine

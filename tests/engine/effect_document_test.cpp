@@ -579,6 +579,7 @@ TEST_CASE("A filter starts open, at 24 dB per octave, with its LFO synced",
     CHECK(values[FilterSetting::lfo_rate] == 1.0);
     CHECK(values[FilterSetting::lfo_phase] == 0.0);
     CHECK(values[FilterSetting::mix] == 100.0);
+    CHECK(values[FilterSetting::sidechain_mix] == 100.0);
     const EffectType& type = effect_type(EffectKind::filter);
     CHECK(type.key == "filter");
     CHECK(type.name == "Filter");

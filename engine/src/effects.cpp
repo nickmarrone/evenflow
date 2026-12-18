@@ -408,6 +408,11 @@ constexpr std::array<EffectSetting, FilterSetting::count> filter_settings{{
      .max = 100.0,
      .initial = 100.0,
      .unit = "%"},
+    {.key = "sidechain_mix",
+     .name = "Sidechain Mix",
+     .max = 100.0,
+     .initial = 100.0,
+     .unit = "%"},
 }};
 
 constexpr std::array<EffectSetting, CompressorSetting::count> compressor_settings{{
@@ -470,6 +475,27 @@ constexpr std::array<EffectSetting, CompressorSetting::count> compressor_setting
      .choices = look_ahead_choices,
      .modulated = false},
     {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
+    {.key = "sidechain_mix",
+     .name = "Sidechain Mix",
+     .max = 100.0,
+     .initial = 100.0,
+     .unit = "%"},
+    {.key = "sidechain_low_cut", .name = "Sidechain Low Cut", .type = EffectSetting::Type::flag},
+    {.key = "sidechain_low_cut_frequency",
+     .name = "Sidechain Low Cut Freq",
+     .min = 20.0,
+     .max = 5000.0,
+     .initial = 100.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "sidechain_high_cut", .name = "Sidechain High Cut", .type = EffectSetting::Type::flag},
+    {.key = "sidechain_high_cut_frequency",
+     .name = "Sidechain High Cut Freq",
+     .min = 200.0,
+     .max = 20000.0,
+     .initial = 8000.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
 }};
 
 // In the order of EffectKind.
@@ -495,11 +521,13 @@ constexpr std::array<EffectType, 6> types{{
     {.kind = EffectKind::filter,
      .key = "filter",
      .name = "Filter",
-     .settings = filter_settings},
+     .settings = filter_settings,
+     .sidechain = true},
     {.kind = EffectKind::compressor,
      .key = "compressor",
      .name = "Compressor",
-     .settings = compressor_settings},
+     .settings = compressor_settings,
+     .sidechain = true},
 }};
 
 std::string shown(double value)

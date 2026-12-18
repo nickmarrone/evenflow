@@ -550,6 +550,9 @@ private:
                                              const std::vector<engine::DeviceId>& crashed) const;
 
     [[nodiscard]] SidechainView sidechain_of(const engine::PluginDevice& device) const;
+    [[nodiscard]] SidechainView sidechain_of(engine::DeviceId device,
+                                             const engine::Sidechain& sidechain,
+                                             bool shown) const;
     // The further outputs of a plugin that no track takes.
     [[nodiscard]] std::vector<engine::PluginOutput> untaken_outputs(engine::DeviceId device) const;
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
@@ -569,6 +572,10 @@ private:
     std::string change_device(const Target& target, engine::DeviceId device, std::string name,
                               Change&& change, const char* gone = device_gone,
                               Gesture gesture = {}, Delivery delivery = {});
+    // Edits the sidechain of the track's plugin or effect `device`, as change_device().
+    template <class Change>
+    std::string change_sidechain(const Target& target, engine::DeviceId device, std::string name,
+                                 Change&& change, Gesture gesture = {}, Delivery delivery = {});
     template <class Kind>
     std::string remove_device(const Target& target, engine::DeviceId device, std::string name,
                               const char* gone = device_gone);
