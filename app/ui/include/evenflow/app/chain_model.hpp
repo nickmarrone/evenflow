@@ -205,6 +205,29 @@ public:
         std::vector<double> history = {};
     };
 
+    // How many frequencies the parametric EQ's picture has, and how many frames
+    // of sound its spectrum reads (PEQ-7).
+    static constexpr std::size_t eq_picture_points = 160;
+    static constexpr std::size_t eq_spectrum_frames = 4096;
+    // How far the spectrum falls at each poll while no new sound comes: about
+    // 30 dB a second at the chain view's 5 Hz.
+    static constexpr double eq_spectrum_fall_db = 6.0;
+
+    // What the parametric EQ's panel draws (PEQ-7): at each of `frequencies`
+    // (Hz, 20 Hz to 20 kHz, lowest first), the change each band makes and all of
+    // them with the Output gain make, in dB, and how loud the sound going in or
+    // coming out is there, in dB of full scale.
+    struct ParametricEqPictureView {
+        std::vector<double> frequencies = {};
+        // A curve for each band; flat for a band that is off.
+        std::vector<std::vector<double>> bands = {};
+        std::vector<double> sum = {};
+        engine::EffectSignal spectrum_of = engine::EffectSignal::output;
+        std::vector<double> spectrum = {};
+        // The band that is heard alone (PEQ-8), if any.
+        std::optional<std::size_t> listening = std::nullopt;
+    };
+
     // The outputs a plugin has after its first (PLG-60): how many, and how many of them
     // no track takes, which are not heard (PLG-62).
     struct OutputsView {
@@ -239,6 +262,8 @@ public:
         SidechainView sidechain = {};
         // For a compressor: its last readings and their history.
         std::optional<CompressorReadingsView> compressor = std::nullopt;
+        // For a parametric EQ: its picture.
+        std::optional<ParametricEqPictureView> parametric_eq = std::nullopt;
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).
@@ -367,6 +392,21 @@ public:
                                                             double value) noexcept;
     [[nodiscard]] static double effect_setting_from_control(const engine::EffectSetting& setting,
                                                             double value) noexcept;
+    // Moves a band of a parametric EQ on its picture (PEQ-7): its frequency, gain
+    // and Q, in the effect's units, each held to what its control covers, and
+    // switches it on. A band that has no gain keeps the one it has. The moves of
+    // one drag, passed with its Gesture, are one undo step. Refused while a Range
+    // mapping drives one of them (MOD-5).
+    std::string set_band(const Target& target, engine::DeviceId device, std::size_t band,
+                         double frequency, double gain, double q, Gesture gesture = {});
+    // Whether the parametric EQ's spectrum shows the sound going in or coming out.
+    // A choice of the panel's, not of the Project: no undo step.
+    std::string show_spectrum_of(const Target& target, engine::DeviceId device,
+                                 engine::EffectSignal where);
+    // Plays just what this band of the parametric EQ works on, or, with none, all
+    // the sound again (PEQ-8): for one band at a time, and no undo step.
+    std::string listen_to_band(const Target& target, engine::DeviceId device,
+                               std::optional<std::size_t> band);
     std::string remove_effect(const Target& target, engine::DeviceId device);
     // Moves the effect to position `index` of the track's effects (TRK-2);
     // an index past the end is the end. Playing audio goes on while it moves.
@@ -514,6 +554,8 @@ private:
     [[nodiscard]] std::vector<engine::PluginOutput> untaken_outputs(engine::DeviceId device) const;
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
     [[nodiscard]] CompressorReadingsView poll_compressor(const engine::EffectDevice& effect) const;
+    [[nodiscard]] ParametricEqPictureView
+    picture_of_parametric_eq(const engine::EffectDevice& effect) const;
 
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.
@@ -549,6 +591,18 @@ private:
         std::size_t next = 0;
     };
     mutable std::vector<ReadingHistory> reading_histories_;
+
+    // What a parametric EQ's spectrum shows, and what it last read.
+    struct ShownSpectrum {
+        engine::DeviceId id{};
+        engine::EffectSignal of = engine::EffectSignal::output;
+        std::uint64_t written = 0;
+        std::vector<double> levels = {};
+    };
+    mutable std::vector<ShownSpectrum> spectra_;
+    // The band heard alone, if any.
+    engine::DeviceId band_device_{};
+    std::optional<std::size_t> band_listened_;
 
     ProjectSession& session_;
     engine::Engine& engine_;

@@ -5,10 +5,13 @@
 #include <evenflow/app/plugin_outputs.hpp>
 
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/spectrum.hpp>
+#include <evenflow/engine/parametric_eq_curve.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <span>
 #include <utility>
 
 namespace evenflow::app {
@@ -236,7 +239,54 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
     if (effect.effect == engine::EffectKind::compressor) {
         view.compressor = poll_compressor(effect);
     }
+    if (effect.effect == engine::EffectKind::parametric_eq) {
+        view.parametric_eq = picture_of_parametric_eq(effect);
+    }
     return view;
+}
+
+ChainModel::ParametricEqPictureView
+ChainModel::picture_of_parametric_eq(const engine::EffectDevice& effect) const
+{
+    ParametricEqPictureView picture{.frequencies = picture_frequencies(eq_picture_points)};
+    const std::span<const double> values = effect.values;
+    picture.bands.resize(engine::ParametricEqSetting::band_count);
+    for (std::size_t band = 0; band < picture.bands.size(); ++band) {
+        for (const double hz : picture.frequencies) {
+            picture.bands[band].push_back(engine::parametric_eq_band_db(values, band, hz));
+        }
+    }
+    for (const double hz : picture.frequencies) {
+        picture.sum.push_back(engine::parametric_eq_db(values, hz));
+    }
+    if (band_device_ == effect.id) {
+        picture.listening = band_listened_;
+    }
+
+    // The spectrum: read again when new sound has come, and falling away while
+    // none does, so it neither flickers nor stays when the sound stops.
+    const auto found = std::ranges::find(spectra_, effect.id, &ShownSpectrum::id);
+    ShownSpectrum& shown = found != spectra_.end()
+                               ? *found
+                               : spectra_.emplace_back(ShownSpectrum{.id = effect.id});
+    std::vector<double> heard(eq_picture_points, spectrum_floor_db);
+    std::vector<float> sound(eq_spectrum_frames);
+    if (const auto read = engine_.effect_sound(effect.id, shown.of, sound);
+        read && read->written != shown.written && read->sample_rate > 0.0) {
+        heard = spectrum_db(sound, read->sample_rate, picture.frequencies);
+        shown.written = read->written;
+    }
+    if (shown.levels.size() != heard.size()) {
+        shown.levels = std::move(heard);
+    } else {
+        for (std::size_t n = 0; n < heard.size(); ++n) {
+            shown.levels[n] = std::max(
+                {heard[n], shown.levels[n] - eq_spectrum_fall_db, spectrum_floor_db});
+        }
+    }
+    picture.spectrum_of = shown.of;
+    picture.spectrum = shown.levels;
+    return picture;
 }
 
 ChainModel::View ChainModel::view() const
@@ -746,6 +796,100 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
             return {};
         },
         effect_gone, gesture, Delivery::mixer());
+}
+
+std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
+                                 std::size_t band, double frequency, double gain, double q,
+                                 Gesture gesture)
+{
+    using Setting = engine::ParametricEqSetting;
+    if (band >= Setting::band_count) {
+        return "That EQ has no such band.";
+    }
+    const engine::Track* const track = find(target);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(device) : nullptr;
+    if (effect == nullptr || effect->effect != engine::EffectKind::parametric_eq) {
+        return effect_gone;
+    }
+    return change_device<engine::EffectDevice>(
+        target, device, "Change Band " + std::to_string(band + 1),
+        [&](engine::EffectDevice& changed) -> std::string {
+            if (std::isnan(frequency) || std::isnan(gain) || std::isnan(q)) {
+                return "That is not a value.";
+            }
+            const std::span<const engine::EffectSetting> settings =
+                engine::effect_type(engine::EffectKind::parametric_eq).settings;
+            const auto type = static_cast<std::size_t>(
+                std::lround(changed.values[Setting::band(band, Setting::type)]));
+            const bool has_gain = type == engine::ParametricEqTypes::bell
+                                  || type == engine::ParametricEqTypes::low_shelf
+                                  || type == engine::ParametricEqTypes::high_shelf;
+            const auto set = [&](Setting::Field field, double value) -> std::string {
+                const std::size_t index = Setting::band(band, field);
+                const engine::EffectSetting& setting = settings[index];
+                const double held = std::clamp(value, setting.min, setting.max);
+                if (held == changed.values[index]) {
+                    return {};
+                }
+                if (std::string refused = refusal_while_driven(
+                        session_.project(), engine::EffectSettingDestination{device, index});
+                    !refused.empty()) {
+                    return refused;
+                }
+                changed.values[index] = held;
+                return {};
+            };
+            for (const auto& [field, value] :
+                 {std::pair{Setting::on, 1.0}, std::pair{Setting::frequency, frequency},
+                  std::pair{Setting::gain, has_gain ? gain : changed.values[Setting::band(
+                                                                 band, Setting::gain)]},
+                  std::pair{Setting::q, q}}) {
+                if (std::string refused = set(field, value); !refused.empty()) {
+                    return refused;
+                }
+            }
+            return {};
+        },
+        effect_gone, gesture, Delivery::mixer());
+}
+
+std::string ChainModel::show_spectrum_of(const Target& target, engine::DeviceId device,
+                                         engine::EffectSignal where)
+{
+    const engine::Track* const track = find(target);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(device) : nullptr;
+    if (effect == nullptr || effect->effect != engine::EffectKind::parametric_eq) {
+        return effect_gone;
+    }
+    const auto found = std::ranges::find(spectra_, device, &ShownSpectrum::id);
+    ShownSpectrum& shown =
+        found != spectra_.end() ? *found : spectra_.emplace_back(ShownSpectrum{.id = device});
+    if (shown.of != where) {
+        shown = ShownSpectrum{.id = device, .of = where};
+    }
+    return {};
+}
+
+std::string ChainModel::listen_to_band(const Target& target, engine::DeviceId device,
+                                       std::optional<std::size_t> band)
+{
+    const engine::Track* const track = find(target);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(device) : nullptr;
+    if (effect == nullptr || effect->effect != engine::EffectKind::parametric_eq) {
+        return effect_gone;
+    }
+    if (band && *band >= engine::ParametricEqSetting::band_count) {
+        return "That EQ has no such band.";
+    }
+    if (band || band_device_ == device) {
+        engine_.listen_to_band(device, band);
+        band_device_ = band ? device : engine::DeviceId{};
+        band_listened_ = band;
+    }
+    return {};
 }
 
 ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& setting)
