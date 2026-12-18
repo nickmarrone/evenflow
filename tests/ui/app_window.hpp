@@ -139,6 +139,8 @@ public:
     void scroll_at(const Path& path, Point offset, int notches_up,
                    const std::string& held = {});
     void hover(const Path& path);
+    // Presses the left button on the part's middle, does `meanwhile`, and lets go.
+    void press_and_hold(const Path& path, const std::function<void()>& meanwhile);
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);

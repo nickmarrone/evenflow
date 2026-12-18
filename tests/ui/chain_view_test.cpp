@@ -292,6 +292,75 @@ TEST_CASE("The parametric EQ is set from its card",
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The parametric EQ's bands are dragged on its picture, and one is heard alone",
+          "[ui][PEQ-7][PEQ-8][FX-8][serial]")
+{
+    AppWindow app{{.sound = true}};
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Parametric EQ"});
+    const std::string graph = "component:Parametric EQ graph";
+    app.wait_for({"Chain", graph});
+
+    // The third band starts off: a bell at 250 Hz.
+    const Path band{"Chain", graph, "marker:Band 3"};
+    const std::string at_first = "250 Hz, 0.0 dB, Q 0.71 (off)";
+    app.wait_value(band, at_first);
+    const auto changed = [&](const char* what) {
+        app.wait_until(band, what, [&](const Part& part) { return part.value != at_first; });
+        return app.value(band);
+    };
+
+    // Dragged up and to the right, it is on, higher and louder; one undo step.
+    app.drag(band, 40, -12);
+    const std::string dragged = changed("is dragged");
+    CHECK(dragged.find("(off)") == std::string::npos);
+    CHECK(dragged.find(" 0.0 dB") == std::string::npos);
+    CHECK(app.part(band).selected);
+    app.press("ctrl+z");
+    app.wait_value(band, at_first);
+
+    // The wheel over it sets its Q.
+    app.scroll(band, 2);
+    const std::string turned = changed("has its Q turned");
+    CHECK(turned.find("Q 0.71") == std::string::npos);
+    CHECK(turned.find("250 Hz, 0.0 dB") == 0);
+    app.press("ctrl+z");
+    app.wait_value(band, at_first);
+
+    // So does a drag with Ctrl held: up narrows it.
+    app.drag(band, 0, -24, "ctrl");
+    const std::string narrowed = changed("is narrowed");
+    CHECK(narrowed.find("250 Hz, 0.0 dB, Q ") == 0);
+    CHECK(narrowed.find("Q 0.71") == std::string::npos);
+
+    // The spectrum of a tone, after the EQ and then before it.
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    launch(app, {"Grid", "slot:Audio 1, 2"});
+    app.click({"Show the chain"});
+    const Path level{"Chain", graph, "text:Spectrum level"};
+    app.wait_until(level, "shows the tone", [](const Part& part) {
+        return part.value.ends_with(" Hz") && part.value != "Silent";
+    });
+    const Path spectrum{"Chain", graph, "Spectrum"};
+    app.wait_value(spectrum, "After");
+    app.click(spectrum);
+    app.wait_value(spectrum, "Before");
+    app.wait_until(level, "shows the tone", [](const Part& part) {
+        return part.value.ends_with(" Hz");
+    });
+
+    // Listen plays the band alone while it is held.
+    const Path listen{"Chain", graph, "Listen"};
+    app.press_and_hold(listen, [&] { wait_on(app, band); });
+    app.wait_until(band, "is heard with the rest", [](const Part& part) { return !part.on; });
+
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", graph});
+}
+
 TEST_CASE("The delay is set from its card",
           "[ui][FX-1][FX-2][FX-4][FX-6][DLY-1][DLY-2][DLY-3][DLY-4][DLY-5][DLY-6][UI-21]")
 {
