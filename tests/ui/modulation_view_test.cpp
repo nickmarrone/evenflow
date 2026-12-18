@@ -379,8 +379,8 @@ TEST_CASE("A Modulator is named, coloured, switched off, duplicated and moved",
     app.click(in_view("Move to"));
     app.pick({"Project"});
     add_midi_track(app);
-    app.wait_for(in_view("button:Wobble"));
-    CHECK_FALSE(app.shows(in_view("button:Wobble copy")));
+    app.wait_gone(in_view("button:Wobble copy"));
+    CHECK(app.shows(in_view("button:Wobble")));
     app.click(in_view("button:Wobble"));
     app.wait_value(in_view("Mappings title"), "Wobble mappings");
     app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
