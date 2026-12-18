@@ -381,8 +381,8 @@ TEST_CASE("An LFO moves a Send's level sample by sample, from nothing too",
                 == Approx(0.5 * centre * volume_gain_at(std::clamp(moved, 0.0, 1.0), 1.0))
                        .margin(1e-6));
     }
-    CHECK(mix.engine.modulated_send_db(track, to).has_value());
-    CHECK(mix.engine.modulated_send_db(to, to) == std::nullopt);
+    CHECK(mix.engine.modulated(SendLevelDestination{track, to}).has_value());
+    CHECK(mix.engine.modulated(SendLevelDestination{to, to}) == std::nullopt);
 }
 
 TEST_CASE("Adding and removing Returns while they play makes no click", "[engine][SEND-2][RT-2]")

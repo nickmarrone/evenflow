@@ -168,13 +168,14 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
         view.solo_safe = column.mixer.solo_safe;
     }
     if (amounts.any()) {
-        view.modulated_volume_db = engine_.modulated_volume_db(column.id);
+        view.modulated_volume_db = engine_.modulated(engine::TrackVolumeDestination{column.id});
     }
     if (pan.any()) {
-        view.modulated_pan = engine_.modulated_pan(column.id);
+        view.modulated_pan = engine_.modulated(engine::TrackPanDestination{column.id});
     }
     if (mute.any()) {
-        view.modulated_mute = engine_.modulated_mute(column.id);
+        const auto now = engine_.modulated(engine::TrackMuteDestination{column.id});
+        view.modulated_mute = now ? std::optional<bool>(*now >= 0.5) : std::nullopt;
     }
     for (const engine::Send& send : column.sends) {
         const engine::DestinationAmounts level =
@@ -186,7 +187,7 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                               .modulated = level.offsets,
                               .driven = level.range,
                               .modulated_level_db =
-                                  level.any() ? engine_.modulated_send_db(column.id, send.to)
+                                  level.any() ? engine_.modulated(engine::SendLevelDestination{column.id, send.to})
                                               : std::nullopt});
     }
     return view;

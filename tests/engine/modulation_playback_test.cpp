@@ -134,7 +134,7 @@ TEST_CASE("An LFO that modulates another's Amount is heard, sample by sample",
     const AmountId amount = mix.project.add_offset(wobble, TrackVolumeDestination{track}, 0.1);
     (void)mix.project.add_offset(slow, AmountDestination{amount}, 0.05);
     mix.engine.update(mix.project);
-    CHECK(mix.engine.modulated_strength(amount) == std::nullopt); // nothing has played yet
+    CHECK(mix.engine.modulated(AmountDestination{amount}) == std::nullopt); // nothing has played yet
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const auto played = renderer.render(24000);
@@ -144,7 +144,7 @@ TEST_CASE("An LFO that modulates another's Amount is heard, sample by sample",
     check_frames(played, 0, [&](std::size_t n) {
         return played_at(base + strength(n) * sine(5.0, n));
     });
-    const std::optional<double> shown = mix.engine.modulated_strength(amount);
+    const std::optional<double> shown = mix.engine.modulated(AmountDestination{amount});
     REQUIRE(shown);
     CHECK(*shown == Approx(strength(23999)).margin(1e-9));
 }
@@ -177,7 +177,7 @@ TEST_CASE("A document whose Amounts modulate each other in a loop plays", "[engi
     check_frames(renderer.render(9600), 0,
                  [&](std::size_t n) { return played_at(base + 0.1 * sine(300.0, n)); });
     for (const AmountId amount : {first, second}) {
-        const std::optional<double> strength = mix.engine.modulated_strength(amount);
+        const std::optional<double> strength = mix.engine.modulated(AmountDestination{amount});
         REQUIRE(strength);
         CHECK(std::abs(*strength) <= 1.0);
     }
@@ -211,7 +211,7 @@ TEST_CASE("A track without Amounts plays exactly as before", "[engine][MOD-1][MI
     const float expected = static_cast<float>(static_cast<double>(level) * db_to_gain(-6.0));
     CHECK(std::all_of(played[0].begin(), played[0].end(),
                       [expected](float sample) { return sample == expected; }));
-    CHECK(mix.engine.modulated_volume_db(plain) == std::nullopt);
+    CHECK(mix.engine.modulated(TrackVolumeDestination{plain}) == std::nullopt);
 }
 
 TEST_CASE("The LFO carries on through an edit that replaces the render graph",
@@ -249,7 +249,7 @@ TEST_CASE("The rendered pan follows the LFO sample by sample",
         (void)mix.project.add_offset(lfo, TrackVolumeDestination{track}, 0.3);
     }
     mix.engine.update(mix.project);
-    CHECK(mix.engine.modulated_pan(track) == std::nullopt); // nothing has played yet
+    CHECK(mix.engine.modulated(TrackPanDestination{track}) == std::nullopt); // nothing has played yet
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const auto played = renderer.render(9600);
@@ -263,10 +263,10 @@ TEST_CASE("The rendered pan follows the LFO sample by sample",
         REQUIRE(static_cast<double>(played[0][n]) == Approx(sound * std::cos(angle)).margin(1e-7));
         REQUIRE(static_cast<double>(played[1][n]) == Approx(sound * std::sin(angle)).margin(1e-7));
     }
-    const std::optional<double> shown = mix.engine.modulated_pan(track);
+    const std::optional<double> shown = mix.engine.modulated(TrackPanDestination{track});
     REQUIRE(shown);
     CHECK(*shown == Approx(pan(9599)).margin(1e-9));
-    CHECK(mix.engine.modulated_mute(track) == std::nullopt);
+    CHECK(mix.engine.modulated(TrackMuteDestination{track}) == std::nullopt);
 }
 
 TEST_CASE("A modulated pan stops at the sides, where the far one is silent",
@@ -332,7 +332,7 @@ TEST_CASE("An LFO mutes a track and lets it be heard, without a step",
     CHECK(largest < 0.01);
     CHECK(silent > 4000);
     CHECK(silent < 15000);
-    CHECK(mix.engine.modulated_mute(track) == muted(19199));
+    CHECK(mix.engine.modulated(TrackMuteDestination{track}) == (muted(19199) ? 1.0 : 0.0));
 }
 
 TEST_CASE("A Range mapping takes the place of the pan control and of the Mute button",
@@ -358,8 +358,8 @@ TEST_CASE("A Range mapping takes the place of the pan control and of the Mute bu
     CHECK(static_cast<double>(played[0].back()) == Approx(side).margin(1e-7));
     CHECK(static_cast<double>(played[1].back())
           == Approx(side + static_cast<double>(level)).margin(1e-7));
-    CHECK(mix.engine.modulated_pan(panned) == 1.0);
-    CHECK(mix.engine.modulated_mute(muted) == false);
+    CHECK(mix.engine.modulated(TrackPanDestination{panned}) == 1.0);
+    CHECK(mix.engine.modulated(TrackMuteDestination{muted}) == 0.0);
 }
 
 TEST_CASE("The modulated volume is clamped to its range at both ends", "[engine][MOD-1][MIX-8]")
@@ -467,7 +467,7 @@ TEST_CASE("The engine publishes a modulated volume's current value", "[engine][M
     std::vector<double> seen;
     for (std::size_t block = 1; block <= 4; ++block) {
         (void)renderer.render(3200);
-        const std::optional<double> value = mix.engine.modulated_volume_db(track);
+        const std::optional<double> value = mix.engine.modulated(TrackVolumeDestination{track});
         REQUIRE(value.has_value());
         // The value at the last frame rendered.
         const double travel = base + 0.25 * sine(2.0, block * 3200 - 1);
@@ -534,7 +534,7 @@ TEST_CASE("An Amount taken away at the top of its swing does not step the sound"
     // And it ends on exactly what the fader gives.
     const double fader = static_cast<double>(level) * (db_to_gain(-12.0) * centre);
     CHECK(all.back() == static_cast<float>(fader));
-    CHECK(mix.engine.modulated_volume_db(track) == std::nullopt);
+    CHECK(mix.engine.modulated(TrackVolumeDestination{track}) == std::nullopt);
 }
 
 TEST_CASE("A volume modulated again starts from where its fader is now",
@@ -576,7 +576,7 @@ TEST_CASE("A modulated volume on a track playing nothing still follows its fader
     mix.project.set_track_volume(track, -18.0);
     mix.engine.update_mixer(mix.project);
     (void)renderer.render(960);
-    const std::optional<double> value = mix.engine.modulated_volume_db(track);
+    const std::optional<double> value = mix.engine.modulated(TrackVolumeDestination{track});
     REQUIRE(value.has_value());
     CHECK(*value == Approx(-18.0).margin(1e-6));
 }
@@ -642,7 +642,7 @@ TEST_CASE("A synced LFO stays locked to the song across stop and start",
     // is 2 seconds at 120 BPM.
     const auto check_at = [&](std::size_t frames) {
         const double want = volume_db_at(base + 0.3 * sine(0.5, frames - 1));
-        CHECK(mix.engine.modulated_volume_db(track).value() == Approx(want).margin(1e-4));
+        CHECK(mix.engine.modulated(TrackVolumeDestination{track}).value() == Approx(want).margin(1e-4));
     };
     REQUIRE(mix.engine.transport().play());
     (void)renderer.render(12800);
@@ -678,7 +678,7 @@ TEST_CASE("A free LFO starts again when the transport starts and when retriggere
     const double base = volume_travel(-6.0);
     const auto check_since_start = [&](std::size_t frames) {
         const double want = volume_db_at(base + 0.3 * sine(1.0, frames - 1));
-        CHECK(mix.engine.modulated_volume_db(track).value() == Approx(want).margin(1e-6));
+        CHECK(mix.engine.modulated(TrackVolumeDestination{track}).value() == Approx(want).margin(1e-6));
     };
     (void)renderer.render(6400);
     check_since_start(6400);

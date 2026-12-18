@@ -301,11 +301,11 @@ TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][M
         REQUIRE(static_cast<double>(heard[1][n])
                 == Approx(0.5 * centre * (1.0 - width) / 2.0).margin(1e-6));
     }
-    const std::optional<double> shown = song.engine.modulated_effect_setting(
+    const std::optional<double> shown = song.engine.modulated(
         EffectSettingDestination{.device = utility, .setting = UtilitySetting::width});
     REQUIRE(shown);
     CHECK(*shown == Approx(100.0).margin(1.0));
-    CHECK_FALSE(song.engine.modulated_effect_setting(
+    CHECK_FALSE(song.engine.modulated(
         EffectSettingDestination{.device = utility, .setting = UtilitySetting::gain}));
 }
 
@@ -322,7 +322,7 @@ TEST_CASE("An LFO moves an EQ's split evenly in octaves",
     song.play();
     const std::size_t frames = 2400;
     (void)song.render(frames);
-    const std::optional<double> shown = song.engine.modulated_effect_setting(
+    const std::optional<double> shown = song.engine.modulated(
         EffectSettingDestination{.device = eq, .setting = EqSetting::low_split});
     REQUIRE(shown);
     const DestinationRange range = effect_type(EffectKind::eq).settings[EqSetting::low_split].range();

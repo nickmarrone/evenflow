@@ -564,7 +564,7 @@ ModulationModel::View ModulationModel::view() const
             shown.modulated = movers.offsets;
             shown.driven = movers.range;
             if (movers.any()) {
-                shown.modulated_strength = engine_.modulated_strength(amount.id);
+                shown.modulated_strength = engine_.modulated(engine::AmountDestination{amount.id});
             }
         } else {
             shown.minimum = control_from_setting(project, amount.destination, amount.minimum);
@@ -819,8 +819,9 @@ ParameterSource ModulationModel::parameter_source()
         return ParameterSource::Modulation{
             .modulated = amounts.offsets,
             .driven = amounts.range,
-            .value = amounts.any() ? engine_.modulated_parameter(device, parameter)
-                                   : std::nullopt};
+            .value = amounts.any()
+                         ? engine_.modulated(engine::PluginParameterDestination{device, parameter})
+                         : std::nullopt};
     };
     source.mapping = [this] { return mapping(); };
     source.map = [this](engine::DeviceId device, std::uint32_t parameter) {

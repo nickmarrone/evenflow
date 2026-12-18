@@ -431,37 +431,18 @@ public:
     [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
     [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
-    // A track's volume as its Offsets move it (MOD-6), in dB at the last frame
-    // rendered: published by the audio thread once a block, like the meters.
-    // None for a track whose volume is not modulated, or not yet rendered.
-    // Call from the UI thread.
-    [[nodiscard]] std::optional<double> modulated_volume_db(TrackId track) noexcept;
-    // The same for a track's pan (MIX-6), from -1 to +1, and for its mute.
-    [[nodiscard]] std::optional<double> modulated_pan(TrackId track) noexcept;
-    [[nodiscard]] std::optional<bool> modulated_mute(TrackId track) noexcept;
-    // And for the level of its Send to `to`, in dB.
-    [[nodiscard]] std::optional<double> modulated_send_db(TrackId track, TrackId to) noexcept;
-    // The same for the level of a CV level device, in volts; none too for a
-    // device that sends to no CV output there is.
-    [[nodiscard]] std::optional<double> modulated_cv_level(DeviceId device) noexcept;
-    // The same for an Offset's strength (MOD-7), from -1 to +1.
-    [[nodiscard]] std::optional<double> modulated_strength(AmountId amount) noexcept;
-    // The same for a plugin parameter (PLG-20), in the plugin's own range.
-    [[nodiscard]] std::optional<double> modulated_parameter(DeviceId device,
-                                                            std::uint32_t parameter) noexcept;
-    // The same for a setting of an effect that comes with Evenflow (FX-2), in the
-    // unit the setting is in.
+    // What a Destination's Offsets move it to (MOD-6) at the last frame rendered,
+    // in its own units, as the document has them: a volume or a level in dB, a
+    // mute 0 or 1, a CV level in volts, a plugin parameter in the plugin's own
+    // range. Published by the audio thread once a block, like the meters. None for
+    // a Destination that is not modulated, or not yet rendered, or, for a CV
+    // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
-    modulated_effect_setting(const EffectSettingDestination& setting) noexcept;
+    modulated(const ModulationDestination& destination) noexcept;
     // What an effect that comes with Evenflow published for its panel since the
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
-    // The same for what is added to the pitch of a voice of a pitch and gate device
-    // (CV-17), in semitones. Voices are counted from 0.
-    [[nodiscard]] std::optional<double> modulated_voice_pitch(DeviceId device,
-                                                              std::size_t voice) noexcept;
-
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
     [[nodiscard]] std::optional<Problem> pop_problem() noexcept { return problems_.try_pop(); }

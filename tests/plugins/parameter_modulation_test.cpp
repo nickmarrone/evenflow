@@ -116,9 +116,9 @@ TEST_CASE("An LFO on a CLAP parameter reaches the plugin as modulation at its fr
     CHECK(4 * block - before <= PluginParameters::point_spacing);
     // Its value stays its own.
     CHECK(session.events("param_value").empty());
-    CHECK(session.engine.modulated_parameter(session.device, tp::param_tone).value_or(-1.0)
+    CHECK(session.engine.modulated(PluginParameterDestination{session.device, tp::param_tone}).value_or(-1.0)
           == Approx(0.5 + 0.25 * sine(100.0, 4 * block - 1)));
-    CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_gain));
+    CHECK_FALSE(session.engine.modulated(PluginParameterDestination{session.device, tp::param_gain}));
 }
 
 TEST_CASE("A value set while a parameter is modulated moves it at once, and stays in its range",
@@ -220,7 +220,7 @@ TEST_CASE("A removed Amount lets go of a parameter without a jump, and leaves it
     CHECK(std::distance(after, sent.end()) > 2);
     CHECK(after->real("amount") > 0.5 * top);
     CHECK(session.events("param_value").empty());
-    CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_tone));
+    CHECK_FALSE(session.engine.modulated(PluginParameterDestination{session.device, tp::param_tone}));
 }
 
 TEST_CASE("An edit goes on with a parameter's modulation where it was",
@@ -441,7 +441,7 @@ TEST_CASE("An Amount on a parameter that is hidden, read-only or not there does 
 
     CHECK(session.events("param_mod").empty());
     CHECK(session.events("param_value").empty());
-    CHECK_FALSE(session.engine.modulated_parameter(session.device, tp::param_hidden));
+    CHECK_FALSE(session.engine.modulated(PluginParameterDestination{session.device, tp::param_hidden}));
     CHECK_FALSE(session.engine.plugins().parameter(session.device, 12345));
     CHECK_FALSE(session.engine.plugins().set_parameter(session.device, 12345, 1.0));
 }

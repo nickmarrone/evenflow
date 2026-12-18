@@ -44,23 +44,6 @@ std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexc
     return std::nullopt;
 }
 
-std::optional<double>
-RenderGraph::modulated_setting(const EffectSettingDestination& setting) const noexcept
-{
-    const std::optional<double> value = modulated(setting);
-    const auto in_decibels = [&setting](const Chain& chain) {
-        const EffectType* const type = chain.effect_type_of(setting.device);
-        return type != nullptr
-               && type->settings[setting.setting].type == EffectSetting::Type::decibels;
-    };
-    if (value
-        && (in_decibels(main_.chain)
-            || std::ranges::any_of(tracks_, in_decibels, &TrackNode::chain))) {
-        return gain_to_db(*value);
-    }
-    return value;
-}
-
 namespace {
 
 // The sidechain of a plugin of `track`; null if it has no such plugin.

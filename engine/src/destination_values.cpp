@@ -676,4 +676,20 @@ DestinationValues::modulated(const ModulationDestination& destination) const noe
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
 }
 
+std::optional<double>
+DestinationValues::modulated_setting(const ModulationDestination& destination) const noexcept
+{
+    const std::size_t place = find_from(destinations_, destination, 0);
+    if (place == destinations_.size()) {
+        return std::nullopt;
+    }
+    const double value = destinations_[place].shown.read();
+    if (std::isnan(value)) {
+        return std::nullopt;
+    }
+    return destinations_[place].range.curve == DestinationRange::Curve::volume
+               ? gain_to_db(value)
+               : value;
+}
+
 } // namespace evenflow::engine

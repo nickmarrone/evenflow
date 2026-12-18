@@ -210,6 +210,10 @@ public:
     // nothing if no modulation moves it.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) const noexcept;
+    // The same in the Destination's own units, as the document has them: a value
+    // along a volume's curve in decibels rather than as a gain.
+    [[nodiscard]] std::optional<double>
+    modulated_setting(const ModulationDestination& destination) const noexcept;
 
 private:
     // A Source: an LFO (LFO-1, LFO-2), running freely from phase 0, or one whose
