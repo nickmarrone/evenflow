@@ -446,6 +446,75 @@ TEST_CASE("The delay is set from its card",
     app.wait_gone({"Chain", settings});
 }
 
+TEST_CASE("The reverb is set from its card",
+          "[ui][FX-1][FX-2][FX-4][FX-6][RVB-1][RVB-2][RVB-3][RVB-4][RVB-5][RVB-6][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Reverb"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Reverb");
+    CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
+
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings});
+    const Path mix{"Chain", settings, "slider:Mix"};
+    app.wait_value(mix, "30%");
+    const Path pre_delay{"Chain", settings, "slider:Pre-delay"};
+    const Path size{"Chain", settings, "slider:Size"};
+    const Path decay{"Chain", settings, "slider:Decay"};
+    const Path early{"Chain", settings, "slider:Early"};
+    const Path density{"Chain", settings, "slider:Density"};
+    const Path damping_low{"Chain", settings, "slider:Damping Low"};
+    const Path damping_low_freq{"Chain", settings, "slider:Damping Low Freq"};
+    const Path damping_high{"Chain", settings, "slider:Damping High"};
+    const Path damping_high_freq{"Chain", settings, "slider:Damping High Freq"};
+    const Path low_cut{"Chain", settings, "slider:Low Cut"};
+    const Path high_cut{"Chain", settings, "slider:High Cut"};
+    const Path width{"Chain", settings, "slider:Width"};
+    const Path freeze{"Chain", settings, "toggle:Freeze"};
+    const Path candidate{"Chain", settings, "choice:Candidate"};
+
+    app.set(pre_delay, "40");
+    app.wait_value(pre_delay, "40 ms");
+    app.set(size, "75");
+    app.wait_value(size, "75%");
+    app.set(decay, "3.5");
+    app.wait_value(decay, "3.50 s");
+    app.set(early, "-6");
+    app.wait_value(early, "-6.0 dB");
+    app.set(density, "40");
+    app.wait_value(density, "40%");
+    app.set(damping_low, "1.5");
+    // "\xc3\x97" is the times sign, in UTF-8.
+    app.wait_value(damping_low, "1.50 \xc3\x97");
+    app.set(damping_low_freq, "300");
+    app.wait_value(damping_low_freq, "300 Hz");
+    app.set(damping_high, "0.5");
+    app.wait_value(damping_high, "0.50 \xc3\x97");
+    app.set(damping_high_freq, "8k");
+    app.wait_value(damping_high_freq, "8.00 kHz");
+    app.set(low_cut, "150");
+    app.wait_value(low_cut, "150 Hz");
+    app.set(high_cut, "9k");
+    app.wait_value(high_cut, "9.00 kHz");
+    app.set(width, "60");
+    app.wait_value(width, "60%");
+    app.set(mix, "45");
+    app.wait_value(mix, "45%");
+    app.wait_value(candidate, "Network");
+    app.choose(candidate, "Loop");
+    app.wait_value(candidate, "Loop");
+    app.click(freeze);
+    wait_on(app, freeze);
+
+    app.press("ctrl+z");
+    wait_off(app, freeze);
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", settings});
+}
+
 TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
           "[ui][SIDE-1][SIDE-2][SIDE-4][CMP-6][FLT-4][serial]")
 {
