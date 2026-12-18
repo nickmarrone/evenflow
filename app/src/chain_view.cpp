@@ -1953,16 +1953,23 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     keep_focus_away(viewport_);
     addAndMakeVisible(viewport_);
 
-    add_effect_.onClick = [this] { show_effects(add_effect_); };
+    // The chain shown lags the selection by up to a refresh: a track clicked just
+    // before must still get what is added. These buttons outlive a rebuild.
+    add_effect_.onClick = [this] {
+        refresh();
+        show_effects(add_effect_);
+    };
     add_cv_.setTooltip("Adds a device that sends a voltage to a CV output");
     add_cv_.onClick = [this] {
-        if (view_.shown) {
+        refresh();
+        if (view_.shown && view_.takes_cv_devices) {
             done(model_.add_cv_level_device(view_.target));
         }
     };
     add_clock_.setTooltip("Adds a device that sends clock pulses to a CV output");
     add_clock_.onClick = [this] {
-        if (view_.shown) {
+        refresh();
+        if (view_.shown && view_.takes_cv_devices) {
             done(model_.add_clock_device(view_.target));
         }
     };
