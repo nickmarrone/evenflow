@@ -85,6 +85,51 @@ public:
         [[nodiscard]] const engine::Lfo& settings() const { return *modulator.lfo(); }
     };
 
+    // What an envelope has besides its mode and switches, as its controls are
+    // laid out: its times, its sustain level, its curves, and the rest.
+    enum class EnvelopeSetting : std::uint8_t {
+        delay,
+        attack,
+        hold,
+        decay,
+        sustain,
+        release,
+        attack_curve,
+        decay_curve,
+        release_curve,
+        velocity,
+        level,
+        bias
+    };
+    static constexpr std::array envelope_settings{
+        EnvelopeSetting::delay,        EnvelopeSetting::attack,      EnvelopeSetting::hold,
+        EnvelopeSetting::decay,        EnvelopeSetting::sustain,     EnvelopeSetting::release,
+        EnvelopeSetting::attack_curve, EnvelopeSetting::decay_curve, EnvelopeSetting::release_curve,
+        EnvelopeSetting::velocity,     EnvelopeSetting::level,       EnvelopeSetting::bias};
+
+    // Something that can start a Modulator (MOD-21), by the name a list of them
+    // gives it: "Notes", "Launches on Bass", "Transport", "By hand".
+    struct TriggerView {
+        engine::ModulatorTrigger trigger;
+        std::string name;
+    };
+
+    struct EnvelopeView {
+        engine::ModulatorId id{};
+        Target target;
+        // "Envelope 1", "Project Envelope 1", ... unless renamed.
+        std::string name;
+        engine::Modulator modulator;
+        // Its output now, 0 to 1; none until it is heard.
+        std::optional<double> output;
+        // What other mappings do to each of the panel's settings (MOD-19).
+        std::array<ControlModulation, envelope_settings.size()> modulation{};
+        // What can start it, and the name of what does.
+        std::vector<TriggerView> triggers{};
+        std::string trigger_name{};
+        [[nodiscard]] const engine::Envelope& settings() const { return *modulator.envelope(); }
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -135,8 +180,9 @@ public:
         Target project;
         std::optional<Target> track;
         std::string track_name;
-        // The Project's LFOs, then the track's.
+        // The Project's LFOs, then the track's; and the same of envelopes.
         std::vector<LfoView> lfos;
+        std::vector<EnvelopeView> envelopes;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -165,7 +211,10 @@ public:
     // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
     std::string add_lfo(const Target& target);
     // Removes the LFO and its Amounts, as one step.
-    std::string remove_lfo(const Target& target, engine::ModulatorId lfo);
+    std::string remove_lfo(const Target& target, engine::ModulatorId lfo)
+    {
+        return remove_modulator(target, lfo);
+    }
     // Lets the LFO run freely at this rate, clamped to what its control covers
     // (LFO-3).
     std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,
@@ -188,7 +237,32 @@ public:
                         double value, Gesture gesture = {});
     std::string set_lfo_hold(const Target& target, engine::ModulatorId lfo, bool hold);
 
-    // ---- Modulators (MOD-17, MOD-18) --------------------------------------
+    // ---- Envelopes (ENV-1 to ENV-7) -----------------------------------------
+
+    // Adds an envelope after the target's others, started by what suits where it
+    // is (MOD-21), and selects it.
+    std::string add_envelope(const Target& target);
+    // `value` is as its control shows it, and clamped to that.
+    std::string set_envelope(const Target& target, engine::ModulatorId envelope,
+                             EnvelopeSetting setting, double value, Gesture gesture = {});
+    std::string set_envelope_mode(const Target& target, engine::ModulatorId envelope,
+                                  engine::EnvelopeMode mode);
+    std::string set_envelope_from_zero(const Target& target, engine::ModulatorId envelope,
+                                       bool from_zero);
+    std::string set_envelope_legato(const Target& target, engine::ModulatorId envelope,
+                                    bool legato);
+
+    // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
+
+    // Removes the Modulator and its Amounts, as one step.
+    std::string remove_modulator(const Target& target, engine::ModulatorId modulator);
+    // What starts it: one of those its view lists. Refused for the notes of a
+    // track that is not a MIDI Track, and for a track that is gone.
+    std::string set_trigger(const Target& target, engine::ModulatorId modulator,
+                            const engine::ModulatorTrigger& trigger);
+    // The Retrigger control pressed (held) or let go (MOD-21): it starts the
+    // Modulator, an envelope until it is let go. Not an edit.
+    std::string press(const Target& target, engine::ModulatorId modulator, bool held);
 
     // Refused if the name is empty.
     std::string rename_modulator(const Target& target, engine::ModulatorId modulator,
@@ -207,11 +281,17 @@ public:
     // The click on one of an LFO's settings while mapping (MOD-19): the same as
     // the others. Refused on the Source's own: it would follow itself.
     std::string click_lfo_setting(engine::ModulatorId lfo, LfoSetting setting);
-    // Where an LFO's setting is in its kind's table, as a Destination.
+    // The same on an envelope's.
+    std::string click_envelope_setting(engine::ModulatorId envelope, EnvelopeSetting setting);
+    // Where an LFO's or an envelope's setting is in its kind's table, as a
+    // Destination.
     [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
+    [[nodiscard]] static std::size_t setting_index(EnvelopeSetting setting) noexcept;
     // What its control shows for the value its Destination has (MOD-6).
     [[nodiscard]] static double lfo_control_from_setting(LfoSetting setting,
                                                          double value) noexcept;
+    [[nodiscard]] static double envelope_control_from_setting(EnvelopeSetting setting,
+                                                              double value) noexcept;
     // The Modulator's output as the engine last played it, -1 to +1 (UI-34).
     [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
     {
@@ -303,6 +383,13 @@ public:
     [[nodiscard]] static bool takes(const engine::Lfo& lfo, LfoSetting setting) noexcept;
     // "Ramp up".
     [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
+    // An envelope's settings likewise: times in seconds, the rest in percent.
+    [[nodiscard]] static std::string envelope_setting_name(EnvelopeSetting setting);
+    [[nodiscard]] static ControlSpec envelope_control(EnvelopeSetting setting);
+    [[nodiscard]] static double envelope_control_value(const engine::Modulator& envelope,
+                                                       EnvelopeSetting setting);
+    // "Held", "Once", "Loop".
+    [[nodiscard]] static std::string mode_name(engine::EnvelopeMode mode);
 
 private:
     struct Picked {
@@ -314,6 +401,14 @@ private:
     template <class Change>
     std::string change_modulator(const Target& target, engine::ModulatorId modulator,
                                  std::string name, Gesture gesture, Change&& change);
+    // The same for what it does to its envelope's settings.
+    template <class Change>
+    std::string change_envelope(const Target& target, engine::ModulatorId envelope,
+                                std::string name, Gesture gesture, Change&& change);
+    // "LFO" or "Envelope", as its undo steps and messages name it.
+    [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
+    // What can start a Modulator of the target, by name.
+    [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;
     // The same for what it does to its LFO's settings.
     template <class Change>
     std::string change_lfo(const Target& target, engine::ModulatorId lfo, std::string name,
