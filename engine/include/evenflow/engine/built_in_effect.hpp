@@ -31,6 +31,17 @@ struct EffectReading {
     friend bool operator==(const EffectReading&, const EffectReading&) = default;
 };
 
+// Where an effect's sound is read for its panel (PEQ-7): as it goes in, or as it
+// comes out.
+enum class EffectSignal : std::uint8_t { input, output };
+
+// What was read of an effect's sound: how many frames it has had in all, which
+// tells a reader whether new ones came since its last read, and at what rate.
+struct EffectSound {
+    std::uint64_t written = 0;
+    double sample_rate = 0.0;
+};
+
 // Lock-free hand-over of an effect's readings, one audio thread and one UI thread.
 class PublishedEffectReading {
 public:
@@ -98,6 +109,10 @@ public:
     {
         return std::nullopt;
     }
+    // Audio thread, before process(): plays just the part of the sound that this
+    // part of it works on (a band of the parametric EQ, PEQ-8), or, with none,
+    // all of it again. Each change fades. An effect without parts ignores it.
+    virtual void listen(std::optional<std::size_t> /*part*/) noexcept EVENFLOW_REALTIME {}
 };
 
 // UI thread; allocates. One for a device of this rate, seeded by the device's

@@ -2,12 +2,16 @@
 
 #include "parametric_eq_effect.hpp"
 
+#include <evenflow/engine/parametric_eq_curve.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace evenflow::engine {
@@ -338,9 +342,28 @@ struct ParametricEqData {
         }
     };
 
+    // Listen (PEQ-8): the band asked for, the one heard (kept while it fades
+    // out), and how far the sound has gone from the EQ's over to that band's part.
+    struct Listening {
+        static constexpr std::size_t chunk = 256;
+        int wanted = -1;
+        int band = -1;
+        double blend = 0.0;
+        std::array<State, 2> state{};
+        // What went in, for the band's part to be taken from after the EQ ran.
+        std::array<double, chunk> left{};
+        std::array<double, chunk> right{};
+
+        [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME
+        {
+            return wanted < 0 && band < 0;
+        }
+    };
+
     double rate = 48000.0;
     std::size_t fade_frames = 1;
     std::array<Band, 8> bands{};
+    Listening listening{};
 };
 
 namespace {
@@ -489,25 +512,33 @@ void advance_fade_by(Data& d, Data::Band& b, std::size_t frames) noexcept EVENFL
     return {in_l, in_r};
 }
 
-void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rate) noexcept
-    EVENFLOW_REALTIME
+// The sections a band is made of, from the lowest Q up, as the analogue curves
+// each follows: shared by the filters and the panel's curve (PEQ-7).
+struct SectionPlan {
+    Kind kind = Kind::bell;
+    double q = default_q;
+    double gain_db = 0.0;
+};
+struct BandPlan {
+    double f0 = 1000.0;
+    std::array<SectionPlan, 4> sections{};
+    int count = 0;
+};
+
+[[nodiscard]] BandPlan plan_band(int type, double f0, double q, double gain_db,
+                                 double rate) noexcept EVENFLOW_REALTIME
 {
-    v.sections = 0;
-    const double clamp_f = std::clamp(f0, 20.0, std::min(20000.0, rate * 0.49));
+    BandPlan plan;
+    plan.f0 = std::clamp(f0, 20.0, std::min(20000.0, rate * 0.49));
     const double clamp_q = std::clamp(q, 0.1, 18.0);
     const double clamp_gain = std::clamp(gain_db, -18.0, 18.0);
-    auto add = [&](Kind kind, double section_q, double section_gain) noexcept EVENFLOW_REALTIME {
-        const Warp warp = warp_for(clamp_f, rate, kind, section_gain);
-        const Biquad bq = design_biquad(kind, section_q, section_gain, warp);
-        SectionCoef coef;
-        if (!to_section(bq, coef)) {
-            coef = identity_section();
-        }
-        if (v.sections < 4) {
-            v.coef[static_cast<std::size_t>(v.sections++)] = coef;
+    const auto add = [&](Kind kind, double section_q, double section_gain) noexcept {
+        if (plan.count < 4) {
+            plan.sections[static_cast<std::size_t>(plan.count++)] = {
+                .kind = kind, .q = section_q, .gain_db = section_gain};
         }
     };
-    const auto cut_add = [&](Kind kind, int order) noexcept EVENFLOW_REALTIME {
+    const auto cut_add = [&](Kind kind, int order) noexcept {
         const int sections = order / 2;
         const double last_base = butterworth_q(order, sections - 1);
         const double scale = clamp_q / default_q;
@@ -519,7 +550,7 @@ void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rat
             add(kind, section_q, 0.0);
         }
     };
-    switch (v.type) {
+    switch (type) {
     case 0:
         add(Kind::bell, clamp_q, clamp_gain);
         break;
@@ -552,6 +583,24 @@ void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rat
         break;
     default:
         break;
+    }
+    return plan;
+}
+
+void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rate) noexcept
+    EVENFLOW_REALTIME
+{
+    const BandPlan plan = plan_band(v.type, f0, q, gain_db, rate);
+    v.sections = plan.count;
+    for (int i = 0; i < plan.count; ++i) {
+        const SectionPlan& section = plan.sections[static_cast<std::size_t>(i)];
+        const Warp warp = warp_for(plan.f0, rate, section.kind, section.gain_db);
+        const Biquad bq = design_biquad(section.kind, section.q, section.gain_db, warp);
+        SectionCoef coef;
+        if (!to_section(bq, coef)) {
+            coef = identity_section();
+        }
+        v.coef[static_cast<std::size_t>(i)] = coef;
     }
 }
 
@@ -604,13 +653,12 @@ ParametricEqEffect::ParametricEqEffect(double sample_rate)
 
 ParametricEqEffect::~ParametricEqEffect() = default;
 
-void ParametricEqEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
-                                 double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
+namespace {
+
+// The bands and Output over the next `frames` frames, in place.
+void equalize(Data& data, BuiltInEffect::Settings settings, double* left, double* right,
+              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
-    if (frames == 0) {
-        return;
-    }
-    Data& data = *data_;
     const DestinationBlock& output = settings[ParametricEqSetting::output];
 
     // FX-3: with no band doing anything and Output steady at 0 dB, the output is
@@ -775,6 +823,130 @@ void ParametricEqEffect::process(Settings settings, const ModulationTime& /*time
     }
 }
 
+// The filter that takes the part of the sound a band works on: around a bell's or
+// a notch's frequency, with its Q; below a low shelf or a low cut, which work on
+// the lows; above a high shelf or a high cut. Each passes its part at the level it
+// came in.
+struct ListenFilter {
+    SectionCoef coef;
+    int sides = 0;
+};
+
+[[nodiscard]] ListenFilter listen_filter(BuiltInEffect::Settings settings, std::size_t band,
+                                         double rate) noexcept EVENFLOW_REALTIME
+{
+    const auto type = static_cast<std::size_t>(type_of(settings, band, 0));
+    const double f0 = std::clamp(settings[setting_index(band, ParametricEqSetting::frequency)].at(0),
+                                 20.0, std::min(20000.0, rate * 0.49));
+    const bool around = type == ParametricEqTypes::bell || type == ParametricEqTypes::notch;
+    const double q =
+        around ? std::clamp(settings[setting_index(band, ParametricEqSetting::q)].at(0), 0.1, 18.0)
+               : default_q;
+    const double g = std::tan(std::numbers::pi * f0 / rate);
+    const double k = 1.0 / q;
+    ListenFilter filter;
+    filter.sides = sides_of(settings, band, 0);
+    SectionCoef& c = filter.coef;
+    c.k = k;
+    c.a1 = 1.0 / (1.0 + g * (g + k));
+    c.a2 = g * c.a1;
+    c.a3 = g * c.a2;
+    c.m_hi = 0.0;
+    c.m_bp = 0.0;
+    c.m_lo = 0.0;
+    const bool lows = type == ParametricEqTypes::low_shelf || type == ParametricEqTypes::low_cut_12
+                      || type == ParametricEqTypes::low_cut_24
+                      || type == ParametricEqTypes::low_cut_48;
+    if (around) {
+        c.m_bp = k;
+    } else if (lows) {
+        c.m_lo = 1.0;
+    } else {
+        c.m_hi = 1.0;
+    }
+    return filter;
+}
+
+[[nodiscard]] std::pair<double, double> listened(const ListenFilter& filter,
+                                                 Data::Listening& l, double in_l,
+                                                 double in_r) noexcept EVENFLOW_REALTIME
+{
+    switch (static_cast<ParametricEqSides::Value>(filter.sides)) {
+    case ParametricEqSides::both:
+        return {svf_step(filter.coef, l.state[0], in_l), svf_step(filter.coef, l.state[1], in_r)};
+    case ParametricEqSides::left:
+        return {svf_step(filter.coef, l.state[0], in_l), 0.0};
+    case ParametricEqSides::right:
+        return {0.0, svf_step(filter.coef, l.state[1], in_r)};
+    case ParametricEqSides::mid: {
+        const double mid = svf_step(filter.coef, l.state[0], 0.5 * (in_l + in_r));
+        return {mid, mid};
+    }
+    case ParametricEqSides::side: {
+        const double side = svf_step(filter.coef, l.state[0], 0.5 * (in_l - in_r));
+        return {side, -side};
+    }
+    }
+    return {0.0, 0.0};
+}
+
+} // namespace
+
+void ParametricEqEffect::process(Settings settings, const ModulationTime& /*time*/, double* left,
+                                 double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (frames == 0) {
+        return;
+    }
+    Data& data = *data_;
+    Data::Listening& l = data.listening;
+    if (l.idle() || settings.size() != ParametricEqSetting::count) {
+        equalize(data, settings, left, right, frames);
+        return;
+    }
+    const double step = 1.0 / static_cast<double>(data.fade_frames);
+    std::array<DestinationBlock, ParametricEqSetting::count> part{};
+    for (std::size_t start = 0; start < frames; start += Data::Listening::chunk) {
+        const std::size_t count = std::min(Data::Listening::chunk, frames - start);
+        for (std::size_t s = 0; s < part.size(); ++s) {
+            part[s] = settings[s];
+            if (!part[s].steady) {
+                part[s].values += start;
+            }
+        }
+        std::copy_n(left + start, count, l.left.begin());
+        std::copy_n(right + start, count, l.right.begin());
+        equalize(data, part, left + start, right + start, count);
+        ListenFilter filter{};
+        if (l.band >= 0) {
+            filter = listen_filter(part, static_cast<std::size_t>(l.band), data.rate);
+        }
+        for (std::size_t n = 0; n < count; ++n) {
+            if (l.band != l.wanted) {
+                // Back to the EQ first, then over to the band asked for.
+                l.blend = std::max(0.0, l.blend - step);
+                if (l.blend == 0.0) {
+                    l.band = l.wanted;
+                    l.state = {};
+                    if (l.band >= 0) {
+                        filter = listen_filter(part, static_cast<std::size_t>(l.band), data.rate);
+                    }
+                }
+            } else if (l.band >= 0) {
+                l.blend = std::min(1.0, l.blend + step);
+            }
+            if (l.band < 0) {
+                continue;
+            }
+            const auto [part_l, part_r] = listened(filter, l, l.left[n], l.right[n]);
+            double& out_l = left[start + n];
+            double& out_r = right[start + n];
+            out_l += l.blend * (part_l - out_l);
+            out_r += l.blend * (part_r - out_r);
+        }
+    }
+}
+
 void ParametricEqEffect::skip(Settings settings, const ModulationTime& /*time*/,
                               std::size_t frames) noexcept EVENFLOW_REALTIME
 {
@@ -782,6 +954,11 @@ void ParametricEqEffect::skip(Settings settings, const ModulationTime& /*time*/,
         return;
     }
     Data& data = *data_;
+    // Over silence a fade is not heard: the band asked for is heard at once.
+    Data::Listening& l = data.listening;
+    l.band = l.wanted;
+    l.blend = l.band >= 0 ? 1.0 : 0.0;
+    l.state = {};
     for (std::size_t band = 0; band < 8; ++band) {
         Data::Band& b = data.bands[band];
         bool steady = true;
@@ -822,6 +999,13 @@ void ParametricEqEffect::skip(Settings settings, const ModulationTime& /*time*/,
 bool ParametricEqEffect::rings() const noexcept EVENFLOW_REALTIME
 {
     constexpr double silence = 1e-6;
+    if (data_->listening.band >= 0) {
+        for (const State& s : data_->listening.state) {
+            if (std::abs(s.ic1) > silence || std::abs(s.ic2) > silence) {
+                return true;
+            }
+        }
+    }
     for (const Data::Band& band : data_->bands) {
         for (const Data::Voice& v : band.voices) {
             for (const auto& channel : v.state) {
@@ -841,6 +1025,55 @@ void ParametricEqEffect::reset() noexcept EVENFLOW_REALTIME
     for (Data::Band& band : data_->bands) {
         band = Data::Band{};
     }
+    Data::Listening& l = data_->listening;
+    l.band = l.wanted;
+    l.blend = l.band >= 0 ? 1.0 : 0.0;
+    l.state = {};
+}
+
+void ParametricEqEffect::listen(std::optional<std::size_t> part) noexcept EVENFLOW_REALTIME
+{
+    data_->listening.wanted =
+        part && *part < ParametricEqSetting::band_count ? static_cast<int>(*part) : -1;
+}
+
+double parametric_eq_band_db(std::span<const double> settings, std::size_t band,
+                             double hz) noexcept
+{
+    if (settings.size() != ParametricEqSetting::count || band >= ParametricEqSetting::band_count
+        || settings[setting_index(band, ParametricEqSetting::on)] < 0.5 || !(hz > 0.0)) {
+        return 0.0;
+    }
+    const BandPlan plan =
+        plan_band(type_from(settings[setting_index(band, ParametricEqSetting::type)]),
+                  settings[setting_index(band, ParametricEqSetting::frequency)],
+                  settings[setting_index(band, ParametricEqSetting::q)],
+                  settings[setting_index(band, ParametricEqSetting::gain)],
+                  std::numeric_limits<double>::infinity());
+    const double y = (hz / plan.f0) * (hz / plan.f0);
+    double db = 0.0;
+    for (int i = 0; i < plan.count; ++i) {
+        const SectionPlan& section = plan.sections[static_cast<std::size_t>(i)];
+        double n[3];
+        double d[3];
+        analog_nd(section.kind, section.q, section.gain_db, n, d);
+        const double top = n[0] + y * (n[1] + y * n[2]);
+        const double bottom = d[0] + y * (d[1] + y * d[2]);
+        db += 10.0 * std::log10(std::max(top, 1e-30) / bottom);
+    }
+    return db;
+}
+
+double parametric_eq_db(std::span<const double> settings, double hz) noexcept
+{
+    if (settings.size() != ParametricEqSetting::count) {
+        return 0.0;
+    }
+    double db = settings[ParametricEqSetting::output];
+    for (std::size_t band = 0; band < ParametricEqSetting::band_count; ++band) {
+        db += parametric_eq_band_db(settings, band, hz);
+    }
+    return db;
 }
 
 } // namespace evenflow::engine

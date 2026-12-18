@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -190,6 +191,10 @@ public:
     // call; DeviceId{} for none. It is no part of the Project. UI thread.
     void listen_to_sidechain(DeviceId device) noexcept;
     [[nodiscard]] DeviceId sidechain_listened_to() const noexcept { return listened_; }
+    // Plays just the part of the sound that this band of a parametric EQ works on
+    // (PEQ-8), until the next call; none, or DeviceId{}, for the whole sound again. It
+    // is no part of the Project. UI thread.
+    void listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept;
     // Whether what this Device listens to comes one audio block late, as it closes a loop
     // (SIDE-5), in the render graph that plays. UI thread.
     [[nodiscard]] bool sidechain_is_late(DeviceId device) const noexcept;
@@ -443,6 +448,12 @@ public:
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    // The latest `into.size()` frames (at most a few thousand) of what goes into or
+    // comes out of a parametric EQ, for its panel's spectrum (PEQ-7): the middle of
+    // the two sides, oldest first. None if no graph plays or the device keeps none.
+    // UI thread.
+    [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
+                                                          std::span<float> into) noexcept;
     // Problems that need the user (UI-22), oldest first. Only the audio thread
     // posts them; call this from one consumer thread only, normally the UI.
     [[nodiscard]] std::optional<Problem> pop_problem() noexcept { return problems_.try_pop(); }

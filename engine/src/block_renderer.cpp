@@ -149,8 +149,14 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     RenderGraph* const current = graphs.playing();
     bool any_solo = false;
     const DeviceId listened{listened_.load(std::memory_order_relaxed)};
+    const DeviceId band_device{band_device_.load(std::memory_order_relaxed)};
+    const std::optional<std::size_t> band_listened =
+        band_device != DeviceId{}
+            ? std::optional(band_listened_.load(std::memory_order_relaxed))
+            : std::nullopt;
     graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.listen_to(listened);
+        graph.listen_to_band(band_device, band_listened);
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
         const bool soloed = graph.read_solo();
         any_solo = any_solo || (soloed && &graph == current);

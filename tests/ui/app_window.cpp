@@ -623,6 +623,26 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held)
     last_click_time_ = std::chrono::steady_clock::now();
 }
 
+void AppWindow::press_and_hold(const Path& path, const std::function<void()>& meanwhile)
+{
+    const Point at = ready(path).centre();
+    if (at == last_click_) {
+        std::this_thread::sleep_until(last_click_time_ + 600ms);
+    }
+    desktop_->move_to(at);
+    std::this_thread::sleep_for(30ms);
+    desktop_->press(Button::left);
+    try {
+        meanwhile();
+    } catch (...) {
+        desktop_->release(Button::left);
+        throw;
+    }
+    desktop_->release(Button::left);
+    last_click_ = at;
+    last_click_time_ = std::chrono::steady_clock::now();
+}
+
 void AppWindow::drag(const Path& path, int dx, int dy, const std::string& held)
 {
     const Point from = ready(path).centre();

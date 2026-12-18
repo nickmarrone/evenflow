@@ -36,7 +36,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **PEQ-5** *Output*: −18 to +18 dB, default 0 dB.
 - **PEQ-6** A band's response stays within 0.5 dB of the ideal analogue curve—the usual analogue bell, shelf, cut and notch prototypes—up to 16 kHz at a sample rate of 48 kHz, so a bell near the top is not squeezed; shelves and 24 dB per octave cuts stay within 0.6 dB, and 48 dB per octave cuts within 0.8 dB. This holds for frequencies up to 16 kHz and Q up to 8 *(proposed)*.
 - **PEQ-7** The panel shows each band's curve, their sum, and the spectrum before or after the EQ. Bands are dragged on it: frequency across, gain up, Q with the wheel or a modifier.
-- **PEQ-8** *Listen* on a band plays just the part of the sound it works on, while held *(proposed)*.
+- **PEQ-8** *Listen* on a band plays just the part of the sound it works on, while held *(proposed)*: for a bell or a notch, a band pass at its frequency and Q; for a low shelf or a low cut, what lies below its frequency; for a high shelf or a high cut, what lies above it; on the band's sides only. The change fades in and out over about 10 ms *(proposed)*.
 
 ## Compressor
 

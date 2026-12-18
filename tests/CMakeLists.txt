@@ -39,6 +39,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/parameter_panel_model_test.cpp
+    app/parametric_eq_picture_model_test.cpp
     app/plugin_catalog_test.cpp
     app/plugin_editors_model_test.cpp
     app/plugin_locations_test.cpp
@@ -92,6 +93,7 @@ add_executable(evenflow_tests
     engine/filter_effect_test.cpp
     engine/utility_effect_test.cpp
     engine/parametric_eq_effect_test.cpp
+    engine/parametric_eq_picture_test.cpp
     engine/effect_playback_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp

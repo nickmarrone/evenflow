@@ -21,6 +21,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <complex>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -277,6 +278,103 @@ TEST_CASE("A parametric EQ works in a chain and follows its controls",
     // The sine's own largest step at 500 Hz, with the +12 dB boost, is about
     // 0.1; a click would be much larger.
     CHECK(largest_step(heard) < 0.2f);
+}
+
+TEST_CASE("A parametric EQ lets its panel read what goes in and comes out",
+          "[engine][PEQ-7][RT-1]")
+{
+    Channels tone(2, std::vector<float>(48000));
+    for (std::size_t n = 0; n < tone[0].size(); ++n) {
+        const float sample =
+            0.4f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 1000.0
+                                               * static_cast<double>(n) / 48000.0));
+        tone[0][n] = sample;
+        tone[1][n] = sample;
+    }
+    Song song(tone);
+    const DeviceId eq = song.add_effect(song.track, EffectKind::parametric_eq);
+    const DeviceId utility = song.add_utility(song.track);
+    const auto band = [&](ParametricEqSetting::Field field, double value) {
+        song.project.set_effect_setting(song.track, eq, ParametricEqSetting::band(4, field),
+                                        value);
+    };
+    band(ParametricEqSetting::on, 1.0);
+    band(ParametricEqSetting::frequency, 1000.0);
+    band(ParametricEqSetting::gain, -12.0);
+    std::vector<float> read(4096);
+    // Nothing plays yet.
+    CHECK_FALSE(song.engine.effect_sound(eq, EffectSignal::input, read));
+    song.play();
+    // More than is read, so that all of it is the tone.
+    constexpr std::size_t played = 2 * settled_after;
+    (void)song.render(played);
+    const auto rms = [&] {
+        double sum = 0.0;
+        for (const float sample : read) {
+            sum += static_cast<double>(sample) * static_cast<double>(sample);
+        }
+        return std::sqrt(sum / static_cast<double>(read.size()));
+    };
+    const std::optional<EffectSound> in = song.engine.effect_sound(eq, EffectSignal::input, read);
+    REQUIRE(in);
+    CHECK(in->written == played);
+    CHECK(in->sample_rate == 48000.0);
+    const double went_in = rms();
+    REQUIRE(song.engine.effect_sound(eq, EffectSignal::output, read));
+    const double came_out = rms();
+    CHECK(went_in == Approx(0.4 / std::numbers::sqrt2).epsilon(0.02));
+    CHECK(20.0 * std::log10(came_out / went_in) == Approx(-12.0).margin(0.5));
+    // Only a parametric EQ keeps its sound.
+    CHECK_FALSE(song.engine.effect_sound(utility, EffectSignal::input, read));
+
+    // What it keeps goes on through an edit that makes a new graph.
+    song.engine.update(song.project);
+    (void)song.render(64);
+    const std::optional<EffectSound> on = song.engine.effect_sound(eq, EffectSignal::input, read);
+    REQUIRE(on);
+    CHECK(on->written == played + 64);
+    CHECK(rms() == Approx(went_in).epsilon(0.02));
+}
+
+TEST_CASE("Listen plays just what a parametric EQ band works on", "[engine][PEQ-8]")
+{
+    Channels tones(2, std::vector<float>(96000));
+    for (std::size_t n = 0; n < tones[0].size(); ++n) {
+        const double t = static_cast<double>(n) / 48000.0;
+        const auto sample = static_cast<float>(0.2 * std::sin(2.0 * std::numbers::pi * 100.0 * t)
+                                               + 0.2 * std::sin(2.0 * std::numbers::pi * 5000.0 * t));
+        tones[0][n] = sample;
+        tones[1][n] = sample;
+    }
+    Song song(tones);
+    const DeviceId eq = song.add_effect(song.track, EffectKind::parametric_eq);
+    song.project.set_effect_setting(song.track, eq,
+                                    ParametricEqSetting::band(0, ParametricEqSetting::on), 1.0);
+    song.project.set_effect_setting(
+        song.track, eq, ParametricEqSetting::band(0, ParametricEqSetting::frequency), 1000.0);
+    song.play();
+    const auto level_at = [](const std::vector<float>& side, double hz) {
+        std::complex<double> sum;
+        const std::size_t count = 4800; // whole cycles of both
+        for (std::size_t n = side.size() - count; n < side.size(); ++n) {
+            sum += static_cast<double>(side[n])
+                   * std::polar(1.0, -2.0 * std::numbers::pi * hz * static_cast<double>(n)
+                                         / 48000.0);
+        }
+        return 2.0 * std::abs(sum) / static_cast<double>(count);
+    };
+    constexpr std::size_t heard_for = 4 * settled_after;
+    const RenderedChannels all = song.render(heard_for);
+    // Each tone is 0.2 * centre on a side, after the track's pan.
+    CHECK(level_at(all[0], 5000.0) > 0.13);
+    // Band 1 is a low cut, here at 1 kHz: what it works on is the lows.
+    song.engine.listen_to_band(eq, 0);
+    const RenderedChannels lows = song.render(heard_for);
+    CHECK(level_at(lows[0], 100.0) > 0.13);
+    CHECK(level_at(lows[0], 5000.0) < 0.01);
+    song.engine.listen_to_band(eq, std::nullopt);
+    const RenderedChannels again = song.render(heard_for);
+    CHECK(level_at(again[0], 5000.0) == Approx(level_at(all[0], 5000.0)).epsilon(0.01));
 }
 
 TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][MOD-13][MOD-2]")

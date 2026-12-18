@@ -105,6 +105,7 @@ says "None:" and why.
 | An effect of Evenflow's own, such as the Utility: its settings (`Sides`, `Phase Left`, `Width`, `Gain`) | The utility is set from its card |
 | The EQ's settings (`Low`, `Mid`, `High`, `Kill Low`, `Kill Mid`, `Kill High`, `Low Split`, `High Split`, `Slope`) | The EQ is set from its card |
 | The parametric EQ's band controls (`1 On` ... `8 Sides`) and `Output` | The parametric EQ is set from its card |
+| The parametric EQ's picture (`Parametric EQ graph`): its bands' handles, `Listen`, and `Spectrum` (`After`, `Before`) | The parametric EQ's bands are dragged on its picture, and one is heard alone |
 | An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
 | The Compressor's settings (`Threshold`, `Ratio`, `Ratio inf:1`, `Knee`, `Attack`, `Release`, `Auto Release`, `Detect`, `Make-up`, `Auto Make-up`, `Look Ahead`, `Mix`) and its graph (`Compressor graph`) | The compressor is set from its card |

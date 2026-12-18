@@ -16,11 +16,14 @@
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include "recent_sound.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -72,6 +75,17 @@ struct EffectNode {
     [[nodiscard]] std::optional<EffectReading> take_reading() noexcept
     {
         return readings_ ? std::optional(readings_->read()) : std::nullopt;
+    }
+    // The latest frames that went into it or came out of it, for its panel's
+    // spectrum (PEQ-7), if it keeps them.
+    [[nodiscard]] std::optional<EffectSound> sound(EffectSignal where,
+                                                   std::span<float> into) const noexcept
+    {
+        const std::unique_ptr<RecentSound>& kept = where == EffectSignal::input ? input_ : output_;
+        if (!kept) {
+            return std::nullopt;
+        }
+        return EffectSound{.written = kept->read(into), .sample_rate = sample_rate};
     }
 
     // Audio thread.
@@ -134,6 +148,10 @@ private:
     // Here rather than in the effect, which the audio thread takes to the next graph
     // while the UI thread reads them. None of an effect that shows no reading.
     std::unique_ptr<PublishedEffectReading> readings_;
+    // The same for its sound, as it goes in and comes out: those of a parametric EQ
+    // (PEQ-7).
+    std::unique_ptr<RecentSound> input_;
+    std::unique_ptr<RecentSound> output_;
     std::size_t latency_ = 0;
 };
 

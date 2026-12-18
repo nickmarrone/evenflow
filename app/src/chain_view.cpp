@@ -1140,16 +1140,408 @@ private:
     ChainModel::CompressorReadingsView readings_;
 };
 
+// The parametric EQ's picture (PEQ-7): each band's curve and their sum over the
+// spectrum of what goes in or comes out. A band's handle is dragged: frequency
+// across, gain up; the wheel over it, or a drag with Ctrl held, sets its Q. Listen
+// plays just what the chosen band works on while it is held (PEQ-8).
+class ParametricEqGraphCard final : public Card {
+public:
+    ParametricEqGraphCard(ChainView& owner, const ChainModel::Target& target,
+                          engine::DeviceId device)
+        : Card(owner, target), device_(device)
+    {
+        add_button(listen_, "Plays just what the chosen band works on, while held", "Listen");
+        listen_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
+        listen_.onStateChange = [this] { follow_listen(); };
+        add_button(spectrum_, "Shows the spectrum of the sound before or after the EQ",
+                   "Spectrum");
+        spectrum_.onClick = [this] {
+            done(model().show_spectrum_of(target_, device_,
+                                          picture_.spectrum_of == engine::EffectSignal::output
+                                              ? engine::EffectSignal::input
+                                              : engine::EffectSignal::output));
+        };
+    }
+
+    ~ParametricEqGraphCard() override
+    {
+        if (listening_) {
+            (void)model().listen_to_band(target_, device_, std::nullopt);
+        }
+    }
+
+    ParametricEqGraphCard(const ParametricEqGraphCard&) = delete;
+    ParametricEqGraphCard& operator=(const ParametricEqGraphCard&) = delete;
+
+    int width() const override { return 440; }
+    int height() const override { return 3 * row_height + 10; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found =
+            std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found == view.effects.end() || !found->parametric_eq) {
+            return;
+        }
+        settings_ = found->settings;
+        picture_ = *found->parametric_eq;
+        spectrum_.setButtonText(picture_.spectrum_of == engine::EffectSignal::output ? "After"
+                                                                                    : "Before");
+        listen_.setButtonText("Listen " + juce::String(selected_ + 1));
+        repaint();
+    }
+
+    void resized() override
+    {
+        auto buttons = buttons_area();
+        listen_.setBounds(buttons.removeFromTop(row_height));
+        spectrum_.setBounds(buttons.removeFromBottom(row_height));
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        Card::paint(g);
+        const auto plot = plot_area();
+        const auto& look = getLookAndFeel();
+        g.setColour(look.findColour(juce::ResizableWindow::backgroundColourId).darker(0.45f));
+        g.fillRect(plot);
+
+        // Grid: decades across, 6 dB steps up.
+        g.setColour(juce::Colours::grey.withAlpha(0.3f));
+        for (const double hz : {100.0, 1000.0, 10000.0}) {
+            g.drawVerticalLine(static_cast<int>(x_of(hz)), static_cast<float>(plot.getY()),
+                               static_cast<float>(plot.getBottom()));
+        }
+        for (const double db : {-12.0, -6.0, 6.0, 12.0}) {
+            g.drawHorizontalLine(static_cast<int>(y_of(db)), static_cast<float>(plot.getX()),
+                                 static_cast<float>(plot.getRight()));
+        }
+        g.setColour(juce::Colours::grey.withAlpha(0.6f));
+        g.drawHorizontalLine(static_cast<int>(y_of(0.0)), static_cast<float>(plot.getX()),
+                             static_cast<float>(plot.getRight()));
+
+        // The spectrum, filled from the bottom.
+        if (picture_.spectrum.size() == picture_.frequencies.size()
+            && !picture_.frequencies.empty()) {
+            juce::Path area;
+            area.startNewSubPath(static_cast<float>(plot.getX()),
+                                 static_cast<float>(plot.getBottom()));
+            for (std::size_t n = 0; n < picture_.frequencies.size(); ++n) {
+                area.lineTo(x_of(picture_.frequencies[n]), spectrum_y_of(picture_.spectrum[n]));
+            }
+            area.lineTo(static_cast<float>(plot.getRight()), static_cast<float>(plot.getBottom()));
+            area.closeSubPath();
+            g.setColour(juce::Colours::steelblue.withAlpha(0.35f));
+            g.fillPath(area);
+        }
+
+        // Each band that is on, then their sum.
+        for (std::size_t band = 0; band < picture_.bands.size(); ++band) {
+            if (!band_on(band)) {
+                continue;
+            }
+            g.setColour(colour_of(band).withAlpha(band == selected_ ? 0.9f : 0.5f));
+            g.strokePath(curve(picture_.bands[band]), juce::PathStrokeType(1.0f));
+        }
+        g.setColour(juce::Colours::white);
+        g.strokePath(curve(picture_.sum), juce::PathStrokeType(1.6f));
+
+        // The handles, numbered; a band that is off is hollow.
+        g.setFont(juce::FontOptions(10.0f));
+        for (std::size_t band = 0; band < engine::ParametricEqSetting::band_count; ++band) {
+            const auto box = handle_bounds(band).toFloat();
+            const juce::Colour colour = colour_of(band);
+            if (band_on(band)) {
+                g.setColour(colour);
+                g.fillEllipse(box);
+                g.setColour(juce::Colours::black);
+            } else {
+                g.setColour(colour.withAlpha(0.6f));
+                g.drawEllipse(box.reduced(0.5f), 1.0f);
+            }
+            g.drawText(juce::String(band + 1), box, juce::Justification::centred, false);
+            if (band == selected_) {
+                g.setColour(juce::Colours::white);
+                g.drawEllipse(box.expanded(2.0f), 1.0f);
+            }
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> parts;
+        for (std::size_t band = 0; band < engine::ParametricEqSetting::band_count; ++band) {
+            parts.push_back({.role = "marker",
+                             .name = "Band " + juce::String(band + 1),
+                             .value = band_text(band),
+                             .bounds = handle_bounds(band),
+                             .colour = colour_of(band),
+                             .selected = band == selected_,
+                             .on = listening_ && band == listened_});
+        }
+        parts.push_back({.role = "text",
+                         .name = "Spectrum level",
+                         .value = loudest_text(),
+                         .bounds = plot_area()});
+        return parts;
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        dragged_ = nearest_band(event.getPosition(), 10);
+        wheel_gesture_ = {};
+        if (!dragged_) {
+            return;
+        }
+        selected_ = *dragged_;
+        gesture_ = Gesture::start();
+        pressed_q_ = setting(*dragged_, engine::ParametricEqSetting::q);
+        pressed_y_ = event.position.y;
+        listen_.setButtonText("Listen " + juce::String(selected_ + 1));
+        repaint();
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (!dragged_) {
+            return;
+        }
+        using Setting = engine::ParametricEqSetting;
+        const std::size_t band = *dragged_;
+        double frequency = hz_of(event.position.x);
+        double gain = db_of(event.position.y);
+        double q = setting(band, Setting::q);
+        if (event.mods.isCommandDown()) {
+            // Ctrl held: up narrows the band, down widens it; where it is stays.
+            frequency = setting(band, Setting::frequency);
+            gain = setting(band, Setting::gain);
+            q = pressed_q_ * std::pow(2.0, static_cast<double>(pressed_y_ - event.position.y) / 24.0);
+        }
+        done(model().set_band(target_, device_, band, frequency, gain, q, gesture_));
+    }
+
+    void mouseUp(const juce::MouseEvent&) override { dragged_.reset(); }
+
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override
+    {
+        const auto band = nearest_band(event.getPosition(), 14);
+        if (!band || event.mods.isShiftDown() || wheel.deltaY == 0.0f) {
+            Component::mouseWheelMove(event, wheel);
+            return;
+        }
+        using Setting = engine::ParametricEqSetting;
+        if (*band != selected_ || !wheel_gesture_) {
+            wheel_gesture_ = Gesture::start();
+        }
+        selected_ = *band;
+        const double q = setting(*band, Setting::q)
+                         * std::pow(2.0, static_cast<double>(wheel.deltaY) * 2.5);
+        done(model().set_band(target_, device_, *band, setting(*band, Setting::frequency),
+                              setting(*band, Setting::gain), q, wheel_gesture_));
+    }
+
+    void mouseExit(const juce::MouseEvent&) override { wheel_gesture_ = {}; }
+
+private:
+    static constexpr double top_db = 18.0;
+    static constexpr double spectrum_bottom_db = -90.0;
+    static constexpr int buttons_width = 72;
+
+    [[nodiscard]] juce::Rectangle<int> buttons_area() const
+    {
+        return getLocalBounds().reduced(4).removeFromLeft(buttons_width);
+    }
+    [[nodiscard]] juce::Rectangle<int> plot_area() const
+    {
+        return getLocalBounds().reduced(4).withTrimmedLeft(buttons_width + 4);
+    }
+
+    [[nodiscard]] float x_of(double hz) const
+    {
+        const auto plot = plot_area();
+        const double part = std::clamp(std::log(hz / 20.0) / std::log(1000.0), 0.0, 1.0);
+        return static_cast<float>(plot.getX() + part * plot.getWidth());
+    }
+    [[nodiscard]] double hz_of(float x) const
+    {
+        const auto plot = plot_area();
+        const double part =
+            std::clamp(static_cast<double>(x - static_cast<float>(plot.getX()))
+                           / std::max(1, plot.getWidth()),
+                       0.0, 1.0);
+        return 20.0 * std::pow(1000.0, part);
+    }
+    [[nodiscard]] float y_of(double db) const
+    {
+        const auto plot = plot_area();
+        const double part = std::clamp((db + top_db) / (2.0 * top_db), 0.0, 1.0);
+        return static_cast<float>(plot.getY() + (1.0 - part) * plot.getHeight());
+    }
+    [[nodiscard]] double db_of(float y) const
+    {
+        const auto plot = plot_area();
+        const double part =
+            1.0 - static_cast<double>(y - static_cast<float>(plot.getY()))
+                      / std::max(1, plot.getHeight());
+        return std::clamp(part, 0.0, 1.0) * 2.0 * top_db - top_db;
+    }
+    [[nodiscard]] float spectrum_y_of(double db) const
+    {
+        const auto plot = plot_area();
+        const double part = std::clamp((db - spectrum_bottom_db) / -spectrum_bottom_db, 0.0, 1.0);
+        return static_cast<float>(plot.getY() + (1.0 - part) * plot.getHeight());
+    }
+
+    [[nodiscard]] juce::Path curve(const std::vector<double>& levels) const
+    {
+        juce::Path path;
+        for (std::size_t n = 0; n < levels.size() && n < picture_.frequencies.size(); ++n) {
+            const float x = x_of(picture_.frequencies[n]);
+            const float y = y_of(levels[n]);
+            if (n == 0) {
+                path.startNewSubPath(x, y);
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        return path;
+    }
+
+    [[nodiscard]] double setting(std::size_t band, engine::ParametricEqSetting::Field field) const
+    {
+        const std::size_t index = engine::ParametricEqSetting::band(band, field);
+        return index < settings_.size() ? settings_[index].value : 0.0;
+    }
+    [[nodiscard]] bool band_on(std::size_t band) const
+    {
+        return setting(band, engine::ParametricEqSetting::on) >= 0.5;
+    }
+    [[nodiscard]] bool has_gain(std::size_t band) const
+    {
+        const auto type =
+            static_cast<std::size_t>(std::lround(setting(band, engine::ParametricEqSetting::type)));
+        return type == engine::ParametricEqTypes::bell
+               || type == engine::ParametricEqTypes::low_shelf
+               || type == engine::ParametricEqTypes::high_shelf;
+    }
+
+    // A handle sits at the band's frequency and gain; one without gain on 0 dB.
+    [[nodiscard]] juce::Rectangle<int> handle_bounds(std::size_t band) const
+    {
+        using Setting = engine::ParametricEqSetting;
+        const float x = x_of(setting(band, Setting::frequency));
+        const float y = y_of(has_gain(band) ? setting(band, Setting::gain) : 0.0);
+        constexpr int size = 12;
+        return {static_cast<int>(std::lround(x)) - size / 2,
+                static_cast<int>(std::lround(y)) - size / 2, size, size};
+    }
+
+    [[nodiscard]] std::optional<std::size_t> nearest_band(juce::Point<int> at, int reach) const
+    {
+        std::optional<std::size_t> nearest;
+        int best = reach * reach;
+        // The last drawn is on top, so it is found first.
+        for (std::size_t band = engine::ParametricEqSetting::band_count; band-- > 0;) {
+            const juce::Point<int> centre = handle_bounds(band).getCentre();
+            const int distance = centre.getDistanceSquaredFrom(at);
+            if (distance <= best && (!nearest || distance < best)) {
+                best = distance;
+                nearest = band;
+            }
+        }
+        return nearest;
+    }
+
+    [[nodiscard]] juce::String shown(std::size_t band, engine::ParametricEqSetting::Field field) const
+    {
+        const std::size_t index = engine::ParametricEqSetting::band(band, field);
+        if (index >= settings_.size()) {
+            return {};
+        }
+        return juce::String(
+            ControlModel(settings_[index].control).display(settings_[index].value));
+    }
+
+    [[nodiscard]] juce::String band_text(std::size_t band) const
+    {
+        using Setting = engine::ParametricEqSetting;
+        juce::String text = shown(band, Setting::frequency);
+        if (has_gain(band)) {
+            text << ", " << shown(band, Setting::gain);
+        }
+        text << ", Q " << shown(band, Setting::q);
+        if (!band_on(band)) {
+            text << " (off)";
+        }
+        return text;
+    }
+
+    // Where the spectrum is loudest, as a test reads it.
+    [[nodiscard]] juce::String loudest_text() const
+    {
+        if (picture_.spectrum.empty()) {
+            return "Silent";
+        }
+        const auto loudest = std::ranges::max_element(picture_.spectrum);
+        if (*loudest <= spectrum_bottom_db) {
+            return "Silent";
+        }
+        const auto at = static_cast<std::size_t>(loudest - picture_.spectrum.begin());
+        const double hz = picture_.frequencies.at(at);
+        return juce::String(std::lround(*loudest)) + " dB at "
+               + (hz >= 1000.0 ? juce::String(hz / 1000.0, 1) + " kHz"
+                               : juce::String(std::lround(hz)) + " Hz");
+    }
+
+    [[nodiscard]] static juce::Colour colour_of(std::size_t band)
+    {
+        static const std::array<juce::Colour, engine::ParametricEqSetting::band_count> colours{
+            juce::Colour(0xffe06c75), juce::Colour(0xffe5a050), juce::Colour(0xffe5c07b),
+            juce::Colour(0xff98c379), juce::Colour(0xff56b6c2), juce::Colour(0xff61afef),
+            juce::Colour(0xffa98ae0), juce::Colour(0xffd479c4)};
+        return colours.at(band % colours.size());
+    }
+
+    // Held, Listen plays the chosen band; let go, all of the sound again.
+    void follow_listen()
+    {
+        const bool down = listen_.isDown();
+        if (down == listening_) {
+            return;
+        }
+        listening_ = down;
+        listened_ = selected_;
+        done(model().listen_to_band(target_, device_,
+                                    down ? std::optional<std::size_t>(selected_) : std::nullopt));
+    }
+
+    engine::DeviceId device_;
+    std::vector<ChainModel::EffectSettingView> settings_;
+    ChainModel::ParametricEqPictureView picture_;
+    juce::TextButton listen_{"Listen"};
+    juce::TextButton spectrum_{"After"};
+    std::size_t selected_ = 0;
+    std::optional<std::size_t> dragged_;
+    Gesture gesture_;
+    Gesture wheel_gesture_;
+    double pressed_q_ = 0.71;
+    float pressed_y_ = 0.0f;
+    bool listening_ = false;
+    std::size_t listened_ = 0;
+};
+
 std::unique_ptr<Card> make_effect_graph(ChainView& owner, const ChainModel::Target& target,
                                         const ChainModel::EffectView& effect)
 {
     switch (effect.kind) {
     case engine::EffectKind::utility:
     case engine::EffectKind::eq:
-    case engine::EffectKind::parametric_eq:
     case engine::EffectKind::delay:
     case engine::EffectKind::filter:
         return {};
+    case engine::EffectKind::parametric_eq:
+        return std::make_unique<ParametricEqGraphCard>(owner, target, effect.id);
     case engine::EffectKind::compressor:
         return std::make_unique<CompressorGraphCard>(owner, target, effect.id);
     }

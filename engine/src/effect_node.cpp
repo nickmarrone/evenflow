@@ -41,6 +41,10 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
     if (playing.effect->reading()) {
         readings_ = std::make_unique<PublishedEffectReading>();
     }
+    if (device.effect == EffectKind::parametric_eq) {
+        input_ = std::make_unique<RecentSound>();
+        output_ = std::make_unique<RecentSound>();
+    }
     for (std::size_t n = 0; n < table.size(); ++n) {
         bases[n].store(table[n].base_of(device.values[n]), std::memory_order_relaxed);
     }
@@ -176,6 +180,9 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
         return;
     }
     read_settings(destinations);
+    if (input_) {
+        input_->write(left, right, frames);
+    }
     if (type->rings_out) {
         // It has no latency: nothing that rings out when it is off does.
         run_ringing(time, left, right, frames);
@@ -191,13 +198,16 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
     }
     run(time, left, right, frames);
     publish_reading();
-    if (!fading) {
-        return; // the pass-through was fed above, ready for when it is switched off
+    if (fading) {
+        for (std::size_t n = 0; n < frames; ++n) {
+            const double share = on.next();
+            left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
+            right[n] = dry_right[n] + share * (right[n] - dry_right[n]);
+        }
     }
-    for (std::size_t n = 0; n < frames; ++n) {
-        const double share = on.next();
-        left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
-        right[n] = dry_right[n] + share * (right[n] - dry_right[n]);
+    // Otherwise the pass-through was fed above, ready for when it is switched off.
+    if (output_) {
+        output_->write(left, right, frames);
     }
 }
 
@@ -245,6 +255,10 @@ void EffectNode::take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME
     if (readings_ && old.readings_) {
         const EffectReading unread = old.readings_->read();
         readings_->publish(unread.input_db, unread.reduction_db);
+    }
+    if (input_ && old.input_) {
+        input_->take_over_from(*old.input_);
+        output_->take_over_from(*old.output_);
     }
 }
 

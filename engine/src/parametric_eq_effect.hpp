@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 namespace evenflow::engine {
 
@@ -29,6 +30,7 @@ public:
               std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
+    void listen(std::optional<std::size_t> part) noexcept EVENFLOW_REALTIME override;
 
 private:
     std::unique_ptr<ParametricEqData> data_;

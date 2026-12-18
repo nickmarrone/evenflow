@@ -123,8 +123,15 @@ public:
     // What an effect of Evenflow's own publishes for its panel since the last
     // call, if it has one with that id and it has a reading.
     [[nodiscard]] std::optional<EffectReading> take_reading(DeviceId device) noexcept;
+    // Its effect of Evenflow's own with that id; null if it has none.
+    [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
 
     // ---- Audio thread ---------------------------------------------------------
+
+    // Has the effect with that id play just what this part of it works on (a band
+    // of a parametric EQ, PEQ-8), and every other one all of its sound.
+    void listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
+        EVENFLOW_REALTIME;
 
     // The notes on their way to its Instrument: null without one, or if that did
     // not load. Those of one that is switched off are dropped, and the ends owed to

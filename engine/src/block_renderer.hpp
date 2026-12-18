@@ -71,6 +71,13 @@ public:
     {
         listened_.store(static_cast<std::uint64_t>(device), std::memory_order_relaxed);
     }
+    // The band of a parametric EQ that is heard by itself (PEQ-8): none for
+    // DeviceId{}.
+    void listen_to_band(DeviceId device, std::size_t band) noexcept
+    {
+        band_listened_.store(band, std::memory_order_relaxed);
+        band_device_.store(static_cast<std::uint64_t>(device), std::memory_order_relaxed);
+    }
 
     // ---- Audio thread ---------------------------------------------------------
 
@@ -114,6 +121,8 @@ private:
     // In nanoseconds; -1 for half the block.
     std::atomic<std::int64_t> plugin_wait_{-1};
     std::atomic<std::uint64_t> listened_{0};
+    std::atomic<std::uint64_t> band_device_{0};
+    std::atomic<std::size_t> band_listened_{0};
 
     double seconds_per_frame_ = 0.0;
     std::size_t fade_frames_ = 1;
