@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -30,6 +31,10 @@ namespace evenflow::app {
 // colour, Duplicate and Move to menus, and the display of its output (MOD-17,
 // MOD-18, UI-34); while a Source is picked, each of its settings can be mapped
 // (MOD-19).
+// Envelopes are listed after the LFOs, each with what starts it (MOD-21) in place
+// of a rate; the panel of one has its times, levels and curves (ENV-1 to ENV-7),
+// its mode, the trigger to pick, and a Retrigger button that holds it while it is
+// pressed.
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
@@ -50,7 +55,7 @@ class ModulationView final : public juce::Component,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
-    static constexpr int preferred_height = 168;
+    static constexpr int preferred_height = 192;
 
     explicit ModulationView(ModulationModel& model);
     ~ModulationView() override;
@@ -94,15 +99,17 @@ private:
     };
 
     struct SourceRow {
-        // With the LFO's settings, if it is one.
+        // With the Modulator, if it is one.
         explicit SourceRow(const engine::ModulationSource& shown,
-                           const engine::Lfo* lfo = nullptr);
+                           const engine::Modulator* modulator = nullptr);
         engine::ModulationSource source;
         juce::TextButton name;
         juce::TextButton map{"Map"};
         // An LFO's: the rate, or if it is synced, the cycle in its place.
         std::unique_ptr<ValueSlider> rate;
         std::unique_ptr<ChoiceBox> cycle;
+        // An envelope's: what starts it.
+        std::unique_ptr<juce::Label> trigger;
         std::unique_ptr<juce::TextButton> remove;
     };
     struct AmountRow {
@@ -131,15 +138,30 @@ private:
     void rebuild();
     void show_values();
     SourceRow& add_source(const engine::ModulationSource& source,
-                          const engine::Lfo* lfo = nullptr);
+                          const engine::Modulator* modulator = nullptr);
     void show_source(SourceRow& row, const std::string& name);
-    // The selected Source, if it is an LFO.
+    // The selected Source, if it is an LFO, an envelope, or either.
     [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
-    // Edits the selected LFO, if there is one.
+    [[nodiscard]] const ModulationModel::EnvelopeView* selected_envelope() const;
+    struct SelectedModulator {
+        ModulationModel::Target target;
+        engine::ModulatorId id{};
+        const engine::Modulator* modulator = nullptr;
+    };
+    [[nodiscard]] std::optional<SelectedModulator> selected_modulator() const;
+    // Edits the selected LFO, envelope or Modulator, if there is one.
     template <class Edit>
     void edit_lfo(Edit&& edit);
+    template <class Edit>
+    void edit_envelope(Edit&& edit);
+    template <class Edit>
+    void edit_modulator(Edit&& edit);
+    // Makes the envelope's panel, once.
+    void make_envelope_settings();
     // True when a setting made or lost room for its value moving.
+    bool show_modulator();
     bool show_lfo();
+    bool show_envelope();
     void show_colour_menu();
     void show_duplicate_menu();
     void show_move_menu();
@@ -157,9 +179,14 @@ private:
     juce::Label title_;
     juce::TextButton add_project_lfo_{"+ Project LFO"};
     juce::TextButton add_track_lfo_{"+ Track LFO"};
+    juce::TextButton add_project_envelope_{"+ Project Envelope"};
+    juce::TextButton add_track_envelope_{"+ Track Envelope"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
     juce::TextButton touched_;
+    // The selected Modulator's name, its switch, and what can be done with it
+    // (MOD-17, MOD-18), above its kind's settings.
+    juce::Component modulator_header_;
     // The selected LFO's settings.
     juce::Component lfo_settings_;
     ChoiceBox waveform_;
@@ -167,7 +194,6 @@ private:
     juce::TextButton retrigger_{"Retrigger"};
     juce::TextButton sync_{"Sync"};
     juce::TextButton times_ten_{"x10"};
-    // Its name, its switch, and what can be done with it (MOD-17, MOD-18).
     juce::Label lfo_name_;
     juce::TextButton on_{"On"};
     juce::TextButton colour_{"Colour"};
@@ -185,12 +211,34 @@ private:
         ModulatedControl modulated;
     };
     std::vector<std::unique_ptr<LfoControl>> lfo_controls_;
+    // The selected envelope's settings.
+    juce::Component envelope_settings_;
+    ChoiceBox mode_;
+    ChoiceBox trigger_;
+    juce::TextButton press_{"Retrigger"};
+    juce::TextButton from_zero_{"From zero"};
+    juce::TextButton legato_{"Legato"};
+    struct EnvelopeControl {
+        explicit EnvelopeControl(ModulationModel::EnvelopeSetting shown)
+            : setting(shown), slider(ModulationModel::envelope_control(shown))
+        {
+        }
+        ModulationModel::EnvelopeSetting setting;
+        juce::Label label;
+        ValueSlider slider;
+        ModulatedControl modulated;
+    };
+    std::vector<std::unique_ptr<EnvelopeControl>> envelope_controls_;
+    // The envelope the Retrigger button holds while it is down, and whether the
+    // click that follows letting go of it is over already.
+    std::optional<std::pair<ModulationModel::Target, engine::ModulatorId>> pressed_;
+    bool let_go_ = false;
     // The rows, each list within its viewport.
     juce::Component source_list_;
     juce::Component amount_list_;
     juce::Viewport source_view_;
     juce::Viewport amount_view_;
-    // The LFOs, then the voices.
+    // The LFOs, the envelopes, then the voices.
     std::vector<std::unique_ptr<SourceRow>> sources_;
     std::vector<std::unique_ptr<AmountRow>> amounts_;
 };

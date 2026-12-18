@@ -117,7 +117,8 @@ void ModulationView::OutputTrace::paint(juce::Graphics& g)
     g.fillEllipse(area.getRight() - 6.0f, now - 3.0f, 6.0f, 6.0f);
 }
 
-ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, const engine::Lfo* lfo)
+ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
+                                     const engine::Modulator* modulator)
     : source(shown)
 {
     name.setClickingTogglesState(false);
@@ -140,6 +141,16 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, cons
         }
         return;
     }
+    if (modulator != nullptr && modulator->envelope() != nullptr) {
+        name.setTooltip("Shows this envelope's mappings");
+        trigger = std::make_unique<juce::Label>();
+        trigger->setTooltip("What starts it; pick another in its panel");
+        remove = std::make_unique<juce::TextButton>("x");
+        remove->setTooltip("Removes this envelope and its mappings");
+        keep_focus_away(*remove);
+        return;
+    }
+    const engine::Lfo* const lfo = modulator != nullptr ? modulator->lfo() : nullptr;
     name.setTooltip("Shows this LFO's mappings");
     if (lfo != nullptr && lfo->synced) {
         cycle = std::make_unique<ChoiceBox>();
@@ -222,6 +233,33 @@ static const char* tooltip(ModulationModel::LfoSetting setting)
     return "Phase: where in the waveform the cycle starts (double-click to reset)";
 }
 
+static const char* tooltip(ModulationModel::EnvelopeSetting setting)
+{
+    using enum ModulationModel::EnvelopeSetting;
+    switch (setting) {
+    case delay: return "Delay: how long it waits before it rises (double-click to reset)";
+    case attack: return "Attack: how long it takes to rise to its peak (double-click to reset)";
+    case hold: return "Hold: how long it stays at its peak (double-click to reset)";
+    case decay:
+        return "Decay: how long it takes to fall to the sustain level (double-click to reset)";
+    case sustain:
+        return "Sustain: the level it stays at while it is held (double-click to reset)";
+    case release:
+        return "Release: how long it takes to fall to 0 once let go (double-click to reset)";
+    case attack_curve:
+    case decay_curve:
+    case release_curve:
+        return "Curve: above 0 it goes most of its way early, below 0 late (double-click to "
+               "reset)";
+    case velocity:
+        return "Velocity: how much a note's velocity scales its peak (double-click to turn off)";
+    case level:
+        return "Level: how far the envelope goes, for all its mappings (double-click to reset)";
+    case bias: break;
+    }
+    return "Bias: moves the envelope up or down (double-click to reset)";
+}
+
 ModulationView::ModulationView(ModulationModel& model)
     : model_(model)
 {
@@ -250,12 +288,25 @@ ModulationView::ModulationView(ModulationModel& model)
             done(model_.click_plugin_parameter(device, parameter));
         }
     };
-    for (auto* button : {&add_project_lfo_, &add_track_lfo_, &cancel_, &touched_}) {
+    add_project_envelope_.setTooltip(
+        "Adds an envelope to the Project, whichever track is selected, started by the transport");
+    add_project_envelope_.onClick = [this] { done(model_.add_envelope(view_.project)); };
+    add_track_envelope_.setTooltip(
+        "Adds an envelope to the selected track, started by its notes or its launches");
+    add_track_envelope_.onClick = [this] {
+        if (view_.track) {
+            done(model_.add_envelope(*view_.track));
+        }
+    };
+    for (auto* button : {&add_project_lfo_, &add_track_lfo_, &add_project_envelope_,
+                         &add_track_envelope_, &cancel_, &touched_}) {
         keep_focus_away(*button);
     }
     addAndMakeVisible(title_);
     addAndMakeVisible(add_project_lfo_);
     addAndMakeVisible(add_track_lfo_);
+    addAndMakeVisible(add_project_envelope_);
+    addAndMakeVisible(add_track_envelope_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
     addChildComponent(touched_);
@@ -338,12 +389,14 @@ ModulationView::ModulationView(ModulationModel& model)
     lfo_name_.setEditable(true, false, false);
     lfo_name_.onTextChange = [this] {
         const std::string name = lfo_name_.getText().toStdString();
-        edit_lfo([&](const auto& lfo) { return model_.rename_modulator(lfo.target, lfo.id, name); });
+        edit_modulator([&](const auto& selected) {
+            return model_.rename_modulator(selected.target, selected.id, name);
+        });
     };
     on_.setTooltip("Off, its mappings fade away and a Range mapping leaves its control's value");
     on_.onClick = [this] {
-        edit_lfo([&](const auto& lfo) {
-            return model_.set_modulator_on(lfo.target, lfo.id, !lfo.modulator.on);
+        edit_modulator([&](const auto& selected) {
+            return model_.set_modulator_on(selected.target, selected.id, !selected.modulator->on);
         });
     };
     colour_.setTooltip("Its colour");
@@ -355,11 +408,14 @@ ModulationView::ModulationView(ModulationModel& model)
     for (auto* button : {&on_, &colour_, &duplicate_, &move_}) {
         button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
-        lfo_settings_.addAndMakeVisible(*button);
+        modulator_header_.addAndMakeVisible(*button);
     }
-    lfo_settings_.addAndMakeVisible(lfo_name_);
-    lfo_settings_.addAndMakeVisible(trace_);
+    modulator_header_.addAndMakeVisible(lfo_name_);
+    modulator_header_.addAndMakeVisible(trace_);
+    addChildComponent(modulator_header_);
     addChildComponent(lfo_settings_);
+    make_envelope_settings();
+    addChildComponent(envelope_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
         view->setViewedComponent(list, false);
@@ -369,6 +425,121 @@ ModulationView::ModulationView(ModulationModel& model)
     }
     refresh();
     startTimerHz(refreshes_per_second);
+}
+
+void ModulationView::make_envelope_settings()
+{
+    mode_.setTitle("Mode");
+    for (const auto& word : engine::envelope_mode_words) {
+        mode_.addItem(ModulationModel::mode_name(word.value), mode_.getNumItems() + 1);
+    }
+    mode_.setTooltip("Mode: Held waits at the sustain level until it is let go, Once goes "
+                     "through every other stage, Loop repeats its attack, hold and decay");
+    mode_.setMouseClickGrabsKeyboardFocus(false);
+    mode_.on_choice = [this] {
+        const auto index = static_cast<std::size_t>(mode_.getSelectedItemIndex());
+        edit_envelope([&](const auto& envelope) {
+            return model_.set_envelope_mode(envelope.target, envelope.id,
+                                            engine::envelope_mode_words.at(index).value);
+        });
+    };
+    trigger_.setTitle("Trigger");
+    trigger_.setTooltip("Trigger: what starts it, and holds it until it lets go");
+    trigger_.setMouseClickGrabsKeyboardFocus(false);
+    trigger_.on_choice = [this] {
+        const int index = trigger_.getSelectedItemIndex();
+        edit_envelope([&](const auto& envelope) {
+            if (index < 0 || static_cast<std::size_t>(index) >= envelope.triggers.size()) {
+                return std::string{};
+            }
+            return model_.set_trigger(envelope.target, envelope.id,
+                                      envelope.triggers[static_cast<std::size_t>(index)].trigger);
+        });
+    };
+    press_.setTooltip("Starts the envelope, and holds it until this is let go, whatever its "
+                      "trigger");
+    // Held while the mouse holds it; a click from the keyboard or a screen reader
+    // is a press let go at once.
+    press_.onStateChange = [this] {
+        const bool down = press_.isDown();
+        if (down && !pressed_) {
+            if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
+                pressed_ = std::pair{envelope->target, envelope->id};
+                done(model_.press(envelope->target, envelope->id, true));
+            }
+        } else if (!down && pressed_) {
+            const auto [target, id] = *pressed_;
+            pressed_.reset();
+            let_go_ = true;
+            done(model_.press(target, id, false));
+        }
+    };
+    press_.onClick = [this] {
+        if (std::exchange(let_go_, false)) {
+            return;
+        }
+        edit_envelope([&](const auto& envelope) {
+            std::string said = model_.press(envelope.target, envelope.id, true);
+            return said.empty() ? model_.press(envelope.target, envelope.id, false) : said;
+        });
+    };
+    from_zero_.setTooltip("Started again, it rises from 0 rather than from where it is");
+    from_zero_.onClick = [this] {
+        edit_envelope([&](const auto& envelope) {
+            return model_.set_envelope_from_zero(envelope.target, envelope.id,
+                                                 !envelope.settings().from_zero);
+        });
+    };
+    legato_.setTooltip("Notes that overlap start it once, with the first, and let it go with "
+                       "the last");
+    legato_.onClick = [this] {
+        edit_envelope([&](const auto& envelope) {
+            return model_.set_envelope_legato(envelope.target, envelope.id,
+                                              !envelope.settings().legato);
+        });
+    };
+    for (auto* button : {&press_, &from_zero_, &legato_}) {
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(*button);
+    }
+    envelope_settings_.addAndMakeVisible(press_);
+    // Beside its name: there is room there.
+    modulator_header_.addChildComponent(from_zero_);
+    modulator_header_.addChildComponent(legato_);
+    envelope_settings_.addAndMakeVisible(mode_);
+    envelope_settings_.addAndMakeVisible(trigger_);
+    for (const auto setting : ModulationModel::envelope_settings) {
+        EnvelopeControl& control =
+            *envelope_controls_.emplace_back(std::make_unique<EnvelopeControl>(setting));
+        const juce::String name = ModulationModel::envelope_setting_name(setting);
+        control.label.setText(name, juce::dontSendNotification);
+        ValueSlider& slider = control.slider;
+        slider.setTitle(name);
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        slider.setTooltip(tooltip(setting));
+        slider.onValueChange = [this, setting, &slider] {
+            edit_envelope([&](const auto& envelope) {
+                return model_.set_envelope(envelope.target, envelope.id, setting,
+                                           slider.getValue(), slider.gesture());
+            });
+        };
+        control.modulated.now.setTitle(name + " now");
+        control.modulated.now.setJustificationType(juce::Justification::centredRight);
+        control.modulated.map.setTitle("Map " + name);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setTooltip("Modulates this setting with the Source picked");
+        keep_focus_away(control.modulated.map);
+        control.modulated.map.onClick = [this, setting] {
+            if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
+                done(model_.click_envelope_setting(envelope->id, setting));
+            }
+        };
+        envelope_settings_.addAndMakeVisible(control.label);
+        envelope_settings_.addAndMakeVisible(slider);
+        envelope_settings_.addChildComponent(control.modulated.now);
+        envelope_settings_.addChildComponent(control.modulated.map); // over the slider
+    }
 }
 
 ModulationView::~ModulationView()
@@ -412,6 +583,9 @@ void ModulationView::refresh()
         // Each has another control for the rate.
         structure += lfo.settings().synced ? "s" : lfo.settings().on_times_ten() ? "t" : "";
     }
+    for (const auto& envelope : view_.envelopes) {
+        structure += ",e" + std::to_string(static_cast<std::uint64_t>(envelope.id));
+    }
     if (!view_.voices.empty()) {
         structure += ",v"
                      + std::to_string(static_cast<std::uint64_t>(view_.voices[0].source.device))
@@ -433,9 +607,9 @@ void ModulationView::refresh()
 }
 
 ModulationView::SourceRow& ModulationView::add_source(const engine::ModulationSource& source,
-                                                      const engine::Lfo* lfo)
+                                                      const engine::Modulator* modulator)
 {
-    SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source, lfo));
+    SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source, modulator));
     row.name.onClick = [this, source] {
         model_.select(source);
         triggerAsyncUpdate();
@@ -458,7 +632,7 @@ void ModulationView::rebuild()
     sources_.clear();
     amounts_.clear();
     for (const auto& lfo : view_.lfos) {
-        SourceRow& row = add_source(lfo.id, &lfo.settings());
+        SourceRow& row = add_source(lfo.id, &lfo.modulator);
         if (row.rate) {
             row.rate->onValueChange = [this, target = lfo.target, id = lfo.id,
                                        &slider = *row.rate] {
@@ -475,6 +649,14 @@ void ModulationView::rebuild()
         row.remove->onClick = [this, target = lfo.target, id = lfo.id] {
             done(model_.remove_lfo(target, id));
         };
+        source_list_.addAndMakeVisible(*row.remove);
+    }
+    for (const auto& envelope : view_.envelopes) {
+        SourceRow& row = add_source(envelope.id, &envelope.modulator);
+        row.remove->onClick = [this, target = envelope.target, id = envelope.id] {
+            done(model_.remove_modulator(target, id));
+        };
+        source_list_.addAndMakeVisible(*row.trigger);
         source_list_.addAndMakeVisible(*row.remove);
     }
     for (const auto& voice : view_.voices) {
@@ -549,6 +731,25 @@ const ModulationModel::LfoView* ModulationView::selected_lfo() const
     return found == view_.lfos.end() ? nullptr : &*found;
 }
 
+const ModulationModel::EnvelopeView* ModulationView::selected_envelope() const
+{
+    const auto found = std::ranges::find_if(view_.envelopes, [this](const auto& envelope) {
+        return view_.selected == engine::ModulationSource{envelope.id};
+    });
+    return found == view_.envelopes.end() ? nullptr : &*found;
+}
+
+std::optional<ModulationView::SelectedModulator> ModulationView::selected_modulator() const
+{
+    if (const ModulationModel::LfoView* const lfo = selected_lfo()) {
+        return SelectedModulator{lfo->target, lfo->id, &lfo->modulator};
+    }
+    if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
+        return SelectedModulator{envelope->target, envelope->id, &envelope->modulator};
+    }
+    return std::nullopt;
+}
+
 template <class Edit>
 void ModulationView::edit_lfo(Edit&& edit)
 {
@@ -557,14 +758,32 @@ void ModulationView::edit_lfo(Edit&& edit)
     }
 }
 
-bool ModulationView::show_lfo()
+template <class Edit>
+void ModulationView::edit_envelope(Edit&& edit)
 {
-    const ModulationModel::LfoView* const lfo = selected_lfo();
-    if (lfo == nullptr) {
+    if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
+        done(std::forward<Edit>(edit)(*envelope));
+    }
+}
+
+template <class Edit>
+void ModulationView::edit_modulator(Edit&& edit)
+{
+    if (const auto selected = selected_modulator()) {
+        done(std::forward<Edit>(edit)(*selected));
+    }
+}
+
+bool ModulationView::show_modulator()
+{
+    const auto selected = selected_modulator();
+    if (!selected) {
         trace_.follow(std::nullopt, {});
         return false;
     }
-    const engine::Modulator& modulator = lfo->modulator;
+    const engine::Modulator& modulator = *selected->modulator;
+    const juce::String kind = engine::modulator_kind_name(modulator.kind);
+    lfo_name_.setTitle(kind + " name");
     if (!lfo_name_.isBeingEdited()) {
         lfo_name_.setText(juce::String::fromUTF8(modulator.name.c_str()),
                           juce::dontSendNotification);
@@ -573,7 +792,61 @@ bool ModulationView::show_lfo()
     const juce::Colour colour = modulator.colour ? juce_colour(*modulator.colour)
                                                  : juce::Colours::darkcyan.brighter(0.4f);
     colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
-    trace_.follow(lfo->id, modulator.on ? colour : colour.withSaturation(0.0f));
+    trace_.follow(selected->id, modulator.on ? colour : colour.withSaturation(0.0f));
+    return show_lfo() || show_envelope();
+}
+
+bool ModulationView::show_envelope()
+{
+    const ModulationModel::EnvelopeView* const envelope = selected_envelope();
+    if (envelope == nullptr) {
+        return false;
+    }
+    const engine::Envelope& settings = envelope->settings();
+    const auto mode = std::ranges::find(engine::envelope_mode_words, settings.mode,
+                                        &engine::SettingWord<engine::EnvelopeMode>::value);
+    mode_.follow(static_cast<int>(mode - engine::envelope_mode_words.begin()) + 1);
+    juce::StringArray triggers;
+    int chosen = 0;
+    for (const auto& choice : envelope->triggers) {
+        triggers.add(juce::String::fromUTF8(choice.name.c_str()));
+        if (choice.trigger == envelope->modulator.trigger) {
+            chosen = triggers.size();
+        }
+    }
+    (void)trigger_.offer(triggers, chosen);
+    from_zero_.setToggleState(settings.from_zero, juce::dontSendNotification);
+    legato_.setToggleState(settings.legato, juce::dontSendNotification);
+    // Its own settings are no Destination for it.
+    const bool mappable = view_.mapping.has_value()
+                          && *view_.mapping != engine::ModulationSource{envelope->id};
+    bool relaid = false;
+    for (std::size_t n = 0; n < envelope_controls_.size(); ++n) {
+        EnvelopeControl& control = *envelope_controls_[n];
+        control.slider.follow(
+            ModulationModel::envelope_control_value(envelope->modulator, control.setting));
+        const bool moved = control.modulated.show(
+            control.slider, envelope->modulation[n],
+            [&control](double value) {
+                return control.slider.getTextFromValue(
+                    ModulationModel::envelope_control_from_setting(control.setting, value));
+            },
+            mappable);
+        if (!envelope->modulation[n].driven) {
+            control.slider.setEnabled(true);
+        }
+        relaid = relaid || moved;
+    }
+    return relaid;
+}
+
+bool ModulationView::show_lfo()
+{
+    const ModulationModel::LfoView* const lfo = selected_lfo();
+    if (lfo == nullptr) {
+        return false;
+    }
+    const engine::Modulator& modulator = lfo->modulator;
     const engine::Lfo& settings = lfo->settings();
     const auto waveform = std::ranges::find(engine::lfo_waveform_words, settings.waveform,
                                             &engine::SettingWord<engine::LfoWaveform>::value);
@@ -610,8 +883,8 @@ bool ModulationView::show_lfo()
 
 void ModulationView::show_colour_menu()
 {
-    const ModulationModel::LfoView* const lfo = selected_lfo();
-    if (lfo == nullptr) {
+    const auto lfo = selected_modulator();
+    if (!lfo) {
         return;
     }
     juce::Component::SafePointer<ModulationView> self(this);
@@ -622,12 +895,12 @@ void ModulationView::show_colour_menu()
         }
     };
     juce::PopupMenu menu;
-    menu.addItem("Default", true, !lfo->modulator.colour.has_value(),
+    menu.addItem("Default", true, !lfo->modulator->colour.has_value(),
                  [choose] { choose(std::nullopt); });
     for (const NamedColour& named : colour_choices()) {
         juce::PopupMenu::Item item(juce::String(named.name));
         item.setColour(juce_colour(named.colour))
-            .setTicked(lfo->modulator.colour == named.colour)
+            .setTicked(lfo->modulator->colour == named.colour)
             .setAction([choose, colour = named.colour] { choose(colour); });
         menu.addItem(item);
     }
@@ -636,8 +909,8 @@ void ModulationView::show_colour_menu()
 
 void ModulationView::show_duplicate_menu()
 {
-    const ModulationModel::LfoView* const lfo = selected_lfo();
-    if (lfo == nullptr) {
+    const auto lfo = selected_modulator();
+    if (!lfo) {
         return;
     }
     juce::Component::SafePointer<ModulationView> self(this);
@@ -656,8 +929,8 @@ void ModulationView::show_duplicate_menu()
 
 void ModulationView::show_move_menu()
 {
-    const ModulationModel::LfoView* const lfo = selected_lfo();
-    if (lfo == nullptr) {
+    const auto lfo = selected_modulator();
+    if (!lfo) {
         return;
     }
     juce::Component::SafePointer<ModulationView> self(this);
@@ -690,20 +963,32 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
     row.map.setTitle("Map " + title);
     if (row.remove) {
         row.remove->setTitle("Remove " + title);
-        (row.rate ? static_cast<juce::Component&>(*row.rate) : *row.cycle)
-            .setTitle(title + " rate");
+        if (row.trigger) {
+            row.trigger->setTitle(title + " trigger");
+        } else {
+            (row.rate ? static_cast<juce::Component&>(*row.rate) : *row.cycle)
+                .setTitle(title + " rate");
+        }
     }
     row.name.setToggleState(view_.selected == row.source, juce::dontSendNotification);
     if (const auto* id = std::get_if<engine::ModulatorId>(&row.source)) {
+        const engine::Modulator* modulator = nullptr;
         const auto lfo = std::ranges::find(view_.lfos, *id, &ModulationModel::LfoView::id);
+        const auto envelope =
+            std::ranges::find(view_.envelopes, *id, &ModulationModel::EnvelopeView::id);
         if (lfo != view_.lfos.end()) {
+            modulator = &lfo->modulator;
+        } else if (envelope != view_.envelopes.end()) {
+            modulator = &envelope->modulator;
+        }
+        if (modulator != nullptr) {
             // Its colour, and dimmed while it is off.
-            const auto& colour = lfo->modulator.colour;
+            const auto& colour = modulator->colour;
             row.name.setColour(juce::TextButton::buttonColourId,
                                colour ? juce_colour(*colour).withAlpha(0.5f)
                                       : getLookAndFeel().findColour(
                                             juce::TextButton::buttonColourId));
-            row.name.setAlpha(lfo->modulator.on ? 1.0f : 0.5f);
+            row.name.setAlpha(modulator->on ? 1.0f : 0.5f);
         }
     }
     const bool picked = view_.mapping == row.source;
@@ -729,6 +1014,7 @@ void ModulationView::show_touched()
 void ModulationView::show_values()
 {
     add_track_lfo_.setEnabled(view_.track.has_value());
+    add_track_envelope_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
     show_touched();
     // The rows were built for these lists (refresh()).
@@ -744,11 +1030,20 @@ void ModulationView::show_values()
                 static_cast<int>(cycle - engine::lfo_cycle_words.begin()) + 1);
         }
     }
+    const std::size_t lfos = view_.lfos.size();
+    for (std::size_t n = 0; n < view_.envelopes.size(); ++n) {
+        const auto& envelope = view_.envelopes[n];
+        SourceRow& row = *sources_[lfos + n];
+        show_source(row, envelope.name);
+        row.trigger->setText(juce::String::fromUTF8(envelope.trigger_name.c_str()),
+                             juce::dontSendNotification);
+    }
+    const std::size_t modulators = lfos + view_.envelopes.size();
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
-        show_source(*sources_[view_.lfos.size() + n], view_.voices[n].name);
+        show_source(*sources_[modulators + n], view_.voices[n].name);
     }
     // A row or a setting has made or lost room for a value moving.
-    bool relaid = show_lfo();
+    bool relaid = show_modulator();
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
@@ -846,6 +1141,11 @@ void ModulationView::resized()
     header.removeFromRight(4);
     add_project_lfo_.setBounds(header.removeFromRight(100));
     title_.setBounds(header);
+    left.removeFromTop(row_gap);
+    header = left.removeFromTop(title_height);
+    add_track_envelope_.setBounds(header.removeFromRight(120));
+    header.removeFromRight(4);
+    add_project_envelope_.setBounds(header.removeFromRight(130));
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
     if (touched_.isVisible()) {
@@ -854,43 +1154,64 @@ void ModulationView::resized()
             std::min(touched_width, panel_header.getWidth() / 2)));
     }
     panel_title_.setBounds(panel_header);
-    lfo_settings_.setVisible(selected_lfo() != nullptr);
-    if (lfo_settings_.isVisible()) {
-        area.removeFromTop(row_gap);
-        lfo_settings_.setBounds(area.removeFromTop(3 * row_height + 2 * row_gap));
-        auto lines = lfo_settings_.getLocalBounds();
+    const bool lfo = selected_lfo() != nullptr;
+    const bool envelope = selected_envelope() != nullptr;
+    modulator_header_.setVisible(lfo || envelope);
+    lfo_settings_.setVisible(lfo);
+    envelope_settings_.setVisible(envelope);
+    from_zero_.setVisible(envelope);
+    legato_.setVisible(envelope);
+    if (modulator_header_.isVisible()) {
         // Its name and what can be done with it, then its output.
-        auto top = lines.removeFromTop(row_height);
-        lines.removeFromTop(row_gap);
+        area.removeFromTop(row_gap);
+        modulator_header_.setBounds(area.removeFromTop(row_height));
+        auto top = modulator_header_.getLocalBounds();
         lfo_name_.setBounds(top.removeFromLeft(110));
-        for (auto [button, width] : {std::pair{&on_, 40}, std::pair{&colour_, 60},
-                                     std::pair{&duplicate_, 76}, std::pair{&move_, 68}}) {
-            top.removeFromLeft(row_gap);
-            button->setBounds(top.removeFromLeft(width));
+        for (auto [button, width] :
+             {std::pair{&on_, 40}, std::pair{&colour_, 60}, std::pair{&duplicate_, 76},
+              std::pair{&move_, 68}, std::pair{&from_zero_, 72}, std::pair{&legato_, 60}}) {
+            if (button->isVisible()) {
+                top.removeFromLeft(row_gap);
+                button->setBounds(top.removeFromLeft(width));
+            }
         }
         top.removeFromLeft(row_gap);
         trace_.setBounds(top);
-        // Two lines, with a button or a list before the sliders of each.
-        constexpr std::size_t columns = 4;
+    }
+    // Lines of sliders, with a button or a list before those of each.
+    constexpr std::size_t columns = 4;
+    const auto lay_out_line = [](juce::Rectangle<int>& lines, juce::Component& first,
+                                 int first_width) {
+        auto line = lines.removeFromTop(row_height);
+        lines.removeFromTop(row_gap);
+        first.setBounds(line.removeFromLeft(first_width));
+        line.removeFromLeft(row_gap);
+        return line;
+    };
+    const auto lay_out_control = [](juce::Rectangle<int> cell, juce::Label& label,
+                                    ValueSlider& slider, ModulatedControl& modulated) {
+        label.setBounds(cell.removeFromLeft(label_width));
+        if (modulated.now.isVisible()) {
+            modulated.now.setBounds(cell.removeFromRight(curve_box_width));
+        }
+        slider.setBounds(cell);
+        modulated.map.setBounds(cell);
+    };
+    if (lfo) {
+        area.removeFromTop(row_gap);
+        lfo_settings_.setBounds(area.removeFromTop(2 * row_height + row_gap));
+        auto lines = lfo_settings_.getLocalBounds();
         juce::Rectangle<int> line;
         int column_width = 0;
         for (std::size_t n = 0; n < lfo_controls_.size(); ++n) {
             if (n % columns == 0) {
-                line = lines.removeFromTop(row_height);
-                lines.removeFromTop(row_gap);
-                juce::Component& first = n == 0 ? static_cast<juce::Component&>(waveform_) : hold_;
-                first.setBounds(line.removeFromLeft(110));
-                line.removeFromLeft(row_gap);
+                line = lay_out_line(lines,
+                                    n == 0 ? static_cast<juce::Component&>(waveform_) : hold_, 110);
                 column_width = line.getWidth() / static_cast<int>(columns);
             }
-            auto cell = line.removeFromLeft(column_width);
             LfoControl& control = *lfo_controls_[n];
-            control.label.setBounds(cell.removeFromLeft(label_width));
-            if (control.modulated.now.isVisible()) {
-                control.modulated.now.setBounds(cell.removeFromRight(curve_box_width));
-            }
-            control.slider.setBounds(cell);
-            control.modulated.map.setBounds(cell);
+            lay_out_control(line.removeFromLeft(column_width), control.label, control.slider,
+                            control.modulated);
         }
         // Where the next control would be.
         line.removeFromLeft(row_gap);
@@ -898,6 +1219,25 @@ void ModulationView::resized()
         retrigger_.setBounds(line.removeFromLeft(width * 2 / 5).withTrimmedRight(row_gap));
         sync_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
         times_ten_.setBounds(line);
+    }
+    if (envelope) {
+        area.removeFromTop(row_gap);
+        envelope_settings_.setBounds(area.removeFromTop(3 * row_height + 2 * row_gap));
+        auto lines = envelope_settings_.getLocalBounds();
+        juce::Rectangle<int> line;
+        int column_width = 0;
+        for (std::size_t n = 0; n < envelope_controls_.size(); ++n) {
+            if (n % columns == 0) {
+                juce::Component& first = n == 0                 ? static_cast<juce::Component&>(mode_)
+                                         : n == columns ? static_cast<juce::Component&>(trigger_)
+                                                        : press_;
+                line = lay_out_line(lines, first, 140);
+                column_width = line.getWidth() / static_cast<int>(columns);
+            }
+            EnvelopeControl& control = *envelope_controls_[n];
+            lay_out_control(line.removeFromLeft(column_width), control.label, control.slider,
+                            control.modulated);
+        }
     }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its
@@ -920,7 +1260,10 @@ void ModulationView::resized()
         line.removeFromRight(4);
         row->name.setBounds(line.removeFromLeft(130));
         line.removeFromLeft(4);
-        if (row->remove) {
+        if (row->trigger) {
+            row->trigger->setBounds(line);
+            row->remove->setBounds(end);
+        } else if (row->remove) {
             (row->rate ? static_cast<juce::Component&>(*row->rate) : *row->cycle).setBounds(line);
             row->remove->setBounds(end);
         }
