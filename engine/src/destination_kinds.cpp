@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/destination_kinds.hpp>
+
+#include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/plugin_host.hpp>
+#include <evenflow/engine/plugin_parameters.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <type_traits>
+#include <variant>
+
+namespace evenflow::engine {
+
+namespace {
+
+// One entry per kind, each with the same members:
+//
+//   key                  its key in the project file
+//   exists(project, d)   whether it is in the Project and can be modulated there
+//   copied(d, copies)    what it is on the copy, or none
+//   in_decibels(project, d)
+//   refusal(project, d, end)
+//   reach(project, surroundings, d)
+template <typename Kind>
+struct Entry;
+
+template <typename Id>
+std::optional<Id> copy_of(std::span<const std::pair<Id, Id>> copies, Id original)
+{
+    const auto found = std::ranges::find(copies, original, &std::pair<Id, Id>::first);
+    return found == copies.end() ? std::nullopt : std::optional<Id>(found->second);
+}
+
+const Track* track_of(const Project& project, TrackId id) noexcept
+{
+    const auto& tracks = project.tracks();
+    const auto found = std::ranges::find(tracks, id, &Track::id);
+    return found == tracks.end() ? nullptr : &*found;
+}
+
+template <typename Kind>
+const Kind* device_of(const Project& project, DeviceId id) noexcept
+{
+    for (const Track& track : project.tracks()) {
+        if (const Device* const device = track.device(id)) {
+            return std::get_if<Kind>(device);
+        }
+    }
+    return nullptr;
+}
+
+std::optional<std::string> unless(bool fine, const char* refusal)
+{
+    return fine ? std::nullopt : std::optional<std::string>(refusal);
+}
+
+// A number, not NaN or infinite.
+std::optional<std::string> finite(double end)
+{
+    return unless(std::isfinite(end), "a Range mapping's ends are numbers");
+}
+
+// The kinds that are a value of a track: its volume, pan and mute.
+template <typename Kind>
+struct OfTrack {
+    static bool exists(const Project& project, const Kind& kind) noexcept
+    {
+        return track_of(project, kind.track) != nullptr;
+    }
+
+    static std::optional<Kind> copied(const Kind& kind, const DestinationCopies& copies)
+    {
+        const auto track = copy_of(copies.tracks, kind.track);
+        return track ? std::optional<Kind>(Kind{*track}) : std::nullopt;
+    }
+};
+
+template <>
+struct Entry<TrackVolumeDestination> : OfTrack<TrackVolumeDestination> {
+    static constexpr std::string_view key = "track_volume";
+
+    static bool in_decibels(const Project&, const TrackVolumeDestination&) noexcept
+    {
+        return true;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const TrackVolumeDestination&,
+                                              double end)
+    {
+        return unless(end <= MixerStrip::max_volume_db, "a volume is at most +6 dB");
+    }
+
+    // The Project takes a louder end as the loudest (MIX-1); a document is refused.
+    static double kept(double end) noexcept { return std::min(end, MixerStrip::max_volume_db); }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const TrackVolumeDestination& volume)
+    {
+        const Track* const track = track_of(project, volume.track);
+        return DestinationReach{DestinationRange::volume(),
+                                track != nullptr ? track->mixer.volume_db : 0.0};
+    }
+};
+
+template <>
+struct Entry<TrackPanDestination> : OfTrack<TrackPanDestination> {
+    static constexpr std::string_view key = "track_pan";
+
+    static bool in_decibels(const Project&, const TrackPanDestination&) noexcept { return false; }
+
+    static std::optional<std::string> refusal(const Project&, const TrackPanDestination&,
+                                              double end)
+    {
+        return unless(end >= MixerStrip::min_pan && end <= MixerStrip::max_pan,
+                      "a pan is from -1 to +1");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const TrackPanDestination& pan)
+    {
+        const Track* const track = track_of(project, pan.track);
+        return DestinationReach{DestinationRange::pan(),
+                                track != nullptr ? track->mixer.pan : 0.0};
+    }
+};
+
+template <>
+struct Entry<TrackMuteDestination> : OfTrack<TrackMuteDestination> {
+    static constexpr std::string_view key = "track_mute";
+
+    static bool in_decibels(const Project&, const TrackMuteDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const TrackMuteDestination&,
+                                              double end)
+    {
+        return unless(end >= 0.0 && end <= 1.0, "a mute's range is within 0 and 1");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const TrackMuteDestination& mute)
+    {
+        const Track* const track = track_of(project, mute.track);
+        return DestinationReach{DestinationRange::mute(),
+                                track != nullptr && track->mixer.mute ? 1.0 : 0.0};
+    }
+};
+
+template <>
+struct Entry<SendLevelDestination> {
+    static constexpr std::string_view key = "send_level";
+
+    static bool exists(const Project& project, const SendLevelDestination& send) noexcept
+    {
+        const Track* const track = track_of(project, send.track);
+        return track != nullptr && std::ranges::count(track->sends, send.to, &Send::to) > 0;
+    }
+
+    // It goes to the same Return, also where that is what is copied.
+    static std::optional<SendLevelDestination> copied(const SendLevelDestination& send,
+                                                      const DestinationCopies& copies)
+    {
+        const auto track = copy_of(copies.tracks, send.track);
+        return track ? std::optional<SendLevelDestination>(
+                           SendLevelDestination{.track = *track, .to = send.to})
+                     : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const SendLevelDestination&) noexcept
+    {
+        return true;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const SendLevelDestination&,
+                                              double end)
+    {
+        return unless(end <= Send::max_level_db, "a Send's level is at most 0 dB");
+    }
+
+    static double kept(double end) noexcept { return std::min(end, Send::max_level_db); }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const SendLevelDestination& send)
+    {
+        return DestinationReach{DestinationRange::send_level(),
+                                exists(project, send)
+                                    ? project.send(send.track, send.to).level_db
+                                    : -std::numeric_limits<double>::infinity()};
+    }
+};
+
+template <>
+struct Entry<CvLevelDestination> {
+    static constexpr std::string_view key = "cv_level";
+
+    static bool exists(const Project& project, const CvLevelDestination& level) noexcept
+    {
+        return device_of<CvLevelDevice>(project, level.device) != nullptr;
+    }
+
+    static std::optional<CvLevelDestination> copied(const CvLevelDestination& level,
+                                                    const DestinationCopies& copies)
+    {
+        const auto device = copy_of(copies.devices, level.device);
+        return device ? std::optional<CvLevelDestination>(CvLevelDestination{*device})
+                      : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const CvLevelDestination&) noexcept { return false; }
+
+    // Its CV output's span may change after, so that does not limit it.
+    static std::optional<std::string> refusal(const Project&, const CvLevelDestination&,
+                                              double end)
+    {
+        return finite(end);
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings& surroundings,
+                                                 const CvLevelDestination& level)
+    {
+        const auto* const device = device_of<CvLevelDevice>(project, level.device);
+        const double span = surroundings.cv_span && device != nullptr
+                                ? surroundings.cv_span(device->output)
+                                : default_cv_span_volts;
+        return DestinationReach{DestinationRange::cv_level(span),
+                                device != nullptr ? device->level_volts : 0.0};
+    }
+};
+
+template <>
+struct Entry<AmountDestination> {
+    static constexpr std::string_view key = "amount";
+
+    static const ModulationAmount* amount_of(const Project& project, AmountId id) noexcept
+    {
+        const auto& amounts = project.amounts();
+        const auto found = std::ranges::find(amounts, id, &ModulationAmount::id);
+        return found == amounts.end() ? nullptr : &*found;
+    }
+
+    static bool exists(const Project& project, const AmountDestination& strength) noexcept
+    {
+        return amount_of(project, strength.amount) != nullptr;
+    }
+
+    static std::optional<AmountDestination> copied(const AmountDestination& strength,
+                                                   const DestinationCopies& copies)
+    {
+        const auto amount = copy_of(copies.amounts, strength.amount);
+        return amount ? std::optional<AmountDestination>(AmountDestination{*amount})
+                      : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const AmountDestination&) noexcept { return false; }
+
+    static std::optional<std::string> refusal(const Project&, const AmountDestination&,
+                                              double end)
+    {
+        return unless(end >= ModulationAmount::min_strength
+                          && end <= ModulationAmount::max_strength,
+                      "an Amount's strength is from -100 % to +100 %");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const AmountDestination& strength)
+    {
+        const ModulationAmount* const amount = amount_of(project, strength.amount);
+        return DestinationReach{DestinationRange::strength(),
+                                amount != nullptr ? amount->strength : 0.0};
+    }
+};
+
+// The plugin alone knows its parameters, and it may not be installed here: the
+// Project holds any parameter of a plugin it has.
+template <>
+struct Entry<PluginParameterDestination> {
+    static constexpr std::string_view key = "plugin_parameter";
+
+    static bool exists(const Project& project, const PluginParameterDestination& moved) noexcept
+    {
+        const Track* const track = project.track_with(moved.device);
+        return track != nullptr && track->device<PluginDevice>(moved.device) != nullptr;
+    }
+
+    static std::optional<PluginParameterDestination>
+    copied(const PluginParameterDestination& moved, const DestinationCopies& copies)
+    {
+        const auto device = copy_of(copies.devices, moved.device);
+        return device ? std::optional<PluginParameterDestination>(
+                            PluginParameterDestination{*device, moved.parameter})
+                      : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const PluginParameterDestination&) noexcept
+    {
+        return false;
+    }
+
+    // The plugin may have changed its range by the time it is loaded.
+    static std::optional<std::string> refusal(const Project&, const PluginParameterDestination&,
+                                              double end)
+    {
+        return finite(end);
+    }
+
+    static std::optional<DestinationReach> reach(const Project&,
+                                                 const DestinationSurroundings& surroundings,
+                                                 const PluginParameterDestination& moved)
+    {
+        const auto parameter = surroundings.plugins != nullptr
+                                   ? surroundings.plugins->parameter(moved.device,
+                                                                     moved.parameter)
+                                   : std::nullopt;
+        if (!parameter || !is_destination(*parameter)) {
+            return std::nullopt;
+        }
+        return DestinationReach{destination_range(*parameter), parameter->value};
+    }
+};
+
+template <>
+struct Entry<VoicePitchDestination> {
+    static constexpr std::string_view key = "voice_pitch";
+
+    static bool exists(const Project& project, const VoicePitchDestination& pitch) noexcept
+    {
+        const auto* const device = device_of<PitchGateDevice>(project, pitch.device);
+        return device != nullptr && pitch.voice < device->voices.size();
+    }
+
+    static std::optional<VoicePitchDestination> copied(const VoicePitchDestination& pitch,
+                                                       const DestinationCopies& copies)
+    {
+        const auto device = copy_of(copies.devices, pitch.device);
+        return device ? std::optional<VoicePitchDestination>(
+                            VoicePitchDestination{*device, pitch.voice})
+                      : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const VoicePitchDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const VoicePitchDestination&,
+                                              double end)
+    {
+        return unless(std::abs(end) <= VoicePitchDestination::max_semitones,
+                      "modulation moves a voice's pitch by up to 12 semitones");
+    }
+
+    // What is added to the notes, which nothing else sets: its Base Value is 0.
+    static std::optional<DestinationReach> reach(const Project&, const DestinationSurroundings&,
+                                                 const VoicePitchDestination&)
+    {
+        return DestinationReach{DestinationRange::voice_pitch(), 0.0};
+    }
+};
+
+// Only the settings that its table marks as modulated.
+template <>
+struct Entry<EffectSettingDestination> {
+    static constexpr std::string_view key = "effect_setting";
+
+    static bool exists(const Project& project, const EffectSettingDestination& set) noexcept
+    {
+        const EffectSetting* const setting = project.effect_setting(set);
+        return setting != nullptr && setting->modulated;
+    }
+
+    static std::optional<EffectSettingDestination> copied(const EffectSettingDestination& set,
+                                                          const DestinationCopies& copies)
+    {
+        const auto device = copy_of(copies.devices, set.device);
+        return device ? std::optional<EffectSettingDestination>(
+                            EffectSettingDestination{*device, set.setting})
+                      : std::nullopt;
+    }
+
+    static bool in_decibels(const Project& project, const EffectSettingDestination& set) noexcept
+    {
+        const EffectSetting* const setting = project.effect_setting(set);
+        return setting != nullptr && setting->type == EffectSetting::Type::decibels;
+    }
+
+    static std::optional<std::string> refusal(const Project& project,
+                                              const EffectSettingDestination& set, double end)
+    {
+        const EffectSetting* const setting = project.effect_setting(set);
+        return setting != nullptr ? setting->range_end_refusal(end)
+                                  : std::optional<std::string>("there is no such setting");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const EffectSettingDestination& set)
+    {
+        const EffectSetting* const setting = project.effect_setting(set);
+        const Track* const track = project.track_with(set.device);
+        const auto* const device =
+            track != nullptr ? track->device<EffectDevice>(set.device) : nullptr;
+        if (setting == nullptr || device == nullptr) {
+            return std::nullopt;
+        }
+        return DestinationReach{setting->range(), device->values[set.setting]};
+    }
+};
+
+template <typename Kind>
+using EntryOf = Entry<std::remove_cvref_t<Kind>>;
+
+template <typename Alternatives>
+struct Keys;
+
+template <typename... Kinds>
+struct Keys<std::variant<Kinds...>> {
+    static constexpr std::array<std::string_view, sizeof...(Kinds)> all{Entry<Kinds>::key...};
+};
+
+} // namespace
+
+std::string_view destination_key(const ModulationDestination& destination) noexcept
+{
+    return std::visit([](const auto& kind) { return EntryOf<decltype(kind)>::key; },
+                      destination);
+}
+
+std::span<const std::string_view> destination_keys() noexcept
+{
+    return Keys<ModulationDestination>::all;
+}
+
+bool destination_exists(const Project& project,
+                        const ModulationDestination& destination) noexcept
+{
+    return std::visit(
+        [&project](const auto& kind) { return EntryOf<decltype(kind)>::exists(project, kind); },
+        destination);
+}
+
+std::optional<ModulationDestination> copied_destination(const ModulationDestination& destination,
+                                                        const DestinationCopies& copies)
+{
+    return std::visit(
+        [&copies](const auto& kind) -> std::optional<ModulationDestination> {
+            const auto copy = EntryOf<decltype(kind)>::copied(kind, copies);
+            return copy ? std::optional<ModulationDestination>(*copy) : std::nullopt;
+        },
+        destination);
+}
+
+bool in_decibels(const Project& project, const ModulationDestination& destination) noexcept
+{
+    return std::visit(
+        [&project](const auto& kind) {
+            return EntryOf<decltype(kind)>::in_decibels(project, kind);
+        },
+        destination);
+}
+
+std::optional<std::string> range_end_refusal(const Project& project,
+                                             const ModulationDestination& destination,
+                                             double end)
+{
+    // Each is written so that it refuses a NaN too.
+    return std::visit(
+        [&](const auto& kind) { return EntryOf<decltype(kind)>::refusal(project, kind, end); },
+        destination);
+}
+
+double kept_range_end(const ModulationDestination& destination, double end) noexcept
+{
+    return std::visit(
+        [end](const auto& kind) {
+            if constexpr (requires { EntryOf<decltype(kind)>::kept(end); }) {
+                return EntryOf<decltype(kind)>::kept(end);
+            } else {
+                return end;
+            }
+        },
+        destination);
+}
+
+std::optional<DestinationReach> destination_reach(const Project& project,
+                                                  const DestinationSurroundings& surroundings,
+                                                  const ModulationDestination& destination)
+{
+    return std::visit(
+        [&](const auto& kind) {
+            return EntryOf<decltype(kind)>::reach(project, surroundings, kind);
+        },
+        destination);
+}
+
+} // namespace evenflow::engine

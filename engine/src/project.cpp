@@ -4,6 +4,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_file.hpp>
@@ -824,56 +825,9 @@ TrackId Project::duplicate_track(TrackId track)
     // original's Sources do to other tracks is not copied, so those stay as they
     // are (MOD-11).
     std::vector<std::pair<AmountId, AmountId>> copied; // likewise
-    const auto redirected =
-        [&](const ModulationDestination& destination) -> std::optional<ModulationDestination> {
-        if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
-            const auto copy = copy_among(tracks, volume->track);
-            return copy ? std::optional<ModulationDestination>(TrackVolumeDestination{*copy})
-                        : std::nullopt;
-        }
-        if (const auto* const pan = std::get_if<TrackPanDestination>(&destination)) {
-            const auto copy = copy_among(tracks, pan->track);
-            return copy ? std::optional<ModulationDestination>(TrackPanDestination{*copy})
-                        : std::nullopt;
-        }
-        if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
-            const auto copy = copy_among(tracks, mute->track);
-            return copy ? std::optional<ModulationDestination>(TrackMuteDestination{*copy})
-                        : std::nullopt;
-        }
-        // It goes to the same Return, also where that is what is copied.
-        if (const auto* const send = std::get_if<SendLevelDestination>(&destination)) {
-            const auto copy = copy_among(tracks, send->track);
-            return copy ? std::optional<ModulationDestination>(
-                              SendLevelDestination{.track = *copy, .to = send->to})
-                        : std::nullopt;
-        }
-        if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
-            const auto device = copy_among(devices, level->device);
-            return device ? std::optional<ModulationDestination>(CvLevelDestination{*device})
-                          : std::nullopt;
-        }
-        if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
-            const auto device = copy_among(devices, moved->device);
-            return device ? std::optional<ModulationDestination>(
-                                PluginParameterDestination{*device, moved->parameter})
-                          : std::nullopt;
-        }
-        if (const auto* const set = std::get_if<EffectSettingDestination>(&destination)) {
-            const auto device = copy_among(devices, set->device);
-            return device ? std::optional<ModulationDestination>(
-                                EffectSettingDestination{*device, set->setting})
-                          : std::nullopt;
-        }
-        if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
-            const auto device = copy_among(devices, pitch->device);
-            return device ? std::optional<ModulationDestination>(
-                                VoicePitchDestination{*device, pitch->voice})
-                          : std::nullopt;
-        }
-        const auto amount = copy_among(copied, std::get<AmountDestination>(destination).amount);
-        return amount ? std::optional<ModulationDestination>(AmountDestination{*amount})
-                      : std::nullopt;
+    const auto redirected = [&](const ModulationDestination& destination) {
+        return copied_destination(destination, {.tracks = tracks, .devices = devices,
+                                                .amounts = copied});
     };
     // An Amount is copied with the one whose strength it moves, which may come
     // after it: so until no more are found.
@@ -1029,45 +983,7 @@ bool Project::has(const ModulationSource& source) const noexcept
 
 bool Project::has(const ModulationDestination& destination) const noexcept
 {
-    const auto has_track = [this](TrackId track) {
-        return std::ranges::count(tracks_, track, &Track::id) > 0;
-    };
-    if (const auto* const volume = std::get_if<TrackVolumeDestination>(&destination)) {
-        return has_track(volume->track);
-    }
-    if (const auto* const pan = std::get_if<TrackPanDestination>(&destination)) {
-        return has_track(pan->track);
-    }
-    if (const auto* const mute = std::get_if<TrackMuteDestination>(&destination)) {
-        return has_track(mute->track);
-    }
-    if (const auto* const send = std::get_if<SendLevelDestination>(&destination)) {
-        return std::ranges::any_of(tracks_, [send](const Track& track) {
-            return track.id == send->track
-                   && std::ranges::count(track.sends, send->to, &Send::to) > 0;
-        });
-    }
-    if (const auto* const level = std::get_if<CvLevelDestination>(&destination)) {
-        return std::ranges::any_of(tracks_, [level](const Track& track) {
-            const Device* const device = track.device(level->device);
-            return device != nullptr && std::holds_alternative<CvLevelDevice>(*device);
-        });
-    }
-    // The plugin alone knows its parameters, and it may not be installed here.
-    if (const auto* const moved = std::get_if<PluginParameterDestination>(&destination)) {
-        const Track* const track = track_with(moved->device);
-        return track != nullptr && track->device<PluginDevice>(moved->device) != nullptr;
-    }
-    if (const auto* const set = std::get_if<EffectSettingDestination>(&destination)) {
-        const EffectSetting* const setting = effect_setting(*set);
-        return setting != nullptr && setting->modulated;
-    }
-    if (const auto* const pitch = std::get_if<VoicePitchDestination>(&destination)) {
-        return has_voice(tracks_, pitch->device, pitch->voice);
-    }
-    const auto* const amount = std::get_if<AmountDestination>(&destination);
-    return amount != nullptr
-           && std::ranges::count(amounts_, amount->amount, &ModulationAmount::id) > 0;
+    return destination_exists(*this, destination);
 }
 
 const EffectSetting* Project::effect_setting(const EffectSettingDestination& set) const noexcept
@@ -1156,37 +1072,10 @@ void Project::set_amount_strength(AmountId amount, double strength)
 void Project::set_amount_range(AmountId amount, double minimum, double maximum)
 {
     ModulationAmount& target = this->amount(amount);
-    const auto checked = [this, &target](double value) {
-        if (const auto* const set = std::get_if<EffectSettingDestination>(&target.destination)) {
-            if (const auto refused = effect_setting(*set)->range_end_refusal(value)) {
-                throw std::invalid_argument("Project: " + *refused);
-            }
-            return value;
-        }
-        if (std::holds_alternative<TrackVolumeDestination>(target.destination)) {
-            return checked_volume(value);
-        }
-        if (std::holds_alternative<SendLevelDestination>(target.destination)) {
-            return checked_level(value, Send::max_level_db);
-        }
-        if (std::holds_alternative<AmountDestination>(target.destination)) {
-            return checked_strength(value);
-        }
-        if (std::holds_alternative<TrackPanDestination>(target.destination)
-            && !(value >= MixerStrip::min_pan && value <= MixerStrip::max_pan)) {
-            throw std::invalid_argument("Project: a pan is a number from -1 to +1");
-        }
-        if (std::holds_alternative<TrackMuteDestination>(target.destination)
-            && !(value >= 0.0 && value <= 1.0)) {
-            throw std::invalid_argument("Project: a mute's range is within 0 and 1");
-        }
-        if (std::holds_alternative<VoicePitchDestination>(target.destination)
-            && !(std::abs(value) <= VoicePitchDestination::max_semitones)) {
-            throw std::invalid_argument(
-                "Project: modulation moves a voice's pitch by up to 12 semitones");
-        }
-        if (!std::isfinite(value)) {
-            throw std::invalid_argument("Project: a Range mapping's ends are numbers");
+    const auto checked = [this, &target](double end) {
+        const double value = kept_range_end(target.destination, end);
+        if (const auto refused = range_end_refusal(*this, target.destination, value)) {
+            throw std::invalid_argument("Project: " + *refused);
         }
         return value;
     };
