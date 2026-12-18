@@ -5,11 +5,8 @@
 // pre-delay, early reflections, and a tank where the tail goes round and decays,
 // then Width and Mix. It rings out when switched off (FX-6) and stops costing CPU
 // once its tail is under -120 dBFS (FX-5).
-//
-// Until a person has listened to both, it has two tanks (reverb_tanks.hpp), and
-// its Candidate setting chooses which plays.
 
-#include "reverb_tanks.hpp"
+#include "reverb_tank.hpp"
 
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -53,15 +50,12 @@ private:
         double high_cut = 20000.0;
         double width = 100.0;
         double freeze = 0.0;
-        double candidate = 0.0;
     };
 
     void load(Values& values, Settings settings, std::size_t frame) const noexcept
         EVENFLOW_REALTIME;
     // Aims everything at what `values` says, at once if `at_once`.
     void aim(const Values& values, bool at_once) noexcept EVENFLOW_REALTIME;
-    // Starts or stops each tank as the Candidate share needs it.
-    void run_tanks() noexcept EVENFLOW_REALTIME;
     void forget_sound() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double cut(std::size_t side, double input, double low_mix,
                              double high_mix) noexcept EVENFLOW_REALTIME;
@@ -87,14 +81,9 @@ private:
     double early_gain_target_ = 1.0;
     double side_gain_ = 1.0;
     double side_gain_target_ = 1.0;
-    reverb::TankSettings tank_{};
+    reverb::TankSettings tank_settings_{};
     GainRamp freeze_share_{};
-    // 0 for the network, 1 for the loop.
-    GainRamp candidate_share_{};
-    reverb::NetworkTank network_{};
-    reverb::LoopTank loop_{};
-    bool network_on_ = false;
-    bool loop_on_ = false;
+    reverb::NetworkTank tank_{};
 
     bool initialized_ = false;
     std::uint64_t now_ = 0;

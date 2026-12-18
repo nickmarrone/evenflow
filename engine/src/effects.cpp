@@ -224,11 +224,6 @@ constexpr std::array<EffectSettingChoice, DelayChange::count> delay_changes{{
     {.word = "fade", .name = "Fade"},
 }};
 
-constexpr std::array<EffectSettingChoice, ReverbCandidate::count> reverb_candidates{{
-    {.word = "network", .name = "Network"},
-    {.word = "loop", .name = "Loop"},
-}};
-
 constexpr std::array<EffectSetting, ReverbSetting::count> reverb_settings{{
     {.key = "pre_delay",
      .name = "Pre-delay",
@@ -305,12 +300,6 @@ constexpr std::array<EffectSetting, ReverbSetting::count> reverb_settings{{
      .type = EffectSetting::Type::flag,
      .ends_when_off = true},
     {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
-    {.key = "candidate",
-     .name = "Candidate",
-     .type = EffectSetting::Type::list,
-     .max = static_cast<double>(ReverbCandidate::count - 1),
-     .starts_group = true,
-     .choices = reverb_candidates},
 }};
 
 constexpr std::array<EffectSetting, DelaySetting::count> delay_settings{{

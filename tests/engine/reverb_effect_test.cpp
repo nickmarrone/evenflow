@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the reverb does to the sound (RVB-1..7, FX-4..6), measured by itself, for
-// each of its two candidate tanks (TEST-6).
+// What the reverb does to the sound (RVB-1..7, FX-4..6), measured by itself
+// (TEST-6).
 
 #include "effect_measurements.hpp"
 
@@ -40,10 +40,9 @@ using Setting = ReverbSetting;
 
 // A reverb with nothing but its tail: no pre-delay, no early reflections, all
 // wet.
-[[nodiscard]] MeasuredEffect tail_only(double rate, double candidate)
+[[nodiscard]] MeasuredEffect tail_only(double rate)
 {
     MeasuredEffect reverb(EffectKind::reverb, rate);
-    reverb.set(Setting::candidate, candidate);
     reverb.set(Setting::pre_delay, 0.0);
     reverb.set(Setting::early, -std::numeric_limits<double>::infinity());
     return reverb;
@@ -226,9 +225,6 @@ struct PartialDecay {
     return decays;
 }
 
-constexpr double network = static_cast<double>(ReverbCandidate::network);
-constexpr double loop = static_cast<double>(ReverbCandidate::loop);
-
 } // namespace
 
 TEST_CASE("The reverb comes with Evenflow, rings out and comes 30 % wet on a Return",
@@ -244,18 +240,17 @@ TEST_CASE("The reverb comes with Evenflow, rings out and comes 30 % wet on a Ret
     CHECK(type.settings[Setting::early].initial == 0.0);
     CHECK(type.settings[Setting::low_cut].initial == 20.0);
     CHECK(type.settings[Setting::high_cut].initial == 20000.0);
-    CHECK(type.settings[Setting::candidate].choices.size() == ReverbCandidate::count);
+    CHECK(type.settings.size() == Setting::count);
 }
 
 TEST_CASE("The reverb's tail falls by 60 dB at 1 kHz in Decay, within 10 %",
           "[engine][RVB-1][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     SECTION("At every rate")
     {
         for (const double rate : measured_rates) {
-            CAPTURE(candidate, rate);
-            MeasuredEffect reverb = tail_only(rate, candidate);
+            CAPTURE(rate);
+            MeasuredEffect reverb = tail_only(rate);
             const StereoSignal out = reverb.run(impulse(seconds(rate, 2.5)));
             CHECK(decay_time(octave_band(out.left, 1000.0, rate), rate) == Approx(2.0).epsilon(0.1));
             CHECK(decay_time(octave_band(out.right, 1000.0, rate), rate)
@@ -267,8 +262,8 @@ TEST_CASE("The reverb's tail falls by 60 dB at 1 kHz in Decay, within 10 %",
         const double rate = 48000.0;
         for (const double decay : {0.3, 1.0, 6.0}) {
             for (const double size : {0.0, 50.0, 100.0}) {
-                CAPTURE(candidate, decay, size);
-                MeasuredEffect reverb = tail_only(rate, candidate);
+                CAPTURE(decay, size);
+                MeasuredEffect reverb = tail_only(rate);
                 reverb.set(Setting::decay, decay);
                 reverb.set(Setting::size, size);
                 const StereoSignal out = reverb.run(impulse(seconds(rate, decay * 1.2 + 0.6)));
@@ -282,10 +277,8 @@ TEST_CASE("The reverb's tail falls by 60 dB at 1 kHz in Decay, within 10 %",
 TEST_CASE("The reverb's damping makes the lows and the highs decay faster",
           "[engine][RVB-3][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
-    MeasuredEffect damped = tail_only(rate, candidate);
+    MeasuredEffect damped = tail_only(rate);
     damped.set(Setting::damping_low, 4.0);
     damped.set(Setting::damping_low_frequency, 300.0);
     damped.set(Setting::damping_high, 4.0);
@@ -300,11 +293,8 @@ TEST_CASE("The reverb's damping makes the lows and the highs decay faster",
 TEST_CASE("A mono input comes out of the reverb as two sides that hardly correlate",
           "[engine][RVB-5][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     MeasuredEffect reverb(EffectKind::reverb, rate);
-    reverb.set(Setting::candidate, candidate);
     SECTION("An impulse")
     {
         const StereoSignal out = reverb.run(impulse(seconds(rate, 3.0)));
@@ -331,11 +321,10 @@ TEST_CASE("A mono input comes out of the reverb as two sides that hardly correla
 TEST_CASE("No partial of the reverb's tail rings on longer than Decay says",
           "[engine][RVB-7][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
     for (const double size : {0.0, 50.0, 100.0}) {
-        CAPTURE(candidate, size);
-        MeasuredEffect reverb = tail_only(rate, candidate);
+        CAPTURE(size);
+        MeasuredEffect reverb = tail_only(rate);
         reverb.set(Setting::size, size);
         reverb.set(Setting::damping_high, 1.0); // so that Decay is the same everywhere
         const StereoSignal out = reverb.run(impulse(seconds(rate, 2.0)));
@@ -355,11 +344,8 @@ TEST_CASE("No partial of the reverb's tail rings on longer than Decay says",
 
 TEST_CASE("The reverb's pre-delay holds everything back", "[engine][RVB-1][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     MeasuredEffect reverb(EffectKind::reverb, rate);
-    reverb.set(Setting::candidate, candidate);
     reverb.set(Setting::pre_delay, 100.0);
     const StereoSignal out = reverb.run(impulse(seconds(rate, 0.3)));
     const std::size_t held = seconds(rate, 0.1);
@@ -373,11 +359,9 @@ TEST_CASE("The reverb's pre-delay holds everything back", "[engine][RVB-1][TEST-
 TEST_CASE("The reverb's Early sets the level of its first reflections",
           "[engine][RVB-2][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     const auto first = [&](double early) {
-        MeasuredEffect reverb = tail_only(rate, candidate);
+        MeasuredEffect reverb = tail_only(rate);
         reverb.set(Setting::early, early);
         const StereoSignal out = reverb.run(impulse(seconds(rate, 0.1)));
         return rms(out.left, 0, seconds(rate, 0.02));
@@ -392,12 +376,9 @@ TEST_CASE("The reverb's Early sets the level of its first reflections",
 TEST_CASE("The reverb's cuts take the lows and the highs off its input",
           "[engine][RVB-4][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     const auto level = [&](double hz, std::size_t setting, double cut) {
         MeasuredEffect reverb(EffectKind::reverb, rate);
-        reverb.set(Setting::candidate, candidate);
         reverb.set(setting, cut);
         const std::vector<double> tone = sine(hz, rate, seconds(rate, 1.0), 0.5);
         const StereoSignal out = reverb.run({tone, tone});
@@ -410,14 +391,11 @@ TEST_CASE("The reverb's cuts take the lows and the highs off its input",
 
 TEST_CASE("A frozen reverb holds its tail and takes in nothing new", "[engine][RVB-6][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     const std::size_t frames = seconds(rate, 4.0);
     const std::size_t frozen_at = seconds(rate, 0.6);
     const auto render = [&](bool more) {
         MeasuredEffect reverb(EffectKind::reverb, rate);
-        reverb.set(Setting::candidate, candidate);
         reverb.set(Setting::decay, 0.5);
         reverb.move(Setting::freeze,
                     [frozen_at](std::size_t frame) { return frame >= frozen_at ? 1.0 : 0.0; });
@@ -443,11 +421,8 @@ TEST_CASE("A frozen reverb holds its tail and takes in nothing new", "[engine][R
 TEST_CASE("The reverb rings out, then costs nothing once its tail is under -120 dBFS",
           "[engine][FX-5][FX-6][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 48000.0;
-    CAPTURE(candidate);
     MeasuredEffect reverb(EffectKind::reverb, rate);
-    reverb.set(Setting::candidate, candidate);
     reverb.set(Setting::decay, 0.5);
     CHECK_FALSE(reverb.rings());
     StereoSignal out = reverb.run(impulse(seconds(rate, 0.1)));
@@ -467,7 +442,6 @@ TEST_CASE("The reverb rings out, then costs nothing once its tail is under -120 
     reverb.skip(seconds(rate, 1.0));
     const StereoSignal again = reverb.run(impulse(seconds(rate, 0.3)));
     MeasuredEffect fresh(EffectKind::reverb, rate);
-    fresh.set(Setting::candidate, candidate);
     fresh.set(Setting::decay, 0.5);
     const StereoSignal first = fresh.run(impulse(seconds(rate, 0.3)));
     CHECK(rms(again.left, 0, again.left.size())
@@ -476,30 +450,9 @@ TEST_CASE("The reverb rings out, then costs nothing once its tail is under -120 
 
 TEST_CASE("The reverb's Mix blends its input with its tail", "[engine][FX-4][TEST-6]")
 {
-    const double candidate = GENERATE(network, loop);
     const double rate = 44100.0;
-    CAPTURE(candidate);
     const std::vector<double> input = noise(11, seconds(rate, 0.5));
     MeasuredEffect dry(EffectKind::reverb, rate);
-    dry.set(Setting::candidate, candidate);
     dry.set(Setting::mix, 0.0);
     CHECK(dry.run({input, input}) == StereoSignal{input, input});
-}
-
-TEST_CASE("The reverb moves to the other candidate without a step",
-          "[engine][RVB-1][TEST-6]")
-{
-    const double rate = 48000.0;
-    const std::size_t frames = seconds(rate, 1.0);
-    const std::size_t switch_at = seconds(rate, 0.5);
-    MeasuredEffect reverb(EffectKind::reverb, rate);
-    reverb.move(Setting::candidate,
-                [switch_at](std::size_t frame) { return frame >= switch_at ? loop : network; });
-    const std::vector<double> input = noise(5, frames, 0.25);
-    const StereoSignal out = reverb.run({input, input});
-    for (const double sample : out.left) {
-        REQUIRE(std::isfinite(sample));
-    }
-    CHECK(largest_step(out.left) < 1.0);
-    CHECK(rms(out.left, frames - seconds(rate, 0.1), frames) > 1e-3);
 }

@@ -74,12 +74,11 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **RVB-4** A low cut and a high cut on the input, default 20 Hz and 20 kHz, which is off. The low cut runs from 20 Hz to 5 kHz and the high cut from 200 Hz to 20 kHz, each 12 dB per octave *(proposed)*.
 - **RVB-5** *Width*: 0–100 %, default 100 %. A mono input gives a stereo reverb, whose two sides have a correlation of less than 0.2 *(proposed)*.
 - **RVB-6** *Freeze*: the tail goes on without decaying or taking in anything new until it is switched off.
-- **RVB-8** Until the tail is chosen by ear (#242), the reverb has a *Candidate* setting, *Network* (a feedback delay network of eight lines) or *Loop* (a loop of two branches of allpasses and delays), that crosses between the two; it goes when one is chosen *(proposed)*.
 - **RVB-7** The tail of an impulse has no echo or ring that stands out: after the first 100 ms, no partial of it decays more than one and a half times as slowly as *Decay* and the damping say *(proposed)*.
 
 ## Decided in review
 
 1. **The filter's own envelope and LFO** (FLT-4, FLT-5), when Modulators do the same for any device. *Decided:* keep them, as the outline has them: they are the one place where the sides can move apart, and a filter with both is quick to use.
 2. **Oversampling in the filter's drive** (FLT-3). *Decided:* oversample by two whenever drive is above 0, with a filter of no latency; judge by ear and by measuring aliases against a limit of −80 dB at 1 kHz and +12 dB of drive. The halfband is a polyphase IIR made of two allpass chains (Valenzuela & Constantinides, 1983; Regalia, Mitra & Vaidyanathan, 1988), flat to 0.1 dB to 20 kHz at 44.1 kHz and at least 90 dB down from 24 kHz *(proposed)*.
-3. **How the reverb sounds** can be bounded by measurements, not settled by them. *Decided:* build two candidates of different structure early and have a person choose between them on drums, voice and synth.
+3. **How the reverb sounds** can be bounded by measurements, not settled by them. *Decided:* build two candidates of different structure early and have a person choose between them on drums, voice and synth. *Chosen:* the feedback delay network, over a figure-of-eight loop of allpasses ([ADR 0017](../../adr/0017-reverb-tank-a-feedback-delay-network.md)).
 4. **Linear-phase EQ.** Not in the outline. *Decided:* not now; it costs latency and few mixes need it.
