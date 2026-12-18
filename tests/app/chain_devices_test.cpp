@@ -296,8 +296,8 @@ TEST_CASE("A modulated level is marked, shows its value moving, and shows when i
     REQUIRE(rig.chain.add_cv_level_device(target).empty());
     const auto device = rig.chain.view().cv_devices.at(0).id;
     REQUIRE(rig.level(target, device, 4.0).empty());
-    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulated);
-    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulated_level_volts);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulation.modulated);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulation.now);
 
     const auto lfo = project.add_lfo(rig.audio_track().id);
     project.set_lfo_rate(lfo, 1.0);
@@ -308,15 +308,15 @@ TEST_CASE("A modulated level is marked, shows its value moving, and shows when i
     const auto before = rig.chain.view().cv_devices.at(0);
     (void)renderer.render(3200);
     const auto after = rig.chain.view().cv_devices.at(0);
-    CHECK(after.modulated);
+    CHECK(after.modulation.modulated);
     CHECK(after.level_volts == 4.0); // the Base Value, which the slider sets
-    REQUIRE(before.modulated_level_volts);
-    REQUIRE(after.modulated_level_volts);
-    CHECK(*before.modulated_level_volts > 4.0);
-    CHECK(*after.modulated_level_volts > *before.modulated_level_volts);
-    CHECK(*after.modulated_level_volts <= 6.0);
+    REQUIRE(before.modulation.now);
+    REQUIRE(after.modulation.now);
+    CHECK(*before.modulation.now > 4.0);
+    CHECK(*after.modulation.now > *before.modulation.now);
+    CHECK(*after.modulation.now <= 6.0);
     CHECK_FALSE(after.clipping);
-    CHECK_FALSE(rig.chain.view().cv_devices.at(1).modulated);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(1).modulation.modulated);
 
     // 10 V more at the top of the swing than 4 V, of an output that gives 10 V.
     project.set_amount_strength(amount, 0.5);
@@ -343,17 +343,17 @@ TEST_CASE("A level with a Range mapping is shown as driven and cannot be moved",
     OfflineRenderer renderer(rig.engine, format);
     (void)renderer.render(48000); // until the mark of what clipped before is gone
     const auto driven = rig.chain.view().cv_devices.at(0);
-    CHECK(driven.driven);
-    CHECK_FALSE(driven.modulated);
+    CHECK(driven.modulation.driven);
+    CHECK_FALSE(driven.modulation.modulated);
     CHECK_FALSE(driven.clipping); // the control's own level plays no part
-    REQUIRE(driven.modulated_level_volts);
-    CHECK(*driven.modulated_level_volts == Approx(1.0));
+    REQUIRE(driven.modulation.now);
+    CHECK(*driven.modulation.now == Approx(1.0));
     CHECK_FALSE(rig.level(target, device, 3.0).empty());
     CHECK(rig.chain.view().cv_devices.at(0).level_volts == 12.0);
 
     project.remove_amount(amount);
     CHECK(rig.level(target, device, 3.0).empty());
-    CHECK_FALSE(rig.chain.view().cv_devices.at(0).driven);
+    CHECK_FALSE(rig.chain.view().cv_devices.at(0).modulation.driven);
 }
 
 TEST_CASE("The level slider reaches the output at once, then at most every interval",
@@ -1087,13 +1087,13 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
               PluginParameterDestination{device, tp::param_tone}});
 
     (void)renderer.render(2 * block);
-    CHECK(row(1).modulated);
-    CHECK_FALSE(row(1).driven);
-    REQUIRE(row(1).modulated_value);
-    CHECK(*row(1).modulated_value > 0.5);
+    CHECK(row(1).modulation.modulated);
+    CHECK_FALSE(row(1).modulation.driven);
+    REQUIRE(row(1).modulation.now);
+    CHECK(*row(1).modulation.now > 0.5);
     CHECK(row(1).value == 0.5);
-    CHECK_FALSE(row(0).modulated);
-    CHECK_FALSE(row(0).modulated_value);
+    CHECK_FALSE(row(0).modulation.modulated);
+    CHECK_FALSE(row(0).modulation.now);
 
     // As a Range mapping it covers what it covered, in the plugin's units, and the
     // control does nothing.
@@ -1107,7 +1107,7 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     CHECK(modulation.view().amounts.at(0).minimum_control.max == 1.0);
     REQUIRE(modulation.set_maximum(amount, 7.0).empty());
     CHECK(amounts[0].maximum == 1.0);
-    CHECK(row(1).driven);
+    CHECK(row(1).modulation.driven);
     CHECK_FALSE(panel.set_value(tp::param_tone, 0.1).empty());
     CHECK(row(1).value == 0.5);
 
@@ -1233,20 +1233,20 @@ TEST_CASE("A voice whose pitch is modulated is marked and shows what is added",
     REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
     REQUIRE(rig.chain.set_pitch_gate_voices(target, 2).empty());
     const auto device = rig.midi_track().pitch_gate()->id;
-    CHECK_FALSE(rig.chain.view().pitch_gate->voices.at(1).pitch_modulated);
+    CHECK_FALSE(rig.chain.view().pitch_gate->voices.at(1).pitch_modulation.any());
 
     const auto amount = project.add_offset(project.add_lfo(rig.midi_track().id),
                                            VoicePitchDestination{device, 1}, 0.1);
     project.set_amount_range(amount, 7.0, 7.0);
     rig.engine.update(project);
-    CHECK(rig.chain.view().pitch_gate->voices.at(1).pitch_modulated);
+    CHECK(rig.chain.view().pitch_gate->voices.at(1).pitch_modulation.any());
     OfflineRenderer renderer(rig.engine, format);
     (void)renderer.render(3200);
     const auto voices = rig.chain.view().pitch_gate->voices;
-    REQUIRE(voices.at(1).added_semitones);
-    CHECK(*voices.at(1).added_semitones == Approx(7.0));
-    CHECK_FALSE(voices.at(0).pitch_modulated);
-    CHECK_FALSE(voices.at(0).added_semitones);
+    REQUIRE(voices.at(1).pitch_modulation.now);
+    CHECK(*voices.at(1).pitch_modulation.now == Approx(7.0));
+    CHECK_FALSE(voices.at(0).pitch_modulation.any());
+    CHECK_FALSE(voices.at(0).pitch_modulation.now);
 }
 
 TEST_CASE("A MIDI Track chooses the pitch and gate device as its Instrument, and removes it",

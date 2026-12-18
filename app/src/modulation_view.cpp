@@ -2,6 +2,8 @@
 
 #include "modulation_view.hpp"
 
+#include "modulated_control.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -539,17 +541,12 @@ void ModulationView::show_values()
             row.map->setTitle("Map " + destination + " strength");
             row.strength->follow(ModulationModel::control_from_strength(amount.strength));
             // MOD-6: the mark, and the value moving.
-            const bool was_visible = row.modulated.isVisible();
-            show_modulation(*row.strength, row.modulated, amount.modulated, amount.driven);
-            relaid = relaid || row.modulated.isVisible() != was_visible;
-            if (row.modulated.isVisible()) {
-                row.modulated.setText(
-                    amount.modulated_strength
-                        ? row.strength->getTextFromValue(
-                              ModulationModel::control_from_strength(*amount.modulated_strength))
-                        : juce::String("~"),
-                    juce::dontSendNotification);
-            }
+            const bool moved = show_modulation(
+                *row.strength, row.modulated, amount.modulation, [&](double strength) {
+                    return row.strength->getTextFromValue(
+                        ModulationModel::control_from_strength(strength));
+                });
+            relaid = relaid || moved;
             row.map->setVisible(view_.mapping.has_value());
         } else {
             name_control(*row.minimum, "minimum");

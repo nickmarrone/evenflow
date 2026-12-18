@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/control_modulation.hpp>
 #include <evenflow/app/meter_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/track_choice.hpp>
@@ -37,10 +38,7 @@ public:
         std::string name;      // the Return's
         double level_db = 0.0; // -infinity for none
         bool pre_fader = false;
-        // As for the volume, below.
-        bool modulated = false;
-        bool driven = false;
-        std::optional<double> modulated_level_db;
+        ControlModulation modulation = {}; // its now in dB
     };
     // Where a strip's track sends its audio (TRK-20, TRK-22).
     struct OutputView {
@@ -71,20 +69,10 @@ public:
         bool mute = false;
         bool solo = false;
         std::optional<bool> solo_safe; // a Return's only (MIX-13)
-        // Offsets move the volume, or a Range mapping sets it in place of the
-        // control, which then cannot be moved (MOD-5, MOD-6). With either,
-        // modulated_volume_db is what it is now, as the engine last rendered
-        // it (none until it has).
-        bool modulated = false;
-        bool driven = false;
-        std::optional<double> modulated_volume_db;
-        // The same for the pan and the mute (MIX-6).
-        bool pan_modulated = false;
-        bool pan_driven = false;
-        std::optional<double> modulated_pan;
-        bool mute_modulated = false;
-        bool mute_driven = false;
-        std::optional<bool> modulated_mute;
+        // What modulation does to the volume, the pan and the mute (MOD-6, MIX-6).
+        ControlModulation volume_modulation = {};
+        ControlModulation pan_modulation = {};
+        ControlModulation mute_modulation = {};
         // One to each Return, in their order (SEND-2).
         std::vector<SendView> sends;
         OutputView output;
@@ -112,12 +100,13 @@ public:
     [[nodiscard]] StripView strip(std::size_t track) const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 
-    // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Does
-    // nothing while a Range mapping drives it (MOD-5).
-    void set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
-    // Pan from -1 to +1 (MIX-2). Like the mute, it stays while driven.
-    void set_pan(std::size_t track, double pan, Gesture gesture = {});
-    void set_mute(std::size_t track, bool mute);
+    // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Each of
+    // these changes nothing while a Range mapping sets it (MOD-5), and says so:
+    // refusal_while_driven(). Otherwise they give an empty string.
+    std::string set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
+    // Pan from -1 to +1 (MIX-2).
+    std::string set_pan(std::size_t track, double pan, Gesture gesture = {});
+    std::string set_mute(std::size_t track, bool mute);
     // Where the track's audio goes (TRK-20). It takes a new render graph. An output
     // that is not to be offered any more changes nothing, and the same goes for an input.
     void set_output(std::size_t track, engine::AudioOutput output);
@@ -145,7 +134,7 @@ public:
     // The Send to the Return `to` (SEND-3, SEND-4): its level in dB, at most 0,
     // which stays while driven, and whether it takes the signal before the
     // fader. Throw std::out_of_range if there is no such Return.
-    void set_send_level(std::size_t track, engine::TrackId to, double level_db,
+    std::string set_send_level(std::size_t track, engine::TrackId to, double level_db,
                         Gesture gesture = {});
     void set_send_pre_fader(std::size_t track, engine::TrackId to, bool pre_fader);
     // What a Solo button does when pressed: soloes the track if it is not,

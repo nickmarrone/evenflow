@@ -7,6 +7,7 @@
 #include "painted_parts.hpp"
 #include "tap_points.hpp"
 #include "track_text.hpp"
+#include "modulated_control.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
@@ -734,12 +735,12 @@ public:
         set_caption("Voice " + juce::String(voice_ + 1) + ": CV outputs",
                     !voice.pitch.found || !voice.gate.found || !voice.velocity.found);
         // MOD-6: the value moving; there is no control to mark.
-        added_.setVisible(voice.pitch_modulated);
-        if (voice.pitch_modulated) {
-            added_.setText(voice.added_semitones
-                               ? "Pitch " + juce::String(*voice.added_semitones >= 0.0 ? "+" : "")
-                                     + juce::String(*voice.added_semitones, 2) + " st"
-                               : juce::String("Pitch ~"),
+        const ControlModulation& pitch = voice.pitch_modulation;
+        added_.setVisible(pitch.any());
+        if (pitch.any()) {
+            added_.setText(pitch.now ? "Pitch " + juce::String(*pitch.now >= 0.0 ? "+" : "")
+                                           + juce::String(*pitch.now, 2) + " st"
+                                     : juce::String("Pitch ~"),
                            juce::dontSendNotification);
         }
         map_.setVisible(modulation().mapping());
@@ -1212,8 +1213,7 @@ private:
         std::unique_ptr<ValueSlider> slider;
         std::unique_ptr<juce::ToggleButton> toggle;
         std::unique_ptr<ChoiceBox> list;
-        juce::Label now;
-        juce::TextButton map{"Map here"};
+        ModulatedControl modulated;
 
         [[nodiscard]] juce::Component& part() const
         {
@@ -1309,17 +1309,16 @@ private:
         keep_focus_away(control.part());
         addAndMakeVisible(control.part());
 
-        control.now.setTitle(name + " now");
-        control.now.setJustificationType(juce::Justification::centredRight);
-        addChildComponent(control.now);
+        control.modulated.now.setTitle(name + " now");
+        addChildComponent(control.modulated.now);
 
         // Over the control while a Source is picked to map (MOD-10).
-        add_button(control.map, "Modulates this setting with the Source picked", "Map " + name);
-        control.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
-        control.map.onClick = [this, setting] {
+        add_button(control.modulated.map, "Modulates this setting with the Source picked",
+                   "Map " + name);
+        control.modulated.map.onClick = [this, setting] {
             done(modulation().click_effect_setting(device_, setting));
         };
-        control.map.setVisible(false);
+        control.modulated.map.setVisible(false);
     }
 
     void set(std::size_t setting, double value, Gesture gesture)
@@ -1334,32 +1333,28 @@ private:
 
     void show(Control& control, const Setting& shown)
     {
-        const bool was_visible = control.now.isVisible();
+        const bool mappable = modulation().mapping() && shown.modulatable;
+        const NowText text = [&](double value) { return text_of(control, shown, value); };
+        bool moved = false;
         if (control.slider) {
             control.slider->follow(shown.value);
-            show_modulation(*control.slider, control.now, shown.modulated, shown.driven);
+            moved = control.modulated.show(*control.slider, shown.modulation, text, mappable);
         } else {
             if (control.toggle) {
                 control.toggle->setToggleState(shown.value >= 0.5, juce::dontSendNotification);
             } else {
                 control.list->follow(static_cast<int>(shown.value) + 1);
             }
-            show_modulation(control.part(), control.now, shown.modulated, shown.driven);
+            moved = control.modulated.show(control.part(), shown.modulation, text, mappable);
         }
-        if (control.now.isVisible()) {
-            control.now.setText(shown.modulated_value ? text_of(control, shown) : "~",
-                                juce::dontSendNotification);
-        }
-        if (control.now.isVisible() != was_visible) {
+        if (moved) {
             lay_out(control); // the label takes its room from the control
         }
-        control.map.setVisible(modulation().mapping() && shown.modulatable);
     }
 
     // What the setting's value is now, in words.
-    static juce::String text_of(Control& control, const Setting& shown)
+    static juce::String text_of(Control& control, const Setting& shown, double value)
     {
-        const double value = *shown.modulated_value;
         if (control.slider) {
             return control.slider->getTextFromValue(value);
         }
@@ -1375,9 +1370,9 @@ private:
     {
         auto cell = control.area;
         control.label.setBounds(cell.removeFromLeft(effect_setting_label_width));
-        control.map.setBounds(cell);
-        if (control.now.isVisible()) {
-            control.now.setBounds(cell.removeFromRight(effect_setting_now_width));
+        control.modulated.map.setBounds(cell);
+        if (control.modulated.now.isVisible()) {
+            control.modulated.now.setBounds(cell.removeFromRight(effect_setting_now_width));
         }
         control.part().setBounds(cell);
     }
@@ -1396,9 +1391,8 @@ public:
            const ChainModel::CvDeviceView& device)
         : Card(owner, target), device_(device.id), level_(device.control)
     {
-        modulated_.setTitle("Level now");
-        modulated_.setJustificationType(juce::Justification::centredRight);
-        addChildComponent(modulated_);
+        modulated_.now.setTitle("Level now");
+        addChildComponent(modulated_.now);
         add_output_button(output_, "this device sends its level to",
                           [chain = &model(), target,
                            id = device.id](const std::optional<std::string>& output) {
@@ -1423,10 +1417,9 @@ public:
         addAndMakeVisible(level_);
 
         // Over the slider while a Source is picked to map (MOD-10).
-        add_button(map_, "Modulates this level with the Source picked", "Map level");
-        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
-        map_.onClick = [this] { done(modulation().click_cv_level(device_)); };
-        map_.setVisible(false);
+        add_button(modulated_.map, "Modulates this level with the Source picked", "Map level");
+        modulated_.map.onClick = [this] { done(modulation().click_cv_level(device_)); };
+        modulated_.map.setVisible(false);
     }
 
     int width() const override { return cv_width; }
@@ -1442,18 +1435,11 @@ public:
         output_.update(found->output, view.cv_outputs);
         level_.follow(found->level_volts);
         // MOD-6: the mark, and the value moving.
-        const bool was_visible = modulated_.isVisible();
-        show_modulation(level_, modulated_, found->modulated, found->driven);
-        if (modulated_.isVisible() != was_visible) {
+        if (modulated_.show(level_, found->modulation,
+                            [this](double volts) { return level_.getTextFromValue(volts); },
+                            modulation().mapping())) {
             resized(); // the label takes its room from the output's button
         }
-        if (modulated_.isVisible()) {
-            modulated_.setText(found->modulated_level_volts
-                                   ? level_.getTextFromValue(*found->modulated_level_volts)
-                                   : juce::String("~"),
-                               juce::dontSendNotification);
-        }
-        map_.setVisible(modulation().mapping());
     }
 
     void resized() override
@@ -1462,12 +1448,12 @@ public:
         remove_.setBounds(top.removeFromRight(row_height));
         top.removeFromRight(gap);
         top.removeFromLeft(62); // the caption
-        if (modulated_.isVisible()) {
-            modulated_.setBounds(top.removeFromRight(70));
+        if (modulated_.now.isVisible()) {
+            modulated_.now.setBounds(top.removeFromRight(70));
         }
         output_.setBounds(top);
         level_.setBounds(second_row());
-        map_.setBounds(second_row());
+        modulated_.map.setBounds(second_row());
     }
 
 protected:
@@ -1481,8 +1467,7 @@ private:
     CvOutputButton output_;
     juce::TextButton remove_{"x"};
     ValueSlider level_;
-    juce::Label modulated_;
-    juce::TextButton map_{"Map here"};
+    ModulatedControl modulated_;
     std::string said_;
 };
 

@@ -123,7 +123,7 @@ std::string ParameterPanelModel::set_value(std::uint32_t id, double value)
         return "That is not a value.";
     }
     if (modulation_of(id).driven) {
-        return "A Range mapping sets that parameter.";
+        return driven_refusal;
     }
     const engine::PluginParameter& info = found->info;
     double clamped = within(info, value);
@@ -159,9 +159,9 @@ double ParameterPanelModel::value_of(const Parameter& parameter) const
     return now ? within(parameter.info, *now) : parameter.value;
 }
 
-ParameterSource::Modulation ParameterPanelModel::modulation_of(std::uint32_t id) const
+ControlModulation ParameterPanelModel::modulation_of(std::uint32_t id) const
 {
-    return source_.modulation ? source_.modulation(device_, id) : ParameterSource::Modulation{};
+    return source_.modulation ? source_.modulation(device_, id) : ControlModulation{};
 }
 
 std::string ParameterPanelModel::map(std::uint32_t id)
@@ -206,10 +206,7 @@ ParameterPanelModel::View ParameterPanelModel::view() const
         row.module = parameter.info.module;
         row.value = value_of(parameter);
         row.stepped = parameter.info.stepped;
-        const ParameterSource::Modulation modulation = modulation_of(row.id);
-        row.modulated = modulation.modulated;
-        row.driven = modulation.driven;
-        row.modulated_value = modulation.value;
+        row.modulation = modulation_of(row.id);
         row.mappable = mapping && engine::is_destination(parameter.info);
         row.control = control_of(parameter.info);
         view.rows.push_back(std::move(row));

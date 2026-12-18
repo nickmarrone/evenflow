@@ -216,23 +216,20 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
     for (std::size_t n = 0; n < type.settings.size(); ++n) {
         const engine::EffectSetting& setting = type.settings[n];
         const engine::EffectSettingDestination destination{effect.id, n};
-        const engine::DestinationAmounts amounts = session_.project().amounts_to(destination);
         EffectSettingView shown{.name = std::string(setting.name),
                                 .type = setting.type,
                                 .control = effect_setting_control(setting),
                                 .choices = {},
                                 .value = control_from_effect_setting(setting, effect.values[n]),
                                 .modulatable = setting.modulated,
-                                .modulated = amounts.offsets,
-                                .driven = amounts.range,
+                                .modulation =
+                                    control_modulation(session_.project(), engine_, destination),
                                 .starts_group = setting.starts_group};
         for (const engine::EffectSettingChoice& choice : setting.choices) {
             shown.choices.emplace_back(choice.name);
         }
-        if (amounts.any()) {
-            if (const auto now = engine_.modulated(destination)) {
-                shown.modulated_value = control_from_effect_setting(setting, *now);
-            }
+        if (shown.modulation.now) {
+            shown.modulation.now = control_from_effect_setting(setting, *shown.modulation.now);
         }
         view.settings.push_back(std::move(shown));
     }
@@ -288,15 +285,12 @@ ChainModel::View ChainModel::view() const
         shown.id = device.id;
         for (std::size_t n = 0; n < device.voices.size(); ++n) {
             const engine::PitchGateVoiceOutputs& voice = device.voices[n];
-            const bool modulated =
-                session_.project().amounts_to(engine::VoicePitchDestination{device.id, n}).any();
             shown.voices.push_back(
                 {.pitch = output_of(voice.pitch),
                  .gate = output_of(voice.gate),
                  .velocity = output_of(voice.velocity),
-                 .pitch_modulated = modulated,
-                 .added_semitones = modulated ? engine_.modulated(engine::VoicePitchDestination{device.id, n})
-                                              : std::nullopt});
+                 .pitch_modulation = control_modulation(
+                     session_.project(), engine_, engine::VoicePitchDestination{device.id, n})});
         }
         shown.allocation = device.allocation;
         shown.reference_note = device.reference_note;
@@ -354,17 +348,12 @@ ChainModel::View ChainModel::view() const
         shown.id = device.id;
         shown.level_volts = device.level_volts;
         shown.output = output_of(device.output);
-        const engine::DestinationAmounts amounts =
-            session_.project().amounts_to(engine::CvLevelDestination{device.id});
-        shown.modulated = amounts.offsets;
-        shown.driven = amounts.range;
+        shown.modulation = control_modulation(session_.project(), engine_,
+                                              engine::CvLevelDestination{device.id});
         // While it is driven, its own level plays no part.
         shown.clipping =
-            (!shown.driven && std::abs(shown.level_volts) > shown.output.span_volts)
+            (!shown.modulation.driven && std::abs(shown.level_volts) > shown.output.span_volts)
             || engine_.cv_level_clipping(device.id);
-        if (amounts.any()) {
-            shown.modulated_level_volts = engine_.modulated(engine::CvLevelDestination{device.id});
-        }
         shown.control = cv_level_control(shown.output.span_volts);
         view.cv_devices.push_back(std::move(shown));
     }
@@ -749,8 +738,9 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
             if (std::isnan(value)) {
                 return "That is not a value.";
             }
-            if (session_.project().amounts_to(destination).range) {
-                return "A Range mapping sets that.";
+            if (std::string refused = refusal_while_driven(session_.project(), destination);
+                !refused.empty()) {
+                return refused;
             }
             effect.values[setting] = effect_setting_from_control(*changed, value);
             return {};
@@ -1026,8 +1016,10 @@ std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId devi
             if (!std::isfinite(volts)) {
                 return "That is not a voltage.";
             }
-            if (session_.project().amounts_to(engine::CvLevelDestination{device}).range) {
-                return "A Range mapping sets that level.";
+            if (std::string refused =
+                    refusal_while_driven(session_.project(), engine::CvLevelDestination{device});
+                !refused.empty()) {
+                return refused;
             }
             level.level_volts = volts;
             return {};

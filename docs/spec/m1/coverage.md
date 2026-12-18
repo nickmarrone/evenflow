@@ -240,14 +240,14 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | MOD-3 | `app/modulation_model_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-4 | `app/modulation_model_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-5 | `app/chain_devices_test.cpp`, `app/modulation_model_test.cpp`, `engine/modulation_document_test.cpp` |
-| MOD-6 | `app/chain_devices_test.cpp`, `app/modulation_model_test.cpp`, `engine/modulation_playback_test.cpp` |
+| MOD-6 | `app/chain_devices_test.cpp`, `app/control_modulation_test.cpp`, `app/modulation_model_test.cpp`, `engine/modulation_playback_test.cpp` |
 | MOD-7 | `app/modulation_model_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-8 | `engine/destination_values_test.cpp`, `engine/modulation_playback_test.cpp`, `plugins/parameter_modulation_test.cpp` |
 | MOD-9 | `engine/modulation_document_test.cpp`, `engine/modulation_playback_test.cpp` |
 | MOD-16 | `app/modulation_model_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-10 | `app/modulation_model_test.cpp`, `engine/modulation_document_test.cpp`, `engine/modulation_playback_test.cpp` |
 | MOD-11 | `app/modulation_model_test.cpp`, `engine/modulation_document_test.cpp`, `engine/modulation_playback_test.cpp` |
-| MOD-12 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `plugins/parameter_modulation_test.cpp` |
+| MOD-12 | `app/control_modulation_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `plugins/parameter_modulation_test.cpp` |
 | MOD-13 | `engine/cv_modulation_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_playback_test.cpp` |
 | MOD-14 | `engine/destination_values_test.cpp`, `plugins/latency_compensation_test.cpp`, `plugins/latency_notes_cv_test.cpp` |
 | MOD-15 | `engine/destination_values_test.cpp`, `engine/modulation_playback_test.cpp` |

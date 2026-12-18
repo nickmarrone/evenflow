@@ -33,6 +33,7 @@ add_executable(evenflow_tests
     app/midi_monitor_test.cpp
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
+    app/control_modulation_test.cpp
     app/mixer_model_test.cpp
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp

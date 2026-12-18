@@ -482,13 +482,13 @@ TEST_CASE("A free LFO is retriggered, and a synced one is not", "[app][LFO-8][UI
     rig.now += ModulationModel::drag_interval;
     REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 1.0).empty());
     (void)renderer.render(64);
-    const double start = mixer.strip(rig.first).modulated_volume_db.value();
+    const double start = mixer.strip(rig.first).volume_modulation.now.value();
     (void)renderer.render(9600);
-    CHECK(mixer.strip(rig.first).modulated_volume_db.value() > start + 1.0);
+    CHECK(mixer.strip(rig.first).volume_modulation.now.value() > start + 1.0);
     const std::string last_edit = rig.session.history().undo_name();
     REQUIRE(rig.modulation.retrigger_lfo(target, lfo).empty());
     (void)renderer.render(64);
-    CHECK(mixer.strip(rig.first).modulated_volume_db.value() == Approx(start).margin(1e-6));
+    CHECK(mixer.strip(rig.first).volume_modulation.now.value() == Approx(start).margin(1e-6));
     CHECK(rig.session.history().undo_name() == last_edit);
 
     REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
@@ -629,9 +629,9 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     // How far the volume the LFO moves goes in a moment, in dB.
     const auto movement = [&] {
         (void)renderer.render(64);
-        const double before = mixer.strip(rig.first).modulated_volume_db.value();
+        const double before = mixer.strip(rig.first).volume_modulation.now.value();
         (void)renderer.render(2400);
-        return std::abs(mixer.strip(rig.first).modulated_volume_db.value() - before);
+        return std::abs(mixer.strip(rig.first).volume_modulation.now.value() - before);
     };
 
     // The first move of the drag is heard at once: an LFO that hardly moves.
@@ -675,8 +675,8 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
     OfflineRenderer renderer(rig.engine, stereo);
     mixer.set_volume_db(rig.first, -6.0);
 
-    CHECK_FALSE(mixer.strip(rig.first).modulated);
-    CHECK_FALSE(mixer.strip(rig.first).modulated_volume_db);
+    CHECK_FALSE(mixer.strip(rig.first).volume_modulation.modulated);
+    CHECK_FALSE(mixer.strip(rig.first).volume_modulation.now);
 
     REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
@@ -686,15 +686,15 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
 
     auto strip = mixer.strip(rig.first);
-    CHECK(strip.modulated);
+    CHECK(strip.volume_modulation.modulated);
     CHECK(strip.volume_db == -6.0); // the Base Value, which the fader sets
-    CHECK_FALSE(mixer.strip(rig.second).modulated);
+    CHECK_FALSE(mixer.strip(rig.second).volume_modulation.modulated);
 
     // The engine's value is polled: it moves from block to block.
     (void)renderer.render(3200);
-    const auto before = mixer.strip(rig.first).modulated_volume_db;
+    const auto before = mixer.strip(rig.first).volume_modulation.now;
     (void)renderer.render(3200);
-    const auto after = mixer.strip(rig.first).modulated_volume_db;
+    const auto after = mixer.strip(rig.first).volume_modulation.now;
     REQUIRE(before);
     REQUIRE(after);
     CHECK(*before != *after);
@@ -703,7 +703,7 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
 
     // Removing the mapping takes the mark away.
     REQUIRE(rig.modulation.remove_amount(rig.amounts().at(0).id).empty());
-    CHECK_FALSE(mixer.strip(rig.first).modulated);
+    CHECK_FALSE(mixer.strip(rig.first).volume_modulation.modulated);
 }
 
 TEST_CASE("A mapping switches to a Range mapping that covers what it covered, and back",
@@ -868,27 +868,27 @@ TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved"
     OfflineRenderer renderer(rig.engine, stereo);
     mixer.set_volume_db(rig.first, -6.0);
     const auto amount = rig.map_volume(rig.first);
-    CHECK_FALSE(mixer.strip(rig.first).driven);
+    CHECK_FALSE(mixer.strip(rig.first).volume_modulation.driven);
     REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
     REQUIRE(rig.modulation.set_minimum(amount, -20.0).empty());
     REQUIRE(rig.modulation.set_maximum(amount, -20.0).empty());
 
-    CHECK(mixer.strip(rig.first).driven);
-    CHECK_FALSE(mixer.strip(rig.first).modulated); // the two marks are apart
-    mixer.set_volume_db(rig.first, 0.0);
+    CHECK(mixer.strip(rig.first).volume_modulation.driven);
+    CHECK_FALSE(mixer.strip(rig.first).volume_modulation.modulated); // the two marks are apart
+    CHECK(mixer.set_volume_db(rig.first, 0.0) == "A Range mapping sets that.");
     CHECK(mixer.strip(rig.first).volume_db == -6.0);
     CHECK(rig.session.history().undo_name() == "Change Mapping Range");
-    mixer.set_volume_db(rig.second, 0.0); // the others move
+    CHECK(mixer.set_volume_db(rig.second, 0.0).empty()); // the others move
     CHECK(mixer.strip(rig.second).volume_db == 0.0);
     rig.now += ModulationModel::drag_interval;
     rig.session.editor().poll();
     (void)renderer.render(4800);
-    CHECK(mixer.strip(rig.first).modulated_volume_db.value() == Approx(-20.0));
+    CHECK(mixer.strip(rig.first).volume_modulation.now.value() == Approx(-20.0));
 
     // The LFO may be mapped to it a second time, as an Offset.
     (void)rig.map_volume(rig.first);
-    CHECK(mixer.strip(rig.first).driven);
-    CHECK(mixer.strip(rig.first).modulated);
+    CHECK(mixer.strip(rig.first).volume_modulation.driven);
+    CHECK(mixer.strip(rig.first).volume_modulation.modulated);
 
     REQUIRE(rig.modulation.remove_amount(amount).empty());
     mixer.set_volume_db(rig.first, 0.0);
@@ -962,8 +962,8 @@ TEST_CASE("An LFO is mapped to a Send, which shows the level it has now",
     auto shown = rig.modulation.view().amounts;
     REQUIRE(shown.size() == 1);
     CHECK(shown[0].destination == "Drums: Send to Room");
-    CHECK(mixer.strip(rig.first).sends[0].modulated);
-    CHECK_FALSE(mixer.strip(rig.first).sends[0].driven);
+    CHECK(mixer.strip(rig.first).sends[0].modulation.modulated);
+    CHECK_FALSE(mixer.strip(rig.first).sends[0].modulation.driven);
 
     // As a Range mapping it runs between two levels, and takes the control.
     const auto amount = rig.amounts()[0].id;
@@ -978,9 +978,9 @@ TEST_CASE("An LFO is mapped to a Send, which shows the level it has now",
     // An eighth of a second is a quarter of the cycle: the LFO is at its top.
     (void)renderer.render(6000);
     const auto send = mixer.strip(rig.first).sends[0];
-    CHECK(send.driven);
-    CHECK(send.modulated_level_db.value() == Approx(-6.0).margin(0.01));
-    mixer.set_send_level(rig.first, room, 0.0);
+    CHECK(send.modulation.driven);
+    CHECK(send.modulation.now.value() == Approx(-6.0).margin(0.01));
+    CHECK(mixer.set_send_level(rig.first, room, 0.0) == "A Range mapping sets that.");
     CHECK(mixer.strip(rig.first).sends[0].level_db == -20.0);
 
     rig.modulation.start_mapping(lfo);
@@ -999,33 +999,33 @@ TEST_CASE("A modulated pan and mute show what they are now, and stay while drive
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
     mixer.set_pan(rig.first, 0.5);
     auto strip = mixer.strip(rig.first);
-    CHECK_FALSE(strip.pan_modulated);
-    CHECK_FALSE(strip.modulated_pan);
-    CHECK_FALSE(strip.mute_modulated);
-    CHECK_FALSE(strip.modulated_mute);
+    CHECK_FALSE(strip.pan_modulation.modulated);
+    CHECK_FALSE(strip.pan_modulation.now);
+    CHECK_FALSE(strip.mute_modulation.modulated);
+    CHECK_FALSE(strip.mute_modulation.now);
 
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_track_pan(rig.id(rig.first)).empty());
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_track_mute(rig.id(rig.first)).empty());
     strip = mixer.strip(rig.first);
-    CHECK(strip.pan_modulated);
-    CHECK_FALSE(strip.pan_driven);
-    CHECK(strip.mute_modulated);
-    CHECK_FALSE(strip.mute_driven);
-    CHECK_FALSE(strip.modulated);
+    CHECK(strip.pan_modulation.modulated);
+    CHECK_FALSE(strip.pan_modulation.driven);
+    CHECK(strip.mute_modulation.modulated);
+    CHECK_FALSE(strip.mute_modulation.driven);
+    CHECK_FALSE(strip.volume_modulation.modulated);
 
     // An eighth of a second is a quarter of the cycle: the LFO is at its top.
     (void)renderer.render(6000);
     strip = mixer.strip(rig.first);
-    CHECK(strip.modulated_pan.value() == Approx(1.0));
-    CHECK(strip.modulated_mute == true);
+    CHECK(strip.pan_modulation.now.value() == Approx(1.0));
+    CHECK(strip.mute_modulation.now == 1.0);
     CHECK(strip.pan == 0.5); // the Base Values, which the controls set
     CHECK_FALSE(strip.mute);
     (void)renderer.render(12000);
     strip = mixer.strip(rig.first);
-    CHECK(strip.modulated_pan.value() == Approx(0.0).margin(0.001));
-    CHECK(strip.modulated_mute == false);
+    CHECK(strip.pan_modulation.now.value() == Approx(0.0).margin(0.001));
+    CHECK(strip.mute_modulation.now == 0.0);
 
     // Offsets leave the controls to the user, and Range mappings take them.
     mixer.set_pan(rig.first, 0.0);
@@ -1034,15 +1034,15 @@ TEST_CASE("A modulated pan and mute show what they are now, and stay while drive
     CHECK(mixer.strip(rig.first).mute);
     REQUIRE(rig.modulation.set_mode(rig.amounts()[0].id, ModulationMode::range).empty());
     REQUIRE(rig.modulation.set_mode(rig.amounts()[1].id, ModulationMode::range).empty());
-    mixer.set_pan(rig.first, -1.0);
-    mixer.set_mute(rig.first, false);
+    CHECK(mixer.set_pan(rig.first, -1.0) == "A Range mapping sets that.");
+    CHECK(mixer.set_mute(rig.first, false) == "A Range mapping sets that.");
     strip = mixer.strip(rig.first);
     CHECK(strip.pan == 0.0);
     CHECK(strip.mute);
-    CHECK(strip.pan_driven);
-    CHECK(strip.mute_driven);
-    CHECK_FALSE(strip.pan_modulated);
-    CHECK_FALSE(strip.mute_modulated);
+    CHECK(strip.pan_modulation.driven);
+    CHECK(strip.mute_modulation.driven);
+    CHECK_FALSE(strip.pan_modulation.modulated);
+    CHECK_FALSE(strip.mute_modulation.modulated);
     mixer.set_pan(rig.second, -1.0); // the others move
     mixer.set_mute(rig.second, true);
     CHECK(mixer.strip(rig.second).pan == -1.0);
@@ -1067,8 +1067,8 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     CHECK(rig.amounts()[1].source == ModulationSource{other});
     CHECK(rig.amounts()[1].destination
           == ModulationDestination{evenflow::engine::AmountDestination{moved}});
-    CHECK(rig.modulation.view().amounts.at(0).modulated);
-    CHECK_FALSE(rig.modulation.view().amounts.at(0).driven);
+    CHECK(rig.modulation.view().amounts.at(0).modulation.modulated);
+    CHECK_FALSE(rig.modulation.view().amounts.at(0).modulation.driven);
 
     // An LFO may move what moves itself, and the panel says what each one does.
     const auto moving = rig.amounts()[1].id;
@@ -1082,7 +1082,7 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     view = rig.modulation.view();
     REQUIRE(view.amounts.size() == 1);
     CHECK(view.amounts[0].destination == "Strength on Bass: Volume (Drums: LFO 1)");
-    CHECK(view.amounts[0].modulated);
+    CHECK(view.amounts[0].modulation.modulated);
 
     // Removing a mapping takes those on it along.
     REQUIRE(rig.modulation.remove_amount(moved).empty());
@@ -1123,8 +1123,8 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
         rig.modulation.select(first);
         return rig.modulation.view().amounts.at(0);
     };
-    CHECK_FALSE(shown().modulated);
-    CHECK_FALSE(shown().modulated_strength);
+    CHECK_FALSE(shown().modulation.modulated);
+    CHECK_FALSE(shown().modulation.now);
 
     REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
@@ -1134,9 +1134,9 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     rig.modulation.start_mapping(other);
     REQUIRE(rig.modulation.click_amount(moved).empty());
     (void)renderer.render(3200);
-    const auto before = shown().modulated_strength;
+    const auto before = shown().modulation.now;
     (void)renderer.render(3200);
-    const auto after = shown().modulated_strength;
+    const auto after = shown().modulation.now;
     REQUIRE(before);
     REQUIRE(after);
     CHECK(*before != *after);
@@ -1145,8 +1145,8 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     // As a Range mapping, in percent.
     const auto moving = rig.amounts()[1].id;
     REQUIRE(rig.modulation.set_mode(moving, ModulationMode::range).empty());
-    CHECK(shown().driven);
-    CHECK_FALSE(shown().modulated);
+    CHECK(shown().modulation.driven);
+    CHECK_FALSE(shown().modulation.modulated);
     rig.modulation.select(other);
     auto range = rig.modulation.view().amounts.at(0);
     CHECK(range.maximum_control.unit == "%");
@@ -1159,11 +1159,11 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     CHECK(rig.amounts()[1].minimum == Approx(-0.4));
     CHECK(rig.amounts()[1].maximum == -1.0);
 
-    CHECK(rig.modulation.set_strength(moved, 0.9) == "A Range mapping sets that strength.");
+    CHECK(rig.modulation.set_strength(moved, 0.9) == "A Range mapping sets that.");
     CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
     // It has no strength while it is a Range mapping itself, so nothing moves it.
     REQUIRE(rig.modulation.set_mode(moved, ModulationMode::range).empty());
-    CHECK_FALSE(shown().driven);
+    CHECK_FALSE(shown().modulation.driven);
 }
 
 // ---- The voices of a pitch and gate device (CV-17) ------------------------------

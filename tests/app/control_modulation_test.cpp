@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What every control a mapping reaches is shown to do (MOD-5, MOD-6), for every
+// kind of Destination (MOD-12): the same ControlModulation, from the Project and
+// the engine, and the same refusal while a Range mapping sets it.
+
+#include <evenflow/app/control_modulation.hpp>
+#include <evenflow/engine/destination_kinds.hpp>
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <set>
+#include <string>
+#include <variant>
+#include <vector>
+
+using namespace evenflow::engine;
+using evenflow::app::control_modulation;
+using evenflow::app::ControlModulation;
+using evenflow::app::driven_refusal;
+using evenflow::app::refusal_while_driven;
+
+namespace {
+
+// A Project with one Destination of every kind, each moved by an Offset of an LFO.
+struct EveryKind {
+    Project project{std::filesystem::temp_directory_path(), 1};
+    TrackId audio = project.add_audio_track("Audio");
+    TrackId midi = project.add_midi_track("Notes");
+    TrackId room = project.add_return("Room");
+    DeviceId level = project.add_device(audio, CvLevelDevice{.output = "Mod"});
+    DeviceId plugin = project.add_device(
+        audio, PluginDevice{.plugin_id = "org.example.effect", .name = "Effect"});
+    DeviceId effect = project.add_device(audio, EffectDevice{});
+    DeviceId gate = project.add_device(midi, PitchGateDevice{});
+    ModulatorId lfo = project.add_lfo(audio);
+    AmountId first = project.add_offset(lfo, TrackPanDestination{midi}, 0.5);
+    std::vector<ModulationDestination> destinations{
+        TrackVolumeDestination{audio},
+        CvLevelDestination{level},
+        AmountDestination{first},
+        PluginParameterDestination{.device = plugin, .parameter = 3},
+        VoicePitchDestination{.device = gate, .voice = 0},
+        TrackPanDestination{audio},
+        TrackMuteDestination{audio},
+        SendLevelDestination{.track = audio, .to = room},
+        EffectSettingDestination{.device = effect, .setting = UtilitySetting::width},
+    };
+    std::vector<AmountId> amounts;
+
+    EveryKind()
+    {
+        for (const ModulationDestination& destination : destinations) {
+            amounts.push_back(project.add_offset(lfo, destination, 0.25));
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE("Every control a mapping reaches shows its modulation, and refuses while driven",
+          "[app][MOD-5][MOD-6][MOD-12]")
+{
+    static_assert(std::variant_size_v<ModulationDestination> == 9,
+                  "a new kind of Destination needs an example in EveryKind");
+    EveryKind every;
+    std::set<std::size_t> kinds;
+    for (const ModulationDestination& destination : every.destinations) {
+        kinds.insert(destination.index());
+    }
+    REQUIRE(kinds.size() == std::variant_size_v<ModulationDestination>);
+    Engine engine;
+    engine.update(every.project);
+
+    SECTION("an Offset moves each, which can still be changed")
+    {
+        for (const ModulationDestination& destination : every.destinations) {
+            INFO(destination_key(destination));
+            const ControlModulation shown = control_modulation(every.project, engine, destination);
+            CHECK(shown.modulated);
+            CHECK_FALSE(shown.driven);
+            CHECK_FALSE(shown.now); // the engine has not played
+            CHECK(refusal_while_driven(every.project, destination).empty());
+        }
+    }
+
+    SECTION("with nothing mapped, there is nothing to show")
+    {
+        const ModulationDestination other = TrackVolumeDestination{every.midi};
+        CHECK(control_modulation(every.project, engine, other) == ControlModulation{});
+        CHECK_FALSE(control_modulation(every.project, engine, other).any());
+        CHECK(refusal_while_driven(every.project, other).empty());
+    }
+
+    SECTION("a Range mapping sets each, and each says so alike")
+    {
+        const DestinationSurroundings surroundings{.plugins = nullptr, .cv_span = {}};
+        for (std::size_t n = 0; n < every.destinations.size(); ++n) {
+            const ModulationDestination& destination = every.destinations[n];
+            INFO(destination_key(destination));
+            const auto reach = destination_reach(every.project, surroundings, destination);
+            const double end = reach ? reach->base_value : 0.5;
+            every.project.set_amount_range(every.amounts[n], end, end);
+            const ControlModulation shown = control_modulation(every.project, engine, destination);
+            CHECK(shown.driven);
+            CHECK_FALSE(shown.modulated);
+            CHECK(refusal_while_driven(every.project, destination) == driven_refusal);
+        }
+    }
+
+    SECTION("once the engine has played, each is where the engine has it")
+    {
+        engine.update(every.project);
+        const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64,
+                                 .output_channels = 2};
+        OfflineRenderer renderer(engine, stereo);
+        (void)renderer.render(4800);
+        for (const ModulationDestination& destination : every.destinations) {
+            INFO(destination_key(destination));
+            CHECK(control_modulation(every.project, engine, destination).now
+                  == engine.modulated(destination));
+        }
+        CHECK(control_modulation(every.project, engine, TrackVolumeDestination{every.audio}).now);
+    }
+}

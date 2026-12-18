@@ -12,6 +12,7 @@ add_library(evenflow_app_ui
     ui/src/clip_model.cpp
     ui/src/clip_region.cpp
     ui/src/control_model.cpp
+    ui/src/control_modulation.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/engine_hand_over.cpp
     ui/src/grid_model.cpp
@@ -124,6 +125,7 @@ if(EVENFLOW_WITH_JACK)
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp
+        src/modulated_control.cpp
     )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui

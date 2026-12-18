@@ -416,7 +416,7 @@ TEST_CASE("An effect that comes with Evenflow is added with its settings", "[app
     CHECK(effect.settings[width].value == 100.0);
     CHECK(effect.settings[width].control.unit == "%");
     CHECK(effect.settings[gain].control.min_text == "-inf");
-    CHECK_FALSE(effect.settings[gain].modulated);
+    CHECK_FALSE(effect.settings[gain].modulation.modulated);
 
     // A MIDI Track needs an Instrument first, as for a plugin.
     rig.session.grid().select_track(rig.midi);

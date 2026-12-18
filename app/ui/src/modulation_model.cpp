@@ -559,13 +559,8 @@ ModulationModel::View ModulationModel::view() const
                          .mode = amount.mode};
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
-            const engine::DestinationAmounts movers =
-                project.amounts_to(engine::AmountDestination{amount.id});
-            shown.modulated = movers.offsets;
-            shown.driven = movers.range;
-            if (movers.any()) {
-                shown.modulated_strength = engine_.modulated(engine::AmountDestination{amount.id});
-            }
+            shown.modulation =
+                control_modulation(project, engine_, engine::AmountDestination{amount.id});
         } else {
             shown.minimum = control_from_setting(project, amount.destination, amount.minimum);
             shown.maximum = control_from_setting(project, amount.destination, amount.maximum);
@@ -814,14 +809,8 @@ ParameterSource ModulationModel::parameter_source()
 {
     ParameterSource source = parameters_of(engine_.plugins());
     source.modulation = [this](engine::DeviceId device, std::uint32_t parameter) {
-        const engine::DestinationAmounts amounts = session_.project().amounts_to(
-            engine::PluginParameterDestination{device, parameter});
-        return ParameterSource::Modulation{
-            .modulated = amounts.offsets,
-            .driven = amounts.range,
-            .value = amounts.any()
-                         ? engine_.modulated(engine::PluginParameterDestination{device, parameter})
-                         : std::nullopt};
+        return control_modulation(session_.project(), engine_,
+                                  engine::PluginParameterDestination{device, parameter});
     };
     source.mapping = [this] { return mapping(); };
     source.map = [this](engine::DeviceId device, std::uint32_t parameter) {
@@ -956,8 +945,10 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
     if (found->mode != engine::ModulationMode::offset) {
         return no_strength;
     }
-    if (session_.project().amounts_to(engine::AmountDestination{amount}).range) {
-        return "A Range mapping sets that strength.";
+    if (std::string refused =
+            refusal_while_driven(session_.project(), engine::AmountDestination{amount});
+        !refused.empty()) {
+        return refused;
     }
     if (std::isnan(strength)) {
         return "That is not a strength.";
