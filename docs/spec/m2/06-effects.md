@@ -68,12 +68,13 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 
 ## Reverb
 
-- **RVB-1** *Pre-delay*: 0 to 500 ms, default 10 ms. *Size*: 0–100 %, default 50 %. *Decay*: 0.1 to 60 s, default 2 s: the time in which a sound of 1 kHz falls by 60 dB, within 10 % *(proposed)*.
+- **RVB-1** *Pre-delay*: 0 to 500 ms, default 10 ms. *Size*: 0–100 %, default 50 %; the space runs from half as large at 0 % to twice as large at 100 % *(proposed)*. *Decay*: 0.1 to 60 s, default 2 s: the time in which a sound of 1 kHz falls by 60 dB, within 10 % *(proposed)*. Where a short Decay meets a large Size, the space is made smaller so that the tail still follows Decay *(proposed)*.
 - **RVB-2** *Early*: −inf to +6 dB, default 0 dB, the level of the first reflections against the rest. *Density*: 0–100 %, default 80 %.
-- **RVB-3** *Damping low* and *Damping high*: how much faster than at 1 kHz the lows and the highs decay, each with a frequency; defaults: lows as fast, highs twice as fast above 5 kHz *(proposed)*.
-- **RVB-4** A low cut and a high cut on the input, default 20 Hz and 20 kHz, which is off.
+- **RVB-3** *Damping low* and *Damping high*: how much faster than at 1 kHz the lows and the highs decay, each with a frequency; defaults: lows as fast, highs twice as fast above 5 kHz *(proposed)*. *Damping low*: 0.25 to 4 times, below 20 Hz to 1 kHz, default 200 Hz; *Damping high*: 0.25 to 8 times, above 1 to 20 kHz *(proposed)*.
+- **RVB-4** A low cut and a high cut on the input, default 20 Hz and 20 kHz, which is off. The low cut runs from 20 Hz to 5 kHz and the high cut from 200 Hz to 20 kHz, each 12 dB per octave *(proposed)*.
 - **RVB-5** *Width*: 0–100 %, default 100 %. A mono input gives a stereo reverb, whose two sides have a correlation of less than 0.2 *(proposed)*.
 - **RVB-6** *Freeze*: the tail goes on without decaying or taking in anything new until it is switched off.
+- **RVB-8** Until the tail is chosen by ear (#242), the reverb has a *Candidate* setting, *Network* (a feedback delay network of eight lines) or *Loop* (a loop of two branches of allpasses and delays), that crosses between the two; it goes when one is chosen *(proposed)*.
 - **RVB-7** The tail of an impulse has no echo or ring that stands out: after the first 100 ms, no partial of it decays more than one and a half times as slowly as *Decay* and the damping say *(proposed)*.
 
 ## Decided in review
