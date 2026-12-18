@@ -2,6 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
+#include "modulated_control.hpp"
 #include "painted_parts.hpp"
 #include "value_slider.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +26,10 @@ namespace evenflow::app {
 // button; and at the right the modulation panel: the settings of the selected
 // Source if it is an LFO (LFO-2 to LFO-9), then the selected Source's Amounts with
 // their Destination, strength, curve, unipolar switch and mode, and a button that removes each.
+// Above an LFO's settings are its name, which a click edits, its On switch,
+// colour, Duplicate and Move to menus, and the display of its output (MOD-17,
+// MOD-18, UI-34); while a Source is picked, each of its settings can be mapped
+// (MOD-19).
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
@@ -44,7 +50,7 @@ class ModulationView final : public juce::Component,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
-    static constexpr int preferred_height = 144;
+    static constexpr int preferred_height = 168;
 
     explicit ModulationView(ModulationModel& model);
     ~ModulationView() override;
@@ -62,6 +68,31 @@ public:
     void refresh();
 
 private:
+    // The output of an LFO over the last seconds, newest at the right, with a
+    // mark where it is now (UI-34). It asks for the output itself, faster than
+    // the view refreshes.
+    class OutputTrace final : public juce::Component, private juce::Timer {
+    public:
+        explicit OutputTrace(ModulationModel& model);
+        ~OutputTrace() override;
+        OutputTrace(const OutputTrace&) = delete;
+        OutputTrace& operator=(const OutputTrace&) = delete;
+        OutputTrace(OutputTrace&&) = delete;
+        OutputTrace& operator=(OutputTrace&&) = delete;
+
+        // Starts again for another LFO; none stops it.
+        void follow(std::optional<engine::ModulatorId> modulator, juce::Colour colour);
+        void paint(juce::Graphics& g) override;
+
+    private:
+        void timerCallback() override;
+
+        ModulationModel& model_;
+        std::optional<engine::ModulatorId> modulator_;
+        juce::Colour colour_;
+        std::deque<double> outputs_;
+    };
+
     struct SourceRow {
         // With the LFO's settings, if it is one.
         explicit SourceRow(const engine::ModulationSource& shown,
@@ -107,7 +138,11 @@ private:
     // Edits the selected LFO, if there is one.
     template <class Edit>
     void edit_lfo(Edit&& edit);
-    void show_lfo();
+    // True when a setting made or lost room for its value moving.
+    bool show_lfo();
+    void show_colour_menu();
+    void show_duplicate_menu();
+    void show_move_menu();
     void show_touched();
     // The Source picked has no row here.
     [[nodiscard]] bool maps_from_elsewhere() const;
@@ -132,6 +167,13 @@ private:
     juce::TextButton retrigger_{"Retrigger"};
     juce::TextButton sync_{"Sync"};
     juce::TextButton times_ten_{"x10"};
+    // Its name, its switch, and what can be done with it (MOD-17, MOD-18).
+    juce::Label lfo_name_;
+    juce::TextButton on_{"On"};
+    juce::TextButton colour_{"Colour"};
+    juce::TextButton duplicate_{"Duplicate"};
+    juce::TextButton move_{"Move to"};
+    OutputTrace trace_{model_};
     struct LfoControl {
         explicit LfoControl(ModulationModel::LfoSetting shown)
             : setting(shown), slider(ModulationModel::lfo_control(shown))
@@ -140,6 +182,7 @@ private:
         ModulationModel::LfoSetting setting;
         juce::Label label;
         ValueSlider slider;
+        ModulatedControl modulated;
     };
     std::vector<std::unique_ptr<LfoControl>> lfo_controls_;
     // The rows, each list within its viewport.

@@ -68,11 +68,11 @@ struct One {
     DestinationValues values;
     DestinationValues::Index index = 0;
 
-    One(const DestinationRange& range, double base, const std::vector<Lfo>& lfos,
+    One(const DestinationRange& range, double base, const std::vector<Modulator>& lfos,
         const std::vector<ModulationAmount>& amounts, std::size_t lateness = 0)
     {
-        for (const Lfo& lfo : lfos) {
-            values.add_lfo(lfo);
+        for (const Modulator& modulator : lfos) {
+            values.add_modulator(modulator);
         }
         index = values.add(volume, range);
         values.set_lateness(index, lateness);
@@ -97,9 +97,15 @@ struct One {
     }
 };
 
-Lfo lfo(std::uint64_t id, double rate_hz)
+Modulator lfo(std::uint64_t id, double rate_hz)
 {
-    return {.id = ModulatorId{id}, .rate_hz = rate_hz};
+    return {.id = ModulatorId{id}, .kind = Lfo{.rate_hz = rate_hz}};
+}
+
+// The LFO as the Modulator with id 1.
+Modulator first_lfo(const Lfo& lfo)
+{
+    return {.id = ModulatorId{1}, .kind = lfo};
 }
 
 double largest_step(const std::vector<double>& values)
@@ -226,7 +232,7 @@ TEST_CASE("An Amount from or to something that is not there is left out", "[engi
 
 TEST_CASE("Values go on across an edit as if there had been none", "[engine][RT-2][MOD-13]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One before(ten, 1.0, lfos, {offset(1, 1, 0.2)});
     One whole(ten, 1.0, lfos, {offset(1, 1, 0.2)});
     std::vector<double> values = before.run(300);
@@ -254,7 +260,7 @@ TEST_CASE("Values go on across an edit as if there had been none", "[engine][RT-
 
 TEST_CASE("An Offset that an edit adds comes in from nothing", "[engine][MOD-10][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One before(ten, 0.0, lfos, {});
     std::vector<double> values = before.run(240); // the LFO is at its peak
     One after(ten, 0.0, lfos, {offset(1, 1, 0.4)});
@@ -269,11 +275,11 @@ TEST_CASE("An Offset that an edit takes away fades out, with its LFO gone or not
           "[engine][MOD-12][RT-2]")
 {
     const bool lfo_gone = GENERATE(false, true);
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One before(ten, 1.0, lfos, {offset(1, 1, 0.4)});
     std::vector<double> values = before.run(240); // the LFO is at its peak
     CHECK(values.back() > 4.9);
-    One after(ten, 1.0, lfo_gone ? std::vector<Lfo>{} : lfos, {});
+    One after(ten, 1.0, lfo_gone ? std::vector<Modulator>{} : lfos, {});
     after.values.take_over_from(before.values);
     const std::vector<double> fading = after.run(ramp / 2);
     CHECK(after.values.modulated(volume).has_value());
@@ -353,7 +359,7 @@ TEST_CASE("A Range mapping with an end beyond the range is clamped there, and sa
 TEST_CASE("A Range mapping comes in, changes and goes without a step",
           "[engine][MOD-3][MOD-12][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One plain(ten, -4.0, lfos, {});
     std::vector<double> values = plain.run(240); // the LFO is at its peak
     const auto go_on = [&values](One& next, const One& previous) {
@@ -385,7 +391,7 @@ TEST_CASE("A Range mapping comes in, changes and goes without a step",
 TEST_CASE("A Range mapping goes on across an edit as if there had been none",
           "[engine][MOD-3][RT-2][MOD-13]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One before(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
     One whole(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
     std::vector<double> values = before.run(300);
@@ -469,7 +475,7 @@ TEST_CASE("A unipolar Offset moves its Destination one way only", "[engine][MOD-
 TEST_CASE("A curve and the unipolar switch change without a step",
           "[engine][MOD-4][MOD-16][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     ModulationAmount amount = offset(1, 1, 0.4);
     One before(ten, 0.0, lfos, {amount});
     std::vector<double> values = before.run(720); // the LFO is at its lowest
@@ -570,7 +576,7 @@ TEST_CASE("A modulated strength stays from -1 to +1, and a Range mapping sets it
 
 TEST_CASE("What moves the strength of a Range mapping does nothing", "[engine][MOD-7][MOD-3]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 3.0)};
     One plain(ten, 0.0, lfos, {range(1, 1, -2.0, 2.0)});
     One moved(ten, 0.0, lfos, {range(1, 1, -2.0, 2.0), offset(2, 2, 0.5, strength_of(1))});
     CHECK(moved.run(1000) == plain.run(1000));
@@ -645,7 +651,7 @@ TEST_CASE("A long chain of Amounts, and a loop as long, are worked out", "[engin
 TEST_CASE("Modulation of a strength comes in, goes and takes its Amount with it without a step",
           "[engine][MOD-7][MOD-12][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 40.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 40.0)};
     const ModulationAmount moved = offset(1, 1, 0.2);
     const ModulationAmount moving = offset(2, 2, 0.1, strength_of(1));
     One plain(ten, 0.0, lfos, {moved});
@@ -674,7 +680,7 @@ TEST_CASE("Modulation of a strength comes in, goes and takes its Amount with it 
 
 TEST_CASE("A loop goes on across an edit as if there had been none", "[engine][MOD-15][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 7.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 7.0)};
     const std::vector<ModulationAmount> amounts{offset(1, 1, 0.3, strength_of(2)),
                                                 offset(2, 2, 0.2, strength_of(1))};
     One whole(ten, 1.0, lfos, amounts);
@@ -696,12 +702,11 @@ TEST_CASE("A loop goes on across an edit as if there had been none", "[engine][M
 TEST_CASE("An LFO plays its waveform, cycle after cycle", "[engine][LFO-2][LFO-4][MOD-1]")
 {
     // 480 frames a cycle.
-    const Lfo played{.id = ModulatorId{1},
-                     .waveform = GENERATE(LfoWaveform::triangle, LfoWaveform::square,
+    const Lfo played{.waveform = GENERATE(LfoWaveform::triangle, LfoWaveform::square,
                                           LfoWaveform::random),
                      .rate_hz = 100.0,
                      .shape = 0.25};
-    One one(ten, 0.0, {played}, {offset(1, 1, 0.5)});
+    One one(ten, 0.0, {first_lfo(played)}, {offset(1, 1, 0.5)});
     (void)one.run(480); // the Amount comes in
     const std::vector<double> values = one.run(4800);
     for (std::size_t n = 0; n < values.size(); ++n) {
@@ -712,7 +717,7 @@ TEST_CASE("An LFO plays its waveform, cycle after cycle", "[engine][LFO-2][LFO-4
         INFO("frame " << n);
         REQUIRE(values[n]
                 == Approx(5.0 * lfo_output(played, static_cast<double>(frame) / 480.0,
-                                           1 + n / 480))
+                                           1 + n / 480, 1))
                        .margin(1e-9));
     }
 }
@@ -720,9 +725,8 @@ TEST_CASE("An LFO plays its waveform, cycle after cycle", "[engine][LFO-2][LFO-4
 TEST_CASE("A random LFO goes on across an edit as if there had been none",
           "[engine][LFO-2][RT-2]")
 {
-    const std::vector<Lfo> lfos{{.id = ModulatorId{1},
-                                 .waveform = LfoWaveform::random,
-                                 .rate_hz = 1000.0}};
+    const std::vector<Modulator> lfos{
+        first_lfo({.waveform = LfoWaveform::random, .rate_hz = 1000.0})};
     One straight(ten, 0.0, lfos, {offset(1, 1, 0.5)});
     One before(ten, 0.0, lfos, {offset(1, 1, 0.5)});
     (void)straight.run(1000);
@@ -734,7 +738,7 @@ TEST_CASE("A random LFO goes on across an edit as if there had been none",
 
 TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2][LFO-4][RT-2]")
 {
-    const Lfo plain{.id = ModulatorId{1}, .rate_hz = 1.0};
+    const Lfo plain{.rate_hz = 1.0};
     Lfo changed = plain;
     SECTION("to a square")
     {
@@ -748,13 +752,13 @@ TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2
     {
         changed.shape = -1.0;
     }
-    One before(ten, 0.0, {plain}, {offset(1, 1, 0.5)});
+    One before(ten, 0.0, {first_lfo(plain)}, {offset(1, 1, 0.5)});
     const double last = before.run(1500).back();
-    One after(ten, 0.0, {changed}, {offset(1, 1, 0.5)});
+    One after(ten, 0.0, {first_lfo(changed)}, {offset(1, 1, 0.5)});
     after.values.take_over_from(before.values);
     std::vector<double> moved = after.run(ramp / 2);
     // Another edit on the way, which goes back.
-    One back(ten, 0.0, {plain}, {offset(1, 1, 0.5)});
+    One back(ten, 0.0, {first_lfo(plain)}, {offset(1, 1, 0.5)});
     back.values.take_over_from(after.values);
     const std::vector<double> returned = back.run(2 * ramp);
     moved.insert(moved.begin(), last);
@@ -762,7 +766,7 @@ TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2
     CHECK(largest_step(moved) < 5.0 * 2.5 / ramp);
     CHECK(returned.back() == Approx(5.0 * sine(1.0, 1500 + ramp / 2 + 2 * ramp - 1)));
 
-    One whole(ten, 0.0, {changed}, {offset(1, 1, 0.5)});
+    One whole(ten, 0.0, {first_lfo(changed)}, {offset(1, 1, 0.5)});
     whole.values.take_over_from(before.values);
     CHECK(whole.run(ramp + 1).back()
           == Approx(5.0 * lfo_output(changed, 1600.0 / 48000.0, 0)).margin(1e-9));
@@ -800,7 +804,7 @@ TEST_CASE("The values are the same however long the blocks are", "[engine][MOD-1
     if (moved) {
         amounts.push_back(offset(3, 2, 0.1, strength_of(1)));
     }
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 130.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 130.0)};
     const DestinationRange range = as_volume ? DestinationRange::volume() : ten;
     One whole(range, 0.8, lfos, amounts, late);
     One parts(range, 0.8, lfos, amounts, late);
@@ -811,7 +815,7 @@ TEST_CASE("One LFO reaches each Destination in its own time, and the control all
           "[engine][MOD-14][MOD-13]")
 {
     DestinationValues values;
-    values.add_lfo(lfo(1, 50.0));
+    values.add_modulator(lfo(1, 50.0));
     const DestinationValues::Index first = values.add(volume, ten);
     const DestinationValues::Index second = values.add(other_volume, ten);
     values.set_lateness(second, 300);
@@ -836,7 +840,7 @@ TEST_CASE("One LFO reaches each Destination in its own time, and the control all
 TEST_CASE("What moves an Amount's strength is as late as what the Amount moves",
           "[engine][MOD-14][MOD-7]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
     // A chain of three.
     const std::vector<ModulationAmount> amounts{offset(3, 3, 0.1, strength_of(2)),
                                                 offset(1, 1, 0.2),
@@ -875,7 +879,7 @@ TEST_CASE("An LFO's new rate is heard once the audio of that time is there", "[e
 
 TEST_CASE("Modulation goes over to a new lateness without a step", "[engine][MOD-14][LAT-2][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 3.0)};
     const bool ranged = GENERATE(false, true);
     // Earlier, later than what is remembered of the LFO, or not late at all.
     const std::size_t to = GENERATE(std::size_t{0}, std::size_t{100}, std::size_t{740},
@@ -909,11 +913,11 @@ struct Twice {
     DestinationValues::Index again = 0;
 
     // Without `later`, it is read only once.
-    Twice(double base, const std::vector<Lfo>& lfos, const std::vector<ModulationAmount>& amounts,
+    Twice(double base, const std::vector<Modulator>& lfos, const std::vector<ModulationAmount>& amounts,
           std::size_t lateness, std::optional<std::size_t> later, std::uint64_t reading = 7)
     {
-        for (const Lfo& lfo : lfos) {
-            values.add_lfo(lfo);
+        for (const Modulator& modulator : lfos) {
+            values.add_modulator(modulator);
         }
         first = again = values.add(volume, ten);
         (void)values.add(other_volume, ten);
@@ -951,7 +955,7 @@ struct Twice {
 TEST_CASE("A Destination can be read at several latenesses, each as if it were alone",
           "[engine][MOD-14][LAT-4]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 3.0), lfo(3, 7.0)};
     // What moves it has a strength that moves, and so has that.
     const std::vector<ModulationAmount> amounts{offset(3, 3, 0.1, strength_of(2)),
                                                 offset(1, 1, 0.2),
@@ -979,7 +983,7 @@ TEST_CASE("A Destination can be read at several latenesses, each as if it were a
 
 TEST_CASE("A further reading of a Destination goes on across an edit", "[engine][LAT-4][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0), lfo(2, 3.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 3.0)};
     const std::vector<ModulationAmount> amounts{offset(1, 1, 0.2),
                                                 offset(2, 2, 0.1, strength_of(1))};
     const std::size_t to = GENERATE(std::size_t{100}, std::size_t{500}, std::size_t{900});
@@ -1003,7 +1007,7 @@ TEST_CASE("A further reading of a Destination goes on across an edit", "[engine]
 TEST_CASE("A new reading of a Destination goes on from the Destination itself",
           "[engine][LAT-4][RT-2]")
 {
-    const std::vector<Lfo> lfos{lfo(1, 50.0)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
     const std::vector<ModulationAmount> amounts{offset(1, 1, 0.2)};
     // There was none, or another one than this.
     const bool other = GENERATE(false, true);
@@ -1193,10 +1197,9 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
     // An LFO's offset moves it evenly in octaves.
     DestinationValues values;
     const ModulationDestination destination = volume;
-    const Lfo lfo_ramp{.id = ModulatorId{1},
-                       .waveform = LfoWaveform::ramp_up,
+    const Lfo lfo_ramp{.waveform = LfoWaveform::ramp_up,
                        .rate_hz = 1.0};
-    values.add_lfo(lfo_ramp);
+    values.add_modulator(first_lfo(lfo_ramp));
     const DestinationValues::Index index = values.add(destination, range);
     const ModulationTime time{.seconds_per_frame = 1.0 / 4000.0};
     values.connect({{.id = AmountId{1},
@@ -1240,4 +1243,85 @@ TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
     CHECK(range.travel_of_setting(0.0) == 0.0);
     CHECK(range.travel_of_setting(5000.0) == Approx(1.0));
     CHECK(range.setting_at(0.5) == Approx(625.0));
+}
+
+TEST_CASE("A Modulator's Level scales its output and Bias shifts it, within its range",
+          "[engine][LFO-6][MOD-20]")
+{
+    const double level = GENERATE(0.0, 0.5, 1.0);
+    const double bias = GENERATE(0.0, 0.25, -1.0);
+    CAPTURE(level, bias);
+    Modulator modulator = lfo(1, 50.0);
+    modulator.level = level;
+    modulator.bias = bias;
+    One one(ten, 0.0, {modulator}, {offset(1, 1, 0.5)});
+    const std::vector<double> values = one.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n]
+                == Approx(5.0 * std::clamp(level * sine(50.0, n) + bias, -1.0, 1.0))
+                       .margin(1e-9));
+    }
+}
+
+TEST_CASE("A Modulator switched off fades its Amounts away without a step",
+          "[engine][MOD-17][RT-2]")
+{
+    const bool ranged = GENERATE(false, true);
+    CAPTURE(ranged);
+    const ModulationAmount amount = ranged ? range(1, 1, -4.0, 4.0) : offset(1, 1, 0.5);
+    Modulator on = lfo(1, 50.0);
+    Modulator off = on;
+    off.on = false;
+    One before(ten, 1.0, {on}, {amount});
+    std::vector<double> values{before.run(1100).back()};
+    CHECK(values.front() != Approx(1.0).margin(0.01)); // it moves
+    One after(ten, 1.0, {off}, {amount});
+    after.values.take_over_from(before.values);
+    const std::vector<double> fading = after.run(ramp);
+    values.insert(values.end(), fading.begin(), fading.end());
+    // No more of a step than the LFO makes by itself, at its fastest.
+    CHECK(largest_step(values) < 2.0 * 5.0 * 2.0 * std::numbers::pi * 50.0 * frame_seconds);
+    // Then it adds nothing: a Range mapping leaves the control's value.
+    const std::vector<double> rest = after.run(500);
+    CHECK(std::ranges::all_of(rest, [](double value) { return value == Approx(1.0).margin(1e-12); }));
+
+    // Switched on again, it comes back where it would have been.
+    One again(ten, 1.0, {on}, {amount});
+    again.values.take_over_from(after.values);
+    (void)again.run(ramp);
+    One straight(ten, 1.0, {on}, {amount});
+    const std::vector<double> expected = straight.run(1100 + 2 * ramp + 500 + 200);
+    const std::vector<double> back = again.run(200);
+    CHECK(back.back() == Approx(expected.back()).margin(1e-9));
+}
+
+TEST_CASE("One LFO moves another's rate", "[engine][MOD-19][LFO-3]")
+{
+    // The first puts out +1 throughout, which takes the second's rate up.
+    Modulator steady = lfo(1, 50.0);
+    steady.level = 0.0;
+    steady.bias = 1.0;
+    const Modulator moved = lfo(2, 1.0);
+    const ModulationDestination rate =
+        ModulatorSettingDestination{.modulator = ModulatorId{2}, .setting = LfoSetting::rate};
+    One one(ten, 0.0, {steady, moved},
+            {offset(1, 1, 0.25, rate), offset(2, 2, 1.0)});
+    (void)one.run(4800);
+    const std::optional<double> hertz = one.values.modulated_setting(rate);
+    REQUIRE(hertz);
+    CHECK(*hertz > 2.0);
+    CHECK(*hertz < Lfo::max_rate_hz);
+
+    // Its output goes round at that rate: count its rises through 0 in a second.
+    const std::vector<double> values = one.run(48000);
+    int rises = 0;
+    for (std::size_t n = 1; n < values.size(); ++n) {
+        rises += values[n - 1] < 0.0 && values[n] >= 0.0 ? 1 : 0;
+    }
+    CHECK(std::abs(rises - *hertz) <= 1.0);
+
+    // Without the Amount it is back at its own.
+    One alone(ten, 0.0, {steady, moved}, {offset(2, 2, 1.0)});
+    CHECK_FALSE(alone.values.modulated_setting(rate));
 }

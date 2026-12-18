@@ -188,7 +188,7 @@ TEST_CASE("A document whose Amounts modulate each other in a loop plays", "[engi
     REQUIRE(without.amounts().size() == 1);
     CHECK(without.amounts()[0].id == heard);
     without = read_project_document(document, mix.folder.path());
-    without.remove_lfo(lfo);
+    without.remove_modulator(lfo);
     CHECK(without.amounts().empty());
 }
 
@@ -518,7 +518,7 @@ TEST_CASE("An Amount taken away at the top of its swing does not step the sound"
     std::vector<float> all = renderer.render(640)[0];
     CHECK(sine(20.0, 640) > 0.99);
     if (with_lfo) {
-        mix.project.remove_lfo(lfo);
+        mix.project.remove_modulator(lfo);
     } else {
         mix.project.remove_amount(amount);
     }

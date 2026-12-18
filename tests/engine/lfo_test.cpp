@@ -3,6 +3,7 @@
 // What an LFO puts out over its cycle, against references worked out here.
 
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/modulator.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -74,8 +75,8 @@ TEST_CASE("Each LFO waveform matches its reference", "[engine][LFO-2]")
 
 TEST_CASE("A random LFO has a new value each cycle, and its own", "[engine][LFO-2]")
 {
-    const Lfo lfo{.id = ModulatorId{7}, .waveform = LfoWaveform::random};
-    const Lfo other{.id = ModulatorId{8}, .waveform = LfoWaveform::random};
+    const Lfo lfo{.waveform = LfoWaveform::random};
+    const Lfo other{.waveform = LfoWaveform::random};
     constexpr std::uint64_t cycles = 10'000;
     std::set<double> values;
     double sum = 0.0;
@@ -84,17 +85,17 @@ TEST_CASE("A random LFO has a new value each cycle, and its own", "[engine][LFO-
     double agrees = 0.0;  // and with the other LFO's
     double before = 0.0;
     for (std::uint64_t cycle = 0; cycle < cycles; ++cycle) {
-        const double value = lfo_output(lfo, 0.0, cycle);
+        const double value = lfo_output(lfo, 0.0, cycle, 7);
         REQUIRE(value >= -1.0);
         REQUIRE(value <= 1.0);
         // It stays there for the cycle, and comes out the same again.
-        REQUIRE(lfo_output(lfo, 0.4, cycle) == value);
-        REQUIRE(lfo_output(lfo, 0.999, cycle) == value);
+        REQUIRE(lfo_output(lfo, 0.4, cycle, 7) == value);
+        REQUIRE(lfo_output(lfo, 0.999, cycle, 7) == value);
         values.insert(value);
         sum += value;
         squares += value * value;
         follows += value * before;
-        agrees += value * lfo_output(other, 0.0, cycle);
+        agrees += value * lfo_output(other, 0.0, cycle, 8);
         before = value;
     }
     CHECK(values.size() == cycles);
@@ -217,28 +218,26 @@ TEST_CASE("Shape and Steps do nothing where they are not available", "[engine][L
 
 TEST_CASE("Jitter goes over from the waveform to a random wander", "[engine][LFO-5]")
 {
-    const Lfo plain{.id = ModulatorId{7}, .waveform = LfoWaveform::square};
+    const Lfo plain{.waveform = LfoWaveform::square};
     Lfo wander = plain;
     wander.jitter = 1.0;
     Lfo half = plain;
     half.jitter = 0.5;
-    Lfo other = wander;
-    other.id = ModulatorId{8};
     double least = 1.0;
     double most = -1.0;
     double agrees = 0.0;
-    double before = lfo_output(wander, 0.0, 0);
+    double before = lfo_output(wander, 0.0, 0, 7);
     constexpr std::uint64_t cycles = 100;
     for (std::uint64_t cycle = 0; cycle < cycles; ++cycle) {
         for (int n = 0; n < points; ++n) {
             const double phase = phase_at(n);
-            const double value = lfo_output(wander, phase, cycle);
+            const double value = lfo_output(wander, phase, cycle, 7);
             REQUIRE(std::abs(value) <= 1.0);
             // It makes no jumps, whatever the waveform does: 8 ways a cycle.
             REQUIRE(std::abs(value - before) <= 2.0 * 8.0 / points + 1e-9);
-            REQUIRE(lfo_output(half, phase, cycle)
-                    == Approx(0.5 * (value + lfo_output(plain, phase, cycle))).margin(1e-12));
-            agrees += value * lfo_output(other, phase, cycle) / (points * cycles);
+            REQUIRE(lfo_output(half, phase, cycle, 7)
+                    == Approx(0.5 * (value + lfo_output(plain, phase, cycle, 7))).margin(1e-12));
+            agrees += value * lfo_output(wander, phase, cycle, 8) / (points * cycles);
             least = std::min(least, value);
             most = std::max(most, value);
             before = value;
@@ -247,15 +246,15 @@ TEST_CASE("Jitter goes over from the waveform to a random wander", "[engine][LFO
     CHECK(least < -0.95);
     CHECK(most > 0.95);
     CHECK(agrees == Approx(0.0).margin(0.05));
-    CHECK(lfo_output(wander, 0.3, 1) != lfo_output(wander, 0.3, 2));
+    CHECK(lfo_output(wander, 0.3, 1, 7) != lfo_output(wander, 0.3, 2, 7));
 }
 
 TEST_CASE("An LFO's settings have limits", "[engine][LFO-2][LFO-4][LFO-5][LFO-6]")
 {
     CHECK_THROWS_AS(check_settings(Lfo{.jitter = 1.01}), std::invalid_argument);
     CHECK_THROWS_AS(check_settings(Lfo{.smooth = -0.01}), std::invalid_argument);
-    CHECK_THROWS_AS(check_settings(Lfo{.level = 1.01}), std::invalid_argument);
-    CHECK_THROWS_AS(check_settings(Lfo{.bias = -1.01}), std::invalid_argument);
+    CHECK_THROWS_AS(check_settings(Modulator{.level = 1.01}), std::invalid_argument);
+    CHECK_THROWS_AS(check_settings(Modulator{.bias = -1.01}), std::invalid_argument);
     CHECK_NOTHROW(check_settings(Lfo{}));
     CHECK_NOTHROW(check_settings(Lfo{.shape = -1.0, .steps = 24}));
     CHECK_THROWS_AS(check_settings(Lfo{.rate_hz = 0.0}), std::invalid_argument);

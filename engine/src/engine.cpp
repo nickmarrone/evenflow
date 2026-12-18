@@ -815,6 +815,12 @@ std::optional<double> Engine::modulated(const ModulationDestination& destination
     return graph != nullptr ? graph->modulated_setting(destination) : std::nullopt;
 }
 
+std::optional<double> Engine::modulator_output(ModulatorId modulator) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->modulator_output(modulator) : std::nullopt;
+}
+
 std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();

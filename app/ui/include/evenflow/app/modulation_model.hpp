@@ -53,8 +53,9 @@ public:
     // Without `cv_span`, every CV output has the default span.
     ModulationModel(ProjectSession& session, engine::Engine& engine, CvSpanSource cv_span = {});
 
-    // What holds Modulators: a track, by identity, or, without one, the
-    // Project itself; in the Project that was open when it was made.
+    // What holds Modulators: a track, Main (engine::main_track), by identity,
+    // or, without one, the Project itself; in the Project that was open when it
+    // was made (MOD-17).
     struct Target {
         std::uint64_t project = 0;
         std::optional<engine::TrackId> track;
@@ -72,10 +73,22 @@ public:
         engine::ModulatorId id{};
         // Where it is.
         Target target;
-        // "LFO 1", "LFO 2", ... by its place on the track; "Project LFO 1",
-        // ... for the Project's.
+        // Its own (MOD-17): "LFO 1", "Project LFO 1", ... unless renamed.
         std::string name;
-        engine::Lfo settings;
+        // Its name, colour, switch, Level, Bias and its LFO's settings.
+        engine::Modulator modulator;
+        // Its output now, -1 to +1, after Level and Bias (UI-34); none until it
+        // is heard.
+        std::optional<double> output;
+        // What other mappings do to each of the panel's settings (MOD-19).
+        std::array<ControlModulation, lfo_settings.size()> modulation{};
+        [[nodiscard]] const engine::Lfo& settings() const { return *modulator.lfo(); }
+    };
+
+    // Something that can hold Modulators, for Move to (MOD-18).
+    struct OwnerView {
+        Target target;
+        std::string name; // "Project", "Main", or the track's
     };
 
     // The pitch, gate or velocity of a voice (CV-17).
@@ -124,6 +137,8 @@ public:
         std::string track_name;
         // The Project's LFOs, then the track's.
         std::vector<LfoView> lfos;
+        // The Project, Main and every track, in that order.
+        std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
         // gate device.
         std::vector<VoiceView> voices;
@@ -172,6 +187,36 @@ public:
     std::string set_lfo(const Target& target, engine::ModulatorId lfo, LfoSetting setting,
                         double value, Gesture gesture = {});
     std::string set_lfo_hold(const Target& target, engine::ModulatorId lfo, bool hold);
+
+    // ---- Modulators (MOD-17, MOD-18) --------------------------------------
+
+    // Refused if the name is empty.
+    std::string rename_modulator(const Target& target, engine::ModulatorId modulator,
+                                 const std::string& name);
+    // None gives it its owner's.
+    std::string set_modulator_colour(const Target& target, engine::ModulatorId modulator,
+                                     std::optional<engine::Colour> colour);
+    // Off fades out all its mappings within a few milliseconds.
+    std::string set_modulator_on(const Target& target, engine::ModulatorId modulator, bool on);
+    // A copy after it, selected; with its mappings, or without.
+    std::string duplicate_modulator(const Target& target, engine::ModulatorId modulator,
+                                    bool with_amounts);
+    // To the end of another owner's, with its mappings.
+    std::string move_modulator(const Target& target, engine::ModulatorId modulator,
+                               const Target& to);
+    // The click on one of an LFO's settings while mapping (MOD-19): the same as
+    // the others. Refused on the Source's own: it would follow itself.
+    std::string click_lfo_setting(engine::ModulatorId lfo, LfoSetting setting);
+    // Where an LFO's setting is in its kind's table, as a Destination.
+    [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
+    // What its control shows for the value its Destination has (MOD-6).
+    [[nodiscard]] static double lfo_control_from_setting(LfoSetting setting,
+                                                         double value) noexcept;
+    // The Modulator's output as the engine last played it, -1 to +1 (UI-34).
+    [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
+    {
+        return engine_.modulator_output(modulator);
+    }
     // The Source the panel lists the Amounts of.
     void select(const engine::ModulationSource& source)
     {
@@ -253,7 +298,8 @@ public:
     // shows, and whether the LFO's waveform takes it.
     [[nodiscard]] static std::string lfo_setting_name(LfoSetting setting);
     [[nodiscard]] static ControlSpec lfo_control(LfoSetting setting);
-    [[nodiscard]] static double lfo_control_value(const engine::Lfo& lfo, LfoSetting setting);
+    [[nodiscard]] static double lfo_control_value(const engine::Modulator& lfo,
+                                                  LfoSetting setting);
     [[nodiscard]] static bool takes(const engine::Lfo& lfo, LfoSetting setting) noexcept;
     // "Ramp up".
     [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
@@ -264,12 +310,16 @@ private:
         engine::ModulationSource source;
     };
 
-    // Makes `name` of what `change` does to the LFO's settings, if it does anything.
+    // Makes `name` of what `change` does to the Modulator, if it does anything.
+    template <class Change>
+    std::string change_modulator(const Target& target, engine::ModulatorId modulator,
+                                 std::string name, Gesture gesture, Change&& change);
+    // The same for what it does to its LFO's settings.
     template <class Change>
     std::string change_lfo(const Target& target, engine::ModulatorId lfo, std::string name,
                            Gesture gesture, Change&& change);
-    // The target's LFOs; null if it is gone.
-    [[nodiscard]] const std::vector<engine::Lfo>* find(const Target& target) const;
+    // The target's Modulators; null if it is gone.
+    [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.
     [[nodiscard]] std::string missing(const Target& target, engine::ModulatorId lfo) const;
     // The Amount; null if it is gone.

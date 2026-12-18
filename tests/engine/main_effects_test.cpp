@@ -91,7 +91,25 @@ TEST_CASE("Main takes nothing but audio effects", "[engine][MIX-7][PLG-4]")
     CHECK_THROWS_AS(project.create_midi_clip(main_track, 0), std::out_of_range);
     CHECK_THROWS_AS(project.remove_track(main_track), std::out_of_range);
     CHECK_THROWS_AS(project.rename_track(main_track, "Other"), std::out_of_range);
-    CHECK_THROWS_AS(project.add_lfo(main_track), std::out_of_range);
+}
+
+TEST_CASE("Main holds Modulators of its own", "[engine][MIX-7][MOD-17]")
+{
+    Project project = new_project();
+    const ModulatorId lfo = project.add_lfo(main_track);
+    REQUIRE(project.main().modulators.size() == 1);
+    CHECK(project.main().modulators[0].name == "LFO 1");
+    CHECK(project.modulator_track(lfo) == main_track);
+    const ModulatorId other = project.add_lfo(main_track);
+    CHECK(project.main().modulators[1].name == "LFO 2");
+    (void)project.add_offset(
+        lfo, ModulatorSettingDestination{.modulator = other, .setting = LfoSetting::rate}, 0.25);
+    const Project opened = read_project_document(project_document(project), project.folder());
+    CHECK(opened.main().modulators == project.main().modulators);
+    CHECK(opened.amounts() == project.amounts());
+    project.remove_modulator(lfo);
+    CHECK(project.main().modulators.size() == 1);
+    CHECK(project.amounts().empty());
 }
 
 TEST_CASE("A Modulator can move a parameter of an effect on Main until it is removed",

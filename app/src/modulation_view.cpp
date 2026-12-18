@@ -2,9 +2,10 @@
 
 #include "modulation_view.hpp"
 
-#include "modulated_control.hpp"
+#include <evenflow/app/grid_model.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <variant>
@@ -23,6 +24,14 @@ constexpr int curve_box_width = 48;
 constexpr int scroll_bar_width = 8;
 constexpr int label_width = 52;
 constexpr int touched_width = 280;
+// The output display: how often it looks, and how much it shows.
+constexpr int trace_refreshes_per_second = 30;
+constexpr std::size_t trace_length = 4 * trace_refreshes_per_second;
+
+juce::Colour juce_colour(const engine::Colour& colour)
+{
+    return {colour.red, colour.green, colour.blue};
+}
 
 void keep_focus_away(juce::Button& button)
 {
@@ -31,6 +40,82 @@ void keep_focus_away(juce::Button& button)
 }
 
 } // namespace
+
+ModulationView::OutputTrace::OutputTrace(ModulationModel& model)
+    : model_(model)
+{
+    setTitle("Output");
+    setInterceptsMouseClicks(false, false);
+}
+
+ModulationView::OutputTrace::~OutputTrace()
+{
+    stopTimer();
+}
+
+void ModulationView::OutputTrace::follow(std::optional<engine::ModulatorId> modulator,
+                                         juce::Colour colour)
+{
+    colour_ = colour;
+    if (modulator == modulator_) {
+        return;
+    }
+    modulator_ = modulator;
+    outputs_.clear();
+    if (modulator_) {
+        startTimerHz(trace_refreshes_per_second);
+    } else {
+        stopTimer();
+    }
+    repaint();
+}
+
+void ModulationView::OutputTrace::timerCallback()
+{
+    if (!modulator_) {
+        return;
+    }
+    const std::optional<double> output = model_.modulator_output(*modulator_);
+    if (!output) {
+        return; // not heard yet
+    }
+    outputs_.push_back(*output);
+    while (outputs_.size() > trace_length) {
+        outputs_.pop_front();
+    }
+    setDescription(juce::String(*output, 2));
+    repaint();
+}
+
+void ModulationView::OutputTrace::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.fillRoundedRectangle(area, 3.0f);
+    g.setColour(juce::Colours::grey.withAlpha(0.4f));
+    g.drawHorizontalLine(static_cast<int>(area.getCentreY()), area.getX(), area.getRight());
+    if (outputs_.empty()) {
+        return;
+    }
+    // -1 at the bottom, +1 at the top; the newest at the right.
+    const auto y_of = [&area](double output) {
+        return area.getCentreY()
+               - static_cast<float>(std::clamp(output, -1.0, 1.0)) * (area.getHeight() / 2.0f - 2.0f);
+    };
+    const float step = area.getWidth() / static_cast<float>(trace_length - 1);
+    float x = area.getRight() - step * static_cast<float>(outputs_.size() - 1);
+    juce::Path path;
+    path.startNewSubPath(x, y_of(outputs_.front()));
+    for (std::size_t n = 1; n < outputs_.size(); ++n) {
+        x += step;
+        path.lineTo(x, y_of(outputs_[n]));
+    }
+    g.setColour(colour_);
+    g.strokePath(path, juce::PathStrokeType(1.5f));
+    // The mark: where it is now.
+    const float now = y_of(outputs_.back());
+    g.fillEllipse(area.getRight() - 6.0f, now - 3.0f, 6.0f, 6.0f);
+}
 
 ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown, const engine::Lfo* lfo)
     : source(shown)
@@ -191,7 +276,7 @@ ModulationView::ModulationView(ModulationModel& model)
     keep_focus_away(hold_);
     hold_.onClick = [this] {
         edit_lfo([&](const auto& lfo) {
-            return model_.set_lfo_hold(lfo.target, lfo.id, !lfo.settings.hold);
+            return model_.set_lfo_hold(lfo.target, lfo.id, !lfo.settings().hold);
         });
     };
     retrigger_.setTooltip("Starts the cycle again, at its Phase, of an LFO that is not synced");
@@ -201,13 +286,13 @@ ModulationView::ModulationView(ModulationModel& model)
     sync_.setTooltip("Keeps the LFO in step with the transport, a cycle in a note value or bars");
     sync_.onClick = [this] {
         edit_lfo([&](const auto& lfo) {
-            return model_.set_lfo_synced(lfo.target, lfo.id, !lfo.settings.synced);
+            return model_.set_lfo_synced(lfo.target, lfo.id, !lfo.settings().synced);
         });
     };
     times_ten_.setTooltip("Runs an LFO that is not synced ten times as fast, up to 400 Hz");
     times_ten_.onClick = [this] {
         edit_lfo([&](const auto& lfo) {
-            return model_.set_lfo_times_ten(lfo.target, lfo.id, !lfo.settings.on_times_ten());
+            return model_.set_lfo_times_ten(lfo.target, lfo.id, !lfo.settings().on_times_ten());
         });
     };
     for (auto* button : {&retrigger_, &sync_, &times_ten_}) {
@@ -232,9 +317,48 @@ ModulationView::ModulationView(ModulationModel& model)
                                       slider.gesture());
             });
         };
+        control.modulated.now.setTitle(ModulationModel::lfo_setting_name(setting) + " now");
+        control.modulated.now.setJustificationType(juce::Justification::centredRight);
+        control.modulated.map.setTitle("Map " + ModulationModel::lfo_setting_name(setting));
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setTooltip("Modulates this setting with the Source picked");
+        keep_focus_away(control.modulated.map);
+        control.modulated.map.onClick = [this, setting] {
+            if (const ModulationModel::LfoView* const lfo = selected_lfo()) {
+                done(model_.click_lfo_setting(lfo->id, setting));
+            }
+        };
         lfo_settings_.addAndMakeVisible(control.label);
         lfo_settings_.addAndMakeVisible(slider);
+        lfo_settings_.addChildComponent(control.modulated.now);
+        lfo_settings_.addChildComponent(control.modulated.map); // over the slider
     }
+    lfo_name_.setTitle("LFO name");
+    lfo_name_.setTooltip("Its name: click to change it");
+    lfo_name_.setEditable(true, false, false);
+    lfo_name_.onTextChange = [this] {
+        const std::string name = lfo_name_.getText().toStdString();
+        edit_lfo([&](const auto& lfo) { return model_.rename_modulator(lfo.target, lfo.id, name); });
+    };
+    on_.setTooltip("Off, its mappings fade away and a Range mapping leaves its control's value");
+    on_.onClick = [this] {
+        edit_lfo([&](const auto& lfo) {
+            return model_.set_modulator_on(lfo.target, lfo.id, !lfo.modulator.on);
+        });
+    };
+    colour_.setTooltip("Its colour");
+    colour_.onClick = [this] { show_colour_menu(); };
+    duplicate_.setTooltip("Adds a copy after it, with its mappings or without");
+    duplicate_.onClick = [this] { show_duplicate_menu(); };
+    move_.setTooltip("Moves it, with its mappings, to the Project, Main or another track");
+    move_.onClick = [this] { show_move_menu(); };
+    for (auto* button : {&on_, &colour_, &duplicate_, &move_}) {
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(*button);
+        lfo_settings_.addAndMakeVisible(*button);
+    }
+    lfo_settings_.addAndMakeVisible(lfo_name_);
+    lfo_settings_.addAndMakeVisible(trace_);
     addChildComponent(lfo_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
@@ -286,7 +410,7 @@ void ModulationView::refresh()
     for (const auto& lfo : view_.lfos) {
         structure += ",l" + std::to_string(static_cast<std::uint64_t>(lfo.id));
         // Each has another control for the rate.
-        structure += lfo.settings.synced ? "s" : lfo.settings.on_times_ten() ? "t" : "";
+        structure += lfo.settings().synced ? "s" : lfo.settings().on_times_ten() ? "t" : "";
     }
     if (!view_.voices.empty()) {
         structure += ",v"
@@ -334,7 +458,7 @@ void ModulationView::rebuild()
     sources_.clear();
     amounts_.clear();
     for (const auto& lfo : view_.lfos) {
-        SourceRow& row = add_source(lfo.id, &lfo.settings);
+        SourceRow& row = add_source(lfo.id, &lfo.settings());
         if (row.rate) {
             row.rate->onValueChange = [this, target = lfo.target, id = lfo.id,
                                        &slider = *row.rate] {
@@ -433,13 +557,24 @@ void ModulationView::edit_lfo(Edit&& edit)
     }
 }
 
-void ModulationView::show_lfo()
+bool ModulationView::show_lfo()
 {
     const ModulationModel::LfoView* const lfo = selected_lfo();
     if (lfo == nullptr) {
-        return;
+        trace_.follow(std::nullopt, {});
+        return false;
     }
-    const engine::Lfo& settings = lfo->settings;
+    const engine::Modulator& modulator = lfo->modulator;
+    if (!lfo_name_.isBeingEdited()) {
+        lfo_name_.setText(juce::String::fromUTF8(modulator.name.c_str()),
+                          juce::dontSendNotification);
+    }
+    on_.setToggleState(modulator.on, juce::dontSendNotification);
+    const juce::Colour colour = modulator.colour ? juce_colour(*modulator.colour)
+                                                 : juce::Colours::darkcyan.brighter(0.4f);
+    colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
+    trace_.follow(lfo->id, modulator.on ? colour : colour.withSaturation(0.0f));
+    const engine::Lfo& settings = lfo->settings();
     const auto waveform = std::ranges::find(engine::lfo_waveform_words, settings.waveform,
                                             &engine::SettingWord<engine::LfoWaveform>::value);
     waveform_.follow(static_cast<int>(waveform - engine::lfo_waveform_words.begin()) + 1);
@@ -448,13 +583,95 @@ void ModulationView::show_lfo()
     times_ten_.setToggleState(settings.on_times_ten(), juce::dontSendNotification);
     times_ten_.setEnabled(!settings.synced);
     retrigger_.setEnabled(!settings.synced && !settings.hold);
-    for (const auto& control : lfo_controls_) {
-        control->slider.follow(ModulationModel::lfo_control_value(settings, control->setting));
+    // Its own settings are no Destination for it.
+    const bool mappable = view_.mapping.has_value()
+                          && *view_.mapping != engine::ModulationSource{lfo->id};
+    bool relaid = false;
+    for (std::size_t n = 0; n < lfo_controls_.size(); ++n) {
+        LfoControl& control = *lfo_controls_[n];
+        control.slider.follow(ModulationModel::lfo_control_value(modulator, control.setting));
         // LFO-4: not every waveform takes them all.
-        const bool taken = ModulationModel::takes(settings, control->setting);
-        control->label.setEnabled(taken);
-        control->slider.setEnabled(taken);
+        const bool taken = ModulationModel::takes(settings, control.setting);
+        control.label.setEnabled(taken);
+        const bool moved = control.modulated.show(
+            control.slider, lfo->modulation[n],
+            [&control](double value) {
+                return control.slider.getTextFromValue(
+                    ModulationModel::lfo_control_from_setting(control.setting, value));
+            },
+            mappable);
+        if (!lfo->modulation[n].driven) {
+            control.slider.setEnabled(taken);
+        }
+        relaid = relaid || moved;
     }
+    return relaid;
+}
+
+void ModulationView::show_colour_menu()
+{
+    const ModulationModel::LfoView* const lfo = selected_lfo();
+    if (lfo == nullptr) {
+        return;
+    }
+    juce::Component::SafePointer<ModulationView> self(this);
+    const auto choose = [self, target = lfo->target,
+                         id = lfo->id](std::optional<engine::Colour> colour) {
+        if (self != nullptr) {
+            self->done(self->model_.set_modulator_colour(target, id, colour));
+        }
+    };
+    juce::PopupMenu menu;
+    menu.addItem("Default", true, !lfo->modulator.colour.has_value(),
+                 [choose] { choose(std::nullopt); });
+    for (const NamedColour& named : colour_choices()) {
+        juce::PopupMenu::Item item(juce::String(named.name));
+        item.setColour(juce_colour(named.colour))
+            .setTicked(lfo->modulator.colour == named.colour)
+            .setAction([choose, colour = named.colour] { choose(colour); });
+        menu.addItem(item);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&colour_));
+}
+
+void ModulationView::show_duplicate_menu()
+{
+    const ModulationModel::LfoView* const lfo = selected_lfo();
+    if (lfo == nullptr) {
+        return;
+    }
+    juce::Component::SafePointer<ModulationView> self(this);
+    const auto duplicate = [self, target = lfo->target, id = lfo->id](bool with_amounts) {
+        return [self, target, id, with_amounts] {
+            if (self != nullptr) {
+                self->done(self->model_.duplicate_modulator(target, id, with_amounts));
+            }
+        };
+    };
+    juce::PopupMenu menu;
+    menu.addItem("With Its Mappings", duplicate(true));
+    menu.addItem("Without Mappings", duplicate(false));
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&duplicate_));
+}
+
+void ModulationView::show_move_menu()
+{
+    const ModulationModel::LfoView* const lfo = selected_lfo();
+    if (lfo == nullptr) {
+        return;
+    }
+    juce::Component::SafePointer<ModulationView> self(this);
+    juce::PopupMenu menu;
+    for (const auto& owner : view_.owners) {
+        menu.addItem(juce::String::fromUTF8(owner.name.c_str()), owner.target != lfo->target,
+                     owner.target == lfo->target,
+                     [self, target = lfo->target, id = lfo->id, to = owner.target] {
+                         if (self != nullptr) {
+                             self->done(self->model_.move_modulator(target, id, to));
+                         }
+                     });
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&move_));
 }
 
 bool ModulationView::maps_from_elsewhere() const
@@ -477,6 +694,18 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
             .setTitle(title + " rate");
     }
     row.name.setToggleState(view_.selected == row.source, juce::dontSendNotification);
+    if (const auto* id = std::get_if<engine::ModulatorId>(&row.source)) {
+        const auto lfo = std::ranges::find(view_.lfos, *id, &ModulationModel::LfoView::id);
+        if (lfo != view_.lfos.end()) {
+            // Its colour, and dimmed while it is off.
+            const auto& colour = lfo->modulator.colour;
+            row.name.setColour(juce::TextButton::buttonColourId,
+                               colour ? juce_colour(*colour).withAlpha(0.5f)
+                                      : getLookAndFeel().findColour(
+                                            juce::TextButton::buttonColourId));
+            row.name.setAlpha(lfo->modulator.on ? 1.0f : 0.5f);
+        }
+    }
     const bool picked = view_.mapping == row.source;
     row.map.setButtonText(picked ? "Cancel" : "Map");
     row.map.setToggleState(picked, juce::dontSendNotification);
@@ -507,9 +736,9 @@ void ModulationView::show_values()
         const auto& lfo = view_.lfos[n];
         show_source(*sources_[n], lfo.name);
         if (sources_[n]->rate) {
-            sources_[n]->rate->follow(lfo.settings.rate_hz);
+            sources_[n]->rate->follow(lfo.settings().rate_hz);
         } else {
-            const auto cycle = std::ranges::find(engine::lfo_cycle_words, lfo.settings.cycle,
+            const auto cycle = std::ranges::find(engine::lfo_cycle_words, lfo.settings().cycle,
                                                  &engine::SettingWord<engine::LfoCycle>::value);
             sources_[n]->cycle->follow(
                 static_cast<int>(cycle - engine::lfo_cycle_words.begin()) + 1);
@@ -518,8 +747,8 @@ void ModulationView::show_values()
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[view_.lfos.size() + n], view_.voices[n].name);
     }
-    show_lfo();
-    bool relaid = false; // a row has made or lost room for a value moving
+    // A row or a setting has made or lost room for a value moving.
+    bool relaid = show_lfo();
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
@@ -628,10 +857,21 @@ void ModulationView::resized()
     lfo_settings_.setVisible(selected_lfo() != nullptr);
     if (lfo_settings_.isVisible()) {
         area.removeFromTop(row_gap);
-        lfo_settings_.setBounds(area.removeFromTop(2 * row_height + row_gap));
+        lfo_settings_.setBounds(area.removeFromTop(3 * row_height + 2 * row_gap));
+        auto lines = lfo_settings_.getLocalBounds();
+        // Its name and what can be done with it, then its output.
+        auto top = lines.removeFromTop(row_height);
+        lines.removeFromTop(row_gap);
+        lfo_name_.setBounds(top.removeFromLeft(110));
+        for (auto [button, width] : {std::pair{&on_, 40}, std::pair{&colour_, 60},
+                                     std::pair{&duplicate_, 76}, std::pair{&move_, 68}}) {
+            top.removeFromLeft(row_gap);
+            button->setBounds(top.removeFromLeft(width));
+        }
+        top.removeFromLeft(row_gap);
+        trace_.setBounds(top);
         // Two lines, with a button or a list before the sliders of each.
         constexpr std::size_t columns = 4;
-        auto lines = lfo_settings_.getLocalBounds();
         juce::Rectangle<int> line;
         int column_width = 0;
         for (std::size_t n = 0; n < lfo_controls_.size(); ++n) {
@@ -644,8 +884,13 @@ void ModulationView::resized()
                 column_width = line.getWidth() / static_cast<int>(columns);
             }
             auto cell = line.removeFromLeft(column_width);
-            lfo_controls_[n]->label.setBounds(cell.removeFromLeft(label_width));
-            lfo_controls_[n]->slider.setBounds(cell);
+            LfoControl& control = *lfo_controls_[n];
+            control.label.setBounds(cell.removeFromLeft(label_width));
+            if (control.modulated.now.isVisible()) {
+                control.modulated.now.setBounds(cell.removeFromRight(curve_box_width));
+            }
+            control.slider.setBounds(cell);
+            control.modulated.map.setBounds(cell);
         }
         // Where the next control would be.
         line.removeFromLeft(row_gap);

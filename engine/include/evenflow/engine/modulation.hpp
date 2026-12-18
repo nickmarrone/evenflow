@@ -4,7 +4,7 @@
 // Modulation in the document (ADR 0010): Modulators, and the Amounts that
 // connect a Modulation Source to a Destination.
 
-#include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/modulator.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -115,10 +115,20 @@ struct EffectSettingDestination {
     friend bool operator==(const EffectSettingDestination&,
                            const EffectSettingDestination&) = default;
 };
+// A setting of a Modulator (MOD-19), by its place in its kind's table
+// (modulator_settings()): one Modulator can move another, or itself.
+struct ModulatorSettingDestination {
+    ModulatorId modulator{};
+    std::size_t setting = 0;
+
+    friend bool operator==(const ModulatorSettingDestination&,
+                           const ModulatorSettingDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
-                 TrackMuteDestination, SendLevelDestination, EffectSettingDestination>;
+                 TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
+                 ModulatorSettingDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
@@ -147,7 +157,7 @@ struct ModulationAmount {
     // the Destination, in its own units: a volume or a Send's level in dB, -infinity
     // for silence, a CV level in volts, an Amount's strength, a plugin parameter's plain value, the
     // semitones added to a voice's pitch, a pan from -1 to +1, a mute's 0 or 1, or
-    // the value of an effect's setting.
+    // the value of an effect's or a Modulator's setting.
     // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;

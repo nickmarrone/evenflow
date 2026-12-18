@@ -99,8 +99,8 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     REQUIRE(view.lfos.size() == 2);
     CHECK(view.lfos[0].name == "LFO 1");
     CHECK(view.lfos[1].name == "LFO 2");
-    CHECK(view.lfos[0].settings.synced);
-    CHECK(view.lfos[0].settings.waveform == LfoWaveform::sine);
+    CHECK(view.lfos[0].settings().synced);
+    CHECK(view.lfos[0].settings().waveform == LfoWaveform::sine);
     // A new LFO is the selected one, whose Amounts the panel lists.
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{view.lfos[1].id});
@@ -183,7 +183,7 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
     // An LFO is changed and removed where it is, and nowhere else.
     CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
     REQUIRE(rig.modulation.set_lfo_rate(rig.the_project(), lfo, 2.0).empty());
-    CHECK(rig.modulation.view().lfos[0].settings.rate_hz == 2.0);
+    CHECK(rig.modulation.view().lfos[0].settings().rate_hz == 2.0);
     for (const auto track : {rig.first, rig.second}) {
         rig.modulation.start_mapping(lfo);
         REQUIRE(rig.modulation.click_track_volume(rig.id(track)).empty());
@@ -418,10 +418,10 @@ TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
     CHECK(spec.default_value == 1.0);
 
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 4.5).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 4.5);
+    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 4.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 40.0);
+    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 40.0);
     CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, std::nan("")).empty());
 }
 
@@ -430,8 +430,8 @@ TEST_CASE("An LFO goes by its rate, on either range, or by its cycle", "[app][LF
     Rig rig;
     const auto target = rig.target(rig.first);
     REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
-    const auto lfo = shown().id;
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
 
     // A new one by its cycle; each brings the LFO over.
     CHECK(shown().synced);
@@ -501,8 +501,8 @@ TEST_CASE("An LFO's settings can be changed",
     Rig rig;
     const auto target = rig.target(rig.first);
     REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
-    const auto lfo = shown().id;
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
     CHECK(shown().shape == 0.0);
     CHECK(shown().steps == 0);
 
@@ -520,14 +520,15 @@ TEST_CASE("An LFO's settings can be changed",
          {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level, LfoSetting::bias,
           LfoSetting::phase}) {
         REQUIRE(rig.modulation.set_lfo(target, lfo, setting, 25.0).empty());
-        CHECK(ModulationModel::lfo_control_value(shown(), setting) == 25.0);
+        CHECK(ModulationModel::lfo_control_value(rig.modulation.view().lfos.at(0).modulator, setting)
+              == 25.0);
         CHECK(rig.session.history().undo_name()
               == "Change LFO " + ModulationModel::lfo_setting_name(setting));
     }
     CHECK(shown().jitter == 0.25);
     CHECK(shown().smooth == 0.25);
-    CHECK(shown().level == 0.25);
-    CHECK(shown().bias == 0.25);
+    CHECK(rig.modulation.view().lfos.at(0).modulator.level == 0.25);
+    CHECK(rig.modulation.view().lfos.at(0).modulator.bias == 0.25);
     CHECK(shown().phase_degrees == 25.0);
     REQUIRE(rig.modulation.set_lfo_hold(target, lfo, true).empty());
     CHECK(shown().hold);
@@ -561,8 +562,8 @@ TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
     Rig rig;
     const auto target = rig.target(rig.first);
     REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings; };
-    const auto lfo = shown().id;
+    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
     CHECK(takes_shape(shown().waveform));
     CHECK(takes_steps(shown().waveform));
     REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 50.0).empty());
@@ -610,7 +611,8 @@ TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO
 
     const ControlModel steps = control(LfoSetting::steps);
     CHECK(steps.display() == "Off");
-    CHECK(steps.display(ModulationModel::lfo_control_value({.steps = 2}, LfoSetting::steps)) == "2");
+    CHECK(steps.display(ModulationModel::lfo_control_value(evenflow::engine::Modulator{.kind = evenflow::engine::Lfo{.steps = 2}},
+                                                                 LfoSetting::steps)) == "2");
     CHECK(steps.display(steps.spec().max) == "24");
 
     CHECK(ModulationModel::waveform_name(LfoWaveform::ramp_up) == "Ramp up");
@@ -643,7 +645,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     // The moves just after are in the Project but held back from the engine...
     rig.now += ModulationModel::drag_interval / 2;
     REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 5.0, drag).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 5.0);
+    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 5.0);
     rig.session.editor().poll();
     CHECK(movement() < 0.1);
     // ...until the interval is over, and the last of them is never lost.
@@ -652,7 +654,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     CHECK(movement() > 0.5);
     // The drag is one undo step.
     REQUIRE(rig.session.undo());
-    CHECK(rig.modulation.view().lfos.at(0).settings.rate_hz == 1.0);
+    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 1.0);
 }
 
 TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")

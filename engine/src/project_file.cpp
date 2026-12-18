@@ -317,19 +317,26 @@ std::string monitor_name(MidiMonitor monitor)
     return "off";
 }
 
-// Adds the Modulators (LFO-1) of a track or of the Project to what describes it.
-void add_modulators(Value& value, const std::vector<Lfo>& lfos)
+// Adds the Modulators (LFO-1, MOD-17) of a track, Main or the Project to what
+// describes it.
+void add_modulators(Value& value, const std::vector<Modulator>& modulators)
 {
-    if (lfos.empty()) {
+    if (modulators.empty()) {
         return;
     }
-    Value& modulators = value.add("modulators", Value::array());
-    for (const Lfo& lfo : lfos) {
-        Value& entry = modulators.push(Value::object(true));
-        entry.add("id", id_value(lfo.id));
-        entry.add("kind", Value::string("lfo"));
+    Value& list = value.add("modulators", Value::array());
+    for (const Modulator& modulator : modulators) {
+        Value& entry = list.push(Value::object(true));
+        entry.add("id", id_value(modulator.id));
+        entry.add("kind", Value::string(modulator_kind_word(modulator.kind)));
+        if (modulator.colour) {
+            entry.add("colour", colour_value(modulator.colour));
+        }
         SettingWriter writer(entry);
-        Lfo::describe(lfo, writer);
+        Modulator::describe(modulator, writer);
+        if (const Lfo* const lfo = modulator.lfo()) {
+            Lfo::describe(*lfo, writer);
+        }
     }
 }
 
@@ -381,6 +388,13 @@ void add_fields(Value& value, const Project& project, const EffectSettingDestina
 void add_fields(Value& value, const Project&, const VoicePitchDestination& pitch)
 {
     add_voice(value, pitch.device, pitch.voice);
+}
+// By its key in its kind's table.
+void add_fields(Value& value, const Project& project, const ModulatorSettingDestination& set)
+{
+    value.add("modulator", id_value(set.modulator));
+    const auto settings = modulator_settings(project.modulator(set.modulator).kind);
+    value.add("setting", Value::string(std::string(settings[set.setting].key)));
 }
 
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
@@ -1126,6 +1140,7 @@ struct ProjectFileAccess {
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         read_devices(main, project.main_, ids);
+        read_modulators(main, project.main_.modulators, ids);
 
         for (const Value& scene : array(root, "scenes")) {
             project.scenes_.push_back(Scene{.id = SceneId{ids.take(scene)},
@@ -1144,7 +1159,7 @@ struct ProjectFileAccess {
         }
         read_sends(array(root, "tracks"), project);
         read_routes(root, project);
-        read_modulators(root, project.modulators_, ids);
+        read_modulators(root, project.modulators_, ids, true);
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
                 project.amounts_.push_back(read_amount(amount, project, ids));
@@ -1531,24 +1546,38 @@ private:
         add_list("clocks", ClockDevice{});
     }
 
-    static Lfo read_lfo(const Value& value, Ids& ids)
+    // A file from before Modulators had names gives none: each is then named by
+    // its place, as it was shown.
+    static Modulator read_modulator(const Value& value, std::size_t place, bool projects,
+                                    Ids& ids)
     {
-        Lfo lfo;
-        lfo.id = ModulatorId{ids.take(value)};
-        if (text(value, "kind") != "lfo") {
+        Modulator modulator{.id = ModulatorId{ids.take(value)}};
+        if (text(value, "kind") != modulator_kind_word(Lfo{})) {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\"");
         }
+        Lfo lfo;
+        modulator.name = modulator_stem(lfo, projects) + std::to_string(place + 1);
+        if (value.find("colour") != nullptr) {
+            modulator.colour = colour(value, "colour");
+        }
         const SettingReader reader(value);
+        Modulator::describe(modulator, reader);
+        if (modulator.name.empty()) {
+            invalid(member(value, "name"), "a Modulator has a name");
+        }
         Lfo::describe(lfo, reader);
-        return lfo;
+        modulator.kind = lfo;
+        return modulator;
     }
 
-    // The Modulators of the track or of the Project that `value` describes.
-    static void read_modulators(const Value& value, std::vector<Lfo>& modulators, Ids& ids)
+    // The Modulators of the track, Main or the Project that `value` describes.
+    static void read_modulators(const Value& value, std::vector<Modulator>& modulators, Ids& ids,
+                                bool projects = false)
     {
         if (value.find("modulators") != nullptr) {
             for (const Value& modulator : array(value, "modulators")) {
-                modulators.push_back(read_lfo(modulator, ids));
+                modulators.push_back(
+                    read_modulator(modulator, modulators.size(), projects, ids));
             }
         }
     }
@@ -1646,6 +1675,25 @@ private:
                                              std::type_identity<VoicePitchDestination>)
     {
         return {DeviceId{whole_number(value, "device")}, read_voice(value)};
+    }
+    // A setting of a Modulator (MOD-19), by its key in its kind's table.
+    static ModulatorSettingDestination read_fields(
+        const Value& value, const Project& project,
+        std::type_identity<ModulatorSettingDestination>)
+    {
+        const ModulatorId id{whole_number(value, "modulator")};
+        const Modulator* const modulator = project.find_modulator(id);
+        if (modulator == nullptr) {
+            invalid(member(value, "modulator"), "there is no such Modulator");
+        }
+        const std::string& key = text(value, "setting");
+        const auto settings = modulator_settings(modulator->kind);
+        for (std::size_t n = 0; n < settings.size(); ++n) {
+            if (settings[n].key == key) {
+                return {.modulator = id, .setting = n};
+            }
+        }
+        invalid(member(value, "setting"), "the Modulator has no setting \"" + key + "\"");
     }
 
     // A Destination: its kind, and beside it which one of that kind.
@@ -1928,9 +1976,11 @@ std::string project_document(const Project& project)
     root.add("tempo", tempo_value(project.tempo()));
     root.add("time_signature", time_signature_value(project.time_signature()));
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
-    Value& main = root.add("main", Value::object(project.main().devices.empty()));
+    Value& main = root.add(
+        "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));
     main.add("volume_db", decibels_value(project.main_volume_db()));
     add_chain(main, project.main().devices);
+    add_modulators(main, project.main().modulators);
     Value& scenes = root.add("scenes", Value::array());
     for (const Scene& scene : project.scenes()) {
         Value& value = scenes.push(Value::object(true));

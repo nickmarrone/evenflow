@@ -136,9 +136,28 @@ bool clamp_travel(double* travel, std::size_t frames) noexcept EVENFLOW_REALTIME
 
 // ---- Compiling ----------------------------------------------------------------
 
-void DestinationValues::add_lfo(const Lfo& lfo, Tick ticks_per_bar)
+void DestinationValues::add_modulator(const Modulator& modulator, Tick ticks_per_bar)
 {
-    sources_.push_back({.id = lfo.id, .lfo = LfoPlayer(lfo, ticks_per_bar)});
+    Source source{.id = modulator.id, .unipolar = modulator.unipolar(), .on = modulator.on};
+    if (const Lfo* const lfo = modulator.lfo()) {
+        source.lfo = LfoPlayer(*lfo, ticks_per_bar, static_cast<std::uint64_t>(modulator.id));
+        source.settings = *lfo;
+    }
+    const auto settings = modulator_settings(modulator.kind);
+    for (std::size_t n = 0; n < settings.size(); ++n) {
+        const Index index =
+            add(ModulatorSettingDestination{modulator.id, n}, settings[n].range());
+        destinations_[index].base = destinations_[index].last = modulator_setting(modulator, n);
+        const SettingLink link{.setting = n, .destination = index};
+        if (n == ModulatorSetting::level) {
+            source.level = link;
+        } else if (n == ModulatorSetting::bias) {
+            source.bias = link;
+        } else {
+            source.links.push_back(link);
+        }
+    }
+    sources_.push_back(std::move(source));
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
@@ -152,8 +171,7 @@ DestinationValues::Index DestinationValues::add(const ModulationDestination& des
 {
     destinations_.push_back(
         {.id = destination, .range = range, .control = destinations_.size()});
-    order_.push_back(destinations_.size() - 1);
-    return order_.back();
+    return destinations_.size() - 1;
 }
 
 DestinationValues::Index DestinationValues::add_reading(Index destination, std::uint64_t reading)
@@ -245,38 +263,90 @@ void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
 
 void DestinationValues::put_in_order()
 {
-    // Down from each Destination to the strengths it needs, and those these need,
-    // without recursion: a chain of Amounts can be of any length.
+    // Down from each Destination to the strengths and the Sources it needs, and
+    // from each Source to its settings, without recursion: a chain of Amounts can
+    // be of any length. The Destinations are numbered first, then the Sources.
+    const std::size_t count = destinations_.size() + sources_.size();
+    const auto is_source = [this](std::size_t node) { return node >= destinations_.size(); };
+    // What the node needs, one at a time, as `next` counts them.
+    const auto needs = [&](std::size_t node, std::size_t next) -> std::optional<std::size_t> {
+        if (is_source(node)) {
+            const Source& source = sources_[node - destinations_.size()];
+            const std::size_t own = std::size_t{source.level ? 1U : 0U} + std::size_t{source.bias ? 1U : 0U};
+            if (next < own) {
+                return next == 0 && source.level ? source.level->destination
+                                                 : source.bias->destination;
+            }
+            next -= own;
+            return next < source.links.size()
+                       ? std::optional<std::size_t>(source.links[next].destination)
+                       : std::nullopt;
+        }
+        const Destination& destination = destinations_[node];
+        const std::size_t offsets = destination.offsets.size();
+        if (next < offsets) {
+            return destination.offsets[next].strength;
+        }
+        if (next < 2 * offsets) {
+            return destinations_.size() + destination.offsets[next - offsets].source;
+        }
+        if (next == 2 * offsets && destination.mapping) {
+            return destinations_.size() + destination.mapping->source;
+        }
+        return std::nullopt;
+    };
+    // The need that closes a loop, as it is found to.
+    const auto closes = [&](std::size_t node, std::size_t next) {
+        if (is_source(node)) {
+            Source& source = sources_[node - destinations_.size()];
+            const std::size_t own = std::size_t{source.level ? 1U : 0U} + std::size_t{source.bias ? 1U : 0U};
+            SettingLink& link = next < own ? (next == 0 && source.level ? *source.level
+                                                                        : *source.bias)
+                                           : source.links[next - own];
+            link.closes_loop = true;
+        } else if (next < destinations_[node].offsets.size()) {
+            destinations_[node].offsets[next].closes_loop = true;
+        }
+        // A Source that is not run yet is read where it was a block before.
+    };
     enum class Mark : std::uint8_t { untouched, open, placed };
     struct Visit {
-        Index destination = 0;
-        std::size_t next = 0; // of its Offsets
+        std::size_t node = 0;
+        std::size_t next = 0; // of what it needs
     };
-    std::vector<Mark> marks(destinations_.size(), Mark::untouched);
+    std::vector<Mark> marks(count, Mark::untouched);
     std::vector<Visit> path;
-    const auto enter = [&](Index destination) {
-        marks[destination] = Mark::open;
-        path.push_back({.destination = destination});
+    const auto enter = [&](std::size_t node) {
+        marks[node] = Mark::open;
+        path.push_back({.node = node});
     };
     order_.clear();
-    for (Index first = 0; first < destinations_.size(); ++first) {
+    for (Destination& destination : destinations_) {
+        for (Offset& offset : destination.offsets) {
+            offset.closes_loop = false;
+        }
+    }
+    for (std::size_t first = 0; first < count; ++first) {
         if (marks[first] == Mark::untouched) {
             enter(first);
         }
         while (!path.empty()) {
             Visit& visit = path.back();
-            std::vector<Offset>& offsets = destinations_[visit.destination].offsets;
-            if (visit.next == offsets.size()) {
-                marks[visit.destination] = Mark::placed;
-                order_.push_back(visit.destination);
+            const std::size_t node = visit.node;
+            const std::size_t next = visit.next++;
+            const std::optional<std::size_t> needed = needs(node, next);
+            if (!needed) {
+                marks[node] = Mark::placed;
+                order_.push_back({.source = is_source(node),
+                                  .index = is_source(node) ? node - destinations_.size() : node});
                 path.pop_back();
                 continue;
             }
-            Offset& offset = offsets[visit.next++];
             // One that is open needs this one, in turn.
-            offset.closes_loop = marks[offset.strength] == Mark::open;
-            if (marks[offset.strength] == Mark::untouched) {
-                enter(offset.strength);
+            if (marks[*needed] == Mark::open) {
+                closes(node, next);
+            } else if (marks[*needed] == Mark::untouched) {
+                enter(*needed); // may move `visit`
             }
         }
     }
@@ -286,8 +356,11 @@ void DestinationValues::spread_lateness()
 {
     // Each Destination comes after the strengths it needs, so backwards it comes
     // before them. The strengths in a loop reach no audio, and stay at 0.
-    for (auto index = order_.rbegin(); index != order_.rend(); ++index) {
-        const Destination& destination = destinations_[*index];
+    for (auto step = order_.rbegin(); step != order_.rend(); ++step) {
+        if (step->source) {
+            continue;
+        }
+        const Destination& destination = destinations_[step->index];
         for (const Offset& offset : destination.offsets) {
             destinations_[offset.strength].lateness = destination.lateness;
             Source& source = sources_[offset.source];
@@ -313,7 +386,9 @@ void DestinationValues::reserve_block(std::size_t frames)
 {
     for (Source& source : sources_) {
         source.reserve_block(frames);
+        source.present.resize(std::max(frames, source.present.size()));
     }
+    raw_.resize(std::max(frames, raw_.size()));
     for (Destination& destination : destinations_) {
         destination.values.resize(std::max(frames, destination.values.size()));
     }
@@ -332,30 +407,84 @@ void DestinationValues::set_output(SourceIndex source, const double* output) noe
     sources_[source].given = output;
 }
 
-void DestinationValues::Source::run(std::size_t frames, const ModulationTime& time,
-                                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+void DestinationValues::run(Source& source, std::size_t frames, const ModulationTime& time,
+                            std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
-    const auto put = [this](double value) noexcept EVENFLOW_REALTIME {
-        output[position] = value;
-        position = position + 1 == output.size() ? 0 : position + 1;
-    };
-    if (lfo) {
-        lfo->start_block(time, ramp_frames);
+    source.presence.set_target(source.on ? 1.0 : 0.0, ramp_frames);
+    source.steady = source.presence.settled();
+    if (!source.steady) {
         for (std::size_t n = 0; n < frames; ++n) {
-            put(lfo->next());
-        }
-    } else if (given != nullptr) {
-        for (std::size_t n = 0; n < frames; ++n) {
-            put(given[n]);
-        }
-        given = nullptr;
-    } else {
-        const double held = known > 0 ? ago(1) : 0.0;
-        for (std::size_t n = 0; n < frames; ++n) {
-            put(held);
+            source.present[n] = source.presence.next();
         }
     }
-    known = std::min(known + frames, output.size());
+    if (source.lfo) {
+        source.lfo->start_block(time, ramp_frames);
+        run_lfo(source, raw_.data(), frames);
+        const double low = source.unipolar ? 0.0 : -1.0;
+        const auto level_at = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+            return source.level ? setting_at(*source.level, n) : 1.0;
+        };
+        const auto bias_at = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+            return source.bias ? setting_at(*source.bias, n) : 0.0;
+        };
+        for (std::size_t n = 0; n < frames; ++n) {
+            source.put(std::clamp(raw_[n] * level_at(n) + bias_at(n), low, 1.0));
+        }
+    } else if (source.given != nullptr) {
+        for (std::size_t n = 0; n < frames; ++n) {
+            source.put(source.given[n]);
+        }
+        source.given = nullptr;
+    } else {
+        const double held = source.known > 0 ? source.ago(1) : 0.0;
+        for (std::size_t n = 0; n < frames; ++n) {
+            source.put(held);
+        }
+    }
+    source.known = std::min(source.known + frames, source.output.size());
+    source.shown.publish(source.ago(1));
+}
+
+void DestinationValues::run_lfo(Source& source, double* values, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    LfoPlayer& lfo = *source.lfo;
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    if (!moves) {
+        lfo.change(*source.settings); // back to its own, where modulation stopped
+        for (std::size_t n = 0; n < frames; ++n) {
+            values[n] = lfo.next();
+        }
+        return;
+    }
+    for (std::size_t from = 0; from < frames; from += setting_frames) {
+        Lfo settings = *source.settings;
+        for (const SettingLink& link : source.links) {
+            set_lfo_setting(settings, link.setting, setting_at(link, from));
+        }
+        lfo.change(settings);
+        const std::size_t end = std::min(frames, from + setting_frames);
+        for (std::size_t n = from; n < end; ++n) {
+            values[n] = lfo.next();
+        }
+    }
+}
+
+bool DestinationValues::setting_moves(const SettingLink& link) const noexcept EVENFLOW_REALTIME
+{
+    // Only modulation: an edit of the setting itself reaches the waveform as the
+    // compiled settings, which the LFO crosses over to in the ramp (LfoPlayer), rather
+    // than as a value that ramps through every waveform on the way.
+    return !unmodulated(link.destination);
+}
+
+double DestinationValues::setting_at(const SettingLink& link, std::size_t frame) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Destination& destination = destinations_[link.destination];
+    return link.closes_loop ? destination.last : destination.block.at(frame);
 }
 
 double DestinationValues::Source::ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
@@ -386,6 +515,7 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     if (lfo && previous.lfo) {
         lfo->take_over_from(*previous.lfo);
     }
+    presence = previous.presence;
     // What its Destinations will ask for, and where it is now, for if it stays
     // there: no more than its room.
     known = std::min({previous.known, std::max<std::size_t>(lateness, 1), output.size()});
@@ -429,11 +559,12 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     if (frames == 0) {
         return;
     }
-    for (Source& source : sources_) {
-        source.run(frames, time, ramp_frames);
-    }
-    for (const Index index : order_) {
-        Destination& destination = destinations_[index];
+    for (const Step step : order_) {
+        if (step.source) {
+            run(sources_[step.index], frames, time, ramp_frames);
+            continue;
+        }
+        Destination& destination = destinations_[step.index];
         run(destination, frames, ramp_frames);
         destination.last = destination.block.at(frames - 1);
     }
@@ -486,7 +617,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             const double low = mapping.low_ramp.next();
             const double high = mapping.high_ramp.next();
             const double part = mapping.shape.next(source.ago(first - n));
-            const double share = mapping.share.next();
+            const double share = mapping.share.next() * source.presence_at(n);
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
         }
         mapping.added = values[frames - 1] - control;
@@ -495,7 +626,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         const Source& source = sources_[offset.source];
         offset.shape.set_targets(ramp_frames);
         offset.share.set_target(1.0, ramp_frames);
-        if (!offset.closes_loop && offset.share.settled() && offset.shape.settled()) {
+        if (!offset.closes_loop && offset.share.settled() && offset.shape.settled()
+            && source.steady) {
             add_settled(offset, values, frames, first);
             continue;
         }
@@ -505,7 +637,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         }
         for (std::size_t n = 0; n < frames; ++n) {
             const double by = offset.closes_loop ? offset.follow.next() : strength.block.at(n);
-            offset.added = offset.share.next() * by * offset.shape.next(source.ago(first - n));
+            offset.added = offset.share.next() * source.presence_at(n) * by
+                           * offset.shape.next(source.ago(first - n));
             values[n] += offset.added;
         }
     }
@@ -535,7 +668,7 @@ void DestinationValues::add_settled(Offset& offset, double* values, std::size_t 
 {
     const Source& source = sources_[offset.source];
     const DestinationBlock& strength = destinations_[offset.strength].block;
-    const double share = offset.share.value();
+    const double share = offset.share.value() * source.presence.value();
     // What Shape::next() does, here for a whole stretch at a time.
     const double unipolar = offset.shape.unipolar_ramp.value();
     const double bend = offset.shape.curve_ramp.value();
@@ -690,6 +823,14 @@ DestinationValues::modulated_setting(const ModulationDestination& destination) c
     return destinations_[place].range.curve == DestinationRange::Curve::volume
                ? gain_to_db(value)
                : value;
+}
+
+std::optional<double> DestinationValues::output_of(ModulatorId modulator) const noexcept
+{
+    const auto found = std::ranges::find(sources_, ModulationSource{modulator}, &Source::id);
+    const double value =
+        found != sources_.end() ? found->shown.read() : std::numeric_limits<double>::quiet_NaN();
+    return std::isnan(value) ? std::nullopt : std::optional<double>(value);
 }
 
 } // namespace evenflow::engine

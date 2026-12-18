@@ -741,6 +741,10 @@ public:
     {
         return destinations_.modulated_setting(destination);
     }
+    [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) const noexcept
+    {
+        return destinations_.output_of(modulator);
+    }
 
     // What an effect of Evenflow's own published for its panel since the last
     // call, if the graph has it and it has a reading.

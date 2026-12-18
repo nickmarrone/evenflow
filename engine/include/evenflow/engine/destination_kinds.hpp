@@ -39,11 +39,13 @@ struct DestinationReach {
     double base_value = 0.0; // in its own units, as the document has it
 };
 
-// The originals of a copied track and of what it holds, each with its copy.
+// The originals of a copied track and of what it holds, or of a copied
+// Modulator, each with its copy.
 struct DestinationCopies {
-    std::span<const std::pair<TrackId, TrackId>> tracks;
-    std::span<const std::pair<DeviceId, DeviceId>> devices;
-    std::span<const std::pair<AmountId, AmountId>> amounts;
+    std::span<const std::pair<TrackId, TrackId>> tracks{};
+    std::span<const std::pair<DeviceId, DeviceId>> devices{};
+    std::span<const std::pair<AmountId, AmountId>> amounts{};
+    std::span<const std::pair<ModulatorId, ModulatorId>> modulators{};
 };
 
 // Its kind's key in the project file, such as "track_volume".

@@ -422,6 +422,62 @@ struct Entry<EffectSettingDestination> {
     }
 };
 
+// Each setting in its kind's table (MOD-19).
+template <>
+struct Entry<ModulatorSettingDestination> {
+    static constexpr std::string_view key = "modulator_setting";
+
+    static const EffectSetting* setting_of(const Project& project,
+                                           const ModulatorSettingDestination& set) noexcept
+    {
+        const Modulator* const modulator = project.find_modulator(set.modulator);
+        if (modulator == nullptr) {
+            return nullptr;
+        }
+        const auto settings = modulator_settings(modulator->kind);
+        return set.setting < settings.size() ? &settings[set.setting] : nullptr;
+    }
+
+    static bool exists(const Project& project, const ModulatorSettingDestination& set) noexcept
+    {
+        return setting_of(project, set) != nullptr;
+    }
+
+    static std::optional<ModulatorSettingDestination>
+    copied(const ModulatorSettingDestination& set, const DestinationCopies& copies)
+    {
+        const auto modulator = copy_of(copies.modulators, set.modulator);
+        return modulator ? std::optional<ModulatorSettingDestination>(
+                               ModulatorSettingDestination{*modulator, set.setting})
+                         : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const ModulatorSettingDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project& project,
+                                              const ModulatorSettingDestination& set, double end)
+    {
+        const EffectSetting* const setting = setting_of(project, set);
+        return setting != nullptr ? setting->range_end_refusal(end)
+                                  : std::optional<std::string>("there is no such setting");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const ModulatorSettingDestination& set)
+    {
+        const EffectSetting* const setting = setting_of(project, set);
+        if (setting == nullptr) {
+            return std::nullopt;
+        }
+        return DestinationReach{setting->range(),
+                                modulator_setting(project.modulator(set.modulator), set.setting)};
+    }
+};
+
 template <typename Kind>
 using EntryOf = Entry<std::remove_cvref_t<Kind>>;
 

@@ -334,3 +334,54 @@ TEST_CASE("The parameter touched in a plugin's window is mapped", "[ui][PLG-21][
     CHECK_FALSE(app.part(touched).enabled);
     map(app, "LFO 1", touched, gain);
 }
+
+TEST_CASE("A Modulator is named, coloured, switched off, duplicated and moved",
+          "[ui][MOD-17][MOD-18][UI-34]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+    // Its output shows over time.
+    app.wait_for(in_view("Output"));
+
+    // A click on its name lets it be typed.
+    app.click(in_view("LFO name"));
+    app.wait_for(in_view("editor:LFO name"));
+    app.type("Wobble");
+    app.press("return");
+    app.wait_for(in_view("button:Wobble"));
+    app.wait_value(in_view("Mappings title"), "Wobble mappings: none (press Map)");
+
+    app.click(in_view("Colour"));
+    app.pick({"Red"});
+    app.click(in_view("Colour"));
+    app.pick({"Default"});
+
+    wait_on(app, in_view("On"));
+    app.click(in_view("On"));
+    wait_off(app, in_view("On"));
+    app.click(in_view("On"));
+    wait_on(app, in_view("On"));
+
+    map(app, "Wobble", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    app.click(in_view("Duplicate"));
+    app.pick({"With Its Mappings"});
+    app.wait_for(in_view("button:Wobble copy"));
+    app.wait_value(in_view("Mappings title"), "Wobble copy mappings");
+    app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
+    app.click(in_view("Duplicate"));
+    app.pick({"Without Mappings"});
+    app.wait_for(in_view("button:Wobble copy copy"));
+    app.wait_value(in_view("Mappings title"), "Wobble copy copy mappings: none (press Map)");
+
+    // Moved to the Project, it shows on every track, and keeps its mappings.
+    app.click(in_view("button:Wobble"));
+    app.click(in_view("Move to"));
+    app.pick({"Project"});
+    add_midi_track(app);
+    app.wait_gone(in_view("button:Wobble copy"));
+    CHECK(app.shows(in_view("button:Wobble")));
+    app.click(in_view("button:Wobble"));
+    app.wait_value(in_view("Mappings title"), "Wobble mappings");
+    app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
+}
