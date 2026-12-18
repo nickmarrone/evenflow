@@ -321,15 +321,7 @@ struct ReverbSetting {
     static constexpr std::size_t width = 11;                 // %
     static constexpr std::size_t freeze = 12;
     static constexpr std::size_t mix = 13; // %
-    // Which of the two reverbs plays, until a person has chosen one of them.
-    static constexpr std::size_t candidate = 14;
-    static constexpr std::size_t count = 15;
-};
-// The two reverbs that the Candidate setting chooses between.
-struct ReverbCandidate {
-    static constexpr std::size_t network = 0; // a feedback delay network
-    static constexpr std::size_t loop = 1;    // two allpass branches in a loop
-    static constexpr std::size_t count = 2;
+    static constexpr std::size_t count = 14;
 };
 // What its Detect can be (CMP-3), as the setting's values are.
 struct DetectChoice {

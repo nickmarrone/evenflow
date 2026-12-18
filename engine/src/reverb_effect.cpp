@@ -81,8 +81,7 @@ ReverbEffect::ReverbEffect(double sample_rate) : sample_rate_(sample_rate)
     for (reverb::Ring& ring : input_) {
         ring.allocate(static_cast<std::size_t>(std::ceil(history_ms * sample_rate_ / 1000.0)) + 4);
     }
-    network_.allocate(sample_rate_);
-    loop_.allocate(sample_rate_);
+    tank_.allocate(sample_rate_);
 }
 
 void ReverbEffect::load(Values& v, Settings settings, std::size_t frame) const noexcept
@@ -101,7 +100,6 @@ void ReverbEffect::load(Values& v, Settings settings, std::size_t frame) const n
     v.high_cut = settings[ReverbSetting::high_cut].at(frame);
     v.width = settings[ReverbSetting::width].at(frame);
     v.freeze = settings[ReverbSetting::freeze].at(frame);
-    v.candidate = settings[ReverbSetting::candidate].at(frame);
 }
 
 void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
@@ -119,8 +117,6 @@ void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
 
     const bool frozen = v.freeze >= 0.5;
     freeze_share_.set_target(frozen ? 1.0 : 0.0, fade);
-    const bool loop = std::lround(v.candidate) == static_cast<long>(ReverbCandidate::loop);
-    candidate_share_.set_target(loop ? 1.0 : 0.0, fade);
 
     pre_delay_.target =
         std::clamp(v.pre_delay, 0.0, max_pre_delay_ms) * sample_rate_ / 1000.0;
@@ -136,9 +132,9 @@ void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
         side_gain_ = side_gain_target_;
     }
 
-    tank_.scale = scale;
-    tank_.density = std::clamp(v.density, 0.0, 100.0) / 100.0;
-    tank_.decay = {
+    tank_settings_.scale = scale;
+    tank_settings_.density = std::clamp(v.density, 0.0, 100.0) / 100.0;
+    tank_settings_.decay = {
         .seconds = std::clamp(v.decay, 0.1, 60.0),
         .low_ratio = std::clamp(v.damping_low, 0.25, 4.0),
         .low_corner = std::max(v.damping_low_frequency, 1.0),
@@ -146,33 +142,7 @@ void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
         .high_corner = std::max(v.damping_high_frequency, 1.0),
         .frozen = freeze_share_.value(),
     };
-    run_tanks();
-    if (network_on_) {
-        network_.set(tank_, at_once);
-    }
-    if (loop_on_) {
-        loop_.set(tank_, at_once);
-    }
-}
-
-void ReverbEffect::run_tanks() noexcept EVENFLOW_REALTIME
-{
-    const bool all_loop = candidate_share_.settled() && candidate_share_.value() == 1.0;
-    const bool all_network = candidate_share_.settled() && candidate_share_.value() == 0.0;
-    if (!all_loop && !network_on_) {
-        network_on_ = true;
-        network_.set(tank_, true);
-    } else if (all_loop && network_on_) {
-        network_on_ = false;
-        network_.forget();
-    }
-    if (!all_network && !loop_on_) {
-        loop_on_ = true;
-        loop_.set(tank_, true);
-    } else if (all_network && loop_on_) {
-        loop_on_ = false;
-        loop_.forget();
-    }
+    tank_.set(tank_settings_, at_once);
 }
 
 double ReverbEffect::cut(std::size_t side, double input, double low_mix,
@@ -251,23 +221,9 @@ void ReverbEffect::process(Settings settings, const ModulationTime& /*time*/, do
             const double into_left = input_[0].read(delay);
             const double into_right = input_[1].read(delay);
 
-            const double share = candidate_share_.next();
             double tail_left = 0.0;
             double tail_right = 0.0;
-            if (network_on_) {
-                double out_left = 0.0;
-                double out_right = 0.0;
-                network_.process(into_left, into_right, out_left, out_right);
-                tail_left += (1.0 - share) * out_left;
-                tail_right += (1.0 - share) * out_right;
-            }
-            if (loop_on_) {
-                double out_left = 0.0;
-                double out_right = 0.0;
-                loop_.process(into_left, into_right, out_left, out_right);
-                tail_left += share * out_left;
-                tail_right += share * out_right;
-            }
+            tank_.process(into_left, into_right, tail_left, tail_right);
             const double wet_left = early_gain_ * early[0] + tail_left;
             const double wet_right = early_gain_ * early[1] + tail_right;
             // Width, between the middle alone and both sides as they are (RVB-5).
@@ -278,9 +234,8 @@ void ReverbEffect::process(Settings settings, const ModulationTime& /*time*/, do
             right[n] = dry_wet_blend(dry_right, middle - sides, mix);
         }
     }
-    network_.settle(frames);
-    loop_.settle(frames);
-    loudest = std::max({loudest, network_.take_loudest(), loop_.take_loudest()});
+    tank_.settle(frames);
+    loudest = std::max(loudest, tank_.take_loudest());
     now_ += frames;
     if (loudest > loud_write) {
         has_loud_ = true;
@@ -300,8 +255,7 @@ void ReverbEffect::skip(Settings settings, const ModulationTime& /*time*/,
     aim(values, true);
     initialized_ = true;
     forget_sound(); // what is left is below -120 dBFS
-    network_.settle(frames);
-    loop_.settle(frames);
+    tank_.settle(frames);
     now_ += frames;
 }
 
@@ -315,14 +269,7 @@ bool ReverbEffect::rings() const noexcept EVENFLOW_REALTIME
     double window = std::max(pre_delay_.now, pre_delay_.target)
                     + early_longest_ms * std::max(early_scale_, early_scale_target_)
                           * sample_rate_ / 1000.0;
-    double tank = 0.0;
-    if (network_on_) {
-        tank = std::max(tank, network_.longest());
-    }
-    if (loop_on_) {
-        tank = std::max(tank, loop_.longest());
-    }
-    window += tank + static_cast<double>(chunk + control_fade_frames_) + 2.0;
+    window += tank_.longest() + static_cast<double>(chunk + control_fade_frames_) + 2.0;
     return static_cast<double>(now_ - last_loud_) <= window;
 }
 
@@ -333,8 +280,7 @@ void ReverbEffect::forget_sound() noexcept EVENFLOW_REALTIME
     }
     low_ = {};
     high_ = {};
-    network_.forget();
-    loop_.forget();
+    tank_.forget();
     has_loud_ = false;
 }
 
@@ -347,9 +293,6 @@ void ReverbEffect::reset() noexcept EVENFLOW_REALTIME
     low_cut_mix_ = {};
     high_cut_mix_ = {};
     freeze_share_ = {};
-    candidate_share_ = {};
-    network_on_ = false;
-    loop_on_ = false;
 }
 
 } // namespace evenflow::engine

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Renders for choosing the reverb's tank by ear (#242): drums, a voice and a synth,
-// all made here, through each candidate at three settings, written as WAV files
-// to the folder that EVENFLOW_REVERB_RENDERS names. Hidden: run it by its tag,
+// Renders for listening to the reverb (TEST-9; its tank was chosen with them in
+// #242): drums, a voice and a synth, all made here, through the reverb at three
+// settings, written as WAV files to the folder that EVENFLOW_REVERB_RENDERS
+// names. Hidden: run it by its tag,
 //
 //   EVENFLOW_REVERB_RENDERS=<folder> evenflow_tests '[.reverb-renders]'
 
@@ -272,7 +273,7 @@ struct Preset {
 
 } // namespace
 
-TEST_CASE("The reverb's candidates are rendered for listening", "[.reverb-renders]")
+TEST_CASE("The reverb is rendered for listening", "[.reverb-renders]")
 {
     const std::optional<std::filesystem::path> folder = renders_folder();
     if (!folder) {
@@ -289,35 +290,25 @@ TEST_CASE("The reverb's candidates are rendered for listening", "[.reverb-render
     constexpr std::array<Preset, 3> presets{{{"room", 15.0, 0.7, 30.0},
                                              {"hall", 60.0, 2.5, 35.0},
                                              {"long", 90.0, 8.0, 40.0}}};
-    constexpr std::array<const char*, ReverbCandidate::count> candidates{"network", "loop"};
 
     for (const Source& source : sources) {
         write_wav(*folder / (std::string(source.name) + "-dry.wav"), source.signal);
-        for (std::size_t c = 0; c < candidates.size(); ++c) {
-            for (const Preset& preset : presets) {
-                MeasuredEffect reverb(EffectKind::reverb, rate);
-                reverb.set(ReverbSetting::candidate, static_cast<double>(c));
-                reverb.set(ReverbSetting::size, preset.size);
-                reverb.set(ReverbSetting::decay, preset.decay);
-                reverb.set(ReverbSetting::mix, preset.mix);
-                const StereoSignal out = reverb.run(source.signal);
-                for (const double sample : out.left) {
-                    REQUIRE(std::isfinite(sample));
-                }
-                write_wav(*folder
-                              / (std::string(source.name) + "-" + preset.name + "-"
-                                 + candidates[c] + ".wav"),
-                          out);
+        for (const Preset& preset : presets) {
+            MeasuredEffect reverb(EffectKind::reverb, rate);
+            reverb.set(ReverbSetting::size, preset.size);
+            reverb.set(ReverbSetting::decay, preset.decay);
+            reverb.set(ReverbSetting::mix, preset.mix);
+            const StereoSignal out = reverb.run(source.signal);
+            for (const double sample : out.left) {
+                REQUIRE(std::isfinite(sample));
             }
+            write_wav(*folder / (std::string(source.name) + "-" + preset.name + ".wav"), out);
         }
     }
-    // The impulse response of each, all wet, at the settings it starts with.
-    for (std::size_t c = 0; c < candidates.size(); ++c) {
-        MeasuredEffect reverb(EffectKind::reverb, rate);
-        reverb.set(ReverbSetting::candidate, static_cast<double>(c));
-        StereoSignal click{std::vector<double>(frames_of(5.0)), std::vector<double>(frames_of(5.0))};
-        click.left[0] = 1.0;
-        click.right[0] = 1.0;
-        write_wav(*folder / (std::string("impulse-") + candidates[c] + ".wav"), reverb.run(click));
-    }
+    // The impulse response, all wet, at the settings it starts with.
+    MeasuredEffect reverb(EffectKind::reverb, rate);
+    StereoSignal click{std::vector<double>(frames_of(5.0)), std::vector<double>(frames_of(5.0))};
+    click.left[0] = 1.0;
+    click.right[0] = 1.0;
+    write_wav(*folder / "impulse.wav", reverb.run(click));
 }

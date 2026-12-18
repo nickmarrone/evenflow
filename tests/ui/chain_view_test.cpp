@@ -474,7 +474,6 @@ TEST_CASE("The reverb is set from its card",
     const Path high_cut{"Chain", settings, "slider:High Cut"};
     const Path width{"Chain", settings, "slider:Width"};
     const Path freeze{"Chain", settings, "toggle:Freeze"};
-    const Path candidate{"Chain", settings, "choice:Candidate"};
 
     app.set(pre_delay, "40");
     app.wait_value(pre_delay, "40 ms");
@@ -503,9 +502,6 @@ TEST_CASE("The reverb is set from its card",
     app.wait_value(width, "60%");
     app.set(mix, "45");
     app.wait_value(mix, "45%");
-    app.wait_value(candidate, "Network");
-    app.choose(candidate, "Loop");
-    app.wait_value(candidate, "Loop");
     app.click(freeze);
     wait_on(app, freeze);
 
