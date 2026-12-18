@@ -94,6 +94,11 @@ void Engine::set_render_threads(std::size_t threads)
     block_renderer_->set_render_threads(threads);
 }
 
+void Engine::listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
+{
+    block_renderer_->listen_to_band(band ? device : DeviceId{}, band.value_or(0));
+}
+
 void Engine::listen_to_sidechain(DeviceId device) noexcept
 {
     listened_ = device;
@@ -814,6 +819,13 @@ std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
+}
+
+std::optional<EffectSound> Engine::effect_sound(DeviceId device, EffectSignal where,
+                                                std::span<float> into) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->effect_sound(device, where, into) : std::nullopt;
 }
 
 bool Engine::sidechain_is_late(DeviceId device) const noexcept

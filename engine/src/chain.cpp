@@ -206,13 +206,29 @@ const EffectType* Chain::effect_type_of(DeviceId device) const noexcept
 
 std::optional<EffectReading> Chain::take_reading(DeviceId device) noexcept
 {
+    EffectNode* const effect = effect_node(device);
+    return effect != nullptr ? effect->take_reading() : std::nullopt;
+}
+
+EffectNode* Chain::effect_node(DeviceId device) noexcept
+{
     for (Entry& entry : entries_) {
         auto* const effect = std::get_if<EffectNode>(&entry);
         if (effect != nullptr && effect->id == device) {
-            return effect->take_reading();
+            return effect;
         }
     }
-    return std::nullopt;
+    return nullptr;
+}
+
+void Chain::listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
+    EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+            effect->playing.effect->listen(effect->id == device ? band : std::nullopt);
+        }
+    }
 }
 
 std::optional<DeviceId> Chain::take_missing() noexcept EVENFLOW_REALTIME

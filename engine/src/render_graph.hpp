@@ -690,6 +690,11 @@ public:
     // Audio thread, before a block: the Device whose sidechain is heard in place of its
     // output (SIDE-4), or none.
     void listen_to(DeviceId device) noexcept EVENFLOW_REALTIME { listened_ = device; }
+    // Audio thread, before a block: the band of a parametric EQ heard by itself
+    // (PEQ-8), or none. Told to every effect, so one that a new graph took over
+    // from the old one hears the same.
+    void listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
+        EVENFLOW_REALTIME;
 
     // UI thread, while the graph is not played or before it is handed over:
     // makes room in every track for blocks of up to `frames` frames, and gives the
@@ -740,6 +745,10 @@ public:
     // What an effect of Evenflow's own published for its panel since the last
     // call, if the graph has it and it has a reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    // What the effect with that id lets its panel read of its sound (PEQ-7), as
+    // Engine::effect_sound(). UI thread.
+    [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
+                                                          std::span<float> into) noexcept;
 
     // Audio thread: renders the `frames` frames of the device block from frame
     // `first` on of every track of `stage`, in parallel on `bus.pool` (none: on this
@@ -865,6 +874,9 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // Its effect of Evenflow's own with that id, in any chain; null if none.
+    [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
+
     // Renders the voices of every pitch and gate device, and hands what they put
     // out to the modulation (CV-17).
     void render_voices(std::size_t first, std::size_t frames,

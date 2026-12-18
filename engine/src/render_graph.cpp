@@ -31,17 +31,39 @@ std::size_t frames_at_rate(std::size_t frames, std::uint32_t from, std::uint32_t
 
 } // namespace
 
-std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexcept
+EffectNode* RenderGraph::effect_node(DeviceId device) noexcept
 {
-    if (std::optional<EffectReading> reading = main_.chain.take_reading(device)) {
-        return reading;
+    if (EffectNode* const node = main_.chain.effect_node(device)) {
+        return node;
     }
     for (TrackNode& track : tracks_) {
-        if (std::optional<EffectReading> reading = track.chain.take_reading(device)) {
-            return reading;
+        if (EffectNode* const node = track.chain.effect_node(device)) {
+            return node;
         }
     }
-    return std::nullopt;
+    return nullptr;
+}
+
+std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexcept
+{
+    EffectNode* const node = effect_node(device);
+    return node != nullptr ? node->take_reading() : std::nullopt;
+}
+
+std::optional<EffectSound> RenderGraph::effect_sound(DeviceId device, EffectSignal where,
+                                                     std::span<float> into) noexcept
+{
+    EffectNode* const node = effect_node(device);
+    return node != nullptr ? node->sound(where, into) : std::nullopt;
+}
+
+void RenderGraph::listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
+    EVENFLOW_REALTIME
+{
+    main_.chain.listen_to_band(device, band);
+    for (TrackNode& track : tracks_) {
+        track.chain.listen_to_band(device, band);
+    }
 }
 
 namespace {
