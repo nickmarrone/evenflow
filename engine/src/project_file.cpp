@@ -4,6 +4,7 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/midi_note.hpp>
 
 #include "setting_limits.hpp"
@@ -337,6 +338,58 @@ void add_voice(Value& value, DeviceId device, std::size_t voice)
 {
     value.add("device", id_value(device));
     value.add("voice", Value::integer(static_cast<std::uint64_t>(voice + 1)));
+}
+
+// What says which one of its kind a Destination is, beside its kind: one of
+// these for each kind.
+void add_fields(Value& value, const Project&, const TrackVolumeDestination& volume)
+{
+    value.add("track", id_value(volume.track));
+}
+void add_fields(Value& value, const Project&, const TrackPanDestination& pan)
+{
+    value.add("track", id_value(pan.track));
+}
+void add_fields(Value& value, const Project&, const TrackMuteDestination& mute)
+{
+    value.add("track", id_value(mute.track));
+}
+void add_fields(Value& value, const Project&, const SendLevelDestination& send)
+{
+    value.add("track", id_value(send.track));
+    value.add("to", id_value(send.to));
+}
+void add_fields(Value& value, const Project&, const CvLevelDestination& level)
+{
+    value.add("device", id_value(level.device));
+}
+void add_fields(Value& value, const Project&, const AmountDestination& strength)
+{
+    value.add("amount", id_value(strength.amount));
+}
+void add_fields(Value& value, const Project&, const PluginParameterDestination& moved)
+{
+    value.add("device", id_value(moved.device));
+    value.add("parameter", Value::integer(moved.parameter));
+}
+// By its key in the effect's table.
+void add_fields(Value& value, const Project& project, const EffectSettingDestination& set)
+{
+    value.add("device", id_value(set.device));
+    value.add("setting", Value::string(std::string(project.effect_setting(set)->key)));
+}
+void add_fields(Value& value, const Project&, const VoicePitchDestination& pitch)
+{
+    add_voice(value, pitch.device, pitch.voice);
+}
+
+// Adds an Amount's Destination: its kind, and which one of that kind it is.
+void add_destination(Value& amount, const Project& project,
+                     const ModulationDestination& destination)
+{
+    Value& value = amount.add("destination", Value::object(true));
+    value.add("kind", Value::string(std::string(destination_key(destination))));
+    std::visit([&](const auto& kind) { add_fields(value, project, kind); }, destination);
 }
 
 // Adds an Amount's Source: a Modulator's id, or what a voice puts out (CV-17).
@@ -1510,27 +1563,6 @@ private:
         return strength;
     }
 
-    static double number_within(const Value& value, const char* key, double least, double most,
-                                const char* otherwise)
-    {
-        const double found = number(value, key);
-        if (!(found >= least && found <= most)) {
-            invalid(member(value, key), otherwise);
-        }
-        return found;
-    }
-
-    // An end of a Range mapping of a voice's pitch.
-    static double added_semitones(const Value& value, const char* key)
-    {
-        const double semitones = number(value, key);
-        if (!(std::abs(semitones) <= VoicePitchDestination::max_semitones)) {
-            invalid(member(value, key),
-                    "modulation moves a voice's pitch by up to 12 semitones");
-        }
-        return semitones;
-    }
-
     // A voice of the pitch and gate device that `value` names, from 0; in the
     // document they count from 1, as they do on screen.
     static std::size_t read_voice(const Value& value)
@@ -1564,6 +1596,83 @@ private:
         return {.device = device, .setting = *setting};
     }
 
+    // What says which one of its kind a Destination is, read from beside its
+    // kind: one of these for each kind.
+    static TrackVolumeDestination read_fields(const Value& value, const Project&,
+                                              std::type_identity<TrackVolumeDestination>)
+    {
+        return {TrackId{whole_number(value, "track")}};
+    }
+    static TrackPanDestination read_fields(const Value& value, const Project&,
+                                           std::type_identity<TrackPanDestination>)
+    {
+        return {TrackId{whole_number(value, "track")}};
+    }
+    static TrackMuteDestination read_fields(const Value& value, const Project&,
+                                            std::type_identity<TrackMuteDestination>)
+    {
+        return {TrackId{whole_number(value, "track")}};
+    }
+    static SendLevelDestination read_fields(const Value& value, const Project&,
+                                            std::type_identity<SendLevelDestination>)
+    {
+        return {TrackId{whole_number(value, "track")}, TrackId{whole_number(value, "to")}};
+    }
+    static CvLevelDestination read_fields(const Value& value, const Project&,
+                                          std::type_identity<CvLevelDestination>)
+    {
+        return {DeviceId{whole_number(value, "device")}};
+    }
+    static AmountDestination read_fields(const Value& value, const Project&,
+                                         std::type_identity<AmountDestination>)
+    {
+        return {AmountId{whole_number(value, "amount")}};
+    }
+    static PluginParameterDestination read_fields(const Value& value, const Project&,
+                                                  std::type_identity<PluginParameterDestination>)
+    {
+        const std::uint64_t parameter = whole_number(value, "parameter");
+        if (parameter > std::numeric_limits<std::uint32_t>::max()) {
+            invalid(member(value, "parameter"), "a plugin has no such parameter");
+        }
+        return {DeviceId{whole_number(value, "device")}, static_cast<std::uint32_t>(parameter)};
+    }
+    static EffectSettingDestination read_fields(const Value& value, const Project& project,
+                                                std::type_identity<EffectSettingDestination>)
+    {
+        return read_effect_setting(value, project);
+    }
+    static VoicePitchDestination read_fields(const Value& value, const Project&,
+                                             std::type_identity<VoicePitchDestination>)
+    {
+        return {DeviceId{whole_number(value, "device")}, read_voice(value)};
+    }
+
+    // A Destination: its kind, and beside it which one of that kind.
+    template <std::size_t... Kind>
+    static ModulationDestination read_destination(const Value& value, const Project& project,
+                                                  std::index_sequence<Kind...>)
+    {
+        const std::string kind = text(value, "kind");
+        const auto keys = destination_keys();
+        std::optional<ModulationDestination> found;
+        (void)((kind == keys[Kind]
+                && (found.emplace(read_fields(
+                        value, project,
+                        std::type_identity<std::variant_alternative_t<Kind, ModulationDestination>>{})),
+                    true))
+               || ...);
+        if (!found) {
+            std::string known;
+            for (std::size_t n = 0; n < keys.size(); ++n) {
+                known += (n == 0 ? "" : n + 1 == keys.size() ? " or " : ", ")
+                         + quoted(keys[n]);
+            }
+            invalid(member(value, "kind"), "a Destination's kind is " + known);
+        }
+        return *found;
+    }
+
     // A Source (CV-17): a Modulator's id, or an object for what a voice puts out.
     static ModulationSource read_source(const Value& value)
     {
@@ -1591,42 +1700,9 @@ private:
         if (!project.has(amount.source)) {
             invalid(member(value, "source"), "there is no such Modulation Source");
         }
-        const Value& destination = member(value, "destination");
-        const std::string kind = text(destination, "kind");
-        // The key beside it says which one of its kind it is.
-        if (kind == "track_volume") {
-            amount.destination = TrackVolumeDestination{TrackId{whole_number(destination,
-                                                                             "track")}};
-        } else if (kind == "track_pan") {
-            amount.destination = TrackPanDestination{TrackId{whole_number(destination, "track")}};
-        } else if (kind == "track_mute") {
-            amount.destination = TrackMuteDestination{TrackId{whole_number(destination, "track")}};
-        } else if (kind == "send_level") {
-            amount.destination = SendLevelDestination{TrackId{whole_number(destination, "track")},
-                                                      TrackId{whole_number(destination, "to")}};
-        } else if (kind == "cv_level") {
-            amount.destination = CvLevelDestination{DeviceId{whole_number(destination, "device")}};
-        } else if (kind == "amount") {
-            amount.destination = AmountDestination{AmountId{whole_number(destination, "amount")}};
-        } else if (kind == "plugin_parameter") {
-            const std::uint64_t parameter = whole_number(destination, "parameter");
-            if (parameter > std::numeric_limits<std::uint32_t>::max()) {
-                invalid(member(destination, "parameter"), "a plugin has no such parameter");
-            }
-            amount.destination =
-                PluginParameterDestination{DeviceId{whole_number(destination, "device")},
-                                           static_cast<std::uint32_t>(parameter)};
-        } else if (kind == "effect_setting") {
-            amount.destination = read_effect_setting(destination, project);
-        } else if (kind == "voice_pitch") {
-            amount.destination = VoicePitchDestination{
-                DeviceId{whole_number(destination, "device")}, read_voice(destination)};
-        } else {
-            invalid(member(destination, "kind"),
-                    "a Destination's kind is \"track_volume\", \"track_pan\", \"track_mute\", "
-                    "\"send_level\", \"cv_level\", \"amount\", \"plugin_parameter\", "
-                    "\"effect_setting\" or \"voice_pitch\"");
-        }
+        amount.destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
         if (value.find("curve") != nullptr) {
             amount.curve = number(value, "curve");
             if (!(amount.curve >= ModulationAmount::min_curve &&
@@ -1642,35 +1718,16 @@ private:
             if (project.amounts_to(amount.destination).range) {
                 invalid(member(value, "mode"), "a Destination has at most one Range mapping");
             }
+            // In the Destination's units (MOD-3), decibels among them.
             const auto end = [&](const char* key) {
-                if (const auto* const set =
-                        std::get_if<EffectSettingDestination>(&amount.destination)) {
-                    const EffectSetting& setting = *project.effect_setting(*set);
-                    if (setting.type == EffectSetting::Type::decibels) {
-                        return decibels(value, key, setting.max);
-                    }
-                    return number_within(value, key, setting.min, setting.max,
-                                         "that is not within the setting's range");
+                const double found =
+                    in_decibels(project, amount.destination)
+                        ? decibels(value, key, std::numeric_limits<double>::infinity())
+                        : number(value, key);
+                if (const auto refused = range_end_refusal(project, amount.destination, found)) {
+                    invalid(member(value, key), *refused);
                 }
-                if (std::holds_alternative<AmountDestination>(amount.destination)) {
-                    return strength(value, key);
-                }
-                if (std::holds_alternative<VoicePitchDestination>(amount.destination)) {
-                    return added_semitones(value, key);
-                }
-                if (std::holds_alternative<TrackPanDestination>(amount.destination)) {
-                    return number_within(value, key, MixerStrip::min_pan, MixerStrip::max_pan,
-                                         "a pan is from -1 to 1");
-                }
-                if (std::holds_alternative<TrackMuteDestination>(amount.destination)) {
-                    return number_within(value, key, 0.0, 1.0, "a mute's range is within 0 and 1");
-                }
-                if (std::holds_alternative<SendLevelDestination>(amount.destination)) {
-                    return decibels(value, key, Send::max_level_db);
-                }
-                return std::holds_alternative<TrackVolumeDestination>(amount.destination)
-                           ? decibels(value, key, MixerStrip::max_volume_db)
-                           : number(value, key);
+                return found;
             };
             amount.mode = ModulationMode::range;
             amount.minimum = end("minimum");
@@ -1894,42 +1951,7 @@ std::string project_document(const Project& project)
             Value& entry = modulation.push(Value::object(true));
             entry.add("id", id_value(amount.id));
             add_source(entry, amount.source);
-            Value& destination = entry.add("destination", Value::object(true));
-            if (const auto* volume = std::get_if<TrackVolumeDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("track_volume"));
-                destination.add("track", id_value(volume->track));
-            } else if (const auto* pan = std::get_if<TrackPanDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("track_pan"));
-                destination.add("track", id_value(pan->track));
-            } else if (const auto* mute = std::get_if<TrackMuteDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("track_mute"));
-                destination.add("track", id_value(mute->track));
-            } else if (const auto* send = std::get_if<SendLevelDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("send_level"));
-                destination.add("track", id_value(send->track));
-                destination.add("to", id_value(send->to));
-            } else if (const auto* level = std::get_if<CvLevelDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("cv_level"));
-                destination.add("device", id_value(level->device));
-            } else if (const auto* moved = std::get_if<AmountDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("amount"));
-                destination.add("amount", id_value(moved->amount));
-            } else if (const auto* parameter =
-                           std::get_if<PluginParameterDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("plugin_parameter"));
-                destination.add("device", id_value(parameter->device));
-                destination.add("parameter", Value::integer(parameter->parameter));
-            } else if (const auto* set =
-                           std::get_if<EffectSettingDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("effect_setting"));
-                destination.add("device", id_value(set->device));
-                destination.add("setting",
-                                Value::string(std::string(project.effect_setting(*set)->key)));
-            } else if (const auto* pitch =
-                           std::get_if<VoicePitchDestination>(&amount.destination)) {
-                destination.add("kind", Value::string("voice_pitch"));
-                add_voice(destination, pitch->device, pitch->voice);
-            }
+            add_destination(entry, project, amount.destination);
             // Only where they are not as an Amount starts (MOD-4, MOD-16).
             if (amount.curve != 0.0) {
                 entry.add("curve", Value::number(amount.curve));
@@ -1942,14 +1964,8 @@ std::string project_document(const Project& project)
                 entry.add("strength", Value::number(amount.strength));
                 continue;
             }
-            // In the Destination's units (MOD-3): a volume's and a Send's are decibels.
-            const auto* const set = std::get_if<EffectSettingDestination>(&amount.destination);
-            const bool level =
-                std::holds_alternative<TrackVolumeDestination>(amount.destination)
-                || std::holds_alternative<SendLevelDestination>(amount.destination)
-                || (set != nullptr
-                    && project.effect_setting(*set)->type == EffectSetting::Type::decibels);
-            const auto end = [level](double value) {
+            // In the Destination's units (MOD-3), decibels among them.
+            const auto end = [level = in_decibels(project, amount.destination)](double value) {
                 return level ? decibels_value(value) : Value::number(value);
             };
             entry.add("mode", Value::string("range"));

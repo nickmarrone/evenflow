@@ -804,61 +804,10 @@ LevelReading Engine::track_level(TrackId track) noexcept
     return node != nullptr ? node->playing.level.read() : LevelReading{};
 }
 
-std::optional<double> Engine::modulated_volume_db(TrackId track) noexcept
+std::optional<double> Engine::modulated(const ModulationDestination& destination) noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
-    const std::optional<double> gain =
-        graph != nullptr ? graph->modulated(TrackVolumeDestination{track}) : std::nullopt;
-    return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
-}
-
-std::optional<double> Engine::modulated_pan(TrackId track) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated(TrackPanDestination{track}) : std::nullopt;
-}
-
-std::optional<double> Engine::modulated_send_db(TrackId track, TrackId to) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    const std::optional<double> gain =
-        graph != nullptr ? graph->modulated(SendLevelDestination{track, to}) : std::nullopt;
-    return gain ? std::optional<double>(gain_to_db(*gain)) : std::nullopt;
-}
-
-std::optional<bool> Engine::modulated_mute(TrackId track) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    const std::optional<double> mute =
-        graph != nullptr ? graph->modulated(TrackMuteDestination{track}) : std::nullopt;
-    return mute ? std::optional<bool>(*mute >= 0.5) : std::nullopt;
-}
-
-std::optional<double> Engine::modulated_cv_level(DeviceId device) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated(CvLevelDestination{device}) : std::nullopt;
-}
-
-std::optional<double> Engine::modulated_strength(AmountId amount) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated(AmountDestination{amount}) : std::nullopt;
-}
-
-std::optional<double> Engine::modulated_parameter(DeviceId device,
-                                                  std::uint32_t parameter) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated(PluginParameterDestination{device, parameter})
-                            : std::nullopt;
-}
-
-std::optional<double>
-Engine::modulated_effect_setting(const EffectSettingDestination& setting) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated_setting(setting) : std::nullopt;
+    return graph != nullptr ? graph->modulated_setting(destination) : std::nullopt;
 }
 
 std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
@@ -871,13 +820,6 @@ bool Engine::sidechain_is_late(DeviceId device) const noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr && graph->sidechain_is_late(device);
-}
-
-std::optional<double> Engine::modulated_voice_pitch(DeviceId device, std::size_t voice) noexcept
-{
-    const RenderGraph* const graph = graphs_.seen_playing();
-    return graph != nullptr ? graph->modulated(VoicePitchDestination{device, voice})
-                            : std::nullopt;
 }
 
 void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME

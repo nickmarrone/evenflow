@@ -165,7 +165,7 @@ TEST_CASE("An LFO adds vibrato to one voice's pitch only", "[engine][CV-17][CV-5
     Rig rig(6.0);
     (void)rig.project.add_offset(rig.lfo, VoicePitchDestination{rig.device, 0}, 1.0 / 24.0);
     rig.play({note(72, 0, 9000), note(48, 25, 9000)});
-    CHECK_FALSE(rig.engine.modulated_voice_pitch(rig.device, 0));
+    CHECK_FALSE(rig.engine.modulated(VoicePitchDestination{rig.device, 0}));
     rig.run(10000);
 
     // Sample by sample, added to the note, and on after it.
@@ -174,11 +174,11 @@ TEST_CASE("An LFO adds vibrato to one voice's pitch only", "[engine][CV-17][CV-5
     CHECK(rig.error(pitch_2, 0, 10000, [](std::size_t n) { return n < 25 ? 0.0 : -1.0; }) < near);
 
     // What the app shows (MOD-6), in semitones.
-    const std::optional<double> shown = rig.engine.modulated_voice_pitch(rig.device, 0);
+    const std::optional<double> shown = rig.engine.modulated(VoicePitchDestination{rig.device, 0});
     REQUIRE(shown);
     CHECK(std::abs(*shown) <= 1.0);
-    CHECK_FALSE(rig.engine.modulated_voice_pitch(rig.device, 1));
-    CHECK_FALSE(rig.engine.modulated_voice_pitch(rig.level, 0));
+    CHECK_FALSE(rig.engine.modulated(VoicePitchDestination{rig.device, 1}));
+    CHECK_FALSE(rig.engine.modulated(VoicePitchDestination{rig.level, 0}));
 }
 
 TEST_CASE("Modulation adds an octave to a voice's pitch at most, either way",
@@ -282,9 +282,9 @@ TEST_CASE("A voice can move a volume and the strength of another mapping",
                                  TrackVolumeDestination{rig.audio}, -0.5);
     rig.play({note(72, 1000, 3000)});
     rig.run(2500);
-    CHECK(rig.engine.modulated_volume_db(rig.audio).value_or(0.0) < -6.0);
+    CHECK(rig.engine.modulated(TrackVolumeDestination{rig.audio}).value_or(0.0) < -6.0);
     rig.run(2500);
-    CHECK(rig.engine.modulated_volume_db(rig.audio).value_or(-99.0) == Approx(0.0).margin(1e-9));
+    CHECK(rig.engine.modulated(TrackVolumeDestination{rig.audio}).value_or(-99.0) == Approx(0.0).margin(1e-9));
     CHECK(rig.error(pitch_1, 0, 5000,
                     [](std::size_t n) {
                         const double moved = n >= 1000 && n < 3000 ? sine(6.0, n) / 12.0 : 0.0;

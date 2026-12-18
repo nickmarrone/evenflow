@@ -100,7 +100,7 @@ Result lfo_destinations(const Options& options, JobProgress& progress)
         seconds_with.push_back(with.time_block());
         progress.update(static_cast<double>(round) / static_cast<double>(rounds));
     }
-    if (!with.engine.modulated_volume_db(tracks.back())) {
+    if (!with.engine.modulated(engine::TrackVolumeDestination{tracks.back()})) {
         throw std::runtime_error("the LFO does not move the volumes");
     }
 

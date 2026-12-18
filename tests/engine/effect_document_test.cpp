@@ -307,7 +307,7 @@ TEST_CASE("A document with an Amount on a setting that is not there is refused",
     for (const auto& [from, to, message] :
          {std::tuple{"\"setting\": \"width\"", "\"setting\": \"depth\"",
                      "has no setting \"depth\""},
-          std::tuple{"\"maximum\": 20", "\"maximum\": 201", "within the setting's range"}}) {
+          std::tuple{"\"maximum\": 20", "\"maximum\": 201", "must be from 0 to 200"}}) {
         CHECK_THROWS_WITH(
             read_project_document(changed(document, from, to), fixture.project.folder()),
             ContainsSubstring(message));

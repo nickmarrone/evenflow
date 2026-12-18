@@ -237,7 +237,7 @@ TEST_CASE("Modulation goes around the value the user set in the plugin's editor"
     const tp::ParamSpec& gain = tp::param_spec(tp::param_gain);
     const double reach =
         0.0625 * (format == tp::Format::clap ? gain.max - gain.min : 1.0) * 1.0001;
-    const auto now = session.engine.modulated_parameter(session.device, tp::param_gain);
+    const auto now = session.engine.modulated(PluginParameterDestination{session.device, tp::param_gain});
     REQUIRE(now);
     CHECK(*now >= base - reach);
     CHECK(*now <= base + reach);

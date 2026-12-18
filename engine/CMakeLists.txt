@@ -16,6 +16,7 @@ add_library(evenflow_engine
     src/compressor_effect.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
+    src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp
     src/devices.cpp

@@ -721,17 +721,21 @@ public:
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
     void retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME { destinations_.retrigger(lfo); }
-    // Any thread: a Destination's value at the last frame run, in its own units,
-    // or nothing while no modulation moves it (MOD-6).
+    // Any thread: a Destination's value at the last frame run, as it is
+    // rendered (a volume as a gain), or nothing while no modulation moves it
+    // (MOD-6).
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) const noexcept
     {
         return destinations_.modulated(destination);
     }
 
-    // The same for a setting of an effect, in the unit the setting is in.
+    // The same in its own units, as the document has them (a volume in dB).
     [[nodiscard]] std::optional<double>
-    modulated_setting(const EffectSettingDestination& setting) const noexcept;
+    modulated_setting(const ModulationDestination& destination) const noexcept
+    {
+        return destinations_.modulated_setting(destination);
+    }
 
     // What an effect of Evenflow's own published for its panel since the last
     // call, if the graph has it and it has a reading.

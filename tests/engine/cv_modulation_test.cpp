@@ -274,15 +274,15 @@ TEST_CASE("The modulated level can be read in volts", "[engine][MOD-6][CV-20]")
     const DeviceId moving = rig.level(1.0);
     const DeviceId still = rig.level(0.0);
     (void)rig.map(moving, 0.1);
-    CHECK(rig.engine.modulated_cv_level(moving) == std::nullopt);
+    CHECK(rig.engine.modulated(CvLevelDestination{moving}) == std::nullopt);
     rig.engine.update(rig.project);
     rig.run(2048);
-    const std::optional<double> level = rig.engine.modulated_cv_level(moving);
+    const std::optional<double> level = rig.engine.modulated(CvLevelDestination{moving});
     REQUIRE(level);
     // The last frame run: the loopback is a block behind.
     CHECK(*level == Approx(1.0 + 2.0 * sine(5.0, 2048 + block_frames - 1)).margin(1e-5));
-    CHECK(rig.engine.modulated_cv_level(still) == std::nullopt);
-    CHECK(rig.engine.modulated_cv_level(DeviceId{999}) == std::nullopt);
+    CHECK(rig.engine.modulated(CvLevelDestination{still}) == std::nullopt);
+    CHECK(rig.engine.modulated(CvLevelDestination{DeviceId{999}}) == std::nullopt);
 }
 
 TEST_CASE("A test level is held raw while an LFO drives the output", "[engine][CV-3][MOD-13]")

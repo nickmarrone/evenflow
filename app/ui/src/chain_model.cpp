@@ -230,7 +230,7 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
             shown.choices.emplace_back(choice.name);
         }
         if (amounts.any()) {
-            if (const auto now = engine_.modulated_effect_setting(destination)) {
+            if (const auto now = engine_.modulated(destination)) {
                 shown.modulated_value = control_from_effect_setting(setting, *now);
             }
         }
@@ -295,7 +295,7 @@ ChainModel::View ChainModel::view() const
                  .gate = output_of(voice.gate),
                  .velocity = output_of(voice.velocity),
                  .pitch_modulated = modulated,
-                 .added_semitones = modulated ? engine_.modulated_voice_pitch(device.id, n)
+                 .added_semitones = modulated ? engine_.modulated(engine::VoicePitchDestination{device.id, n})
                                               : std::nullopt});
         }
         shown.allocation = device.allocation;
@@ -363,7 +363,7 @@ ChainModel::View ChainModel::view() const
             (!shown.driven && std::abs(shown.level_volts) > shown.output.span_volts)
             || engine_.cv_level_clipping(device.id);
         if (amounts.any()) {
-            shown.modulated_level_volts = engine_.modulated_cv_level(device.id);
+            shown.modulated_level_volts = engine_.modulated(engine::CvLevelDestination{device.id});
         }
         shown.control = cv_level_control(shown.output.span_volts);
         view.cv_devices.push_back(std::move(shown));
