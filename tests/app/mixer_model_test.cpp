@@ -220,9 +220,9 @@ TEST_CASE("A strip has a Send to each Return, with its level and its place",
         CHECK(sends[0].name == "Room");
         CHECK(sends[0].level_db == -inf);
         CHECK_FALSE(sends[0].pre_fader);
-        CHECK_FALSE(sends[0].modulated);
-        CHECK_FALSE(sends[0].driven);
-        CHECK_FALSE(sends[0].modulated_level_db);
+        CHECK_FALSE(sends[0].modulation.modulated);
+        CHECK_FALSE(sends[0].modulation.driven);
+        CHECK_FALSE(sends[0].modulation.now);
         CHECK(sends[1].name == "Echo");
     }
 

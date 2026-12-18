@@ -120,12 +120,9 @@ public:
         // asked for more than that with what moves the level and what else
         // goes there (CV-4).
         bool clipping = false;
-        // Offsets move the level, or a Range mapping sets it in place of the
-        // control, which then cannot be moved (MOD-5, MOD-6); and the level now,
+        // What modulation does to the level (MOD-5, MOD-6); its now is in volts,
         // once the engine has it and the device sends to a CV output there is.
-        bool modulated = false;
-        bool driven = false;
-        std::optional<double> modulated_level_volts;
+        ControlModulation modulation = {};
         // The control of its level.
         ControlSpec control;
     };
@@ -155,10 +152,9 @@ public:
         CvOutputView pitch;
         CvOutputView gate;
         CvOutputView velocity;
-        // Mappings add to its pitch (CV-17), and what they add now, in semitones,
-        // once the engine has played them.
-        bool pitch_modulated = false;
-        std::optional<double> added_semitones = std::nullopt;
+        // Mappings add to its pitch (CV-17); its now is what they add, in
+        // semitones, once the engine has played them.
+        ControlModulation pitch_modulation = {};
     };
 
     // The pitch and gate device on a MIDI Track (CV-10).
@@ -191,11 +187,9 @@ public:
         double value = 0.0;
         // Whether modulation can move it (FX-2): Look Ahead cannot.
         bool modulatable = true;
-        // Offsets move it, or a Range mapping sets it in place of the control
-        // (MOD-5, MOD-6); and the value now, once the engine has played it.
-        bool modulated = false;
-        bool driven = false;
-        std::optional<double> modulated_value = std::nullopt;
+        // What modulation does to it (MOD-5, MOD-6); its now is in the units
+        // of `value`, the control's, once the engine has played it.
+        ControlModulation modulation = {};
         bool starts_group = false;
     };
 

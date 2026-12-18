@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/control_modulation.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -31,12 +32,7 @@ struct ParameterSource {
     // What mappings do to a parameter (MOD-6): Offsets move it, a Range mapping
     // sets it in place of the control; and where it is now, if the engine has
     // played it. Without this, or the two below, nothing can be mapped.
-    struct Modulation {
-        bool modulated = false;
-        bool driven = false;
-        std::optional<double> value = std::nullopt;
-    };
-    std::function<Modulation(engine::DeviceId, std::uint32_t)> modulation = {};
+    std::function<ControlModulation(engine::DeviceId, std::uint32_t)> modulation = {};
     // Whether a Source is picked to map (MOD-10), and the click that maps it: a
     // message for the user, or an empty string.
     std::function<bool()> mapping = {};
@@ -75,12 +71,8 @@ public:
         // The value the user or the plugin set, within the range.
         double value = 0.0;
         bool stepped = false;
-        // Offsets move it; a Range mapping sets it, and then its control does
-        // nothing (MOD-5, MOD-6).
-        bool modulated = false;
-        bool driven = false;
-        // Where it is now, if either; nullopt until the engine has played it.
-        std::optional<double> modulated_value = std::nullopt;
+        // What modulation does to it (MOD-5, MOD-6).
+        ControlModulation modulation = {};
         // A Source is picked, and map() can map it to this one.
         bool mappable = false;
         // Its range, default and how many digits to show; the value's control.
@@ -140,7 +132,7 @@ private:
     void load();
     [[nodiscard]] Parameter* find(std::uint32_t id);
     [[nodiscard]] double value_of(const Parameter& parameter) const;
-    [[nodiscard]] ParameterSource::Modulation modulation_of(std::uint32_t id) const;
+    [[nodiscard]] ControlModulation modulation_of(std::uint32_t id) const;
 
     ParameterSource source_;
     bool open_ = false;

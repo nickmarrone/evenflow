@@ -125,6 +125,7 @@ if(EVENFLOW_WITH_JACK)
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp
+        src/modulated_control.cpp
     )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui

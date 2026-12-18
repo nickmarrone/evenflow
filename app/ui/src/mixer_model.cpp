@@ -127,12 +127,6 @@ std::vector<TrackChoice> MixerModel::input_tracks(std::size_t track) const
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
     const engine::Track& column = project_.tracks().at(track);
-    const engine::DestinationAmounts amounts =
-        project_.amounts_to(engine::TrackVolumeDestination{column.id});
-    const engine::DestinationAmounts pan =
-        project_.amounts_to(engine::TrackPanDestination{column.id});
-    const engine::DestinationAmounts mute =
-        project_.amounts_to(engine::TrackMuteDestination{column.id});
     StripView view{.name = column.name,
                    .colour = column.colour,
                    .volume_db = column.mixer.volume_db,
@@ -140,15 +134,12 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .mute = column.mixer.mute,
                    .solo = column.mixer.solo,
                    .solo_safe = std::nullopt,
-                   .modulated = amounts.offsets,
-                   .driven = amounts.range,
-                   .modulated_volume_db = std::nullopt,
-                   .pan_modulated = pan.offsets,
-                   .pan_driven = pan.range,
-                   .modulated_pan = std::nullopt,
-                   .mute_modulated = mute.offsets,
-                   .mute_driven = mute.range,
-                   .modulated_mute = std::nullopt,
+                   .volume_modulation = control_modulation(
+                       project_, engine_, engine::TrackVolumeDestination{column.id}),
+                   .pan_modulation = control_modulation(project_, engine_,
+                                                        engine::TrackPanDestination{column.id}),
+                   .mute_modulation = control_modulation(
+                       project_, engine_, engine::TrackMuteDestination{column.id}),
                    .sends = {},
                    .output = output_of(column),
                    .input = std::nullopt,
@@ -167,49 +158,37 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
     if (column.kind == engine::TrackKind::return_track) {
         view.solo_safe = column.mixer.solo_safe;
     }
-    if (amounts.any()) {
-        view.modulated_volume_db = engine_.modulated(engine::TrackVolumeDestination{column.id});
-    }
-    if (pan.any()) {
-        view.modulated_pan = engine_.modulated(engine::TrackPanDestination{column.id});
-    }
-    if (mute.any()) {
-        const auto now = engine_.modulated(engine::TrackMuteDestination{column.id});
-        view.modulated_mute = now ? std::optional<bool>(*now >= 0.5) : std::nullopt;
-    }
     for (const engine::Send& send : column.sends) {
-        const engine::DestinationAmounts level =
-            project_.amounts_to(engine::SendLevelDestination{column.id, send.to});
-        view.sends.push_back({.to = send.to,
-                              .name = project_.track(send.to).name,
-                              .level_db = send.level_db,
-                              .pre_fader = send.pre_fader,
-                              .modulated = level.offsets,
-                              .driven = level.range,
-                              .modulated_level_db =
-                                  level.any() ? engine_.modulated(engine::SendLevelDestination{column.id, send.to})
-                                              : std::nullopt});
+        view.sends.push_back(
+            {.to = send.to,
+             .name = project_.track(send.to).name,
+             .level_db = send.level_db,
+             .pre_fader = send.pre_fader,
+             .modulation = control_modulation(project_, engine_,
+                                               engine::SendLevelDestination{column.id, send.to})});
     }
     return view;
 }
 
-void MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
+std::string MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
 {
-    if (project_.amounts_to(engine::TrackVolumeDestination{id(track)}).range) {
-        return;
+    if (std::string refused = refusal_while_driven(project_, engine::TrackVolumeDestination{id(track)}); !refused.empty()) {
+        return refused;
     }
     editor_.edit(
         "Change Volume", [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
         Delivery::mixer());
+    return {};
 }
 
-void MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
+std::string MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 {
-    if (project_.amounts_to(engine::TrackPanDestination{id(track)}).range) {
-        return;
+    if (std::string refused = refusal_while_driven(project_, engine::TrackPanDestination{id(track)}); !refused.empty()) {
+        return refused;
     }
     editor_.edit(
         "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
+    return {};
 }
 
 void MixerModel::set_output(std::size_t track, engine::AudioOutput output)
@@ -301,25 +280,27 @@ void MixerModel::set_delay_unit(std::size_t track, engine::TrackDelay::Unit unit
     });
 }
 
-void MixerModel::set_mute(std::size_t track, bool mute)
+std::string MixerModel::set_mute(std::size_t track, bool mute)
 {
-    if (project_.amounts_to(engine::TrackMuteDestination{id(track)}).range) {
-        return;
+    if (std::string refused = refusal_while_driven(project_, engine::TrackMuteDestination{id(track)}); !refused.empty()) {
+        return refused;
     }
     editor_.edit(
         mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
         {}, Delivery::mixer());
+    return {};
 }
 
-void MixerModel::set_send_level(std::size_t track, engine::TrackId to, double level_db,
-                                Gesture gesture)
+std::string MixerModel::set_send_level(std::size_t track, engine::TrackId to, double level_db,
+                                       Gesture gesture)
 {
-    if (project_.amounts_to(engine::SendLevelDestination{id(track), to}).range) {
-        return;
+    if (std::string refused = refusal_while_driven(project_, engine::SendLevelDestination{id(track), to}); !refused.empty()) {
+        return refused;
     }
     editor_.edit(
         "Change Send", [&] { project_.set_send_level(id(track), to, level_db); }, gesture,
         Delivery::mixer());
+    return {};
 }
 
 void MixerModel::set_send_pre_fader(std::size_t track, engine::TrackId to, bool pre_fader)

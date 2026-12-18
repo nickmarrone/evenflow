@@ -3,6 +3,7 @@
 
 #include "choice_box.hpp"
 #include "meter_bar.hpp"
+#include "modulated_control.hpp"
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
 
@@ -99,10 +100,9 @@ private:
         explicit SendRow(engine::TrackId to);
         engine::TrackId to;
         juce::Label name; // the Return's
-        juce::Label modulated;
         juce::TextButton pre{"Post"};
         ValueSlider level;
-        juce::TextButton map{"Map Send"};
+        ModulatedControl modulated{"Map Send"};
     };
     struct Strip {
         Strip();
@@ -112,12 +112,10 @@ private:
         juce::TextButton solo{"Solo"};
         juce::Label name;
         MeterBar meter;
-        // The volume as Offsets move it, when they do.
-        juce::Label modulated;
-        juce::Label modulated_pan;
-        // Cover the controls while a modulation Source is picked.
-        juce::TextButton map_volume{"Map volume"};
-        juce::TextButton map_pan{"Map pan"};
+        // The volume and pan as modulation moves them, and the buttons that
+        // cover the controls while a modulation Source is picked.
+        ModulatedControl volume_modulation{"Map volume"};
+        ModulatedControl pan_modulation{"Map pan"};
         juce::TextButton map_mute{"Map mute"};
         std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
         // Where the track's audio goes, and what each of its items stands for.
@@ -170,6 +168,8 @@ private:
     void height_changed();
     [[nodiscard]] int view_width() const;
     void told(const std::string& message) const;
+    // The same for what a control's setter says, if anything.
+    void say(const std::string& refusal) const;
 
     MixerModel& model_;
     GridModel& grid_;

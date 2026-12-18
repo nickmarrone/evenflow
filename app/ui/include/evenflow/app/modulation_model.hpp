@@ -98,12 +98,8 @@ public:
         engine::ModulationMode mode = engine::ModulationMode::offset;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
-        // What other mappings do to that (MOD-7, MOD-6): Offsets move it, a Range
-        // mapping sets it in place of the control.
-        bool modulated = false;
-        bool driven = false;
-        // Where it is now, if either; nullopt until the engine has played it.
-        std::optional<double> modulated_strength = std::nullopt;
+        // What other mappings do to that (MOD-7, MOD-6).
+        ControlModulation modulation = {};
         // A Range mapping's (MOD-3): where the Source's lowest and highest
         // output put the Destination, as values of their controls, which are the
         // Destination's own but for what they reset to.

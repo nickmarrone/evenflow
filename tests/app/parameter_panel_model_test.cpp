@@ -245,8 +245,8 @@ TEST_CASE("A parameter can be mapped while a Source is picked, if it has a range
         return std::string();
     };
     source.modulation = [](DeviceId, std::uint32_t id) {
-        return ParameterSource::Modulation{
-            .modulated = id == 0, .driven = id == 2, .value = id == 0 ? 440.0 : 1.5};
+        return evenflow::app::ControlModulation{
+            .modulated = id == 0, .driven = id == 2, .now = id == 0 ? 440.0 : 1.5};
     };
     ParameterPanelModel model(source);
     model.open(device, "Synth");
@@ -256,10 +256,10 @@ TEST_CASE("A parameter can be mapped while a Source is picked, if it has a range
     picked = true;
     for (const auto& row : model.view().rows) {
         CHECK(row.mappable == (row.id != 1));
-        CHECK(row.modulated == (row.id == 0));
-        CHECK(row.driven == (row.id == 2));
+        CHECK(row.modulation.modulated == (row.id == 0));
+        CHECK(row.modulation.driven == (row.id == 2));
     }
-    CHECK(model.view().rows[0].modulated_value == std::optional(440.0));
+    CHECK(model.view().rows[0].modulation.now == std::optional(440.0));
     CHECK(model.map(0).empty());
     CHECK_FALSE(model.map(5).empty()); // hidden
     CHECK(mapped == std::vector<std::uint32_t>{0});

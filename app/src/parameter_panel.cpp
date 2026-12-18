@@ -3,6 +3,7 @@
 #include "parameter_panel.hpp"
 
 #include "keyboard_focus.hpp"
+#include "modulated_control.hpp"
 #include "value_slider.hpp"
 
 #include <algorithm>
@@ -33,8 +34,8 @@ public:
         setTitle(title);
         name_.setTitle("Name");
         slider_.setTitle("Value");
-        modulated_.setTitle("Value now");
-        map_.setTitle("Map");
+        modulated_.now.setTitle("Value now");
+        modulated_.map.setTitle("Map");
         name_.setText(title, juce::dontSendNotification);
         name_.setTooltip(row.module.empty() ? juce::String(row.name)
                                             : juce::String(row.module + ": " + row.name));
@@ -52,14 +53,11 @@ public:
         slider_.onValueChange = [this, &panel] { panel.edited(id_, slider_.getValue()); };
         addAndMakeVisible(slider_);
 
-        modulated_.setJustificationType(juce::Justification::centredRight);
-        addChildComponent(modulated_);
+        addChildComponent(modulated_.now);
         // Over the slider while a Source is picked to map (MOD-10).
-        map_.setTooltip("Modulates this parameter with the Source picked");
-        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
-        map_.onClick = [this, &panel] { panel.mapped(id_); };
-        keep_focus_away(map_);
-        addChildComponent(map_);
+        modulated_.map.setTooltip("Modulates this parameter with the Source picked");
+        modulated_.map.onClick = [this, &panel] { panel.mapped(id_); };
+        addChildComponent(modulated_.map);
     }
 
     [[nodiscard]] bool is_for(const ParameterPanelModel::Row& row) const
@@ -74,18 +72,11 @@ public:
     {
         slider_.follow(row.value);
         // MOD-6: the mark, and the value moving.
-        const bool was_visible = modulated_.isVisible();
-        show_modulation(slider_, modulated_, row.modulated, row.driven);
-        if (modulated_.isVisible() != was_visible) {
+        if (modulated_.show(slider_, row.modulation,
+                            [this](double value) { return slider_.getTextFromValue(value); },
+                            row.mappable)) {
             resized();
         }
-        if (modulated_.isVisible()) {
-            modulated_.setText(row.modulated_value
-                                   ? slider_.getTextFromValue(*row.modulated_value)
-                                   : juce::String("~"),
-                               juce::dontSendNotification);
-        }
-        map_.setVisible(row.mappable);
     }
 
     void resized() override
@@ -93,9 +84,9 @@ public:
         auto area = getLocalBounds().reduced(4, 2);
         name_.setBounds(area.removeFromLeft(name_width));
         area.removeFromLeft(gap);
-        map_.setBounds(area);
-        if (modulated_.isVisible()) {
-            modulated_.setBounds(area.removeFromRight(modulated_width));
+        modulated_.map.setBounds(area);
+        if (modulated_.now.isVisible()) {
+            modulated_.now.setBounds(area.removeFromRight(modulated_width));
         }
         slider_.setBounds(area);
     }
@@ -105,8 +96,7 @@ private:
     ControlSpec range_;
     juce::Label name_;
     ValueSlider slider_;
-    juce::Label modulated_;
-    juce::TextButton map_{"Map here"};
+    ModulatedControl modulated_;
 };
 
 ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
