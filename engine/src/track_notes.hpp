@@ -41,6 +41,8 @@ struct MidiDestination {
     const HostedPlugin* instrument = nullptr;
     // The notes are for the track's pitch and gate device (CV-10).
     bool pitch_gate = false;
+    // What a port's events carry to name the track (MidiEvent::source).
+    std::uint32_t source = 0;
     friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
 };
 

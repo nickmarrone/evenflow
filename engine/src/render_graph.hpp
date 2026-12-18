@@ -366,6 +366,18 @@ struct TrackNode {
     MixPlace place;
     // How many frames late the sound is that it starts from: what it takes in (LAT-1).
     std::size_t input_latency = 0;
+    // How much later than the others all it sends out leaves, in frames: earlier if
+    // below 0 (TRK-30).
+    std::int64_t own_delay = 0;
+    // With a delay of its own, what its devices send to a CV line goes through a
+    // lane of the track's before it adds to the line's (CV-6).
+    struct CvLane {
+        std::size_t line = 0; // the index in RenderGraph::cv_lines()
+        std::uint32_t channel = 0;
+        std::vector<double> scratch;
+        VoltageDelay delay;
+    };
+    std::vector<CvLane> cv_lanes;
     // Makes an Audio Track's clip as late as that.
     DelayLine<2> clip_delay;
     // Holds the track's sound back until it is as late as all that goes into the
@@ -521,6 +533,7 @@ struct CvLevelNode {
     DeviceId id{};
     std::size_t line = 0; // the index in RenderGraph::cv_lines()
     DestinationValues::Index level = 0;
+    std::int64_t track_delay = 0; // its track's own delay (TRK-30)
 };
 
 // Main in a graph (MIX-7): what the tracks in no Group, the Groups and the Returns add
@@ -607,6 +620,13 @@ public:
     [[nodiscard]] std::size_t midi_output_delay(std::size_t port) const noexcept EVENFLOW_REALTIME
     {
         return port < midi_outputs_.size() ? midi_outputs_[port].delay : latency_;
+    }
+    // How many more frames than midi_output_delay() the notes of each track with a
+    // delay of its own wait, by MidiEvent::source (TRK-30).
+    [[nodiscard]] std::span<const MidiSourceDelay> midi_source_delays() const noexcept
+        EVENFLOW_REALTIME
+    {
+        return midi_source_delays_;
     }
     // How many frames later than they arrive the messages of the MIDI input port
     // at this index count (SYNC-3).
@@ -876,6 +896,7 @@ private:
         std::size_t delay = 0;   // latency_ and the offset
     };
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
+    std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::optional<std::size_t> clock_source_;
     std::int64_t clock_offset_ = 0;

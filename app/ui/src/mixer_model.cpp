@@ -7,6 +7,7 @@
 #include <evenflow/engine/mixer.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace evenflow::app {
@@ -150,7 +151,8 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .modulated_mute = std::nullopt,
                    .sends = {},
                    .output = output_of(column),
-                   .input = std::nullopt};
+                   .input = std::nullopt,
+                   .delay = column.delay};
     if (column.kind == engine::TrackKind::audio) {
         const engine::AudioInput& input = column.audio_input;
         view.input = InputView{.chosen = input,
@@ -245,6 +247,57 @@ void MixerModel::set_input_monitor(std::size_t track, bool monitor)
 {
     editor_.edit(monitor ? "Turn On Monitor" : "Turn Off Monitor",
                  [&] { project_.set_input_monitor(id(track), monitor); });
+}
+
+namespace {
+
+double device_rate(const engine::Engine& engine)
+{
+    return engine.prepared() ? static_cast<double>(engine.device_rate()) : 48'000.0;
+}
+
+} // namespace
+
+double MixerModel::delay_limit(engine::TrackDelay::Unit unit) const
+{
+    return unit == engine::TrackDelay::Unit::ms
+               ? engine::TrackDelay::max_ms
+               : std::round(engine::TrackDelay::max_ms * device_rate(engine_) / 1000.0);
+}
+
+ControlSpec MixerModel::delay_control(engine::TrackDelay::Unit unit, double limit)
+{
+    const bool ms = unit == engine::TrackDelay::Unit::ms;
+    return {.min = -limit,
+            .max = limit,
+            .default_value = 0.0,
+            .unit = ms ? "ms" : "smp",
+            .decimals = ms ? 1 : 0};
+}
+
+void MixerModel::set_delay(std::size_t track, double amount)
+{
+    const engine::TrackDelay::Unit unit = project_.track(id(track)).delay.unit;
+    const double limit = delay_limit(unit);
+    editor_.edit("Set Track Delay", [&] {
+        project_.set_track_delay(
+            id(track), {.amount = std::clamp(amount, -limit, limit), .unit = unit});
+    });
+}
+
+void MixerModel::set_delay_unit(std::size_t track, engine::TrackDelay::Unit unit)
+{
+    const engine::TrackDelay now = project_.track(id(track)).delay;
+    if (now.unit == unit) {
+        return;
+    }
+    const double rate = device_rate(engine_);
+    const double amount = unit == engine::TrackDelay::Unit::samples
+                              ? std::round(now.amount * rate / 1000.0)
+                              : now.amount * 1000.0 / rate;
+    editor_.edit("Set Track Delay Unit", [&] {
+        project_.set_track_delay(id(track), {.amount = amount, .unit = unit});
+    });
 }
 
 void MixerModel::set_mute(std::size_t track, bool mute)

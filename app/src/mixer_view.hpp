@@ -46,9 +46,11 @@ namespace evenflow::app {
 // offered as missing (TRK-22). An Audio Track's has its input above that: the track
 // it takes, "Mon", which is lit while that is heard (TRK-25), and where it taps
 // it (TRK-24). A track that would close a loop is listed there with the loop, and
-// cannot be chosen (TRK-27). Then a Send to each Return, by the Return's name:
-// its level, and a button that makes it pre-fader and then is lit (SEND-4).
-// "Inputs", "Outputs" and "Sends" in Main's strip hide those rows on all strips at once.
+// cannot be chosen (TRK-27). Under its output, the track's delay (TRK-30), with a button
+// that says its unit, ms or samples, and switches it. Then a Send to each Return, by the
+// Return's name: its level, and a button that makes it pre-fader and then is lit (SEND-4).
+// "Inputs", "Outputs", "Sends" and "Delays" in Main's strip hide those rows on all strips at
+// once; the delays start hidden.
 // They make the strips taller: the view wants that height, and scrolls the
 // strips up and down, all but Main's, where it gets less.
 //
@@ -127,6 +129,10 @@ private:
         ChoiceBox tap;
         juce::TextButton monitor{"Mon"};
         bool has_tap = false; // its input is a track, at a tap point
+        // The track's delay (TRK-30), and the unit it is in.
+        ValueSlider delay;
+        juce::TextButton delay_unit{"ms"};
+        engine::TrackDelay::Unit delay_shown = engine::TrackDelay::Unit::ms;
     };
     // Paints the frames behind the strips, in the scrolled content.
     class Frames;
@@ -156,6 +162,8 @@ private:
     void offer_outputs(Strip& strip, std::size_t track);
     void offer_inputs(Strip& strip, std::size_t track);
     void make_routing(Strip& strip, engine::TrackId track);
+    void make_delay(Strip& strip, engine::TrackId track);
+    void show_delay(Strip& strip, const engine::TrackDelay& delay);
     // A button in Main's strip that shows a row of all strips.
     void make_row_button(juce::TextButton& button, const juce::String& tip);
     void apply_scroll();
@@ -177,6 +185,7 @@ private:
     juce::TextButton show_sends_{"Sends"};
     juce::TextButton show_outputs_{"Outputs"};
     juce::TextButton show_inputs_{"Inputs"};
+    juce::TextButton show_delays_{"Delays"};
     juce::ScrollBar vbar_{true};
     int scroll_y_ = 0;
     std::size_t returns_ = 0; // how many Sends each strip has

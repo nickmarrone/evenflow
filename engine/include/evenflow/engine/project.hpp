@@ -404,6 +404,25 @@ struct Send {
     friend bool operator==(const Send&, const Send&) = default;
 };
 
+// How much later than the others everything a track sends out leaves (TRK-30): its
+// audio, its notes to hardware and its CV. A negative one is earlier. Typed in ms or
+// in samples of the audio device; either way it is at most 500 ms, so in samples
+// that depends on the rate *(proposed)*.
+struct TrackDelay {
+    enum class Unit { ms, samples };
+    static constexpr double max_ms = 500.0;
+    // As many as 500 ms are at the highest rate offered.
+    static constexpr double max_samples = 96'000.0;
+
+    double amount = 0.0; // a whole number of samples
+    Unit unit = Unit::ms;
+
+    // In frames at `sample_rate`, rounded, and no more than 500 ms either way.
+    [[nodiscard]] std::int64_t frames(double sample_rate) const noexcept;
+
+    friend bool operator==(const TrackDelay&, const TrackDelay&) = default;
+};
+
 // A column of the Grid: one Slot for each Scene, top to bottom (GRID-1). A
 // MIDI Track holds MIDI clips and plays them through its Instrument (TRK-1), or,
 // without one, out of its MIDI output if it has one (TRK-12). A Group holds no
@@ -447,6 +466,8 @@ struct Track {
     AudioOutput audio_output;
     // An Audio Track's input (TRK-23). As constructed on the other kinds.
     AudioInput audio_input;
+    // How late or early all it sends out leaves (TRK-30).
+    TrackDelay delay;
 
     // The Device with this id, or null if the track has none. These pointers
     // are good until the Project changes.
@@ -689,6 +710,10 @@ public:
     // Whether the plugin has such an output is not known here: one that it does not
     // have is silent.
     void set_track_input(TrackId track, TrackId from, PluginOutput output);
+    // A track's delay (TRK-30), clamped to its limits; in samples, rounded to a
+    // whole number. Throws std::invalid_argument for NaN and std::out_of_range
+    // if there is no such track.
+    void set_track_delay(TrackId track, TrackDelay delay);
     // Whether an Audio Track's input is heard (TRK-25). Throws as set_track_input().
     void set_input_monitor(TrackId track, bool monitor);
     // The loop that `output` would close (TRK-27), as the tracks whose sound would go

@@ -466,6 +466,15 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
             input.add("output", Value::integer(output->number));
         }
     }
+    // Its delay (TRK-30), only when it has one, in the unit it was typed in.
+    if (track.delay.amount != 0.0) {
+        Value& delay = value.add("delay", Value::object(true));
+        if (track.delay.unit == TrackDelay::Unit::ms) {
+            delay.add("ms", Value::number(track.delay.amount));
+        } else {
+            delay.add("samples", Value::number(track.delay.amount));
+        }
+    }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
     // The Sends that are not as they start (SEND-3, SEND-4), one to a line. A
@@ -1371,6 +1380,21 @@ private:
                     PluginOutput{.device = DeviceId{whole_number(input, "device")},
                                  .number = static_cast<std::uint32_t>(number)};
             }
+        }
+
+        if (value.find("delay") != nullptr) {
+            const Value& delay = member(value, "delay");
+            const bool in_ms = delay.find("ms") != nullptr;
+            const std::string_view key = in_ms ? "ms" : "samples";
+            const double amount = number(delay, key);
+            const double limit = in_ms ? TrackDelay::max_ms : TrackDelay::max_samples;
+            if (!(std::abs(amount) <= limit) || (!in_ms && amount != std::round(amount))) {
+                invalid(member(delay, key), in_ms ? "a delay is from -500 to 500 ms"
+                                                  : "a delay is a whole number of samples, "
+                                                    "from -96000 to 96000");
+            }
+            track.delay = {.amount = amount,
+                           .unit = in_ms ? TrackDelay::Unit::ms : TrackDelay::Unit::samples};
         }
 
         read_modulators(value, track.modulators, ids);

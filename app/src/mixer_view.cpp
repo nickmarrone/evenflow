@@ -80,8 +80,18 @@ private:
 };
 
 MixerView::Strip::Strip()
-    : volume(MixerModel::volume_control()), pan(MixerModel::pan_control())
+    : volume(MixerModel::volume_control()), pan(MixerModel::pan_control()),
+      delay(MixerModel::delay_control(engine::TrackDelay::Unit::ms, engine::TrackDelay::max_ms))
 {
+    delay.setSliderStyle(juce::Slider::LinearHorizontal);
+    delay.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+    delay.setTooltip("How much later this track is heard, or earlier below 0 "
+                     "(double-click for none)");
+    delay.setScrollWheelEnabled(false);
+    // A new delay compiles the Project again: once, as the drag ends.
+    delay.setChangeNotificationOnlyOnRelease(true);
+    delay_unit.setTooltip("The unit of the delay: ms or samples. Click for the other");
+    delay_unit.setMouseClickGrabsKeyboardFocus(false);
     volume.setSliderStyle(juce::Slider::LinearHorizontal);
     volume.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
     volume.setTooltip("Volume (double-click to reset to 0 dB)");
@@ -166,6 +176,8 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     make_row_button(show_inputs_, "Shows what each Audio Track takes in");
     make_row_button(show_outputs_, "Shows where each strip's audio goes");
     make_row_button(show_sends_, "Shows the strips' Sends to the Returns");
+    make_row_button(show_delays_, "Shows each track's delay");
+    show_delays_.setToggleState(false, juce::dontSendNotification);
     vbar_.setAutoHide(false);
     vbar_.setTitle("Strips");
     vbar_.addListener(this);
@@ -209,7 +221,8 @@ int MixerView::wanted_height() const
     return min_height
            + (show_inputs_.getToggleState() ? (any_tap_ ? 2 : 1) * output_height : 0)
            + (show_outputs_.getToggleState() ? output_height : 0)
-           + (show_sends_.getToggleState() ? static_cast<int>(returns_) * send_height : 0);
+           + (show_sends_.getToggleState() ? static_cast<int>(returns_) * send_height : 0)
+           + (show_delays_.getToggleState() ? output_height : 0);
 }
 
 void MixerView::height_changed()
@@ -240,6 +253,8 @@ void MixerView::name_controls(Strip& strip, const juce::String& track)
     strip.input.setTitle(track + " input");
     strip.tap.setTitle(track + " input tap point");
     strip.monitor.setTitle(track + " input monitor");
+    strip.delay.setTitle(track + " delay");
+    strip.delay_unit.setTitle(track + " delay unit");
     strip.modulated.setTitle(track + " volume now");
     strip.modulated_pan.setTitle(track + " pan now");
     strip.map_volume.setTitle("Map " + track + " volume");
@@ -301,6 +316,39 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
     content_->addChildComponent(s.output);
 }
 
+void MixerView::make_delay(Strip& s, engine::TrackId track)
+{
+    const auto position = [this, track] { return model_.track_position(track); };
+    s.delay.onValueChange = [this, position, &s] {
+        if (const auto at = position()) {
+            model_.set_delay(*at, s.delay.getValue());
+        }
+    };
+    s.delay_unit.onClick = [this, position, &s] {
+        if (const auto at = position()) {
+            using Unit = engine::TrackDelay::Unit;
+            model_.set_delay_unit(*at, s.delay_shown == Unit::ms ? Unit::samples : Unit::ms);
+            show_state();
+        }
+    };
+    content_->addChildComponent(s.delay);
+    content_->addChildComponent(s.delay_unit);
+}
+
+void MixerView::show_delay(Strip& strip, const engine::TrackDelay& delay)
+{
+    const bool shown = show_delays_.getToggleState();
+    strip.delay.setVisible(shown);
+    strip.delay_unit.setVisible(shown);
+    if (delay.unit != strip.delay_shown) {
+        strip.delay_shown = delay.unit;
+        strip.delay.set_spec(MixerModel::delay_control(delay.unit, model_.delay_limit(delay.unit)));
+        strip.delay_unit.setButtonText(delay.unit == engine::TrackDelay::Unit::ms ? "ms"
+                                                                                  : "smp");
+    }
+    strip.delay.follow(delay.amount);
+}
+
 void MixerView::make_strip(Strip& s, engine::TrackId track)
 {
     // The strip is for a track, not a position: each control looks the
@@ -335,6 +383,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
         }
     };
     make_routing(s, track);
+    make_delay(s, track);
     s.meter.on_clear_clip = [this, position] {
         if (const auto at = position()) {
             model_.reset_clip(*at);
@@ -513,6 +562,13 @@ void MixerView::layout(Strip& strip, int column)
         area.removeFromTop(row_gap);
         strip.output.setBounds(area.removeFromTop(row_height));
     }
+    if (show_delays_.getToggleState()) {
+        area.removeFromTop(row_gap);
+        auto row = area.removeFromTop(row_height);
+        strip.delay_unit.setBounds(row.removeFromRight(monitor_width));
+        row.removeFromRight(4);
+        strip.delay.setBounds(row);
+    }
     for (const auto& send : strip.sends) {
         area.removeFromTop(send_gap);
         auto title = area.removeFromTop(send_name_height);
@@ -659,7 +715,10 @@ void MixerView::resized()
     main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
                             layout::column_width - 8, row_height);
     auto hide = main_->volume.getBounds().translated(0, row_height + row_gap);
-    show_sends_.setBounds(hide.translated(0, row_height + row_gap));
+    auto lower = hide.translated(0, row_height + row_gap);
+    show_sends_.setBounds(lower.removeFromLeft(lower.getWidth() / 2 - 2));
+    lower.removeFromLeft(4);
+    show_delays_.setBounds(lower);
     show_inputs_.setBounds(hide.removeFromLeft(hide.getWidth() / 2 - 2));
     hide.removeFromLeft(4);
     show_outputs_.setBounds(hide);
@@ -752,6 +811,7 @@ void MixerView::show_state()
         show_solo(strip, view);
         show_output(strip, view.output);
         show_input(strip, view.input);
+        show_delay(strip, view.delay);
         any_tap = any_tap || strip.has_tap;
         // MOD-6: the mark, and the value moving.
         show_modulation(strip.volume, strip.modulated, view.modulated, view.driven);

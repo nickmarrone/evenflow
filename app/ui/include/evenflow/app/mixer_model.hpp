@@ -90,6 +90,7 @@ public:
         OutputView output;
         // Empty for a track that takes none.
         std::optional<InputView> input;
+        engine::TrackDelay delay; // TRK-30
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -128,6 +129,15 @@ public:
     // that is heard (TRK-25), and the tracks it could take.
     void set_input(std::size_t track, std::optional<engine::TrackId> from, engine::TapPoint tap);
     void set_input_monitor(std::size_t track, bool monitor);
+    // The track's delay (TRK-30), in the unit it has, within delay_limit(). Another
+    // unit keeps the time, at the audio device's rate (48 kHz before there is one).
+    void set_delay(std::size_t track, double amount);
+    void set_delay_unit(std::size_t track, engine::TrackDelay::Unit unit);
+    // How far a delay goes either way in a unit: 500 ms, or as many samples at the
+    // device's rate *(proposed)*.
+    [[nodiscard]] double delay_limit(engine::TrackDelay::Unit unit) const;
+    // The control of a delay in a unit, `limit` either way.
+    [[nodiscard]] static ControlSpec delay_control(engine::TrackDelay::Unit unit, double limit);
     // Each track is followed by the further outputs of its plugins (PLG-60), which are
     // taken with the second set_input(). Main's are not offered: they would close a loop.
     [[nodiscard]] std::vector<TrackChoice> input_tracks(std::size_t track) const;

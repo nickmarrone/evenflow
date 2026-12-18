@@ -409,3 +409,30 @@ TEST_CASE("What would close a loop is not offered, and says which", "[app][TRK-2
     app.project.set_track_output(group, AudioOutput::to_track(first));
     CHECK(mixer.default_output_loop(at(second)) == "Two > Drums > One > Two");
 }
+
+TEST_CASE("A strip sets its track's delay, in ms or in samples", "[app][TRK-30]")
+{
+    using evenflow::engine::TrackDelay;
+    App app;
+    app.engine.prepare(stereo);
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    CHECK(mixer.strip(0).delay == TrackDelay{});
+    CHECK(mixer.delay_limit(TrackDelay::Unit::ms) == 500.0);
+    // In samples, as far as 500 ms at the device's rate *(proposed)*.
+    CHECK(mixer.delay_limit(TrackDelay::Unit::samples) == 24'000.0);
+
+    mixer.set_delay(0, -12.5);
+    CHECK(mixer.strip(0).delay == TrackDelay{.amount = -12.5, .unit = TrackDelay::Unit::ms});
+    // Another unit keeps the time, at the device's rate.
+    mixer.set_delay_unit(0, TrackDelay::Unit::samples);
+    CHECK(mixer.strip(0).delay
+          == TrackDelay{.amount = -600.0, .unit = TrackDelay::Unit::samples});
+    mixer.set_delay(0, 30'000.0);
+    CHECK(mixer.strip(0).delay.amount == 24'000.0);
+    mixer.set_delay_unit(0, TrackDelay::Unit::ms);
+    CHECK(mixer.strip(0).delay == TrackDelay{.amount = 500.0, .unit = TrackDelay::Unit::ms});
+    // Each change is a step of its own to undo.
+    REQUIRE(editor.undo());
+    CHECK(mixer.strip(0).delay.unit == TrackDelay::Unit::samples);
+}
