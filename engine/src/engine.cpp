@@ -94,6 +94,12 @@ void Engine::set_render_threads(std::size_t threads)
     block_renderer_->set_render_threads(threads);
 }
 
+void Engine::listen_to_sidechain(DeviceId device) noexcept
+{
+    listened_ = device;
+    block_renderer_->listen_to(device);
+}
+
 std::size_t Engine::render_threads() const noexcept
 {
     return block_renderer_->render_threads();
@@ -857,6 +863,12 @@ std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
+}
+
+bool Engine::sidechain_is_late(DeviceId device) const noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr && graph->sidechain_is_late(device);
 }
 
 std::optional<double> Engine::modulated_voice_pitch(DeviceId device, std::size_t voice) noexcept

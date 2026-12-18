@@ -279,6 +279,7 @@ private:
         const std::uint32_t event_count = events->size(events);
         float** out = process.audio_outputs_count > 0 ? process.audio_outputs[0].data32 : nullptr;
         float** in = process.audio_inputs_count > 0 ? process.audio_inputs[0].data32 : nullptr;
+        float** side = process.audio_inputs_count > 1 ? process.audio_inputs[1].data32 : nullptr;
         const bool stereo_out = out != nullptr && process.audio_outputs[0].channel_count >= 2;
 
         if (stereo_out && !plugin_spec.takes_audio_input) {
@@ -299,7 +300,7 @@ private:
                 end = std::min(end, events->get(events, next_event)->time);
             }
             if (stereo_out) {
-                render(in, out, position, end - position);
+                render(in, side, out, position, end - position);
                 for (std::uint32_t n = 1; n < process.audio_outputs_count; ++n) {
                     core_.render_further(n - 1, out[0], out[1], process.audio_outputs[n].data32,
                                          position, end - position);
@@ -314,12 +315,13 @@ private:
         return CLAP_PROCESS_CONTINUE;
     }
 
-    void render(float** in, float** out, std::uint32_t start, std::uint32_t count)
+    void render(float** in, float** side, float** out, std::uint32_t start, std::uint32_t count)
     {
         if (plugin_spec.takes_audio_input) {
             for (std::uint32_t channel = 0; channel < 2; ++channel) {
                 if (in != nullptr) {
-                    core_.render_effect(channel, in[channel] + start, out[channel] + start, count);
+                    core_.render_effect(channel, in[channel] + start, out[channel] + start, count,
+                                        side != nullptr ? side[channel] + start : nullptr);
                 }
             }
         } else {
@@ -419,6 +421,7 @@ private:
     static std::uint32_t audio_port_count(const clap_plugin_t*, bool is_input)
     {
         return is_input ? (plugin_spec.takes_audio_input ? 1u : 0u)
+                              + (plugin_spec.takes_sidechain ? 1u : 0u)
                         : 1u + static_cast<std::uint32_t>(plugin_spec.further_outputs.size());
     }
 
@@ -432,6 +435,15 @@ private:
             info->flags = 0;
             info->channel_count = output.channels;
             info->port_type = output.channels == 1 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
+            info->in_place_pair = CLAP_INVALID_ID;
+            return true;
+        }
+        if (is_input && index == 1 && plugin_spec.takes_sidechain) {
+            info->id = 100;
+            copy_text(info->name, sizeof info->name, "Sidechain");
+            info->flags = 0;
+            info->channel_count = 2;
+            info->port_type = CLAP_PORT_STEREO;
             info->in_place_pair = CLAP_INVALID_ID;
             return true;
         }
@@ -696,7 +708,8 @@ private:
         if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
             return &params;
         }
-        if (plugin_kind == Kind::latent_effect && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
+        if ((plugin_kind == Kind::latent_effect || plugin_kind == Kind::sidechain)
+            && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
             return &latency;
         }
         if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) {

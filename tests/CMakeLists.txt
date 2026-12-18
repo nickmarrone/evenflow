@@ -49,6 +49,7 @@ add_executable(evenflow_tests
     app/project_session_test.cpp
     app/plugin_crash_test.cpp
     app/plugin_outputs_model_test.cpp
+    app/sidechain_model_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
     app/undo_history_test.cpp
@@ -136,6 +137,7 @@ add_executable(evenflow_tests
     engine/plugin_effect_test.cpp
     engine/group_playback_test.cpp
     engine/return_playback_test.cpp
+    engine/sidechain_test.cpp
     engine/solo_playback_test.cpp
     engine/group_test.cpp
     engine/return_test.cpp
@@ -179,6 +181,7 @@ add_executable(evenflow_tests
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp
     plugins/plugin_outputs_test.cpp
+    plugins/plugin_sidechain_test.cpp
     plugins/plugin_state_test.cpp
     plugins/process_support.cpp
     plugins/sandbox_crash_test.cpp

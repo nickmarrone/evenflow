@@ -46,6 +46,7 @@ public:
     template <typename... Rest>
     void word(const Rest&...) const noexcept {}
     void flag(std::string_view, bool, bool) const noexcept {}
+    void sidechain(std::string_view, const Sidechain&) const noexcept {}
 
     std::size_t bytes = 0;
 

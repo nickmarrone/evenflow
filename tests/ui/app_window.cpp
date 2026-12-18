@@ -469,8 +469,9 @@ Part AppWindow::part(const Path& path) const
 void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
 {
     if (!support::wait_until(condition, patience)) {
-        FAIL("waited in vain: " << what
-                                << (app_->running() ? "" : " (the app has gone)"));
+        FAIL("waited in vain: " << what << (app_->running() ? "" : " (the app has gone)")
+                                << "\nThe app's log ends:\n"
+                                << app_->log_tail());
     }
 }
 
@@ -499,12 +500,18 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
     const bool reached = support::wait_until(
         [&] {
             const auto found = look().find(path);
-            last = found.size() == 1 ? found.front().value : "(not there)";
+            last = found.size() == 1 ? found.front().value
+                   : found.empty()    ? std::string("(not there)")
+                                      : "(" + std::to_string(found.size()) + " of them)";
             return last == value;
         },
         patience);
     if (!reached) {
-        FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"');
+        FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"'
+                         << "\nThe app's log ends:\n"
+                         << app_->log_tail() << '\n'
+                         << words({path.front()}) << " holds:\n"
+                         << look().text({path.front()}));
     }
 }
 
@@ -719,16 +726,21 @@ void AppWindow::pick(const std::vector<std::string>& items)
 {
     const Point opener = last_click_;
     const Button button = last_button_;
-    bool opened_again = false;
+    int opened_again = 0;
+    const auto open_again = [&](const Path& path) {
+        if (++opened_again > 3) {
+            FAIL(words(path) << " kept going before it could be clicked");
+        }
+        click_point(opener, button, 1, {});
+    };
     for (std::size_t n = 0; n < items.size();) {
         const Path path{"menu item:" + items[n]};
-        if (n != 0 && !opened_again) {
+        if (n != 0 && opened_again == 0) {
             const Path parent{"menu item:" + items[n - 1]};
             wait_until(words(path) + " shows, or its menu has gone",
                        [&] { return shows(path) || !shows(parent); });
             if (!shows(path)) {
-                opened_again = true;
-                click_point(opener, button, 1, {});
+                open_again(path);
                 n = 0;
                 continue;
             }
@@ -736,7 +748,31 @@ void AppWindow::pick(const std::vector<std::string>& items)
         wait_for(path);
         // A menu takes no notice of a click in its first moments.
         std::this_thread::sleep_for(300ms);
-        click(path);
+        // A menu acts on the item it has lit, which it lights once it has seen the pointer
+        // arrive: in a busy app a click straight away can come first, and do nothing. So
+        // point at the item and wait for it to light, moving the pointer again now and then.
+        // A submenu can close as the pointer crosses its menu: then open it all again.
+        Point at{};
+        int nudge = 0;
+        const bool lit = support::wait_until(
+            [&] {
+                const auto found = look().find(path);
+                if (found.size() != 1) {
+                    return true;
+                }
+                at = found.front().centre();
+                desktop_->move_to({at.x + (nudge++ % 2), at.y});
+                std::this_thread::sleep_for(100ms);
+                const auto now = look().find(path);
+                return now.size() == 1 && now.front().selected;
+            },
+            patience);
+        if (!lit || !shows(path)) {
+            open_again(path);
+            n = 0;
+            continue;
+        }
+        click_point(at, Button::left, 1, {});
         ++n;
     }
 }

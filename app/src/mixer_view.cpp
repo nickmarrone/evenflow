@@ -2,12 +2,12 @@
 
 #include "mixer_view.hpp"
 
+#include "tap_points.hpp"
 #include "track_text.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <utility>
 
@@ -33,14 +33,6 @@ constexpr int monitor_width = 44;
 constexpr int output_height = row_gap + row_height;
 
 constexpr const char* no_input = "No input";
-// The tap points (TRK-24), as the strips name them.
-struct Tap {
-    engine::TapPoint point;
-    const char* name;
-};
-constexpr std::array<Tap, 3> taps{{{engine::TapPoint::before_effects, "Before effects"},
-                                   {engine::TapPoint::after_effects, "After effects"},
-                                   {engine::TapPoint::after_strip, "After the strip"}}};
 
 juce::String default_output(const MixerModel::OutputView& view)
 {
@@ -111,11 +103,7 @@ MixerView::Strip::Strip()
     input.setMouseClickGrabsKeyboardFocus(false);
     tap.setTooltip("Where the audio is taken from that track");
     tap.setMouseClickGrabsKeyboardFocus(false);
-    juce::StringArray points;
-    for (const Tap& at : taps) {
-        points.add(at.name);
-    }
-    tap.offer(points, 1);
+    tap.offer(tap_names(), 1);
     monitor.setTooltip("Whether what this track takes in is heard");
     monitor.setMouseClickGrabsKeyboardFocus(false);
     monitor.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
@@ -629,8 +617,7 @@ void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputVi
     }
     strip.input.show_text(view->chosen.track ? utf8(view->from) : juce::String(no_input));
     strip.monitor.setToggleState(view->chosen.monitor, juce::dontSendNotification);
-    const auto tap = std::ranges::find(taps, view->chosen.tap, &Tap::point);
-    strip.tap.follow(static_cast<int>(tap - taps.begin()) + 1);
+    strip.tap.follow(tap_item(view->chosen.tap));
 }
 
 void MixerView::offer_inputs(Strip& strip, std::size_t track)

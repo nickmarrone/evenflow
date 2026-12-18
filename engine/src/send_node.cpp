@@ -15,8 +15,7 @@ std::size_t SendNode::reported_tap(const TrackNode& track) const noexcept
         return track.input_latency + track.chain.reported_latency_to(output->device);
     }
     return track.input_latency
-           + (is_input && tap == TapPoint::before_effects ? track.chain.reported_dry_latency()
-                                                          : track.chain.reported_latency());
+           + (is_dry() ? track.chain.reported_dry_latency() : track.chain.reported_latency());
 }
 
 std::size_t SendNode::running_tap(const TrackNode& track) const noexcept
@@ -25,8 +24,7 @@ std::size_t SendNode::running_tap(const TrackNode& track) const noexcept
         return track.input_latency + track.chain.running_latency_to(output->device);
     }
     return track.input_latency
-           + (is_input && tap == TapPoint::before_effects ? track.chain.running_dry_latency()
-                                                          : track.chain.running_latency());
+           + (is_dry() ? track.chain.running_dry_latency() : track.chain.running_latency());
 }
 
 void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)
@@ -50,8 +48,16 @@ void SendNode::clear_delays() noexcept EVENFLOW_REALTIME
     playing.stopped = {};
 }
 
+bool SendNode::hears_own_input() const noexcept EVENFLOW_REALTIME
+{
+    return kind == Kind::sidechain && !closes_loop && from != nullptr && into == &from->place;
+}
+
 Chain::Sound SendNode::source() const noexcept EVENFLOW_REALTIME
 {
+    if (hears_own_input()) {
+        return {from->block.out_left.data(), from->block.out_right.data()};
+    }
     if (output) {
         return from->chain.further_output(*output);
     }
@@ -59,9 +65,8 @@ Chain::Sound SendNode::source() const noexcept EVENFLOW_REALTIME
     if (!block.sounds) {
         return {};
     }
-    const bool dry = is_input && tap == TapPoint::before_effects;
-    return dry ? Chain::Sound{block.dry_left.data(), block.dry_right.data()}
-               : Chain::Sound{block.tap_left, block.tap_right};
+    return is_dry() ? Chain::Sound{block.dry_left.data(), block.dry_right.data()}
+                    : Chain::Sound{block.tap_left, block.tap_right};
 }
 
 bool SendNode::block_sounds() const noexcept EVENFLOW_REALTIME
@@ -77,6 +82,9 @@ bool SendNode::sounds() const noexcept EVENFLOW_REALTIME
 void SendNode::aim(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing.pre.set_target(pre_fader.load(std::memory_order_relaxed) ? 1.0 : 0.0, fade_frames);
+    playing.trim.set_target(
+        kind == Kind::sidechain ? gain.load(std::memory_order_relaxed) : 1.0,
+        from->block.ramp_frames);
     playing.waits = playing.waits && !delay.filled();
     const bool let = uses_strip() || from->hearing(open).let;
     const bool there = !playing.waits && let && (closes_loop || !leaving);
@@ -150,6 +158,7 @@ void SendNode::skip_block(std::size_t frames, std::size_t fade_frames) noexcept 
     aim(fade_frames);
     playing.pre.advance(frames);
     playing.share.advance(frames);
+    playing.trim.advance(frames);
     if (uses_strip()) {
         strip.skip(frames, from->hearing(open));
     }
@@ -175,10 +184,11 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
 
     GainRamp& pre = playing.pre;
     GainRamp& share = playing.share;
+    GainRamp& trim = playing.trim;
     if (!uses_strip()) {
         pre.advance(frames);
         for (std::size_t n = 0; n < frames; ++n) {
-            const double by = share.next();
+            const double by = share.next() * trim.next();
             to_left[n] += by * left[n];
             to_right[n] += by * right[n];
         }
@@ -188,14 +198,16 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
     if (strip.state() == StripGains::State::silent) {
         pre.advance(frames);
         share.advance(frames);
+        trim.advance(frames);
         return;
     }
-    const DestinationBlock sent = is_input ? DestinationBlock{.value = 1.0} : values->at(level);
-    if (sent.steady && pre.settled() && share.settled()
+    const DestinationBlock sent =
+        kind == Kind::send ? values->at(level) : DestinationBlock{.value = 1.0};
+    if (sent.steady && pre.settled() && share.settled() && trim.settled()
         && strip.state() == StripGains::State::steady) {
         const StripGains::Gains gains = strip.at(0);
         const bool before = pre.value() == 1.0;
-        const double by = sent.value * share.value();
+        const double by = sent.value * share.value() * trim.value();
         const double left_gain = by * (before ? gains.audible : gains.left);
         const double right_gain = by * (before ? gains.audible : gains.right);
         for (std::size_t n = 0; n < frames; ++n) {
@@ -205,7 +217,7 @@ void SendNode::add_block(double* to_left, double* to_right, std::size_t frames,
         return;
     }
     for (std::size_t n = 0; n < frames; ++n) {
-        const double by = sent.at(n) * share.next();
+        const double by = sent.at(n) * share.next() * trim.next();
         const double part = pre.next();
         const StripGains::Gains gains = strip.at(n);
         to_left[n] += by * (part * gains.audible + (1.0 - part) * gains.left) * left[n];

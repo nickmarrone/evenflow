@@ -105,9 +105,10 @@ public:
 
     // Activates `plugin` and takes it into this slot. Throws std::runtime_error.
     void load(std::unique_ptr<sandbox::PluginInstance> plugin, double sample_rate,
-              std::uint32_t max_frames)
+              std::uint32_t max_frames, bool sidechain)
     {
-        plugin->activate(sample_rate, max_frames);
+        plugin->activate(sample_rate, max_frames, sidechain);
+        sidechain_ = sidechain;
         active_ = true;
         sample_rate_ = sample_rate;
         max_frames_ = max_frames;
@@ -118,8 +119,9 @@ public:
         ready_.store(true, std::memory_order_release);
     }
 
-    // Activates it again with another rate or block size. Throws.
-    void reactivate(double sample_rate, std::uint32_t max_frames)
+    // Activates it again with another rate or block size, or with or without a sidechain.
+    // Throws.
+    void reactivate(double sample_rate, std::uint32_t max_frames, bool sidechain)
     {
         if (!pause()) {
             throw std::runtime_error("the plugin did not stop processing");
@@ -129,13 +131,14 @@ public:
             active_ = false;
         }
         try {
-            plugin_->activate(sample_rate, max_frames);
+            plugin_->activate(sample_rate, max_frames, sidechain);
         } catch (...) {
             ready_.store(false, std::memory_order_release); // it stays silent
             resume();
             throw;
         }
         active_ = true;
+        sidechain_ = sidechain;
         sample_rate_ = sample_rate;
         max_frames_ = max_frames;
         ready_.store(true, std::memory_order_release);
@@ -150,11 +153,13 @@ public:
             return false;
         }
         try {
-            reactivate(sample_rate_, max_frames_);
+            reactivate(sample_rate_, max_frames_, sidechain_);
         } catch (const std::exception&) {
         }
         return true;
     }
+
+    [[nodiscard]] bool takes_sidechain() const { return plugin_->takes_sidechain(); }
 
     // What the plugin reports (LAT-1); 0 if there is none, or none active.
     [[nodiscard]] std::uint32_t latency() { return active_ ? plugin_->latency() : 0; }
@@ -345,10 +350,12 @@ public:
     // plugin first forgets what it heard. If what it puts out is not finite, the block
     // is silent and the plugin is reset (SIG-5); returns whether that is so and was
     // not in the block before. The outputs after the first that `wanted` has a bit for go
-    // to `further`, one after the other, and are silent when `out` is.
+    // to `further`, one after the other, and are silent when `out` is. `sidechain` is like
+    // `in`, or null for none.
     bool process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const PluginEvent* events, std::uint32_t event_count, bool reset,
-                 std::uint32_t wanted, protocol::FurtherOutput* further) noexcept
+                 const float* const* sidechain, const PluginEvent* events,
+                 std::uint32_t event_count, bool reset, std::uint32_t wanted,
+                 protocol::FurtherOutput* further) noexcept
     {
         const auto silence = [&]() noexcept {
             std::fill_n(out[0], frames, 0.0f);
@@ -386,11 +393,11 @@ public:
             // What it missed comes first, at the start of the block.
             const auto room = static_cast<std::uint32_t>(Sandbox::event_capacity - missed_.size());
             missed_.insert(missed_.end(), events, events + std::min(event_count, room));
-            plugin_->process(frames, in, out, missed_.data(),
+            plugin_->process(frames, in, out, sidechain, missed_.data(),
                              static_cast<std::uint32_t>(missed_.size()));
             missed_.clear();
         } else {
-            plugin_->process(frames, in, out, events, event_count);
+            plugin_->process(frames, in, out, sidechain, events, event_count);
         }
         const bool was_broken = broken_;
         broken_ = !all_finite(out[0], frames) || !all_finite(out[1], frames);
@@ -480,6 +487,7 @@ private:
     std::atomic<bool> paused_{false};
     bool active_ = false;      // main thread
     bool processing_ = false;  // audio thread
+    bool sidechain_ = false;   // main thread: it is activated with its sidechain input
     bool broken_ = false;      // audio thread: its last block was not finite
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
@@ -766,16 +774,20 @@ private:
             const fs::path file = path_from_utf8(path);
             edits_.begin_load(shared_.slot, shared_.load);
             if (shared_.format == protocol::format_clap) {
-                instance.load(clap_.create(file, id), shared_.sample_rate, frames_asked());
+                instance.load(clap_.create(file, id), shared_.sample_rate, frames_asked(),
+                              shared_.sidechain != 0);
             } else if (shared_.format == protocol::format_vst3) {
-                instance.load(vst3_.create(file, id), shared_.sample_rate, frames_asked());
+                instance.load(vst3_.create(file, id), shared_.sample_rate, frames_asked(),
+                              shared_.sidechain != 0);
             } else {
                 throw std::runtime_error("unknown plugin format");
             }
+            shared_.takes_sidechain = instance.takes_sidechain() ? 1u : 0u;
             return;
         }
         case protocol::Command::activate:
-            instance_for(true).reactivate(shared_.sample_rate, frames_asked());
+            instance_for(true).reactivate(shared_.sample_rate, frames_asked(),
+                                          shared_.sidechain != 0);
             return;
         case protocol::Command::list_parameters:
             shared_.parameter_total =
@@ -878,13 +890,15 @@ private:
             float* const in[2] = {chained ? previous[0] : slot.input[0],
                                   chained ? previous[1] : slot.input[1]};
             float* const out[2] = {slot.output[0], slot.output[1]};
+            const float* const sidechain[2] = {slot.sidechain[0], slot.sidechain[1]};
             const std::uint32_t events = std::min(slot.event_count, Sandbox::event_capacity);
             // Never outside the memory, whatever the engine says.
             const auto further = static_cast<std::uint32_t>(std::popcount(entry.outputs));
             const bool fits = further <= Sandbox::further_in_block
                               && entry.further_at <= Sandbox::further_in_block - further;
             if (instances_[entry.slot]->process(
-                    frames, in, out, slot.events, events, entry.reset != 0,
+                    frames, in, out, entry.sidechain != 0 ? sidechain : nullptr, slot.events,
+                    events, entry.reset != 0,
                     fits ? entry.outputs : 0,
                     shared_.further + (fits ? entry.further_at : 0))) {
                 shared_.broken[entry.slot].fetch_add(1, std::memory_order_release);

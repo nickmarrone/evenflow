@@ -563,7 +563,7 @@ public:
 
     // ---- Main thread ----
 
-    void activate(double sample_rate, std::uint32_t max_frames) override
+    void activate(double sample_rate, std::uint32_t max_frames, bool sidechain) override
     {
         if (processor_->canProcessSampleSize(vst::kSample32) != kResultTrue) {
             throw std::runtime_error("the plugin does not process 32-bit samples");
@@ -576,6 +576,10 @@ public:
         if (processor_->setupProcessing(setup) != kResultOk) {
             throw std::runtime_error("the plugin refused to process at that rate and block size");
         }
+        // Some plugins listen to the bus as soon as it is on, whether it has sound or not.
+        if (sidechain_ >= 0) {
+            (void)component_->activateBus(vst::kAudio, vst::kInput, sidechain_, sidechain);
+        }
         make_room(inputs_, input_buffers_, max_frames);
         make_room(outputs_, output_buffers_, max_frames);
         context_ = {};
@@ -587,6 +591,8 @@ public:
     }
 
     void deactivate() noexcept override { (void)component_->setActive(false); }
+
+    [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
 
     std::uint32_t latency() override { return processor_->getLatencySamples(); }
 
@@ -698,8 +704,14 @@ public:
     }
 
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
-                 const PluginEvent* events, std::uint32_t event_count) noexcept override
+                 const float* const* sidechain, const PluginEvent* events,
+                 std::uint32_t event_count) noexcept override
     {
+        if (sidechain_ >= 0) {
+            const std::vector<float*>& channels =
+                inputs_[static_cast<std::size_t>(sidechain_)].pointers;
+            fill_sidechain(channels.data(), channels.size(), sidechain, frames);
+        }
         if (!input_buffers_.empty()) {
             point_at_shared(inputs_[0], input_buffers_[0], in);
         }
@@ -808,7 +820,8 @@ private:
     }
 
     // Stereo main buses where the plugin takes them. The other outputs are on too, as a
-    // track may take them at any time (PLG-60); the other inputs stay off.
+    // track may take them at any time (PLG-60); the other inputs stay off, but for that of the
+    // sidechain while there is one (activate()).
     void set_up_buses()
     {
         const int32 audio_in = component_->getBusCount(vst::kAudio, vst::kInput);
@@ -846,6 +859,11 @@ private:
                 vst::BusInfo info{};
                 if (component_->getBusInfo(vst::kAudio, direction, n, info) == kResultOk) {
                     buses[index].name = vst::StringConvert::convert(info.name);
+                    // The first input marked as a further one takes the sidechain.
+                    if (direction == vst::kInput && sidechain_ < 0 && n > 0
+                        && info.busType == vst::kAux && buffers[index].numChannels > 0) {
+                        sidechain_ = n;
+                    }
                 }
                 (void)component_->activateBus(vst::kAudio, direction, n,
                                               n == 0 || direction == vst::kOutput);
@@ -1130,6 +1148,7 @@ private:
     bool separate_controller_ = false;
 
     std::vector<Bus> inputs_;
+    int32 sidechain_ = -1; // the input that takes one
     std::vector<Bus> outputs_;
     std::vector<vst::AudioBusBuffers> input_buffers_;
     std::vector<vst::AudioBusBuffers> output_buffers_;

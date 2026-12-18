@@ -95,10 +95,10 @@ struct PluginHosting {
 class HostedPlugin {
 public:
     // `parameters` is what the plugin publishes, with the values it has, and `outputs`
-    // the names of its outputs after the first.
+    // the names of its outputs after the first. `sidechain` is what it was loaded with.
     HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                  std::uint32_t max_frames, const std::vector<PluginParameter>& parameters,
-                 std::vector<std::string> outputs);
+                 std::vector<std::string> outputs, bool sidechain = false);
     ~HostedPlugin();
     HostedPlugin(const HostedPlugin&) = delete;
     HostedPlugin& operator=(const HostedPlugin&) = delete;
@@ -110,6 +110,11 @@ public:
     [[nodiscard]] PluginParameters& parameters() noexcept { return parameters_; }
     [[nodiscard]] const PluginParameters& parameters() const noexcept { return parameters_; }
     [[nodiscard]] const std::vector<std::string>& outputs() const noexcept { return outputs_; }
+    // Whether it has an input for a sidechain (SIDE-1).
+    [[nodiscard]] bool takes_sidechain() const noexcept EVENFLOW_REALTIME
+    {
+        return takes_sidechain_;
+    }
 
     // ---- Audio thread ----
 
@@ -132,6 +137,8 @@ private:
     // What it is activated for.
     double sample_rate_;
     std::uint32_t max_frames_;
+    bool sidechain_;
+    bool takes_sidechain_;
     PluginParameters parameters_;
     std::vector<std::string> outputs_;
     // Audio thread.
@@ -260,6 +267,9 @@ public:
     // The names of its further audio outputs (PLG-60), by PluginOutput::number from 1 on;
     // empty if it has none, or the device has no plugin loaded. Does not ask the Sandbox.
     [[nodiscard]] std::vector<std::string> outputs(DeviceId device) const;
+    // Whether it has an input for a sidechain (SIDE-1); false if the device has no plugin
+    // loaded. Does not ask the Sandbox.
+    [[nodiscard]] bool takes_sidechain(DeviceId device) const;
     // One of them as the engine knows it, its value the one last set, here or (as
     // of take_edits()) in the plugin's editor; none if the device has no plugin
     // loaded, or the plugin no such parameter. Does not ask the Sandbox.

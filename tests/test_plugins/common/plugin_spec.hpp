@@ -21,6 +21,7 @@ enum class Kind
     crash,                // an instrument that crashes on command
     latent_effect,        // passes audio through a gain, late by the latency it reports
     several_outputs,      // an instrument that plays the same on three outputs (TEST-8)
+    sidechain,            // takes its sidechain away from what it plays, late like latent_effect
 };
 
 // Parameter ids are the same in every plugin and format. A plugin publishes the
@@ -86,6 +87,7 @@ inline constexpr std::array<std::uint32_t, 3> crash_param_ids{param_gain, param_
 inline constexpr std::array<std::uint32_t, 3> latent_param_ids{param_gain, param_latency,
                                                                param_break};
 
+inline constexpr std::array<std::uint32_t, 2> sidechain_param_ids{param_gain, param_latency};
 inline constexpr std::array<std::uint32_t, 2> several_outputs_param_ids{param_gain, param_break};
 
 // An output of a plugin after its first, and how much of what it plays there it puts
@@ -161,6 +163,7 @@ struct PluginSpec
     std::array<std::uint32_t, 4> vst3_processor_id;
     std::array<std::uint32_t, 4> vst3_controller_id;
     std::span<const OutputSpec> further_outputs = {};
+    bool takes_sidechain = false;
 };
 
 constexpr PluginSpec spec_for(Kind kind)
@@ -203,6 +206,17 @@ constexpr PluginSpec spec_for(Kind kind)
                 {0x45564E46, 0x54455354, 0x4F555453, 0x00000001},
                 {0x45564E46, 0x54455354, 0x4F555453, 0x00000002},
                 further_outputs};
+    case Kind::sidechain:
+        return {"sidechain",
+                "org.evenflow.test.sidechain",
+                "Evenflow Test Sidechain",
+                "Applies a gain, takes its sidechain away and delays the sound",
+                true,
+                sidechain_param_ids,
+                {0x45564E46, 0x54455354, 0x53494445, 0x00000001},
+                {0x45564E46, 0x54455354, 0x53494445, 0x00000002},
+                {},
+                true};
     case Kind::crash:
     default:
         return {"crash",

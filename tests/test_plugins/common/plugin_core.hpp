@@ -66,7 +66,7 @@ public:
         sample_rate_ = sample_rate;
         voices_.fill({});
         modulation_.fill(0.0);
-        if (kind_ == Kind::latent_effect) {
+        if (has_latency()) {
             // It takes a new latency only here, as a host expects.
             latency_ = static_cast<std::uint32_t>(
                 std::clamp(value(param_latency), 0.0, static_cast<double>(max_test_latency)));
@@ -104,7 +104,7 @@ public:
     // Whether it must be activated again to take the latency it is set to.
     bool latency_is_stale() const
     {
-        return kind_ == Kind::latent_effect
+        return has_latency()
                && static_cast<std::uint32_t>(value(param_latency)) != latency_;
     }
 
@@ -146,9 +146,10 @@ public:
         }
     }
 
-    // out = in * gain, for `count` frames of channel 0 or 1, late by latency();
-    // in and out may be the same buffer.
-    void render_effect(std::size_t channel, const float* in, float* out, std::uint32_t count)
+    // out = in * gain - side, for `count` frames of channel 0 or 1, late by latency();
+    // in and out may be the same buffer. `side` is the sidechain, null for none.
+    void render_effect(std::size_t channel, const float* in, float* out, std::uint32_t count,
+                       const float* side = nullptr)
     {
         const double breaks = value(param_break);
         mended_ = breaks < break_once ? 0.0 : mended_;
@@ -165,7 +166,7 @@ public:
         const auto gain = static_cast<float>(gain_linear());
         DelayedChannel& delayed = delayed_[channel];
         for (std::uint32_t i = 0; i < count; ++i) {
-            float sample = in[i] * gain;
+            float sample = in[i] * gain - (side != nullptr ? side[i] : 0.0f);
             if (latency_ > 0) {
                 std::swap(sample, delayed.sound[delayed.at]);
                 delayed.at = (delayed.at + 1) % latency_;
@@ -222,6 +223,11 @@ private:
         std::vector<float> sound;
         std::size_t at = 0;
     };
+
+    bool has_latency() const
+    {
+        return kind_ == Kind::latent_effect || kind_ == Kind::sidechain;
+    }
 
     double gain_linear() const
     {

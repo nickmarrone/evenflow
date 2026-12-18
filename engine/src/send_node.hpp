@@ -28,6 +28,11 @@
 // `to` is that Audio Track. It takes the sound at a tap point (TRK-24), before the strip
 // without what a mute does, and never closes a loop (TRK-27). Or it takes a further output
 // of a plugin in that track's chain (PLG-60), which the chain keeps for it.
+//
+// What a plugin of a track's chain, or of Main's, listens to (SIDE-1) comes to it as one
+// more kind: at a tap point too, with a gain of its own, as late as the sound that
+// reaches that plugin. It goes into the buffers that the chain has for it (Chain::side()).
+// It may close a loop, as a Send does (SIDE-5), and solo leaves it as it is (MIX-12).
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -42,12 +47,14 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace evenflow::engine {
 
+struct MixPlace;
 struct TrackNode;
 
 // Smooths a sound that stops dead: from where it was, down to silence (RT-2).
@@ -82,16 +89,25 @@ struct SendNode {
     // still square it without reaching the end of what a float holds.
     static constexpr double loudest_in_loop = 1e15;
 
+    enum class Kind : std::uint8_t {
+        send,
+        input,     // what an Audio Track takes in
+        sidechain, // what a Device listens to
+    };
+
+    Kind kind = Kind::send;
+    // The Return, the Audio Track, or the track of the Device: main_track if Main's.
     TrackId to{};
-    TrackNode* target = nullptr; // that Return, or Audio Track, in the same graph
-    // It is what that Audio Track takes in, and where it takes it.
-    bool is_input = false;
+    TrackNode* target = nullptr; // it, in the same graph; null for Main
+    DeviceId listener{};         // that Device
+    // Where an input or a sidechain is taken.
     TapPoint tap = TapPoint::after_effects;
     // Or the further output of a plugin of that track (PLG-60), whatever `tap` is.
     std::optional<PluginOutput> output;
     // Its sound would go round within a block, so it comes a block later (SEND-6).
     bool closes_loop = false;
-    // Set by the UI thread at any time (RenderGraph::set_mixer()).
+    // Set by the UI thread at any time (RenderGraph::set_mixer()). The gain is a Send's
+    // level, or a sidechain's (SIDE-3).
     std::atomic<double> gain{0.0};
     std::atomic<bool> pre_fader{false};
     // Its level, among the DestinationValues of its graph.
@@ -107,6 +123,7 @@ struct SendNode {
     struct Playing {
         GainRamp pre;   // 1 while it is pre-fader, 0 while it is post-fader
         GainRamp share; // how much of it an edit has let in, or left
+        GainRamp trim;  // the gain of a sidechain: 1 for the others
         // The same of what comes out of the loop's delay: an edit that takes it away
         // does so there, as what goes in would still be heard a block later.
         GainRamp late_share;
@@ -134,8 +151,8 @@ struct SendNode {
     // Its way, made with those of the mix (connect_mix()): null while it has none.
     // It can lead from one graph to another while an edit fades.
     const TrackNode* from = nullptr;
-    TrackNode* into = nullptr;
-    SendNode* next = nullptr; // the next one into the same track
+    MixPlace* into = nullptr;
+    SendNode* next = nullptr; // the next one of those into the same place
 
     // Scratch for the block, each at least as long as the longest one.
     std::vector<double> left;
@@ -149,13 +166,21 @@ struct SendNode {
     // even a pre-fader one is muted with it, but not what is taken in before the strip.
     [[nodiscard]] bool uses_strip() const noexcept EVENFLOW_REALTIME
     {
-        return !is_input || (!output && tap == TapPoint::after_strip);
+        return kind == Kind::send || (!output && tap == TapPoint::after_strip);
     }
+    // Whether it takes the sound before the effects.
+    [[nodiscard]] bool is_dry() const noexcept EVENFLOW_REALTIME
+    {
+        return kind != Kind::send && !output && tap == TapPoint::before_effects;
+    }
+    // Whether a Device listens to what goes into its own chain, which is there before the
+    // chain plays.
+    [[nodiscard]] bool hears_own_input() const noexcept EVENFLOW_REALTIME;
     // Whether both are the same way out of their track, each in its own graph.
     [[nodiscard]] bool same_way(const SendNode& other) const noexcept EVENFLOW_REALTIME
     {
-        return to == other.to && is_input == other.is_input && tap == other.tap
-               && output == other.output;
+        return to == other.to && kind == other.kind && listener == other.listener
+               && tap == other.tap && output == other.output;
     }
     // UI thread: how late the sound is where it takes it, by what the plugins of that
     // track report, or by what those that run add (Chain).

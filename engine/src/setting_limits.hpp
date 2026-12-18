@@ -5,6 +5,7 @@
 // one and whoever reads one from a document refuse the same values in the same
 // words. Internal.
 
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/settings.hpp>
 
@@ -92,6 +93,14 @@ public:
     void text(std::string_view, const std::string&) const {}
     void flag(std::string_view, bool, bool) const {}
 
+    void sidechain(std::string_view key, const Sidechain& sidechain) const
+    {
+        word("tap", sidechain.tap, tap_point_words);
+        if (!(sidechain.gain_db <= Sidechain::max_gain_db)) {
+            refuse_(key, "\"gain_db\" must be at most " + shown(Sidechain::max_gain_db) + " dB");
+        }
+    }
+
     template <typename Item>
     void each(std::string_view key, const std::vector<Item>& items, std::size_t most) const
     {
@@ -134,7 +143,8 @@ public:
     {
         std::string list;
         for (const SettingWord<Value>& one : words) {
-            list += (list.empty() ? "" : " or ") + quoted(one.word);
+            list += (list.empty() ? "" : &one == &words.back() ? " or " : ", ");
+            list += quoted(one.word);
         }
         return list;
     }

@@ -96,6 +96,53 @@ TEST_CASE("Effects are added, moved, switched off and removed",
     CHECK(caption(app, "Effect 1") == "Effect: " + latent);
 }
 
+TEST_CASE("A plugin's sidechain is set up from its card",
+          "[ui][SIDE-1][SIDE-2][SIDE-3][SIDE-4][SIDE-5][SIDE-6][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true}};
+    widen(app);
+    app.click({"Grid", "Add..."});
+    app.pick({"Add Audio Track"});
+    app.wait_for({"Grid", "track:Audio 2"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Evenflow Test Sidechain (CLAP)"});
+    const std::string card = "component:Effect 1 sidechain";
+    const Path text{"Chain", card, "Caption"};
+    const Path source{"Chain", card, "Source"};
+    const Path tap{"Chain", card, "choice:Tap point"};
+    const Path gain{"Chain", card, "slider:Gain"};
+    const Path listen{"Chain", card, "Listen"};
+    app.wait_value(text, "Sidechain");
+    app.wait_value(source, "No source");
+    CHECK_FALSE(app.part(listen).enabled);
+    CHECK_FALSE(app.part(tap).enabled);
+
+    pick_for(app, source, "Audio 2", "Audio 2");
+    app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
+    app.choose(tap, "After the strip");
+    app.wait_value(tap, "After the strip");
+    app.set(gain, "6");
+    app.wait_value(gain, "6.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(gain, "0.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(tap, "After effects");
+    app.click(listen);
+    wait_on(app, listen);
+    app.click(listen);
+    app.wait_until(listen, "off", [](const Part& part) { return !part.on; });
+
+    // Its own track's sound comes back to it.
+    pick_for(app, source, "Audio 1", "Audio 1");
+    app.wait_value(text, "Sidechain: 1 block late");
+    pick_for(app, source, "None: only what it plays", "No source");
+    app.wait_value(text, "Sidechain");
+
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", card});
+}
+
 TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
 {
     AppWindow app;

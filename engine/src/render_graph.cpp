@@ -61,6 +61,26 @@ RenderGraph::modulated_setting(const EffectSettingDestination& setting) const no
     return value;
 }
 
+namespace {
+
+// The sidechain of a plugin of `track`; null if it has no such plugin.
+const Sidechain* sidechain_of(const Track& track, DeviceId plugin) noexcept
+{
+    const auto* const device = track.device<PluginDevice>(plugin);
+    return device != nullptr ? &device->sidechain : nullptr;
+}
+
+const Sidechain* sidechain_of(const Project& project, const SendNode& send) noexcept
+{
+    if (send.to == main_track) {
+        return sidechain_of(project.main(), send.listener);
+    }
+    const auto track = std::ranges::find(project.tracks(), send.to, &Track::id);
+    return track != project.tracks().end() ? sidechain_of(*track, send.listener) : nullptr;
+}
+
+} // namespace
+
 void RenderGraph::set_mixer(const Project& project) noexcept
 {
     main_.chain.set(project.main());
@@ -75,6 +95,14 @@ void RenderGraph::set_mixer(const Project& project) noexcept
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
                 node.mixer.solo_safe.store(track.mixer.solo_safe, std::memory_order_relaxed);
                 for (SendNode& send : node.sends) {
+                    if (send.kind == SendNode::Kind::sidechain) {
+                        if (const Sidechain* const side = sidechain_of(project, send)) {
+                            send.gain.store(db_to_gain(side->gain_db), std::memory_order_relaxed);
+                        }
+                    }
+                    if (send.kind != SendNode::Kind::send) {
+                        continue;
+                    }
                     const auto set = std::ranges::find(track.sends, send.to, &Send::to);
                     if (set != track.sends.end()) {
                         send.gain.store(db_to_gain(set->level_db), std::memory_order_relaxed);
@@ -94,7 +122,19 @@ bool RenderGraph::has_sends_of(const Project& project) const noexcept
         const TrackNode* const node = find(track.id);
         return node == nullptr || std::ranges::all_of(track.sends, [&](const Send& send) {
             return send.level_db == MixerStrip::min_volume_db
-                   || std::ranges::find(node->sends, send.to, &SendNode::to) != node->sends.end();
+                   || std::ranges::any_of(node->sends, [&send](const SendNode& each) {
+                          return each.kind == SendNode::Kind::send && each.to == send.to;
+                      });
+        });
+    });
+}
+
+bool RenderGraph::sidechain_is_late(DeviceId device) const noexcept
+{
+    return std::ranges::any_of(tracks_, [device](const TrackNode& track) {
+        return std::ranges::any_of(track.sends, [device](const SendNode& send) {
+            return send.kind == SendNode::Kind::sidechain && send.listener == device
+                   && send.closes_loop;
         });
     });
 }
@@ -138,7 +178,8 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
                 more = mark(track.notes_to->block.from_solo) || more;
             }
             for (const SendNode& send : track.sends) {
-                if (send.target->input_monitor) {
+                // What is soloed is not heard through what listens to it.
+                if (send.kind != SendNode::Kind::sidechain && send.target->input_monitor) {
                     more = mark(send.target->block.from_solo) || more;
                 }
             }
@@ -157,17 +198,43 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
             };
             bool leads = track.output_track != nullptr && is_way(*track.output_track);
             for (const SendNode& send : track.sends) {
-                leads = leads || is_way(*send.target);
+                leads = leads
+                        || (send.kind != SendNode::Kind::sidechain && is_way(*send.target));
             }
             track.block.to_solo = leads;
             more = more || leads;
+        }
+    }
+    // What is listened to sounds as ever there, if nothing else lets it be heard: all that
+    // goes into it goes on doing so (MIX-12).
+    for (TrackNode& track : tracks_) {
+        track.block.feeds_sidechain = false;
+    }
+    for (bool more = any_solo; more;) {
+        more = false;
+        for (TrackNode& track : tracks_) {
+            if (track.block.feeds_sidechain || track.block.from_solo
+                || track.mixer.solo_safe.load(std::memory_order_relaxed)) {
+                continue;
+            }
+            bool feeds =
+                track.output_track != nullptr && track.output_track->block.feeds_sidechain;
+            for (const SendNode& send : track.sends) {
+                feeds = feeds || send.kind == SendNode::Kind::sidechain
+                        || send.target->block.feeds_sidechain;
+            }
+            track.block.feeds_sidechain = feeds;
+            more = more || feeds;
         }
     }
     for (TrackNode& track : tracks_) {
         const bool all = !any_solo || track.block.from_solo;
         const bool safe = track.mixer.solo_safe.load(std::memory_order_relaxed);
         track.block.output_open =
-            all || (track.output_track != nullptr ? track.output_track->block.to_solo : safe);
+            all
+            || (track.output_track != nullptr ? track.output_track->block.to_solo
+                                                    || track.output_track->block.feeds_sidechain
+                                              : safe);
         track.block.ramp_frames = track.leaving ? fade_frames : ramp_frames;
         // What is only on the way from a soloed track brings nothing of its own.
         track.block.clip_open =
@@ -175,7 +242,8 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
         for (SendNode& send : track.sends) {
             // Solo-safe Returns go on sending to each other, or to themselves, so that
             // what is left in a loop of them does not stop short.
-            send.open = all || send.target->block.to_solo
+            send.open = all || send.kind == SendNode::Kind::sidechain
+                        || send.target->block.to_solo || send.target->block.feeds_sidechain
                         || (safe
                             && send.target->mixer.solo_safe.load(std::memory_order_relaxed));
         }
@@ -199,7 +267,7 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
             add(track.output_track->id);
         }
         for (const SendNode& send : track.sends) {
-            if (!send.closes_loop) {
+            if (!send.closes_loop && send.target != nullptr) {
                 add(send.to);
             }
         }
@@ -248,16 +316,25 @@ void RenderGraph::find_loops()
 {
     // Outputs and inputs close none by themselves (TRK-27). The Sends are added one by
     // one, in the order of the tracks, each unless it closes a loop with those and with
-    // the Sends before it.
+    // the Sends before it. Then the sidechains, likewise: one closes a loop rather than a
+    // Send. What goes into Main comes back nowhere.
     for (TrackNode& track : tracks_) {
         for (SendNode& send : track.sends) {
             send.target = find(send.to);
-            send.closes_loop = !send.is_input;
+            send.closes_loop = send.kind != SendNode::Kind::input && send.target != nullptr;
         }
     }
-    for (TrackNode& track : tracks_) {
-        for (SendNode& send : track.sends) {
-            send.closes_loop = send.closes_loop && leads_to(send.to, track.id);
+    for (const SendNode::Kind kind : {SendNode::Kind::send, SendNode::Kind::sidechain}) {
+        for (TrackNode& track : tracks_) {
+            for (SendNode& send : track.sends) {
+                if (send.kind == kind && send.closes_loop) {
+                    // A Device can listen to what goes into its own chain, which an
+                    // Instrument makes only as that plays.
+                    const bool own_input =
+                        send.to == track.id && send.is_dry() && !track.chain.has_instrument();
+                    send.closes_loop = !own_input && leads_to(send.to, track.id);
+                }
+            }
         }
     }
 }
@@ -295,8 +372,17 @@ void RenderGraph::compensate_latency()
             }
             for (const SendNode& send : track.sends) {
                 if (!send.closes_loop) {
-                    changed = arrive(send.target->input_latency, send.reported_tap(track))
-                              || changed;
+                    std::size_t& there =
+                        send.target != nullptr ? send.target->input_latency : main_.input_latency;
+                    std::size_t tap = send.reported_tap(track);
+                    if (send.kind == SendNode::Kind::sidechain) {
+                        // What runs before the Device gives it that much time. That is less
+                        // once one of those is switched off: then all may come later.
+                        const Chain& chain =
+                            send.target != nullptr ? send.target->chain : main_.chain;
+                        tap -= std::min(tap, chain.running_latency_before(send.listener));
+                    }
+                    changed = arrive(there, tap) || changed;
                 }
             }
         }
@@ -341,9 +427,18 @@ void RenderGraph::compensate_latency()
         for (SendNode& send : track.sends) {
             // One that closes a loop is as late as the loop makes it (LAT-4).
             const std::size_t tap = send.running_tap(track);
-            const std::size_t there = send.closes_loop ? tap : send.target->input_latency;
+            std::size_t there = tap;
+            if (!send.closes_loop) {
+                there = send.target != nullptr ? send.target->input_latency : main_.input_latency;
+                if (send.kind == SendNode::Kind::sidechain) {
+                    // With the sound that the Device acts on (SIDE-5).
+                    const Chain& chain =
+                        send.target != nullptr ? send.target->chain : main_.chain;
+                    there += chain.running_latency_before(send.listener);
+                }
+            }
             send.delay.prepare(there - tap);
-            if (!send.is_input) {
+            if (send.kind == SendNode::Kind::send) {
                 destinations_.set_lateness(send.level, there);
             }
             if (send.uses_strip()) {
@@ -375,8 +470,8 @@ void TrackNode::spread_broken() noexcept EVENFLOW_REALTIME
     }
     heard_broken = true;
     for (SendNode& send : sends) {
-        if (send.into != nullptr) {
-            send.into->spread_broken();
+        if (send.into != nullptr && send.into->track != nullptr) {
+            send.into->track->spread_broken();
         }
     }
     for (const MixRoute* const route : {&place.output, &place.former_output}) {
@@ -535,7 +630,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         destinations_.set_base(track.mute,
                                track.mixer.mute.load(std::memory_order_relaxed) ? 1.0 : 0.0);
         for (const SendNode& send : track.sends) {
-            if (!send.is_input) {
+            if (send.kind == SendNode::Kind::send) {
                 destinations_.set_base(send.level, send.gain.load(std::memory_order_relaxed));
             }
         }
@@ -587,6 +682,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             // silent.
             block.sounds = false;
             track.skip_sound(frames, fade_frames);
+            skip_sides(track.place, frames, fade_frames);
             track.chain.skip(destinations_, modulation_time_, frames, fade_frames);
             track.delay.skip(frames);
             track.strip.skip(frames, hearing);
@@ -595,6 +691,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             return;
         } else {
             track.render_sound(frames, fade_frames, ticks_per_frame);
+            fill_sides(track.place, track.chain, frames, fade_frames);
             track.chain.begin(chain_block(track, first, frames, fade_frames));
             track.chain.finish();
         }
@@ -648,7 +745,7 @@ void RenderGraph::follow_broken_loops() noexcept EVENFLOW_REALTIME
     for (TrackNode& track : tracks_) {
         for (SendNode& send : track.sends) {
             if (send.broken) {
-                send.into->spread_broken();
+                send.into->track->spread_broken(); // Main is in no loop
             }
         }
     }
@@ -678,6 +775,7 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
             track.render_sound(frames, fade_frames, ticks_per_frame);
+            fill_sides(track.place, track.chain, frames, fade_frames);
             track.chain.begin(chain_block(track, first, frames, fade_frames));
         }
     };
@@ -690,9 +788,12 @@ bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
     if (!playing.player.idle() || !clip_delay.drained() || takes_in_sound(place)) {
         return true;
     }
-    for (const SendNode* send = place.first_send; send != nullptr; send = send->next) {
-        if (send->sounds()) {
-            return true;
+    for (const SendNode* first : {place.first_send, place.first_sidechain}) {
+        for (const SendNode* send = first; send != nullptr; send = send->next) {
+            // What it starts from is not rendered yet.
+            if (!send->hears_own_input() && send->sounds()) {
+                return true;
+            }
         }
     }
     return false;
@@ -1170,20 +1271,51 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 takers.push_back(&taker);
             }
         }
+        // The plugins that listen to it (SIDE-1), and whose they are.
+        std::vector<std::pair<const PluginDevice*, TrackId>> listeners;
+        const auto add_listeners = [&](const Track& owner) {
+            if (owner.kind == TrackKind::midi && owner.instrument() == nullptr) {
+                return; // it has no chain
+            }
+            for (const Device& device : owner.devices) {
+                const auto* const plugin = std::get_if<PluginDevice>(&device);
+                if (plugin != nullptr && plugin->sidechain.source == track.id) {
+                    listeners.emplace_back(plugin, owner.id);
+                }
+            }
+        };
+        std::ranges::for_each(project.tracks(), add_listeners);
+        add_listeners(project.main());
         // What the strip does, in the time of where it is heard.
         const auto follow_strip = [&](SendNode& send) {
-            const auto reading = static_cast<std::uint64_t>(send.to);
+            // A track can listen in several places, each in its own time.
+            constexpr std::uint64_t of_device = std::uint64_t{1} << 63;
+            const auto reading = send.kind == SendNode::Kind::sidechain
+                                     ? of_device | static_cast<std::uint64_t>(send.listener)
+                                     : static_cast<std::uint64_t>(send.to);
             send.strip_readings = {destinations_.add_reading(node.volume, reading),
                                    destinations_.add_reading(node.pan, reading),
                                    destinations_.add_reading(node.mute, reading)};
             const auto [volume, pan, mute] = send.strip_readings;
             send.strip.follow(destinations_, volume, pan, mute);
         };
-        node.sends = std::vector<SendNode>(sent_to.size() + takers.size());
+        node.sends =
+            std::vector<SendNode>(sent_to.size() + takers.size() + listeners.size());
+        for (std::size_t n = 0; n < listeners.size(); ++n) {
+            const auto& [plugin, owner] = listeners[n];
+            SendNode& side = node.sends[sent_to.size() + takers.size() + n];
+            side.kind = SendNode::Kind::sidechain;
+            side.to = owner;
+            side.listener = plugin->id;
+            side.tap = plugin->sidechain.tap;
+            if (side.uses_strip()) {
+                follow_strip(side);
+            }
+        }
         for (std::size_t n = 0; n < takers.size(); ++n) {
             SendNode& input = node.sends[sent_to.size() + n];
             input.to = takers[n]->id;
-            input.is_input = true;
+            input.kind = SendNode::Kind::input;
             input.tap = takers[n]->audio_input.tap;
             input.output = takers[n]->audio_input.output;
             if (input.uses_strip()) {

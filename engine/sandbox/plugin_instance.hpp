@@ -37,8 +37,11 @@ public:
     // ---- Main thread ----
 
     // Activates it for blocks of up to `max_frames` at `sample_rate`, with
-    // processing stopped. Throws std::runtime_error.
-    virtual void activate(double sample_rate, std::uint32_t max_frames) = 0;
+    // processing stopped, and tells it whether it gets a `sidechain`, if it can take one.
+    // Throws std::runtime_error.
+    virtual void activate(double sample_rate, std::uint32_t max_frames, bool sidechain) = 0;
+    // Whether it has an input for a sidechain (SIDE-1). While it is activated.
+    [[nodiscard]] virtual bool takes_sidechain() const = 0;
     // Deactivates it, with processing stopped.
     virtual void deactivate() noexcept = 0;
     // Fills `records` with the parameters from `first` on, as many as fit, and
@@ -107,9 +110,10 @@ public:
     virtual void between_blocks() noexcept {}
     // Runs one block from `in` into `out` (two channels each, `frames` long,
     // at most the activated maximum) with `events`; `out` is silent on entry. The outputs
-    // after the first go to further_output().
+    // after the first go to further_output(). `sidechain` is like `in`, or null for silence.
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
-                         const engine::PluginEvent* events, std::uint32_t event_count) noexcept = 0;
+                         const float* const* sidechain, const engine::PluginEvent* events,
+                         std::uint32_t event_count) noexcept = 0;
     // The channels of number `n` of further_outputs(), for left and right, which are the
     // same if it has only one (TRK-4). Null if there is no such output, or no sound in it.
     // process() adds nothing to what is in them, but may leave it as it is.
@@ -120,6 +124,23 @@ public:
     [[nodiscard]] virtual Channels further_output(std::size_t n) noexcept = 0;
 
 protected:
+    // Audio thread: puts `sidechain`, null for silence, into the `count` channels of the
+    // plugin's input for it. A mono one gets both sides, each at half.
+    static void fill_sidechain(float* const* channels, std::size_t count,
+                               const float* const* sidechain, std::uint32_t frames) noexcept
+    {
+        for (std::size_t c = 0; c < count; ++c) {
+            if (sidechain == nullptr || c > 1) {
+                std::fill_n(channels[c], frames, 0.0f);
+            } else if (count == 1) {
+                for (std::uint32_t n = 0; n < frames; ++n) {
+                    channels[0][n] = 0.5f * (sidechain[0][n] + sidechain[1][n]);
+                }
+            } else {
+                std::copy_n(sidechain[c], frames, channels[c]);
+            }
+        }
+    }
     // Audio thread: for a process() that failed.
     void silence_further(std::uint32_t frames) noexcept
     {

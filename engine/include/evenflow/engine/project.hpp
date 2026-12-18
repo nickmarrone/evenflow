@@ -343,15 +343,6 @@ struct AudioOutput {
     friend bool operator==(const AudioOutput&, const AudioOutput&) = default;
 };
 
-// Where an Audio Track's input takes the sound of another track (TRK-24). Taking it
-// changes nothing for that track.
-enum class TapPoint : std::uint8_t {
-    before_effects, // what goes into its chain: an Audio Track's clip and input, what a
-                    // Group or a Return takes in *(proposed)*; a MIDI Track's Instrument
-    after_effects,  // after its chain, before its volume and pan
-    after_strip,    // what it sends on, after its volume and pan
-};
-
 // A further audio output of a plugin (PLG-60): of those that do not go on through the
 // plugin's own track. Its first output does, so `number` counts from 1.
 struct PluginOutput {
@@ -735,7 +726,8 @@ public:
 
     // Takes every mixer setting from `other`: each track's strip and Sends (for
     // the tracks both have, matched by id) and Main's volume; and the settings of
-    // the effects that come with Evenflow, which move alike. Never allocates, so
+    // the effects that come with Evenflow and the gains of sidechains, which move
+    // alike. Never allocates, so
     // the engine can keep a copy of the Project in step with update_mixer().
     void take_mixer_from(const Project& other) noexcept;
 

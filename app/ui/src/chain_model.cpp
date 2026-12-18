@@ -190,6 +190,21 @@ ChainModel::OutputsView ChainModel::outputs_of(engine::DeviceId device) const
             .untaken = untaken_outputs(device).size()};
 }
 
+ChainModel::SidechainView ChainModel::sidechain_of(const engine::PluginDevice& device) const
+{
+    const engine::Sidechain& sidechain = device.sidechain;
+    SidechainView view{.shown = sidechain.source || engine_.plugins().takes_sidechain(device.id),
+                       .source = sidechain.source,
+                       .tap = sidechain.tap,
+                       .gain = MixerModel::control_from_volume(sidechain.gain_db)};
+    if (sidechain.source) {
+        view.track = session_.project().track(*sidechain.source).name;
+        view.listening = engine_.sidechain_listened_to() == device.id;
+        view.late = engine_.sidechain_is_late(device.id);
+    }
+    return view;
+}
+
 ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) const
 {
     const engine::EffectType& type = engine::effect_type(effect.effect);
@@ -260,6 +275,7 @@ ChainModel::View ChainModel::view() const
         view.instrument_id = instrument->plugin_id;
         view.instrument_device = instrument->id;
         view.instrument_outputs = outputs_of(instrument->id);
+        view.instrument_sidechain = sidechain_of(*instrument);
     }
 
     view.cv_outputs = available.cv;
@@ -326,7 +342,8 @@ ChainModel::View ChainModel::view() const
             view.effects.push_back({.id = plugin.id,
                                     .status = status_of(plugin, missing, loading, crashed),
                                     .enabled = plugin.enabled,
-                                    .outputs = outputs_of(plugin.id)});
+                                    .outputs = outputs_of(plugin.id),
+                                    .sidechain = sidechain_of(plugin)});
         }
     }
 
@@ -872,6 +889,88 @@ std::string ChainModel::add_output_tracks(const Target& target, engine::DeviceId
         }
         return {};
     });
+}
+
+// ---- Sidechains ----------------------------------------------------------------
+
+std::string ChainModel::set_sidechain_source(const Target& target, engine::DeviceId device,
+                                             std::optional<engine::TrackId> source)
+{
+    const std::string refused = change_device<engine::PluginDevice>(
+        target, device, "Change Sidechain Source",
+        [&](engine::PluginDevice& plugin) -> std::string {
+            if (source
+                && std::ranges::find(session_.project().tracks(), *source, &engine::Track::id)
+                       == session_.project().tracks().end()) {
+                return track_gone;
+            }
+            plugin.sidechain.source = source;
+            return {};
+        });
+    if (refused.empty() && !source && engine_.sidechain_listened_to() == device) {
+        engine_.listen_to_sidechain({}); // not again by itself when it has a source
+    }
+    return refused;
+}
+
+std::vector<TrackChoice> ChainModel::sidechain_tracks() const
+{
+    std::vector<TrackChoice> choices;
+    for (const engine::Track& track : session_.project().tracks()) {
+        choices.push_back({.id = track.id, .name = track.name, .loop = {}});
+    }
+    return choices;
+}
+
+std::string ChainModel::set_sidechain_tap(const Target& target, engine::DeviceId device,
+                                          engine::TapPoint tap)
+{
+    return change_device<engine::PluginDevice>(target, device, "Change Sidechain Tap Point",
+                                               [&](engine::PluginDevice& plugin) -> std::string {
+                                                   plugin.sidechain.tap = tap;
+                                                   return {};
+                                               });
+}
+
+ControlSpec ChainModel::sidechain_gain_control()
+{
+    ControlSpec control = MixerModel::volume_control();
+    control.max = engine::Sidechain::max_gain_db;
+    return control;
+}
+
+std::string ChainModel::set_sidechain_gain(const Target& target, engine::DeviceId device,
+                                           double value, Gesture gesture)
+{
+    return change_device<engine::PluginDevice>(
+        target, device, "Change Sidechain Gain",
+        [&](engine::PluginDevice& plugin) -> std::string {
+            if (std::isnan(value)) {
+                return "That is not a value.";
+            }
+            plugin.sidechain.gain_db = MixerModel::volume_from_control(
+                std::min(value, engine::Sidechain::max_gain_db));
+            return {};
+        },
+        device_gone, gesture, Delivery::mixer());
+}
+
+std::string ChainModel::listen_to_sidechain(const Target& target, engine::DeviceId device,
+                                            bool listen)
+{
+    const engine::Track* const track = find(target);
+    const auto* const plugin =
+        track != nullptr ? track->device<engine::PluginDevice>(device) : nullptr;
+    if (plugin == nullptr) {
+        return device_gone;
+    }
+    if (listen && !plugin->sidechain.source) {
+        return "Choose what that device listens to first.";
+    }
+    if (listen || engine_.sidechain_listened_to() == device) {
+        engine_.listen_to_sidechain(listen ? device : engine::DeviceId{});
+    }
+    return {};
 }
 
 std::string ChainModel::reload_plugin(const Target& target, engine::DeviceId device)

@@ -93,11 +93,13 @@ std::optional<SandboxMode> sandbox_mode_from_word(std::string_view word) noexcep
 HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, double sample_rate,
                            std::uint32_t max_frames,
                            const std::vector<PluginParameter>& parameters,
-                           std::vector<std::string> outputs)
+                           std::vector<std::string> outputs, bool sidechain)
     : sandbox_(std::move(sandbox)),
       slot_(slot),
       sample_rate_(sample_rate),
       max_frames_(max_frames),
+      sidechain_(sidechain),
+      takes_sidechain_(sandbox_->takes_sidechain(slot)),
       parameters_(parameters),
       outputs_(std::move(outputs)),
       times_broken_(sandbox_->times_broken(slot))
@@ -208,10 +210,16 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
                     .crashed = entry.crashed};
         }
         HostedPlugin* plugin = entry.plugin.get();
+        // A plugin of VST3 acts on a sidechain only if told that there is one, and may take
+        // its own input once there is none. One of CLAP is told nothing, so it plays on.
+        const bool sidechain = device.sidechain.source.has_value();
         if (plugin != nullptr
-            && (plugin->sample_rate_ != sample_rate_ || plugin->max_frames_ != max_frames_)) {
+            && (plugin->sample_rate_ != sample_rate_ || plugin->max_frames_ != max_frames_
+                || (device.format == PluginFormat::vst3 && plugin->takes_sidechain_
+                    && plugin->sidechain_ != sidechain))) {
             try {
-                plugin->sandbox_->activate(plugin->slot_, sample_rate_, max_frames_);
+                plugin->sandbox_->activate(plugin->slot_, sample_rate_, max_frames_, sidechain);
+                plugin->sidechain_ = sidechain;
                 plugin->sample_rate_ = sample_rate_;
                 plugin->max_frames_ = max_frames_;
                 plugin->parameters_.send_again();
@@ -418,6 +426,12 @@ std::vector<std::string> PluginHost::outputs(DeviceId device) const
     return plugin != nullptr ? plugin->outputs() : std::vector<std::string>{};
 }
 
+bool PluginHost::takes_sidechain(DeviceId device) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    return plugin != nullptr && plugin->takes_sidechain();
+}
+
 std::optional<PluginParameter> PluginHost::parameter(DeviceId device,
                                                      std::uint32_t parameter) const
 {
@@ -604,7 +618,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                                       : std::vector{own_states_};
     loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
-                   folders = std::move(folders), device_id = device.id] {
+                   folders = std::move(folders), device_id = device.id,
+                   sidechain = device.sidechain.source.has_value()] {
         std::shared_ptr<Sandbox> sandbox;
         try {
             {
@@ -624,7 +639,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
             if (sandbox != nullptr) {
                 const StateFile file_read = read_state_file(folders, device_id);
                 std::optional<PluginState> state = read_plugin_state(file_read.bytes);
-                SandboxSlot slot = sandbox->load(format, file, id, rate, frames);
+                SandboxSlot slot = sandbox->load(format, file, id, rate, frames, sidechain);
                 // Its state goes in before it plays: the job is done only after.
                 if (file_read.unreadable || !state) {
                     job->state_refused = true;
@@ -637,7 +652,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                         job->state_refused = true;
                         state = std::nullopt;
                         sandbox->unload(slot);
-                        slot = sandbox->load(format, file, id, rate, frames);
+                        slot = sandbox->load(format, file, id, rate, frames, sidechain);
                     }
                 }
                 // Without them it still plays, with no parameters to set.
@@ -654,7 +669,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                     outputs.clear();
                 }
                 job->result = std::make_shared<HostedPlugin>(sandbox, slot, rate, frames,
-                                                             parameters, std::move(outputs));
+                                                             parameters, std::move(outputs),
+                                                             sidechain);
                 if (state) {
                     job->result->parameters().hold(state->values);
                 }

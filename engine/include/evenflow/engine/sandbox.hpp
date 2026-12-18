@@ -195,15 +195,20 @@ public:
     // `sample_rate`. It has one stereo input and one stereo output (TRK-4).
     // A VST3 plugin's id is its class id in 32 hexadecimal digits, and its
     // parameter values are normalised (0 to 1), or for a stepped parameter
-    // its step (0 to the number of steps). Throws SandboxError, saying why,
-    // if the Sandbox has no free slot, cannot load it, or does not answer.
+    // its step (0 to the number of steps). `sidechain` is as for activate(). Throws
+    // SandboxError, saying why, if the Sandbox has no free slot, cannot load it, or does
+    // not answer.
     [[nodiscard]] SandboxSlot load(PluginFormat format, const std::filesystem::path& file,
                                    const std::string& plugin_id, double sample_rate,
-                                   std::uint32_t max_frames);
+                                   std::uint32_t max_frames, bool sidechain = false);
     // Activates the plugin in `slot` again, for another rate or block size
-    // (IO-5). Throws SandboxError. Blocks handed over meanwhile may play it as
-    // silence.
-    void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
+    // (IO-5), or with or without a `sidechain` (SIDE-1), which some plugins act on only if
+    // told that there is one. Throws SandboxError. Blocks handed over meanwhile may play it
+    // as silence.
+    void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames,
+                  bool sidechain = false);
+    // Whether the plugin in `slot` has an input for a sidechain. No round trip.
+    [[nodiscard]] bool takes_sidechain(SandboxSlot slot) const noexcept;
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
     // If another thread has a request in flight (a slow load), it does not wait
@@ -295,6 +300,10 @@ public:
     // (right), max_block_frames floats. Write the block's frames before
     // submit().
     [[nodiscard]] float* input(SandboxSlot slot, std::size_t channel) noexcept EVENFLOW_REALTIME;
+    // Gives `slot` its sidechain for this block, after add_to_block(): where the sound goes,
+    // as input(). Without this it hears silence there.
+    [[nodiscard]] std::array<float*, 2> give_sidechain(SandboxSlot slot) noexcept
+        EVENFLOW_REALTIME;
     // Adds an event for `slot` in this block, after add_to_block(). Events go
     // in order of their offset. False, adding nothing, if the slot already has
     // event_capacity events.
@@ -345,8 +354,9 @@ private:
     void unload_deferred_locked() noexcept;
     [[nodiscard]] SandboxSlot load_locked(PluginFormat format, const std::filesystem::path& file,
                                           const std::string& plugin_id, double sample_rate,
-                                          std::uint32_t max_frames);
-    void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames);
+                                          std::uint32_t max_frames, bool sidechain);
+    void activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames,
+                         bool sidechain);
     [[nodiscard]] std::vector<PluginParameter> parameters_locked(SandboxSlot slot);
     [[nodiscard]] std::vector<std::string> outputs_locked(SandboxSlot slot);
     [[nodiscard]] std::optional<std::string> save_state_locked(SandboxSlot slot);
@@ -378,6 +388,7 @@ private:
     // Which load filled each slot, 0 for none, so that take_edits() can tell an
     // edit by the plugin that had the slot before. Set under control_mutex_.
     std::array<std::atomic<std::uint32_t>, slot_capacity> loads_{};
+    std::array<std::atomic<bool>, slot_capacity> takes_sidechain_{}; // set as it is loaded
     std::uint32_t last_load_ = 0; // under control_mutex_
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over

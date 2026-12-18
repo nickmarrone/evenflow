@@ -117,13 +117,13 @@ bool Sandbox::process_running() noexcept
 
 SandboxSlot Sandbox::load(PluginFormat format, const std::filesystem::path& file,
                           const std::string& plugin_id, double sample_rate,
-                          std::uint32_t max_frames)
+                          std::uint32_t max_frames, bool sidechain)
 {
     SandboxSlot slot{};
     {
         const std::lock_guard lock(control_mutex_);
         unload_deferred_locked();
-        slot = load_locked(format, file, plugin_id, sample_rate, max_frames);
+        slot = load_locked(format, file, plugin_id, sample_rate, max_frames, sidechain);
     }
     unload_deferred();
     return slot;
@@ -131,7 +131,7 @@ SandboxSlot Sandbox::load(PluginFormat format, const std::filesystem::path& file
 
 SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::path& file,
                                  const std::string& plugin_id, double sample_rate,
-                                 std::uint32_t max_frames)
+                                 std::uint32_t max_frames, bool sidechain)
 {
     const auto free = std::find(used_.begin(), used_.end(), false);
     if (free == used_.end()) {
@@ -150,6 +150,7 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
     shared_->slot = slot;
     shared_->sample_rate = sample_rate;
     shared_->max_frames = std::clamp<std::uint32_t>(max_frames, 1, max_block_frames);
+    shared_->sidechain = sidechain ? 1u : 0u;
     const std::uint32_t load = ++last_load_;
     shared_->load = load;
     // Before it loads, for it may edit its parameters at once.
@@ -160,21 +161,24 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
         loads_[slot].store(0, std::memory_order_release);
         throw;
     }
+    takes_sidechain_[slot].store(shared_->takes_sidechain != 0, std::memory_order_release);
     used_[slot] = true;
     return SandboxSlot{slot};
 }
 
-void Sandbox::activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames)
+void Sandbox::activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames,
+                       bool sidechain)
 {
     {
         const std::lock_guard lock(control_mutex_);
         unload_deferred_locked();
-        activate_locked(slot, sample_rate, max_frames);
+        activate_locked(slot, sample_rate, max_frames, sidechain);
     }
     unload_deferred();
 }
 
-void Sandbox::activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames)
+void Sandbox::activate_locked(SandboxSlot slot, double sample_rate, std::uint32_t max_frames,
+                              bool sidechain)
 {
     const auto index = static_cast<std::uint32_t>(slot);
     if (index >= slot_capacity || !used_[index]) {
@@ -184,6 +188,7 @@ void Sandbox::activate_locked(SandboxSlot slot, double sample_rate, std::uint32_
     shared_->slot = index;
     shared_->sample_rate = sample_rate;
     shared_->max_frames = std::clamp<std::uint32_t>(max_frames, 1, max_block_frames);
+    shared_->sidechain = sidechain ? 1u : 0u;
     request("activating a plugin");
 }
 
@@ -421,6 +426,12 @@ void Sandbox::unload_deferred_locked() noexcept
     }
 }
 
+bool Sandbox::takes_sidechain(SandboxSlot slot) const noexcept
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity && takes_sidechain_[index].load(std::memory_order_acquire);
+}
+
 std::uint32_t Sandbox::latency(SandboxSlot slot) const noexcept
 {
     const auto index = static_cast<std::uint32_t>(slot);
@@ -575,7 +586,8 @@ void Sandbox::add_to_block(SandboxSlot slot, bool chained, bool reset) noexcept 
     }
     shared_->entries[shared_->entry_count++] =
         sandbox_protocol::Entry{.slot = index, .chained = chained ? 1u : 0u,
-                                .reset = reset ? 1u : 0u, .outputs = 0, .further_at = 0};
+                                .reset = reset ? 1u : 0u, .outputs = 0, .further_at = 0,
+                                .sidechain = 0};
     shared_->slots[index].event_count = 0;
 }
 
@@ -591,6 +603,18 @@ std::optional<std::uint32_t> Sandbox::want_outputs(std::uint32_t outputs) noexce
     entry.further_at = further_wanted_;
     further_wanted_ += count;
     return entry.further_at;
+}
+
+std::array<float*, 2> Sandbox::give_sidechain(SandboxSlot slot) noexcept EVENFLOW_REALTIME
+{
+    const auto index = std::min(static_cast<std::uint32_t>(slot), slot_capacity - 1);
+    for (std::uint32_t n = shared_->entry_count; n > 0; --n) {
+        if (shared_->entries[n - 1].slot == index) {
+            shared_->entries[n - 1].sidechain = 1;
+            break;
+        }
+    }
+    return {shared_->slots[index].sidechain[0], shared_->slots[index].sidechain[1]};
 }
 
 const float* Sandbox::further_output(std::uint32_t place, std::size_t channel) const noexcept

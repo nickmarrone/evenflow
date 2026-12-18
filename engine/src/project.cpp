@@ -347,7 +347,17 @@ void Project::drop_loose_routes()
     const auto gone = [this](TrackId id) {
         return std::ranges::find(tracks_, id, &Track::id) == tracks_.end();
     };
+    const auto drop_sidechains = [&gone](std::vector<Device>& devices) {
+        for (Device& device : devices) {
+            auto* const plugin = std::get_if<PluginDevice>(&device);
+            if (plugin != nullptr && plugin->sidechain.source && gone(*plugin->sidechain.source)) {
+                plugin->sidechain.source.reset();
+            }
+        }
+    };
+    drop_sidechains(main_.devices);
     for (Track& track : tracks_) {
+        drop_sidechains(track.devices);
         AudioInput& input = track.audio_input;
         if (input.track
             && (gone(*input.track)
@@ -411,10 +421,18 @@ void Project::set_main_volume(double volume_db)
 
 void Project::take_mixer_from(const Project& other) noexcept
 {
-    // The settings of effects move as a strip does.
+    // The settings of effects move as a strip does, and the gains of sidechains.
     const auto take_effects = [](std::vector<Device>& devices,
                                  const std::vector<Device>& others) noexcept {
         for (Device& device : devices) {
+            if (auto* const plugin = std::get_if<PluginDevice>(&device)) {
+                const auto found = std::ranges::find(others, plugin->id, id_of);
+                if (const auto* const its =
+                        found != others.end() ? std::get_if<PluginDevice>(&*found) : nullptr) {
+                    plugin->sidechain.gain_db = its->sidechain.gain_db;
+                }
+                continue;
+            }
             auto* const effect = std::get_if<EffectDevice>(&device);
             if (effect == nullptr) {
                 continue;
@@ -736,6 +754,7 @@ TrackId Project::duplicate_track(TrackId track)
     std::vector<std::pair<TrackId, TrackId>> tracks;    // each original, and its copy
     std::vector<std::pair<DeviceId, DeviceId>> devices; // likewise
     std::vector<std::pair<ModulatorId, ModulatorId>> lfos;
+    std::vector<Sidechain*> listeners;
     for (Track& copy : copies) {
         const TrackId original = copy.id;
         copy.id = TrackId{new_id()};
@@ -762,12 +781,20 @@ TrackId Project::duplicate_track(TrackId track)
             const DeviceId copied = id_of(device);
             set_id(device, DeviceId{new_id()});
             devices.emplace_back(copied, id_of(device));
+            // Its own track's sound, or that of one copied with it *(proposed)*.
+            if (auto* const plugin = std::get_if<PluginDevice>(&device);
+                plugin != nullptr && plugin->sidechain.source) {
+                listeners.push_back(&plugin->sidechain);
+            }
         }
         for (Lfo& lfo : copy.modulators) {
             const ModulatorId copied = lfo.id;
             lfo.id = ModulatorId{new_id()};
             lfos.emplace_back(copied, lfo.id);
         }
+    }
+    for (Sidechain* const sidechain : listeners) {
+        sidechain->source = copy_among(tracks, *sidechain->source).value_or(*sidechain->source);
     }
     copies.front().name += " copy";
     // A copy is modulated as its original is: by its own LFOs and voices where
@@ -1353,6 +1380,10 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
         throw std::invalid_argument("Project: a Device keeps its id and its position");
     }
     check_settings(changed);
+    if (const auto* const plugin = std::get_if<PluginDevice>(&changed);
+        plugin != nullptr && plugin->sidechain.source) {
+        (void)find_track(tracks_, *plugin->sidechain.source);
+    }
     now = std::move(changed);
     drop_loose_routes(); // of a plugin it no longer is (PLG-60)
     drop_loose_amounts(); // of the voices it no longer has (CV-17)

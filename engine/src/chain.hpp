@@ -28,12 +28,18 @@
 // all the same, so switching it moves nothing (LAT-1). Delaying the sound by the
 // difference is for who holds the chain.
 //
+// What a Device listens to (SIDE-1) is put into buffers of the chain (side()) before
+// begin(). One whose sidechain is listened to in place of its output (SIDE-4) ends a run
+// too.
+//
 // With an Instrument, the chain has the notes on their way to it (PLG-24), and gives
 // them to its Sandbox with the block or drops them.
 
+#include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/plugin_parameters.hpp>
 #include <evenflow/engine/project.hpp>
@@ -71,6 +77,8 @@ struct ChainBlock {
     // time (tempo and transport) they are for.
     const DestinationValues* values = nullptr;
     ModulationTime time{};
+    // The Device whose sidechain is heard in place of its output (SIDE-4), if any.
+    DeviceId listened{};
 };
 
 class Chain {
@@ -85,6 +93,7 @@ public:
     // Has it keep what one of its plugins puts out on a further output (PLG-60), for
     // further_output(), once the plugin is added. Nothing if it has no such plugin.
     void take(PluginOutput output);
+    [[nodiscard]] bool has_instrument() const noexcept;
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
@@ -97,6 +106,9 @@ public:
     // The same of all up to `device` and with it: how late what it puts out is.
     [[nodiscard]] std::size_t reported_latency_to(DeviceId device) const noexcept;
     [[nodiscard]] std::size_t running_latency_to(DeviceId device) const noexcept;
+    // How late the sound is that reaches `device`, by what the plugins before it that run
+    // add.
+    [[nodiscard]] std::size_t running_latency_before(DeviceId device) const noexcept;
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
     void set_lateness(DestinationValues& destinations, std::size_t late) const;
@@ -136,6 +148,14 @@ public:
     // Whether a plugin of it has a turn in a block, so that there is more to do
     // between begin() and finish().
     [[nodiscard]] bool needs_rounds() const noexcept EVENFLOW_REALTIME;
+    // Where what `device` listens to goes, before begin(): null if it listens to nothing.
+    struct Side {
+        double* left = nullptr;
+        double* right = nullptr;
+    };
+    [[nodiscard]] Side side(DeviceId device) noexcept EVENFLOW_REALTIME;
+    // Puts silence there, for every Device of it, in the first `frames` frames.
+    void clear_sides(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // What `block` points to stays where it is until finish().
     void begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME;
     // Adds the next run to the block of its Sandbox, opened through `sandboxes`, if
@@ -176,6 +196,13 @@ private:
         std::vector<double> right;
         bool played = false; // in this block
     };
+    // What a Device listens to (SIDE-1).
+    struct SideInput {
+        std::vector<double> left;
+        std::vector<double> right;
+        GainRamp listening; // how much it is heard in place of the Device's output
+        DelayLine<2> delay; // makes it as late as that output
+    };
     struct Plugin {
         DeviceId id{};
         // Null: missing, or it did not load (PLG-50). Also null while `loading`, and
@@ -198,6 +225,10 @@ private:
         // Where the Sandbox puts them, from when it is sent its block until they are
         // taken from there.
         std::optional<std::uint32_t> sent_to{};
+        // Null if it has no sidechain and no source for one. Without a source, what an
+        // edit took away still fades out there.
+        std::unique_ptr<SideInput> side{};
+        bool has_source = false;
         // It was told of as missing.
         bool reported = false;
 
@@ -224,7 +255,11 @@ private:
         silent,  // it cannot play
     };
 
-    [[nodiscard]] std::size_t latency_to(DeviceId device, bool running) const noexcept;
+    [[nodiscard]] std::size_t latency_to(DeviceId device, bool running,
+                                         bool inclusive = true) const noexcept;
+    // Hands the plugin, which is in its Sandbox's block, what it listens to.
+    void send_side(const HostedPlugin& hosted, SideInput& side, bool listened) noexcept
+        EVENFLOW_REALTIME;
     [[nodiscard]] bool has_missing() const noexcept EVENFLOW_REALTIME;
     // The first plugin from entry `from` on that runs: entries_.size() if none does.
     [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
@@ -256,6 +291,7 @@ private:
     const HostedPlugin* tail_ = nullptr; // the last plugin sent, if any was
     const Sandbox* in_ = nullptr;        // which Sandbox the last call sent to
     const HostedPlugin* instrument_ = nullptr; // the Instrument, if it sent to that
+    SideInput* heard_ = nullptr; // what tail_ listens to, while that is heard
 };
 
 } // namespace evenflow::engine

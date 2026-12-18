@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 9;
+inline constexpr std::uint32_t version = 10;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -77,8 +77,9 @@ struct ParameterRecord {
 enum class Command : std::uint32_t {
     none = 0,
     hello,     // reply: the Sandbox's process id
-    load,      // format, path, plugin_id, slot, load, sample_rate, max_frames
-    activate,  // slot, sample_rate, max_frames
+    load,      // format, path, plugin_id, slot, load, sample_rate, max_frames, sidechain;
+               // reply: takes_sidechain
+    activate,  // slot, sample_rate, max_frames, sidechain
     unload,    // slot
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
     list_outputs, // slot; reply: output_count, output_names
@@ -115,12 +116,14 @@ struct Entry {
     // where they go: the first of them to further[further_at], the next to the one after.
     std::uint32_t outputs = 0;
     std::uint32_t further_at = 0;
+    std::uint32_t sidechain = 0; // nonzero: the slot's sidechain holds something for it
 };
 
 // What one plugin instance gets and gives in a block.
 struct SlotMemory {
     float input[2][Sandbox::max_block_frames];
     float output[2][Sandbox::max_block_frames];
+    float sidechain[2][Sandbox::max_block_frames];
     std::uint32_t event_count;
     PluginEvent events[Sandbox::event_capacity];
 };
@@ -160,6 +163,7 @@ struct Sandbox::Shared {
     std::uint32_t load; // load: a number no other load had, which its edits carry
     double sample_rate;
     std::uint32_t max_frames;
+    std::uint32_t sidechain; // load and activate: nonzero if the plugin gets one
     char path[sandbox_protocol::path_capacity];         // UTF-8, ends with a 0
     char plugin_id[sandbox_protocol::id_capacity];      // ends with a 0
     std::uint32_t first_parameter;                       // list_parameters: where to begin
@@ -170,6 +174,7 @@ struct Sandbox::Shared {
     std::uint32_t ok; // nonzero: the request succeeded
     std::int64_t process_id;
     char message[sandbox_protocol::message_capacity]; // why it failed; ends with a 0
+    std::uint32_t takes_sidechain; // load: nonzero if the plugin has an input for one
     std::uint32_t parameter_total;                    // list_parameters: all the plugin has
     std::uint32_t parameter_count;                    // list_parameters: how many are in `parameters`
     sandbox_protocol::ParameterRecord parameters[sandbox_protocol::parameter_batch];

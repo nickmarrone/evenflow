@@ -21,6 +21,8 @@
 //   each(key, items, max)          1 to max items that describe themselves
 //   effect(key, effect, values)    which effect it is, and a value for each setting
 //                                  in that effect's table (effects.hpp)
+//   sidechain(key, sidechain)      what it listens to (devices.hpp), written only when
+//                                  it is not the default
 //
 // A document may leave any setting out, which gives it its default: so adding
 // one does not change the schema.
