@@ -56,6 +56,8 @@ add_library(evenflow_engine
     src/performance_monitor.cpp
     src/plugin_scan.cpp
     src/process.cpp
+    src/reverb_effect.cpp
+    src/reverb_tanks.cpp
     src/realtime_priority.cpp
     src/mix_routes.cpp
     src/send_node.cpp

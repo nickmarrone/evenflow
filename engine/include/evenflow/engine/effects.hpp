@@ -21,7 +21,15 @@ namespace evenflow::engine {
 
 struct DestinationRange;
 
-enum class EffectKind : std::uint8_t { utility, eq, parametric_eq, delay, filter, compressor };
+enum class EffectKind : std::uint8_t {
+    utility,
+    eq,
+    parametric_eq,
+    delay,
+    filter,
+    compressor,
+    reverb
+};
 
 // One value of a list: how the document writes it, and how the panel shows it.
 struct EffectSettingChoice {
@@ -295,6 +303,33 @@ struct CompressorSetting {
     static constexpr std::size_t sidechain_high_cut = 15;
     static constexpr std::size_t sidechain_high_cut_frequency = 16; // Hz
     static constexpr std::size_t count = 17;
+};
+
+// The reverb's settings (RVB-1..6, FX-4), in the order they work in.
+struct ReverbSetting {
+    static constexpr std::size_t pre_delay = 0;              // ms
+    static constexpr std::size_t size = 1;                   // %
+    static constexpr std::size_t decay = 2;                  // s, at 1 kHz
+    static constexpr std::size_t early = 3;                  // dB
+    static constexpr std::size_t density = 4;                // %
+    static constexpr std::size_t damping_low = 5;            // times as fast as at 1 kHz
+    static constexpr std::size_t damping_low_frequency = 6;  // Hz
+    static constexpr std::size_t damping_high = 7;           // times as fast as at 1 kHz
+    static constexpr std::size_t damping_high_frequency = 8; // Hz
+    static constexpr std::size_t low_cut = 9;                // Hz; at its lowest, off
+    static constexpr std::size_t high_cut = 10;              // Hz; at its highest, off
+    static constexpr std::size_t width = 11;                 // %
+    static constexpr std::size_t freeze = 12;
+    static constexpr std::size_t mix = 13; // %
+    // Which of the two reverbs plays, until a person has chosen one of them.
+    static constexpr std::size_t candidate = 14;
+    static constexpr std::size_t count = 15;
+};
+// The two reverbs that the Candidate setting chooses between.
+struct ReverbCandidate {
+    static constexpr std::size_t network = 0; // a feedback delay network
+    static constexpr std::size_t loop = 1;    // two allpass branches in a loop
+    static constexpr std::size_t count = 2;
 };
 // What its Detect can be (CMP-3), as the setting's values are.
 struct DetectChoice {

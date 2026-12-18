@@ -1539,6 +1539,7 @@ std::unique_ptr<Card> make_effect_graph(ChainView& owner, const ChainModel::Targ
     case engine::EffectKind::eq:
     case engine::EffectKind::delay:
     case engine::EffectKind::filter:
+    case engine::EffectKind::reverb:
         return {};
     case engine::EffectKind::parametric_eq:
         return std::make_unique<ParametricEqGraphCard>(owner, target, effect.id);

@@ -7,6 +7,7 @@
 #include "eq_effect.hpp"
 #include "filter_effect.hpp"
 #include "parametric_eq_effect.hpp"
+#include "reverb_effect.hpp"
 #include "utility_effect.hpp"
 
 #include <memory>
@@ -30,6 +31,8 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
         return std::make_unique<FilterEffect>(sample_rate, seed);
     case EffectKind::compressor:
         return std::make_unique<CompressorEffect>(sample_rate, settings);
+    case EffectKind::reverb:
+        return std::make_unique<ReverbEffect>(sample_rate);
     }
     return std::make_unique<UtilityEffect>(sample_rate);
 }
