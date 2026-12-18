@@ -131,6 +131,7 @@ add_executable(evenflow_tests
     engine/kernels/phase_test.cpp
     engine/kernels/rate_filter_test.cpp
     engine/envelope_document_test.cpp
+    engine/step_sequencer_test.cpp
     engine/envelope_player_test.cpp
     engine/envelope_playback_test.cpp
     engine/modulator_trigger_test.cpp

@@ -1081,6 +1081,11 @@ public:
     // Track, and the launches of any other track.
     ModulatorId add_envelope();
     ModulatorId add_envelope(TrackId track);
+    // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "Sequencer 1",
+    // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
+    // transport.
+    ModulatorId add_step_sequencer();
+    ModulatorId add_step_sequencer(TrackId track);
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept

@@ -175,6 +175,11 @@ void check_settings(const Lfo& lfo);
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,
                                 std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
 
+// A value from -1 to +1 that goes by its place in its series only, though it looks
+// like chance: a random LFO's, a step sequencer's (SEQ-6).
+[[nodiscard]] double random_value(std::uint64_t series, std::uint64_t place) noexcept
+    EVENFLOW_REALTIME;
+
 // `output` bent by `curve`, both from -1 to +1 (MOD-4): -1, 0 and +1 stay, and half
 // of it becomes 0.5 + 0.4 * curve. Its slope is finite everywhere, so a smooth
 // output stays smooth, and the opposite curve undoes it.

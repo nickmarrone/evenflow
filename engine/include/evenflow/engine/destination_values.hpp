@@ -51,6 +51,7 @@
 //    control and the same Amounts, in its own time (LAT-4).
 
 #include <evenflow/engine/envelope_player.hpp>
+#include <evenflow/engine/step_sequencer_player.hpp>
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
@@ -278,10 +279,12 @@ private:
         ModulationSource id{};
         std::optional<LfoPlayer> lfo{};
         std::optional<EnvelopePlayer> envelope{};
+        std::optional<StepSequencerPlayer> sequencer{};
         // A Modulator's settings, as compiled, and its own Destinations: its Level,
         // its Bias, and its kind's settings.
         std::optional<Lfo> settings{};
         std::optional<Envelope> envelope_settings{};
+        std::optional<StepSequencer> sequencer_settings{};
         ModulatorTrigger trigger{};
         // The presses of the next run(), in order, and how many presses hold it.
         std::array<Press, max_presses> presses{};
@@ -432,9 +435,12 @@ private:
         EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
-    // Runs the LFO's waveform, or the envelope, over the block, into `values`.
+    // Runs the LFO's waveform, the envelope or the step sequencer over the block,
+    // into `values`.
     void run_lfo(Source& source, double* values, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void run_envelope(Source& source, double* values, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
+    void run_sequencer(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     // Has `run(from, to)` run each stretch of the block between the Source's
     // presses, none longer than `most`, and carries out each press before the

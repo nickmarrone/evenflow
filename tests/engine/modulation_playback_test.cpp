@@ -693,3 +693,39 @@ TEST_CASE("A free LFO starts again when the transport starts and when retriggere
     (void)renderer.render(640);
     check_since_start(640);
 }
+
+TEST_CASE("A step sequencer moves a track's volume step by step, locked to the song",
+          "[engine][SEQ-1][SEQ-3][MOD-13]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const ModulatorId sequencer = mix.project.add_step_sequencer(track);
+    Modulator settings = mix.project.modulator(sequencer);
+    StepSequencer steps;
+    steps.count = 4;
+    steps.steps = {0.0, 1.0, -1.0, 0.5};
+    settings.kind = steps;
+    mix.project.set_modulator(settings);
+    (void)mix.project.add_offset(sequencer, TrackVolumeDestination{track}, 0.3);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    const double base = volume_travel(-6.0);
+    // A 1/16 note is 6000 frames at 120 BPM.
+    const auto check = [&](double step) {
+        CHECK(mix.engine.modulated(TrackVolumeDestination{track}).value()
+              == Approx(volume_db_at(base + 0.3 * step)).margin(1e-6));
+    };
+    REQUIRE(mix.engine.transport().play());
+    (void)renderer.render(6400);
+    check(1.0);
+    (void)renderer.render(6400);
+    check(-1.0);
+    REQUIRE(mix.engine.transport().stop());
+    (void)renderer.render(12800);
+    check(-1.0); // it stands where the transport does
+    REQUIRE(mix.engine.transport().play());
+    (void)renderer.render(6400);
+    check(0.5);
+    (void)renderer.render(6400);
+    check(0.0);
+}
