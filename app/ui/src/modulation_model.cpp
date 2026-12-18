@@ -4,6 +4,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/plugin_parameters.hpp>
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <exception>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -65,69 +67,6 @@ LfoField field_of(ModulationModel::LfoSetting setting) noexcept
     case steps: break;
     }
     return {&engine::Lfo::shape};
-}
-
-const engine::CvLevelDevice* level_device(const engine::Project& project, engine::DeviceId id)
-{
-    for (const engine::Track& track : project.tracks()) {
-        for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
-            if (device->id == id) {
-                return device;
-            }
-        }
-    }
-    return nullptr;
-}
-
-// A volume's control has a lowest value that stands for silence, a pan's and a
-// strength's are in percent, and a mute's is 0 or 1; a level's value is the
-// voltage itself. An effect's settings say for themselves.
-double control_from_setting(const engine::Project& project,
-                            const engine::ModulationDestination& destination, double setting)
-{
-    if (const auto* const of = std::get_if<engine::EffectSettingDestination>(&destination)) {
-        const engine::EffectSetting* const found = project.effect_setting(*of);
-        return found != nullptr ? ChainModel::control_from_effect_setting(*found, setting)
-                                : setting;
-    }
-    if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
-        return MixerModel::control_from_volume(setting);
-    }
-    if (std::holds_alternative<engine::SendLevelDestination>(destination)) {
-        return MixerModel::control_from_volume(setting);
-    }
-    if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
-        return MixerModel::control_from_pan(setting);
-    }
-    if (std::holds_alternative<engine::AmountDestination>(destination)) {
-        return ModulationModel::control_from_strength(setting);
-    }
-    return setting;
-}
-
-double setting_from_control(const engine::Project& project,
-                            const engine::ModulationDestination& destination, double value)
-{
-    if (const auto* const of = std::get_if<engine::EffectSettingDestination>(&destination)) {
-        const engine::EffectSetting* const found = project.effect_setting(*of);
-        return found != nullptr ? ChainModel::effect_setting_from_control(*found, value) : value;
-    }
-    if (std::holds_alternative<engine::TrackVolumeDestination>(destination)) {
-        return MixerModel::volume_from_control(value);
-    }
-    if (std::holds_alternative<engine::SendLevelDestination>(destination)) {
-        return MixerModel::volume_from_control(value);
-    }
-    if (std::holds_alternative<engine::TrackPanDestination>(destination)) {
-        return MixerModel::pan_from_control(value);
-    }
-    if (std::holds_alternative<engine::TrackMuteDestination>(destination)) {
-        return std::round(value);
-    }
-    if (std::holds_alternative<engine::AmountDestination>(destination)) {
-        return ModulationModel::strength_from_control(value);
-    }
-    return value;
 }
 
 // It has two values, so an Offset of the default strength would never move it
@@ -201,6 +140,296 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
     return {};
 }
 
+
+// What the window shows of each kind of Destination, in one entry per kind: its
+// name, the control that sets it, and how that control's values stand for its
+// own (a volume's control has a lowest value that stands for silence, a pan's and
+// a strength's are in percent). A kind without an entry does not compile.
+template <typename Kind>
+struct Shown;
+
+// What an entry looks at.
+struct Seen {
+    const engine::Project& project;
+    const engine::PluginHost& plugins;
+};
+
+std::string destination_name(const Seen& seen, const engine::ModulationDestination& destination);
+
+// "Bass: Volume"; "?: Volume" if the track is gone.
+std::string of_track(const engine::Project& project, engine::TrackId id, const char* parameter)
+{
+    const engine::Track* const track = track_of(project, id);
+    return (track != nullptr ? track->name : std::string("?")) + ": " + parameter;
+}
+
+// Where a control's value is the value itself.
+struct AsItIs {
+    static double to_control(const engine::Project&, const auto&, double setting)
+    {
+        return setting;
+    }
+    static double from_control(const engine::Project&, const auto&, double value)
+    {
+        return value;
+    }
+};
+
+// A volume, a Send's level: decibels, on the fader's control.
+struct AsVolume {
+    static double to_control(const engine::Project&, const auto&, double setting)
+    {
+        return MixerModel::control_from_volume(setting);
+    }
+    static double from_control(const engine::Project&, const auto&, double value)
+    {
+        return MixerModel::volume_from_control(value);
+    }
+};
+
+template <>
+struct Shown<engine::TrackVolumeDestination> : AsVolume {
+    static std::string name(const Seen& seen, const engine::TrackVolumeDestination& volume)
+    {
+        return of_track(seen.project, volume.track, "Volume");
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::TrackVolumeDestination&)
+    {
+        return MixerModel::volume_control();
+    }
+};
+
+template <>
+struct Shown<engine::TrackPanDestination> {
+    static std::string name(const Seen& seen, const engine::TrackPanDestination& pan)
+    {
+        return of_track(seen.project, pan.track, "Pan");
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::TrackPanDestination&)
+    {
+        return MixerModel::pan_control();
+    }
+    static double to_control(const engine::Project&, const engine::TrackPanDestination&,
+                             double setting)
+    {
+        return MixerModel::control_from_pan(setting);
+    }
+    static double from_control(const engine::Project&, const engine::TrackPanDestination&,
+                               double value)
+    {
+        return MixerModel::pan_from_control(value);
+    }
+};
+
+template <>
+struct Shown<engine::TrackMuteDestination> {
+    static std::string name(const Seen& seen, const engine::TrackMuteDestination& mute)
+    {
+        return of_track(seen.project, mute.track, "Mute");
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::TrackMuteDestination&)
+    {
+        return MixerModel::mute_control();
+    }
+    static double to_control(const engine::Project&, const engine::TrackMuteDestination&,
+                             double setting)
+    {
+        return setting;
+    }
+    // On or off, nothing between.
+    static double from_control(const engine::Project&, const engine::TrackMuteDestination&,
+                               double value)
+    {
+        return std::round(value);
+    }
+};
+
+template <>
+struct Shown<engine::SendLevelDestination> : AsVolume {
+    static std::string name(const Seen& seen, const engine::SendLevelDestination& send)
+    {
+        const engine::Track* const to = track_of(seen.project, send.to);
+        return of_track(seen.project, send.track, "Send to ")
+               + (to != nullptr ? to->name : std::string("?"));
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::SendLevelDestination&)
+    {
+        return MixerModel::send_control();
+    }
+};
+
+template <>
+struct Shown<engine::CvLevelDestination> : AsItIs {
+    static std::string name(const Seen& seen, const engine::CvLevelDestination& level)
+    {
+        for (const engine::Track& track : seen.project.tracks()) {
+            for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
+                if (device->id == level.device) {
+                    // The output tells a track's CV level devices apart.
+                    return track.name + ": CV level"
+                           + (device->output ? " (" + *device->output + ")" : std::string());
+                }
+            }
+        }
+        return "?";
+    }
+    // Volts, as far either way as its CV output reaches.
+    static ControlSpec control(const Seen&, const engine::DestinationReach& reach,
+                               const engine::CvLevelDestination&)
+    {
+        return ChainModel::cv_level_control(reach.range.max);
+    }
+};
+
+template <>
+struct Shown<engine::AmountDestination> {
+    static std::string name(const Seen& seen, const engine::AmountDestination& strength)
+    {
+        const engine::ModulationAmount* const amount = amount_of(seen.project, strength.amount);
+        if (amount == nullptr) {
+            return "?";
+        }
+        // One that moves a third is named no further: they can go round.
+        return "Strength on "
+               + (std::holds_alternative<engine::AmountDestination>(amount->destination)
+                      ? std::string("a strength")
+                      : destination_name(seen, amount->destination))
+               + " (" + full_name(seen.project, amount->source) + ")";
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::AmountDestination&)
+    {
+        return ModulationModel::strength_control();
+    }
+    static double to_control(const engine::Project&, const engine::AmountDestination&,
+                             double setting)
+    {
+        return ModulationModel::control_from_strength(setting);
+    }
+    static double from_control(const engine::Project&, const engine::AmountDestination&,
+                               double value)
+    {
+        return ModulationModel::strength_from_control(value);
+    }
+};
+
+template <>
+struct Shown<engine::PluginParameterDestination> : AsItIs {
+    static std::string name(const Seen& seen, const engine::PluginParameterDestination& moved)
+    {
+        const auto parameter = seen.plugins.parameter(moved.device, moved.parameter);
+        const engine::Track* const track = seen.project.track_with(moved.device);
+        if (const auto* const plugin =
+                track != nullptr ? track->device<engine::PluginDevice>(moved.device) : nullptr) {
+            return track->name + ": "
+                   + (parameter ? parameter->name
+                                : "Parameter " + std::to_string(moved.parameter))
+                   + " (" + plugin->name + ")";
+        }
+        return "?";
+    }
+    // Only one whose range is known has one, so the plugin has it.
+    static ControlSpec control(const Seen& seen, const engine::DestinationReach& reach,
+                               const engine::PluginParameterDestination& moved)
+    {
+        const auto parameter = seen.plugins.parameter(moved.device, moved.parameter);
+        return parameter ? ParameterPanelModel::control_of(*parameter)
+                         : between(reach.range.min, reach.range.max);
+    }
+};
+
+template <>
+struct Shown<engine::VoicePitchDestination> : AsItIs {
+    static std::string name(const Seen& seen, const engine::VoicePitchDestination& pitch)
+    {
+        return voice_name(seen.project, pitch.device, pitch.voice, engine::VoiceOutput::pitch);
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::VoicePitchDestination&)
+    {
+        return ModulationModel::added_pitch_control();
+    }
+};
+
+template <>
+struct Shown<engine::EffectSettingDestination> {
+    static std::string name(const Seen& seen, const engine::EffectSettingDestination& set)
+    {
+        const engine::EffectSetting* const setting = seen.project.effect_setting(set);
+        const engine::Track* const track = seen.project.track_with(set.device);
+        if (setting == nullptr || track == nullptr) {
+            return "?";
+        }
+        const auto kind = track->device<engine::EffectDevice>(set.device)->effect;
+        return track->name + ": " + std::string(setting->name) + " ("
+               + std::string(engine::effect_type(kind).name) + ")";
+    }
+    // Only one that is still there has a range.
+    static ControlSpec control(const Seen& seen, const engine::DestinationReach& reach,
+                               const engine::EffectSettingDestination& set)
+    {
+        const engine::EffectSetting* const setting = seen.project.effect_setting(set);
+        return setting != nullptr ? ChainModel::effect_setting_control(*setting)
+                                  : between(reach.range.min, reach.range.max);
+    }
+    // Its settings say for themselves.
+    static double to_control(const engine::Project& project,
+                             const engine::EffectSettingDestination& set, double setting)
+    {
+        const engine::EffectSetting* const found = project.effect_setting(set);
+        return found != nullptr ? ChainModel::control_from_effect_setting(*found, setting)
+                                : setting;
+    }
+    static double from_control(const engine::Project& project,
+                               const engine::EffectSettingDestination& set, double value)
+    {
+        const engine::EffectSetting* const found = project.effect_setting(set);
+        return found != nullptr ? ChainModel::effect_setting_from_control(*found, value) : value;
+    }
+};
+
+template <typename Kind>
+using ShownOf = Shown<std::remove_cvref_t<Kind>>;
+
+std::string destination_name(const Seen& seen, const engine::ModulationDestination& destination)
+{
+    return std::visit(
+        [&seen](const auto& kind) { return ShownOf<decltype(kind)>::name(seen, kind); },
+        destination);
+}
+
+ControlSpec control_of(const Seen& seen, const engine::DestinationReach& reach,
+                       const engine::ModulationDestination& destination)
+{
+    return std::visit(
+        [&](const auto& kind) { return ShownOf<decltype(kind)>::control(seen, reach, kind); },
+        destination);
+}
+
+double control_from_setting(const engine::Project& project,
+                            const engine::ModulationDestination& destination, double setting)
+{
+    return std::visit(
+        [&](const auto& kind) {
+            return ShownOf<decltype(kind)>::to_control(project, kind, setting);
+        },
+        destination);
+}
+
+double setting_from_control(const engine::Project& project,
+                            const engine::ModulationDestination& destination, double value)
+{
+    return std::visit(
+        [&](const auto& kind) {
+            return ShownOf<decltype(kind)>::from_control(project, kind, value);
+        },
+        destination);
+}
+
 } // namespace
 
 ModulationModel::ModulationModel(ProjectSession& session, engine::Engine& engine,
@@ -217,129 +446,20 @@ const engine::ModulationAmount* ModulationModel::find(engine::AmountId id) const
 std::string ModulationModel::destination_name(
     const engine::ModulationDestination& destination) const
 {
-    const engine::Project& project = session_.project();
-    const auto of_track = [&project](engine::TrackId id, const char* parameter) {
-        const engine::Track* const track = track_of(project, id);
-        return (track != nullptr ? track->name : std::string("?")) + ": " + parameter;
-    };
-    if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
-        const engine::ModulationAmount* const amount = amount_of(project, strength->amount);
-        if (amount == nullptr) {
-            return "?";
-        }
-        // One that moves a third is named no further: they can go round.
-        return "Strength on "
-               + (std::holds_alternative<engine::AmountDestination>(amount->destination)
-                      ? std::string("a strength")
-                      : destination_name(amount->destination))
-               + " (" + full_name(project, amount->source) + ")";
-    }
-    if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
-        return of_track(volume->track, "Volume");
-    }
-    if (const auto* pan = std::get_if<engine::TrackPanDestination>(&destination)) {
-        return of_track(pan->track, "Pan");
-    }
-    if (const auto* mute = std::get_if<engine::TrackMuteDestination>(&destination)) {
-        return of_track(mute->track, "Mute");
-    }
-    if (const auto* send = std::get_if<engine::SendLevelDestination>(&destination)) {
-        const engine::Track* const to = track_of(project, send->to);
-        return of_track(send->track, "Send to ") + (to != nullptr ? to->name : std::string("?"));
-    }
-    if (const auto* level = std::get_if<engine::CvLevelDestination>(&destination)) {
-        for (const engine::Track& track : project.tracks()) {
-            for (const auto* const device : track.devices_of<engine::CvLevelDevice>()) {
-                if (device->id == level->device) {
-                    // The output tells a track's CV level devices apart.
-                    return track.name + ": CV level"
-                           + (device->output ? " (" + *device->output + ")" : std::string());
-                }
-            }
-        }
-    }
-    if (const auto* pitch = std::get_if<engine::VoicePitchDestination>(&destination)) {
-        return voice_name(project, pitch->device, pitch->voice, engine::VoiceOutput::pitch);
-    }
-    if (const auto* set = std::get_if<engine::EffectSettingDestination>(&destination)) {
-        const engine::EffectSetting* const setting = project.effect_setting(*set);
-        const engine::Track* const track = project.track_with(set->device);
-        if (setting != nullptr && track != nullptr) {
-            const auto kind = track->device<engine::EffectDevice>(set->device)->effect;
-            return track->name + ": " + std::string(setting->name) + " ("
-                   + std::string(engine::effect_type(kind).name) + ")";
-        }
-    }
-    if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
-        const auto parameter = engine_.plugins().parameter(moved->device, moved->parameter);
-        const engine::Track* const track = project.track_with(moved->device);
-        if (const auto* const plugin =
-                track != nullptr ? track->device<engine::PluginDevice>(moved->device) : nullptr) {
-            return track->name + ": "
-                   + (parameter ? parameter->name
-                                : "Parameter " + std::to_string(moved->parameter))
-                   + " (" + plugin->name + ")";
-        }
-    }
-    return "?";
+    return app::destination_name(Seen{session_.project(), engine_.plugins()}, destination);
 }
 
 std::optional<ModulationModel::Reach> ModulationModel::reach_of(
     const engine::ModulationDestination& destination) const
 {
-    if (const auto* volume = std::get_if<engine::TrackVolumeDestination>(&destination)) {
-        const engine::Track* const track = track_of(session_.project(), volume->track);
-        return Reach{engine::DestinationRange::volume(), MixerModel::volume_control(),
-                     track != nullptr ? track->mixer.volume_db : 0.0};
-    }
-    if (const auto* pan = std::get_if<engine::TrackPanDestination>(&destination)) {
-        const engine::Track* const track = track_of(session_.project(), pan->track);
-        return Reach{engine::DestinationRange::pan(), MixerModel::pan_control(),
-                     track != nullptr ? track->mixer.pan : 0.0};
-    }
-    if (const auto* mute = std::get_if<engine::TrackMuteDestination>(&destination)) {
-        const engine::Track* const track = track_of(session_.project(), mute->track);
-        return Reach{engine::DestinationRange::mute(), MixerModel::mute_control(),
-                     track != nullptr && track->mixer.mute ? 1.0 : 0.0};
-    }
-    if (const auto* send = std::get_if<engine::SendLevelDestination>(&destination)) {
-        return Reach{engine::DestinationRange::send_level(), MixerModel::send_control(),
-                     session_.project().has(destination)
-                         ? session_.project().send(send->track, send->to).level_db
-                         : -std::numeric_limits<double>::infinity()};
-    }
-    if (const auto* set = std::get_if<engine::EffectSettingDestination>(&destination)) {
-        const engine::Track* const track = session_.project().track_with(set->device);
-        if (const engine::EffectSetting* const setting = session_.project().effect_setting(*set);
-            setting != nullptr && track != nullptr) {
-            return Reach{setting->range(), ChainModel::effect_setting_control(*setting),
-                         track->device<engine::EffectDevice>(set->device)->values[set->setting]};
-        }
+    const engine::Project& project = session_.project();
+    const auto reach = engine::destination_reach(
+        project, {.plugins = &engine_.plugins(), .cv_span = cv_span_}, destination);
+    if (!reach) {
         return std::nullopt;
     }
-    if (const auto* strength = std::get_if<engine::AmountDestination>(&destination)) {
-        const engine::ModulationAmount* const amount = find(strength->amount);
-        return Reach{engine::DestinationRange::strength(), strength_control(),
-                     amount != nullptr ? amount->strength : 0.0};
-    }
-    if (const auto* moved = std::get_if<engine::PluginParameterDestination>(&destination)) {
-        const auto parameter = engine_.plugins().parameter(moved->device, moved->parameter);
-        if (!parameter || !engine::is_destination(*parameter)) {
-            return std::nullopt;
-        }
-        return Reach{engine::destination_range(*parameter),
-                     ParameterPanelModel::control_of(*parameter), parameter->value};
-    }
-    if (std::holds_alternative<engine::VoicePitchDestination>(destination)) {
-        // What is added to the notes; there is no control for it, so it is at 0.
-        return Reach{engine::DestinationRange::voice_pitch(), added_pitch_control(), 0.0};
-    }
-    const engine::CvLevelDevice* const device =
-        level_device(session_.project(), std::get<engine::CvLevelDestination>(destination).device);
-    const double span = cv_span_ && device != nullptr ? cv_span_(device->output)
-                                                      : engine::default_cv_span_volts;
-    return Reach{engine::DestinationRange::cv_level(span), ChainModel::cv_level_control(span),
-                 device != nullptr ? device->level_volts : 0.0};
+    return Reach{reach->range, control_of(Seen{project, engine_.plugins()}, *reach, destination),
+                 reach->base_value};
 }
 
 const std::vector<engine::Lfo>* ModulationModel::find(const Target& target) const
