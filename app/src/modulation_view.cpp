@@ -117,6 +117,126 @@ void ModulationView::OutputTrace::paint(juce::Graphics& g)
     g.fillEllipse(area.getRight() - 6.0f, now - 3.0f, 6.0f, 6.0f);
 }
 
+ModulationView::StepDisplay::StepDisplay()
+{
+    setTitle("Steps");
+    setTooltip("Steps: drag across them to draw, click one to type its value below");
+    setMouseClickGrabsKeyboardFocus(false);
+}
+
+void ModulationView::StepDisplay::show(const engine::StepSequencer& sequencer, int picked)
+{
+    if (sequencer.steps == steps_ && sequencer.count == count_ && picked == picked_) {
+        return;
+    }
+    steps_ = sequencer.steps;
+    count_ = sequencer.count;
+    picked_ = picked;
+    repaint();
+}
+
+juce::Rectangle<int> ModulationView::StepDisplay::bounds_of(int step) const
+{
+    const auto area = getLocalBounds().reduced(1);
+    const int left = area.getX() + area.getWidth() * step / count_;
+    const int right = area.getX() + area.getWidth() * (step + 1) / count_;
+    return {left, area.getY(), right - left, area.getHeight()};
+}
+
+int ModulationView::StepDisplay::step_at(float x) const
+{
+    const auto area = getLocalBounds().reduced(1).toFloat();
+    const float place = (x - area.getX()) / std::max(1.0f, area.getWidth());
+    return std::clamp(static_cast<int>(std::floor(place * static_cast<float>(count_))), 0,
+                      count_ - 1);
+}
+
+double ModulationView::StepDisplay::value_at(float y) const
+{
+    // +100 % at the top, -100 % at the bottom.
+    const auto area = getLocalBounds().reduced(1).toFloat();
+    const double up = (area.getCentreY() - y) / std::max(1.0f, area.getHeight() / 2.0f);
+    return std::clamp(std::round(up * 100.0), -100.0, 100.0);
+}
+
+void ModulationView::StepDisplay::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.fillRoundedRectangle(area, 3.0f);
+    const float centre = area.getCentreY();
+    for (int step = 0; step < count_; ++step) {
+        const auto cell = bounds_of(step).toFloat().reduced(count_ > 32 ? 0.5f : 1.0f, 2.0f);
+        const auto value = static_cast<float>(steps_[static_cast<std::size_t>(step)]);
+        const float top = centre - value * cell.getHeight() / 2.0f;
+        g.setColour(step == picked_ ? juce::Colours::orange : juce::Colours::darkcyan.brighter(0.4f));
+        g.fillRect(juce::Rectangle<float>::leftTopRightBottom(
+            cell.getX(), std::min(top, centre), cell.getRight(), std::max(top, centre) + 1.0f));
+    }
+    g.setColour(juce::Colours::grey.withAlpha(0.6f));
+    g.drawHorizontalLine(static_cast<int>(centre), area.getX(), area.getRight());
+}
+
+void ModulationView::StepDisplay::mouseDown(const juce::MouseEvent& event)
+{
+    // A click picks the step; a stroke, once the mouse moves, draws from there.
+    gesture_ = Gesture::start();
+    last_ = event.position;
+    if (on_pick) {
+        on_pick(step_at(event.position.x));
+    }
+}
+
+void ModulationView::StepDisplay::mouseDrag(const juce::MouseEvent& event)
+{
+    draw_to(event.position);
+}
+
+void ModulationView::StepDisplay::mouseUp(const juce::MouseEvent&)
+{
+    gesture_ = {};
+    last_.reset();
+}
+
+void ModulationView::StepDisplay::draw_to(juce::Point<float> at)
+{
+    const juce::Point<float> from = last_.value_or(at);
+    last_ = at;
+    const int first = step_at(from.x);
+    const int last = step_at(at.x);
+    const int way = last < first ? -1 : 1;
+    for (int step = first;; step += way) {
+        // Where the stroke crossed this step, between its two ends.
+        const auto cell = bounds_of(step).toFloat();
+        const float x = std::clamp(cell.getCentreX(), std::min(from.x, at.x), std::max(from.x, at.x));
+        const float across = at.x == from.x ? 1.0f : (x - from.x) / (at.x - from.x);
+        const double value = value_at(from.y + (at.y - from.y) * across);
+        if (on_draw && steps_[static_cast<std::size_t>(step)] * 100.0 != value) {
+            on_draw(step, value, gesture_);
+        }
+        if (step == last) {
+            break;
+        }
+    }
+    if (on_pick) {
+        on_pick(last);
+    }
+}
+
+std::vector<PaintedPart> ModulationView::StepDisplay::painted_parts() const
+{
+    std::vector<PaintedPart> parts;
+    for (int step = 0; step < count_; ++step) {
+        const double percent = std::round(steps_[static_cast<std::size_t>(step)] * 100.0);
+        parts.push_back({.role = "step",
+                         .name = "Step " + juce::String(step + 1),
+                         .value = juce::String(static_cast<int>(percent)) + "%",
+                         .bounds = bounds_of(step),
+                         .selected = step == picked_});
+    }
+    return parts;
+}
+
 ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
                                      const engine::Modulator* modulator)
     : source(shown)
@@ -141,12 +261,16 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
         }
         return;
     }
-    if (modulator != nullptr && modulator->envelope() != nullptr) {
-        name.setTooltip("Shows this envelope's mappings");
+    if (modulator != nullptr
+        && (modulator->envelope() != nullptr || modulator->step_sequencer() != nullptr)) {
+        const bool envelope = modulator->envelope() != nullptr;
+        name.setTooltip(envelope ? "Shows this envelope's mappings"
+                                 : "Shows this step sequencer's mappings");
         trigger = std::make_unique<juce::Label>();
         trigger->setTooltip("What starts it; pick another in its panel");
         remove = std::make_unique<juce::TextButton>("x");
-        remove->setTooltip("Removes this envelope and its mappings");
+        remove->setTooltip(envelope ? "Removes this envelope and its mappings"
+                                    : "Removes this step sequencer and its mappings");
         keep_focus_away(*remove);
         return;
     }
@@ -260,6 +384,24 @@ static const char* tooltip(ModulationModel::EnvelopeSetting setting)
     return "Bias: moves the envelope up or down (double-click to reset)";
 }
 
+static const char* tooltip(ModulationModel::SequencerSetting setting)
+{
+    using enum ModulationModel::SequencerSetting;
+    switch (setting) {
+    case rate: return "Rate: steps a second, when it is not synced (double-click to reset)";
+    case glide:
+        return "Glide: the part of each step spent sliding from the one before (double-click to "
+               "turn off)";
+    case randomness:
+        return "Randomness: how much of each step is a random value, the same each time the "
+               "song is played from the start (double-click to turn off)";
+    case level:
+        return "Level: how far the sequencer goes, for all its mappings (double-click to reset)";
+    case bias: break;
+    }
+    return "Bias: moves the sequencer up or down (double-click to reset)";
+}
+
 ModulationView::ModulationView(ModulationModel& model)
     : model_(model)
 {
@@ -298,8 +440,18 @@ ModulationView::ModulationView(ModulationModel& model)
             done(model_.add_envelope(*view_.track));
         }
     };
+    add_project_sequencer_.setTooltip(
+        "Adds a step sequencer to the Project, whichever track is selected");
+    add_project_sequencer_.onClick = [this] { done(model_.add_step_sequencer(view_.project)); };
+    add_track_sequencer_.setTooltip("Adds a step sequencer to the selected track");
+    add_track_sequencer_.onClick = [this] {
+        if (view_.track) {
+            done(model_.add_step_sequencer(*view_.track));
+        }
+    };
     for (auto* button : {&add_project_lfo_, &add_track_lfo_, &add_project_envelope_,
-                         &add_track_envelope_, &cancel_, &touched_}) {
+                         &add_track_envelope_, &add_project_sequencer_, &add_track_sequencer_,
+                         &cancel_, &touched_}) {
         keep_focus_away(*button);
     }
     addAndMakeVisible(title_);
@@ -307,6 +459,8 @@ ModulationView::ModulationView(ModulationModel& model)
     addAndMakeVisible(add_track_lfo_);
     addAndMakeVisible(add_project_envelope_);
     addAndMakeVisible(add_track_envelope_);
+    addAndMakeVisible(add_project_sequencer_);
+    addAndMakeVisible(add_track_sequencer_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
     addChildComponent(touched_);
@@ -416,6 +570,8 @@ ModulationView::ModulationView(ModulationModel& model)
     addChildComponent(lfo_settings_);
     make_envelope_settings();
     addChildComponent(envelope_settings_);
+    make_sequencer_settings();
+    addChildComponent(sequencer_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
         view->setViewedComponent(list, false);
@@ -458,31 +614,7 @@ void ModulationView::make_envelope_settings()
     };
     press_.setTooltip("Starts the envelope, and holds it until this is let go, whatever its "
                       "trigger");
-    // Held while the mouse holds it; a click from the keyboard or a screen reader
-    // is a press let go at once.
-    press_.onStateChange = [this] {
-        const bool down = press_.isDown();
-        if (down && !pressed_) {
-            if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
-                pressed_ = std::pair{envelope->target, envelope->id};
-                done(model_.press(envelope->target, envelope->id, true));
-            }
-        } else if (!down && pressed_) {
-            const auto [target, id] = *pressed_;
-            pressed_.reset();
-            let_go_ = true;
-            done(model_.press(target, id, false));
-        }
-    };
-    press_.onClick = [this] {
-        if (std::exchange(let_go_, false)) {
-            return;
-        }
-        edit_envelope([&](const auto& envelope) {
-            std::string said = model_.press(envelope.target, envelope.id, true);
-            return said.empty() ? model_.press(envelope.target, envelope.id, false) : said;
-        });
-    };
+    make_press_button(press_);
     from_zero_.setTooltip("Started again, it rises from 0 rather than from where it is");
     from_zero_.onClick = [this] {
         edit_envelope([&](const auto& envelope) {
@@ -542,6 +674,183 @@ void ModulationView::make_envelope_settings()
     }
 }
 
+void ModulationView::make_press_button(juce::TextButton& button)
+{
+    // Held while the mouse holds it; a click from the keyboard or a screen reader
+    // is a press let go at once.
+    button.onStateChange = [this, &button] {
+        const bool down = button.isDown();
+        if (down && !pressed_) {
+            if (const auto selected = selected_modulator()) {
+                pressed_ = std::pair{selected->target, selected->id};
+                done(model_.press(selected->target, selected->id, true));
+            }
+        } else if (!down && pressed_) {
+            const auto [target, id] = *pressed_;
+            pressed_.reset();
+            let_go_ = true;
+            done(model_.press(target, id, false));
+        }
+    };
+    button.onClick = [this] {
+        if (std::exchange(let_go_, false)) {
+            return;
+        }
+        edit_modulator([&](const auto& selected) {
+            std::string said = model_.press(selected.target, selected.id, true);
+            return said.empty() ? model_.press(selected.target, selected.id, false) : said;
+        });
+    };
+}
+
+void ModulationView::make_sequencer_settings()
+{
+    step_display_.on_pick = [this](int step) {
+        if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
+            picked_steps_[sequencer->id] = step;
+            show_values();
+        }
+    };
+    step_display_.on_draw = [this](int step, double value, Gesture gesture) {
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.set_step(sequencer.target, sequencer.id, step, value, gesture);
+        });
+    };
+    step_label_.setTitle("Step");
+    step_value_.setTitle("Step value");
+    step_value_.setSliderStyle(juce::Slider::LinearHorizontal);
+    step_value_.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+    step_value_.setTooltip("The value of the step picked on the display (double-click to reset)");
+    step_value_.onValueChange = [this] {
+        edit_sequencer([&](const auto& sequencer) {
+            const int step = picked_steps_[sequencer.id];
+            return model_.set_step(sequencer.target, sequencer.id, step, step_value_.getValue(),
+                                   step_value_.gesture());
+        });
+    };
+    shift_left_.setTitle("Shift steps left");
+    shift_left_.setTooltip("Moves every step one place earlier, the first coming round to the end");
+    shift_left_.onClick = [this] {
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.shift_steps(sequencer.target, sequencer.id, -1);
+        });
+    };
+    shift_right_.setTitle("Shift steps right");
+    shift_right_.setTooltip("Moves every step one place later, the last coming round to the start");
+    shift_right_.onClick = [this] {
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.shift_steps(sequencer.target, sequencer.id, 1);
+        });
+    };
+    count_label_.setText("Count", juce::dontSendNotification);
+    step_count_.setTitle("Step count");
+    step_count_.setSliderStyle(juce::Slider::LinearHorizontal);
+    step_count_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 32, row_height);
+    step_count_.setTooltip("How many steps it plays; those a shorter list leaves out come back "
+                           "with a longer one until the Project is closed (double-click to reset)");
+    step_count_.onValueChange = [this] {
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.set_step_count(sequencer.target, sequencer.id,
+                                         static_cast<int>(std::lround(step_count_.getValue())));
+        });
+    };
+    direction_.setTitle("Direction");
+    for (const auto& word : engine::step_direction_words) {
+        direction_.addItem(ModulationModel::direction_name(word.value),
+                           direction_.getNumItems() + 1);
+    }
+    direction_.setTooltip("Direction: the order it plays its steps in");
+    direction_.setMouseClickGrabsKeyboardFocus(false);
+    direction_.on_choice = [this] {
+        const auto index = static_cast<std::size_t>(direction_.getSelectedItemIndex());
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.set_sequencer_direction(sequencer.target, sequencer.id,
+                                                  engine::step_direction_words.at(index).value);
+        });
+    };
+    length_.setTitle("Length");
+    for (const auto& word : engine::lfo_cycle_words) {
+        length_.addItem(juce::String(word.word.data(), word.word.size()), length_.getNumItems() + 1);
+    }
+    length_.setTooltip("Rate: how long a step lasts, in step with the transport");
+    length_.setMouseClickGrabsKeyboardFocus(false);
+    length_.on_choice = [this] {
+        const auto index = static_cast<std::size_t>(length_.getSelectedItemIndex());
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.set_sequencer_length(sequencer.target, sequencer.id,
+                                               engine::lfo_cycle_words.at(index).value);
+        });
+    };
+    sequencer_sync_.setTooltip("Keeps the steps in step with the transport, each a note value or "
+                               "bars long");
+    sequencer_sync_.onClick = [this] {
+        edit_sequencer([&](const auto& sequencer) {
+            return model_.set_sequencer_synced(sequencer.target, sequencer.id,
+                                               !sequencer.settings().synced);
+        });
+    };
+    sequencer_trigger_.setTitle("Trigger");
+    sequencer_trigger_.setTooltip("Trigger: what starts it from its first step, when it is not "
+                                  "synced");
+    sequencer_trigger_.setMouseClickGrabsKeyboardFocus(false);
+    sequencer_trigger_.on_choice = [this] {
+        const int index = sequencer_trigger_.getSelectedItemIndex();
+        edit_sequencer([&](const auto& sequencer) {
+            if (index < 0 || static_cast<std::size_t>(index) >= sequencer.triggers.size()) {
+                return std::string{};
+            }
+            return model_.set_trigger(sequencer.target, sequencer.id,
+                                      sequencer.triggers[static_cast<std::size_t>(index)].trigger);
+        });
+    };
+    sequencer_press_.setTooltip("Starts it from its first step, when it is not synced");
+    make_press_button(sequencer_press_);
+    for (auto* button : {&shift_left_, &shift_right_, &sequencer_sync_, &sequencer_press_}) {
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(*button);
+        sequencer_settings_.addAndMakeVisible(*button);
+    }
+    for (juce::Component* part :
+         std::initializer_list<juce::Component*>{&step_display_, &step_label_, &step_value_,
+                                                 &count_label_, &step_count_, &direction_,
+                                                 &sequencer_trigger_}) {
+        sequencer_settings_.addAndMakeVisible(part);
+    }
+    sequencer_settings_.addChildComponent(length_);
+    for (const auto setting : ModulationModel::sequencer_settings) {
+        SequencerControl& control =
+            *sequencer_controls_.emplace_back(std::make_unique<SequencerControl>(setting));
+        const juce::String name = ModulationModel::sequencer_setting_name(setting);
+        control.label.setText(name, juce::dontSendNotification);
+        ValueSlider& slider = control.slider;
+        slider.setTitle(name);
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        slider.setTooltip(tooltip(setting));
+        slider.onValueChange = [this, setting, &slider] {
+            edit_sequencer([&](const auto& sequencer) {
+                return model_.set_sequencer(sequencer.target, sequencer.id, setting,
+                                            slider.getValue(), slider.gesture());
+            });
+        };
+        control.modulated.now.setTitle(name + " now");
+        control.modulated.now.setJustificationType(juce::Justification::centredRight);
+        control.modulated.map.setTitle("Map " + name);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setTooltip("Modulates this setting with the Source picked");
+        keep_focus_away(control.modulated.map);
+        control.modulated.map.onClick = [this, setting] {
+            if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
+                done(model_.click_sequencer_setting(sequencer->id, setting));
+            }
+        };
+        sequencer_settings_.addAndMakeVisible(control.label);
+        sequencer_settings_.addAndMakeVisible(slider);
+        sequencer_settings_.addChildComponent(control.modulated.now);
+        sequencer_settings_.addChildComponent(control.modulated.map); // over the slider
+    }
+}
+
 ModulationView::~ModulationView()
 {
     stopTimer();
@@ -585,6 +894,11 @@ void ModulationView::refresh()
     }
     for (const auto& envelope : view_.envelopes) {
         structure += ",e" + std::to_string(static_cast<std::uint64_t>(envelope.id));
+    }
+    for (const auto& sequencer : view_.sequencers) {
+        structure += ",q" + std::to_string(static_cast<std::uint64_t>(sequencer.id));
+        // A rate, or the length of a step in its place.
+        structure += sequencer.settings().synced ? "s" : "";
     }
     if (!view_.voices.empty()) {
         structure += ",v"
@@ -654,6 +968,14 @@ void ModulationView::rebuild()
     for (const auto& envelope : view_.envelopes) {
         SourceRow& row = add_source(envelope.id, &envelope.modulator);
         row.remove->onClick = [this, target = envelope.target, id = envelope.id] {
+            done(model_.remove_modulator(target, id));
+        };
+        source_list_.addAndMakeVisible(*row.trigger);
+        source_list_.addAndMakeVisible(*row.remove);
+    }
+    for (const auto& sequencer : view_.sequencers) {
+        SourceRow& row = add_source(sequencer.id, &sequencer.modulator);
+        row.remove->onClick = [this, target = sequencer.target, id = sequencer.id] {
             done(model_.remove_modulator(target, id));
         };
         source_list_.addAndMakeVisible(*row.trigger);
@@ -739,6 +1061,14 @@ const ModulationModel::EnvelopeView* ModulationView::selected_envelope() const
     return found == view_.envelopes.end() ? nullptr : &*found;
 }
 
+const ModulationModel::SequencerView* ModulationView::selected_sequencer() const
+{
+    const auto found = std::ranges::find_if(view_.sequencers, [this](const auto& sequencer) {
+        return view_.selected == engine::ModulationSource{sequencer.id};
+    });
+    return found == view_.sequencers.end() ? nullptr : &*found;
+}
+
 std::optional<ModulationView::SelectedModulator> ModulationView::selected_modulator() const
 {
     if (const ModulationModel::LfoView* const lfo = selected_lfo()) {
@@ -746,6 +1076,9 @@ std::optional<ModulationView::SelectedModulator> ModulationView::selected_modula
     }
     if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
         return SelectedModulator{envelope->target, envelope->id, &envelope->modulator};
+    }
+    if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
+        return SelectedModulator{sequencer->target, sequencer->id, &sequencer->modulator};
     }
     return std::nullopt;
 }
@@ -763,6 +1096,14 @@ void ModulationView::edit_envelope(Edit&& edit)
 {
     if (const ModulationModel::EnvelopeView* const envelope = selected_envelope()) {
         done(std::forward<Edit>(edit)(*envelope));
+    }
+}
+
+template <class Edit>
+void ModulationView::edit_sequencer(Edit&& edit)
+{
+    if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
+        done(std::forward<Edit>(edit)(*sequencer));
     }
 }
 
@@ -793,7 +1134,68 @@ bool ModulationView::show_modulator()
                                                  : juce::Colours::darkcyan.brighter(0.4f);
     colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
     trace_.follow(selected->id, modulator.on ? colour : colour.withSaturation(0.0f));
-    return show_lfo() || show_envelope();
+    return show_lfo() || show_envelope() || show_sequencer();
+}
+
+void ModulationView::show_triggers(ChoiceBox& box,
+                                   const std::vector<ModulationModel::TriggerView>& triggers,
+                                   const engine::ModulatorTrigger& trigger)
+{
+    juce::StringArray names;
+    int chosen = 0;
+    for (const auto& choice : triggers) {
+        names.add(juce::String::fromUTF8(choice.name.c_str()));
+        if (choice.trigger == trigger) {
+            chosen = names.size();
+        }
+    }
+    (void)box.offer(names, chosen);
+}
+
+bool ModulationView::show_sequencer()
+{
+    const ModulationModel::SequencerView* const sequencer = selected_sequencer();
+    if (sequencer == nullptr) {
+        return false;
+    }
+    const engine::StepSequencer& settings = sequencer->settings();
+    int& picked = picked_steps_[sequencer->id];
+    picked = std::clamp(picked, 0, settings.count - 1);
+    step_display_.show(settings, picked);
+    step_label_.setText("Step " + juce::String(picked + 1), juce::dontSendNotification);
+    step_value_.follow(std::round(settings.steps[static_cast<std::size_t>(picked)] * 100.0));
+    step_count_.follow(settings.count);
+    const auto direction = std::ranges::find(engine::step_direction_words, settings.direction,
+                                             &engine::SettingWord<engine::StepDirection>::value);
+    direction_.follow(static_cast<int>(direction - engine::step_direction_words.begin()) + 1);
+    const auto length = std::ranges::find(engine::lfo_cycle_words, settings.length,
+                                          &engine::SettingWord<engine::LfoCycle>::value);
+    length_.follow(static_cast<int>(length - engine::lfo_cycle_words.begin()) + 1);
+    sequencer_sync_.setToggleState(settings.synced, juce::dontSendNotification);
+    sequencer_press_.setEnabled(!settings.synced);
+    show_triggers(sequencer_trigger_, sequencer->triggers, sequencer->modulator.trigger);
+    // Its own settings are no Destination for it; nor is a rate it does not use.
+    const bool mappable = view_.mapping.has_value()
+                          && *view_.mapping != engine::ModulationSource{sequencer->id};
+    bool relaid = false;
+    for (std::size_t n = 0; n < sequencer_controls_.size(); ++n) {
+        SequencerControl& control = *sequencer_controls_[n];
+        const bool rate = control.setting == ModulationModel::SequencerSetting::rate;
+        control.slider.follow(
+            ModulationModel::sequencer_control_value(sequencer->modulator, control.setting));
+        const bool moved = control.modulated.show(
+            control.slider, sequencer->modulation[n],
+            [&control](double value) {
+                return control.slider.getTextFromValue(
+                    ModulationModel::sequencer_control_from_setting(control.setting, value));
+            },
+            mappable && !(rate && settings.synced));
+        if (!sequencer->modulation[n].driven) {
+            control.slider.setEnabled(true);
+        }
+        relaid = relaid || moved;
+    }
+    return relaid;
 }
 
 bool ModulationView::show_envelope()
@@ -806,15 +1208,7 @@ bool ModulationView::show_envelope()
     const auto mode = std::ranges::find(engine::envelope_mode_words, settings.mode,
                                         &engine::SettingWord<engine::EnvelopeMode>::value);
     mode_.follow(static_cast<int>(mode - engine::envelope_mode_words.begin()) + 1);
-    juce::StringArray triggers;
-    int chosen = 0;
-    for (const auto& choice : envelope->triggers) {
-        triggers.add(juce::String::fromUTF8(choice.name.c_str()));
-        if (choice.trigger == envelope->modulator.trigger) {
-            chosen = triggers.size();
-        }
-    }
-    (void)trigger_.offer(triggers, chosen);
+    show_triggers(trigger_, envelope->triggers, envelope->modulator.trigger);
     from_zero_.setToggleState(settings.from_zero, juce::dontSendNotification);
     legato_.setToggleState(settings.legato, juce::dontSendNotification);
     // Its own settings are no Destination for it.
@@ -976,10 +1370,14 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
         const auto lfo = std::ranges::find(view_.lfos, *id, &ModulationModel::LfoView::id);
         const auto envelope =
             std::ranges::find(view_.envelopes, *id, &ModulationModel::EnvelopeView::id);
+        const auto sequencer =
+            std::ranges::find(view_.sequencers, *id, &ModulationModel::SequencerView::id);
         if (lfo != view_.lfos.end()) {
             modulator = &lfo->modulator;
         } else if (envelope != view_.envelopes.end()) {
             modulator = &envelope->modulator;
+        } else if (sequencer != view_.sequencers.end()) {
+            modulator = &sequencer->modulator;
         }
         if (modulator != nullptr) {
             // Its colour, and dimmed while it is off.
@@ -1015,6 +1413,7 @@ void ModulationView::show_values()
 {
     add_track_lfo_.setEnabled(view_.track.has_value());
     add_track_envelope_.setEnabled(view_.track.has_value());
+    add_track_sequencer_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
     show_touched();
     // The rows were built for these lists (refresh()).
@@ -1038,7 +1437,17 @@ void ModulationView::show_values()
         row.trigger->setText(juce::String::fromUTF8(envelope.trigger_name.c_str()),
                              juce::dontSendNotification);
     }
-    const std::size_t modulators = lfos + view_.envelopes.size();
+    const std::size_t envelopes = lfos + view_.envelopes.size();
+    for (std::size_t n = 0; n < view_.sequencers.size(); ++n) {
+        const auto& sequencer = view_.sequencers[n];
+        SourceRow& row = *sources_[envelopes + n];
+        show_source(row, sequencer.name);
+        row.trigger->setText(sequencer.settings().synced
+                                 ? juce::String("Synced")
+                                 : juce::String::fromUTF8(sequencer.trigger_name.c_str()),
+                             juce::dontSendNotification);
+    }
+    const std::size_t modulators = envelopes + view_.sequencers.size();
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[modulators + n], view_.voices[n].name);
     }
@@ -1146,6 +1555,11 @@ void ModulationView::resized()
     add_track_envelope_.setBounds(header.removeFromRight(120));
     header.removeFromRight(4);
     add_project_envelope_.setBounds(header.removeFromRight(130));
+    left.removeFromTop(row_gap);
+    header = left.removeFromTop(title_height);
+    add_track_sequencer_.setBounds(header.removeFromRight(120));
+    header.removeFromRight(4);
+    add_project_sequencer_.setBounds(header.removeFromRight(130));
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
     if (touched_.isVisible()) {
@@ -1156,9 +1570,11 @@ void ModulationView::resized()
     panel_title_.setBounds(panel_header);
     const bool lfo = selected_lfo() != nullptr;
     const bool envelope = selected_envelope() != nullptr;
-    modulator_header_.setVisible(lfo || envelope);
+    const ModulationModel::SequencerView* const sequencer = selected_sequencer();
+    modulator_header_.setVisible(lfo || envelope || sequencer != nullptr);
     lfo_settings_.setVisible(lfo);
     envelope_settings_.setVisible(envelope);
+    sequencer_settings_.setVisible(sequencer != nullptr);
     from_zero_.setVisible(envelope);
     legato_.setVisible(envelope);
     if (modulator_header_.isVisible()) {
@@ -1238,6 +1654,53 @@ void ModulationView::resized()
             lay_out_control(line.removeFromLeft(column_width), control.label, control.slider,
                             control.modulated);
         }
+    }
+    if (sequencer != nullptr) {
+        // Its steps, with the one picked and the count at their right; then its
+        // settings, as an LFO's are.
+        area.removeFromTop(row_gap);
+        sequencer_settings_.setBounds(area.removeFromTop(4 * row_height + 3 * row_gap));
+        auto lines = sequencer_settings_.getLocalBounds();
+        auto steps = lines.removeFromTop(2 * row_height + row_gap);
+        lines.removeFromTop(row_gap);
+        auto beside = steps.removeFromRight(240);
+        steps.removeFromRight(row_gap);
+        step_display_.setBounds(steps);
+        auto top = beside.removeFromTop(row_height);
+        beside.removeFromTop(row_gap);
+        step_label_.setBounds(top.removeFromLeft(label_width));
+        step_value_.setBounds(top);
+        shift_left_.setBounds(beside.removeFromLeft(28));
+        beside.removeFromLeft(row_gap);
+        shift_right_.setBounds(beside.removeFromLeft(28));
+        beside.removeFromLeft(row_gap);
+        count_label_.setBounds(beside.removeFromLeft(label_width - 8));
+        step_count_.setBounds(beside);
+        const bool synced = sequencer->settings().synced;
+        juce::Rectangle<int> line;
+        int column_width = 0;
+        for (std::size_t n = 0; n < sequencer_controls_.size(); ++n) {
+            if (n % columns == 0) {
+                line = lay_out_line(lines,
+                                    n == 0 ? static_cast<juce::Component&>(direction_)
+                                           : sequencer_trigger_,
+                                    140);
+                column_width = line.getWidth() / static_cast<int>(columns);
+            }
+            SequencerControl& control = *sequencer_controls_[n];
+            const auto cell = line.removeFromLeft(column_width);
+            lay_out_control(cell, control.label, control.slider, control.modulated);
+            if (control.setting == ModulationModel::SequencerSetting::rate) {
+                // Synced, the length of a step in place of the rate.
+                control.slider.setVisible(!synced);
+                length_.setVisible(synced);
+                length_.setBounds(cell.withTrimmedLeft(label_width));
+            }
+        }
+        line.removeFromLeft(row_gap);
+        const int width = line.getWidth();
+        sequencer_sync_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
+        sequencer_press_.setBounds(line.removeFromLeft(width * 2 / 5));
     }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its
