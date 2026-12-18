@@ -54,7 +54,8 @@ constexpr double butterworth_q2_24 = 1.3065629648763766;
 FilterEffect::FilterEffect(double sample_rate, std::uint64_t seed)
     : sample_rate_(sample_rate), seed_(seed),
       fade_frames_(std::max<std::size_t>(
-          1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds))))
+          1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds)))),
+      key_(sample_rate, {.mix = FilterSetting::sidechain_mix})
 {
     lfo_template_.id = ModulatorId{seed_};
     reset();
@@ -447,8 +448,10 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
             config_weight = config_ramp_.next();
         }
 
-        // Envelope: stereo peak, one-pole attack/release to 90 % in its time.
-        const double peak = std::max(std::abs(dry_left), std::abs(dry_right));
+        // Envelope: stereo peak of what it listens to, one-pole attack/release to 90 %
+        // in its time.
+        const auto [key_left, key_right] = key_.at(settings, n, dry_left, dry_right);
+        const double peak = std::max(std::abs(key_left), std::abs(key_right));
         const double attack = attack_steady ? steady_attack : smoothing_value(at.attack_ms);
         const double release = release_steady ? steady_release : smoothing_value(at.release_ms);
         if (peak > envelope_) {
@@ -629,6 +632,7 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     if (frames == 0) {
         return;
     }
+    key_.skip(frames);
     if (!initialized_) {
         initialize(settings, time);
     }
@@ -732,6 +736,7 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     drive_ramp_ = {};
     last_positive_drive_gain_ = 1.0;
     envelope_ = 0.0;
+    key_.reset();
     lfo_template_ = {};
     lfo_template_.id = ModulatorId{seed_};
     lfo_current_ = {};

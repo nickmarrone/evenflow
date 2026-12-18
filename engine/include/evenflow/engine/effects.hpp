@@ -85,6 +85,9 @@ struct EffectType {
     bool rings_out = false;
     // Mix's default where the effect is not on a Return (FX-4).
     std::optional<double> mix_off_return{};
+    // It listens to a second signal (SIDE-1): its device has a Sidechain, and its
+    // settings a sidechain mix (SIDE-3).
+    bool sidechain = false;
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;
@@ -251,7 +254,9 @@ struct FilterSetting {
     static constexpr std::size_t lfo_rate = 12; // in Hz
     static constexpr std::size_t lfo_phase = 13; // in degrees
     static constexpr std::size_t mix = 14;       // in percent
-    static constexpr std::size_t count = 15;
+    // How much of what the envelope follows is its sidechain's source (SIDE-3).
+    static constexpr std::size_t sidechain_mix = 15; // in percent
+    static constexpr std::size_t count = 16;
 };
 // What its Type can be (FLT-1), as the setting's values are.
 struct FilterType {
@@ -282,7 +287,14 @@ struct CompressorSetting {
     static constexpr std::size_t makeup_auto = 9;
     static constexpr std::size_t look_ahead = 10; // LookAheadChoice
     static constexpr std::size_t mix = 11;        // percent
-    static constexpr std::size_t count = 12;
+    // What it listens to (SIDE-3, CMP-6): how much is its sidechain's source, and the
+    // cuts on it.
+    static constexpr std::size_t sidechain_mix = 12; // percent
+    static constexpr std::size_t sidechain_low_cut = 13;
+    static constexpr std::size_t sidechain_low_cut_frequency = 14; // Hz
+    static constexpr std::size_t sidechain_high_cut = 15;
+    static constexpr std::size_t sidechain_high_cut_frequency = 16; // Hz
+    static constexpr std::size_t count = 17;
 };
 // What its Detect can be (CMP-3), as the setting's values are.
 struct DetectChoice {

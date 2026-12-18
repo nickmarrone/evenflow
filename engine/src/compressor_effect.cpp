@@ -54,7 +54,14 @@ CompressorEffect::CompressorEffect(double sample_rate, std::span<const double> s
       fade_frames_(std::max<std::size_t>(
           1, static_cast<std::size_t>(std::lround(sample_rate_ * fade_seconds)))),
       rms_alpha_(alpha_for(rms_seconds, sample_rate_)),
-      auto_release_alpha_(alpha_for(auto_release_seconds, sample_rate_))
+      auto_release_alpha_(alpha_for(auto_release_seconds, sample_rate_)),
+      key_(sample_rate_,
+           {.mix = CompressorSetting::sidechain_mix,
+            .low_cut = SidechainKey::Settings::Cut{CompressorSetting::sidechain_low_cut,
+                                                   CompressorSetting::sidechain_low_cut_frequency},
+            .high_cut = SidechainKey::Settings::Cut{
+                CompressorSetting::sidechain_high_cut,
+                CompressorSetting::sidechain_high_cut_frequency}})
 {
     double longest_ms = 0.0;
     for (const double ms : LookAheadChoice::milliseconds) {
@@ -226,7 +233,9 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
         sample_index_ += frames;
         double peak = 0.0;
         for (std::size_t n = 0; n < frames; ++n) {
-            peak = std::max({peak, std::abs(left[n]), std::abs(right[n])});
+            // What it listens to, for Listen (SIDE-4) and its reading.
+            const auto [key_left, key_right] = key_.at(settings, n, left[n], right[n]);
+            peak = std::max({peak, std::abs(key_left), std::abs(key_right)});
             const Frame out = delayed({left[n], right[n]});
             left[n] = out[0];
             right[n] = out[1];
@@ -262,11 +271,14 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
 
         const double x_left = left[n];
         const double x_right = right[n];
-        peak = std::max({peak, std::abs(x_left), std::abs(x_right)});
+        // What the detector listens to (CMP-6): its input, or its sidechain.
+        const auto [key_left, key_right] = key_.at(settings, n, x_left, x_right);
+        peak = std::max({peak, std::abs(key_left), std::abs(key_right)});
 
-        rms_left_ = rms_alpha_ * rms_left_ + (1.0 - rms_alpha_) * x_left * x_left;
-        rms_right_ = rms_alpha_ * rms_right_ + (1.0 - rms_alpha_) * x_right * x_right;
-        const double peak_level = amplitude_to_db(std::max(std::abs(x_left), std::abs(x_right)));
+        rms_left_ = rms_alpha_ * rms_left_ + (1.0 - rms_alpha_) * key_left * key_left;
+        rms_right_ = rms_alpha_ * rms_right_ + (1.0 - rms_alpha_) * key_right * key_right;
+        const double peak_level =
+            amplitude_to_db(std::max(std::abs(key_left), std::abs(key_right)));
         const double rms_level =
             amplitude_to_db(std::sqrt(std::max(rms_left_, rms_right_)));
 
@@ -366,6 +378,7 @@ void CompressorEffect::skip(Settings settings, const ModulationTime& /*time*/,
         return;
     }
     const std::size_t last = frames - 1;
+    key_.skip(frames);
     aim_switches(settings, last);
     const bool neutral =
         settings[CompressorSetting::ratio].at(last) == 1.0
@@ -455,6 +468,7 @@ void CompressorEffect::reset() noexcept EVENFLOW_REALTIME
     neutral_mix_ = {};
     started_ = false;
     reading_ = {};
+    key_.reset();
 }
 
 } // namespace evenflow::engine

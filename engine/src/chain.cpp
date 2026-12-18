@@ -149,7 +149,13 @@ std::size_t Chain::latency_to(DeviceId device, bool running, bool inclusive) con
     std::size_t frames = 0;
     for (const Entry& entry : entries_) {
         if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+            if (effect->id == device && !inclusive) {
+                break;
+            }
             frames += effect->latency();
+            if (effect->id == device) {
+                break;
+            }
         } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
             if (plugin->id == device && !inclusive) {
                 break;
@@ -276,12 +282,25 @@ void Chain::reset() noexcept EVENFLOW_REALTIME
     }
 }
 
+SideInput* Chain::side_of(Entry& entry) noexcept EVENFLOW_REALTIME
+{
+    if (auto* const plugin = std::get_if<Plugin>(&entry)) {
+        return plugin->side.get();
+    }
+    return std::get<EffectNode>(entry).side.get();
+}
+
+DeviceId Chain::id_of(const Entry& entry) noexcept EVENFLOW_REALTIME
+{
+    return std::visit([](const auto& each) noexcept { return each.id; }, entry);
+}
+
 Chain::Side Chain::side(DeviceId device) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        auto* const plugin = std::get_if<Plugin>(&entry);
-        if (plugin != nullptr && plugin->id == device && plugin->side != nullptr) {
-            return {plugin->side->left.data(), plugin->side->right.data()};
+        SideInput* const input = side_of(entry);
+        if (input != nullptr && id_of(entry) == device) {
+            return {input->left.data(), input->right.data()};
         }
     }
     return {};
@@ -290,10 +309,9 @@ Chain::Side Chain::side(DeviceId device) noexcept EVENFLOW_REALTIME
 void Chain::clear_sides(std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        auto* const plugin = std::get_if<Plugin>(&entry);
-        if (plugin != nullptr && plugin->side != nullptr) {
-            std::fill_n(plugin->side->left.data(), frames, 0.0);
-            std::fill_n(plugin->side->right.data(), frames, 0.0);
+        if (SideInput* const input = side_of(entry)) {
+            std::fill_n(input->left.data(), frames, 0.0);
+            std::fill_n(input->right.data(), frames, 0.0);
         }
     }
 }
@@ -358,7 +376,7 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
     for (; place_ < end; ++place_) {
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
             effect->process(*block_.values, block_.time, block_.left, block_.right,
-                            block_.frames, block_.fade_frames);
+                            block_.frames, block_.fade_frames, block_.listened == effect->id);
         }
     }
 }

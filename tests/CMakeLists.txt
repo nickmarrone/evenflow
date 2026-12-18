@@ -67,6 +67,7 @@ add_executable(evenflow_tests
     engine/clip_properties_test.cpp
     engine/clip_rate_test.cpp
     engine/compressor_effect_test.cpp
+    engine/effect_sidechain_test.cpp
     engine/file_tempo_test.cpp
     engine/clock_output_test.cpp
     engine/cv_level_device_test.cpp

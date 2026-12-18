@@ -113,6 +113,15 @@ public:
     // part of it works on (a band of the parametric EQ, PEQ-8), or, with none,
     // all of it again. Each change fades. An effect without parts ignores it.
     virtual void listen(std::optional<std::size_t> /*part*/) noexcept EVENFLOW_REALTIME {}
+    // Audio thread, before process() or skip(): what its sidechain brings over the
+    // next block (SIDE-1), in buffers of that many frames; `from_source` is false
+    // when it listens to no source, which leaves it listening to its own input. One
+    // that has a sidechain writes what it heard back into them, which Listen plays
+    // (SIDE-4). Null buffers: it has no sidechain. One without one ignores it.
+    virtual void hear_sidechain(double* /*left*/, double* /*right*/,
+                                bool /*from_source*/) noexcept EVENFLOW_REALTIME
+    {
+    }
 };
 
 // UI thread; allocates. One for a device of this rate, seeded by the device's

@@ -68,11 +68,11 @@ void RenderGraph::listen_to_band(DeviceId device, std::optional<std::size_t> ban
 
 namespace {
 
-// The sidechain of a plugin of `track`; null if it has no such plugin.
-const Sidechain* sidechain_of(const Track& track, DeviceId plugin) noexcept
+// The sidechain of a device of `track`; null if it has no such device, or that has none.
+const Sidechain* sidechain_of(const Track& track, DeviceId listener) noexcept
 {
-    const auto* const device = track.device<PluginDevice>(plugin);
-    return device != nullptr ? &device->sidechain : nullptr;
+    const auto device = std::ranges::find(track.devices, listener, id_of);
+    return device != track.devices.end() ? engine::sidechain_of(*device) : nullptr;
 }
 
 const Sidechain* sidechain_of(const Project& project, const SendNode& send) noexcept
@@ -1346,16 +1346,22 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 takers.push_back(&taker);
             }
         }
-        // The plugins that listen to it (SIDE-1), and whose they are.
-        std::vector<std::pair<const PluginDevice*, TrackId>> listeners;
+        // The devices that listen to it (SIDE-1), and whose they are.
+        struct Listener {
+            DeviceId device{};
+            TapPoint tap{};
+            TrackId owner{};
+        };
+        std::vector<Listener> listeners;
         const auto add_listeners = [&](const Track& owner) {
             if (owner.kind == TrackKind::midi && owner.instrument() == nullptr) {
                 return; // it has no chain
             }
             for (const Device& device : owner.devices) {
-                const auto* const plugin = std::get_if<PluginDevice>(&device);
-                if (plugin != nullptr && plugin->sidechain.source == track.id) {
-                    listeners.emplace_back(plugin, owner.id);
+                const Sidechain* const sidechain = engine::sidechain_of(device);
+                if (sidechain != nullptr && sidechain->source == track.id) {
+                    listeners.push_back(
+                        {.device = id_of(device), .tap = sidechain->tap, .owner = owner.id});
                 }
             }
         };
@@ -1377,12 +1383,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.sends =
             std::vector<SendNode>(sent_to.size() + takers.size() + listeners.size());
         for (std::size_t n = 0; n < listeners.size(); ++n) {
-            const auto& [plugin, owner] = listeners[n];
             SendNode& side = node.sends[sent_to.size() + takers.size() + n];
             side.kind = SendNode::Kind::sidechain;
-            side.to = owner;
-            side.listener = plugin->id;
-            side.tap = plugin->sidechain.tap;
+            side.to = listeners[n].owner;
+            side.listener = listeners[n].device;
+            side.tap = listeners[n].tap;
             if (side.uses_strip()) {
                 follow_strip(side);
             }

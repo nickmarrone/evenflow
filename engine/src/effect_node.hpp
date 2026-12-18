@@ -17,6 +17,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include "recent_sound.hpp"
+#include "side_input.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -64,6 +65,12 @@ struct EffectNode {
     std::vector<double> dry_right;
     std::vector<double> open;
 
+    // What it listens to (SIDE-1), filled before the chain plays: null for an effect
+    // without a sidechain. Without a source it listens to its own input, and what an
+    // edit took away still fades out there.
+    std::unique_ptr<SideInput> side;
+    bool has_source = false;
+
     // UI thread.
     void set(const EffectDevice& device) noexcept;
     void reserve_block(std::size_t frames);
@@ -90,10 +97,11 @@ struct EffectNode {
 
     // Audio thread.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
-    // Puts `frames` frames through it, in place.
+    // Puts `frames` frames through it, in place; `listened`: what its sidechain
+    // brings is heard in place of its output (SIDE-4).
     void process(const DestinationValues& destinations, const ModulationTime& time,
-                 double* left, double* right, std::size_t frames,
-                 std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+                 double* left, double* right, std::size_t frames, std::size_t fade_frames,
+                 bool listened = false) noexcept EVENFLOW_REALTIME;
     // The same over silence, while it does not ring.
     void skip(const DestinationValues& destinations, const ModulationTime& time,
               std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
@@ -110,6 +118,9 @@ struct EffectNode {
     {
         playing.effect->reset();
         bypass.clear();
+        if (side) {
+            side->delay.clear();
+        }
     }
     // Goes on from the same effect in the graph being replaced. Nothing is freed:
     // what this one began with is left there.
@@ -144,6 +155,11 @@ private:
     [[nodiscard]] std::size_t
     switching_frames(std::size_t fade_frames) const noexcept EVENFLOW_REALTIME;
     void read_settings(const DestinationValues& destinations) noexcept EVENFLOW_REALTIME;
+    // Whether its sidechain brings a sound, or is heard: then it plays on silence too.
+    [[nodiscard]] bool side_sounds(std::size_t frames) const noexcept EVENFLOW_REALTIME;
+    // What its sidechain heard, heard in place of the output as far as it is listened to.
+    void listen_to_side(double* left, double* right, std::size_t frames,
+                        std::size_t fade_frames, bool listened) noexcept EVENFLOW_REALTIME;
 
     // Here rather than in the effect, which the audio thread takes to the next graph
     // while the UI thread reads them. None of an effect that shows no reading.
