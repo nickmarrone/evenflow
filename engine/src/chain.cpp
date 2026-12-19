@@ -188,6 +188,23 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late) cons
     }
 }
 
+void Chain::set_use(DestinationValues& destinations, DestinationUse use) const
+{
+    for (const Entry& entry : entries_) {
+        if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+            for (const std::size_t setting : effect->settings) {
+                if (setting != EffectNode::no_destination) {
+                    destinations.set_use(setting, use);
+                }
+            }
+        } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            for (const PluginParameters::Modulated& parameter : plugin->modulated) {
+                destinations.set_use(parameter.destination, use);
+            }
+        }
+    }
+}
+
 void Chain::set(const Track& track) noexcept
 {
     for (Entry& entry : entries_) {

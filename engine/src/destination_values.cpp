@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <variant>
 
 namespace evenflow::engine {
 
@@ -138,9 +140,12 @@ bool clamp_travel(double* travel, std::size_t frames) noexcept EVENFLOW_REALTIME
 
 DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator& modulator,
                                                                 Tick ticks_per_bar,
-                                                                std::optional<TrackId> owner)
+                                                                std::optional<TrackId> owner,
+                                                                double sample_rate)
 {
     Source source{.id = modulator.id, .unipolar = modulator.unipolar(), .on = modulator.on};
+    // Where it is from the start: a Destination may read it before it first runs.
+    source.presence.set_target(source.on ? 1.0 : 0.0, 0);
     if (const Lfo* const lfo = modulator.lfo()) {
         source.lfo = LfoPlayer(*lfo, ticks_per_bar, static_cast<std::uint64_t>(modulator.id));
         source.settings = *lfo;
@@ -153,6 +158,12 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
         source.sequencer = StepSequencerPlayer(*sequencer, ticks_per_bar,
                                                static_cast<std::uint64_t>(modulator.id));
         source.sequencer_settings = *sequencer;
+    }
+    if (const Follower* const follower = modulator.follower()) {
+        source.follower = FollowerPlayer(*follower, sample_rate);
+        source.follower_settings = *follower;
+        source.sample_rate = sample_rate;
+        source.ticks_per_bar = ticks_per_bar;
     }
     source.trigger = modulator.trigger;
     if (!source.trigger.track) {
@@ -241,6 +252,212 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
     }
     put_in_order();
     spread_lateness();
+    schedule({});
+}
+
+bool DestinationValues::inner(const Destination& destination) const noexcept
+{
+    return std::holds_alternative<AmountDestination>(destination.id)
+           || std::holds_alternative<ModulatorSettingDestination>(destination.id);
+}
+
+void DestinationValues::set_use(Index destination, DestinationUse use)
+{
+    destinations_[destination].use = use;
+}
+
+const Follower* DestinationValues::follower(SourceIndex source) const noexcept
+{
+    return sources_[source].follower_settings ? &*sources_[source].follower_settings : nullptr;
+}
+
+void DestinationValues::set_tap(SourceIndex source, DestinationUse where, std::size_t lateness)
+{
+    sources_[source].tap = where;
+    sources_[source].tap_lateness = lateness;
+}
+
+std::vector<std::size_t> DestinationValues::users_reached(SourceIndex source) const
+{
+    // Through the Amounts: from a Source to what they move; from a strength to what its
+    // Amount moves; from a Modulator's setting to that Modulator.
+    std::vector<bool> seen_sources(sources_.size(), false);
+    std::vector<bool> seen(destinations_.size(), false);
+    std::vector<SourceIndex> sources{source};
+    std::vector<Index> reached;
+    std::vector<std::size_t> users;
+    seen_sources[source] = true;
+    const auto reach_destination = [&](Index index) {
+        if (!seen[index]) {
+            seen[index] = true;
+            reached.push_back(index);
+        }
+    };
+    while (!sources.empty() || !reached.empty()) {
+        if (!sources.empty()) {
+            const SourceIndex from = sources.back();
+            sources.pop_back();
+            for (Index n = 0; n < destinations_.size(); ++n) {
+                const Destination& destination = destinations_[n];
+                const bool moves =
+                    std::ranges::any_of(destination.offsets,
+                                        [from](const Offset& offset) { return offset.source == from; })
+                    || (destination.mapping && destination.mapping->source == from);
+                if (moves) {
+                    reach_destination(n);
+                }
+            }
+            continue;
+        }
+        const Index at = reached.back();
+        reached.pop_back();
+        const Destination& destination = destinations_[at];
+        if (std::holds_alternative<AmountDestination>(destination.id)) {
+            for (Index n = 0; n < destinations_.size(); ++n) {
+                if (std::ranges::any_of(destinations_[n].offsets,
+                                        [at](const Offset& offset) { return offset.strength == at; })) {
+                    reach_destination(n);
+                }
+            }
+        } else if (std::holds_alternative<ModulatorSettingDestination>(destination.id)) {
+            for (SourceIndex n = 0; n < sources_.size(); ++n) {
+                const Source& owner = sources_[n];
+                const bool owns =
+                    (owner.level && owner.level->destination == at)
+                    || (owner.bias && owner.bias->destination == at)
+                    || std::ranges::any_of(owner.links, [at](const SettingLink& link) {
+                           return link.destination == at;
+                       });
+                if (owns && !seen_sources[n]) {
+                    seen_sources[n] = true;
+                    sources.push_back(n);
+                }
+            }
+        } else if (std::ranges::find(users, destination.use.user) == users.end()) {
+            users.push_back(destination.use.user);
+        }
+    }
+    return users;
+}
+
+void DestinationValues::schedule(std::span<const std::size_t> stages)
+{
+    constexpr std::size_t never = std::numeric_limits<std::size_t>::max();
+    const auto point_at = [stages](DestinationUse use) {
+        return point_of(use.user < stages.size() ? stages[use.user] : 0, use.pass);
+    };
+    // Backwards, from what uses a value to what it needs: by when each must be
+    // worked out. What nothing uses has no such time.
+    std::vector<std::size_t> needed_by(destinations_.size(), never);
+    std::vector<std::size_t> source_needed_by(sources_.size(), never);
+    for (Index n = 0; n < destinations_.size(); ++n) {
+        if (!inner(destinations_[n])) {
+            needed_by[n] = point_at(destinations_[n].use);
+        }
+    }
+    for (Source& source : sources_) {
+        source.tap_point = source.tap ? point_at(*source.tap) + 1 : 0;
+    }
+    const auto own_links = [](Source& source, const auto& visit) {
+        if (source.level) {
+            visit(*source.level);
+        }
+        if (source.bias) {
+            visit(*source.bias);
+        }
+        for (SettingLink& link : source.links) {
+            visit(link);
+        }
+    };
+    for (auto step = needs_order_.rbegin(); step != needs_order_.rend(); ++step) {
+        if (step->source) {
+            Source& source = sources_[step->index];
+            // A follower's settings are needed only once it can run.
+            const std::size_t by = std::max(source_needed_by[step->index], source.tap_point);
+            own_links(source, [&](const SettingLink& link) {
+                if (!link.closes_loop) {
+                    needed_by[link.destination] = std::min(needed_by[link.destination], by);
+                }
+            });
+            continue;
+        }
+        const Destination& destination = destinations_[step->index];
+        const std::size_t by = needed_by[step->index];
+        for (const Offset& offset : destination.offsets) {
+            if (!offset.closes_loop) {
+                needed_by[offset.strength] = std::min(needed_by[offset.strength], by);
+            }
+            source_needed_by[offset.source] = std::min(source_needed_by[offset.source], by);
+        }
+        if (destination.mapping) {
+            std::size_t& source = source_needed_by[destination.mapping->source];
+            source = std::min(source, by);
+        }
+    }
+    // Forwards: where each is worked out, as soon as what it needs is there. What
+    // would be too late for it is read where it was a block before.
+    std::vector<std::size_t> points(destinations_.size(), 0);
+    std::vector<std::size_t> source_points(sources_.size(), 0);
+    order_.clear();
+    for (const Step& step : needs_order_) {
+        std::size_t point = 0;
+        if (step.source) {
+            Source& source = sources_[step.index];
+            point = source.tap_point;
+            const std::size_t by = std::max(source_needed_by[step.index], source.tap_point);
+            own_links(source, [&](SettingLink& link) {
+                link.cut = !link.closes_loop && points[link.destination] > by;
+                if (!link.late()) {
+                    point = std::max(point, points[link.destination]);
+                }
+            });
+            source_points[step.index] = point;
+        } else {
+            Destination& destination = destinations_[step.index];
+            const std::size_t by = needed_by[step.index];
+            const auto source_in_time = [&](std::size_t source, ModulationLateness& late,
+                                            std::size_t& shift) {
+                // Read as late as the audio here, less as late as the Source's own.
+                shift = std::min(sources_[source].tap_lateness, destination.lateness);
+                late = {.frames = sources_[source].tap_lateness - shift};
+                if (source_points[source] > by) {
+                    late.block = true;
+                    return;
+                }
+                point = std::max(point, source_points[source]);
+            };
+            for (Offset& offset : destination.offsets) {
+                offset.strength_cut = !offset.closes_loop && points[offset.strength] > by;
+                if (!offset.closes_loop && !offset.strength_cut) {
+                    point = std::max(point, points[offset.strength]);
+                }
+                source_in_time(offset.source, offset.late, offset.shift);
+                offset.late.block = offset.late.block || offset.closes_loop || offset.strength_cut;
+            }
+            if (destination.mapping) {
+                source_in_time(destination.mapping->source, destination.mapping->late,
+                               destination.mapping->shift);
+            }
+            points[step.index] = point;
+        }
+        order_.push_back({.source = step.source, .index = step.index, .point = point});
+    }
+    std::ranges::stable_sort(order_, {}, &Step::point);
+}
+
+std::optional<ModulationLateness> DestinationValues::lateness_of(AmountId amount) const noexcept
+{
+    for (const Destination& destination : destinations_) {
+        for (const Offset& offset : destination.offsets) {
+            if (offset.id == amount) {
+                return offset.late;
+            }
+        }
+        if (destination.mapping && destination.mapping->id == amount) {
+            return destination.mapping->late;
+        }
+    }
+    return std::nullopt;
 }
 
 void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
@@ -336,7 +553,7 @@ void DestinationValues::put_in_order()
         marks[node] = Mark::open;
         path.push_back({.node = node});
     };
-    order_.clear();
+    needs_order_.clear();
     for (Destination& destination : destinations_) {
         for (Offset& offset : destination.offsets) {
             offset.closes_loop = false;
@@ -353,7 +570,7 @@ void DestinationValues::put_in_order()
             const std::optional<std::size_t> needed = needs(node, next);
             if (!needed) {
                 marks[node] = Mark::placed;
-                order_.push_back({.source = is_source(node),
+                needs_order_.push_back({.source = is_source(node),
                                   .index = is_source(node) ? node - destinations_.size() : node});
                 path.pop_back();
                 continue;
@@ -372,7 +589,7 @@ void DestinationValues::spread_lateness()
 {
     // Each Destination comes after the strengths it needs, so backwards it comes
     // before them. The strengths in a loop reach no audio, and stay at 0.
-    for (auto step = order_.rbegin(); step != order_.rend(); ++step) {
+    for (auto step = needs_order_.rbegin(); step != needs_order_.rend(); ++step) {
         if (step->source) {
             continue;
         }
@@ -398,10 +615,38 @@ void DestinationValues::Source::reserve_block(std::size_t frames)
     }
 }
 
+void DestinationValues::Source::reserve_delay(bool synced_may_be, Tick bar)
+{
+    // A bar at the slowest tempo, or the longest delay in seconds.
+    const double seconds =
+        synced_may_be ? std::max(Follower::max_delay_s,
+                                 static_cast<double>(bar) / static_cast<double>(ticks_per_quarter_note)
+                                     * 60.0 * 100.0 / Tempo::min_hundredths_of_bpm)
+                      : Follower::max_delay_s;
+    const auto length = static_cast<std::size_t>(std::ceil(seconds * sample_rate)) + 1;
+    if (delayed.size() < length) {
+        delayed.assign(length, 0.0F);
+        delayed_at = 0;
+    }
+}
+
 void DestinationValues::reserve_block(std::size_t frames)
 {
     for (Source& source : sources_) {
         source.reserve_block(frames);
+        if (source.follower_settings) {
+            const Follower& follower = *source.follower_settings;
+            const auto modulated = [&](std::size_t setting) {
+                return std::ranges::any_of(source.links, [&](const SettingLink& link) {
+                    return link.setting == setting && !unmodulated(link.destination);
+                });
+            };
+            const bool synced_may_be =
+                follower.delay_synced || modulated(FollowerSetting::delay_synced);
+            if (synced_may_be || follower.delay_s > 0.0 || modulated(FollowerSetting::delay)) {
+                source.reserve_delay(synced_may_be, source.ticks_per_bar);
+            }
+        }
         source.present.resize(std::max(frames, source.present.size()));
     }
     raw_.resize(std::max(frames, raw_.size()));
@@ -433,8 +678,10 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             source.present[n] = source.presence.next();
         }
     }
-    if (source.lfo || source.envelope || source.sequencer) {
-        if (source.sequencer) {
+    if (source.lfo || source.envelope || source.sequencer || source.follower) {
+        if (source.follower) {
+            run_follower(source, raw_.data(), frames);
+        } else if (source.sequencer) {
             ModulationTime own = time;
             own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
             source.sequencer->start_block(own);
@@ -577,6 +824,75 @@ void DestinationValues::run_sequencer(Source& source, double* values, std::size_
                         });
 }
 
+std::size_t DestinationValues::delay_frames(const Source& source, const Follower& settings) const
+    noexcept EVENFLOW_REALTIME
+{
+    if (source.delayed.empty()) {
+        return 0;
+    }
+    double frames = settings.delay_s * source.sample_rate;
+    if (settings.delay_synced) {
+        frames = time_.ticks_per_frame > 0.0
+                     ? static_cast<double>(settings.delay_note.ticks(time_.ticks_per_bar))
+                           / time_.ticks_per_frame
+                     : 0.0;
+    }
+    const double most = static_cast<double>(source.delayed.size() - 1);
+    return frames > 0.0 ? static_cast<std::size_t>(std::lround(std::min(frames, most))) : 0;
+}
+
+void DestinationValues::run_follower(Source& source, double* values, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    FollowerPlayer& follower = *source.follower;
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    Follower settings = *source.follower_settings;
+    if (!moves) {
+        follower.change(settings);
+    }
+    const double* const left = source.sound_left;
+    const double* const right = source.sound_right;
+    std::vector<float>& line = source.delayed;
+    for (std::size_t from = 0; from < frames;) {
+        const std::size_t to = moves ? std::min(frames, from + setting_frames) : frames;
+        if (moves) {
+            settings = *source.follower_settings;
+            for (const SettingLink& link : source.links) {
+                set_follower_setting(settings, link.setting, setting_at(link, from));
+            }
+            follower.change(settings);
+        }
+        const std::size_t delay = delay_frames(source, settings);
+        for (std::size_t n = from; n < to; ++n) {
+            const double output = left != nullptr ? follower.next(left[n], right[n])
+                                                  : follower.next(0.0, 0.0);
+            if (line.empty()) {
+                values[n] = output;
+                continue;
+            }
+            // Through the delay line (FOL-6).
+            line[source.delayed_at] = static_cast<float>(output);
+            const std::size_t size = line.size();
+            values[n] = static_cast<double>(
+                line[source.delayed_at >= delay ? source.delayed_at - delay
+                                                : source.delayed_at + size - delay]);
+            source.delayed_at = source.delayed_at + 1 == size ? 0 : source.delayed_at + 1;
+        }
+        from = to;
+    }
+    source.sound_left = nullptr;
+    source.sound_right = nullptr;
+}
+
+void DestinationValues::set_sound(SourceIndex source, const double* left,
+                                  const double* right) noexcept EVENFLOW_REALTIME
+{
+    sources_[source].sound_left = left;
+    sources_[source].sound_right = right != nullptr ? right : left;
+}
+
 void DestinationValues::press(SourceIndex source, std::size_t frame, double velocity) noexcept
     EVENFLOW_REALTIME
 {
@@ -643,7 +959,7 @@ double DestinationValues::setting_at(const SettingLink& link, std::size_t frame)
     EVENFLOW_REALTIME
 {
     const Destination& destination = destinations_[link.destination];
-    return link.closes_loop ? destination.last : destination.block.at(frame);
+    return link.late() ? destination.last : destination.block.at(frame);
 }
 
 double DestinationValues::Source::ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
@@ -679,6 +995,20 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     }
     if (sequencer && previous.sequencer) {
         sequencer->take_over_from(*previous.sequencer);
+    }
+    if (follower && previous.follower) {
+        follower->take_over_from(*previous.follower);
+    }
+    // The delay line's latest, as much as both hold.
+    const std::size_t kept = std::min(delayed.size(), previous.delayed.size());
+    for (std::size_t n = 1; n <= kept; ++n) {
+        const std::size_t size = previous.delayed.size();
+        delayed[kept - n] = previous.delayed[previous.delayed_at >= n
+                                                 ? previous.delayed_at - n
+                                                 : previous.delayed_at + size - n];
+    }
+    if (!delayed.empty()) {
+        delayed_at = kept == delayed.size() ? 0 : kept;
     }
     // What held it holds it still, if it has the same trigger; else it is let go.
     if (trigger == previous.trigger) {
@@ -730,6 +1060,7 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     if (frames == 0) {
         return;
     }
+    reach_all(); // what the graph did not reach in the run before
     // The transport presses an envelope it triggers as it starts, and lets it go
     // as it stops; starting again somewhere else, it does both. It starts an LFO
     // as it did before triggers (LfoPlayer::start_block()).
@@ -745,15 +1076,37 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
         }
     }
     was_playing_ = time.playing;
-    for (const Step step : order_) {
-        if (step.source) {
-            run(sources_[step.index], frames, time, ramp_frames);
-            continue;
-        }
-        Destination& destination = destinations_[step.index];
-        run(destination, frames, ramp_frames);
-        destination.last = destination.block.at(frames - 1);
+    frames_ = frames;
+    time_ = time;
+    ramp_frames_ = ramp_frames;
+    next_step_ = 0;
+    reach(0);
+}
+
+void DestinationValues::run_step(std::size_t step) noexcept EVENFLOW_REALTIME
+{
+    const Step& it = order_[step];
+
+    if (it.source) {
+        run(sources_[it.index], frames_, time_, ramp_frames_);
+        return;
     }
+    Destination& destination = destinations_[it.index];
+    run(destination, frames_, ramp_frames_);
+    destination.last = destination.block.at(frames_ - 1);
+}
+
+void DestinationValues::reach(std::size_t point) noexcept EVENFLOW_REALTIME
+{
+
+    while (frames_ > 0 && next_step_ < order_.size() && order_[next_step_].point <= point) {
+        run_step(next_step_++);
+    }
+}
+
+void DestinationValues::reach_all() noexcept EVENFLOW_REALTIME
+{
+    reach(std::numeric_limits<std::size_t>::max());
 }
 
 void DestinationValues::run(Destination& destination, std::size_t frames,
@@ -779,8 +1132,11 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         return;
     }
 
-    // How long ago the Sources were where they are for the block's first frame.
-    const std::size_t first = destination.lateness + frames;
+    // How long ago the Sources were where they are for the block's first frame: as
+    // late as the audio here, less as late as a Source made from audio already is.
+    const auto first_of = [&](std::size_t shift) noexcept EVENFLOW_REALTIME {
+        return destination.lateness - shift + frames;
+    };
 
     // On the travel: the Base Value, from the control or the Range mapping, then
     // each Offset added to it.
@@ -799,6 +1155,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
         mapping.share.set_target(1.0, ramp_frames);
         const double control = range.travel_of(base.value());
+        const std::size_t first = first_of(mapping.shift);
         for (std::size_t n = 0; n < frames; ++n) {
             const double low = mapping.low_ramp.next();
             const double high = mapping.high_ramp.next();
@@ -812,17 +1169,19 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         const Source& source = sources_[offset.source];
         offset.shape.set_targets(ramp_frames);
         offset.share.set_target(1.0, ramp_frames);
-        if (!offset.closes_loop && offset.share.settled() && offset.shape.settled()
+        const std::size_t first = first_of(offset.shift);
+        const bool strength_late = offset.closes_loop || offset.strength_cut;
+        if (!strength_late && offset.share.settled() && offset.shape.settled()
             && source.steady) {
             add_settled(offset, values, frames, first);
             continue;
         }
         const Destination& strength = destinations_[offset.strength];
-        if (offset.closes_loop) {
+        if (strength_late) {
             offset.follow.set_target(strength.last, frames);
         }
         for (std::size_t n = 0; n < frames; ++n) {
-            const double by = offset.closes_loop ? offset.follow.next() : strength.block.at(n);
+            const double by = strength_late ? offset.follow.next() : strength.block.at(n);
             offset.added = offset.share.next() * source.presence_at(n) * by
                            * offset.shape.next(source.ago(first - n));
             values[n] += offset.added;

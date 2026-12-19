@@ -43,6 +43,10 @@ namespace evenflow::app {
 // a click picks one of to type (SEQ-7), its steps' count and the buttons that
 // shift them, its direction, rate or synced length, glide, randomness, level and
 // bias (SEQ-1 to SEQ-6), and its trigger and Retrigger button.
+// Followers follow the step sequencers, each with the sound it listens to; the
+// panel of one has that track and its tap point, its gain, filters, detector,
+// rise and fall, scale, delay, level and bias (FOL-1 to FOL-6).
+// Each Amount that cannot be in time with the sound says how late it is (UI-37).
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
@@ -151,7 +155,8 @@ private:
         // An LFO's: the rate, or if it is synced, the cycle in its place.
         std::unique_ptr<ValueSlider> rate;
         std::unique_ptr<ChoiceBox> cycle;
-        // An envelope's or a step sequencer's: what starts it.
+        // An envelope's or a step sequencer's: what starts it; a follower's: what
+        // it listens to.
         std::unique_ptr<juce::Label> trigger;
         std::unique_ptr<juce::TextButton> remove;
     };
@@ -159,6 +164,8 @@ private:
         explicit AmountRow(const ModulationModel::AmountView& amount);
         engine::AmountId id{};
         juce::Label destination;
+        // How late it is, if it is (FOL-7, FOL-8).
+        juce::Label lateness;
         // An Offset's strength, or a Range mapping's two ends.
         std::unique_ptr<ValueSlider> strength;
         std::unique_ptr<ValueSlider> minimum;
@@ -187,6 +194,7 @@ private:
     [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
     [[nodiscard]] const ModulationModel::EnvelopeView* selected_envelope() const;
     [[nodiscard]] const ModulationModel::SequencerView* selected_sequencer() const;
+    [[nodiscard]] const ModulationModel::FollowerView* selected_follower() const;
     struct SelectedModulator {
         ModulationModel::Target target;
         engine::ModulatorId id{};
@@ -201,10 +209,13 @@ private:
     template <class Edit>
     void edit_sequencer(Edit&& edit);
     template <class Edit>
+    void edit_follower(Edit&& edit);
+    template <class Edit>
     void edit_modulator(Edit&& edit);
     // Makes the envelope's panel, and the step sequencer's, once.
     void make_envelope_settings();
     void make_sequencer_settings();
+    void make_follower_settings();
     // Holds the selected envelope or step sequencer while the button is down.
     void make_press_button(juce::TextButton& button);
     // True when a setting made or lost room for its value moving.
@@ -212,6 +223,7 @@ private:
     bool show_lfo();
     bool show_envelope();
     bool show_sequencer();
+    bool show_follower();
     // The trigger box of either, offering what can start it.
     static void show_triggers(ChoiceBox& box, const std::vector<ModulationModel::TriggerView>& triggers,
                               const engine::ModulatorTrigger& trigger);
@@ -236,6 +248,8 @@ private:
     juce::TextButton add_track_envelope_{"+ Track Envelope"};
     juce::TextButton add_project_sequencer_{"+ Project Sequencer"};
     juce::TextButton add_track_sequencer_{"+ Track Sequencer"};
+    juce::TextButton add_project_follower_{"+ Project Follower"};
+    juce::TextButton add_track_follower_{"+ Track Follower"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
     juce::TextButton touched_;
@@ -313,6 +327,29 @@ private:
         ModulatedControl modulated;
     };
     std::vector<std::unique_ptr<SequencerControl>> sequencer_controls_;
+    // The selected follower's settings.
+    juce::Component follower_settings_;
+    ChoiceBox follower_source_;
+    ChoiceBox follower_tap_;
+    ChoiceBox follower_detect_;
+    ChoiceBox follower_scale_;
+    ChoiceBox follower_delay_note_;
+    juce::TextButton follower_low_cut_{"Cut lows"};
+    juce::TextButton follower_high_cut_{"Cut highs"};
+    juce::TextButton follower_sync_{"Sync"};
+    // The tracks its source box offers, in its order; none for its own.
+    std::vector<std::optional<engine::TrackId>> follower_sources_;
+    struct FollowerControl {
+        explicit FollowerControl(std::size_t shown)
+            : setting(shown), slider(ModulationModel::follower_control(shown))
+        {
+        }
+        std::size_t setting;
+        juce::Label label;
+        ValueSlider slider;
+        ModulatedControl modulated;
+    };
+    std::vector<std::unique_ptr<FollowerControl>> follower_controls_;
     // The step typed into, picked on the display; it is kept for each.
     std::map<engine::ModulatorId, int> picked_steps_;
     // The envelope or step sequencer the Retrigger button holds while it is down, and whether the
@@ -324,7 +361,7 @@ private:
     juce::Component amount_list_;
     juce::Viewport source_view_;
     juce::Viewport amount_view_;
-    // The LFOs, the envelopes, the step sequencers, then the voices.
+    // The LFOs, the envelopes, the step sequencers, the followers, then the voices.
     std::vector<std::unique_ptr<SourceRow>> sources_;
     std::vector<std::unique_ptr<AmountRow>> amounts_;
 };

@@ -140,15 +140,18 @@ bool takes_in(const TrackNode& track) noexcept EVENFLOW_REALTIME
            || track.place.first_send != nullptr || track.place.first_sidechain != nullptr;
 }
 
-// Puts each Group, Return and Audio Track with an input after all that goes into it.
-// Returns false if there is no such order, as something goes into itself.
-bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIME
+// Puts each Group, Return and Audio Track with an input after all that goes into it,
+// and with `followed` each track that a follower moves after the one it listens to
+// (TrackNode::followed_by). Returns false if there is no such order, as something
+// goes into itself.
+bool find_stages(std::span<RenderGraph* const> graphs, bool followed) noexcept EVENFLOW_REALTIME
 {
     std::size_t sums = 0;
     for (RenderGraph* const graph : graphs) {
-        sums += static_cast<std::size_t>(std::ranges::count_if(
-            graph->tracks(),
-            [](const TrackNode& track) noexcept EVENFLOW_REALTIME { return takes_in(track); }));
+        for (TrackNode& track : graph->tracks()) {
+            track.place.stage = sums_tracks(track.kind) ? 1 : 0;
+            sums += (takes_in(track) ? 1 : 0) + (followed ? track.followed_by.size() : 0);
+        }
     }
     // What is in a Group comes after it, so from the last track to the first one
     // pass finds them all, and another that nothing changes. Sends, inputs and routes
@@ -178,6 +181,11 @@ bool find_stages(std::span<RenderGraph* const> graphs) noexcept EVENFLOW_REALTIM
                         put_after(send.from->place, *send.into);
                     }
                 }
+                if (followed && !nodes[n].gone_on) {
+                    for (TrackNode* const after : nodes[n].followed_by) {
+                        put_after(from, after->place);
+                    }
+                }
             }
         }
         if (!changed) {
@@ -193,7 +201,8 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_f
     EVENFLOW_REALTIME
 {
     connect_all(graphs, fade_frames);
-    if (!find_stages(graphs)) {
+    // The followers' order is kept where it can be; where it cannot, they are late.
+    if (!find_stages(graphs, true) && !find_stages(graphs, false)) {
         // Two edits at once turned Groups inside out: one that still fades out of
         // another now holds it; or the Sends between two Returns, or the input of an
         // Audio Track. Such tracks move, and the Sends and inputs that an edit took away
@@ -210,7 +219,7 @@ std::size_t connect_mix(std::span<RenderGraph* const> graphs, std::size_t fade_f
             }
         }
         connect_all(graphs, fade_frames);
-        (void)find_stages(graphs);
+        (void)find_stages(graphs, false);
     }
     std::size_t last = 0;
     for (RenderGraph* const graph : graphs) {

@@ -92,6 +92,8 @@ public:
 
     void text(std::string_view, const std::string&) const {}
     void flag(std::string_view, bool, bool) const {}
+    // Whether there is such a track is the Project's to say.
+    void track(std::string_view, const std::optional<TrackId>&) const {}
 
     void sidechain(std::string_view key, const Sidechain& sidechain) const
     {

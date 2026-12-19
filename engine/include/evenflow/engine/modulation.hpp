@@ -171,6 +171,16 @@ struct ModulationAmount {
     friend bool operator==(const ModulationAmount&, const ModulationAmount&) = default;
 };
 
+// How late an Amount's modulation gets to its Destination, against the audio there
+// (FOL-7, FOL-8): `frames` where its Source is made from audio that arrives later than
+// the Destination's, and `block` where it closes a loop and goes by the block before.
+struct ModulationLateness {
+    std::size_t frames = 0;
+    bool block = false;
+
+    friend bool operator==(const ModulationLateness&, const ModulationLateness&) = default;
+};
+
 // What kinds of Amount reach a Destination (MOD-6).
 struct DestinationAmounts {
     bool offsets = false; // modulated

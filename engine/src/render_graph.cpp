@@ -276,6 +276,9 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
                 add(send.to);
             }
         }
+        for (const TrackNode* const after : track.followed_by) {
+            add(after->id);
+        }
     }
     return false;
 }
@@ -455,6 +458,7 @@ void RenderGraph::compensate_latency()
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
             destinations_.set_lateness(strip, late);
         }
+        track.strip_lateness = late;
         for (SendNode& send : track.sends) {
             // One that closes a loop is as late as the loop makes it (LAT-4).
             const std::size_t tap = send.running_tap(track);
@@ -560,6 +564,10 @@ void RenderGraph::delay_click(double* click, std::size_t frames, std::size_t fad
 void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     main_.chain.reserve_block(frames);
+    for (FollowerTap& tap : taps_) {
+        tap.left.resize(std::max(frames, tap.left.size()));
+        tap.right.resize(std::max(frames, tap.right.size()));
+    }
     for (TrackNode& track : tracks_) {
         track.chain.reserve_block(frames);
         if (track.block.out_left.size() < frames) {
@@ -703,7 +711,17 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     if (!replaced_) {
         press_triggers(first, frames);
     }
+    block_frames_ = frames;
     destinations_.run(frames, modulation_time_, ramp_frames);
+    if (!in_time_) {
+        // The tracks render in other stages than the wait points were worked out for,
+        // while one graph replaces another: what the followers heard in the block
+        // before, at once.
+        for (FollowerTap& tap : taps_) {
+            give_sound(tap);
+        }
+        destinations_.reach_all();
+    }
 }
 
 void RenderGraph::link_trigger(DestinationValues::SourceIndex source)
@@ -757,12 +775,12 @@ void RenderGraph::press_triggers(std::size_t first, std::size_t frames) noexcept
 }
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
-                             std::size_t frames, std::size_t fade_frames,
-                             double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                             std::size_t frames, std::size_t fade_frames, double ticks_per_frame,
+                             MixPass from, MixPass to) noexcept EVENFLOW_REALTIME
 {
     // Each track on a thread of its own: its clips, its strip, its meter, into
     // its own buffers (RT-3).
-    auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+    auto sound = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
         block.sounds = true;
         GainRamp& moved = track.playing.moved;
@@ -772,33 +790,55 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 block.moved[n] = moved.next();
             }
         }
-        const StripGains::Hearing hearing = track.hearing(block.output_open);
-
-        track.playing.meter.configure(bus.meter_slot_frames);
-        double* const out_left = block.out_left.data();
-        double* const out_right = block.out_right.data();
-        if (track.chain.needs_rounds()) {
-            track.chain.finish(); // begun by begin_chains()
-        } else if (!track.has_sound() && !track.chain.rings() && track.delay.drained()
-                   && !track.sends_wait()) {
+        if (block.sound_ready) {
+            return; // by begin_chains()
+        }
+        if (!track.chain.needs_rounds() && !track.has_sound() && !track.chain.rings()
+            && track.delay.drained() && !track.sends_wait()) {
             // A track with nothing to play, and nothing held back, adds nothing
             // (SIG-3); its gains still move on with the clock, and its meter falls
             // silent.
             block.sounds = false;
             track.skip_sound(frames, fade_frames);
             skip_sides(track.place, frames, fade_frames);
+            return;
+        }
+        track.render_sound(frames, fade_frames, ticks_per_frame);
+        fill_sides(track.place, track.chain, frames, fade_frames);
+        block.sound_ready = true;
+    };
+    auto chain = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        if (!track.block.sounds) {
             track.chain.skip(destinations_, modulation_time_, frames, fade_frames);
+        } else if (track.chain.needs_rounds()) {
+            track.chain.finish(); // begun by begin_chains()
+        } else {
+            track.chain.begin(chain_block(track, first, frames, fade_frames));
+            track.chain.finish();
+        }
+    };
+    auto out = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        TrackBlock& block = track.block;
+        block.sound_ready = false;
+        const StripGains::Hearing hearing = track.hearing(block.output_open);
+        track.playing.meter.configure(bus.meter_slot_frames);
+        const auto silent_taps = [&]() noexcept EVENFLOW_REALTIME {
+            for (FollowerTap& tap : taps_) {
+                if (tap.track == &track && tap.tap == TapPoint::after_strip) {
+                    tap.sounds = false;
+                }
+            }
+        };
+        if (!block.sounds) {
             track.delay.skip(frames);
             track.strip.skip(frames, hearing);
             track.playing.meter.add_silence(frames);
             track.playing.level.publish(track.playing.meter.take());
+            silent_taps();
             return;
-        } else {
-            track.render_sound(frames, fade_frames, ticks_per_frame);
-            fill_sides(track.place, track.chain, frames, fade_frames);
-            track.chain.begin(chain_block(track, first, frames, fade_frames));
-            track.chain.finish();
         }
+        double* const out_left = block.out_left.data();
+        double* const out_right = block.out_right.data();
         block.tap_left = out_left;
         block.tap_right = out_right;
         if (!track.delay.passes_through()) {
@@ -815,6 +855,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         track.strip.work_out(frames, hearing);
         if (track.strip.state() == StripGains::State::silent) {
             track.playing.meter.add_silence(frames); // the track plays on, unheard
+            silent_taps();
         }
         track.strip.apply([&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
             track.playing.meter.add_each(
@@ -825,10 +866,106 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
                 [=](std::size_t at) noexcept EVENFLOW_REALTIME {
                     return right_gain(at) * out_right[at];
                 });
+            // What a follower hears after the strip (FOL-1).
+            for (FollowerTap& tap : taps_) {
+                if (tap.track == &track && tap.tap == TapPoint::after_strip) {
+                    for (std::size_t n = 0; n < frames; ++n) {
+                        tap.left[n] = left_gain(n) * out_left[n];
+                        tap.right[n] = right_gain(n) * out_right[n];
+                    }
+                    tap.sounds = true;
+                }
+            }
         });
         track.playing.level.publish(track.playing.meter.take());
     };
+    const auto runs = [from, to](MixPass pass) noexcept EVENFLOW_REALTIME {
+        return from <= pass && pass <= to;
+    };
+    auto render_track = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
+        if (runs(MixPass::sound)) {
+            sound(track);
+        }
+        if (runs(MixPass::chain)) {
+            chain(track);
+        }
+        if (runs(MixPass::out)) {
+            out(track);
+        }
+    };
     for_each_track(bus, tracks_, stage, render_track);
+}
+
+void RenderGraph::give_sound(FollowerTap& tap) noexcept EVENFLOW_REALTIME
+{
+    destinations_.set_sound(tap.source, tap.sounds ? tap.left.data() : nullptr,
+                            tap.sounds ? tap.right.data() : nullptr);
+}
+
+void RenderGraph::reach(std::size_t stage, MixPass done) noexcept EVENFLOW_REALTIME
+{
+    const TapPoint at = done == MixPass::sound   ? TapPoint::before_effects
+                        : done == MixPass::chain ? TapPoint::after_effects
+                                                 : TapPoint::after_strip;
+    for (FollowerTap& tap : taps_) {
+        if (tap.track == nullptr || tap.track->place.stage != stage || tap.tap != at) {
+            continue;
+        }
+        if (done != MixPass::out) { // after the strip, the last pass copied it
+            const TrackBlock& block = tap.track->block;
+            tap.sounds = block.sounds;
+            if (block.sounds) {
+                std::copy_n(block.out_left.data(), block_frames_, tap.left.data());
+                std::copy_n(block.out_right.data(), block_frames_, tap.right.data());
+            }
+        }
+        if (in_time_) {
+            give_sound(tap);
+        }
+    }
+    if (in_time_ && stage < stage_count_) {
+        destinations_.reach(DestinationValues::point_of(stage, static_cast<std::size_t>(done))
+                            + 1);
+    }
+}
+
+void RenderGraph::reach_main(MixPass done, const double* left, const double* right) noexcept
+    EVENFLOW_REALTIME
+{
+    const TapPoint at = done == MixPass::sound   ? TapPoint::before_effects
+                        : done == MixPass::chain ? TapPoint::after_effects
+                                                 : TapPoint::after_strip;
+    for (FollowerTap& tap : taps_) {
+        if (tap.track != nullptr || tap.tap != at) {
+            continue;
+        }
+        tap.sounds = left != nullptr;
+        if (tap.sounds) {
+            std::copy_n(left, block_frames_, tap.left.data());
+            std::copy_n(right, block_frames_, tap.right.data());
+        }
+        if (in_time_) {
+            give_sound(tap);
+        }
+    }
+    if (in_time_) {
+        destinations_.reach(
+            DestinationValues::point_of(stage_count_, static_cast<std::size_t>(done)) + 1);
+    }
+}
+
+void RenderGraph::finish_modulation(const double* left, const double* right) noexcept
+    EVENFLOW_REALTIME
+{
+    reach_main(MixPass::out, left, right);
+    destinations_.reach_all();
+}
+
+void RenderGraph::check_stages() noexcept EVENFLOW_REALTIME
+{
+    in_time_ = std::ranges::all_of(tracks_, [](const TrackNode& track) noexcept EVENFLOW_REALTIME {
+        return track.place.stage == track.own_stage;
+    });
 }
 
 bool RenderGraph::close_loops(std::size_t frames, std::size_t fade_frames) noexcept
@@ -878,8 +1015,11 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     }
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
-            track.render_sound(frames, fade_frames, ticks_per_frame);
-            fill_sides(track.place, track.chain, frames, fade_frames);
+            if (!track.block.sound_ready) {
+                track.render_sound(frames, fade_frames, ticks_per_frame);
+                fill_sides(track.place, track.chain, frames, fade_frames);
+                track.block.sound_ready = true;
+            }
             track.chain.begin(chain_block(track, first, frames, fade_frames));
         }
     };
@@ -1709,18 +1849,29 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     compensate_latency();
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
+    std::vector<std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>> followers;
+    const auto add_modulator = [&](const Modulator& modulator, std::optional<TrackId> owner) {
+        const DestinationValues::SourceIndex source =
+            destinations_.add_modulator(modulator, ticks_per_bar, owner, sample_rate);
+        link_trigger(source);
+        if (modulator.follower() != nullptr) {
+            followers.emplace_back(source, owner);
+        }
+    };
     for (const Modulator& modulator : project.modulators()) {
-        link_trigger(destinations_.add_modulator(modulator, ticks_per_bar));
+        add_modulator(modulator, std::nullopt);
     }
     for (const Modulator& modulator : project.main().modulators) {
-        link_trigger(destinations_.add_modulator(modulator, ticks_per_bar, main_track));
+        add_modulator(modulator, main_track);
     }
     for (const Track& track : project.tracks()) {
         for (const Modulator& modulator : track.modulators) {
-            link_trigger(destinations_.add_modulator(modulator, ticks_per_bar, track.id));
+            add_modulator(modulator, track.id);
         }
     }
     destinations_.connect(project.amounts());
+    set_uses();
+    wire_followers(followers);
     follow_modulated_levels();
     set_mixer(project);
 
@@ -1733,6 +1884,123 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // the span, and a Range mapping sets it aside (MOD-5).
         line.clipping = line.clipping && !line.dynamic;
     }
+}
+
+void RenderGraph::set_uses()
+{
+    // Users: 0 for the block's start, then each track, then Main, then the CV outputs
+    // (DestinationValues::schedule()).
+    const std::size_t main_user = tracks_.size() + 1;
+    const auto user_of = [&](const TrackNode* track) {
+        return track != nullptr ? static_cast<std::size_t>(track - tracks_.data()) + 1
+                                : main_user;
+    };
+    for (TrackNode& track : tracks_) {
+        const std::size_t user = user_of(&track);
+        for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
+            destinations_.set_use(strip, {.user = user, .pass = 2});
+        }
+        track.chain.set_use(destinations_, {.user = user, .pass = 1});
+        for (const SendNode& send : track.sends) {
+            // What takes it in reads them as its sound is rendered; one that closes a
+            // loop, after all the tracks.
+            const DestinationUse there{
+                .user = send.closes_loop ? main_user : user_of(send.target), .pass = 0};
+            if (send.kind == SendNode::Kind::send) {
+                destinations_.set_use(send.level, there);
+            }
+            if (send.kind == SendNode::Kind::send || send.uses_strip()) {
+                for (const DestinationValues::Index reading : send.strip_readings) {
+                    destinations_.set_use(reading, there);
+                }
+            }
+        }
+    }
+    main_.chain.set_use(destinations_, {.user = main_user, .pass = 1});
+    for (const CvLevelNode& node : cv_levels_) {
+        destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
+    }
+}
+
+void RenderGraph::wire_followers(
+    std::span<const std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>> followers)
+{
+    if (followers.empty()) {
+        return;
+    }
+    const std::size_t main_user = tracks_.size() + 1;
+    for (const auto& [source, owner] : followers) {
+        const Follower& follower = *destinations_.follower(source);
+        // By default its own track, or Main for the Project's (FOL-1).
+        const std::optional<TrackId> heard = follower.source ? follower.source : owner;
+        TrackNode* track = nullptr;
+        if (heard && *heard != main_track) {
+            track = find(*heard);
+            if (track == nullptr) {
+                continue; // it listens to nothing
+            }
+        }
+        taps_.push_back({.source = source,
+                         .track = track,
+                         .tap = follower.tap,
+                         .left = {},
+                         .right = {},
+                         .sounds = false});
+        if (track == nullptr) {
+            continue; // Main comes after every track
+        }
+        // Each track it moves comes after it, unless its sound goes into it.
+        for (const std::size_t user : destinations_.users_reached(source)) {
+            if (user == 0 || user > tracks_.size()) {
+                continue;
+            }
+            TrackNode* const moved = &tracks_[user - 1];
+            if (moved != track && std::ranges::find(track->followed_by, moved)
+                                      == track->followed_by.end()
+                && !leads_to(moved->id, track->id)) {
+                track->followed_by.push_back(moved);
+            }
+        }
+    }
+    // The stages the tracks have in this graph alone; with others, they may have
+    // other ones (check_stages()).
+    RenderGraph* alone = this;
+    stage_count_ = connect_mix({&alone, 1}, 0);
+    std::vector<std::size_t> stages(tracks_.size() + 3, 0);
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        tracks_[n].own_stage = tracks_[n].place.stage;
+        stages[n + 1] = tracks_[n].own_stage;
+    }
+    stages[main_user] = stage_count_;
+    stages[main_user + 1] = stage_count_ + 1;
+    splits_.assign(stage_count_, false);
+    for (const FollowerTap& tap : taps_) {
+        const std::size_t pass = tap.tap == TapPoint::before_effects  ? 0
+                                 : tap.tap == TapPoint::after_effects ? 1
+                                                                      : 2;
+        std::size_t lateness = 0;
+        if (const TrackNode* const track = tap.track) {
+            const std::size_t latenesses[] = {
+                track->input_latency, track->input_latency + track->chain.running_latency(),
+                track->strip_lateness};
+            lateness = latenesses[pass];
+            if (pass < 2) {
+                splits_[track->own_stage] = true;
+            }
+        } else {
+            const std::size_t latenesses[] = {
+                main_.input_latency, main_.input_latency + main_.chain.running_latency(),
+                latency_};
+            lateness = latenesses[pass];
+        }
+        destinations_.set_tap(tap.source,
+                              {.user = tap.track != nullptr
+                                           ? static_cast<std::size_t>(tap.track - tracks_.data()) + 1
+                                           : main_user,
+                               .pass = pass},
+                              lateness);
+    }
+    destinations_.schedule(stages);
 }
 
 void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME

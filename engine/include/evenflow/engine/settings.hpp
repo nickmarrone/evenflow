@@ -18,6 +18,7 @@
 //   name(key, text)                text that is not empty
 //   text(key, text)                any text
 //   flag(key, value, fallback)     written only when it is not `fallback`
+//   track(key, track)              a track, or none; written only when there is one
 //   each(key, items, max)          1 to max items that describe themselves
 //   numbers(key, values, count, min, max)
 //                                  the first `count` of an array, 1 to its size,

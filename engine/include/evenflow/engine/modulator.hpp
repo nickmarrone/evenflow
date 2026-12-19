@@ -10,6 +10,7 @@
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/follower.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
 
 #include <array>
@@ -29,7 +30,7 @@ enum class ModulatorId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
 
 // What a Modulator is.
-using ModulatorKind = std::variant<Lfo, Envelope, StepSequencer>;
+using ModulatorKind = std::variant<Lfo, Envelope, StepSequencer, Follower>;
 
 // MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
 // synced or held, which nothing starts, has one all the same.
@@ -96,12 +97,17 @@ struct Modulator {
     {
         return std::get_if<StepSequencer>(&kind);
     }
+    [[nodiscard]] const Follower* follower() const noexcept
+    {
+        return std::get_if<Follower>(&kind);
+    }
+    [[nodiscard]] Follower* follower() noexcept { return std::get_if<Follower>(&kind); }
 
     // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20): an
-    // envelope's is (ENV-1).
+    // envelope's is (ENV-1), and a follower's (FOL-1).
     [[nodiscard]] constexpr bool unipolar() const noexcept
     {
-        return std::holds_alternative<Envelope>(kind);
+        return std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind);
     }
 
     friend bool operator==(const Modulator&, const Modulator&) = default;
@@ -109,7 +115,7 @@ struct Modulator {
 
 // The word for its kind in the file, and the name a new one is given a number
 // after: "lfo" and "LFO", "envelope" and "Envelope", "step_sequencer" and
-// "Sequencer".
+// "Sequencer", "follower" and "Follower".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
@@ -165,6 +171,24 @@ struct StepSequencerSetting {
     static constexpr std::size_t randomness = 7;
     static constexpr std::size_t count = 8;
 };
+// What a follower listens to is not a Destination; its other settings are.
+struct FollowerSetting {
+    static constexpr std::size_t gain = 2;
+    static constexpr std::size_t low_cut = 3;
+    static constexpr std::size_t low_cut_hz = 4;
+    static constexpr std::size_t high_cut = 5;
+    static constexpr std::size_t high_cut_hz = 6;
+    static constexpr std::size_t detect = 7;
+    static constexpr std::size_t rise = 8;
+    static constexpr std::size_t fall = 9;
+    static constexpr std::size_t scale = 10;
+    static constexpr std::size_t floor = 11;
+    static constexpr std::size_t ceiling = 12;
+    static constexpr std::size_t delay_synced = 13;
+    static constexpr std::size_t delay = 14;
+    static constexpr std::size_t delay_note = 15;
+    static constexpr std::size_t count = 16;
+};
 
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).
@@ -180,5 +204,8 @@ void set_envelope_setting(Envelope& envelope, std::size_t setting, double value)
 // And for a step sequencer's.
 void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
                                 double value) noexcept EVENFLOW_REALTIME;
+// And for a follower's.
+void set_follower_setting(Follower& follower, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

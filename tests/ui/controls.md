@@ -162,6 +162,8 @@ says "None:" and why.
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
 | `+ Project Envelope`, `+ Track Envelope`, `Remove <envelope>` (`x`), `<envelope> trigger`, `Envelope name`, `Mode`, `Trigger`, `Retrigger` (held), `From zero`, `Legato` and an envelope's settings | Envelopes are added, set and triggered from their panel |
 | `+ Project Sequencer`, `+ Track Sequencer`, `Remove <sequencer>` (`x`), `<sequencer> trigger`, `Steps` (a stroke draws, a click picks), `Step`, `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count`, `Direction`, `Length`, `Sync`, `Trigger`, `Retrigger` (held) and a step sequencer's settings | Step sequencers are added, drawn and set from their panel |
+| `+ Project Follower`, `+ Track Follower`, `Remove <follower>` (`x`), `<follower> trigger`, `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and a follower's settings | Followers are added and set from their panel |
+| `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners), `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Map <setting>` and `<setting> now` of an LFO's panel | None: the same control as a mixer's `Map` and `now`; "One LFO moves another's rate" tests what it does |
 
