@@ -463,7 +463,8 @@ struct Track {
     // How late or early all it sends out leaves (TRK-30).
     TrackDelay delay;
 
-    // The Device with this id, or null if the track has none. These pointers
+    // The Device with this id, in its chain or in a Stack there, or null if the track
+    // has none. These pointers
     // are good until the Project changes.
     [[nodiscard]] const Device* device(DeviceId wanted) const noexcept;
     // The same, if it is of the kind asked for.
@@ -473,16 +474,17 @@ struct Track {
         const Device* const found = device(wanted);
         return found != nullptr ? std::get_if<Kind>(found) : nullptr;
     }
-    // Every Device of one kind, in chain order.
+    // Every Device of one kind, in chain order, those in Stacks included
+    // (for_each_device()).
     template <typename Kind>
     [[nodiscard]] std::vector<const Kind*> devices_of() const
     {
         std::vector<const Kind*> found;
-        for (const Device& each : devices) {
+        for_each_device(devices, [&found](const Device& each) {
             if (const Kind* const match = std::get_if<Kind>(&each)) {
                 found.push_back(match);
             }
-        }
+        });
         return found;
     }
     // What is in the Instrument position: a plugin, or the pitch and gate
@@ -961,6 +963,46 @@ public:
     // place in the effect's table.
     void set_effect_setting(TrackId track, DeviceId device, std::size_t setting, double value);
 
+    // ---- Stacks (STK-1, STK-3, STK-5, STK-10, STK-11) --------------------------
+    //
+    // An Effect Stack is added, moved, switched off, changed and removed as any Device
+    // is, and so is a Device in one of its Layers: the Device functions above find a
+    // Device wherever it is in the track's chain, and move it within the chain that
+    // holds it. Adding a Stack gives it, its Layers and all they hold new ids.
+    //
+    // A Layer's id names it in the whole Project. Each of these throws
+    // std::out_of_range if there is no such Layer, and std::invalid_argument for a
+    // Device that cannot go there or a setting outside its limits; the Project is
+    // then unchanged.
+
+    // The Layer with this id, wherever it is; null if there is none.
+    [[nodiscard]] const Layer* layer(LayerId layer) const noexcept;
+    // The Stack that holds it, and the track with that, or Main; null if none.
+    [[nodiscard]] const EffectStackDevice* stack_of(LayerId layer) const noexcept;
+    [[nodiscard]] const Track* track_with(LayerId layer) const noexcept;
+    // Puts `device` at the end of the Layer's chain, with a new id. What goes there is
+    // what goes in an Effect Stack: no Instrument, and on Main, a Group or a Return
+    // audio effects only.
+    DeviceId add_device_to_layer(LayerId layer, Device device);
+    // Adds an empty Layer at the end of the Stack, which passes its input through
+    // (STK-5), named "Layer n" by the lowest n that none of the Stack's has; returns
+    // its id.
+    LayerId add_layer(TrackId track, DeviceId stack);
+    // Removes the Layer, with all it holds, and the Amounts that reach any of it
+    // (MOD-12).
+    void remove_layer(LayerId layer);
+    // Puts a copy of the Layer right after it, named as add_layer() names one and not
+    // soloed, with copies of what it holds and of the Amounts that reach them, from
+    // the same Sources; returns its id.
+    LayerId duplicate_layer(LayerId layer);
+    // Moves the Layer to position `index` among its Stack's, the others keeping their
+    // order. An index past the end is the end.
+    void move_layer(LayerId layer, std::size_t index);
+    void rename_layer(LayerId layer, std::string name);
+    void set_layer_colour(LayerId layer, std::optional<Colour> colour);
+    // Its volume, pan, mute and solo, with a track's limits (STK-10).
+    void set_layer_strip(LayerId layer, const MixerStrip& strip);
+
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
     //
@@ -1201,6 +1243,18 @@ private:
     [[nodiscard]] const std::vector<Device>& devices_on(TrackId track) const;
     [[nodiscard]] const Device& device(TrackId track, DeviceId device) const;
     void replace_device(TrackId track, DeviceId device, Device changed);
+    // The chain of the track, or of a Layer in it, that holds the Device; throws
+    // std::out_of_range if none does.
+    std::vector<Device>& chain_of(TrackId track, DeviceId device);
+    // Throws std::out_of_range if there is no such Layer.
+    Track& track_holding(LayerId layer);
+    Layer& layer_in(LayerId layer);
+    // Checks that `device` may go in the track's chain, or in a Layer there.
+    void check_place(TrackId track, const Device& device, bool in_layer) const;
+    // Gives the Device, its Layers and all they hold new ids, each with its original
+    // added to `devices` and `layers`.
+    void renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId>>& devices,
+                   std::vector<std::pair<LayerId, LayerId>>& layers);
     Modulator& modulator_in(ModulatorId modulator);
     // The Modulators of the track, Main included, or of the Project.
     std::vector<Modulator>& modulators_of(std::optional<TrackId> owner);

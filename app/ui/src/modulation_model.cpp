@@ -8,6 +8,7 @@
 #include <evenflow/engine/plugin_parameters.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -346,6 +347,50 @@ struct Shown<engine::TrackMuteDestination> {
     static double from_control(const engine::Project&, const engine::TrackMuteDestination&,
                                double value)
     {
+        return std::round(value);
+    }
+};
+
+// A Layer's strip (STK-10): "Bass: Layer 1 Volume"; "?" for what is gone.
+template <>
+struct Shown<engine::LayerSettingDestination> {
+    static std::string name(const Seen& seen, const engine::LayerSettingDestination& setting)
+    {
+        const engine::Layer* const layer = seen.project.layer(setting.layer);
+        const engine::Track* const track = seen.project.track_with(setting.layer);
+        static constexpr std::array<const char*, 3> words{"Volume", "Pan", "Mute"};
+        return (track != nullptr ? track->name : std::string("?")) + ": "
+               + (layer != nullptr ? layer->name : std::string("?")) + " "
+               + words.at(static_cast<std::size_t>(setting.setting));
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::LayerSettingDestination& setting)
+    {
+        switch (setting.setting) {
+        case engine::LayerSetting::volume: return MixerModel::volume_control();
+        case engine::LayerSetting::pan: return MixerModel::pan_control();
+        case engine::LayerSetting::mute: break;
+        }
+        return MixerModel::mute_control();
+    }
+    static double to_control(const engine::Project&,
+                             const engine::LayerSettingDestination& setting, double value)
+    {
+        switch (setting.setting) {
+        case engine::LayerSetting::volume: return MixerModel::control_from_volume(value);
+        case engine::LayerSetting::pan: return MixerModel::control_from_pan(value);
+        case engine::LayerSetting::mute: break;
+        }
+        return value;
+    }
+    static double from_control(const engine::Project&,
+                               const engine::LayerSettingDestination& setting, double value)
+    {
+        switch (setting.setting) {
+        case engine::LayerSetting::volume: return MixerModel::volume_from_control(value);
+        case engine::LayerSetting::pan: return MixerModel::pan_from_control(value);
+        case engine::LayerSetting::mute: break;
+        }
         return std::round(value);
     }
 };
@@ -1683,6 +1728,13 @@ std::string ModulationModel::click_track_mute(engine::TrackId track)
 std::string ModulationModel::click_track_send(engine::TrackId track, engine::TrackId to)
 {
     return map_to(engine::SendLevelDestination{track, to}, track_gone);
+}
+
+std::string ModulationModel::click_layer_setting(engine::LayerId layer,
+                                                 engine::LayerSetting setting)
+{
+    return map_to(engine::LayerSettingDestination{layer, setting},
+                  "That Layer is no longer in the Project.");
 }
 
 std::string ModulationModel::click_cv_level(engine::DeviceId device)

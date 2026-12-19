@@ -41,6 +41,8 @@ struct EveryKind {
         audio, PluginDevice{.plugin_id = "org.example.effect", .name = "Effect"});
     DeviceId effect = project.add_device(audio, EffectDevice{});
     DeviceId gate = project.add_device(midi, PitchGateDevice{});
+    DeviceId stack = project.add_device(audio, EffectStackDevice{});
+    LayerId layer = project.add_layer(audio, stack);
     ModulatorId lfo = project.add_lfo(audio);
     ModulatorId other = project.add_lfo(audio);
     AmountId first = project.add_offset(lfo, TrackPanDestination{audio}, 0.5);
@@ -55,6 +57,7 @@ struct EveryKind {
         SendLevelDestination{.track = audio, .to = room},
         EffectSettingDestination{.device = effect, .setting = UtilitySetting::width},
         ModulatorSettingDestination{.modulator = other, .setting = LfoSetting::rate},
+        LayerSettingDestination{.layer = layer, .setting = LayerSetting::volume},
     };
 
     EveryKind()
@@ -72,7 +75,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 10,
+    static_assert(std::variant_size_v<ModulationDestination> == 11,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -112,12 +115,14 @@ TEST_CASE("Every kind of Destination does what each must",
         const std::vector<std::pair<AmountId, AmountId>> amounts{{every.first, AmountId{920}}};
         const std::vector<std::pair<ModulatorId, ModulatorId>> modulators{
             {every.other, ModulatorId{930}}};
+        const std::vector<std::pair<LayerId, LayerId>> layers{{every.layer, LayerId{940}}};
         for (const ModulationDestination& destination : every.destinations) {
             INFO(destination_key(destination));
             CHECK(every.project.has(destination));
             const auto copy = copied_destination(
                 destination, {.tracks = tracks,
                               .devices = devices,
+                              .layers = layers,
                               .amounts = amounts,
                               .modulators = modulators});
             REQUIRE(copy);

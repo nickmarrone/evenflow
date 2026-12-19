@@ -14,6 +14,7 @@ namespace evenflow::engine {
 
 enum class TrackId : std::uint64_t;
 enum class DeviceId : std::uint64_t;
+enum class LayerId : std::uint64_t; // devices.hpp
 
 // An Amount's stable identity, unique across the Project like every other id.
 enum class AmountId : std::uint64_t {};
@@ -124,11 +125,21 @@ struct ModulatorSettingDestination {
     friend bool operator==(const ModulatorSettingDestination&,
                            const ModulatorSettingDestination&) = default;
 };
+// The volume, pan or mute of a Layer of a Stack (STK-10), with the ranges of a
+// track's.
+enum class LayerSetting : std::uint8_t { volume, pan, mute };
+struct LayerSettingDestination {
+    LayerId layer{};
+    LayerSetting setting = LayerSetting::volume;
+
+    friend bool operator==(const LayerSettingDestination&,
+                           const LayerSettingDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
-                 ModulatorSettingDestination>;
+                 ModulatorSettingDestination, LayerSettingDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.

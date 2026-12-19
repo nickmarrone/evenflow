@@ -3,6 +3,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/control_modulation.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -97,6 +98,8 @@ public:
     struct Target {
         std::uint64_t project = 0;
         engine::TrackId track{};
+        // The Layer whose chain is shown (UI-32); none for the track's own chain.
+        engine::LayerId layer{};
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
 
@@ -264,6 +267,39 @@ public:
         std::optional<CompressorReadingsView> compressor = std::nullopt;
         // For a parametric EQ: its picture.
         std::optional<ParametricEqPictureView> parametric_eq = std::nullopt;
+        // An Effect Stack (STK-1): `status` is its name, and these are its Layers.
+        bool stack = false;
+        std::vector<engine::LayerId> layers = {};
+    };
+
+    // One Layer of the Stack shown, with its strip (STK-10).
+    struct LayerView {
+        engine::LayerId id{};
+        std::string name;
+        std::optional<engine::Colour> colour;
+        double volume_db = 0.0;
+        double pan = 0.0;
+        bool mute = false;
+        bool solo = false;
+        // Its chain is the one shown.
+        bool shown = false;
+        ControlModulation volume_modulation;
+        ControlModulation pan_modulation;
+        ControlModulation mute_modulation;
+    };
+
+    // The Stack that holds the Layer shown (UI-32).
+    struct StackView {
+        engine::DeviceId id{};
+        std::string name;
+        std::vector<LayerView> layers;
+    };
+
+    // A step of the path to the chain shown: the track, then each Stack with the
+    // Layer of it that leads on. Showing `layer` (none for the track) goes back there.
+    struct PathStep {
+        std::string name;
+        engine::LayerId layer{};
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).
@@ -323,6 +359,11 @@ public:
         // Instrument takes none (TRK-1); an Audio Track always does.
         bool takes_effects = false;
         std::vector<EffectView> effects;
+        // Inside a Stack: the way back out, and the Stack whose Layer's chain is
+        // shown in place of the track's (UI-32). The path is empty for the track's
+        // own chain.
+        std::vector<PathStep> path;
+        std::optional<StackView> stack;
         // Any track takes CV level devices and clocks; Main does not.
         bool takes_cv_devices = false;
         std::vector<CvDeviceView> cv_devices;
@@ -411,6 +452,32 @@ public:
     // Moves the effect to position `index` of the track's effects (TRK-2);
     // an index past the end is the end. Playing audio goes on while it moves.
     std::string move_effect(const Target& target, engine::DeviceId device, std::size_t index);
+
+    // ---- Effect Stacks (STK-1, STK-3, STK-5, STK-10, STK-11, UI-32) ----------
+
+    // Adds an Effect Stack with one empty Layer at the end of the chain shown, and
+    // shows that Layer's chain.
+    std::string add_effect_stack(const Target& target);
+    // Shows the chain of this Layer of the selected track, or the track's own with
+    // none. Not an edit: it is not undone.
+    void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }
+    // Adds an empty Layer to the Stack, and shows it.
+    std::string add_layer(const Target& target, engine::DeviceId stack);
+    std::string remove_layer(const Target& target, engine::LayerId layer);
+    std::string duplicate_layer(const Target& target, engine::LayerId layer);
+    std::string move_layer(const Target& target, engine::LayerId layer, std::size_t index);
+    std::string rename_layer(const Target& target, engine::LayerId layer, const std::string& name);
+    std::string set_layer_colour(const Target& target, engine::LayerId layer,
+                                 std::optional<engine::Colour> colour);
+    // Its strip: volume in dB, pan from -1 to 1, mute and solo (STK-10, STK-11).
+    std::string set_layer_volume(const Target& target, engine::LayerId layer, double db,
+                                 Gesture gesture = {});
+    std::string set_layer_pan(const Target& target, engine::LayerId layer, double pan,
+                              Gesture gesture = {});
+    std::string set_layer_mute(const Target& target, engine::LayerId layer, bool mute);
+    std::string set_layer_solo(const Target& target, engine::LayerId layer, bool solo);
+    // What the Layer's meter reads now.
+    [[nodiscard]] engine::LevelReading layer_level(engine::LayerId layer) const;
 
     // ---- Switching a device off (TRK-3) -------------------------------------
 
@@ -589,6 +656,12 @@ private:
                         const std::optional<std::string>& chosen) const;
     // The audio device's CV output at `index`, or none if it has fewer.
     [[nodiscard]] std::optional<std::string> cv_output(std::size_t index) const;
+    // Puts `device` at the end of the chain the target shows; its id.
+    engine::DeviceId add_to_chain(const Target& target, engine::Device device);
+    // Changes the Layer's strip, as change_device() does a Device.
+    template <class Change>
+    std::string change_layer_strip(const Target& target, engine::LayerId layer, std::string name,
+                                   Change&& change, Gesture gesture = {});
     // The track's pitch and gate device, or an id no device has.
     [[nodiscard]] engine::DeviceId pitch_gate_of(const Target& target) const;
 
@@ -610,6 +683,9 @@ private:
     // The band heard alone, if any.
     engine::DeviceId band_device_{};
     std::optional<std::size_t> band_listened_;
+
+    // The Layer whose chain is shown, if it is still in the selected track.
+    engine::LayerId shown_layer_{};
 
     ProjectSession& session_;
     engine::Engine& engine_;

@@ -4,6 +4,7 @@
 
 #include "choice_box.hpp"
 #include "keyboard_focus.hpp"
+#include "meter_bar.hpp"
 #include "painted_parts.hpp"
 #include "tap_points.hpp"
 #include "track_text.hpp"
@@ -11,6 +12,9 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
+#include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/meter_model.hpp>
+#include <evenflow/app/mixer_model.hpp>
 #include <evenflow/engine/compressor_curve.hpp>
 
 #include <algorithm>
@@ -56,6 +60,9 @@ constexpr int pitch_gate_outputs_width = 420;
 constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
+constexpr int stack_width = 330;
+constexpr int path_width = 330;
+constexpr int layer_width = 420;
 
 // The plugin is loaded, so it can show its parameters and its editor.
 bool runs(const InstrumentStatus& status)
@@ -124,9 +131,16 @@ std::string structure_of(const ChainModel::View& view)
     if (view.instrument_sidechain.shown) {
         key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device)) + "s";
     }
+    // Inside a Stack: the Layer shown, and its Stack's Layers (UI-32).
+    key += " l" + std::to_string(static_cast<std::uint64_t>(view.target.layer));
+    if (view.stack) {
+        for (const auto& layer : view.stack->layers) {
+            key += " /" + std::to_string(static_cast<std::uint64_t>(layer.id));
+        }
+    }
     for (const auto& effect : view.effects) {
         key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id))
-               + (effect.sidechain.shown ? "s" : "");
+               + (effect.sidechain.shown ? "s" : "") + (effect.stack ? "t" : "");
     }
     for (const auto& device : view.cv_devices) {
         key += " c" + std::to_string(static_cast<std::uint64_t>(device.id)) + "/"
@@ -2154,6 +2168,411 @@ private:
 
 } // namespace
 
+// An Effect Stack in the chain shown (STK-1, UI-32): switched, moved and removed as
+// an effect is, and opened to show its Layers.
+class StackCard final : public Card {
+public:
+    StackCard(ChainView& owner, const ChainModel::Target& target,
+              const ChainModel::EffectView& stack)
+        : Card(owner, target), device_(stack.id), layers_(stack.layers)
+    {
+        add_button(power_, "Switches the Stack off: it then passes the audio through", "Power");
+        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_button(earlier_, "Moves the Stack earlier in the chain", "Move earlier");
+        earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
+        add_button(later_, "Moves the Stack later in the chain", "Move later");
+        later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
+        add_button(open_, "Shows the Stack's Layers, and the chain of the first");
+        open_.onClick = [this] {
+            if (!layers_.empty()) {
+                model().show_layer(layers_.front());
+                done({});
+            }
+        };
+        add_button(remove_, "Takes the Stack, with its Layers, out of the chain");
+        remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
+    }
+
+    int width() const override { return stack_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found == view.effects.end()) {
+            return;
+        }
+        enabled_ = found->enabled;
+        layers_ = found->layers;
+        position_ = static_cast<std::size_t>(found - view.effects.begin());
+        power_.setButtonText(enabled_ ? "On" : "Off");
+        const std::size_t count = layers_.size();
+        set_caption("Stack: " + juce::String(found->status.text) + " ("
+                        + juce::String(static_cast<int>(count))
+                        + (count == 1 ? " Layer)" : " Layers)") + (enabled_ ? "" : " (off)"),
+                    false);
+        open_.setEnabled(count > 0);
+        earlier_.setEnabled(position_ > 0);
+        later_.setEnabled(position_ + 1 < view.effects.size());
+    }
+
+    void resized() override
+    {
+        auto row = second_row();
+        power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
+        earlier_.setBounds(row.removeFromLeft(move_width));
+        later_.setBounds(row.removeFromLeft(move_width));
+        remove_.setBounds(row.removeFromRight(80));
+        row.removeFromRight(gap);
+        open_.setBounds(row.removeFromRight(80));
+    }
+
+private:
+    engine::DeviceId device_;
+    std::vector<engine::LayerId> layers_;
+    juce::TextButton power_{"On"};
+    juce::TextButton earlier_{"<"};
+    juce::TextButton later_{">"};
+    juce::TextButton open_{"Open"};
+    juce::TextButton remove_{"Remove"};
+    bool enabled_ = true;
+    std::size_t position_ = 0;
+};
+
+// Where the chain shown is, when it is a Layer's (UI-32): the track, then each Stack
+// and Layer on the way in, a way back out, and a Layer to add beside this one.
+class PathCard final : public Card {
+public:
+    PathCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    {
+        add_button(out_, "Shows the chain that holds this Stack");
+        out_.onClick = [this] {
+            model().show_layer(outer_);
+            done({});
+        };
+        add_button(add_layer_, "Adds an empty Layer to this Stack, beside the others");
+        add_layer_.onClick = [this] { done(model().add_layer(target_, stack_)); };
+    }
+
+    int width() const override { return path_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (view.path.size() < 2 || !view.stack) {
+            return;
+        }
+        outer_ = view.path[view.path.size() - 2].layer;
+        stack_ = view.stack->id;
+        juce::String text = "In: ";
+        for (std::size_t n = 0; n < view.path.size(); ++n) {
+            text += (n == 0 ? "" : " > ") + utf8(view.path[n].name);
+        }
+        set_caption(text, false);
+    }
+
+    void resized() override
+    {
+        auto row = second_row();
+        out_.setBounds(row.removeFromLeft(60));
+        add_layer_.setBounds(row.removeFromRight(90));
+    }
+
+private:
+    juce::TextButton out_{"Out"};
+    juce::TextButton add_layer_{"+ Layer"};
+    engine::LayerId outer_{};
+    engine::DeviceId stack_{};
+};
+
+// One Layer of the Stack shown (STK-5, STK-10, STK-11): its name and colour, its
+// strip and meter, and a button to show its chain.
+class LayerCard final : public Card {
+public:
+    LayerCard(ChainView& owner, const ChainModel::Target& target, engine::LayerId layer)
+        : Card(owner, target), layer_(layer), volume_(MixerModel::volume_control()),
+          pan_(MixerModel::pan_control())
+    {
+        name_.setTitle("Layer name");
+        name_.setTooltip("The Layer's name; Return keeps it");
+        name_.onReturnKey = [this] {
+            const std::string message =
+                model().rename_layer(target_, layer_, name_.getText().toStdString());
+            name_.unfocusAllComponents();
+            done(message);
+        };
+        name_.onEscapeKey = [this] {
+            name_.setText(utf8(shown_name_), juce::dontSendNotification);
+            name_.unfocusAllComponents();
+        };
+        name_.onFocusLost = [this] {
+            name_.setText(utf8(shown_name_), juce::dontSendNotification);
+        };
+        addAndMakeVisible(name_);
+        add_button(show_, "Shows this Layer's chain", "Show");
+        show_.onClick = [this] {
+            model().show_layer(layer_);
+            done({});
+        };
+        show_.setClickingTogglesState(false);
+        add_button(more_, "Duplicates, moves, colours or removes this Layer", "Layer menu");
+        more_.onClick = [this] { show_menu(); };
+        add_button(mute_, "Silences this Layer", "Mute");
+        mute_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkorange);
+        mute_.onClick = [this] { done(model().set_layer_mute(target_, layer_, !mute_on_)); };
+        add_button(solo_, "Hears this Layer, and the other soloed ones, alone in its Stack",
+                   "Solo");
+        solo_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
+        solo_.onClick = [this] { done(model().set_layer_solo(target_, layer_, !solo_on_)); };
+
+        volume_.setTitle("Layer volume");
+        pan_.setTitle("Layer pan");
+        for (ValueSlider* slider : {&volume_, &pan_}) {
+            slider->setSliderStyle(juce::Slider::LinearHorizontal);
+            slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, row_height);
+            slider->setScrollWheelEnabled(false);
+            keep_focus_away(*slider);
+            addAndMakeVisible(*slider);
+        }
+        volume_.setTooltip("The Layer's volume (double-click for 0 dB)");
+        pan_.setTooltip("Where the Layer sits between left and right (double-click to centre)");
+        volume_.onValueChange = [this] {
+            say(model().set_layer_volume(target_, layer_,
+                                         MixerModel::volume_from_control(volume_.getValue()),
+                                         volume_.gesture()));
+        };
+        pan_.onValueChange = [this] {
+            say(model().set_layer_pan(target_, layer_,
+                                      MixerModel::pan_from_control(pan_.getValue()),
+                                      pan_.gesture()));
+        };
+        meter_.setTitle("Layer level");
+        addAndMakeVisible(meter_);
+        meter_.on_clear_clip = [this] {
+            meter_model_.reset_clip();
+            meter_.show(meter_model_.view());
+        };
+
+        // Over the controls while a Source is picked to map (MOD-10).
+        for (ModulatedControl* control : {&volume_modulation_, &pan_modulation_}) {
+            addChildComponent(control->now);
+            add_button(control->map, "Modulates this with the Source picked");
+            control->map.setVisible(false);
+        }
+        volume_modulation_.map.setTitle("Map Layer volume");
+        pan_modulation_.map.setTitle("Map Layer pan");
+        volume_modulation_.now.setTitle("Layer volume now");
+        pan_modulation_.now.setTitle("Layer pan now");
+        volume_modulation_.map.onClick = [this] {
+            done(modulation().click_layer_setting(layer_, engine::LayerSetting::volume));
+        };
+        pan_modulation_.map.onClick = [this] {
+            done(modulation().click_layer_setting(layer_, engine::LayerSetting::pan));
+        };
+        add_button(map_mute_, "Modulates this Layer's mute with the Source picked");
+        map_mute_.onClick = [this] {
+            done(modulation().click_layer_setting(layer_, engine::LayerSetting::mute));
+        };
+        map_mute_.setVisible(false);
+        mute_now_.setTitle("Layer mute now");
+        addChildComponent(mute_now_);
+        last_reading_ = juce::Time::getMillisecondCounterHiRes();
+    }
+
+    int width() const override { return layer_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.stack) {
+            return;
+        }
+        const auto& layers = view.stack->layers;
+        const auto found = std::ranges::find(layers, layer_, &ChainModel::LayerView::id);
+        if (found == layers.end()) {
+            return;
+        }
+        position_ = static_cast<std::size_t>(found - layers.begin());
+        count_ = layers.size();
+        shown_name_ = found->name;
+        if (!name_.hasKeyboardFocus(true)) {
+            name_.setText(utf8(found->name), juce::dontSendNotification);
+        }
+        if (colour_ != found->colour) {
+            colour_ = found->colour;
+            repaint();
+        }
+        show_.setToggleState(found->shown, juce::dontSendNotification);
+        show_.setButtonText(found->shown ? "Shown" : "Show");
+        mute_on_ = found->mute;
+        solo_on_ = found->solo;
+        mute_.setToggleState(mute_on_, juce::dontSendNotification);
+        solo_.setToggleState(solo_on_, juce::dontSendNotification);
+        volume_.follow(MixerModel::control_from_volume(found->volume_db));
+        pan_.follow(MixerModel::control_from_pan(found->pan));
+
+        const bool mapping = modulation().mapping();
+        bool moved = volume_modulation_.show(
+            volume_, found->volume_modulation,
+            [this](double db) { return volume_.getTextFromValue(MixerModel::control_from_volume(db)); },
+            mapping);
+        moved = pan_modulation_.show(
+                    pan_, found->pan_modulation,
+                    [this](double pan) { return pan_.getTextFromValue(MixerModel::control_from_pan(pan)); },
+                    mapping)
+                || moved;
+        map_mute_.setVisible(mapping);
+        moved = show_modulation(mute_, mute_now_, found->mute_modulation, [](double on) {
+                    return juce::String(on >= 0.5 ? "muted" : "heard");
+                }) || moved;
+        if (moved) {
+            resized();
+        }
+
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        meter_model_.update(model().layer_level(layer_), (now - last_reading_) / 1000.0);
+        last_reading_ = now;
+        meter_.show(meter_model_.view());
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        Card::paint(g);
+        if (colour_) {
+            g.setColour(juce::Colour(colour_->red, colour_->green, colour_->blue));
+            g.fillRect(stripe());
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        if (!colour_) {
+            return {};
+        }
+        return {{.role = "marker",
+                 .name = "Colour",
+                 .value = {},
+                 .bounds = stripe(),
+                 .colour = juce::Colour(colour_->red, colour_->green, colour_->blue)}};
+    }
+
+    void resized() override
+    {
+        auto top = first_row();
+        solo_.setBounds(top.removeFromRight(row_height));
+        mute_.setBounds(top.removeFromRight(row_height));
+        map_mute_.setBounds(mute_.getBounds().getUnion(solo_.getBounds()));
+        top.removeFromRight(gap);
+        more_.setBounds(top.removeFromRight(row_height + 6));
+        top.removeFromRight(gap);
+        if (mute_now_.isVisible()) {
+            mute_now_.setBounds(top.removeFromRight(50));
+        }
+        show_.setBounds(top.removeFromRight(56));
+        top.removeFromRight(gap);
+        name_.setBounds(top);
+
+        auto bottom = second_row();
+        meter_.setBounds(bottom.removeFromRight(70).reduced(0, 4));
+        bottom.removeFromRight(gap);
+        auto volume = bottom.removeFromLeft((bottom.getWidth() - gap) / 2);
+        bottom.removeFromLeft(gap);
+        place(volume_, volume_modulation_, volume);
+        place(pan_, pan_modulation_, bottom);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
+
+private:
+    [[nodiscard]] juce::Rectangle<int> stripe() const
+    {
+        return getLocalBounds().removeFromLeft(4).reduced(0, 4);
+    }
+
+    static void place(ValueSlider& slider, ModulatedControl& modulated, juce::Rectangle<int> area)
+    {
+        modulated.map.setBounds(area);
+        if (modulated.now.isVisible()) {
+            modulated.now.setBounds(area.removeFromRight(50));
+        }
+        slider.setBounds(area);
+    }
+
+    void say(const std::string& message)
+    {
+        if (message != said_) {
+            said_ = message;
+            done(message);
+        }
+    }
+
+    void show_menu()
+    {
+        juce::Component::SafePointer<LayerCard> self(this);
+        const auto act = [self](auto&& edit) {
+            return [self, edit = std::forward<decltype(edit)>(edit)] {
+                if (self != nullptr) {
+                    self->done(edit(*self));
+                }
+            };
+        };
+        juce::PopupMenu menu;
+        menu.addItem("Duplicate", act([](LayerCard& card) {
+                         return card.model().duplicate_layer(card.target_, card.layer_);
+                     }));
+        menu.addItem("Move earlier", position_ > 0, false, act([](LayerCard& card) {
+                         return card.model().move_layer(card.target_, card.layer_,
+                                                        card.position_ - 1);
+                     }));
+        menu.addItem("Move later", position_ + 1 < count_, false, act([](LayerCard& card) {
+                         return card.model().move_layer(card.target_, card.layer_,
+                                                        card.position_ + 1);
+                     }));
+        juce::PopupMenu colours;
+        colours.addItem("Default", true, !colour_.has_value(), act([](LayerCard& card) {
+                            return card.model().set_layer_colour(card.target_, card.layer_,
+                                                                 std::nullopt);
+                        }));
+        for (const NamedColour& named : colour_choices()) {
+            juce::PopupMenu::Item item(juce::String(named.name));
+            item.setColour(juce::Colour(named.colour.red, named.colour.green, named.colour.blue))
+                .setTicked(colour_ == named.colour)
+                .setAction(act([colour = named.colour](LayerCard& card) {
+                    return card.model().set_layer_colour(card.target_, card.layer_, colour);
+                }));
+            colours.addItem(item);
+        }
+        menu.addSubMenu("Colour", colours);
+        menu.addSeparator();
+        menu.addItem("Remove", act([](LayerCard& card) {
+                         return card.model().remove_layer(card.target_, card.layer_);
+                     }));
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&more_));
+    }
+
+    engine::LayerId layer_;
+    juce::TextEditor name_;
+    juce::TextButton show_{"Show"};
+    juce::TextButton more_{"..."};
+    juce::TextButton mute_{"M"};
+    juce::TextButton solo_{"S"};
+    ValueSlider volume_;
+    ValueSlider pan_;
+    MeterBar meter_;
+    MeterModel meter_model_;
+    double last_reading_ = 0.0;
+    ModulatedControl volume_modulation_;
+    ModulatedControl pan_modulation_;
+    juce::TextButton map_mute_{"Map mute"};
+    juce::Label mute_now_;
+    std::optional<engine::Colour> colour_;
+    std::string shown_name_;
+    std::string said_;
+    std::size_t position_ = 0;
+    std::size_t count_ = 0;
+    bool mute_on_ = false;
+    bool solo_on_ = false;
+};
+
 // The cards side by side, as wide as they need, in a viewport.
 class ChainView::Strip final : public juce::Component, public PaintsParts {
 public:
@@ -2198,8 +2617,19 @@ public:
                         {PitchGateSetting::retrigger_ms, "Retrigger",
                          "How long the gate drops when a note follows another; 0 turns it off"}});
             }
+            if (!view.path.empty() && view.stack) {
+                add<PathCard>("Path", owner, view.target);
+                for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
+                    add<LayerCard>(numbered("Layer", n), owner, view.target,
+                                   view.stack->layers[n].id);
+                }
+            }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
+                if (view.effects[n].stack) {
+                    add<StackCard>(title, owner, view.target, view.effects[n]);
+                    continue;
+                }
                 add<EffectCard>(title, owner, view.target, view.effects[n]);
                 if (view.effects[n].sidechain.shown) {
                     add<SidechainCard>(title + " sidechain", owner, view.target,
@@ -2617,6 +3047,12 @@ void ChainView::show_effects(juce::Component& under)
     // The effects that come with Evenflow (FX-1), ahead of the plugins.
     juce::Component::SafePointer<ChainView> self(this);
     const auto own = [self, target = view_.target](juce::PopupMenu& menu) {
+        // A Stack of chains side by side (STK-1), first.
+        menu.addItem("Effect Stack", [self, target] {
+            if (self != nullptr) {
+                self->done(self->model_.add_effect_stack(target));
+            }
+        });
         for (const engine::EffectType& type : engine::effect_types()) {
             menu.addItem(juce::String(std::string(type.name)), [self, target, kind = type.kind] {
                 if (self != nullptr) {

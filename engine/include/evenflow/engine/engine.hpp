@@ -444,6 +444,8 @@ public:
     // (SIG-2). An unknown track reads silence. Call from the UI thread, one
     // thread at a time; the audio thread never waits for it.
     [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
+    // A Layer's level after its strip (STK-10), as track_level() is a track's.
+    [[nodiscard]] LevelReading layer_level(LayerId layer) noexcept;
     [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
     // What a Destination's Offsets move it to (MOD-6) at the last frame rendered,

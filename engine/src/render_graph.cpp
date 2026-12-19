@@ -71,8 +71,8 @@ namespace {
 // The sidechain of a device of `track`; null if it has no such device, or that has none.
 const Sidechain* sidechain_of(const Track& track, DeviceId listener) noexcept
 {
-    const auto device = std::ranges::find(track.devices, listener, id_of);
-    return device != track.devices.end() ? engine::sidechain_of(*device) : nullptr;
+    const Device* const device = find_device(track.devices, listener);
+    return device != nullptr ? engine::sidechain_of(*device) : nullptr;
 }
 
 const Sidechain* sidechain_of(const Project& project, const SendNode& send) noexcept
@@ -1428,6 +1428,48 @@ Overloaded(Functions...) -> Overloaded<Functions...>;
 
 } // namespace
 
+StackNode RenderGraph::stack_node(const EffectStackDevice& device, double sample_rate)
+{
+    StackNode stack;
+    stack.id = device.id;
+    stack.enabled = device.enabled;
+    stack.meter_slot_frames = LevelMeter::slot_frames_for(sample_rate);
+    for (const Layer& layer : device.layers) {
+        auto node = std::make_unique<LayerNode>();
+        node->id = layer.id;
+        const auto setting = [&](LayerSetting which, const DestinationRange& range) {
+            return destinations_.add(LayerSettingDestination{layer.id, which}, range);
+        };
+        node->volume = setting(LayerSetting::volume, DestinationRange::volume());
+        node->pan = setting(LayerSetting::pan, DestinationRange::pan());
+        node->mute = setting(LayerSetting::mute, DestinationRange::mute());
+        node->strip.follow(destinations_, node->volume, node->pan, node->mute,
+                           StripGains::Pan::balance);
+        node->gain.store(db_to_gain(layer.strip.volume_db), std::memory_order_relaxed);
+        node->pan_value.store(layer.strip.pan, std::memory_order_relaxed);
+        node->muted.store(layer.strip.mute, std::memory_order_relaxed);
+        node->solo.store(layer.strip.solo, std::memory_order_relaxed);
+        destinations_.set_base(node->volume, db_to_gain(layer.strip.volume_db));
+        destinations_.set_base(node->pan, layer.strip.pan);
+        destinations_.set_base(node->mute, layer.strip.mute ? 1.0 : 0.0);
+        stack.layers.push_back(std::move(node));
+    }
+    return stack;
+}
+
+LayerNode* RenderGraph::find_layer(LayerId id) noexcept
+{
+    if (LayerNode* const found = main_.chain.layer(id)) {
+        return found;
+    }
+    for (TrackNode& track : tracks_) {
+        if (LayerNode* const found = track.chain.layer(id)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const MidiOutputPort> midi_ports,
@@ -1550,13 +1592,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             if (owner.kind == TrackKind::midi && owner.instrument() == nullptr) {
                 return; // it has no chain
             }
-            for (const Device& device : owner.devices) {
+            for_each_device(owner.devices, [&](const Device& device) {
                 const Sidechain* const sidechain = engine::sidechain_of(device);
                 if (sidechain != nullptr && sidechain->source == track.id) {
                     listeners.push_back(
                         {.device = id_of(device), .tap = sidechain->tap, .owner = owner.id});
                 }
-            }
+            });
         };
         std::ranges::for_each(project.tracks(), add_listeners);
         add_listeners(project.main());
@@ -1612,18 +1654,20 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         const bool has_audio = track.kind != TrackKind::midi || track.instrument() != nullptr;
         // The chain, in order. Every kind of Device is compiled here: one that
         // is missing does not build.
+        // The chain that audio devices go in: the track's, or a Layer's (STK-1).
+        Chain* into = &node.chain;
         const auto add_plugin = [&](const PluginDevice& device) {
             if (has_audio) {
                 ResolvedPlugin plugin = resolved(device);
                 if (device.role == PluginRole::instrument && plugin.plugin != nullptr) {
                     node.midi_destination = MidiDestination{.instrument = plugin.plugin.get()};
                 }
-                node.chain.add(device, std::move(plugin), project.amounts(), destinations_);
+                into->add(device, std::move(plugin), project.amounts(), destinations_);
             }
         };
         const auto add_effect = [&](const EffectDevice& device) {
             if (has_audio) {
-                node.chain.add(device, sample_rate, destinations_);
+                into->add(device, sample_rate, destinations_);
             }
         };
         // It plays the track's notes in place of a plugin Instrument (CV-10).
@@ -1671,10 +1715,26 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             clock.reset_line = dynamic_line_of(device.reset_output);
             clock.run_line = dynamic_line_of(device.run_output);
         };
-        for (const Device& device : track.devices) {
-            std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock, add_effect},
-                       device);
-        }
+        const auto add_devices = [&](const auto& self, const std::vector<Device>& devices) -> void {
+            const auto add_stack = [&](const EffectStackDevice& device) {
+                Chain* const outer = into;
+                StackNode stack = stack_node(device, sample_rate);
+                for (std::size_t l = 0; l < device.layers.size(); ++l) {
+                    into = &stack.layers[l]->chain;
+                    self(self, device.layers[l].devices);
+                }
+                into = outer;
+                if (has_audio) {
+                    into->add(std::move(stack));
+                }
+            };
+            for (const Device& device : devices) {
+                std::visit(Overloaded{add_plugin, add_pitch_gate, add_cv_level, add_clock,
+                                      add_effect, add_stack},
+                           device);
+            }
+        };
+        add_devices(add_devices, track.devices);
         // The lines its devices send to, each through a lane of its own if it has a
         // delay (TRK-30).
         if (node.own_delay != 0) {
@@ -1833,13 +1893,23 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
-    for (const Device& device : project.main().devices) {
-        if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
-            main_.chain.add(*plugin, resolved(*plugin), project.amounts(), destinations_);
-        } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
-            main_.chain.add(*effect, sample_rate, destinations_);
+    const auto add_main = [&](const auto& self, const std::vector<Device>& devices,
+                              Chain& into) -> void {
+        for (const Device& device : devices) {
+            if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
+                into.add(*plugin, resolved(*plugin), project.amounts(), destinations_);
+            } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
+                into.add(*effect, sample_rate, destinations_);
+            } else if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+                StackNode node = stack_node(*stack, sample_rate);
+                for (std::size_t l = 0; l < stack->layers.size(); ++l) {
+                    self(self, stack->layers[l].devices, node.layers[l]->chain);
+                }
+                into.add(std::move(node));
+            }
         }
-    }
+    };
+    add_main(add_main, project.main().devices, main_.chain);
     // An Audio Track can come after what goes into it, so once all are compiled.
     for (TrackNode& node : tracks_) {
         node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;

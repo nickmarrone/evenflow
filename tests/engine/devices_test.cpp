@@ -74,6 +74,13 @@ EffectDevice example(std::type_identity<EffectDevice>)
     return {.effect = EffectKind::utility, .values = {3.0, 1.0, 1.0, 62.5, -4.5}, .enabled = false};
 }
 
+// Its Layers are in a test of their own (effect_stack_test.cpp): adding one gives
+// what it holds new ids.
+EffectStackDevice example(std::type_identity<EffectStackDevice>)
+{
+    return {.name = "Spread", .colour = Colour{.red = 0x20, .green = 0x40, .blue = 0x80}, .enabled = false, .layers = {}};
+}
+
 template <std::size_t... Index>
 std::vector<Device> examples(std::index_sequence<Index...>)
 {

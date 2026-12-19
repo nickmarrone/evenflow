@@ -4,6 +4,8 @@
 
 #include "setting_limits.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -58,6 +60,71 @@ private:
 
 } // namespace
 
+const Device* find_device(const std::vector<Device>& devices, DeviceId wanted) noexcept
+{
+    return find_device(const_cast<std::vector<Device>&>(devices), wanted);
+}
+
+Device* find_device(std::vector<Device>& devices, DeviceId wanted) noexcept
+{
+    std::vector<Device>* const chain = chain_holding(devices, wanted);
+    if (chain == nullptr) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find(*chain, wanted, id_of);
+    return &*found;
+}
+
+std::vector<Device>* chain_holding(std::vector<Device>& devices, DeviceId wanted) noexcept
+{
+    for (Device& device : devices) {
+        if (id_of(device) == wanted) {
+            return &devices;
+        }
+        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+            for (Layer& layer : stack->layers) {
+                if (std::vector<Device>* const found = chain_holding(layer.devices, wanted)) {
+                    return found;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+const Layer* find_layer(const std::vector<Device>& devices, LayerId wanted) noexcept
+{
+    return find_layer(const_cast<std::vector<Device>&>(devices), wanted);
+}
+
+Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept
+{
+    EffectStackDevice* const stack = stack_holding(devices, wanted);
+    if (stack == nullptr) {
+        return nullptr;
+    }
+    return &*std::ranges::find(stack->layers, wanted, &Layer::id);
+}
+
+EffectStackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) noexcept
+{
+    for (Device& device : devices) {
+        auto* const stack = std::get_if<EffectStackDevice>(&device);
+        if (stack == nullptr) {
+            continue;
+        }
+        for (Layer& layer : stack->layers) {
+            if (layer.id == wanted) {
+                return stack;
+            }
+            if (EffectStackDevice* const found = stack_holding(layer.devices, wanted)) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
 DeviceId id_of(const Device& device) noexcept
 {
     return std::visit([](const auto& kind) { return kind.id; }, device);
@@ -106,6 +173,28 @@ void check_settings(const Device& device)
         throw std::invalid_argument("Project: the " + std::string(effect_type(effect->effect).name)
                                     + " has no sidechain");
     }
+    const auto* const stack = std::get_if<EffectStackDevice>(&device);
+    if (stack == nullptr) {
+        return;
+    }
+    for (const Layer& layer : stack->layers) {
+        const MixerStrip& strip = layer.strip;
+        if (std::isnan(strip.volume_db) || strip.volume_db > MixerStrip::max_volume_db) {
+            throw std::invalid_argument("Project: a Layer's volume is at most +6 dB");
+        }
+        if (!(strip.pan >= MixerStrip::min_pan && strip.pan <= MixerStrip::max_pan)) {
+            throw std::invalid_argument("Project: a Layer's pan is from -1 to +1");
+        }
+        if (strip.solo_safe) {
+            throw std::invalid_argument("Project: a Layer is never solo safe");
+        }
+        for (const Device& inner : layer.devices) {
+            if (takes_instrument_position(inner)) {
+                throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+            }
+            check_settings(inner);
+        }
+    }
 }
 
 std::size_t extra_bytes_of(const Device& device) noexcept
@@ -114,6 +203,15 @@ std::size_t extra_bytes_of(const Device& device) noexcept
     std::visit(
         [&held](const auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, held); },
         device);
+    if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        held.bytes += stack->layers.capacity() * sizeof(Layer);
+        for (const Layer& layer : stack->layers) {
+            held.bytes += layer.name.capacity() + 1 + layer.devices.capacity() * sizeof(Device);
+            for (const Device& inner : layer.devices) {
+                held.bytes += extra_bytes_of(inner);
+            }
+        }
+    }
     return held.bytes;
 }
 

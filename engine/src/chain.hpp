@@ -34,11 +34,20 @@
 //
 // With an Instrument, the chain has the notes on their way to it (PLG-24), and gives
 // them to its Sandbox with the block or drops them.
+//
+// An Effect Stack (STK-1) is an item of the chain whose Layers are chains of their own
+// (StackNode). When its turn comes, each Layer is begun on a copy of the sound, and
+// the chain's further calls of send_next() hand on to the Layers until none has more
+// to send; then each Layer finishes, is delayed to line up with the latest of them
+// (STK-4, LAT-4), goes through its strip (STK-10), and the sum is the sound the chain
+// goes on with. So the Layers' Sandboxes work in the same rounds as each other's, and
+// a Layer that cannot play is silent alone.
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/plugin_parameters.hpp>
@@ -50,7 +59,9 @@
 #include "effect_node.hpp"
 #include "side_input.hpp"
 #include "instrument_notes.hpp"
+#include "strip_gains.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -82,6 +93,26 @@ struct ChainBlock {
     DeviceId listened{};
 };
 
+struct LayerNode;
+
+// An Effect Stack in a chain (STK-1, STK-3): its Layers, each with a chain of its own.
+struct StackNode {
+    DeviceId id{};
+    // Switched off (TRK-3), what reaches it goes on unchanged, as past a plugin that is
+    // switched off: it counts as reporting its latency all the same.
+    bool enabled = true;
+    std::vector<std::unique_ptr<LayerNode>> layers;
+    // How many frames make a slot of the Layers' meters (LevelMeter).
+    std::size_t meter_slot_frames = 1;
+    // Its Layers are in the rounds of the block being played.
+    bool active = false;
+
+    StackNode();
+    StackNode(StackNode&&) noexcept;
+    StackNode& operator=(StackNode&&) noexcept;
+    ~StackNode();
+};
+
 class Chain {
 public:
     // ---- UI thread, to compile it ---------------------------------------------
@@ -91,6 +122,8 @@ public:
     void add(const PluginDevice& device, ResolvedPlugin resolved,
              const std::vector<ModulationAmount>& amounts, DestinationValues& destinations);
     void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations);
+    // Its Layers' chains are complete: each is lined up here with the latest of them.
+    void add(StackNode stack);
     // Has it keep what one of its plugins puts out on a further output (PLG-60), for
     // further_output(), once the plugin is added. Nothing if it has no such plugin.
     void take(PluginOutput output);
@@ -118,8 +151,10 @@ public:
 
     // ---- UI thread, at any time -----------------------------------------------
 
-    // Sets its effects as the track's of the same ids are.
+    // Sets its effects as the track's of the same ids are, and its Layers' strips.
     void set(const Track& track) noexcept;
+    // The Layer with that id, in a Stack of it at any depth; null if it has none.
+    [[nodiscard]] LayerNode* layer(LayerId layer) noexcept;
     // The kind of one of its effects that come with Evenflow; null if it has none
     // with that id.
     [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
@@ -250,7 +285,7 @@ private:
             return !skipped() && hosted == nullptr;
         }
     };
-    using Entry = std::variant<Plugin, EffectNode>;
+    using Entry = std::variant<Plugin, EffectNode, StackNode>;
     // Where it is in a block.
     enum class State : std::uint8_t {
         idle,    // not in one
@@ -267,8 +302,28 @@ private:
     void send_side(const HostedPlugin& hosted, SideInput& side, bool listened) noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] bool has_missing() const noexcept EVENFLOW_REALTIME;
-    // The first plugin from entry `from` on that runs: entries_.size() if none does.
+    // The first plugin from entry `from` on that runs, or Stack that needs rounds:
+    // entries_.size() if there is none.
     [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static bool needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // Begins its Layers on the block's sound; silent if the chain is.
+    void begin_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // Hands on to the Layers that have more to send. Whether any sent or has more.
+    [[nodiscard]] bool send_to_layers(StackNode& stack, BlockSandboxes& sandboxes) noexcept
+        EVENFLOW_REALTIME;
+    // Finishes its Layers and puts their sum in the block's sound.
+    void end_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // Runs it within the call, its Layers needing no rounds.
+    void run_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // What the Stack adds to the latency of the sound: what its latest Layer reports,
+    // or with `running` nothing while it is switched off.
+    [[nodiscard]] static std::size_t latency_of(const StackNode& stack, bool running) noexcept;
+    // Whether the chain or a Layer in it, at any depth, has this Device.
+    [[nodiscard]] bool holds(DeviceId device) const noexcept;
+    // Its plugins, and those of its Layers, are no longer its to run.
+    void retire() noexcept EVENFLOW_REALTIME;
+    // Its effects, and those of its Layers, come in as new ones do.
+    void come_in() noexcept EVENFLOW_REALTIME;
     // Puts the block's sound through our effects from place_ up to entry `end`, which
     // is the next place.
     void run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME;
@@ -298,6 +353,34 @@ private:
     const Sandbox* in_ = nullptr;        // which Sandbox the last call sent to
     const HostedPlugin* instrument_ = nullptr; // the Instrument, if it sent to that
     SideInput* heard_ = nullptr; // what tail_ listens to, while that is heard
+    bool notes_sent_ = false;    // the Instrument was sent the notes
+    bool sent_ = false;          // the last call of send_next() sent a run, here or in a Layer
+};
+
+// A Layer of a Stack (STK-4, STK-10): its chain, and its strip after it.
+struct LayerNode {
+    LayerId id{};
+    Chain chain;
+    DestinationValues::Index volume = 0;
+    DestinationValues::Index pan = 0;
+    DestinationValues::Index mute = 0;
+    StripGains strip;
+    // Set by the UI thread at any time (Chain::set()).
+    std::atomic<double> gain{1.0};
+    std::atomic<double> pan_value{0.0};
+    std::atomic<bool> muted{false};
+    std::atomic<bool> solo{false};
+    // Delays it to line up with the Layer of the Stack whose sound is latest.
+    DelayLine<2> align;
+    // What goes through it in a block.
+    std::vector<double> left;
+    std::vector<double> right;
+    // It has more to send in the block's rounds.
+    bool more = false;
+    // Its level after its strip (STK-10), measured by the audio thread and published for
+    // the UI after each block.
+    LevelMeter meter;
+    PublishedLevel level;
 };
 
 } // namespace evenflow::engine

@@ -306,6 +306,22 @@ private:
     Value& entry_;
 };
 
+void add_chain(Value& value, const std::vector<Device>& devices);
+
+// A track's or a Layer's volume, pan, mute and solo.
+void add_strip(Value& value, const MixerStrip& strip)
+{
+    Value& mixer = value.add("mixer", Value::object(true));
+    mixer.add("volume_db", decibels_value(strip.volume_db));
+    mixer.add("pan", Value::number(strip.pan));
+    mixer.add("mute", Value::boolean(strip.mute));
+    mixer.add("solo", Value::boolean(strip.solo));
+    // Only when it is (MIX-13).
+    if (strip.solo_safe) {
+        mixer.add("solo_safe", Value::boolean(true));
+    }
+}
+
 void fill_device(Value& entry, const Device& device)
 {
     entry.add("id", id_value(id_of(device)));
@@ -317,6 +333,23 @@ void fill_device(Value& entry, const Device& device)
             Kind::describe(kind, writer);
         },
         device);
+    // An Effect Stack's colour, only when it has one, and its Layers (STK-1, STK-3).
+    if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        if (stack->colour) {
+            entry.add("colour", colour_value(stack->colour));
+        }
+        Value& layers = entry.add("layers", Value::array());
+        for (const Layer& layer : stack->layers) {
+            Value& value = layers.push(Value::object(true));
+            value.add("id", id_value(layer.id));
+            value.add("name", Value::string(layer.name));
+            if (layer.colour) {
+                value.add("colour", colour_value(layer.colour));
+            }
+            add_strip(value, layer.strip);
+            add_chain(value, layer.devices);
+        }
+    }
 }
 
 constexpr MidiMonitor monitor_kinds[] = {MidiMonitor::automatic, MidiMonitor::on,
@@ -431,6 +464,22 @@ void add_fields(Value& value, const Project& project, const ModulatorSettingDest
     value.add("setting", Value::string(std::string(settings[set.setting].key)));
 }
 
+constexpr std::pair<LayerSetting, std::string_view> layer_setting_words[] = {
+    {LayerSetting::volume, "volume"},
+    {LayerSetting::pan, "pan"},
+    {LayerSetting::mute, "mute"},
+};
+
+void add_fields(Value& value, const Project&, const LayerSettingDestination& set)
+{
+    value.add("layer", id_value(set.layer));
+    for (const auto& [setting, word] : layer_setting_words) {
+        if (setting == set.setting) {
+            value.add("setting", Value::string(std::string(word)));
+        }
+    }
+}
+
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
                      const ModulationDestination& destination)
@@ -499,15 +548,7 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     }
     value.add("name", Value::string(track.name));
     value.add("colour", colour_value(track.colour));
-    Value& mixer = value.add("mixer", Value::object(true));
-    mixer.add("volume_db", decibels_value(track.mixer.volume_db));
-    mixer.add("pan", Value::number(track.mixer.pan));
-    mixer.add("mute", Value::boolean(track.mixer.mute));
-    mixer.add("solo", Value::boolean(track.mixer.solo));
-    // Only when it is (MIX-13).
-    if (track.mixer.solo_safe) {
-        mixer.add("solo_safe", Value::boolean(true));
-    }
+    add_strip(value, track.mixer);
     add_chain(value, track.devices);
     // A MIDI Track's output, only when it has one (TRK-12).
     if (track.midi_output) {
@@ -1352,14 +1393,28 @@ private:
                 }
             }
         }
-        const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
+        // In Layers too, to any depth.
+        const auto check_chain = [&](const auto& self, const Value& chain,
+                                     const std::vector<Device>& devices) -> void {
+            // An older document has no "chain", and none of these.
+            const auto entry = [&](std::size_t n) -> const Value& {
+                return array(chain, "chain")[n];
+            };
             for (std::size_t n = 0; n < devices.size(); ++n) {
                 const Sidechain* const sidechain = sidechain_of(devices[n]);
                 if (sidechain != nullptr && sidechain->source) {
-                    (void)known(member(member(array(chain, "chain")[n], "sidechain"), "source"),
+                    (void)known(member(member(entry(n), "sidechain"), "source"),
                                 *sidechain->source);
                 }
+                if (const auto* const stack = std::get_if<EffectStackDevice>(&devices[n])) {
+                    for (std::size_t l = 0; l < stack->layers.size(); ++l) {
+                        self(self, array(entry(n), "layers")[l], stack->layers[l].devices);
+                    }
+                }
             }
+        };
+        const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
+            check_chain(check_chain, chain, devices);
         };
         check_sidechains(member(root, "main"), project.main_.devices);
         for (std::size_t n = 0; n < values.size(); ++n) {
@@ -1420,20 +1475,8 @@ private:
         track.name = text(value, "name");
         track.colour = colour(value, "colour");
 
-        const Value& mixer = member(value, "mixer");
-        track.mixer.volume_db = decibels(mixer, "volume_db", MixerStrip::max_volume_db);
-        track.mixer.pan = number(mixer, "pan");
-        if (!(track.mixer.pan >= MixerStrip::min_pan && track.mixer.pan <= MixerStrip::max_pan)) {
-            invalid(member(mixer, "pan"), "a pan is from -1 to 1");
-        }
-        track.mixer.mute = boolean(mixer, "mute");
-        track.mixer.solo = boolean(mixer, "solo");
-        if (mixer.find("solo_safe") != nullptr) {
-            track.mixer.solo_safe = boolean(mixer, "solo_safe");
-            if (track.mixer.solo_safe && track.kind != TrackKind::return_track) {
-                invalid(member(mixer, "solo_safe"), "only a Return is solo safe");
-            }
-        }
+        track.mixer = read_strip(value, track.kind == TrackKind::return_track,
+                                 "only a Return is solo safe");
 
         read_devices(value, track, ids);
 
@@ -1576,34 +1619,85 @@ private:
         return track;
     }
 
+    // The "mixer" of a track or a Layer.
+    static MixerStrip read_strip(const Value& value, bool solo_safe_allowed,
+                                 const char* solo_safe_refusal)
+    {
+        MixerStrip strip;
+        const Value& mixer = member(value, "mixer");
+        strip.volume_db = decibels(mixer, "volume_db", MixerStrip::max_volume_db);
+        strip.pan = number(mixer, "pan");
+        if (!(strip.pan >= MixerStrip::min_pan && strip.pan <= MixerStrip::max_pan)) {
+            invalid(member(mixer, "pan"), "a pan is from -1 to 1");
+        }
+        strip.mute = boolean(mixer, "mute");
+        strip.solo = boolean(mixer, "solo");
+        if (mixer.find("solo_safe") != nullptr) {
+            strip.solo_safe = boolean(mixer, "solo_safe");
+            if (strip.solo_safe && !solo_safe_allowed) {
+                invalid(member(mixer, "solo_safe"), solo_safe_refusal);
+            }
+        }
+        return strip;
+    }
+
+    // One Device of a track's chain, or of a Layer's when `in_layer`, put at the end
+    // of `chain`.
+    static void read_device(const Value& entry, Device device, const Track& track,
+                            std::vector<Device>& chain, bool in_layer, Ids& ids)
+    {
+        set_id(device, DeviceId{ids.take(entry)});
+        const SettingReader reader(entry);
+        std::visit(
+            [&reader](auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, reader); },
+            device);
+        if (takes_instrument_position(device)) {
+            if (in_layer) {
+                invalid(entry, "an Effect Stack holds no Instrument");
+            }
+            if (track.kind != TrackKind::midi || track.id == main_track) {
+                invalid(entry, "only a MIDI Track has an Instrument");
+            }
+            if (!chain.empty()) {
+                invalid(entry, "a track has one Instrument, first in its chain");
+            }
+        }
+        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+            if (entry.find("colour") != nullptr) {
+                stack->colour = colour(entry, "colour");
+            }
+            for (const Value& value : array(entry, "layers")) {
+                Layer layer{.id = LayerId{ids.take(value)}, .name = text(value, "name")};
+                if (value.find("colour") != nullptr) {
+                    layer.colour = colour(value, "colour");
+                }
+                layer.strip = read_strip(value, false, "a Layer is not solo safe");
+                if (value.find("chain") != nullptr) {
+                    for (const Value& inner : array(value, "chain")) {
+                        read_device(inner, blank_device(inner, text(inner, "kind")), track,
+                                    layer.devices, true, ids);
+                    }
+                }
+                stack->layers.push_back(std::move(layer));
+            }
+        }
+        // After what a Stack holds is read: whether it is an audio effect depends on it.
+        if (track.id == main_track && !is_audio_effect(device)) {
+            invalid(entry, "only audio effects go on Main");
+        }
+        if (sums_tracks(track.kind) && !is_audio_effect(device)) {
+            invalid(entry, "only audio effects go on a Group or a Return");
+        }
+        chain.push_back(std::move(device));
+    }
+
     // The Devices of a track, or of Main. Each kind had a key of its own before the chain had
     // one: "instrument", "pitch_gate", "plugin_effects", "cv_levels" and
     // "clocks" are still read, and never written.
     static void read_devices(const Value& value, Track& track, Ids& ids)
     {
         const auto add = [&track, &ids](const Value& entry, Device device) {
-            set_id(device, DeviceId{ids.take(entry)});
-            const SettingReader reader(entry);
-            std::visit(
-                [&reader](auto& kind) {
-                    std::remove_cvref_t<decltype(kind)>::describe(kind, reader);
-                },
-                device);
-            if (track.id == main_track && !is_audio_effect(device)) {
-                invalid(entry, "only audio effects go on Main");
-            }
-            if (sums_tracks(track.kind) && !is_audio_effect(device)) {
-                invalid(entry, "only audio effects go on a Group or a Return");
-            }
-            if (takes_instrument_position(device)) {
-                if (track.kind != TrackKind::midi) {
-                    invalid(entry, "only a MIDI Track has an Instrument");
-                }
-                if (!track.devices.empty()) {
-                    invalid(entry, "a track has one Instrument, first in its chain");
-                }
-            }
-            track.devices.push_back(std::move(device));
+            read_device(entry, std::move(device), track, track.devices, false, ids);
         };
         const auto add_list = [&value, &add](std::string_view key, const Device& blank) {
             if (value.find(key) != nullptr) {
@@ -1772,6 +1866,18 @@ private:
                                              std::type_identity<VoicePitchDestination>)
     {
         return {DeviceId{whole_number(value, "device")}, read_voice(value)};
+    }
+    // A Layer's volume, pan or mute (STK-10).
+    static LayerSettingDestination read_fields(const Value& value, const Project&,
+                                               std::type_identity<LayerSettingDestination>)
+    {
+        const std::string& word = text(value, "setting");
+        for (const auto& [setting, name] : layer_setting_words) {
+            if (name == word) {
+                return {.layer = LayerId{whole_number(value, "layer")}, .setting = setting};
+            }
+        }
+        invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
     }
     // A setting of a Modulator (MOD-19), by its key in its kind's table.
     static ModulatorSettingDestination read_fields(
