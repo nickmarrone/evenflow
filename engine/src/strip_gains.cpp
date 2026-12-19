@@ -18,8 +18,10 @@ double let_through(const DestinationBlock& mute, std::size_t frame,
 } // namespace
 
 void StripGains::follow(const DestinationValues& values, DestinationValues::Index volume,
-                        DestinationValues::Index pan, DestinationValues::Index mute) noexcept
+                        DestinationValues::Index pan, DestinationValues::Index mute,
+                        Pan pan_kind) noexcept
 {
+    pan_kind_ = pan_kind;
     values_ = &values;
     volume_ = volume;
     pan_ = pan;
@@ -63,7 +65,7 @@ void StripGains::work_out(std::size_t frames, const Hearing& hearing) noexcept E
     steady_.audible = audible_.value();
     if (!audible_moves_ && volume.steady && pan.steady) {
         state_ = State::steady;
-        const PanGains sides = pan_gains(pan.value);
+        const PanGains sides = sides_of(pan.value);
         steady_.left = sides.left * volume.value;
         steady_.right = sides.right * volume.value;
         return;
@@ -75,12 +77,12 @@ void StripGains::work_out(std::size_t frames, const Hearing& hearing) noexcept E
     double* const lefts = lefts_.data();
     double* const rights = rights_.data();
     if (pan.steady) {
-        const PanGains sides = pan_gains(pan.value);
+        const PanGains sides = sides_of(pan.value);
         std::fill_n(lefts, frames, sides.left);
         std::fill_n(rights, frames, sides.right);
     } else {
         for (std::size_t n = 0; n < frames; ++n) {
-            const PanGains sides = pan_gains(pan.values[n]);
+            const PanGains sides = sides_of(pan.values[n]);
             lefts[n] = sides.left;
             rights[n] = sides.right;
         }

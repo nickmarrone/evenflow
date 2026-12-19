@@ -44,6 +44,7 @@ struct DestinationReach {
 struct DestinationCopies {
     std::span<const std::pair<TrackId, TrackId>> tracks{};
     std::span<const std::pair<DeviceId, DeviceId>> devices{};
+    std::span<const std::pair<LayerId, LayerId>> layers{};
     std::span<const std::pair<AmountId, AmountId>> amounts{};
     std::span<const std::pair<ModulatorId, ModulatorId>> modulators{};
 };

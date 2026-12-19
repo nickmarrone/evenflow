@@ -679,16 +679,18 @@ namespace {
 template <typename Devices>
 bool latency_setting_changed_in(const Devices& before, const Devices& after)
 {
-    for (const Device& old_device : before) {
+    // Those in Stacks too, at any depth.
+    bool changed = false;
+    for_each_device(before, [&](const Device& old_device) {
         const auto* const old_effect = std::get_if<EffectDevice>(&old_device);
-        if (old_effect == nullptr) {
-            continue;
+        if (old_effect == nullptr || changed) {
+            return;
         }
-        const auto found = std::ranges::find(after, old_effect->id, id_of);
+        const Device* const found = find_device(after, old_effect->id);
         const auto* const new_effect =
-            found != after.end() ? std::get_if<EffectDevice>(&*found) : nullptr;
+            found != nullptr ? std::get_if<EffectDevice>(found) : nullptr;
         if (new_effect == nullptr || new_effect->effect != old_effect->effect) {
-            continue;
+            return;
         }
         const std::span<const EffectSetting> settings =
             effect_type(old_effect->effect).settings;
@@ -696,11 +698,11 @@ bool latency_setting_changed_in(const Devices& before, const Devices& after)
                                    && n < new_effect->values.size();
              ++n) {
             if (!settings[n].modulated && old_effect->values[n] != new_effect->values[n]) {
-                return true;
+                changed = true;
             }
         }
-    }
-    return false;
+    });
+    return changed;
 }
 
 bool latency_setting_changed(const Project& before, const Project& after)
@@ -805,6 +807,13 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
         playback.pending = ClipId{pending};
     }
     return playback;
+}
+
+LevelReading Engine::layer_level(LayerId layer) noexcept
+{
+    RenderGraph* graph = graphs_.seen_playing();
+    LayerNode* node = graph != nullptr ? graph->find_layer(layer) : nullptr;
+    return node != nullptr ? node->level.read() : LevelReading{};
 }
 
 LevelReading Engine::track_level(TrackId track) noexcept

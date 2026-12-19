@@ -915,6 +915,8 @@ public:
                     std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
+    // A Layer of a Stack on any track or Main; null if none has it.
+    [[nodiscard]] LayerNode* find_layer(LayerId id) noexcept;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;
 
     // Audio thread, as this graph replaces `previous`: each track found in
@@ -927,6 +929,8 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // A Stack's node, with its Layers' strips and empty chains for their devices.
+    [[nodiscard]] StackNode stack_node(const EffectStackDevice& device, double sample_rate);
     // Its effect of Evenflow's own with that id, in any chain; null if none.
     [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
 

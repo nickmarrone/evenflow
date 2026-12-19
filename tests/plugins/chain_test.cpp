@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include <evenflow/engine/modulation.hpp>
+
 using Catch::Approx;
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
@@ -90,6 +92,32 @@ struct Held {
         device.values[setting] = value;
         device.enabled = enabled;
         chain.add(device, rate, values);
+        return *this;
+    }
+    // An Effect Stack with a Layer for each list of plugins (STK-4): an empty list is an
+    // empty Layer.
+    Held& stack(std::vector<std::vector<ResolvedPlugin>> layers)
+    {
+        StackNode node;
+        node.id = DeviceId{++last_id};
+        for (std::vector<ResolvedPlugin>& plugins : layers) {
+            auto layer = std::make_unique<LayerNode>();
+            layer->id = LayerId{++last_id};
+            const auto setting = [&](LayerSetting which, const DestinationRange& range) {
+                return values.add(LayerSettingDestination{layer->id, which}, range);
+            };
+            layer->volume = setting(LayerSetting::volume, DestinationRange::volume());
+            layer->pan = setting(LayerSetting::pan, DestinationRange::pan());
+            layer->mute = setting(LayerSetting::mute, DestinationRange::mute());
+            layer->strip.follow(values, layer->volume, layer->pan, layer->mute,
+                                StripGains::Pan::balance);
+            for (ResolvedPlugin& plugin : plugins) {
+                layer->chain.add(PluginDevice{.id = DeviceId{++last_id}}, std::move(plugin), {},
+                                 values);
+            }
+            node.layers.push_back(std::move(layer));
+        }
+        chain.add(std::move(node));
         return *this;
     }
     Held& swap_sides() { return effect(UtilitySetting::sides, UtilitySides::swapped); }
@@ -455,4 +483,73 @@ TEST_CASE("A chain that is reset forgets what its plugins heard",
     }
     CHECK(tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "reset").size() == 2);
     CHECK_FALSE(held.chain.take_broken());
+}
+
+TEST_CASE("The Layers of a Stack play side by side, in the same rounds, and are summed",
+          "[engine][STK-4][STK-5][test_plugins][TEST-5]")
+{
+    Rig rig;
+    Held held;
+    std::vector<std::vector<ResolvedPlugin>> layers(3);
+    layers[0].push_back({.plugin = rig.load(0, half_db)});
+    layers[1].push_back({.plugin = rig.load(1)});
+    const auto after = rig.load(0);
+    held.stack(std::move(layers)).plugin({.plugin = after}).flip_left();
+    held.ready();
+    std::size_t rounds = 0;
+    // 0.25 + 0.5 + the empty Layer's 0.5.
+    check_sides(play(rig, held, {0.5, 0.5}, &rounds), {-1.25, 1.25});
+    CHECK(Rig::given(*after)[1] == Approx(1.25));
+    // The Layers' plugins in one round, the one after them in the next.
+    CHECK(rounds == 2);
+}
+
+TEST_CASE("A Stack after a plugin is given what it makes, and one before none",
+          "[engine][STK-4][test_plugins][TEST-5]")
+{
+    Rig rig;
+    Held held;
+    std::vector<std::vector<ResolvedPlugin>> layers(2);
+    held.plugin({.plugin = rig.load(0, half_db)}).stack(std::move(layers));
+    held.ready();
+    check_sides(play(rig, held, {0.5, 0.5}), {0.5, 0.5});
+}
+
+TEST_CASE("A Layer whose Sandbox is late is silent, and the others of its Stack play on",
+          "[engine][STK-4][PLG-12][test_plugins][TEST-5]")
+{
+    Rig rig;
+    Held held;
+    std::vector<std::vector<ResolvedPlugin>> layers(2);
+    layers[0].push_back({.plugin = rig.load(0, half_db)});
+    layers[1].push_back({.plugin = rig.load(1)});
+    held.stack(std::move(layers));
+    held.ready();
+    check_sides(play(rig, held, {0.5, 0.5}), {0.75, 0.75});
+
+    rig.sandboxes.begin_block(frames);
+    held.begin({0.5, 0.5});
+    CHECK(round_of(rig, {&held}));
+    held.chain.late(*rig.boxes[0]);
+    (void)round_of(rig, {&held});
+    check_sides(held.finish(), {0.5, 0.5});
+    // And it plays again in the next.
+    check_sides(play(rig, held, {0.5, 0.5}), {0.75, 0.75});
+}
+
+TEST_CASE("A plugin that crashed silences its own Layer, and nothing else",
+          "[engine][STK-4][PLG-12][test_plugins][TEST-5]")
+{
+    Rig rig;
+    Held held;
+    std::vector<std::vector<ResolvedPlugin>> layers(3);
+    layers[0].push_back({.plugin = nullptr, .crashed = true});
+    layers[0].push_back({.plugin = rig.load(0)}); // after it: silence
+    layers[1].push_back({.plugin = rig.load(1, half_db)});
+    const auto after = rig.load(0);
+    held.stack(std::move(layers)).plugin({.plugin = after});
+    held.ready();
+    // The empty Layer's 0.5 and the other's 0.25.
+    check_sides(play(rig, held, {0.5, 0.5}), {0.75, 0.75});
+    CHECK(Rig::given(*after)[0] == Approx(0.75));
 }

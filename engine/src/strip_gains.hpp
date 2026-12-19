@@ -41,8 +41,11 @@ public:
     };
 
     // UI thread, when compiling: the Destinations that they follow.
+    // A track's pan follows the pan law (MIX-2), a Layer's is a balance (STK-10).
+    enum class Pan : std::uint8_t { law, balance };
     void follow(const DestinationValues& values, DestinationValues::Index volume,
-                DestinationValues::Index pan, DestinationValues::Index mute) noexcept;
+                DestinationValues::Index pan, DestinationValues::Index mute,
+                Pan pan_kind = Pan::law) noexcept;
     void reserve_block(std::size_t frames);
 
     // Audio thread, in each block once the DestinationValues have run: works out the
@@ -94,6 +97,12 @@ private:
     DestinationValues::Index volume_ = 0;
     DestinationValues::Index pan_ = 0;
     DestinationValues::Index mute_ = 0;
+    Pan pan_kind_ = Pan::law;
+
+    [[nodiscard]] PanGains sides_of(double pan) const noexcept EVENFLOW_REALTIME
+    {
+        return pan_kind_ == Pan::balance ? balance_gains(pan) : pan_gains(pan);
+    }
 
     // 1 while the track is heard, 0 while it is not.
     GainRamp audible_;

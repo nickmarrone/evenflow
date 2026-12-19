@@ -478,6 +478,62 @@ struct Entry<ModulatorSettingDestination> {
     }
 };
 
+template <>
+struct Entry<LayerSettingDestination> {
+    static constexpr std::string_view key = "layer";
+
+    static bool exists(const Project& project, const LayerSettingDestination& set) noexcept
+    {
+        return project.layer(set.layer) != nullptr;
+    }
+
+    static std::optional<LayerSettingDestination> copied(const LayerSettingDestination& set,
+                                                         const DestinationCopies& copies)
+    {
+        const auto layer = copy_of(copies.layers, set.layer);
+        return layer ? std::optional<LayerSettingDestination>(
+                           LayerSettingDestination{.layer = *layer, .setting = set.setting})
+                     : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const LayerSettingDestination& set) noexcept
+    {
+        return set.setting == LayerSetting::volume;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const LayerSettingDestination& set,
+                                              double end)
+    {
+        switch (set.setting) {
+        case LayerSetting::volume:
+            return unless(end <= MixerStrip::max_volume_db, "a volume is at most +6 dB");
+        case LayerSetting::pan:
+            return unless(end >= MixerStrip::min_pan && end <= MixerStrip::max_pan,
+                          "a pan is from -1 to +1");
+        case LayerSetting::mute: break;
+        }
+        return unless(end >= 0.0 && end <= 1.0, "a mute's range is within 0 and 1");
+    }
+
+    // A louder volume as the loudest, as a track's; a pan or a mute never comes near.
+    static double kept(double end) noexcept { return std::min(end, MixerStrip::max_volume_db); }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const LayerSettingDestination& set)
+    {
+        const Layer* const layer = project.layer(set.layer);
+        const MixerStrip strip = layer != nullptr ? layer->strip : MixerStrip{};
+        switch (set.setting) {
+        case LayerSetting::volume:
+            return DestinationReach{DestinationRange::volume(), strip.volume_db};
+        case LayerSetting::pan: return DestinationReach{DestinationRange::pan(), strip.pan};
+        case LayerSetting::mute: break;
+        }
+        return DestinationReach{DestinationRange::mute(), strip.mute ? 1.0 : 0.0};
+    }
+};
+
 template <typename Kind>
 using EntryOf = Entry<std::remove_cvref_t<Kind>>;
 

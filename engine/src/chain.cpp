@@ -8,6 +8,11 @@
 
 namespace evenflow::engine {
 
+StackNode::StackNode() = default;
+StackNode::StackNode(StackNode&&) noexcept = default;
+StackNode& StackNode::operator=(StackNode&&) noexcept = default;
+StackNode::~StackNode() = default;
+
 void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
                 const std::vector<ModulationAmount>& amounts, DestinationValues& destinations)
 {
@@ -36,6 +41,57 @@ void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
 void Chain::add(const EffectDevice& device, double sample_rate, DestinationValues& destinations)
 {
     entries_.emplace_back(std::in_place_type<EffectNode>, device, sample_rate, destinations);
+}
+
+void Chain::add(StackNode stack)
+{
+    const std::size_t latest = latency_of(stack, false);
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        layer->align.prepare(latest - layer->chain.running_latency());
+    }
+    entries_.emplace_back(std::move(stack));
+}
+
+std::size_t Chain::latency_of(const StackNode& stack, bool running) noexcept
+{
+    if (running && !stack.enabled) {
+        return 0;
+    }
+    std::size_t latest = 0;
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        latest = std::max(latest, layer->chain.reported_latency());
+    }
+    return latest;
+}
+
+bool Chain::holds(DeviceId device) const noexcept
+{
+    return std::ranges::any_of(entries_, [device](const Entry& entry) {
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return id_of(entry) == device
+               || (stack != nullptr
+                   && std::ranges::any_of(stack->layers,
+                                          [device](const std::unique_ptr<LayerNode>& layer) {
+                                              return layer->chain.holds(device);
+                                          }));
+    });
+}
+
+LayerNode* Chain::layer(LayerId wanted) noexcept
+{
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (layer->id == wanted) {
+                    return layer.get();
+                }
+                if (LayerNode* const found = layer->chain.layer(wanted)) {
+                    return found;
+                }
+            }
+        }
+    }
+    return nullptr;
 }
 
 void Chain::take(PluginOutput output)
@@ -76,6 +132,13 @@ void Chain::reserve_block(std::size_t frames)
                 plugin->side->left.assign(frames, 0.0);
                 plugin->side->right.assign(frames, 0.0);
             }
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.reserve_block(frames);
+                layer->left.assign(frames, 0.0);
+                layer->right.assign(frames, 0.0);
+                layer->strip.reserve_block(frames);
+            }
         }
     }
 }
@@ -88,6 +151,8 @@ std::size_t Chain::reported_latency() const noexcept
             frames += plugin->latency;
         } else if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
             frames += effect->latency();
+        } else {
+            frames += latency_of(std::get<StackNode>(entry), false);
         }
     }
     return frames;
@@ -103,6 +168,8 @@ std::size_t Chain::running_latency() const noexcept
             // An effect of Evenflow's own delays its pass-through while switched
             // off too (TRK-3, FX-7).
             frames += effect->latency();
+        } else {
+            frames += latency_of(std::get<StackNode>(entry), true);
         }
     }
     return frames;
@@ -164,6 +231,23 @@ std::size_t Chain::latency_to(DeviceId device, bool running, bool inclusive) con
             if (plugin->id == device) {
                 break;
             }
+        } else {
+            const auto& stack = std::get<StackNode>(entry);
+            if (stack.id == device && !inclusive) {
+                break;
+            }
+            // Within one of its Layers: up to it there.
+            const auto in = std::ranges::find_if(
+                stack.layers, [device](const std::unique_ptr<LayerNode>& layer) {
+                    return layer->chain.holds(device);
+                });
+            if (in != stack.layers.end()) {
+                return frames + (*in)->chain.latency_to(device, running, inclusive);
+            }
+            frames += latency_of(stack, running);
+            if (stack.id == device) {
+                break;
+            }
         }
     }
     return frames;
@@ -184,6 +268,17 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late) cons
                 destinations.set_lateness(parameter.destination, late);
             }
             late += plugin->runs() ? plugin->latency : 0;
+        } else {
+            const auto& stack = std::get<StackNode>(entry);
+            // A Layer's strip is where the Layers are lined up.
+            const std::size_t lined_up = late + latency_of(stack, false);
+            for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+                layer->chain.set_lateness(destinations, late);
+                for (const auto setting : {layer->volume, layer->pan, layer->mute}) {
+                    destinations.set_lateness(setting, lined_up);
+                }
+            }
+            late += latency_of(stack, true);
         }
     }
 }
@@ -201,6 +296,13 @@ void Chain::set_use(DestinationValues& destinations, DestinationUse use) const
             for (const PluginParameters::Modulated& parameter : plugin->modulated) {
                 destinations.set_use(parameter.destination, use);
             }
+        } else {
+            for (const std::unique_ptr<LayerNode>& layer : std::get<StackNode>(entry).layers) {
+                layer->chain.set_use(destinations, use);
+                for (const auto setting : {layer->volume, layer->pan, layer->mute}) {
+                    destinations.set_use(setting, use);
+                }
+            }
         }
     }
 }
@@ -212,19 +314,25 @@ void Chain::set(const Track& track) noexcept
             if (const auto* const device = track.device<EffectDevice>(effect->id)) {
                 effect->set(*device);
             }
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.set(track);
+                if (const Layer* const set = find_layer(track.devices, layer->id)) {
+                    layer->gain.store(db_to_gain(set->strip.volume_db), std::memory_order_relaxed);
+                    layer->pan_value.store(set->strip.pan, std::memory_order_relaxed);
+                    layer->muted.store(set->strip.mute, std::memory_order_relaxed);
+                    layer->solo.store(set->strip.solo, std::memory_order_relaxed);
+                }
+            }
         }
     }
 }
 
 const EffectType* Chain::effect_type_of(DeviceId device) const noexcept
 {
-    for (const Entry& entry : entries_) {
-        const auto* const effect = std::get_if<EffectNode>(&entry);
-        if (effect != nullptr && effect->id == device) {
-            return effect->type;
-        }
-    }
-    return nullptr;
+    // Not changed: the same search finds it.
+    const EffectNode* const effect = const_cast<Chain*>(this)->effect_node(device);
+    return effect != nullptr ? effect->type : nullptr;
 }
 
 std::optional<EffectReading> Chain::take_reading(DeviceId device) noexcept
@@ -240,6 +348,13 @@ EffectNode* Chain::effect_node(DeviceId device) noexcept
         if (effect != nullptr && effect->id == device) {
             return effect;
         }
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (EffectNode* const found = layer->chain.effect_node(device)) {
+                    return found;
+                }
+            }
+        }
     }
     return nullptr;
 }
@@ -250,6 +365,10 @@ void Chain::listen_to_band(DeviceId device, std::optional<std::size_t> band) noe
     for (Entry& entry : entries_) {
         if (auto* const effect = std::get_if<EffectNode>(&entry)) {
             effect->playing.effect->listen(effect->id == device ? band : std::nullopt);
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.listen_to_band(device, band);
+            }
         }
     }
 }
@@ -263,6 +382,13 @@ std::optional<DeviceId> Chain::take_missing() noexcept EVENFLOW_REALTIME
             && !plugin->crashed && !plugin->reported) {
             plugin->reported = true;
             return plugin->id;
+        }
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (const std::optional<DeviceId> found = layer->chain.take_missing()) {
+                    return found;
+                }
+            }
         }
     }
     return std::nullopt;
@@ -279,6 +405,12 @@ std::optional<DeviceId> Chain::take_broken() noexcept EVENFLOW_REALTIME
                    plugin != nullptr && plugin->hosted != nullptr
                    && plugin->hosted->take_broken()) {
             return plugin->id;
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (const std::optional<DeviceId> found = layer->chain.take_broken()) {
+                    return found;
+                }
+            }
         }
     }
     return std::nullopt;
@@ -295,6 +427,11 @@ void Chain::reset() noexcept EVENFLOW_REALTIME
             if (plugin->side != nullptr) {
                 plugin->side->delay.clear();
             }
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.reset();
+                layer->align.clear();
+            }
         }
     }
 }
@@ -304,7 +441,8 @@ SideInput* Chain::side_of(Entry& entry) noexcept EVENFLOW_REALTIME
     if (auto* const plugin = std::get_if<Plugin>(&entry)) {
         return plugin->side.get();
     }
-    return std::get<EffectNode>(entry).side.get();
+    auto* const effect = std::get_if<EffectNode>(&entry);
+    return effect != nullptr ? effect->side.get() : nullptr;
 }
 
 DeviceId Chain::id_of(const Entry& entry) noexcept EVENFLOW_REALTIME
@@ -319,6 +457,13 @@ Chain::Side Chain::side(DeviceId device) noexcept EVENFLOW_REALTIME
         if (input != nullptr && id_of(entry) == device) {
             return {input->left.data(), input->right.data()};
         }
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (const Side found = layer->chain.side(device); found.left != nullptr) {
+                    return found;
+                }
+            }
+        }
     }
     return {};
 }
@@ -329,6 +474,10 @@ void Chain::clear_sides(std::size_t frames) noexcept EVENFLOW_REALTIME
         if (SideInput* const input = side_of(entry)) {
             std::fill_n(input->left.data(), frames, 0.0);
             std::fill_n(input->right.data(), frames, 0.0);
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.clear_sides(frames);
+            }
         }
     }
 }
@@ -357,6 +506,14 @@ void Chain::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_R
         } else if (const auto* const plugin = std::get_if<Plugin>(&entry);
                    plugin != nullptr && plugin->hosted != nullptr) {
             plugin->hosted->parameters().set_bases(plugin->modulated, destinations);
+        } else if (const auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.set_bases(destinations);
+                destinations.set_base(layer->volume, layer->gain.load(std::memory_order_relaxed));
+                destinations.set_base(layer->pan, layer->pan_value.load(std::memory_order_relaxed));
+                destinations.set_base(layer->mute,
+                                      layer->muted.load(std::memory_order_relaxed) ? 1.0 : 0.0);
+            }
         }
     }
 }
@@ -365,8 +522,18 @@ bool Chain::needs_rounds() const noexcept EVENFLOW_REALTIME
 {
     return live_ && std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
         const auto* const plugin = std::get_if<Plugin>(&entry);
-        return plugin != nullptr && !plugin->skipped();
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return (plugin != nullptr && !plugin->skipped())
+               || (stack != nullptr && needs_rounds(*stack));
     });
+}
+
+bool Chain::needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME
+{
+    return stack.enabled
+           && std::ranges::any_of(stack.layers, [](const std::unique_ptr<LayerNode>& layer) {
+                  return layer->chain.needs_rounds();
+              });
 }
 
 bool Chain::has_missing() const noexcept EVENFLOW_REALTIME
@@ -381,7 +548,8 @@ std::size_t Chain::next_running(std::size_t from) const noexcept EVENFLOW_REALTI
 {
     for (; from < entries_.size(); ++from) {
         const auto* const plugin = std::get_if<Plugin>(&entries_[from]);
-        if (plugin != nullptr && plugin->runs()) {
+        const auto* const stack = std::get_if<StackNode>(&entries_[from]);
+        if ((plugin != nullptr && plugin->runs()) || (stack != nullptr && needs_rounds(*stack))) {
             break;
         }
     }
@@ -394,7 +562,98 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
             effect->process(*block_.values, block_.time, block_.left, block_.right,
                             block_.frames, block_.fade_frames, block_.listened == effect->id);
+        } else if (auto* const stack = std::get_if<StackNode>(&entries_[place_])) {
+            run_stack(*stack);
         }
+    }
+}
+
+void Chain::run_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
+{
+    if (stack.enabled) {
+        begin_stack(stack);
+        end_stack(stack);
+        return;
+    }
+    // What reaches it goes on; its Layers move on through silence.
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        layer->chain.skip(*block_.values, block_.time, block_.frames, block_.fade_frames);
+        layer->meter.configure(stack.meter_slot_frames);
+        layer->meter.add_silence(block_.frames);
+        layer->level.publish(layer->meter.take());
+    }
+}
+
+void Chain::begin_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
+{
+    stack.active = true;
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        std::copy_n(block_.left, block_.frames, layer->left.data());
+        std::copy_n(block_.right, block_.frames, layer->right.data());
+        ChainBlock block = block_;
+        block.left = layer->left.data();
+        block.right = layer->right.data();
+        block.dry_left = nullptr;
+        block.dry_right = nullptr;
+        layer->chain.begin(block);
+        if (state_ == State::silent) {
+            layer->chain.fall_silent();
+        }
+        layer->more = layer->chain.needs_rounds();
+    }
+}
+
+bool Chain::send_to_layers(StackNode& stack, BlockSandboxes& sandboxes) noexcept
+    EVENFLOW_REALTIME
+{
+    bool any = false;
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        if (layer->more) {
+            layer->more = layer->chain.send_next(sandboxes);
+            any = any || layer->more || layer->chain.sent_;
+        }
+    }
+    sent_ = sent_ || any;
+    return any;
+}
+
+void Chain::end_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
+{
+    stack.active = false;
+    if (stack.layers.empty()) {
+        return; // the sound goes on as it came (STK-5)
+    }
+    const std::size_t frames = block_.frames;
+    // Soloing a Layer silences the others of its Stack, and nothing else (STK-11).
+    const bool any_solo =
+        std::ranges::any_of(stack.layers, [](const std::unique_ptr<LayerNode>& layer) {
+            return layer->solo.load(std::memory_order_relaxed);
+        });
+    std::fill_n(block_.left, frames, 0.0);
+    std::fill_n(block_.right, frames, 0.0);
+    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        layer->chain.finish();
+        double* const left = layer->left.data();
+        double* const right = layer->right.data();
+        layer->align.process({left, right}, frames, block_.fade_frames);
+        layer->strip.work_out(
+            frames, {.let = !any_solo || layer->solo.load(std::memory_order_relaxed),
+                     .ramp_frames = block_.fade_frames});
+        layer->meter.configure(stack.meter_slot_frames);
+        if (layer->strip.state() == StripGains::State::silent) {
+            layer->meter.add_silence(frames);
+        }
+        // Summed in 64 bits (SIG-4).
+        layer->strip.apply([&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
+            for (std::size_t n = 0; n < frames; ++n) {
+                left[n] *= left_gain(n);
+                right[n] *= right_gain(n);
+                block_.left[n] += left[n];
+                block_.right[n] += right[n];
+            }
+            layer->meter.add(left, right, frames);
+        });
+        layer->level.publish(layer->meter.take());
     }
 }
 
@@ -479,7 +738,7 @@ void Chain::fall_silent() noexcept EVENFLOW_REALTIME
 {
     state_ = State::silent;
     heard_ = nullptr;
-    if (notes_ != nullptr && tail_ == nullptr) {
+    if (notes_ != nullptr && !notes_sent_) {
         notes_->skip(static_cast<std::uint32_t>(block_.first),
                      static_cast<std::uint32_t>(block_.frames));
     }
@@ -494,6 +753,8 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     in_ = nullptr;
     instrument_ = nullptr;
     heard_ = nullptr;
+    notes_sent_ = false;
+    sent_ = false;
     forget_further();
     if (block.dry_left != nullptr) {
         std::copy_n(block.left, block.frames, block.dry_left);
@@ -507,7 +768,9 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     // that is missing has silence to play on.
     const auto first = std::find_if(entries_.begin(), entries_.end(), [](const Entry& entry) {
         const auto* const plugin = std::get_if<Plugin>(&entry);
-        return plugin != nullptr && !plugin->skipped();
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return (plugin != nullptr && !plugin->skipped())
+               || (stack != nullptr && needs_rounds(*stack));
     });
     run_effects_to(static_cast<std::size_t>(first - entries_.begin()));
     if (has_missing()) {
@@ -518,13 +781,35 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
 bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
 {
     in_ = nullptr;
+    sent_ = false;
     take_sides();
     if (state_ != State::playing) {
         return false;
     }
+    // A Stack whose Layers are in the rounds has its turn until they are done.
+    if (auto* const stack =
+            place_ < entries_.size() ? std::get_if<StackNode>(&entries_[place_]) : nullptr;
+        stack != nullptr && stack->active) {
+        if (send_to_layers(*stack, sandboxes)) {
+            return true;
+        }
+        end_stack(*stack);
+        ++place_;
+    }
     const std::size_t head = next_running(place_);
     if (head == entries_.size()) {
         return false;
+    }
+    if (auto* const stack = std::get_if<StackNode>(&entries_[head])) {
+        // Its Layers take the block's sound.
+        if (tail_ != nullptr) {
+            take_output();
+            tail_ = nullptr;
+        }
+        run_effects_to(head);
+        begin_stack(*stack);
+        const bool layers = send_to_layers(*stack, sandboxes);
+        return layers || next_running(place_ + 1) != entries_.size();
     }
     Sandbox* const sandbox =
         sandboxes.open(std::get_if<Plugin>(&entries_[head])->hosted->sandbox());
@@ -581,6 +866,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         if (plugin->is_instrument && notes_ != nullptr) {
             notes_->send(*sandbox, slot, static_cast<std::uint32_t>(block_.first),
                          static_cast<std::uint32_t>(frames));
+            notes_sent_ = true;
         }
         hosted.parameters().send(*sandbox, slot, plugin->modulated, values, frames);
         instrument_ = plugin->is_instrument ? &hosted : instrument_;
@@ -596,11 +882,20 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         }
     }
     in_ = sandbox;
+    sent_ = true;
     return next_running(place_) != entries_.size();
 }
 
 void Chain::late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME
 {
+    // Only the Layers that ran in it fall silent.
+    if (auto* const stack =
+            place_ < entries_.size() ? std::get_if<StackNode>(&entries_[place_]) : nullptr;
+        stack != nullptr && stack->active) {
+        for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+            layer->chain.late(sandbox);
+        }
+    }
     if (in_ == &sandbox) {
         instrument_ = nullptr;
         for (Entry& entry : entries_) {
@@ -621,6 +916,12 @@ void Chain::finish() noexcept EVENFLOW_REALTIME
     } else if (tail_ != nullptr) {
         take_output();
     }
+    if (auto* const stack =
+            place_ < entries_.size() ? std::get_if<StackNode>(&entries_[place_]) : nullptr;
+        stack != nullptr && stack->active) {
+        end_stack(*stack);
+        ++place_;
+    }
     run_effects_to(entries_.size());
     state_ = State::idle;
     in_ = nullptr;
@@ -630,7 +931,14 @@ bool Chain::rings() const noexcept EVENFLOW_REALTIME
 {
     return std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
         const auto* const effect = std::get_if<EffectNode>(&entry);
-        return effect != nullptr && effect->rings();
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return (effect != nullptr && effect->rings())
+               || (stack != nullptr
+                   && std::ranges::any_of(stack->layers,
+                                          [](const std::unique_ptr<LayerNode>& layer) {
+                                              return layer->chain.rings()
+                                                     || !layer->align.drained();
+                                          }));
     });
 }
 
@@ -642,6 +950,21 @@ void Chain::skip(const DestinationValues& values, const ModulationTime& time,
         auto* const effect = std::get_if<EffectNode>(&entry);
         if (effect != nullptr) {
             effect->skip(values, time, frames, fade_frames);
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            const bool any_solo =
+                std::ranges::any_of(stack->layers, [](const std::unique_ptr<LayerNode>& layer) {
+                    return layer->solo.load(std::memory_order_relaxed);
+                });
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.skip(values, time, frames, fade_frames);
+                layer->align.skip(frames);
+                layer->strip.skip(frames,
+                                  {.let = !any_solo || layer->solo.load(std::memory_order_relaxed),
+                                   .ramp_frames = fade_frames});
+                layer->meter.configure(stack->meter_slot_frames);
+                layer->meter.add_silence(frames);
+                layer->level.publish(layer->meter.take());
+            }
         }
     }
 }
@@ -673,8 +996,34 @@ bool Chain::take_over_from(Chain& old) noexcept EVENFLOW_REALTIME
     if (old.notes_ != nullptr && !shared) {
         return false;
     }
-    old.live_ = false;
+    old.retire();
     for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            // Each Layer goes on from the same one of the same Stack.
+            const StackNode* before = nullptr;
+            for (Entry& other : old.entries_) {
+                const auto* const found = std::get_if<StackNode>(&other);
+                before = found != nullptr && found->id == stack->id ? found : before;
+            }
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                LayerNode* previous = nullptr;
+                if (before != nullptr) {
+                    for (const std::unique_ptr<LayerNode>& each : before->layers) {
+                        previous = each->id == layer->id ? each.get() : previous;
+                    }
+                }
+                if (previous == nullptr) {
+                    layer->chain.come_in();
+                    continue;
+                }
+                (void)layer->chain.take_over_from(previous->chain); // it has no Instrument
+                layer->align.take_over_from(previous->align);
+                layer->strip.take_over_from(previous->strip);
+                layer->meter = previous->meter;
+                layer->level = std::move(previous->level);
+            }
+            continue;
+        }
         auto* const effect = std::get_if<EffectNode>(&entry);
         if (effect == nullptr) {
             continue;
@@ -691,6 +1040,31 @@ bool Chain::take_over_from(Chain& old) noexcept EVENFLOW_REALTIME
         }
     }
     return true;
+}
+
+void Chain::retire() noexcept EVENFLOW_REALTIME
+{
+    live_ = false;
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.retire();
+            }
+        }
+    }
+}
+
+void Chain::come_in() noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+            effect->come_in();
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.come_in();
+            }
+        }
+    }
 }
 
 } // namespace evenflow::engine

@@ -7,7 +7,9 @@
 // A kind lists its settings in `describe` (settings.hpp). A new kind is a struct
 // like these and a place in `Device`.
 
+#include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/settings.hpp>
 
@@ -24,6 +26,8 @@ namespace evenflow::engine {
 
 // A Device's stable identity, unique across the Project like every other id.
 enum class DeviceId : std::uint64_t {};
+// A Layer's (STK-5), likewise.
+enum class LayerId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
 
 // Where an Audio Track's input or a sidechain takes the sound of a track (TRK-24,
@@ -333,9 +337,94 @@ struct EffectDevice {
     friend bool operator==(const EffectDevice&, const EffectDevice&) = default;
 };
 
+struct Layer;
+
+// A Stack of audio effects (STK-1): Layers that each take the sound that reaches the
+// Stack, side by side, and whose outputs are summed (STK-4). It stands in a chain where
+// an audio effect does, on any track, Group, Return or Main, and holds audio effects,
+// further Stacks of them, and on a track that may have them CV devices (STK-3).
+//
+// Its name, colour and switch are written in the Project document with `describe`, its
+// Layers by the document itself, as they hold Devices.
+struct EffectStackDevice {
+    DeviceId id{};
+    std::string name = "Effect Stack";
+    std::optional<Colour> colour{};
+    // Switched off, what reaches it goes on unchanged (TRK-3).
+    bool enabled = true;
+    std::vector<Layer> layers; // no initializer: Layer is complete only below
+
+    static constexpr std::string_view kind = "effect_stack";
+    template <typename Self, typename Settings>
+    static void describe(Self& device, Settings& settings)
+    {
+        settings.text("name", device.name);
+        settings.flag("enabled", device.enabled, true);
+    }
+
+    friend bool operator==(const EffectStackDevice&, const EffectStackDevice&) = default;
+};
+
 // A Device in a track's chain (TRK-1), of any kind.
-using Device =
-    std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice, EffectDevice>;
+using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
+                            EffectDevice, EffectStackDevice>;
+
+// One of the parallel chains of a Stack (STK-4), with a strip of its own (STK-10):
+// volume, pan, mute and solo with a track's ranges. Its solo silences the other Layers
+// of its own Stack only (STK-11); `solo_safe` is never set.
+struct Layer {
+    LayerId id{};
+    std::string name;
+    std::optional<Colour> colour{};
+    MixerStrip strip{};
+    // Its chain, in order. Empty, it passes its input through (STK-5).
+    std::vector<Device> devices{};
+
+    friend bool operator==(const Layer&, const Layer&) = default;
+};
+
+// Calls `visit` with each of `devices`, and with each Device in the Layers of a Stack
+// among them, to any depth: each Stack before what it holds, in chain order.
+template <typename Devices, typename Visit>
+void for_each_device(Devices& devices, Visit&& visit)
+{
+    for (auto& device : devices) {
+        visit(device);
+        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+            for (auto& layer : stack->layers) {
+                for_each_device(layer.devices, visit);
+            }
+        }
+    }
+}
+// Calls `visit` with each Layer of the Stacks among `devices`, to any depth, with the
+// Stack that holds it: visit(stack, layer).
+template <typename Devices, typename Visit>
+void for_each_layer(Devices& devices, Visit&& visit)
+{
+    for_each_device(devices, [&visit](auto& device) {
+        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+            for (auto& layer : stack->layers) {
+                visit(*stack, layer);
+            }
+        }
+    });
+}
+
+// The Device with this id among `devices`, to any depth; null if there is none.
+[[nodiscard]] const Device* find_device(const std::vector<Device>& devices,
+                                        DeviceId wanted) noexcept;
+[[nodiscard]] Device* find_device(std::vector<Device>& devices, DeviceId wanted) noexcept;
+// The chain that holds it: `devices` itself or a Layer's, to any depth; null if none.
+[[nodiscard]] std::vector<Device>* chain_holding(std::vector<Device>& devices,
+                                                 DeviceId wanted) noexcept;
+// The Layer with this id in a Stack among `devices`, to any depth, and that Stack; null
+// if there is none.
+[[nodiscard]] const Layer* find_layer(const std::vector<Device>& devices,
+                                      LayerId wanted) noexcept;
+[[nodiscard]] Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept;
+[[nodiscard]] EffectStackDevice* stack_holding(std::vector<Device>& devices,
+                                               LayerId wanted) noexcept;
 
 [[nodiscard]] DeviceId id_of(const Device& device) noexcept;
 // What the Device listens to (SIDE-1), if it is one that can: a plugin, or an effect

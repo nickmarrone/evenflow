@@ -139,6 +139,17 @@ namespace detail {
             .right = at_left ? 0.0 : at_right ? 1.0 : right};
 }
 
+// A Layer's pan (STK-10): a balance. At the centre both sides pass at unity, so that a
+// Layer at its defaults leaves the sound as it was (STK-2, STK-5); towards one side the
+// other falls along the pan law's curve, scaled to meet it, to silence at the end.
+[[nodiscard]] constexpr PanGains balance_gains(double pan) noexcept EVENFLOW_REALTIME
+{
+    const double position = pan == pan ? pan : 0.0;
+    const PanGains law = pan_gains(position);
+    return {.left = position <= 0.0 ? 1.0 : law.left * std::numbers::sqrt2,
+            .right = position >= 0.0 ? 1.0 : law.right * std::numbers::sqrt2};
+}
+
 // A gain that moves to each new target along a straight line over a fixed
 // number of frames, so a fader, a mute or a solo never steps the signal. It
 // reaches the target exactly. The first target is taken at once.

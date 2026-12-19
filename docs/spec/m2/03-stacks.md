@@ -12,7 +12,7 @@ A Stack holds parallel chains, its Layers, and is used in a chain as one item.
 
 ## Layer strips
 
-- **STK-10** Each Layer has volume, pan, mute, solo and a meter, with the ranges and rules of a track's ([MIX-1](../m1/05-tracks-and-mixer.md) to [MIX-8](../m1/05-tracks-and-mixer.md)). Volume, pan and mute are Destinations.
+- **STK-10** Each Layer has volume, pan, mute, solo and a meter, with the ranges and rules of a track's ([MIX-1](../m1/05-tracks-and-mixer.md) to [MIX-8](../m1/05-tracks-and-mixer.md)), except that a Layer's pan is a balance: at the centre both sides pass at unity, so that a Layer at its defaults leaves the sound as it was (STK-2, STK-5), and towards one side the other falls along the pan law's curve to silence at the end *(proposed)*. Volume, pan and mute are Destinations.
 - **STK-11** Soloing a Layer silences the others in its own Stack and nothing else.
 
 ## Which Layers play
