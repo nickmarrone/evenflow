@@ -337,6 +337,18 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (const Lfo* const lfo = modulator.lfo()) {
             Lfo::describe(*lfo, writer);
         }
+        if (const Envelope* const envelope = modulator.envelope()) {
+            Envelope::describe(*envelope, writer);
+        }
+        // An envelope's trigger depends on its owner, so it is always written; an
+        // LFO's when it is not the transport, as it was in milestone 1 (MOD-21).
+        if (modulator.envelope() != nullptr
+            || modulator.trigger.kind != TriggerKind::transport) {
+            writer.word("trigger", modulator.trigger.kind, trigger_kind_words);
+        }
+        if (modulator.trigger.track) {
+            entry.add("trigger_track", id_value(*modulator.trigger.track));
+        }
     }
 }
 
@@ -1303,6 +1315,21 @@ private:
         for (std::size_t n = 0; n < values.size(); ++n) {
             check_sidechains(values[n], project.tracks_[n].devices);
         }
+        // The tracks the Modulators' triggers name (MOD-21).
+        const auto check_triggers = [&](const Value& owner,
+                                        const std::vector<Modulator>& modulators) {
+            for (std::size_t n = 0; n < modulators.size(); ++n) {
+                const std::optional<TrackId> track = modulators[n].trigger.track;
+                if (track && *track != main_track) {
+                    (void)known(member(array(owner, "modulators")[n], "trigger_track"), *track);
+                }
+            }
+        };
+        check_triggers(root, project.modulators_);
+        check_triggers(member(root, "main"), project.main_.modulators);
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            check_triggers(values[n], project.tracks_[n].modulators);
+        }
         // Once every track there is to take notes from is known.
         for (std::size_t n = 0; n < values.size(); ++n) {
             const Track& track = project.tracks_[n];
@@ -1552,11 +1579,13 @@ private:
                                     Ids& ids)
     {
         Modulator modulator{.id = ModulatorId{ids.take(value)}};
-        if (text(value, "kind") != modulator_kind_word(Lfo{})) {
-            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\"");
+        const std::string& kind = text(value, "kind");
+        if (kind == modulator_kind_word(Envelope{})) {
+            modulator.kind = Envelope{};
+        } else if (kind != modulator_kind_word(Lfo{})) {
+            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\" or \"envelope\"");
         }
-        Lfo lfo;
-        modulator.name = modulator_stem(lfo, projects) + std::to_string(place + 1);
+        modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
             modulator.colour = colour(value, "colour");
         }
@@ -1565,8 +1594,15 @@ private:
         if (modulator.name.empty()) {
             invalid(member(value, "name"), "a Modulator has a name");
         }
-        Lfo::describe(lfo, reader);
-        modulator.kind = lfo;
+        std::visit(
+            [&reader](auto& settings) {
+                std::decay_t<decltype(settings)>::describe(settings, reader);
+            },
+            modulator.kind);
+        reader.word("trigger", modulator.trigger.kind, trigger_kind_words);
+        if (value.find("trigger_track") != nullptr) {
+            modulator.trigger.track = TrackId{whole_number(value, "trigger_track")};
+        }
         return modulator;
     }
 

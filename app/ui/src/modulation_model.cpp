@@ -22,7 +22,9 @@ namespace {
 
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const device_gone = "That device is no longer in the Project.";
-const char* const lfo_gone = "That LFO is no longer in the Project.";
+const char* const lfo_gone = "That Modulator is no longer in the Project.";
+const char* const not_lfo = "That Modulator is not an LFO.";
+const char* const not_envelope = "That Modulator is not an envelope.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
@@ -72,6 +74,51 @@ double units_of(ModulationModel::LfoSetting setting) noexcept
     return setting == ModulationModel::LfoSetting::phase ? 1.0 : 100.0;
 }
 
+
+// How many of its control's units are 1 of an envelope's setting: seconds for
+// its times, percent for the rest.
+double envelope_units_of(ModulationModel::EnvelopeSetting setting) noexcept
+{
+    using enum ModulationModel::EnvelopeSetting;
+    switch (setting) {
+    case delay:
+    case attack:
+    case hold:
+    case decay:
+    case release: return 1.0;
+    case sustain:
+    case attack_curve:
+    case decay_curve:
+    case release_curve:
+    case velocity:
+    case level:
+    case bias: break;
+    }
+    return 100.0;
+}
+
+// Where the Modulator, an envelope, has a setting.
+template <class Modulator>
+auto& envelope_field_of(Modulator& modulator, ModulationModel::EnvelopeSetting setting) noexcept
+{
+    using enum ModulationModel::EnvelopeSetting;
+    auto& envelope = *modulator.envelope();
+    switch (setting) {
+    case delay: return envelope.delay_s;
+    case attack: return envelope.attack_s;
+    case hold: return envelope.hold_s;
+    case decay: return envelope.decay_s;
+    case sustain: return envelope.sustain;
+    case release: return envelope.release_s;
+    case attack_curve: return envelope.attack_curve;
+    case decay_curve: return envelope.decay_curve;
+    case release_curve: return envelope.release_curve;
+    case velocity: return envelope.velocity;
+    case level: return modulator.level;
+    case bias: break;
+    }
+    return modulator.bias;
+}
 
 // It has two values, so an Offset of the default strength would never move it
 // from one to the other.
@@ -544,6 +591,26 @@ ModulationModel::View ModulationModel::view() const
     };
     const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators) {
         for (const engine::Modulator& modulator : modulators) {
+            if (modulator.envelope() != nullptr) {
+                EnvelopeView shown{.id = modulator.id,
+                                   .target = target,
+                                   .name = modulator.name,
+                                   .modulator = modulator,
+                                   .output = engine_.modulator_output(modulator.id),
+                                   .triggers = triggers_of(target)};
+                for (std::size_t n = 0; n < envelope_settings.size(); ++n) {
+                    shown.modulation[n] = control_modulation(
+                        project, engine_,
+                        engine::ModulatorSettingDestination{
+                            modulator.id, setting_index(envelope_settings[n])});
+                }
+                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
+                                                     &TriggerView::trigger);
+                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
+                view.envelopes.push_back(std::move(shown));
+                list(modulator.id, view.envelopes.back().name);
+                continue;
+            }
             if (modulator.lfo() == nullptr) {
                 continue;
             }
@@ -665,12 +732,12 @@ std::string ModulationModel::add_lfo(const Target& target)
     });
 }
 
-std::string ModulationModel::remove_lfo(const Target& target, engine::ModulatorId id)
+std::string ModulationModel::remove_modulator(const Target& target, engine::ModulatorId id)
 {
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    return edit("Remove LFO", [&]() -> std::string {
+    return edit("Remove " + kind_name(id), [&]() -> std::string {
         session_.project().remove_modulator(id);
         if (mapping_ && mapping_->source == engine::ModulationSource{id}) {
             mapping_.reset();
@@ -703,6 +770,37 @@ std::string ModulationModel::change_modulator(const Target& target, engine::Modu
         gesture, Delivery::every(drag_interval));
 }
 
+std::string ModulationModel::kind_name(engine::ModulatorId id) const
+{
+    for (const auto* modulators : {&session_.project().modulators(),
+                                   &session_.project().main().modulators}) {
+        const auto found = std::ranges::find(*modulators, id, &engine::Modulator::id);
+        if (found != modulators->end()) {
+            return engine::modulator_kind_name(found->kind);
+        }
+    }
+    for (const engine::Track& track : session_.project().tracks()) {
+        const auto found = std::ranges::find(track.modulators, id, &engine::Modulator::id);
+        if (found != track.modulators.end()) {
+            return engine::modulator_kind_name(found->kind);
+        }
+    }
+    return "LFO";
+}
+
+template <class Change>
+std::string ModulationModel::change_envelope(const Target& target, engine::ModulatorId id,
+                                             std::string name, Gesture gesture, Change&& change)
+{
+    return change_modulator(target, id, std::move(name), gesture,
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::Envelope* const envelope = modulator.envelope();
+                                return envelope != nullptr
+                                           ? std::forward<Change>(change)(*envelope)
+                                           : std::string(not_envelope);
+                            });
+}
+
 template <class Change>
 std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorId id,
                                         std::string name, Gesture gesture, Change&& change)
@@ -711,7 +809,7 @@ std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorI
                             [&](engine::Modulator& modulator) -> std::string {
                                 engine::Lfo* const lfo = modulator.lfo();
                                 return lfo != nullptr ? std::forward<Change>(change)(*lfo)
-                                                      : std::string(lfo_gone);
+                                                      : std::string(not_lfo);
                             });
 }
 
@@ -769,7 +867,11 @@ std::string ModulationModel::retrigger_lfo(const Target& target, engine::Modulat
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    if (session_.project().lfo(id).synced) {
+    const engine::Lfo* const lfo = session_.project().modulator(id).lfo();
+    if (lfo == nullptr) {
+        return not_lfo;
+    }
+    if (lfo->synced) {
         return "A synced LFO follows the transport.";
     }
     return engine_.retrigger_lfo(id) ? std::string{} : could_not;
@@ -794,6 +896,9 @@ std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId i
     }
     return change_modulator(target, id, "Change LFO " + lfo_setting_name(setting), gesture,
                       [&](engine::Modulator& modulator) -> std::string {
+                          if (modulator.lfo() == nullptr) {
+                              return not_lfo;
+                          }
                           engine::Lfo& lfo = *modulator.lfo();
                           if (!takes(lfo, setting)) {
                               return "That waveform does not take " + lfo_setting_name(setting) + ".";
@@ -822,15 +927,140 @@ std::string ModulationModel::set_lfo_hold(const Target& target, engine::Modulato
                       });
 }
 
+// ---- Envelopes ------------------------------------------------------------------
+
+std::string ModulationModel::add_envelope(const Target& target)
+{
+    if (find(target) == nullptr) {
+        return track_gone;
+    }
+    return edit("Add Envelope", [&]() -> std::string {
+        engine::Project& project = session_.project();
+        select(target.track ? project.add_envelope(*target.track) : project.add_envelope());
+        return {};
+    });
+}
+
+std::string ModulationModel::set_envelope(const Target& target, engine::ModulatorId id,
+                                          EnvelopeSetting setting, double value, Gesture gesture)
+{
+    if (std::string reason = refusal_while_driven(
+            session_.project(), engine::ModulatorSettingDestination{id, setting_index(setting)});
+        !reason.empty() && missing(target, id).empty()) {
+        return reason;
+    }
+    return change_modulator(target, id, "Change Envelope " + envelope_setting_name(setting),
+                            gesture, [&](engine::Modulator& modulator) -> std::string {
+                                if (modulator.envelope() == nullptr) {
+                                    return not_envelope;
+                                }
+                                if (std::isnan(value)) {
+                                    return could_not;
+                                }
+                                const ControlSpec control = envelope_control(setting);
+                                envelope_field_of(modulator, setting) =
+                                    std::clamp(value, control.min, control.max)
+                                    / envelope_units_of(setting);
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_envelope_mode(const Target& target, engine::ModulatorId id,
+                                               engine::EnvelopeMode mode)
+{
+    return change_envelope(target, id, "Change Envelope Mode", {},
+                           [&](engine::Envelope& envelope) -> std::string {
+                               envelope.mode = mode;
+                               return {};
+                           });
+}
+
+std::string ModulationModel::set_envelope_from_zero(const Target& target, engine::ModulatorId id,
+                                                    bool from_zero)
+{
+    return change_envelope(target, id, "Change Envelope From Zero", {},
+                           [&](engine::Envelope& envelope) -> std::string {
+                               envelope.from_zero = from_zero;
+                               return {};
+                           });
+}
+
+std::string ModulationModel::set_envelope_legato(const Target& target, engine::ModulatorId id,
+                                                 bool legato)
+{
+    return change_envelope(target, id, "Change Envelope Legato", {},
+                           [&](engine::Envelope& envelope) -> std::string {
+                               envelope.legato = legato;
+                               return {};
+                           });
+}
+
 // ---- Modulators -----------------------------------------------------------------
+
+std::vector<ModulationModel::TriggerView> ModulationModel::triggers_of(const Target& target) const
+{
+    using enum engine::TriggerKind;
+    std::vector<TriggerView> triggers;
+    const engine::Project& project = session_.project();
+    const engine::Track* const own =
+        target.track ? track_of(project, *target.track) : nullptr;
+    if (own != nullptr && own->kind == engine::TrackKind::midi) {
+        triggers.push_back({{.kind = notes}, "Notes"});
+    }
+    if (own != nullptr) {
+        triggers.push_back({{.kind = launches}, "Launches"});
+    }
+    for (const engine::Track& track : project.tracks()) {
+        if (&track == own) {
+            continue;
+        }
+        if (track.kind == engine::TrackKind::midi) {
+            triggers.push_back({{.kind = notes, .track = track.id}, "Notes of " + track.name});
+        }
+        triggers.push_back({{.kind = launches, .track = track.id}, "Launches on " + track.name});
+    }
+    triggers.push_back({{.kind = transport}, "Transport"});
+    triggers.push_back({{.kind = hand}, "By hand"});
+    return triggers;
+}
+
+std::string ModulationModel::set_trigger(const Target& target, engine::ModulatorId id,
+                                         const engine::ModulatorTrigger& trigger)
+{
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    const auto choices = triggers_of(target);
+    if (std::ranges::find(choices, trigger, &TriggerView::trigger) == choices.end()) {
+        const bool there = !trigger.track || track_of(session_.project(), *trigger.track) != nullptr;
+        return !there ? std::string(track_gone)
+               : trigger.kind == engine::TriggerKind::notes
+                   ? std::string("Only a MIDI Track has notes to start it.")
+                   : std::string(could_not);
+    }
+    return change_modulator(target, id, "Change " + kind_name(id) + " Trigger", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                modulator.trigger = trigger;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::press(const Target& target, engine::ModulatorId id, bool held)
+{
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    return engine_.retrigger(id, held) ? std::string{} : could_not;
+}
+
 
 std::string ModulationModel::rename_modulator(const Target& target, engine::ModulatorId id,
                                               const std::string& name)
 {
-    return change_modulator(target, id, "Rename LFO", {},
+    return change_modulator(target, id, "Rename " + kind_name(id), {},
                             [&](engine::Modulator& modulator) -> std::string {
                                 if (name.empty()) {
-                                    return "An LFO needs a name.";
+                                    return "It needs a name.";
                                 }
                                 modulator.name = name;
                                 return {};
@@ -840,7 +1070,7 @@ std::string ModulationModel::rename_modulator(const Target& target, engine::Modu
 std::string ModulationModel::set_modulator_colour(const Target& target, engine::ModulatorId id,
                                                   std::optional<engine::Colour> colour)
 {
-    return change_modulator(target, id, "Change LFO Colour", {},
+    return change_modulator(target, id, "Change " + kind_name(id) + " Colour", {},
                             [&](engine::Modulator& modulator) -> std::string {
                                 modulator.colour = colour;
                                 return {};
@@ -850,7 +1080,7 @@ std::string ModulationModel::set_modulator_colour(const Target& target, engine::
 std::string ModulationModel::set_modulator_on(const Target& target, engine::ModulatorId id,
                                               bool on)
 {
-    return change_modulator(target, id, on ? "Switch LFO On" : "Switch LFO Off", {},
+    return change_modulator(target, id, "Switch " + kind_name(id) + (on ? " On" : " Off"), {},
                             [&](engine::Modulator& modulator) -> std::string {
                                 modulator.on = on;
                                 return {};
@@ -863,7 +1093,7 @@ std::string ModulationModel::duplicate_modulator(const Target& target, engine::M
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    return edit(with_amounts ? "Duplicate LFO with Mappings" : "Duplicate LFO",
+    return edit("Duplicate " + kind_name(id) + (with_amounts ? " with Mappings" : ""),
                 [&]() -> std::string {
                     select(session_.project().duplicate_modulator(id, with_amounts));
                     return {};
@@ -882,7 +1112,7 @@ std::string ModulationModel::move_modulator(const Target& target, engine::Modula
     if (to == target) {
         return {};
     }
-    return edit("Move LFO", [&]() -> std::string {
+    return edit("Move " + kind_name(id), [&]() -> std::string {
         session_.project().move_modulator(id, to.track);
         return {};
     });
@@ -895,6 +1125,42 @@ std::string ModulationModel::click_lfo_setting(engine::ModulatorId lfo, LfoSetti
         return "An LFO cannot modulate its own settings.";
     }
     return map_to(engine::ModulatorSettingDestination{lfo, setting_index(setting)}, lfo_gone);
+}
+
+std::string ModulationModel::click_envelope_setting(engine::ModulatorId envelope,
+                                                    EnvelopeSetting setting)
+{
+    if (mapping() && mapping_->source == engine::ModulationSource{envelope}) {
+        mapping_.reset();
+        return "An envelope cannot modulate its own settings.";
+    }
+    return map_to(engine::ModulatorSettingDestination{envelope, setting_index(setting)}, lfo_gone);
+}
+
+std::size_t ModulationModel::setting_index(EnvelopeSetting setting) noexcept
+{
+    using enum EnvelopeSetting;
+    switch (setting) {
+    case delay: return engine::EnvelopeSetting::delay;
+    case attack: return engine::EnvelopeSetting::attack;
+    case hold: return engine::EnvelopeSetting::hold;
+    case decay: return engine::EnvelopeSetting::decay;
+    case sustain: return engine::EnvelopeSetting::sustain;
+    case release: return engine::EnvelopeSetting::release;
+    case attack_curve: return engine::EnvelopeSetting::attack_curve;
+    case decay_curve: return engine::EnvelopeSetting::decay_curve;
+    case release_curve: return engine::EnvelopeSetting::release_curve;
+    case velocity: return engine::EnvelopeSetting::velocity;
+    case level: return engine::ModulatorSetting::level;
+    case bias: break;
+    }
+    return engine::ModulatorSetting::bias;
+}
+
+double ModulationModel::envelope_control_from_setting(EnvelopeSetting setting,
+                                                      double value) noexcept
+{
+    return value * envelope_units_of(setting);
 }
 
 std::size_t ModulationModel::setting_index(LfoSetting setting) noexcept
@@ -1295,6 +1561,65 @@ std::string ModulationModel::waveform_name(engine::LfoWaveform waveform)
     case random: break;
     }
     return "Random";
+}
+
+std::string ModulationModel::envelope_setting_name(EnvelopeSetting setting)
+{
+    using enum EnvelopeSetting;
+    switch (setting) {
+    case delay: return "Delay";
+    case attack: return "Attack";
+    case hold: return "Hold";
+    case decay: return "Decay";
+    case sustain: return "Sustain";
+    case release: return "Release";
+    case attack_curve: return "Attack Curve";
+    case decay_curve: return "Decay Curve";
+    case release_curve: return "Release Curve";
+    case velocity: return "Velocity";
+    case level: return "Level";
+    case bias: break;
+    }
+    return "Bias";
+}
+
+ControlSpec ModulationModel::envelope_control(EnvelopeSetting setting)
+{
+    const double first =
+        envelope_control_value(engine::Modulator{.kind = engine::Envelope{}}, setting);
+    if (envelope_units_of(setting) == 1.0) {
+        // A time: fine at the short end, where most are.
+        return {.min = 0.0,
+                .max = engine::Envelope::max_seconds,
+                .default_value = first,
+                .unit = "s",
+                .decimals = 3,
+                .curve = ControlSpec::Curve::cubic};
+    }
+    using enum EnvelopeSetting;
+    const bool both_ways = setting == attack_curve || setting == decay_curve
+                           || setting == release_curve || setting == bias;
+    return {.min = both_ways ? -100.0 : 0.0,
+            .max = 100.0,
+            .default_value = first,
+            .unit = "%",
+            .decimals = 0};
+}
+
+double ModulationModel::envelope_control_value(const engine::Modulator& envelope,
+                                               EnvelopeSetting setting)
+{
+    return envelope_field_of(envelope, setting) * envelope_units_of(setting);
+}
+
+std::string ModulationModel::mode_name(engine::EnvelopeMode mode)
+{
+    switch (mode) {
+    case engine::EnvelopeMode::held: return "Held";
+    case engine::EnvelopeMode::once: return "Once";
+    case engine::EnvelopeMode::loop: break;
+    }
+    return "Loop";
 }
 
 } // namespace evenflow::app

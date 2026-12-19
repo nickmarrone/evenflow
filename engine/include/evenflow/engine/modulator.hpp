@@ -7,9 +7,11 @@
 
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,9 +25,33 @@ namespace evenflow::engine {
 // so a Source can name it wherever it lives: on a track, Main included, or on the
 // Project. Moving it to another owner keeps it (MOD-18).
 enum class ModulatorId : std::uint64_t {};
+enum class TrackId : std::uint64_t; // project.hpp
 
-// What a Modulator is. The LFO is the only kind so far.
-using ModulatorKind = std::variant<Lfo>;
+// What a Modulator is.
+using ModulatorKind = std::variant<Lfo, Envelope>;
+
+// MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
+// synced or held, which nothing starts, has one all the same.
+enum class TriggerKind : std::uint8_t {
+    notes,     // of a MIDI Track: each note, held until it ends
+    launches,  // on a track: each start of a clip, held until it stops
+    transport, // the transport starting, held while it runs
+    hand,      // only the Retrigger control, held while it is
+};
+inline constexpr std::array<SettingWord<TriggerKind>, 4> trigger_kind_words{
+    {{TriggerKind::notes, "notes"},
+     {TriggerKind::launches, "launches"},
+     {TriggerKind::transport, "transport"},
+     {TriggerKind::hand, "hand"}}};
+
+struct ModulatorTrigger {
+    TriggerKind kind = TriggerKind::transport;
+    // Whose notes or launches: the track the Modulator is on, unless another is
+    // picked. A Modulator of the Project's own has none of its own.
+    std::optional<TrackId> track{};
+
+    friend bool operator==(const ModulatorTrigger&, const ModulatorTrigger&) = default;
+};
 
 struct Modulator {
     ModulatorId id{};
@@ -42,6 +68,7 @@ struct Modulator {
     double level = 1.0;
     double bias = 0.0;
     ModulatorKind kind{};
+    ModulatorTrigger trigger{};
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
@@ -55,20 +82,28 @@ struct Modulator {
 
     [[nodiscard]] const Lfo* lfo() const noexcept { return std::get_if<Lfo>(&kind); }
     [[nodiscard]] Lfo* lfo() noexcept { return std::get_if<Lfo>(&kind); }
+    [[nodiscard]] const Envelope* envelope() const noexcept
+    {
+        return std::get_if<Envelope>(&kind);
+    }
+    [[nodiscard]] Envelope* envelope() noexcept { return std::get_if<Envelope>(&kind); }
 
-    // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20). Every
-    // kind so far is bipolar.
-    [[nodiscard]] constexpr bool unipolar() const noexcept { return false; }
+    // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20): an
+    // envelope's is (ENV-1).
+    [[nodiscard]] constexpr bool unipolar() const noexcept
+    {
+        return std::holds_alternative<Envelope>(kind);
+    }
 
     friend bool operator==(const Modulator&, const Modulator&) = default;
 };
 
 // The word for its kind in the file, and the name a new one is given a number
-// after: "lfo" and "LFO".
+// after: "lfo" and "LFO", "envelope" and "Envelope".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
-// Project's own "Project LFO ".
+// Project's own "Project LFO "; likewise for an envelope.
 [[nodiscard]] std::string modulator_stem(const ModulatorKind& kind, bool projects);
 
 // Throws std::invalid_argument, saying which, if a setting is outside its limits.
@@ -94,6 +129,22 @@ struct LfoSetting {
     static constexpr std::size_t hold = 11;
     static constexpr std::size_t count = 12;
 };
+struct EnvelopeSetting {
+    static constexpr std::size_t delay = 2;
+    static constexpr std::size_t attack = 3;
+    static constexpr std::size_t hold = 4;
+    static constexpr std::size_t decay = 5;
+    static constexpr std::size_t sustain = 6;
+    static constexpr std::size_t release = 7;
+    static constexpr std::size_t attack_curve = 8;
+    static constexpr std::size_t decay_curve = 9;
+    static constexpr std::size_t release_curve = 10;
+    static constexpr std::size_t mode = 11;
+    static constexpr std::size_t from_zero = 12;
+    static constexpr std::size_t velocity = 13;
+    static constexpr std::size_t legato = 14;
+    static constexpr std::size_t count = 15;
+};
 
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).
@@ -103,5 +154,8 @@ struct LfoSetting {
 // Sets one of an LFO's own settings from such a value: a list or a switch to its
 // nearest step. Level and Bias are the Modulator's.
 void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME;
+// The same for an envelope's.
+void set_envelope_setting(Envelope& envelope, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

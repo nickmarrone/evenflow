@@ -1076,6 +1076,11 @@ public:
     // owner has not given another (MOD-17).
     ModulatorId add_lfo();
     ModulatorId add_lfo(TrackId track);
+    // Adds an envelope (ENV-1) as add_lfo() adds an LFO, named "Envelope 1", ...
+    // Its trigger (MOD-21) is the transport on the Project, the notes of a MIDI
+    // Track, and the launches of any other track.
+    ModulatorId add_envelope();
+    ModulatorId add_envelope(TrackId track);
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
@@ -1084,9 +1089,9 @@ public:
     }
     // Removes the Modulator and its Amounts (MOD-12), those to its settings too.
     void remove_modulator(ModulatorId modulator);
-    // Gives the Modulator with the id of `modulator` its name, colour, switch and
-    // settings, if all are within their limits (check_settings()). It stays where
-    // it is.
+    // Gives the Modulator with the id of `modulator` its name, colour, switch,
+    // settings and trigger, if all are within their limits (check_settings()) and
+    // the track of its trigger is there. It stays where it is.
     void set_modulator(const Modulator& modulator);
     // Gives the LFO these settings.
     void set_lfo(ModulatorId lfo, const Lfo& settings);

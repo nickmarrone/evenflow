@@ -35,6 +35,7 @@ add_executable(evenflow_tests
     app/midi_port_settings_test.cpp
     app/control_modulation_test.cpp
     app/mixer_model_test.cpp
+    app/envelope_model_test.cpp
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
@@ -129,6 +130,10 @@ add_executable(evenflow_tests
     engine/kernels/peaks_test.cpp
     engine/kernels/phase_test.cpp
     engine/kernels/rate_filter_test.cpp
+    engine/envelope_document_test.cpp
+    engine/envelope_player_test.cpp
+    engine/envelope_playback_test.cpp
+    engine/modulator_trigger_test.cpp
     engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp

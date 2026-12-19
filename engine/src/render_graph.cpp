@@ -700,7 +700,60 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
                         .playing = transport.playing(),
                         .starts = transport.starts() && first == 0,
                         .ticks_per_bar = time_signature_.ticks_per_bar()};
+    if (!replaced_) {
+        press_triggers(first, frames);
+    }
     destinations_.run(frames, modulation_time_, ramp_frames);
+}
+
+void RenderGraph::link_trigger(DestinationValues::SourceIndex source)
+{
+    const ModulatorTrigger& trigger = destinations_.trigger(source);
+    if (trigger.kind != TriggerKind::notes && trigger.kind != TriggerKind::launches) {
+        return;
+    }
+    TrackNode* const track = trigger.track ? find(*trigger.track) : nullptr;
+    if (track == nullptr) {
+        return; // Main, or the Project's own with no track: nothing to start it
+    }
+    if (trigger.kind == TriggerKind::notes) {
+        track->notes_sent.prepare();
+    }
+    triggers_.push_back({.source = source, .track = track, .kind = trigger.kind});
+}
+
+void RenderGraph::press_triggers(std::size_t first, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    const std::size_t end = first + frames;
+    for (const TriggerLink& link : triggers_) {
+        if (link.kind == TriggerKind::notes) {
+            for (const LiveMidiEvent& event : link.track->notes_sent.events()) {
+                if (event.frame < first || event.frame >= end) {
+                    continue;
+                }
+                const std::size_t at = event.frame - first;
+                if (event.message.is_note_on() && event.message.data2 != 0) {
+                    destinations_.press(link.source, at,
+                                        static_cast<double>(event.message.data2) / 127.0);
+                } else if (event.message.is_note_on() || event.message.is_note_off()) {
+                    destinations_.let_go(link.source, at);
+                }
+            }
+            continue;
+        }
+        // A clip that starts lets go of the one before; one that stops, of itself.
+        for (const TrackPlayer::Change& change : link.track->playing.player.changes()) {
+            if (change.frame < first || change.frame >= end) {
+                continue;
+            }
+            const std::size_t at = change.frame - first;
+            destinations_.let_go(link.source, at);
+            if (change.starts) {
+                destinations_.press(link.source, at);
+            }
+        }
+    }
 }
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
@@ -1657,14 +1710,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // Every Destination is known by now, and every voice that is a Source; the
     // Amounts come last.
     for (const Modulator& modulator : project.modulators()) {
-        destinations_.add_modulator(modulator, ticks_per_bar);
+        link_trigger(destinations_.add_modulator(modulator, ticks_per_bar));
     }
     for (const Modulator& modulator : project.main().modulators) {
-        destinations_.add_modulator(modulator, ticks_per_bar);
+        link_trigger(destinations_.add_modulator(modulator, ticks_per_bar, main_track));
     }
     for (const Track& track : project.tracks()) {
         for (const Modulator& modulator : track.modulators) {
-            destinations_.add_modulator(modulator, ticks_per_bar);
+            link_trigger(destinations_.add_modulator(modulator, ticks_per_bar, track.id));
         }
     }
     destinations_.connect(project.amounts());

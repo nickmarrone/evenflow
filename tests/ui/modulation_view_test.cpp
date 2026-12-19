@@ -385,3 +385,43 @@ TEST_CASE("A Modulator is named, coloured, switched off, duplicated and moved",
     app.wait_value(in_view("Mappings title"), "Wobble mappings");
     app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
 }
+
+TEST_CASE("Envelopes are added, set and triggered from their panel",
+          "[ui][ENV-1][ENV-2][ENV-4][ENV-5][ENV-6][MOD-21][UI-5]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click(in_view("+ Track Envelope"));
+    app.wait_value(in_view("Mappings title"), "Envelope 1 mappings: none (press Map)");
+    // A MIDI Track's notes start it, until another trigger is picked.
+    app.wait_value(in_view("Envelope 1 trigger"), "Notes");
+    app.wait_value(in_view("Envelope name"), "Envelope 1");
+
+    app.set(in_view("slider:Attack"), "0.5");
+    app.wait_value(in_view("slider:Attack"), "0.500 s");
+    app.set(in_view("slider:Sustain"), "40");
+    app.wait_value(in_view("slider:Sustain"), "40%");
+    app.double_click_at(in_view("slider:Sustain"), {20, 11});
+    app.wait_value(in_view("slider:Sustain"), "70%");
+    app.choose(in_view("choice:Mode"), "Loop");
+    app.wait_value(in_view("choice:Mode"), "Loop");
+    app.click(in_view("From zero"));
+    wait_on(app, in_view("From zero"));
+    app.click(in_view("Legato"));
+    wait_on(app, in_view("Legato"));
+
+    app.choose(in_view("choice:Trigger"), "By hand");
+    app.wait_value(in_view("Envelope 1 trigger"), "By hand");
+    // Held from the panel, and pressed from the keyboard's way of clicking (what it
+    // plays is checked without a window).
+    app.press_and_hold(in_view("Retrigger"), [&app] { app.wait_for(in_view("Retrigger")); });
+    app.click(in_view("Retrigger"));
+    CHECK(app.value(in_view("Envelope 1 trigger")) == "By hand");
+
+    app.click(in_view("+ Project Envelope"));
+    app.wait_value(in_view("Mappings title"), "Project Envelope 1 mappings: none (press Map)");
+    app.click(in_view("Remove Envelope 1"));
+    app.wait_gone(in_view("button:Envelope 1"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("button:Envelope 1"));
+}

@@ -725,7 +725,10 @@ public:
         EVENFLOW_REALTIME;
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
-    void retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME { destinations_.retrigger(lfo); }
+    void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.retrigger(modulator, held);
+    }
     // Any thread: a Destination's value at the last frame run, as it is
     // rendered (a volume as a gain), or nothing while no modulation moves it
     // (MOD-6).
@@ -922,6 +925,17 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
+    // A Modulator that a track's notes or launches start (MOD-21), and that track.
+    struct TriggerLink {
+        DestinationValues::SourceIndex source = 0;
+        TrackNode* track = nullptr;
+        TriggerKind kind = TriggerKind::notes;
+    };
+    std::vector<TriggerLink> triggers_;
+    // Presses each Modulator of triggers_ on the frames of its track's notes or
+    // launches that fall in the `frames` from `first` on.
+    void press_triggers(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void link_trigger(DestinationValues::SourceIndex source);
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};

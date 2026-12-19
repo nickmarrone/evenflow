@@ -12,7 +12,7 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): three more Modula
   - *Notes* of a MIDI Track: each note starts it, and it is held until the note ends;
   - *Launches* on a track: each start of a clip starts it, and it is held until the clip stops. A loop coming round is not a start;
   - *Transport*: the transport starting, held while it runs;
-  - *By hand* only.
+  - *By hand* only, held while its Retrigger control is held.
 
   The track is the one the Modulator is on unless the user picks another. The Retrigger control ([LFO-8](../m1/09-modulation.md)) works with any of them. An envelope's default is Notes on a MIDI Track and Launches elsewhere; on the Project it is Transport. An LFO's and a step sequencer's is Transport, which is what milestone 1 did *(proposed)*.
 - **MOD-22** A Modulator starts on the sample its trigger falls on, notes and launches inside a block included.

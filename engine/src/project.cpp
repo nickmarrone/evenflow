@@ -377,9 +377,21 @@ void Project::drop_loose_routes()
             }
         }
     };
+    // A trigger whose track is gone is the Modulator's own track's again.
+    const auto drop_triggers = [&gone](std::vector<Modulator>& modulators) {
+        for (Modulator& modulator : modulators) {
+            const std::optional<TrackId> track = modulator.trigger.track;
+            if (track && *track != main_track && gone(*track)) {
+                modulator.trigger.track.reset();
+            }
+        }
+    };
     drop_sidechains(main_.devices);
+    drop_triggers(modulators_);
+    drop_triggers(main_.modulators);
     for (Track& track : tracks_) {
         drop_sidechains(track.devices);
+        drop_triggers(track.modulators);
         AudioInput& input = track.audio_input;
         if (input.track
             && (gone(*input.track)
@@ -923,6 +935,29 @@ ModulatorId Project::add_lfo(TrackId track)
     return id;
 }
 
+ModulatorId Project::add_envelope()
+{
+    const ModulatorId id{new_id()};
+    Modulator envelope{.id = id, .kind = Envelope{}};
+    envelope.name = first_free_name(modulators_, envelope.kind, true);
+    modulators_.push_back(std::move(envelope));
+    return id;
+}
+
+ModulatorId Project::add_envelope(TrackId track)
+{
+    std::vector<Modulator>& modulators = modulators_of(track);
+    const bool midi = track != main_track && find_track(tracks_, track).kind == TrackKind::midi;
+    const ModulatorId id{new_id()};
+    Modulator envelope{
+        .id = id,
+        .kind = Envelope{},
+        .trigger = {.kind = midi ? TriggerKind::notes : TriggerKind::launches}};
+    envelope.name = first_free_name(modulators, envelope.kind, false);
+    modulators.push_back(std::move(envelope));
+    return id;
+}
+
 namespace {
 
 // The Modulator with this id among the Project's own, on Main or on one of
@@ -1006,6 +1041,9 @@ void Project::set_modulator(const Modulator& modulator)
 {
     Modulator& target = modulator_in(modulator.id);
     check_settings(modulator);
+    if (modulator.trigger.track && *modulator.trigger.track != main_track) {
+        (void)find_track(tracks_, *modulator.trigger.track); // throws if it is not there
+    }
     target = modulator;
 }
 

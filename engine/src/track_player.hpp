@@ -14,6 +14,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/transport.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -104,6 +105,19 @@ public:
     [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
         EVENFLOW_REALTIME;
 
+    // A clip starting or stopping in the block begun, for what it triggers (MOD-21):
+    // on which frame of the block.
+    struct Change {
+        std::uint32_t frame = 0;
+        bool starts = false; // else it stops
+    };
+    // Those of the block begun, in their order: at most two, at its first frame
+    // and at the boundary waited for.
+    [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
+    {
+        return {changes_.data(), change_count_};
+    }
+
 private:
     struct Action {
         enum class Kind : std::uint8_t { none, launch, stop };
@@ -135,6 +149,8 @@ private:
     // Frames from the end of the block begun until waiting_ launches its clip, or
     // not_due if that is further off than it takes to get ready.
     std::size_t lead_ = not_due;
+    std::array<Change, 2> changes_{};
+    std::size_t change_count_ = 0;
 };
 
 } // namespace evenflow::engine

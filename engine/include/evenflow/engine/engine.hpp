@@ -80,6 +80,12 @@ struct TrackPlayback {
     std::optional<ClipId> pending;
 };
 
+// The Retrigger control, pressed or let go (Engine::retrigger()).
+struct HandPress {
+    ModulatorId modulator{};
+    bool held = true;
+};
+
 // The engine: everything that makes sound, driven block by block by an audio
 // device (or the offline renderer) through the AudioCallback interface.
 //
@@ -409,11 +415,15 @@ public:
     // are already waiting.
     bool set_pitch_bend(TrackId track, double bend) noexcept;
 
-    // Starts the cycle of a free-running LFO again from its Phase (LFO-8), at the
-    // first frame of the next block. Ignored, on the audio thread, for one that is
-    // synced or held, or is not in the Project as last handed over by update(). UI
-    // thread, one thread at a time, like launch_clip(); never allocates. Returns
-    // false, sending nothing, if too many are already waiting.
+    // The Retrigger control (LFO-8, MOD-21), at the first frame of the next block:
+    // pressed, with `held`, it starts the Modulator, which a free-running LFO does
+    // from its Phase; let go, it lets go of an envelope that nothing else holds.
+    // Ignored, on the audio thread, for an LFO that is synced or held, or a
+    // Modulator not in the Project as last handed over by update(). UI thread, one
+    // thread at a time, like launch_clip(); never allocates. Returns false,
+    // sending nothing, if too many are already waiting.
+    bool retrigger(ModulatorId modulator, bool held) noexcept;
+    // A press and a let-go at once, for an LFO.
     bool retrigger_lfo(ModulatorId lfo) noexcept;
 
     // Frees the graphs the audio thread has finished with, and with them the
@@ -525,7 +535,7 @@ private:
     SpscQueue<ClipCommand, command_capacity> commands_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
-    SpscQueue<ModulatorId, retrigger_capacity> retriggers_;
+    SpscQueue<HandPress, retrigger_capacity> retriggers_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.

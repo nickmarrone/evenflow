@@ -136,12 +136,22 @@ bool clamp_travel(double* travel, std::size_t frames) noexcept EVENFLOW_REALTIME
 
 // ---- Compiling ----------------------------------------------------------------
 
-void DestinationValues::add_modulator(const Modulator& modulator, Tick ticks_per_bar)
+DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator& modulator,
+                                                                Tick ticks_per_bar,
+                                                                std::optional<TrackId> owner)
 {
     Source source{.id = modulator.id, .unipolar = modulator.unipolar(), .on = modulator.on};
     if (const Lfo* const lfo = modulator.lfo()) {
         source.lfo = LfoPlayer(*lfo, ticks_per_bar, static_cast<std::uint64_t>(modulator.id));
         source.settings = *lfo;
+    }
+    if (const Envelope* const envelope = modulator.envelope()) {
+        source.envelope = EnvelopePlayer(*envelope);
+        source.envelope_settings = *envelope;
+    }
+    source.trigger = modulator.trigger;
+    if (!source.trigger.track) {
+        source.trigger.track = owner;
     }
     const auto settings = modulator_settings(modulator.kind);
     for (std::size_t n = 0; n < settings.size(); ++n) {
@@ -158,6 +168,7 @@ void DestinationValues::add_modulator(const Modulator& modulator, Tick ticks_per
         }
     }
     sources_.push_back(std::move(source));
+    return sources_.size() - 1;
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
@@ -417,9 +428,18 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             source.present[n] = source.presence.next();
         }
     }
-    if (source.lfo) {
-        source.lfo->start_block(time, ramp_frames);
-        run_lfo(source, raw_.data(), frames);
+    if (source.lfo || source.envelope) {
+        if (source.lfo) {
+            // Only the transport starts it from where it would be if it had not
+            // run before (MOD-21).
+            ModulationTime own = time;
+            own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
+            source.lfo->start_block(own, ramp_frames);
+            run_lfo(source, raw_.data(), frames);
+        } else {
+            source.envelope->start_block(time);
+            run_envelope(source, raw_.data(), frames);
+        }
         const double low = source.unipolar ? 0.0 : -1.0;
         const auto level_at = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
             return source.level ? setting_at(*source.level, n) : 1.0;
@@ -445,6 +465,30 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
     source.shown.publish(source.ago(1));
 }
 
+template <typename Run>
+void DestinationValues::run_between_presses(Source& source, std::size_t frames,
+                                            std::size_t most, const Run& run) noexcept
+    EVENFLOW_REALTIME
+{
+    std::size_t next = 0;
+    for (std::size_t from = 0; from < frames;) {
+        while (next < source.press_count && source.presses[next].frame <= from) {
+            carry_out(source, source.presses[next++]);
+        }
+        std::size_t to = std::min(frames, from + most);
+        if (next < source.press_count) {
+            to = std::min(to, source.presses[next].frame);
+        }
+        run(from, to);
+        from = to;
+    }
+    // Those on a frame past the run's end.
+    while (next < source.press_count) {
+        carry_out(source, source.presses[next++]);
+    }
+    source.press_count = 0;
+}
+
 void DestinationValues::run_lfo(Source& source, double* values, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
@@ -454,21 +498,98 @@ void DestinationValues::run_lfo(Source& source, double* values, std::size_t fram
         [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
     if (!moves) {
         lfo.change(*source.settings); // back to its own, where modulation stopped
-        for (std::size_t n = 0; n < frames; ++n) {
-            values[n] = lfo.next();
+    }
+    run_between_presses(source, frames, moves ? setting_frames : frames,
+                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
+                            if (moves) {
+                                Lfo settings = *source.settings;
+                                for (const SettingLink& link : source.links) {
+                                    set_lfo_setting(settings, link.setting,
+                                                    setting_at(link, from));
+                                }
+                                lfo.change(settings);
+                            }
+                            for (std::size_t n = from; n < to; ++n) {
+                                values[n] = lfo.next();
+                            }
+                        });
+}
+
+void DestinationValues::run_envelope(Source& source, double* values, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    EnvelopePlayer& envelope = *source.envelope;
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    if (!moves) {
+        envelope.change(*source.envelope_settings);
+    }
+    run_between_presses(source, frames, moves ? setting_frames : frames,
+                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
+                            if (moves) {
+                                Envelope settings = *source.envelope_settings;
+                                for (const SettingLink& link : source.links) {
+                                    set_envelope_setting(settings, link.setting,
+                                                         setting_at(link, from));
+                                }
+                                envelope.change(settings);
+                            }
+                            for (std::size_t n = from; n < to; ++n) {
+                                values[n] = envelope.next();
+                            }
+                        });
+}
+
+void DestinationValues::press(SourceIndex source, std::size_t frame, double velocity) noexcept
+    EVENFLOW_REALTIME
+{
+    add_press(sources_[source], {.frame = frame, .velocity = velocity, .down = true});
+}
+
+void DestinationValues::let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME
+{
+    add_press(sources_[source], {.frame = frame, .down = false});
+}
+
+void DestinationValues::add_press(Source& source, const Press& press) noexcept EVENFLOW_REALTIME
+{
+    if (!source.lfo && !source.envelope) {
+        return;
+    }
+    if (source.press_count == source.presses.size()) {
+        // No room: what it does at once, so that a note's end is never lost.
+        carry_out(source, press);
+        return;
+    }
+    // After those of the same frame or before.
+    std::size_t place = source.press_count;
+    while (place > 0 && source.presses[place - 1].frame > press.frame) {
+        source.presses[place] = source.presses[place - 1];
+        --place;
+    }
+    source.presses[place] = press;
+    ++source.press_count;
+}
+
+void DestinationValues::carry_out(Source& source, const Press& press) noexcept EVENFLOW_REALTIME
+{
+    if (!press.down) {
+        if (source.held == 0) {
+            return;
+        }
+        --source.held;
+        if (source.held == 0 && source.envelope) {
+            source.envelope->let_go();
         }
         return;
     }
-    for (std::size_t from = 0; from < frames; from += setting_frames) {
-        Lfo settings = *source.settings;
-        for (const SettingLink& link : source.links) {
-            set_lfo_setting(settings, link.setting, setting_at(link, from));
-        }
-        lfo.change(settings);
-        const std::size_t end = std::min(frames, from + setting_frames);
-        for (std::size_t n = from; n < end; ++n) {
-            values[n] = lfo.next();
-        }
+    const bool already = source.held > 0;
+    ++source.held;
+    if (source.lfo) {
+        source.lfo->retrigger();
+    } else if (source.envelope && !(already && source.envelope->envelope().legato)) {
+        source.envelope->start(press.velocity);
     }
 }
 
@@ -515,6 +636,15 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     if (lfo && previous.lfo) {
         lfo->take_over_from(*previous.lfo);
     }
+    if (envelope && previous.envelope) {
+        envelope->take_over_from(*previous.envelope);
+    }
+    // What held it holds it still, if it has the same trigger; else it is let go.
+    if (trigger == previous.trigger) {
+        held = previous.held;
+    } else if (envelope && previous.held > 0) {
+        envelope->let_go();
+    }
     presence = previous.presence;
     // What its Destinations will ask for, and where it is now, for if it stays
     // there: no more than its room.
@@ -545,11 +675,11 @@ void DestinationValues::Shape::take_over_from(const Shape& previous) noexcept EV
     unipolar_ramp = previous.unipolar_ramp;
 }
 
-void DestinationValues::retrigger(ModulatorId lfo) noexcept EVENFLOW_REALTIME
+void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
 {
-    const std::size_t place = find_from(sources_, ModulationSource{lfo}, 0);
-    if (place < sources_.size() && sources_[place].lfo) {
-        sources_[place].lfo->retrigger();
+    const std::size_t place = find_from(sources_, ModulationSource{modulator}, 0);
+    if (place < sources_.size()) {
+        add_press(sources_[place], {.frame = 0, .down = held});
     }
 }
 
@@ -559,6 +689,21 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     if (frames == 0) {
         return;
     }
+    // The transport presses an envelope it triggers as it starts, and lets it go
+    // as it stops; starting again somewhere else, it does both. It starts an LFO
+    // as it did before triggers (LfoPlayer::start_block()).
+    const bool stops = was_playing_ && (!time.playing || time.starts);
+    for (Source& source : sources_) {
+        if (source.envelope && source.trigger.kind == TriggerKind::transport) {
+            if (stops) {
+                add_press(source, {.frame = 0, .down = false});
+            }
+            if (time.starts) {
+                add_press(source, {.frame = 0, .down = true});
+            }
+        }
+    }
+    was_playing_ = time.playing;
     for (const Step step : order_) {
         if (step.source) {
             run(sources_[step.index], frames, time, ramp_frames);
@@ -721,6 +866,7 @@ double DestinationValues::last(Index destination) const noexcept EVENFLOW_REALTI
 void DestinationValues::take_over_from(const DestinationValues& previous) noexcept
     EVENFLOW_REALTIME
 {
+    was_playing_ = previous.was_playing_;
     std::size_t next = 0;
     for (Source& source : sources_) {
         const std::size_t place = find_from(previous.sources_, source.id, next);
