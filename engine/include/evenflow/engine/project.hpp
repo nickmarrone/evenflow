@@ -1081,6 +1081,10 @@ public:
     // Track, and the launches of any other track.
     ModulatorId add_envelope();
     ModulatorId add_envelope(TrackId track);
+    // Adds a follower (FOL-1) as add_lfo() adds an LFO, named "Follower 1", ... It
+    // listens to its own track, or Main, before the effects.
+    ModulatorId add_follower();
+    ModulatorId add_follower(TrackId track);
     // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "Sequencer 1",
     // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
     // transport.

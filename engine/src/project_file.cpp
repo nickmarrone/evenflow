@@ -260,6 +260,12 @@ public:
             add(setting.key, setting_value(setting, values[n]));
         }
     }
+    void track(std::string_view key, const std::optional<TrackId>& track)
+    {
+        if (track) {
+            add(key, id_value(*track));
+        }
+    }
     void sidechain(std::string_view key, const Sidechain& sidechain)
     {
         if (sidechain == Sidechain{}) {
@@ -351,6 +357,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         }
         if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
             StepSequencer::describe(*sequencer, writer);
+        }
+        if (const Follower* const follower = modulator.follower()) {
+            Follower::describe(*follower, writer);
         }
         // An envelope's trigger depends on its owner, so it is always written; an
         // LFO's or a step sequencer's when it is not the transport, as an LFO's was in
@@ -890,6 +899,12 @@ public:
         }
     }
     // Whether there is such a track is for when they have all been read.
+    void track(std::string_view key, std::optional<TrackId>& track) const
+    {
+        if (has(key)) {
+            track = TrackId{whole_number(object_, key)};
+        }
+    }
     void sidechain(std::string_view key, Sidechain& sidechain) const
     {
         if (!has(key)) {
@@ -1350,13 +1365,19 @@ private:
         for (std::size_t n = 0; n < values.size(); ++n) {
             check_sidechains(values[n], project.tracks_[n].devices);
         }
-        // The tracks the Modulators' triggers name (MOD-21).
+        // The tracks the Modulators' triggers name (MOD-21), and followers listen to.
         const auto check_triggers = [&](const Value& owner,
                                         const std::vector<Modulator>& modulators) {
             for (std::size_t n = 0; n < modulators.size(); ++n) {
                 const std::optional<TrackId> track = modulators[n].trigger.track;
                 if (track && *track != main_track) {
                     (void)known(member(array(owner, "modulators")[n], "trigger_track"), *track);
+                }
+                // And the track a follower listens to (FOL-1).
+                const Follower* const follower = modulators[n].follower();
+                if (follower != nullptr && follower->source && *follower->source != main_track) {
+                    (void)known(member(array(owner, "modulators")[n], "source"),
+                                *follower->source);
                 }
             }
         };
@@ -1619,9 +1640,11 @@ private:
             modulator.kind = Envelope{};
         } else if (kind == modulator_kind_word(StepSequencer{})) {
             modulator.kind = StepSequencer{};
+        } else if (kind == modulator_kind_word(Follower{})) {
+            modulator.kind = Follower{};
         } else if (kind != modulator_kind_word(Lfo{})) {
-            invalid(member(value, "kind"),
-                    "a Modulator's kind is \"lfo\", \"envelope\" or \"step_sequencer\"");
+            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
+                                           "\"step_sequencer\" or \"follower\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {

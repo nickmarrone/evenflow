@@ -48,6 +48,8 @@ add_library(evenflow_engine
     src/envelope_player.cpp
     src/lfo.cpp
     src/lfo_player.cpp
+    src/follower.cpp
+    src/follower_player.cpp
     src/step_sequencer.cpp
     src/step_sequencer_player.cpp
     src/modulator.cpp

@@ -167,6 +167,90 @@ constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_
     {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2},
 }};
 
+constexpr std::array<EffectSettingChoice, follower_detect_words.size()> detect_choices{{
+    {.word = "peak", .name = "Peak"},
+    {.word = "rms", .name = "RMS"},
+}};
+
+constexpr std::array<EffectSettingChoice, follower_scale_words.size()> scale_choices{{
+    {.word = "linear", .name = "Linear"},
+    {.word = "decibels", .name = "Decibels"},
+}};
+
+constexpr auto delay_choices = [] {
+    std::array<EffectSettingChoice, follower_delay_words.size()> choices{};
+    for (std::size_t n = 0; n < choices.size(); ++n) {
+        choices[n] = cycle_choices[n];
+    }
+    return choices;
+}();
+
+constexpr EffectSetting cut_frequency(std::string_view key, std::string_view name,
+                                      double initial) noexcept
+{
+    return {.key = key,
+            .name = name,
+            .min = Follower::min_cut_hz,
+            .max = Follower::max_cut_hz,
+            .initial = initial,
+            .unit = "Hz",
+            .curve = EffectSetting::Curve::logarithmic};
+}
+
+constexpr EffectSetting follower_level(std::string_view key, std::string_view name,
+                                       double initial) noexcept
+{
+    return {.key = key,
+            .name = name,
+            .min = Follower::min_level_db,
+            .max = Follower::max_level_db,
+            .initial = initial,
+            .unit = "dB",
+            .decimals = 1};
+}
+
+constexpr std::array<EffectSetting, FollowerSetting::count> follower_settings{{
+    lfo_settings[ModulatorSetting::level],
+    lfo_settings[ModulatorSetting::bias],
+    {.key = "gain_db",
+     .name = "Gain",
+     .min = Follower::min_gain_db,
+     .max = Follower::max_gain_db,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "low_cut", .name = "Low Cut", .type = EffectSetting::Type::flag},
+    cut_frequency("low_cut_hz", "Low Cut Frequency", Follower{}.low_cut_hz),
+    {.key = "high_cut", .name = "High Cut", .type = EffectSetting::Type::flag},
+    cut_frequency("high_cut_hz", "High Cut Frequency", Follower{}.high_cut_hz),
+    {.key = "detect",
+     .name = "Detect",
+     .type = EffectSetting::Type::list,
+     .max = last_of(detect_choices.size()),
+     .choices = detect_choices},
+    envelope_time("rise_s", "Rise", Follower{}.rise_s),
+    envelope_time("fall_s", "Fall", Follower{}.fall_s),
+    {.key = "scale",
+     .name = "Scale",
+     .type = EffectSetting::Type::list,
+     .max = last_of(scale_choices.size()),
+     .choices = scale_choices},
+    follower_level("floor_db", "Floor", Follower{}.floor_db),
+    follower_level("ceiling_db", "Ceiling", Follower{}.ceiling_db),
+    {.key = "delay_synced", .name = "Delay Sync", .type = EffectSetting::Type::flag},
+    {.key = "delay_s",
+     .name = "Delay",
+     .max = Follower::max_delay_s,
+     .unit = "s",
+     .decimals = 3,
+     .curve = EffectSetting::Curve::cubic},
+    {.key = "delay_note",
+     .name = "Delay Note",
+     .type = EffectSetting::Type::list,
+     .max = last_of(delay_choices.size()),
+     .initial = 7.0, // 1/16
+     .choices = delay_choices},
+}};
+
 std::size_t nearest(double value, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     // A NaN is the first.
@@ -185,6 +269,7 @@ const char* modulator_kind_word(const ModulatorKind& kind) noexcept
 {
     return std::holds_alternative<Envelope>(kind)        ? "envelope"
            : std::holds_alternative<StepSequencer>(kind) ? "step_sequencer"
+           : std::holds_alternative<Follower>(kind)      ? "follower"
                                                          : "lfo";
 }
 
@@ -192,6 +277,7 @@ const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 {
     return std::holds_alternative<Envelope>(kind)        ? "Envelope"
            : std::holds_alternative<StepSequencer>(kind) ? "Sequencer"
+           : std::holds_alternative<Follower>(kind)      ? "Follower"
                                                          : "LFO";
 }
 
@@ -219,6 +305,9 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
     }
     if (std::holds_alternative<StepSequencer>(kind)) {
         return step_sequencer_settings;
+    }
+    if (std::holds_alternative<Follower>(kind)) {
+        return follower_settings;
     }
     return lfo_settings;
 }
@@ -256,6 +345,27 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
         }
         return static_cast<double>(place);
     };
+    if (const Follower* const follower = modulator.follower()) {
+        const auto flag = [](bool on) { return on ? 1.0 : 0.0; };
+        switch (setting) {
+        case FollowerSetting::gain: return follower->gain_db;
+        case FollowerSetting::low_cut: return flag(follower->low_cut);
+        case FollowerSetting::low_cut_hz: return follower->low_cut_hz;
+        case FollowerSetting::high_cut: return flag(follower->high_cut);
+        case FollowerSetting::high_cut_hz: return follower->high_cut_hz;
+        case FollowerSetting::detect: return place_of(follower_detect_words, follower->detect);
+        case FollowerSetting::rise: return follower->rise_s;
+        case FollowerSetting::fall: return follower->fall_s;
+        case FollowerSetting::scale: return place_of(follower_scale_words, follower->scale);
+        case FollowerSetting::floor: return follower->floor_db;
+        case FollowerSetting::ceiling: return follower->ceiling_db;
+        case FollowerSetting::delay_synced: return flag(follower->delay_synced);
+        case FollowerSetting::delay: return follower->delay_s;
+        case FollowerSetting::delay_note:
+            return place_of(follower_delay_words, follower->delay_note);
+        default: return 0.0;
+        }
+    }
     if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
         switch (setting) {
         case StepSequencerSetting::rate: return sequencer->rate_hz;
@@ -356,6 +466,47 @@ void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
         break;
     case StepSequencerSetting::glide: sequencer.glide = within(value, 0.0, 1.0); break;
     case StepSequencerSetting::randomness: sequencer.randomness = within(value, 0.0, 1.0); break;
+    default: break;
+    }
+}
+
+void set_follower_setting(Follower& follower, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME
+{
+    switch (setting) {
+    case FollowerSetting::gain:
+        follower.gain_db = within(value, Follower::min_gain_db, Follower::max_gain_db);
+        break;
+    case FollowerSetting::low_cut: follower.low_cut = nearest(value, 2) == 1; break;
+    case FollowerSetting::low_cut_hz:
+        follower.low_cut_hz = within(value, Follower::min_cut_hz, Follower::max_cut_hz);
+        break;
+    case FollowerSetting::high_cut: follower.high_cut = nearest(value, 2) == 1; break;
+    case FollowerSetting::high_cut_hz:
+        follower.high_cut_hz = within(value, Follower::min_cut_hz, Follower::max_cut_hz);
+        break;
+    case FollowerSetting::detect:
+        follower.detect = follower_detect_words[nearest(value, follower_detect_words.size())].value;
+        break;
+    case FollowerSetting::rise: follower.rise_s = within(value, 0.0, Follower::max_time_s); break;
+    case FollowerSetting::fall: follower.fall_s = within(value, 0.0, Follower::max_time_s); break;
+    case FollowerSetting::scale:
+        follower.scale = follower_scale_words[nearest(value, follower_scale_words.size())].value;
+        break;
+    case FollowerSetting::floor:
+        follower.floor_db = within(value, Follower::min_level_db, Follower::max_level_db);
+        break;
+    case FollowerSetting::ceiling:
+        follower.ceiling_db = within(value, Follower::min_level_db, Follower::max_level_db);
+        break;
+    case FollowerSetting::delay_synced: follower.delay_synced = nearest(value, 2) == 1; break;
+    case FollowerSetting::delay:
+        follower.delay_s = within(value, 0.0, Follower::max_delay_s);
+        break;
+    case FollowerSetting::delay_note:
+        follower.delay_note =
+            follower_delay_words[nearest(value, follower_delay_words.size())].value;
+        break;
     default: break;
     }
 }

@@ -384,6 +384,12 @@ void Project::drop_loose_routes()
             if (track && *track != main_track && gone(*track)) {
                 modulator.trigger.track.reset();
             }
+            // A follower's, its own track or Main again (FOL-1).
+            Follower* const follower = modulator.follower();
+            if (follower != nullptr && follower->source && *follower->source != main_track
+                && gone(*follower->source)) {
+                follower->source.reset();
+            }
         }
     };
     drop_sidechains(main_.devices);
@@ -791,6 +797,7 @@ TrackId Project::duplicate_track(TrackId track)
     std::vector<std::pair<DeviceId, DeviceId>> devices; // likewise
     std::vector<std::pair<ModulatorId, ModulatorId>> lfos;
     std::vector<Sidechain*> listeners;
+    std::vector<std::optional<TrackId>*> followers; // their sources, likewise (FOL-1)
     for (Track& copy : copies) {
         const TrackId original = copy.id;
         copy.id = TrackId{new_id()};
@@ -827,10 +834,17 @@ TrackId Project::duplicate_track(TrackId track)
             const ModulatorId copied = modulator.id;
             modulator.id = ModulatorId{new_id()};
             lfos.emplace_back(copied, modulator.id);
+            if (Follower* const follower = modulator.follower();
+                follower != nullptr && follower->source && *follower->source != main_track) {
+                followers.push_back(&follower->source);
+            }
         }
     }
     for (Sidechain* const sidechain : listeners) {
         sidechain->source = copy_among(tracks, *sidechain->source).value_or(*sidechain->source);
+    }
+    for (std::optional<TrackId>* const source : followers) {
+        *source = copy_among(tracks, **source).value_or(**source);
     }
     copies.front().name += " copy";
     // A copy is modulated as its original is: by its own LFOs and voices where
@@ -958,6 +972,25 @@ ModulatorId Project::add_envelope(TrackId track)
     return id;
 }
 
+ModulatorId Project::add_follower()
+{
+    const ModulatorId id{new_id()};
+    Modulator follower{.id = id, .kind = Follower{}};
+    follower.name = first_free_name(modulators_, follower.kind, true);
+    modulators_.push_back(std::move(follower));
+    return id;
+}
+
+ModulatorId Project::add_follower(TrackId track)
+{
+    std::vector<Modulator>& modulators = modulators_of(track);
+    const ModulatorId id{new_id()};
+    Modulator follower{.id = id, .kind = Follower{}};
+    follower.name = first_free_name(modulators, follower.kind, false);
+    modulators.push_back(std::move(follower));
+    return id;
+}
+
 ModulatorId Project::add_step_sequencer()
 {
     const ModulatorId id{new_id()};
@@ -1062,6 +1095,10 @@ void Project::set_modulator(const Modulator& modulator)
     check_settings(modulator);
     if (modulator.trigger.track && *modulator.trigger.track != main_track) {
         (void)find_track(tracks_, *modulator.trigger.track); // throws if it is not there
+    }
+    if (const Follower* const follower = modulator.follower();
+        follower != nullptr && follower->source && *follower->source != main_track) {
+        (void)find_track(tracks_, *follower->source);
     }
     target = modulator;
 }
