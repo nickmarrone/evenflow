@@ -149,6 +149,11 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
         source.envelope = EnvelopePlayer(*envelope);
         source.envelope_settings = *envelope;
     }
+    if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
+        source.sequencer = StepSequencerPlayer(*sequencer, ticks_per_bar,
+                                               static_cast<std::uint64_t>(modulator.id));
+        source.sequencer_settings = *sequencer;
+    }
     source.trigger = modulator.trigger;
     if (!source.trigger.track) {
         source.trigger.track = owner;
@@ -428,8 +433,13 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             source.present[n] = source.presence.next();
         }
     }
-    if (source.lfo || source.envelope) {
-        if (source.lfo) {
+    if (source.lfo || source.envelope || source.sequencer) {
+        if (source.sequencer) {
+            ModulationTime own = time;
+            own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
+            source.sequencer->start_block(own);
+            run_sequencer(source, raw_.data(), frames);
+        } else if (source.lfo) {
             // Only the transport starts it from where it would be if it had not
             // run before (MOD-21).
             ModulationTime own = time;
@@ -541,6 +551,32 @@ void DestinationValues::run_envelope(Source& source, double* values, std::size_t
                         });
 }
 
+void DestinationValues::run_sequencer(Source& source, double* values, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    StepSequencerPlayer& sequencer = *source.sequencer;
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    if (!moves) {
+        sequencer.change(*source.sequencer_settings);
+    }
+    run_between_presses(source, frames, moves ? setting_frames : frames,
+                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
+                            if (moves) {
+                                StepSequencer settings = *source.sequencer_settings;
+                                for (const SettingLink& link : source.links) {
+                                    set_step_sequencer_setting(settings, link.setting,
+                                                               setting_at(link, from));
+                                }
+                                sequencer.change(settings);
+                            }
+                            for (std::size_t n = from; n < to; ++n) {
+                                values[n] = sequencer.next();
+                            }
+                        });
+}
+
 void DestinationValues::press(SourceIndex source, std::size_t frame, double velocity) noexcept
     EVENFLOW_REALTIME
 {
@@ -554,7 +590,7 @@ void DestinationValues::let_go(SourceIndex source, std::size_t frame) noexcept E
 
 void DestinationValues::add_press(Source& source, const Press& press) noexcept EVENFLOW_REALTIME
 {
-    if (!source.lfo && !source.envelope) {
+    if (!source.lfo && !source.envelope && !source.sequencer) {
         return;
     }
     if (source.press_count == source.presses.size()) {
@@ -588,6 +624,8 @@ void DestinationValues::carry_out(Source& source, const Press& press) noexcept E
     ++source.held;
     if (source.lfo) {
         source.lfo->retrigger();
+    } else if (source.sequencer) {
+        source.sequencer->retrigger();
     } else if (source.envelope && !(already && source.envelope->envelope().legato)) {
         source.envelope->start(press.velocity);
     }
@@ -638,6 +676,9 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     }
     if (envelope && previous.envelope) {
         envelope->take_over_from(*previous.envelope);
+    }
+    if (sequencer && previous.sequencer) {
+        sequencer->take_over_from(*previous.sequencer);
     }
     // What held it holds it still, if it has the same trigger; else it is let go.
     if (trigger == previous.trigger) {

@@ -19,6 +19,9 @@
 //   text(key, text)                any text
 //   flag(key, value, fallback)     written only when it is not `fallback`
 //   each(key, items, max)          1 to max items that describe themselves
+//   numbers(key, values, count, min, max)
+//                                  the first `count` of an array, 1 to its size,
+//                                  each from min to max; written as a list
 //   effect(key, effect, values)    which effect it is, and a value for each setting
 //                                  in that effect's table (effects.hpp)
 //   sidechain(key, sidechain)      what it listens to (devices.hpp), written only when

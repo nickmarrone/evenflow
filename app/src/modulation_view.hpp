@@ -10,7 +10,10 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <deque>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -35,6 +38,11 @@ namespace evenflow::app {
 // of a rate; the panel of one has its times, levels and curves (ENV-1 to ENV-7),
 // its mode, the trigger to pick, and a Retrigger button that holds it while it is
 // pressed.
+// Step sequencers follow the envelopes, each with what starts it; the panel of
+// one has the display of its steps, which a stroke of the mouse draws across and
+// a click picks one of to type (SEQ-7), its steps' count and the buttons that
+// shift them, its direction, rate or synced length, glide, randomness, level and
+// bias (SEQ-1 to SEQ-6), and its trigger and Retrigger button.
 // Each list scrolls when it is longer than the area.
 //
 // While a Source is picked, the mixer's strips offer to map their volume and
@@ -98,6 +106,41 @@ private:
         std::deque<double> outputs_;
     };
 
+    // A step sequencer's steps, as bars up from the centre line or down from
+    // it, the one picked lit (SEQ-7). A click picks the step it lands on; a
+    // stroke draws across them, one undo step to a stroke, and picks the last.
+    // Each step is a part the window's tests can read.
+    class StepDisplay final : public juce::Component,
+                              public juce::SettableTooltipClient,
+                              public PaintsParts {
+    public:
+        StepDisplay();
+        // A step's value is from -100 to +100, as step_control() shows it.
+        std::function<void(int step, double value, Gesture gesture)> on_draw;
+        std::function<void(int step)> on_pick;
+
+        void show(const engine::StepSequencer& sequencer, int picked);
+        void paint(juce::Graphics& g) override;
+        void mouseDown(const juce::MouseEvent& event) override;
+        void mouseDrag(const juce::MouseEvent& event) override;
+        void mouseUp(const juce::MouseEvent& event) override;
+        [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
+
+    private:
+        [[nodiscard]] juce::Rectangle<int> bounds_of(int step) const;
+        [[nodiscard]] int step_at(float x) const;
+        [[nodiscard]] double value_at(float y) const;
+        // Sets each step from the last point of the stroke to this one, so that a
+        // fast stroke leaves none out.
+        void draw_to(juce::Point<float> at);
+
+        std::array<double, engine::StepSequencer::max_steps> steps_{};
+        int count_ = engine::StepSequencer::default_steps;
+        int picked_ = 0;
+        Gesture gesture_;
+        std::optional<juce::Point<float>> last_;
+    };
+
     struct SourceRow {
         // With the Modulator, if it is one.
         explicit SourceRow(const engine::ModulationSource& shown,
@@ -108,7 +151,7 @@ private:
         // An LFO's: the rate, or if it is synced, the cycle in its place.
         std::unique_ptr<ValueSlider> rate;
         std::unique_ptr<ChoiceBox> cycle;
-        // An envelope's: what starts it.
+        // An envelope's or a step sequencer's: what starts it.
         std::unique_ptr<juce::Label> trigger;
         std::unique_ptr<juce::TextButton> remove;
     };
@@ -143,6 +186,7 @@ private:
     // The selected Source, if it is an LFO, an envelope, or either.
     [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
     [[nodiscard]] const ModulationModel::EnvelopeView* selected_envelope() const;
+    [[nodiscard]] const ModulationModel::SequencerView* selected_sequencer() const;
     struct SelectedModulator {
         ModulationModel::Target target;
         engine::ModulatorId id{};
@@ -155,13 +199,22 @@ private:
     template <class Edit>
     void edit_envelope(Edit&& edit);
     template <class Edit>
+    void edit_sequencer(Edit&& edit);
+    template <class Edit>
     void edit_modulator(Edit&& edit);
-    // Makes the envelope's panel, once.
+    // Makes the envelope's panel, and the step sequencer's, once.
     void make_envelope_settings();
+    void make_sequencer_settings();
+    // Holds the selected envelope or step sequencer while the button is down.
+    void make_press_button(juce::TextButton& button);
     // True when a setting made or lost room for its value moving.
     bool show_modulator();
     bool show_lfo();
     bool show_envelope();
+    bool show_sequencer();
+    // The trigger box of either, offering what can start it.
+    static void show_triggers(ChoiceBox& box, const std::vector<ModulationModel::TriggerView>& triggers,
+                              const engine::ModulatorTrigger& trigger);
     void show_colour_menu();
     void show_duplicate_menu();
     void show_move_menu();
@@ -181,6 +234,8 @@ private:
     juce::TextButton add_track_lfo_{"+ Track LFO"};
     juce::TextButton add_project_envelope_{"+ Project Envelope"};
     juce::TextButton add_track_envelope_{"+ Track Envelope"};
+    juce::TextButton add_project_sequencer_{"+ Project Sequencer"};
+    juce::TextButton add_track_sequencer_{"+ Track Sequencer"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
     juce::TextButton touched_;
@@ -229,7 +284,38 @@ private:
         ModulatedControl modulated;
     };
     std::vector<std::unique_ptr<EnvelopeControl>> envelope_controls_;
-    // The envelope the Retrigger button holds while it is down, and whether the
+    // The selected step sequencer's settings.
+    juce::Component sequencer_settings_;
+    StepDisplay step_display_;
+    juce::Label step_label_;
+    ValueSlider step_value_{ModulationModel::step_control()};
+    juce::TextButton shift_left_{"<"};
+    juce::TextButton shift_right_{">"};
+    juce::Label count_label_;
+    ValueSlider step_count_{ControlSpec{.min = 1.0,
+                                        .max = engine::StepSequencer::max_steps,
+                                        .default_value = engine::StepSequencer::default_steps,
+                                        .unit = "",
+                                        .decimals = 0}};
+    ChoiceBox direction_;
+    ChoiceBox length_;
+    juce::TextButton sequencer_sync_{"Sync"};
+    ChoiceBox sequencer_trigger_;
+    juce::TextButton sequencer_press_{"Retrigger"};
+    struct SequencerControl {
+        explicit SequencerControl(ModulationModel::SequencerSetting shown)
+            : setting(shown), slider(ModulationModel::sequencer_control(shown))
+        {
+        }
+        ModulationModel::SequencerSetting setting;
+        juce::Label label;
+        ValueSlider slider;
+        ModulatedControl modulated;
+    };
+    std::vector<std::unique_ptr<SequencerControl>> sequencer_controls_;
+    // The step typed into, picked on the display; it is kept for each.
+    std::map<engine::ModulatorId, int> picked_steps_;
+    // The envelope or step sequencer the Retrigger button holds while it is down, and whether the
     // click that follows letting go of it is over already.
     std::optional<std::pair<ModulationModel::Target, engine::ModulatorId>> pressed_;
     bool let_go_ = false;
@@ -238,7 +324,7 @@ private:
     juce::Component amount_list_;
     juce::Viewport source_view_;
     juce::Viewport amount_view_;
-    // The LFOs, the envelopes, then the voices.
+    // The LFOs, the envelopes, the step sequencers, then the voices.
     std::vector<std::unique_ptr<SourceRow>> sources_;
     std::vector<std::unique_ptr<AmountRow>> amounts_;
 };

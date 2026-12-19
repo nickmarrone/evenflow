@@ -130,6 +130,30 @@ public:
         [[nodiscard]] const engine::Envelope& settings() const { return *modulator.envelope(); }
     };
 
+    // What of a step sequencer can be mapped, besides its steps, as its controls
+    // are laid out (SEQ-2, SEQ-5, SEQ-6).
+    enum class SequencerSetting : std::uint8_t { rate, glide, randomness, level, bias };
+    static constexpr std::array sequencer_settings{
+        SequencerSetting::rate, SequencerSetting::glide, SequencerSetting::randomness,
+        SequencerSetting::level, SequencerSetting::bias};
+
+    struct SequencerView {
+        engine::ModulatorId id{};
+        Target target;
+        // "Sequencer 1", "Project Sequencer 1", ... unless renamed.
+        std::string name;
+        engine::Modulator modulator;
+        // Its output now, -1 to +1, after Level and Bias; none until it is heard.
+        std::optional<double> output;
+        std::array<ControlModulation, sequencer_settings.size()> modulation{};
+        std::vector<TriggerView> triggers{};
+        std::string trigger_name{};
+        [[nodiscard]] const engine::StepSequencer& settings() const
+        {
+            return *modulator.step_sequencer();
+        }
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -183,6 +207,7 @@ public:
         // The Project's LFOs, then the track's; and the same of envelopes.
         std::vector<LfoView> lfos;
         std::vector<EnvelopeView> envelopes;
+        std::vector<SequencerView> sequencers;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -252,6 +277,34 @@ public:
     std::string set_envelope_legato(const Target& target, engine::ModulatorId envelope,
                                     bool legato);
 
+    // ---- Step sequencers (SEQ-1 to SEQ-7) -----------------------------------
+
+    // Adds a step sequencer after the target's others, and selects it.
+    std::string add_step_sequencer(const Target& target);
+    // `value` is as its control shows it, and clamped to that. A rate makes it
+    // run freely (SEQ-2).
+    std::string set_sequencer(const Target& target, engine::ModulatorId sequencer,
+                              SequencerSetting setting, double value, Gesture gesture = {});
+    std::string set_sequencer_synced(const Target& target, engine::ModulatorId sequencer,
+                                     bool synced);
+    // Syncs it, a step this long.
+    std::string set_sequencer_length(const Target& target, engine::ModulatorId sequencer,
+                                     engine::LfoCycle length);
+    std::string set_sequencer_direction(const Target& target, engine::ModulatorId sequencer,
+                                        engine::StepDirection direction);
+    // How many steps it plays, clamped to 1 to 64. Those a shorter list leaves out
+    // are kept until the Project is closed, and come back with a longer one (SEQ-7).
+    std::string set_step_count(const Target& target, engine::ModulatorId sequencer, int count);
+    // One step's value, as step_control() shows it, clamped to that. The steps a
+    // stroke of the mouse draws, passed with its Gesture, are one undo step (SEQ-7).
+    std::string set_step(const Target& target, engine::ModulatorId sequencer, int step,
+                         double value, Gesture gesture = {});
+    // Moves every step `by` places later, those off the end coming round to the
+    // start; a negative `by` moves them earlier.
+    std::string shift_steps(const Target& target, engine::ModulatorId sequencer, int by);
+    // The click on one of its settings while mapping (MOD-19).
+    std::string click_sequencer_setting(engine::ModulatorId sequencer, SequencerSetting setting);
+
     // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
 
     // Removes the Modulator and its Amounts, as one step.
@@ -287,11 +340,14 @@ public:
     // Destination.
     [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(EnvelopeSetting setting) noexcept;
+    [[nodiscard]] static std::size_t setting_index(SequencerSetting setting) noexcept;
     // What its control shows for the value its Destination has (MOD-6).
     [[nodiscard]] static double lfo_control_from_setting(LfoSetting setting,
                                                          double value) noexcept;
     [[nodiscard]] static double envelope_control_from_setting(EnvelopeSetting setting,
                                                               double value) noexcept;
+    [[nodiscard]] static double sequencer_control_from_setting(SequencerSetting setting,
+                                                               double value) noexcept;
     // The Modulator's output as the engine last played it, -1 to +1 (UI-34).
     [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
     {
@@ -390,6 +446,15 @@ public:
                                                        EnvelopeSetting setting);
     // "Held", "Once", "Loop".
     [[nodiscard]] static std::string mode_name(engine::EnvelopeMode mode);
+    // A step sequencer's settings likewise: its rate in Hz, the rest in percent.
+    [[nodiscard]] static std::string sequencer_setting_name(SequencerSetting setting);
+    [[nodiscard]] static ControlSpec sequencer_control(SequencerSetting setting);
+    [[nodiscard]] static double sequencer_control_value(const engine::Modulator& sequencer,
+                                                        SequencerSetting setting);
+    // A step's value, in percent from -100 to +100.
+    [[nodiscard]] static ControlSpec step_control();
+    // "Forward", "Backward", "There and back", "Random".
+    [[nodiscard]] static std::string direction_name(engine::StepDirection direction);
 
 private:
     struct Picked {
@@ -405,7 +470,11 @@ private:
     template <class Change>
     std::string change_envelope(const Target& target, engine::ModulatorId envelope,
                                 std::string name, Gesture gesture, Change&& change);
-    // "LFO" or "Envelope", as its undo steps and messages name it.
+    // The same for what it does to its step sequencer's settings.
+    template <class Change>
+    std::string change_sequencer(const Target& target, engine::ModulatorId sequencer,
+                                 std::string name, Gesture gesture, Change&& change);
+    // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;

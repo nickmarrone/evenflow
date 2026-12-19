@@ -958,6 +958,25 @@ ModulatorId Project::add_envelope(TrackId track)
     return id;
 }
 
+ModulatorId Project::add_step_sequencer()
+{
+    const ModulatorId id{new_id()};
+    Modulator sequencer{.id = id, .kind = StepSequencer{}};
+    sequencer.name = first_free_name(modulators_, sequencer.kind, true);
+    modulators_.push_back(std::move(sequencer));
+    return id;
+}
+
+ModulatorId Project::add_step_sequencer(TrackId track)
+{
+    std::vector<Modulator>& modulators = modulators_of(track);
+    const ModulatorId id{new_id()};
+    Modulator sequencer{.id = id, .kind = StepSequencer{}};
+    sequencer.name = first_free_name(modulators, sequencer.kind, false);
+    modulators.push_back(std::move(sequencer));
+    return id;
+}
+
 namespace {
 
 // The Modulator with this id among the Project's own, on Main or on one of

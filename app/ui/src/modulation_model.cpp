@@ -25,6 +25,7 @@ const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That Modulator is no longer in the Project.";
 const char* const not_lfo = "That Modulator is not an LFO.";
 const char* const not_envelope = "That Modulator is not an envelope.";
+const char* const not_sequencer = "That Modulator is not a step sequencer.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
@@ -114,6 +115,29 @@ auto& envelope_field_of(Modulator& modulator, ModulationModel::EnvelopeSetting s
     case decay_curve: return envelope.decay_curve;
     case release_curve: return envelope.release_curve;
     case velocity: return envelope.velocity;
+    case level: return modulator.level;
+    case bias: break;
+    }
+    return modulator.bias;
+}
+
+// How many of its control's units are 1 of a step sequencer's setting: Hz for
+// its rate, percent for the rest.
+double sequencer_units_of(ModulationModel::SequencerSetting setting) noexcept
+{
+    return setting == ModulationModel::SequencerSetting::rate ? 1.0 : 100.0;
+}
+
+// Where the Modulator, a step sequencer, has a setting.
+template <class Modulator>
+auto& sequencer_field_of(Modulator& modulator, ModulationModel::SequencerSetting setting) noexcept
+{
+    using enum ModulationModel::SequencerSetting;
+    auto& sequencer = *modulator.step_sequencer();
+    switch (setting) {
+    case rate: return sequencer.rate_hz;
+    case glide: return sequencer.glide;
+    case randomness: return sequencer.randomness;
     case level: return modulator.level;
     case bias: break;
     }
@@ -591,6 +615,26 @@ ModulationModel::View ModulationModel::view() const
     };
     const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators) {
         for (const engine::Modulator& modulator : modulators) {
+            if (modulator.step_sequencer() != nullptr) {
+                SequencerView shown{.id = modulator.id,
+                                    .target = target,
+                                    .name = modulator.name,
+                                    .modulator = modulator,
+                                    .output = engine_.modulator_output(modulator.id),
+                                    .triggers = triggers_of(target)};
+                for (std::size_t n = 0; n < sequencer_settings.size(); ++n) {
+                    shown.modulation[n] = control_modulation(
+                        project, engine_,
+                        engine::ModulatorSettingDestination{
+                            modulator.id, setting_index(sequencer_settings[n])});
+                }
+                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
+                                                     &TriggerView::trigger);
+                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
+                view.sequencers.push_back(std::move(shown));
+                list(modulator.id, view.sequencers.back().name);
+                continue;
+            }
             if (modulator.envelope() != nullptr) {
                 EnvelopeView shown{.id = modulator.id,
                                    .target = target,
@@ -993,6 +1037,221 @@ std::string ModulationModel::set_envelope_legato(const Target& target, engine::M
                                envelope.legato = legato;
                                return {};
                            });
+}
+
+// ---- Step sequencers -------------------------------------------------------------
+
+template <class Change>
+std::string ModulationModel::change_sequencer(const Target& target, engine::ModulatorId id,
+                                              std::string name, Gesture gesture, Change&& change)
+{
+    return change_modulator(target, id, std::move(name), gesture,
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::StepSequencer* const sequencer =
+                                    modulator.step_sequencer();
+                                return sequencer != nullptr
+                                           ? std::forward<Change>(change)(*sequencer)
+                                           : std::string(not_sequencer);
+                            });
+}
+
+std::string ModulationModel::add_step_sequencer(const Target& target)
+{
+    if (find(target) == nullptr) {
+        return track_gone;
+    }
+    return edit("Add Sequencer", [&]() -> std::string {
+        engine::Project& project = session_.project();
+        select(target.track ? project.add_step_sequencer(*target.track)
+                            : project.add_step_sequencer());
+        return {};
+    });
+}
+
+std::string ModulationModel::set_sequencer(const Target& target, engine::ModulatorId id,
+                                           SequencerSetting setting, double value,
+                                           Gesture gesture)
+{
+    if (std::string reason = refusal_while_driven(
+            session_.project(), engine::ModulatorSettingDestination{id, setting_index(setting)});
+        !reason.empty() && missing(target, id).empty()) {
+        return reason;
+    }
+    return change_modulator(target, id, "Change Sequencer " + sequencer_setting_name(setting),
+                            gesture, [&](engine::Modulator& modulator) -> std::string {
+                                if (modulator.step_sequencer() == nullptr) {
+                                    return not_sequencer;
+                                }
+                                if (std::isnan(value)) {
+                                    return could_not;
+                                }
+                                const ControlSpec control = sequencer_control(setting);
+                                sequencer_field_of(modulator, setting) =
+                                    std::clamp(value, control.min, control.max)
+                                    / sequencer_units_of(setting);
+                                if (setting == SequencerSetting::rate) {
+                                    modulator.step_sequencer()->synced = false;
+                                }
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_sequencer_synced(const Target& target, engine::ModulatorId id,
+                                                  bool synced)
+{
+    return change_sequencer(target, id, synced ? "Sync Sequencer" : "Unsync Sequencer", {},
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                sequencer.synced = synced;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_sequencer_length(const Target& target, engine::ModulatorId id,
+                                                  engine::LfoCycle length)
+{
+    return change_sequencer(target, id, "Change Sequencer Rate", {},
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                sequencer.synced = true;
+                                sequencer.length = length;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_sequencer_direction(const Target& target, engine::ModulatorId id,
+                                                     engine::StepDirection direction)
+{
+    return change_sequencer(target, id, "Change Sequencer Direction", {},
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                sequencer.direction = direction;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_step_count(const Target& target, engine::ModulatorId id,
+                                            int count)
+{
+    return change_sequencer(target, id, "Change Sequencer Steps", {},
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                // The steps beyond it stay in the array, which
+                                // the document does not keep.
+                                sequencer.count =
+                                    std::clamp(count, 1, engine::StepSequencer::max_steps);
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_step(const Target& target, engine::ModulatorId id, int step,
+                                      double value, Gesture gesture)
+{
+    return change_sequencer(target, id, "Change Sequencer Step", gesture,
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                if (step < 0 || step >= sequencer.count) {
+                                    return "That step is not there.";
+                                }
+                                if (std::isnan(value)) {
+                                    return could_not;
+                                }
+                                const ControlSpec control = step_control();
+                                sequencer.steps[static_cast<std::size_t>(step)] =
+                                    std::clamp(value, control.min, control.max) / 100.0;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::shift_steps(const Target& target, engine::ModulatorId id, int by)
+{
+    return change_sequencer(target, id, by < 0 ? "Shift Steps Left" : "Shift Steps Right", {},
+                            [&](engine::StepSequencer& sequencer) -> std::string {
+                                const int count = sequencer.count;
+                                const int places = ((by % count) + count) % count;
+                                const auto first = sequencer.steps.begin();
+                                std::rotate(first, first + (count - places), first + count);
+                                return {};
+                            });
+}
+
+std::string ModulationModel::click_sequencer_setting(engine::ModulatorId sequencer,
+                                                     SequencerSetting setting)
+{
+    if (mapping() && mapping_->source == engine::ModulationSource{sequencer}) {
+        mapping_.reset();
+        return "A step sequencer cannot modulate its own settings.";
+    }
+    return map_to(engine::ModulatorSettingDestination{sequencer, setting_index(setting)},
+                  lfo_gone);
+}
+
+std::size_t ModulationModel::setting_index(SequencerSetting setting) noexcept
+{
+    using enum SequencerSetting;
+    switch (setting) {
+    case rate: return engine::StepSequencerSetting::rate;
+    case glide: return engine::StepSequencerSetting::glide;
+    case randomness: return engine::StepSequencerSetting::randomness;
+    case level: return engine::ModulatorSetting::level;
+    case bias: break;
+    }
+    return engine::ModulatorSetting::bias;
+}
+
+double ModulationModel::sequencer_control_from_setting(SequencerSetting setting,
+                                                       double value) noexcept
+{
+    return value * sequencer_units_of(setting);
+}
+
+std::string ModulationModel::sequencer_setting_name(SequencerSetting setting)
+{
+    using enum SequencerSetting;
+    switch (setting) {
+    case rate: return "Rate";
+    case glide: return "Glide";
+    case randomness: return "Randomness";
+    case level: return "Level";
+    case bias: break;
+    }
+    return "Bias";
+}
+
+ControlSpec ModulationModel::sequencer_control(SequencerSetting setting)
+{
+    const double first = sequencer_control_value(
+        engine::Modulator{.kind = engine::StepSequencer{}}, setting);
+    if (setting == SequencerSetting::rate) {
+        return {.min = engine::StepSequencer::min_rate_hz,
+                .max = engine::StepSequencer::max_rate_hz,
+                .default_value = first,
+                .unit = "Hz",
+                .decimals = 2,
+                .curve = ControlSpec::Curve::logarithmic};
+    }
+    return {.min = setting == SequencerSetting::bias ? -100.0 : 0.0,
+            .max = 100.0,
+            .default_value = first,
+            .unit = "%",
+            .decimals = 0};
+}
+
+double ModulationModel::sequencer_control_value(const engine::Modulator& sequencer,
+                                                SequencerSetting setting)
+{
+    return sequencer_field_of(sequencer, setting) * sequencer_units_of(setting);
+}
+
+ControlSpec ModulationModel::step_control()
+{
+    return {.min = -100.0, .max = 100.0, .default_value = 0.0, .unit = "%", .decimals = 0};
+}
+
+std::string ModulationModel::direction_name(engine::StepDirection direction)
+{
+    switch (direction) {
+    case engine::StepDirection::forward: return "Forward";
+    case engine::StepDirection::backward: return "Backward";
+    case engine::StepDirection::there_and_back: return "There and back";
+    case engine::StepDirection::random_order: break;
+    }
+    return "Random";
 }
 
 // ---- Modulators -----------------------------------------------------------------

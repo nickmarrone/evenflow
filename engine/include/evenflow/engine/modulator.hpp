@@ -10,6 +10,7 @@
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/step_sequencer.hpp>
 
 #include <array>
 #include <cstddef>
@@ -28,7 +29,7 @@ enum class ModulatorId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
 
 // What a Modulator is.
-using ModulatorKind = std::variant<Lfo, Envelope>;
+using ModulatorKind = std::variant<Lfo, Envelope, StepSequencer>;
 
 // MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
 // synced or held, which nothing starts, has one all the same.
@@ -87,6 +88,14 @@ struct Modulator {
         return std::get_if<Envelope>(&kind);
     }
     [[nodiscard]] Envelope* envelope() noexcept { return std::get_if<Envelope>(&kind); }
+    [[nodiscard]] const StepSequencer* step_sequencer() const noexcept
+    {
+        return std::get_if<StepSequencer>(&kind);
+    }
+    [[nodiscard]] StepSequencer* step_sequencer() noexcept
+    {
+        return std::get_if<StepSequencer>(&kind);
+    }
 
     // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20): an
     // envelope's is (ENV-1).
@@ -99,7 +108,8 @@ struct Modulator {
 };
 
 // The word for its kind in the file, and the name a new one is given a number
-// after: "lfo" and "LFO", "envelope" and "Envelope".
+// after: "lfo" and "LFO", "envelope" and "Envelope", "step_sequencer" and
+// "Sequencer".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
@@ -145,6 +155,16 @@ struct EnvelopeSetting {
     static constexpr std::size_t legato = 14;
     static constexpr std::size_t count = 15;
 };
+// A step sequencer's steps are not Destinations; its other settings are.
+struct StepSequencerSetting {
+    static constexpr std::size_t rate = 2;
+    static constexpr std::size_t synced = 3;
+    static constexpr std::size_t length = 4;
+    static constexpr std::size_t direction = 5;
+    static constexpr std::size_t glide = 6;
+    static constexpr std::size_t randomness = 7;
+    static constexpr std::size_t count = 8;
+};
 
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).
@@ -157,5 +177,8 @@ void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENF
 // The same for an envelope's.
 void set_envelope_setting(Envelope& envelope, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
+// And for a step sequencer's.
+void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
+                                double value) noexcept EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

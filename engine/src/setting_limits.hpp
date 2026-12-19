@@ -101,6 +101,20 @@ public:
         }
     }
 
+    template <std::size_t Size>
+    void numbers(std::string_view key, const std::array<double, Size>& values, int count,
+                 double least, double most) const
+    {
+        this->count(key, count < 0 ? 0 : static_cast<std::size_t>(count), Size);
+        for (int n = 0; n < count; ++n) {
+            if (!(values[static_cast<std::size_t>(n)] >= least
+                  && values[static_cast<std::size_t>(n)] <= most)) {
+                refuse_(key, quoted(key) + " lists numbers from " + shown(least) + " to "
+                                 + shown(most));
+            }
+        }
+    }
+
     template <typename Item>
     void each(std::string_view key, const std::vector<Item>& items, std::size_t most) const
     {

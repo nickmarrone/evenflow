@@ -272,6 +272,15 @@ public:
         SettingWriter(entry).word("tap", sidechain.tap, tap_point_words);
         entry.add("gain_db", decibels_value(sidechain.gain_db));
     }
+    template <std::size_t Size>
+    void numbers(std::string_view key, const std::array<double, Size>& values, int count,
+                 double, double)
+    {
+        Value& list = entry_.add(std::string(key), Value::array(true));
+        for (int n = 0; n < count; ++n) {
+            list.push(Value::number(values[static_cast<std::size_t>(n)]));
+        }
+    }
     template <typename Item>
     void each(std::string_view key, const std::vector<Item>& items, std::size_t)
     {
@@ -340,8 +349,12 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (const Envelope* const envelope = modulator.envelope()) {
             Envelope::describe(*envelope, writer);
         }
+        if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
+            StepSequencer::describe(*sequencer, writer);
+        }
         // An envelope's trigger depends on its owner, so it is always written; an
-        // LFO's when it is not the transport, as it was in milestone 1 (MOD-21).
+        // LFO's or a step sequencer's when it is not the transport, as an LFO's was in
+        // milestone 1 (MOD-21).
         if (modulator.envelope() != nullptr
             || modulator.trigger.kind != TriggerKind::transport) {
             writer.word("trigger", modulator.trigger.kind, trigger_kind_words);
@@ -890,6 +903,28 @@ public:
         if (entry.find("gain_db") != nullptr) {
             sidechain.gain_db = decibels(entry, "gain_db", Sidechain::max_gain_db);
         }
+    }
+    template <std::size_t Size>
+    void numbers(std::string_view key, std::array<double, Size>& values, int& count, double least,
+                 double most) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        const std::vector<Value>& list = array(object_, key);
+        limits().count(key, list.size(), Size);
+        values = {};
+        for (std::size_t n = 0; n < list.size(); ++n) {
+            double read = 0.0;
+            if (list[n].kind() != Value::Kind::number || !json::to_double(list[n].text(), read)) {
+                invalid(list[n], quoted(key) + " lists numbers");
+            }
+            if (!(read >= least && read <= most)) {
+                limits().numbers(key, std::array<double, 1>{read}, 1, least, most);
+            }
+            values[n] = read;
+        }
+        count = static_cast<int>(list.size());
     }
     template <typename Item>
     void each(std::string_view key, std::vector<Item>& items, std::size_t most) const
@@ -1582,8 +1617,11 @@ private:
         const std::string& kind = text(value, "kind");
         if (kind == modulator_kind_word(Envelope{})) {
             modulator.kind = Envelope{};
+        } else if (kind == modulator_kind_word(StepSequencer{})) {
+            modulator.kind = StepSequencer{};
         } else if (kind != modulator_kind_word(Lfo{})) {
-            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\" or \"envelope\"");
+            invalid(member(value, "kind"),
+                    "a Modulator's kind is \"lfo\", \"envelope\" or \"step_sequencer\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {

@@ -425,3 +425,87 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.press("ctrl+z");
     app.wait_for(in_view("button:Envelope 1"));
 }
+
+TEST_CASE("Step sequencers are added, drawn and set from their panel",
+          "[ui][SEQ-1][SEQ-2][SEQ-4][SEQ-5][SEQ-6][SEQ-7][MOD-21][UI-5]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click(in_view("+ Track Sequencer"));
+    app.wait_value(in_view("Mappings title"), "Sequencer 1 mappings: none (press Map)");
+    // Synced to the transport until it is not.
+    app.wait_value(in_view("Sequencer 1 trigger"), "Synced");
+    app.wait_value(in_view("Sequencer name"), "Sequencer 1");
+    const Path display = in_view("Steps");
+    const auto step = [](int number) {
+        return Path{"Modulation", "Steps", "Step " + std::to_string(number)};
+    };
+    app.wait_value(step(8), "0%");
+
+    // One stroke from half way up over the first step to half way down over the
+    // fourth draws the four, and is one undo step.
+    const Part shown = app.part(display);
+    const auto across = [&](int number) { return app.part(step(number)).centre().x - shown.x; };
+    const int up = shown.height / 4 + 1;
+    const int down = shown.height - shown.height / 4 - 1;
+    app.drag_at(display, {across(1), up}, {across(4), down});
+    app.wait_until(step(4), "below the line",
+                   [](const Part& part) { return part.value.starts_with("-"); });
+    const std::string first = app.value(step(1));
+    CHECK(first != "0%");
+    CHECK(!first.starts_with("-"));
+    CHECK(app.value(step(8)) == "0%");
+    // The stroke's last step is the one picked, to be typed.
+    app.wait_value(in_view("Step"), "Step 4");
+    app.click_at(display, {across(2), shown.height / 2});
+    app.wait_value(in_view("Step"), "Step 2");
+    const std::string drawn = app.value(step(2));
+    app.wait_value(in_view("Step value"), drawn);
+    app.set(in_view("Step value"), "75");
+    app.wait_value(step(2), "75%");
+    app.press("ctrl+z");
+    app.wait_value(step(2), drawn);
+    app.press("ctrl+z");
+    app.wait_value(step(1), "0%");
+    app.wait_value(step(4), "0%");
+    app.press("ctrl+shift+z");
+    app.wait_until(step(4), "drawn again",
+                   [](const Part& part) { return part.value.starts_with("-"); });
+
+    app.click(in_view("Shift steps right"));
+    app.wait_until(step(5), "shifted", [](const Part& part) { return part.value != "0%"; });
+    app.click(in_view("Shift steps left"));
+    app.wait_value(step(5), "0%");
+    // A shorter list keeps the steps it leaves out.
+    const std::string fourth = app.value(step(4));
+    app.set(in_view("Step count"), "3");
+    app.wait_gone(step(4));
+    app.set(in_view("Step count"), "8");
+    app.wait_value(step(4), fourth);
+
+    app.choose(in_view("choice:Direction"), "There and back");
+    app.wait_value(in_view("choice:Direction"), "There and back");
+    app.choose(in_view("Length"), "1/8");
+    app.wait_value(in_view("Length"), "1/8");
+    app.set(in_view("slider:Glide"), "25");
+    app.wait_value(in_view("slider:Glide"), "25%");
+    app.set(in_view("slider:Randomness"), "50");
+    app.wait_value(in_view("slider:Randomness"), "50%");
+
+    // Free, it has a rate, and a trigger that starts it.
+    app.click(in_view("Sync"));
+    app.wait_for(in_view("slider:Rate"));
+    app.wait_value(in_view("Sequencer 1 trigger"), "Transport");
+    app.set(in_view("slider:Rate"), "2");
+    app.wait_value(in_view("slider:Rate"), "2.00 Hz");
+    app.choose(in_view("choice:Trigger"), "By hand");
+    app.wait_value(in_view("Sequencer 1 trigger"), "By hand");
+    app.press_and_hold(in_view("Retrigger"), [&app] { app.wait_for(in_view("Retrigger")); });
+
+    app.click(in_view("+ Project Sequencer"));
+    app.wait_value(in_view("Mappings title"), "Project Sequencer 1 mappings: none (press Map)");
+    app.click(in_view("Remove Sequencer 1"));
+    app.wait_gone(in_view("button:Sequencer 1"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("button:Sequencer 1"));
+}

@@ -133,6 +133,40 @@ constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
     {.key = "legato", .name = "Legato", .type = EffectSetting::Type::flag},
 }};
 
+constexpr std::array<EffectSettingChoice, step_direction_words.size()> direction_choices{{
+    {.word = "forward", .name = "Forward"},
+    {.word = "backward", .name = "Backward"},
+    {.word = "there_and_back", .name = "There and Back"},
+    {.word = "random", .name = "Random Order"},
+}};
+
+constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_settings{{
+    lfo_settings[ModulatorSetting::level],
+    lfo_settings[ModulatorSetting::bias],
+    {.key = "rate_hz",
+     .name = "Rate",
+     .min = StepSequencer::min_rate_hz,
+     .max = StepSequencer::max_rate_hz,
+     .initial = StepSequencer::default_rate_hz,
+     .unit = "Hz",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "synced", .name = "Sync", .type = EffectSetting::Type::flag, .initial = 1.0},
+    {.key = "length",
+     .name = "Length",
+     .type = EffectSetting::Type::list,
+     .max = last_of(cycle_choices.size()),
+     .initial = 7.0, // 1/16
+     .choices = cycle_choices},
+    {.key = "direction",
+     .name = "Direction",
+     .type = EffectSetting::Type::list,
+     .max = last_of(direction_choices.size()),
+     .choices = direction_choices},
+    {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2},
+    {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2},
+}};
+
 std::size_t nearest(double value, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     // A NaN is the first.
@@ -149,12 +183,16 @@ double within(double value, double least, double most) noexcept EVENFLOW_REALTIM
 
 const char* modulator_kind_word(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Envelope>(kind) ? "envelope" : "lfo";
+    return std::holds_alternative<Envelope>(kind)        ? "envelope"
+           : std::holds_alternative<StepSequencer>(kind) ? "step_sequencer"
+                                                         : "lfo";
 }
 
 const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Envelope>(kind) ? "Envelope" : "LFO";
+    return std::holds_alternative<Envelope>(kind)        ? "Envelope"
+           : std::holds_alternative<StepSequencer>(kind) ? "Sequencer"
+                                                         : "LFO";
 }
 
 std::string modulator_stem(const ModulatorKind& kind, bool projects)
@@ -178,6 +216,9 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
 {
     if (std::holds_alternative<Envelope>(kind)) {
         return envelope_settings;
+    }
+    if (std::holds_alternative<StepSequencer>(kind)) {
+        return step_sequencer_settings;
     }
     return lfo_settings;
 }
@@ -208,7 +249,6 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
         default: return 0.0;
         }
     }
-    const Lfo& lfo = std::get<Lfo>(modulator.kind);
     const auto place_of = [](const auto& words, const auto& value) {
         std::size_t place = 0;
         while (place + 1 < words.size() && !(words[place].value == value)) {
@@ -216,6 +256,19 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
         }
         return static_cast<double>(place);
     };
+    if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
+        switch (setting) {
+        case StepSequencerSetting::rate: return sequencer->rate_hz;
+        case StepSequencerSetting::synced: return sequencer->synced ? 1.0 : 0.0;
+        case StepSequencerSetting::length: return place_of(lfo_cycle_words, sequencer->length);
+        case StepSequencerSetting::direction:
+            return place_of(step_direction_words, sequencer->direction);
+        case StepSequencerSetting::glide: return sequencer->glide;
+        case StepSequencerSetting::randomness: return sequencer->randomness;
+        default: return 0.0;
+        }
+    }
+    const Lfo& lfo = std::get<Lfo>(modulator.kind);
     switch (setting) {
     case LfoSetting::waveform: return place_of(lfo_waveform_words, lfo.waveform);
     case LfoSetting::rate: return lfo.rate_hz;
@@ -282,6 +335,27 @@ void set_envelope_setting(Envelope& envelope, std::size_t setting, double value)
     case EnvelopeSetting::from_zero: envelope.from_zero = nearest(value, 2) == 1; break;
     case EnvelopeSetting::velocity: envelope.velocity = within(value, 0.0, 1.0); break;
     case EnvelopeSetting::legato: envelope.legato = nearest(value, 2) == 1; break;
+    default: break;
+    }
+}
+
+void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
+                                double value) noexcept EVENFLOW_REALTIME
+{
+    switch (setting) {
+    case StepSequencerSetting::rate:
+        sequencer.rate_hz = within(value, StepSequencer::min_rate_hz, StepSequencer::max_rate_hz);
+        break;
+    case StepSequencerSetting::synced: sequencer.synced = nearest(value, 2) == 1; break;
+    case StepSequencerSetting::length:
+        sequencer.length = lfo_cycle_words[nearest(value, lfo_cycle_words.size())].value;
+        break;
+    case StepSequencerSetting::direction:
+        sequencer.direction =
+            step_direction_words[nearest(value, step_direction_words.size())].value;
+        break;
+    case StepSequencerSetting::glide: sequencer.glide = within(value, 0.0, 1.0); break;
+    case StepSequencerSetting::randomness: sequencer.randomness = within(value, 0.0, 1.0); break;
     default: break;
     }
 }
