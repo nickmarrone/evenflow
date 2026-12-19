@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <limits>
 #include <stdexcept>
@@ -26,6 +27,7 @@ const char* const lfo_gone = "That Modulator is no longer in the Project.";
 const char* const not_lfo = "That Modulator is not an LFO.";
 const char* const not_envelope = "That Modulator is not an envelope.";
 const char* const not_sequencer = "That Modulator is not a step sequencer.";
+const char* const not_follower = "That Modulator is not a follower.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
@@ -142,6 +144,40 @@ auto& sequencer_field_of(Modulator& modulator, ModulationModel::SequencerSetting
     case bias: break;
     }
     return modulator.bias;
+}
+
+// How many of its control's units are 1 of a follower's setting: percent for
+// Level and Bias, the engine's own for the rest.
+double follower_units_of(std::size_t setting) noexcept
+{
+    return setting == engine::ModulatorSetting::level || setting == engine::ModulatorSetting::bias
+               ? 100.0
+               : 1.0;
+}
+
+// A follower's setting as the engine describes it.
+const engine::EffectSetting& follower_setting_of(std::size_t setting)
+{
+    return engine::modulator_settings(engine::Follower{})[setting];
+}
+
+// "10.0 ms late", "A block late"; empty in time.
+std::string lateness_text(const std::optional<engine::ModulationLateness>& late,
+                          std::uint32_t rate)
+{
+    if (!late || (!late->block && late->frames == 0)) {
+        return {};
+    }
+    if (late->block) {
+        return "A block late";
+    }
+    if (rate == 0) {
+        return std::to_string(late->frames) + " samples late";
+    }
+    const double ms = static_cast<double>(late->frames) * 1000.0 / static_cast<double>(rate);
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f ms late", ms);
+    return text;
 }
 
 // It has two values, so an Offset of the default strength would never move it
@@ -615,6 +651,30 @@ ModulationModel::View ModulationModel::view() const
     };
     const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators) {
         for (const engine::Modulator& modulator : modulators) {
+            if (const engine::Follower* const follower = modulator.follower()) {
+                FollowerView shown{.id = modulator.id,
+                                   .target = target,
+                                   .name = modulator.name,
+                                   .modulator = modulator,
+                                   .output = engine_.modulator_output(modulator.id)};
+                for (std::size_t n = 0; n < follower_controls.size(); ++n) {
+                    shown.modulation[n] = control_modulation(
+                        project, engine_,
+                        engine::ModulatorSettingDestination{modulator.id, follower_controls[n]});
+                }
+                if (!follower->source) {
+                    shown.source_name = target.track ? "Own track" : "Main";
+                } else if (*follower->source == engine::main_track) {
+                    shown.source_name = "Main";
+                } else if (const auto track = std::ranges::find(project.tracks(), *follower->source,
+                                                                &engine::Track::id);
+                           track != project.tracks().end()) {
+                    shown.source_name = track->name;
+                }
+                view.followers.push_back(std::move(shown));
+                list(modulator.id, view.followers.back().name);
+                continue;
+            }
             if (modulator.step_sequencer() != nullptr) {
                 SequencerView shown{.id = modulator.id,
                                     .target = target,
@@ -731,6 +791,7 @@ ModulationModel::View ModulationModel::view() const
                          .unipolar = amount.unipolar,
                          .source_unipolar = engine::is_unipolar(amount.source),
                          .mode = amount.mode};
+        shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
             shown.modulation =
@@ -1252,6 +1313,151 @@ std::string ModulationModel::direction_name(engine::StepDirection direction)
     case engine::StepDirection::random_order: break;
     }
     return "Random";
+}
+
+// ---- Followers -------------------------------------------------------------------
+
+std::string ModulationModel::add_follower(const Target& target)
+{
+    if (find(target) == nullptr) {
+        return track_gone;
+    }
+    return edit("Add Follower", [&]() -> std::string {
+        engine::Project& project = session_.project();
+        select(target.track ? project.add_follower(*target.track) : project.add_follower());
+        return {};
+    });
+}
+
+std::string ModulationModel::set_follower(const Target& target, engine::ModulatorId id,
+                                          std::size_t setting, double value, Gesture gesture)
+{
+    if (setting >= engine::FollowerSetting::count) {
+        return "A follower has no such setting.";
+    }
+    if (std::string reason = refusal_while_driven(
+            session_.project(), engine::ModulatorSettingDestination{id, setting});
+        !reason.empty() && missing(target, id).empty()) {
+        return reason;
+    }
+    return change_modulator(
+        target, id, "Change Follower " + follower_setting_name(setting), gesture,
+        [&](engine::Modulator& modulator) -> std::string {
+            engine::Follower* const follower = modulator.follower();
+            if (follower == nullptr) {
+                return not_follower;
+            }
+            if (std::isnan(value)) {
+                return could_not;
+            }
+            const ControlSpec control = follower_control(setting);
+            const double held = std::clamp(value, control.min, control.max);
+            if (setting == engine::ModulatorSetting::level) {
+                modulator.level = held / follower_units_of(setting);
+            } else if (setting == engine::ModulatorSetting::bias) {
+                modulator.bias = held / follower_units_of(setting);
+            } else {
+                engine::set_follower_setting(*follower, setting, held);
+            }
+            if (setting == engine::FollowerSetting::delay) {
+                follower->delay_synced = false;
+            } else if (setting == engine::FollowerSetting::delay_note) {
+                follower->delay_synced = true;
+            }
+            return {};
+        });
+}
+
+std::string ModulationModel::set_follower_source(const Target& target, engine::ModulatorId id,
+                                                 std::optional<engine::TrackId> source)
+{
+    if (source && *source != engine::main_track
+        && std::ranges::find(session_.project().tracks(), *source, &engine::Track::id)
+               == session_.project().tracks().end()) {
+        return track_gone;
+    }
+    return change_modulator(target, id, "Change Follower Source", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::Follower* const follower = modulator.follower();
+                                if (follower == nullptr) {
+                                    return not_follower;
+                                }
+                                follower->source = source;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_follower_tap(const Target& target, engine::ModulatorId id,
+                                              engine::TapPoint tap)
+{
+    return change_modulator(target, id, "Change Follower Tap Point", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::Follower* const follower = modulator.follower();
+                                if (follower == nullptr) {
+                                    return not_follower;
+                                }
+                                follower->tap = tap;
+                                return {};
+                            });
+}
+
+std::vector<TrackChoice> ModulationModel::follower_sources() const
+{
+    std::vector<TrackChoice> choices{{.id = engine::main_track, .name = "Main", .loop = {}}};
+    for (const engine::Track& track : session_.project().tracks()) {
+        choices.push_back({.id = track.id, .name = track.name, .loop = {}});
+    }
+    return choices;
+}
+
+std::string ModulationModel::click_follower_setting(engine::ModulatorId follower,
+                                                    std::size_t setting)
+{
+    if (mapping() && mapping_->source == engine::ModulationSource{follower}) {
+        mapping_.reset();
+        return "A follower cannot modulate its own settings.";
+    }
+    return map_to(engine::ModulatorSettingDestination{follower, setting}, lfo_gone);
+}
+
+std::string ModulationModel::follower_setting_name(std::size_t setting)
+{
+    return std::string(follower_setting_of(setting).name);
+}
+
+ControlSpec ModulationModel::follower_control(std::size_t setting)
+{
+    const engine::EffectSetting& described = follower_setting_of(setting);
+    const double units = follower_units_of(setting);
+    ControlSpec control = ChainModel::effect_setting_control(described);
+    control.min = described.min * units;
+    control.max = described.max * units;
+    control.default_value = described.initial * units;
+    if (units != 1.0) {
+        control.unit = "%";
+        control.decimals = 0;
+    }
+    return control;
+}
+
+double ModulationModel::follower_control_value(const engine::Modulator& follower,
+                                               std::size_t setting)
+{
+    return engine::modulator_setting(follower, setting) * follower_units_of(setting);
+}
+
+double ModulationModel::follower_control_from_setting(std::size_t setting, double value) noexcept
+{
+    return value * follower_units_of(setting);
+}
+
+std::vector<std::string> ModulationModel::follower_choices(std::size_t setting)
+{
+    std::vector<std::string> names;
+    for (const engine::EffectSettingChoice& choice : follower_setting_of(setting).choices) {
+        names.emplace_back(choice.name);
+    }
+    return names;
 }
 
 // ---- Modulators -----------------------------------------------------------------

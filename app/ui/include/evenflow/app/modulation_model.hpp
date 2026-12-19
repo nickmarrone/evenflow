@@ -5,6 +5,7 @@
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/track_choice.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -154,6 +155,29 @@ public:
         }
     };
 
+    // What of a follower its controls show, as its panel lays them out: its
+    // settings by engine::FollowerSetting, and Level and Bias (FOL-2 to FOL-6).
+    static constexpr std::array follower_controls{
+        engine::FollowerSetting::gain,       engine::FollowerSetting::low_cut_hz,
+        engine::FollowerSetting::high_cut_hz, engine::FollowerSetting::rise,
+        engine::FollowerSetting::fall,       engine::FollowerSetting::floor,
+        engine::FollowerSetting::ceiling,    engine::FollowerSetting::delay,
+        engine::ModulatorSetting::level,     engine::ModulatorSetting::bias};
+
+    struct FollowerView {
+        engine::ModulatorId id{};
+        Target target;
+        // "Follower 1", "Project Follower 1", ... unless renamed.
+        std::string name;
+        engine::Modulator modulator;
+        // Its output now, 0 to 1, after Level and Bias; none until it is heard.
+        std::optional<double> output;
+        std::array<ControlModulation, follower_controls.size()> modulation{};
+        // What it listens to: "Own track", "Main" or the track's name (FOL-1).
+        std::string source_name{};
+        [[nodiscard]] const engine::Follower& settings() const { return *modulator.follower(); }
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -189,6 +213,9 @@ public:
         double maximum = 0.0;
         ControlSpec minimum_control{};
         ControlSpec maximum_control{};
+        // How late it is, as the engine played it last, such as "10.0 ms late"
+        // or "A block late"; empty when it is in time (FOL-7, FOL-8, UI-37).
+        std::string lateness{};
     };
 
     // The parameter the user last touched in a plugin's own editor (PLG-21).
@@ -208,6 +235,7 @@ public:
         std::vector<LfoView> lfos;
         std::vector<EnvelopeView> envelopes;
         std::vector<SequencerView> sequencers;
+        std::vector<FollowerView> followers;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -304,6 +332,27 @@ public:
     std::string shift_steps(const Target& target, engine::ModulatorId sequencer, int by);
     // The click on one of its settings while mapping (MOD-19).
     std::string click_sequencer_setting(engine::ModulatorId sequencer, SequencerSetting setting);
+
+    // ---- Followers (FOL-1 to FOL-8) -------------------------------------------
+
+    // Adds a follower after the target's others, listening to its own track before
+    // its effects (to Main, for one on the Project), and selects it.
+    std::string add_follower(const Target& target);
+    // Any of its settings (engine::FollowerSetting, or Level or Bias), as its
+    // control shows it and clamped to that: a switch 0 or 1, a list's item from 0.
+    // A delay in seconds unsyncs it, a note value syncs it (FOL-6).
+    std::string set_follower(const Target& target, engine::ModulatorId follower,
+                             std::size_t setting, double value, Gesture gesture = {});
+    // The track it listens to; none for its own, or for Main on the Project. Main
+    // is engine::main_track.
+    std::string set_follower_source(const Target& target, engine::ModulatorId follower,
+                                    std::optional<engine::TrackId> source);
+    std::string set_follower_tap(const Target& target, engine::ModulatorId follower,
+                                 engine::TapPoint tap);
+    // Main, then every track, for set_follower_source().
+    [[nodiscard]] std::vector<TrackChoice> follower_sources() const;
+    // The click on one of its settings while mapping (MOD-19).
+    std::string click_follower_setting(engine::ModulatorId follower, std::size_t setting);
 
     // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
 
@@ -455,6 +504,17 @@ public:
     [[nodiscard]] static ControlSpec step_control();
     // "Forward", "Backward", "There and back", "Random".
     [[nodiscard]] static std::string direction_name(engine::StepDirection direction);
+    // A follower's setting likewise: Level and Bias in percent, the rest as the
+    // engine has them.
+    [[nodiscard]] static std::string follower_setting_name(std::size_t setting);
+    [[nodiscard]] static ControlSpec follower_control(std::size_t setting);
+    [[nodiscard]] static double follower_control_value(const engine::Modulator& follower,
+                                                       std::size_t setting);
+    [[nodiscard]] static double follower_control_from_setting(std::size_t setting,
+                                                              double value) noexcept;
+    // The names of a list setting's items: "Peak", "RMS"; "Linear", "Decibels";
+    // the delay's note values.
+    [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
     struct Picked {

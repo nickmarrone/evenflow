@@ -509,3 +509,65 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
     app.press("ctrl+z");
     app.wait_for(in_view("button:Sequencer 1"));
 }
+
+TEST_CASE("Followers are added and set from their panel",
+          "[ui][FOL-1][FOL-2][FOL-3][FOL-4][FOL-5][FOL-6][UI-5]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click(in_view("+ Track Follower"));
+    app.wait_value(in_view("Mappings title"), "Follower 1 mappings: none (press Map)");
+    app.wait_value(in_view("Follower 1 trigger"), "Own track");
+    app.wait_value(in_view("Follower name"), "Follower 1");
+
+    app.choose(in_view("choice:Follows"), "Main");
+    app.wait_value(in_view("Follower 1 trigger"), "Main");
+    app.choose(in_view("choice:Tap point"), "After effects");
+    app.wait_value(in_view("choice:Tap point"), "After effects");
+    app.set(in_view("slider:Gain"), "12");
+    app.wait_until(in_view("slider:Gain"), "12 dB",
+                   [](const Part& part) { return part.value.starts_with("12"); });
+    app.set(in_view("slider:Rise"), "0.5");
+    app.wait_until(in_view("slider:Rise"), "half a second",
+                   [](const Part& part) { return part.value.starts_with("0.5"); });
+    app.click(in_view("Cut lows"));
+    wait_on(app, in_view("Cut lows"));
+    app.click(in_view("Cut highs"));
+    wait_on(app, in_view("Cut highs"));
+    app.choose(in_view("choice:Detect"), "RMS");
+    app.wait_value(in_view("choice:Detect"), "RMS");
+    app.choose(in_view("choice:Scale"), "Decibels");
+    app.wait_value(in_view("choice:Scale"), "Decibels");
+
+    // Synced, the delay is a note value.
+    app.click(in_view("Sync"));
+    wait_on(app, in_view("Sync"));
+    app.choose(in_view("Delay Note"), "1/8");
+    app.wait_value(in_view("Delay Note"), "1/8");
+    app.press("ctrl+z");
+    app.wait_value(in_view("Delay Note"), "1/16");
+
+    app.click(in_view("+ Project Follower"));
+    app.wait_value(in_view("Mappings title"), "Project Follower 1 mappings: none (press Map)");
+    app.wait_value(in_view("Project Follower 1 trigger"), "Main");
+    app.click(in_view("Remove Follower 1"));
+    app.wait_gone(in_view("button:Follower 1"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("button:Follower 1"));
+}
+
+TEST_CASE("A mapping that cannot be in time with its follower says how late it is",
+          "[ui][FOL-8][UI-37]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    app.click(in_view("+ Track Follower"));
+    app.wait_value(in_view("Mappings title"), "Follower 1 mappings: none (press Map)");
+    map(app, "Follower 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    // Before the strip it moves, it is in time.
+    CHECK_FALSE(app.shows(in_view("Audio 1: Volume lateness")));
+    app.choose(in_view("choice:Tap point"), "After the strip");
+    app.wait_value(in_view("Audio 1: Volume lateness"), "A block late");
+    app.choose(in_view("choice:Tap point"), "Before effects");
+    app.wait_gone(in_view("Audio 1: Volume lateness"));
+}

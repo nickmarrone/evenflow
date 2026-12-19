@@ -209,6 +209,14 @@ constexpr EffectSetting follower_level(std::string_view key, std::string_view na
             .decimals = 1};
 }
 
+constexpr EffectSetting follower_time(std::string_view key, std::string_view name,
+                                      double initial) noexcept
+{
+    EffectSetting setting = envelope_time(key, name, initial);
+    setting.max = Follower::max_time_s;
+    return setting;
+}
+
 constexpr std::array<EffectSetting, FollowerSetting::count> follower_settings{{
     lfo_settings[ModulatorSetting::level],
     lfo_settings[ModulatorSetting::bias],
@@ -227,8 +235,8 @@ constexpr std::array<EffectSetting, FollowerSetting::count> follower_settings{{
      .type = EffectSetting::Type::list,
      .max = last_of(detect_choices.size()),
      .choices = detect_choices},
-    envelope_time("rise_s", "Rise", Follower{}.rise_s),
-    envelope_time("fall_s", "Fall", Follower{}.fall_s),
+    follower_time("rise_s", "Rise", Follower{}.rise_s),
+    follower_time("fall_s", "Fall", Follower{}.fall_s),
     {.key = "scale",
      .name = "Scale",
      .type = EffectSetting::Type::list,

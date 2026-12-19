@@ -2,6 +2,8 @@
 
 #include "modulation_view.hpp"
 
+#include "tap_points.hpp"
+
 #include <evenflow/app/grid_model.hpp>
 
 #include <algorithm>
@@ -262,6 +264,15 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
         }
         return;
     }
+    if (modulator != nullptr && modulator->follower() != nullptr) {
+        name.setTooltip("Shows this follower's mappings");
+        trigger = std::make_unique<juce::Label>();
+        trigger->setTooltip("The sound it follows; pick another in its panel");
+        remove = std::make_unique<juce::TextButton>("x");
+        remove->setTooltip("Removes this follower and its mappings");
+        keep_focus_away(*remove);
+        return;
+    }
     if (modulator != nullptr
         && (modulator->envelope() != nullptr || modulator->step_sequencer() != nullptr)) {
         const bool envelope = modulator->envelope() != nullptr;
@@ -335,6 +346,8 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
                      "(double-click to make it straight)");
     polarity.setTooltip("Bipolar moves it both ways from where the control is, unipolar one way");
     remove.setTooltip("Removes this mapping");
+    lateness.setColour(juce::Label::textColourId, juce::Colours::orange);
+    lateness.setTooltip("Its Source's sound comes later than what it moves, so it is this late");
     keep_focus_away(polarity);
     keep_focus_away(mode);
     keep_focus_away(remove);
@@ -403,6 +416,28 @@ static const char* tooltip(ModulationModel::SequencerSetting setting)
     return "Bias: moves the sequencer up or down (double-click to reset)";
 }
 
+static const char* follower_tooltip(std::size_t setting)
+{
+    using engine::FollowerSetting;
+    switch (setting) {
+    case FollowerSetting::gain: return "Gain: raises or lowers the sound before it is measured";
+    case FollowerSetting::low_cut_hz:
+        return "Low cut: below this the sound is left out, when Cut lows is on";
+    case FollowerSetting::high_cut_hz:
+        return "High cut: above this the sound is left out, when Cut highs is on";
+    case FollowerSetting::rise: return "Rise: how fast it follows the sound getting louder";
+    case FollowerSetting::fall: return "Fall: how fast it follows the sound getting quieter";
+    case FollowerSetting::floor: return "Floor: the level that gives 0, on the Decibels scale";
+    case FollowerSetting::ceiling:
+        return "Ceiling: the level that gives the most, on the Decibels scale";
+    case FollowerSetting::delay: return "Delay: how long after the sound it moves, when not synced";
+    case engine::ModulatorSetting::level:
+        return "Level: how far the follower goes, for all its mappings (double-click to reset)";
+    default: break;
+    }
+    return "Bias: moves the follower up or down (double-click to reset)";
+}
+
 ModulationView::ModulationView(ModulationModel& model)
     : model_(model)
 {
@@ -450,9 +485,18 @@ ModulationView::ModulationView(ModulationModel& model)
             done(model_.add_step_sequencer(*view_.track));
         }
     };
+    add_project_follower_.setTooltip(
+        "Adds a follower to the Project, which follows Main until it is given a track");
+    add_project_follower_.onClick = [this] { done(model_.add_follower(view_.project)); };
+    add_track_follower_.setTooltip("Adds a follower of the selected track's sound to it");
+    add_track_follower_.onClick = [this] {
+        if (view_.track) {
+            done(model_.add_follower(*view_.track));
+        }
+    };
     for (auto* button : {&add_project_lfo_, &add_track_lfo_, &add_project_envelope_,
                          &add_track_envelope_, &add_project_sequencer_, &add_track_sequencer_,
-                         &cancel_, &touched_}) {
+                         &add_project_follower_, &add_track_follower_, &cancel_, &touched_}) {
         keep_focus_away(*button);
     }
     addAndMakeVisible(title_);
@@ -462,6 +506,8 @@ ModulationView::ModulationView(ModulationModel& model)
     addAndMakeVisible(add_track_envelope_);
     addAndMakeVisible(add_project_sequencer_);
     addAndMakeVisible(add_track_sequencer_);
+    addAndMakeVisible(add_project_follower_);
+    addAndMakeVisible(add_track_follower_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
     addChildComponent(touched_);
@@ -573,6 +619,8 @@ ModulationView::ModulationView(ModulationModel& model)
     addChildComponent(envelope_settings_);
     make_sequencer_settings();
     addChildComponent(sequencer_settings_);
+    make_follower_settings();
+    addChildComponent(follower_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
                               std::pair{&amount_view_, &amount_list_}}) {
         view->setViewedComponent(list, false);
@@ -852,6 +900,112 @@ void ModulationView::make_sequencer_settings()
     }
 }
 
+void ModulationView::make_follower_settings()
+{
+    follower_source_.setTitle("Follows");
+    follower_source_.setTooltip("Follows: the track whose sound it measures, or Main");
+    follower_source_.setMouseClickGrabsKeyboardFocus(false);
+    follower_source_.on_choice = [this] {
+        const int index = follower_source_.getSelectedItemIndex();
+        edit_follower([&](const auto& follower) {
+            if (index < 0 || static_cast<std::size_t>(index) >= follower_sources_.size()) {
+                return std::string{};
+            }
+            return model_.set_follower_source(follower.target, follower.id,
+                                              follower_sources_[static_cast<std::size_t>(index)]);
+        });
+    };
+    follower_tap_.setTitle("Tap point");
+    follower_tap_.addItemList(tap_names(), 1);
+    follower_tap_.setTooltip("Tap point: where on that track it listens");
+    follower_tap_.setMouseClickGrabsKeyboardFocus(false);
+    follower_tap_.on_choice = [this] {
+        const int item = follower_tap_.getSelectedId();
+        edit_follower([&](const auto& follower) {
+            return model_.set_follower_tap(follower.target, follower.id, tap_of(item));
+        });
+    };
+    const auto list = [this](ChoiceBox& box, std::size_t setting, const char* tip) {
+        box.setTitle(ModulationModel::follower_setting_name(setting));
+        for (const std::string& name : ModulationModel::follower_choices(setting)) {
+            box.addItem(juce::String::fromUTF8(name.c_str()), box.getNumItems() + 1);
+        }
+        box.setTooltip(tip);
+        box.setMouseClickGrabsKeyboardFocus(false);
+        box.on_choice = [this, &box, setting] {
+            const int index = box.getSelectedItemIndex();
+            edit_follower([&](const auto& follower) {
+                return model_.set_follower(follower.target, follower.id, setting, index);
+            });
+        };
+    };
+    list(follower_detect_, engine::FollowerSetting::detect,
+         "Detect: Peak follows the sound's peaks, RMS its average power");
+    list(follower_scale_, engine::FollowerSetting::scale,
+         "Scale: Linear gives the level as it is, Decibels from the floor to the ceiling");
+    list(follower_delay_note_, engine::FollowerSetting::delay_note,
+         "Delay: how long after the sound it moves, in step with the transport");
+    const auto toggle = [this](juce::TextButton& button, std::size_t setting, const char* tip) {
+        button.setTooltip(tip);
+        button.onClick = [this, &button, setting] {
+            edit_follower([&](const auto& follower) {
+                return model_.set_follower(follower.target, follower.id, setting,
+                                           button.getToggleState() ? 0.0 : 1.0);
+            });
+        };
+        button.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(button);
+        follower_settings_.addAndMakeVisible(button);
+    };
+    toggle(follower_low_cut_, engine::FollowerSetting::low_cut,
+           "Leaves out the sound below the low cut");
+    toggle(follower_high_cut_, engine::FollowerSetting::high_cut,
+           "Leaves out the sound above the high cut");
+    toggle(follower_sync_, engine::FollowerSetting::delay_synced,
+           "Keeps the delay in step with the transport, a note value long");
+    for (juce::Component* part : std::initializer_list<juce::Component*>{
+             &follower_source_, &follower_tap_, &follower_detect_, &follower_scale_}) {
+        follower_settings_.addAndMakeVisible(part);
+    }
+    follower_settings_.addChildComponent(follower_delay_note_);
+    for (const std::size_t setting : ModulationModel::follower_controls) {
+        FollowerControl& control =
+            *follower_controls_.emplace_back(std::make_unique<FollowerControl>(setting));
+        const juce::String name = ModulationModel::follower_setting_name(setting);
+        // The frequencies' names are too long for their place.
+        control.label.setText(setting == engine::FollowerSetting::low_cut_hz    ? "Low cut"
+                              : setting == engine::FollowerSetting::high_cut_hz ? "High cut"
+                                                                                : name,
+                              juce::dontSendNotification);
+        ValueSlider& slider = control.slider;
+        slider.setTitle(name);
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        slider.setTooltip(follower_tooltip(setting));
+        slider.onValueChange = [this, setting, &slider] {
+            edit_follower([&](const auto& follower) {
+                return model_.set_follower(follower.target, follower.id, setting,
+                                           slider.getValue(), slider.gesture());
+            });
+        };
+        control.modulated.now.setTitle(name + " now");
+        control.modulated.now.setJustificationType(juce::Justification::centredRight);
+        control.modulated.map.setTitle("Map " + name);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setTooltip("Modulates this setting with the Source picked");
+        keep_focus_away(control.modulated.map);
+        control.modulated.map.onClick = [this, setting] {
+            if (const ModulationModel::FollowerView* const follower = selected_follower()) {
+                done(model_.click_follower_setting(follower->id, setting));
+            }
+        };
+        follower_settings_.addAndMakeVisible(control.label);
+        follower_settings_.addAndMakeVisible(slider);
+        follower_settings_.addChildComponent(control.modulated.now);
+        follower_settings_.addChildComponent(control.modulated.map); // over the slider
+    }
+}
+
 ModulationView::~ModulationView()
 {
     stopTimer();
@@ -900,6 +1054,11 @@ void ModulationView::refresh()
         structure += ",q" + std::to_string(static_cast<std::uint64_t>(sequencer.id));
         // A rate, or the length of a step in its place.
         structure += sequencer.settings().synced ? "s" : "";
+    }
+    for (const auto& follower : view_.followers) {
+        structure += ",f" + std::to_string(static_cast<std::uint64_t>(follower.id));
+        // A delay, or its note value in its place.
+        structure += follower.settings().delay_synced ? "s" : "";
     }
     if (!view_.voices.empty()) {
         structure += ",v"
@@ -982,6 +1141,14 @@ void ModulationView::rebuild()
         source_list_.addAndMakeVisible(*row.trigger);
         source_list_.addAndMakeVisible(*row.remove);
     }
+    for (const auto& follower : view_.followers) {
+        SourceRow& row = add_source(follower.id, &follower.modulator);
+        row.remove->onClick = [this, target = follower.target, id = follower.id] {
+            done(model_.remove_modulator(target, id));
+        };
+        source_list_.addAndMakeVisible(*row.trigger);
+        source_list_.addAndMakeVisible(*row.remove);
+    }
     for (const auto& voice : view_.voices) {
         add_source(voice.source);
     }
@@ -1021,6 +1188,7 @@ void ModulationView::rebuild()
         };
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
         amount_list_.addAndMakeVisible(row->destination);
+        amount_list_.addChildComponent(row->lateness);
         amount_list_.addAndMakeVisible(row->curve);
         if (amount.mode == engine::ModulationMode::offset && !amount.source_unipolar) {
             amount_list_.addAndMakeVisible(row->polarity);
@@ -1070,8 +1238,19 @@ const ModulationModel::SequencerView* ModulationView::selected_sequencer() const
     return found == view_.sequencers.end() ? nullptr : &*found;
 }
 
+const ModulationModel::FollowerView* ModulationView::selected_follower() const
+{
+    const auto found = std::ranges::find_if(view_.followers, [this](const auto& follower) {
+        return view_.selected == engine::ModulationSource{follower.id};
+    });
+    return found == view_.followers.end() ? nullptr : &*found;
+}
+
 std::optional<ModulationView::SelectedModulator> ModulationView::selected_modulator() const
 {
+    if (const ModulationModel::FollowerView* const follower = selected_follower()) {
+        return SelectedModulator{follower->target, follower->id, &follower->modulator};
+    }
     if (const ModulationModel::LfoView* const lfo = selected_lfo()) {
         return SelectedModulator{lfo->target, lfo->id, &lfo->modulator};
     }
@@ -1109,6 +1288,14 @@ void ModulationView::edit_sequencer(Edit&& edit)
 }
 
 template <class Edit>
+void ModulationView::edit_follower(Edit&& edit)
+{
+    if (const ModulationModel::FollowerView* const follower = selected_follower()) {
+        done(std::forward<Edit>(edit)(*follower));
+    }
+}
+
+template <class Edit>
 void ModulationView::edit_modulator(Edit&& edit)
 {
     if (const auto selected = selected_modulator()) {
@@ -1135,7 +1322,63 @@ bool ModulationView::show_modulator()
                                                  : juce::Colours::darkcyan.brighter(0.4f);
     colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
     trace_.follow(selected->id, modulator.on ? colour : colour.withSaturation(0.0f));
-    return show_lfo() || show_envelope() || show_sequencer();
+    return show_lfo() || show_envelope() || show_sequencer() || show_follower();
+}
+
+bool ModulationView::show_follower()
+{
+    const ModulationModel::FollowerView* const follower = selected_follower();
+    if (follower == nullptr) {
+        return false;
+    }
+    const engine::Follower& settings = follower->settings();
+    // Its own track, or Main for one on the Project, then Main and each track.
+    follower_sources_.clear();
+    juce::StringArray names;
+    int chosen = 1;
+    if (follower->target.track) {
+        follower_sources_.emplace_back(std::nullopt);
+        names.add("Own track");
+    }
+    for (const TrackChoice& choice : model_.follower_sources()) {
+        follower_sources_.emplace_back(choice.id);
+        names.add(juce::String::fromUTF8(choice.name.c_str()));
+        if (settings.source == choice.id) {
+            chosen = names.size();
+        }
+    }
+    (void)follower_source_.offer(names, chosen);
+    follower_tap_.follow(tap_item(settings.tap));
+    follower_detect_.follow(static_cast<int>(settings.detect) + 1);
+    follower_scale_.follow(static_cast<int>(settings.scale) + 1);
+    const auto note = std::ranges::find(engine::follower_delay_words, settings.delay_note,
+                                        &engine::SettingWord<engine::LfoCycle>::value);
+    follower_delay_note_.follow(static_cast<int>(note - engine::follower_delay_words.begin()) + 1);
+    follower_low_cut_.setToggleState(settings.low_cut, juce::dontSendNotification);
+    follower_high_cut_.setToggleState(settings.high_cut, juce::dontSendNotification);
+    follower_sync_.setToggleState(settings.delay_synced, juce::dontSendNotification);
+    // Its own settings are no Destination for it; nor is a delay it does not use.
+    const bool mappable = view_.mapping.has_value()
+                          && *view_.mapping != engine::ModulationSource{follower->id};
+    bool relaid = false;
+    for (std::size_t n = 0; n < follower_controls_.size(); ++n) {
+        FollowerControl& control = *follower_controls_[n];
+        const bool delay = control.setting == engine::FollowerSetting::delay;
+        control.slider.follow(
+            ModulationModel::follower_control_value(follower->modulator, control.setting));
+        const bool moved = control.modulated.show(
+            control.slider, follower->modulation[n],
+            [&control](double value) {
+                return control.slider.getTextFromValue(
+                    ModulationModel::follower_control_from_setting(control.setting, value));
+            },
+            mappable && !(delay && settings.delay_synced));
+        if (!follower->modulation[n].driven) {
+            control.slider.setEnabled(true);
+        }
+        relaid = relaid || moved;
+    }
+    return relaid;
 }
 
 void ModulationView::show_triggers(ChoiceBox& box,
@@ -1379,6 +1622,10 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
             modulator = &envelope->modulator;
         } else if (sequencer != view_.sequencers.end()) {
             modulator = &sequencer->modulator;
+        } else if (const auto follower = std::ranges::find(view_.followers, *id,
+                                                           &ModulationModel::FollowerView::id);
+                   follower != view_.followers.end()) {
+            modulator = &follower->modulator;
         }
         if (modulator != nullptr) {
             // Its colour, and dimmed while it is off.
@@ -1415,6 +1662,7 @@ void ModulationView::show_values()
     add_track_lfo_.setEnabled(view_.track.has_value());
     add_track_envelope_.setEnabled(view_.track.has_value());
     add_track_sequencer_.setEnabled(view_.track.has_value());
+    add_track_follower_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
     show_touched();
     // The rows were built for these lists (refresh()).
@@ -1448,7 +1696,15 @@ void ModulationView::show_values()
                                  : juce::String::fromUTF8(sequencer.trigger_name.c_str()),
                              juce::dontSendNotification);
     }
-    const std::size_t modulators = envelopes + view_.sequencers.size();
+    const std::size_t sequencers = envelopes + view_.sequencers.size();
+    for (std::size_t n = 0; n < view_.followers.size(); ++n) {
+        const auto& follower = view_.followers[n];
+        SourceRow& row = *sources_[sequencers + n];
+        show_source(row, follower.name);
+        row.trigger->setText(juce::String::fromUTF8(follower.source_name.c_str()),
+                             juce::dontSendNotification);
+    }
+    const std::size_t modulators = sequencers + view_.followers.size();
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[modulators + n], view_.voices[n].name);
     }
@@ -1469,6 +1725,12 @@ void ModulationView::show_values()
         name_control(row.mode, "mode");
         row.remove.setTitle("Remove " + destination);
         row.destination.setTooltip(destination); // the row may be too narrow for it
+        row.lateness.setTitle(destination + " lateness");
+        row.lateness.setText(juce::String(amount.lateness), juce::dontSendNotification);
+        if (row.lateness.isVisible() == amount.lateness.empty()) {
+            row.lateness.setVisible(!amount.lateness.empty());
+            relaid = true;
+        }
         if (row.strength) {
             name_control(*row.strength, "strength");
             name_control(row.modulated, "strength now");
@@ -1561,6 +1823,11 @@ void ModulationView::resized()
     add_track_sequencer_.setBounds(header.removeFromRight(120));
     header.removeFromRight(4);
     add_project_sequencer_.setBounds(header.removeFromRight(130));
+    left.removeFromTop(row_gap);
+    header = left.removeFromTop(title_height);
+    add_track_follower_.setBounds(header.removeFromRight(120));
+    header.removeFromRight(4);
+    add_project_follower_.setBounds(header.removeFromRight(130));
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
     if (touched_.isVisible()) {
@@ -1572,7 +1839,9 @@ void ModulationView::resized()
     const bool lfo = selected_lfo() != nullptr;
     const bool envelope = selected_envelope() != nullptr;
     const ModulationModel::SequencerView* const sequencer = selected_sequencer();
-    modulator_header_.setVisible(lfo || envelope || sequencer != nullptr);
+    const ModulationModel::FollowerView* const follower = selected_follower();
+    modulator_header_.setVisible(lfo || envelope || sequencer != nullptr || follower != nullptr);
+    follower_settings_.setVisible(follower != nullptr);
     lfo_settings_.setVisible(lfo);
     envelope_settings_.setVisible(envelope);
     sequencer_settings_.setVisible(sequencer != nullptr);
@@ -1703,6 +1972,39 @@ void ModulationView::resized()
         sequencer_sync_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
         sequencer_press_.setBounds(line.removeFromLeft(width * 2 / 5));
     }
+    if (follower != nullptr) {
+        // What it follows, where, and how it measures, each before a line of its
+        // settings; then its scale and its switches.
+        area.removeFromTop(row_gap);
+        follower_settings_.setBounds(area.removeFromTop(3 * row_height + 2 * row_gap));
+        auto lines = follower_settings_.getLocalBounds();
+        const bool synced = follower->settings().delay_synced;
+        const std::array<juce::Component*, 3> firsts{&follower_source_, &follower_tap_,
+                                                     &follower_detect_};
+        juce::Rectangle<int> line;
+        int column_width = 0;
+        for (std::size_t n = 0; n < follower_controls_.size(); ++n) {
+            if (n % columns == 0) {
+                line = lay_out_line(lines, *firsts.at(n / columns), 140);
+                column_width = line.getWidth() / static_cast<int>(columns);
+            }
+            FollowerControl& control = *follower_controls_[n];
+            const auto cell = line.removeFromLeft(column_width);
+            lay_out_control(cell, control.label, control.slider, control.modulated);
+            if (control.setting == engine::FollowerSetting::delay) {
+                // Synced, a note value in place of the time.
+                control.slider.setVisible(!synced);
+                follower_delay_note_.setVisible(synced);
+                follower_delay_note_.setBounds(cell.withTrimmedLeft(label_width));
+            }
+        }
+        line.removeFromLeft(row_gap);
+        const int width = line.getWidth();
+        follower_scale_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
+        follower_low_cut_.setBounds(line.removeFromLeft(width * 1 / 4).withTrimmedRight(row_gap));
+        follower_high_cut_.setBounds(line.removeFromLeft(width * 1 / 4).withTrimmedRight(row_gap));
+        follower_sync_.setBounds(line);
+    }
 
     // A list as wide as its viewport, less the scroll bar, and as high as its
     // rows; its scroll position stays.
@@ -1736,6 +2038,10 @@ void ModulationView::resized()
         area.removeFromTop(row_gap);
         auto line = area.removeFromTop(row_height);
         row->destination.setBounds(line.removeFromLeft(std::max(140, line.getWidth() / 4)));
+        if (row->lateness.isVisible()) {
+            row->lateness.setBounds(line.removeFromLeft(90));
+            line.removeFromLeft(4);
+        }
         row->remove.setBounds(line.removeFromRight(24));
         line.removeFromRight(4);
         row->mode.setBounds(line.removeFromRight(56));

@@ -37,6 +37,7 @@ add_executable(evenflow_tests
     app/mixer_model_test.cpp
     app/envelope_model_test.cpp
     app/sequencer_model_test.cpp
+    app/follower_model_test.cpp
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
