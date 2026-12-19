@@ -49,8 +49,18 @@
 //  - Where the audio of one Destination is needed at several latenesses, it has a
 //    reading for each (add_reading()): a Destination of the same name with the same
 //    control and the same Amounts, in its own time (LAT-4).
+//  - A follower (FOL-1) measures sound that the graph makes in the block, so what it
+//    moves waits for that: each Source and Destination has its point in the block,
+//    the earliest at which all it needs is there, and is worked out when the graph
+//    reaches it (reach()). The graph says where each Destination's value is used,
+//    and where each follower hears its sound (set_use(), set_tap()). One whose value
+//    is needed before the sound is there goes by the block before (FOL-8), as in a
+//    loop. A follower's output is read as late as the audio at the Destination less
+//    as late as its own sound, but never from the future: then it is late, and says
+//    so (FOL-7, lateness_of()).
 
 #include <evenflow/engine/envelope_player.hpp>
+#include <evenflow/engine/follower_player.hpp>
 #include <evenflow/engine/step_sequencer_player.hpp>
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -152,6 +162,14 @@ struct DestinationRange {
     [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
 };
 
+// Where in the block a Destination's value is first needed, or where a follower
+// hears its sound: in a pass of a user, which the graph numbers from 1 and puts in
+// stages (DestinationValues::schedule()). User 0 is the block's start.
+struct DestinationUse {
+    std::size_t user = 0;
+    std::size_t pass = 0;
+};
+
 // A Destination's value over the block.
 struct DestinationBlock {
     // One value for the whole block, `value`; or else one for each frame, `values`.
@@ -187,7 +205,8 @@ public:
     // of its trigger unless the trigger names another.
     SourceIndex add_modulator(const Modulator& modulator,
                               Tick ticks_per_bar = TimeSignature{}.ticks_per_bar(),
-                              std::optional<TrackId> owner = std::nullopt);
+                              std::optional<TrackId> owner = std::nullopt,
+                              double sample_rate = 48000.0);
     // Its trigger, with the track it takes its notes or launches from, if any.
     [[nodiscard]] const ModulatorTrigger& trigger(SourceIndex source) const noexcept
     {
@@ -205,6 +224,31 @@ public:
     // until set. Before connect().
     void set_lateness(Index destination, std::size_t frames);
     void connect(const std::vector<ModulationAmount>& amounts);
+
+    // After connect(), for Sources made from audio (FOL-7). Where the Destination's
+    // value is first needed; until set, at the block's start.
+    void set_use(Index destination, DestinationUse use);
+    // The follower that the Source is, if it is one.
+    [[nodiscard]] const Follower* follower(SourceIndex source) const noexcept;
+    [[nodiscard]] std::size_t source_count() const noexcept { return sources_.size(); }
+    // The users of the Destinations that the Source moves, through its Amounts and
+    // what those move in turn: once each, in no order.
+    [[nodiscard]] std::vector<std::size_t> users_reached(SourceIndex source) const;
+    // Where a follower hears its sound, and how many frames after its musical time
+    // that sound is.
+    void set_tap(SourceIndex source, DestinationUse where, std::size_t lateness);
+    // Puts every Source and Destination at its point, given the stage of each user:
+    // a pass p of a user in stage s is at point 3s + p, and what a follower hears in it
+    // is there from the point after. connect() calls it with no stages.
+    void schedule(std::span<const std::size_t> stages);
+    // For a user of the graph's own (UI thread, after schedule()): the points.
+    [[nodiscard]] static constexpr std::size_t point_of(std::size_t stage,
+                                                        std::size_t pass) noexcept
+    {
+        return 3 * stage + pass;
+    }
+    // How late the Amount is (FOL-7, FOL-8), if it is here.
+    [[nodiscard]] std::optional<ModulationLateness> lateness_of(AmountId amount) const noexcept;
     // Makes room for blocks of up to `frames` frames. After connect().
     void reserve_block(std::size_t frames);
 
@@ -216,10 +260,17 @@ public:
     // What the Source puts out in the frames of the next run(), one value each;
     // read by then. Without it, the Source stays where it last was.
     void set_output(SourceIndex source, const double* output) noexcept EVENFLOW_REALTIME;
-    // Works out every value for the next `frames` frames. What moves gets to
-    // where it is going in `ramp_frames` frames.
+    // Starts the next `frames` frames, and works out every value that is at point 0.
+    // What moves gets to where it is going in `ramp_frames` frames.
     void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // The sound a follower hears in the frames of the run, until it has measured it;
+    // null for silence.
+    void set_sound(SourceIndex source, const double* left, const double* right) noexcept
+        EVENFLOW_REALTIME;
+    // Works out the values up to the point; each once in a run.
+    void reach(std::size_t point) noexcept EVENFLOW_REALTIME;
+    void reach_all() noexcept EVENFLOW_REALTIME;
     // What triggers a Modulator presses it, at `velocity` from 0 to 1, or lets it
     // go, on a frame of the next run(): a note, a clip, the Retrigger control
     // (MOD-21). For each Source, in the order of their frames. An envelope starts
@@ -264,6 +315,10 @@ private:
         // It is worked out after the Modulator, in a loop: so it goes by where it
         // was at the end of the block before.
         bool closes_loop = false;
+        // The same where it is ready later in the block than the Modulator runs.
+        bool cut = false;
+
+        [[nodiscard]] bool late() const noexcept { return closes_loop || cut; }
     };
 
     // A Source: a Modulator, running freely from phase 0, or one whose output is
@@ -280,11 +335,25 @@ private:
         std::optional<LfoPlayer> lfo{};
         std::optional<EnvelopePlayer> envelope{};
         std::optional<StepSequencerPlayer> sequencer{};
+        std::optional<FollowerPlayer> follower{};
         // A Modulator's settings, as compiled, and its own Destinations: its Level,
         // its Bias, and its kind's settings.
         std::optional<Lfo> settings{};
         std::optional<Envelope> envelope_settings{};
         std::optional<StepSequencer> sequencer_settings{};
+        std::optional<Follower> follower_settings{};
+        // A follower's: where it hears, from which point, and how late its sound is;
+        // the sound of the run, and its delay line with where the next value goes.
+        std::optional<DestinationUse> tap{};
+        std::size_t tap_point = 0;
+        std::size_t tap_lateness = 0;
+        const double* sound_left = nullptr;
+        const double* sound_right = nullptr;
+        std::vector<float> delayed{};
+        std::size_t delayed_at = 0;
+        std::size_t last_delay = 0;
+        double sample_rate = 48000.0;
+        Tick ticks_per_bar = 0;
         ModulatorTrigger trigger{};
         // The presses of the next run(), in order, and how many presses hold it.
         std::array<Press, max_presses> presses{};
@@ -314,6 +383,8 @@ private:
         std::size_t known = 0;    // how many went in, at most all of them
 
         void reserve_block(std::size_t frames);
+        // The follower's delay line, as long as its longest delay.
+        void reserve_delay(bool synced_may_be, Tick ticks_per_bar);
         // Puts a value in the ring.
         void put(double value) noexcept EVENFLOW_REALTIME
         {
@@ -365,8 +436,14 @@ private:
         Index strength = 0;
         // It closes a loop (MOD-15): its strength is worked out after it, so it
         // goes by where that was at the end of the block before, and `follow`
-        // moves there in a straight line over this one.
+        // moves there in a straight line over this one. Likewise where the strength
+        // is ready only later in the block (`strength_cut`).
         bool closes_loop = false;
+        bool strength_cut = false;
+        // How much earlier its Source's output is read than the Destination's
+        // lateness says, as the Source is late itself; and how late it gets there.
+        std::size_t shift = 0;
+        ModulationLateness late{};
         GainRamp follow{};
         // How much of it there is: 1 once it has come in.
         GainRamp share{};
@@ -383,6 +460,8 @@ private:
         Shape shape{};
         double low = 0.0;
         double high = 0.0;
+        std::size_t shift = 0;
+        ModulationLateness late{};
         // The ends as they are now.
         GainRamp low_ramp{};
         GainRamp high_ramp{};
@@ -402,6 +481,9 @@ private:
         Index control = 0;
         std::uint64_t reading = 0;
         std::size_t lateness = 0; // of the audio there, in frames
+        // Where its value is first needed. An Amount's strength and a Modulator's
+        // setting are needed where what needs them is.
+        DestinationUse use{};
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         double base = 0.0;
@@ -442,6 +524,14 @@ private:
         EVENFLOW_REALTIME;
     void run_sequencer(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
+    void run_follower(Source& source, double* values, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
+    // The follower's delay in frames, at most what its line holds.
+    [[nodiscard]] std::size_t delay_frames(const Source& source, const Follower& settings) const
+        noexcept EVENFLOW_REALTIME;
+    void run_step(std::size_t step) noexcept EVENFLOW_REALTIME;
+    // Whether only what is worked out here needs the Destination's value.
+    [[nodiscard]] bool inner(const Destination& destination) const noexcept;
     // Has `run(from, to)` run each stretch of the block between the Source's
     // presses, none longer than `most`, and carries out each press before the
     // stretch it starts.
@@ -464,12 +554,20 @@ private:
     struct Step {
         bool source = false;
         std::size_t index = 0;
+        std::size_t point = 0;
     };
 
     std::vector<Source> sources_;
     std::vector<Destination> destinations_;
-    // The order to work them out in.
+    // The order of what each needs, and the order to work them out in: by point,
+    // and in the first order within one.
+    std::vector<Step> needs_order_;
     std::vector<Step> order_;
+    // The run: the next step, and what it is for.
+    std::size_t next_step_ = 0;
+    std::size_t frames_ = 0;
+    ModulationTime time_{};
+    std::size_t ramp_frames_ = 0;
     // The Modulators' output, before Level and Bias, for the block.
     std::vector<double> raw_{};
     // Whether the transport played in the last run, for its stops.

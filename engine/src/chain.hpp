@@ -113,6 +113,8 @@ public:
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
     void set_lateness(DestinationValues& destinations, std::size_t late) const;
+    // Tells the modulation where its Devices' settings are used: in `use`.
+    void set_use(DestinationValues& destinations, DestinationUse use) const;
 
     // ---- UI thread, at any time -----------------------------------------------
 

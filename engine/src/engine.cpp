@@ -270,6 +270,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             if (current != nullptr) {
                 current->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
             }
+            // What modulation waited for Main's sound, and the CV levels, below.
+            graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                graph.finish_modulation(&graph == current ? left_.data() : nullptr,
+                                        &graph == current ? right_.data() : nullptr);
+            });
             // Main's level is of what its fader leaves (MIX-5).
             main_meter_.add(left_.data(), right_.data(), count);
         }
@@ -813,6 +818,12 @@ std::optional<double> Engine::modulated(const ModulationDestination& destination
 {
     const RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->modulated_setting(destination) : std::nullopt;
+}
+
+std::optional<ModulationLateness> Engine::amount_lateness(AmountId amount) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->amount_lateness(amount) : std::nullopt;
 }
 
 std::optional<double> Engine::modulator_output(ModulatorId modulator) noexcept

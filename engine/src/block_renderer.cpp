@@ -148,6 +148,9 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
     bool any_solo = false;
+    // The routes first: where the tracks render decides when modulation made from
+    // their sound is there (RenderGraph::check_stages()).
+    route_mix(graphs);
     const DeviceId listened{listened_.load(std::memory_order_relaxed)};
     const DeviceId band_device{band_device_.load(std::memory_order_relaxed)};
     const std::optional<std::size_t> band_listened =
@@ -174,10 +177,27 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     const std::chrono::nanoseconds usual{limit >= 0 ? limit : std::llround(half_block)};
     PluginWait wait{.left = usual, .after_late = usual / 2};
 
-    route_mix(graphs);
     // A Group needs the sound of what is in it, so the tracks take their turns
     // (GRP-1). A graph being replaced plays on only what is fading out in it.
+    using MixPass = RenderGraph::MixPass;
     for (std::size_t stage = 0; stage < mix_stages_; ++stage) {
+        // Where a follower listens to a track before its strip, the tracks render one
+        // pass at a time, and what waits for that is worked out in between (FOL-7).
+        bool split = false;
+        graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            split = split || graph.splits(stage);
+        });
+        const auto pass = [&](MixPass from, MixPass to) noexcept EVENFLOW_REALTIME {
+            graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                graph.mix_tracks(stage, bus, first, frames, fade_frames_, ticks_per_frame, from,
+                                 to);
+            });
+            graphs.for_each(
+                [&](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.reach(stage, to); });
+        };
+        if (split) {
+            pass(MixPass::sound, MixPass::sound);
+        }
         // The tracks with a chain that needs rounds go through those first.
         bool any = false;
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
@@ -192,9 +212,12 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             });
             performance_.end_phase(BlockPhase::plugins);
         }
-        graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            graph.mix_tracks(stage, bus, first, frames, fade_frames_, ticks_per_frame);
-        });
+        if (split) {
+            pass(MixPass::chain, MixPass::chain);
+            pass(MixPass::out, MixPass::out);
+        } else {
+            pass(MixPass::sound, MixPass::out);
+        }
     }
     // What goes round a loop of Sends is heard in a block to come (SEND-6).
     bool loop_broke = false;
@@ -214,6 +237,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         MainNode& main = current->main();
         add_inputs(main.place, left, right, frames);
         fill_sides(main.place, main.chain, frames, fade_frames_);
+        current->reach_main(RenderGraph::MixPass::sound, left, right);
         main.chain.begin(current->chain_block(left, right, first, frames, fade_frames_));
         if (main.chain.needs_rounds()) {
             performance_.end_phase(BlockPhase::main);
@@ -223,6 +247,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             performance_.end_phase(BlockPhase::plugins);
         }
         main.chain.finish();
+        current->reach_main(RenderGraph::MixPass::chain, left, right);
         main.delay.process({left, right}, frames, fade_frames_);
         if (loop_broke) {
             // It was heard here as well (SIG-5).
@@ -274,6 +299,9 @@ void BlockRenderer::route_mix(GraphsInPlay<RenderGraph>& graphs) noexcept EVENFL
     }
     mix_stages_ = connect_mix({sounding.data(), count}, fade_frames_);
     sounding[0]->routed_alone = count == 1;
+    for (std::size_t n = 0; n < count; ++n) {
+        sounding[n]->check_stages();
+    }
 }
 
 std::size_t BlockRenderer::count_late(std::size_t frames) noexcept EVENFLOW_REALTIME

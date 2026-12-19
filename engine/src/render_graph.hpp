@@ -114,6 +114,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -302,6 +303,9 @@ struct TrackBlock {
     std::vector<double> moved;
     // How long its gains take to change.
     std::size_t ramp_frames = 0;
+    // Whether its sound for this block is rendered, and its sides filled: by the
+    // first of its passes (RenderGraph::MixPass) or by RenderGraph::begin_chains().
+    bool sound_ready = false;
 
     // How it stands to what is soloed (RenderGraph::follow_solo()): whether it is
     // itself, or is in a Group that is; whether it is so or on the way from there,
@@ -383,6 +387,14 @@ struct TrackNode {
     // Holds the track's sound back until it is as late as all that goes into the
     // same sum (LAT-1).
     DelayLine<2> delay;
+    // How late what comes out of its strip is.
+    std::size_t strip_lateness = 0;
+    // The tracks that a follower listening to it moves: they render after it, so that
+    // what it measures reaches them in the same block (FOL-7).
+    std::vector<TrackNode*> followed_by;
+    // Its stage in this graph alone, for which the followers' wait points were worked
+    // out (DestinationValues::schedule()).
+    std::size_t own_stage = 0;
 
     // An edit took the Instrument away, or the track while its sound was held
     // back, so this graph, being replaced, fades the track out (RT-2).
@@ -738,6 +750,13 @@ public:
         return destinations_.modulated(destination);
     }
 
+    // How late an Amount is (FOL-7).
+    [[nodiscard]] std::optional<ModulationLateness>
+    amount_lateness(AmountId amount) const noexcept
+    {
+        return destinations_.lateness_of(amount);
+    }
+
     // The same in its own units, as the document has them (a volume in dB).
     [[nodiscard]] std::optional<double>
     modulated_setting(const ModulationDestination& destination) const noexcept
@@ -764,8 +783,35 @@ public:
     // limited (SIG-2). Gains change over the frames follow_solo() got. Each track's level,
     // as it adds to the sum, is measured and published (MIX-5). `frames` is at
     // most what reserve_block() made room for.
+    // A track renders in three passes, at the end of each of which a follower may
+    // listen to it (FOL-1): its sound, with what its Devices listen to; its chain;
+    // then its delay, strip and meter.
+    enum class MixPass : std::uint8_t { sound, chain, out };
+    // Audio thread: the passes `from` to `to` of the tracks of `stage`.
     void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
-                    std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                    std::size_t fade_frames, double ticks_per_frame,
+                    MixPass from = MixPass::sound, MixPass to = MixPass::out) noexcept
+        EVENFLOW_REALTIME;
+    // Audio thread: whether a follower listens to a track of `stage` between its
+    // passes, so that they are to be rendered one at a time.
+    [[nodiscard]] bool splits(std::size_t stage) const noexcept EVENFLOW_REALTIME
+    {
+        return stage < splits_.size() && splits_[stage];
+    }
+    // Audio thread: after the pass `done` of the tracks of `stage`, gives the followers
+    // what they listen to there, and works out what waited for it.
+    void reach(std::size_t stage, MixPass done) noexcept EVENFLOW_REALTIME;
+    // Audio thread: the same for Main, whose sound `left` and `right` are, once it is
+    // summed (MixPass::sound) and through its chain (MixPass::chain).
+    void reach_main(MixPass done, const double* left, const double* right) noexcept
+        EVENFLOW_REALTIME;
+    // Audio thread: after Main's volume, what it puts out, or null if this graph's
+    // Main is not heard; then all of the modulation still to be worked out.
+    void finish_modulation(const double* left, const double* right) noexcept EVENFLOW_REALTIME;
+    // Audio thread, once the routes are made: whether the tracks render in the stages
+    // the followers' wait points were worked out for. If not, the followers measure
+    // what they heard in the block before.
+    void check_stages() noexcept EVENFLOW_REALTIME;
     // Audio thread, once every stage has rendered: takes what goes round each loop of
     // Sends, for a block to come (SEND-6). Returns whether one got too loud (SIG-5). All
     // that its sound went into is then to forget it: for that, once every graph has
@@ -902,6 +948,13 @@ private:
     void compensate_latency();
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
+    // Tells the modulation where each Destination is used.
+    void set_uses();
+    // Puts the tracks that the `followers`, each with the track it is on if any, move
+    // after those they listen to, and gives them their wait points (FOL-7).
+    void wire_followers(
+        std::span<const std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>>
+            followers);
 
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
@@ -925,6 +978,21 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
+    // What a follower listens to (FOL-1), copied where it is taken.
+    struct FollowerTap {
+        DestinationValues::SourceIndex source = 0;
+        TrackNode* track = nullptr; // null: Main
+        TapPoint tap = TapPoint::before_effects;
+        std::vector<double> left;
+        std::vector<double> right;
+        bool sounds = false; // whether they hold the latest sound
+    };
+    std::vector<FollowerTap> taps_;
+    void give_sound(FollowerTap& tap) noexcept EVENFLOW_REALTIME;
+    std::vector<bool> splits_;    // splits(), by stage
+    std::size_t stage_count_ = 0; // of the graph alone
+    bool in_time_ = true;         // check_stages()
+    std::size_t block_frames_ = 0;
     // A Modulator that a track's notes or launches start (MOD-21), and that track.
     struct TriggerLink {
         DestinationValues::SourceIndex source = 0;

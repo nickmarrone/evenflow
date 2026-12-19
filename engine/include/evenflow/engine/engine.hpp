@@ -454,6 +454,9 @@ public:
     // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) noexcept;
+    // How late the Amount's modulation gets to what it moves (FOL-7, FOL-8, UI-37),
+    // in the graph that plays. None if it is not there. UI thread.
+    [[nodiscard]] std::optional<ModulationLateness> amount_lateness(AmountId amount) noexcept;
     // The Modulator's output at the last frame rendered, from -1 to +1, after its
     // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
