@@ -155,7 +155,8 @@ double ModulationView::StepDisplay::value_at(float y) const
 {
     // +100 % at the top, -100 % at the bottom.
     const auto area = getLocalBounds().reduced(1).toFloat();
-    const double up = (area.getCentreY() - y) / std::max(1.0f, area.getHeight() / 2.0f);
+    const auto up =
+        static_cast<double>((area.getCentreY() - y) / std::max(1.0f, area.getHeight() / 2.0f));
     return std::clamp(std::round(up * 100.0), -100.0, 100.0);
 }
 
