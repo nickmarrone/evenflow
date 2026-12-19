@@ -1040,3 +1040,114 @@ TEST_CASE("The filter is set from its card",
     app.click({"Chain", "component:Effect 1", "Remove"});
     app.wait_gone({"Chain", settings});
 }
+
+TEST_CASE("Effect Stacks are added, opened, layered and left",
+          "[ui][STK-1][STK-5][UI-32][serial]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    const Path path{"Chain", "component:Path", "Caption"};
+    const auto in_layer = [](int n, const std::string& part) {
+        return Path{"Chain", "component:Layer " + std::to_string(n), part};
+    };
+    app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
+    app.wait_value(in_layer(1, "editor:Layer name"), "Layer 1");
+    app.wait_value(in_layer(1, "Show"), "Shown");
+
+    // What is added now goes in the Layer.
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    app.wait_for({"Chain", "component:Effect 1 settings"});
+
+    app.click({"Chain", "component:Path", "+ Layer"});
+    app.wait_value(in_layer(2, "Show"), "Shown");
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.enter(in_layer(2, "editor:Layer name"), "Wet");
+    app.wait_value(path, "In: Audio 1 > Effect Stack: Wet");
+    app.click(in_layer(1, "Show"));
+    app.wait_for({"Chain", "component:Effect 1 settings"});
+
+    // The menu of a Layer: the copy comes after it, and is shown.
+    app.click(in_layer(1, "Layer menu"));
+    app.pick({"Duplicate"});
+    app.wait_value(in_layer(2, "editor:Layer name"), "Layer 2");
+    app.wait_value(in_layer(2, "Show"), "Shown");
+    app.wait_value(in_layer(3, "editor:Layer name"), "Wet");
+    CHECK(app.shows({"Chain", "component:Effect 1 settings"}));
+    app.click(in_layer(2, "Layer menu"));
+    app.pick({"Move later"});
+    app.wait_value(in_layer(3, "editor:Layer name"), "Layer 2");
+    app.click(in_layer(3, "Layer menu"));
+    app.pick({"Move earlier"});
+    app.wait_value(in_layer(2, "editor:Layer name"), "Layer 2");
+    app.click(in_layer(1, "Layer menu"));
+    app.pick({"Colour", "Red"});
+    app.wait_until(in_layer(1, "marker:Colour"), "red",
+                   [](const Part& part) { return part.colour == "DC3C3C"; });
+    app.click(in_layer(1, "Layer menu"));
+    app.pick({"Colour", "Default"});
+    app.wait_gone(in_layer(1, "marker:Colour"));
+    app.click(in_layer(2, "Layer menu"));
+    app.pick({"Remove"});
+    app.wait_gone({"Chain", "component:Layer 3"});
+    app.wait_value(in_layer(2, "editor:Layer name"), "Wet");
+
+    // Out to the track's chain, where the Stack is a card of its own, and in again.
+    app.click({"Chain", "component:Path", "Out"});
+    const Path stack{"Chain", "component:Effect 1", "Caption"};
+    app.wait_value(stack, "Stack: Effect Stack (2 Layers)");
+    app.wait_gone({"Chain", "component:Path"});
+    app.click({"Chain", "component:Effect 1", "Open"});
+    app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
+    app.click({"Chain", "component:Path", "Out"});
+    app.wait_value(stack, "Stack: Effect Stack (2 Layers)");
+    app.click({"Chain", "component:Effect 1", "Power"});
+    app.wait_value(stack, "Stack: Effect Stack (2 Layers) (off)");
+    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.press("ctrl+z");
+    app.wait_value(stack, "Stack: Effect Stack (2 Layers) (off)");
+}
+
+TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
+          "[ui][STK-10][STK-11][UI-32][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app);
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    const Path card{"Chain", "component:Layer 1"};
+    const auto part = [&](const std::string& name) {
+        Path path = card;
+        path.push_back(name);
+        return path;
+    };
+    app.wait_for(part("slider:Layer volume"));
+
+    app.set(part("slider:Layer volume"), "-6");
+    app.wait_value(part("slider:Layer volume"), "-6.0 dB");
+    app.set(part("slider:Layer pan"), "-30");
+    app.wait_value(part("slider:Layer pan"), "-30%");
+    app.press("ctrl+z");
+    app.wait_value(part("slider:Layer pan"), "0%");
+
+    const Path peak{"Chain", "component:Layer 1", "Layer level", "meter:Peak"};
+    CHECK(app.value(peak) == "silent");
+    launch(app, {"Grid", "slot:Audio 1, 1"});
+    app.click({"Grid", "track:Audio 1"}); // the clip was shown
+    app.wait_until(peak, "shows the tone", [](const Part& shown) { return shown.value != "silent"; });
+
+    app.click(part("Mute"));
+    app.wait_until(part("Mute"), "on", [](const Part& shown) { return shown.on; });
+    app.click(part("Solo"));
+    app.wait_until(part("Solo"), "on", [](const Part& shown) { return shown.on; });
+    app.click(part("Mute"));
+    app.wait_until(part("Mute"), "off", [](const Part& shown) { return !shown.on; });
+}

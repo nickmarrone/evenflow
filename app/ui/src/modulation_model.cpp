@@ -1730,6 +1730,13 @@ std::string ModulationModel::click_track_send(engine::TrackId track, engine::Tra
     return map_to(engine::SendLevelDestination{track, to}, track_gone);
 }
 
+std::string ModulationModel::click_layer_setting(engine::LayerId layer,
+                                                 engine::LayerSetting setting)
+{
+    return map_to(engine::LayerSettingDestination{layer, setting},
+                  "That Layer is no longer in the Project.");
+}
+
 std::string ModulationModel::click_cv_level(engine::DeviceId device)
 {
     return map_to(engine::CvLevelDestination{device}, device_gone);

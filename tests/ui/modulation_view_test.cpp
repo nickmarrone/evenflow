@@ -571,3 +571,23 @@ TEST_CASE("A mapping that cannot be in time with its follower says how late it i
     app.choose(in_view("choice:Tap point"), "Before effects");
     app.wait_gone(in_view("Audio 1: Volume lateness"));
 }
+
+TEST_CASE("A Layer's volume, pan and mute are mapped in the chain",
+          "[ui][MOD-1][STK-10][UI-32]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    const std::string card = "component:Layer 1";
+    app.wait_for({"Chain", card, "slider:Layer volume"});
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Chain", card, "Map Layer volume"}, "Audio 1: Layer 1 Volume");
+    app.wait_for({"Chain", card, "Layer volume now"});
+    map(app, "LFO 1", {"Chain", card, "Map Layer pan"}, "Audio 1: Layer 1 Pan", 2);
+    app.wait_for({"Chain", card, "Layer pan now"});
+    map(app, "LFO 1", {"Chain", card, "Map mute"}, "Audio 1: Layer 1 Mute", 3);
+    app.wait_for({"Chain", card, "Layer mute now"});
+    app.wait_gone({"Chain", card, "Map mute"});
+}
