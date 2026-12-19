@@ -42,8 +42,9 @@ jobs:
       CXX: g++-14
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
 
       # The runner image lists Microsoft's package server too, which nothing here
       # needs and which fails the job whenever it refuses to answer.
@@ -112,8 +113,9 @@ jobs:
       LLVM_VERSION: 21
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
 
       # RealtimeSanitizer arrived in clang 20; the runner's clang is older.
       - name: Install clang and the realtime runtime

@@ -1,0 +1,36 @@
+# The submodules (third_party/), from a cache kept per runner system and keyed on
+# the commits they are pinned to, so that a run fetches nothing once one before
+# it has. What is not in the cache is fetched at its pinned commit only, and a
+# fetch that times out is tried again: GitHub's servers sometimes do.
+name: Submodules
+description: Restores the submodules from the cache, or fetches them with retries.
+runs:
+  using: composite
+  steps:
+    - name: Pinned submodule commits
+      id: pinned
+      shell: bash
+      run: echo "hash=$(git ls-tree -r HEAD | grep '^160000' | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+    # Only git's own store of each, .git/modules: the files are checked out from
+    # it below, with the line endings and modes of the system they are on.
+    - name: Submodule cache
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: .git/modules
+        key: submodules-${{ runner.os }}-${{ steps.pinned.outputs.hash }}
+        # After a submodule is moved on, the others are still there.
+        restore-keys: submodules-${{ runner.os }}-
+
+    - name: Check out the submodules
+      shell: bash
+      run: |
+        for try in 1 2 3 4 5; do
+          if git -c protocol.version=2 submodule update --init --recursive --depth 1 --jobs 4; then
+            exit 0
+          fi
+          echo "::warning::Fetching the submodules failed (try $try); trying again"
+          sleep $((try * 15))
+        done
+        exit 1
