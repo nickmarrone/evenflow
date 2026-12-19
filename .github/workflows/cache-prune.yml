@@ -1,0 +1,48 @@
+# Deletes the caches that a newer one has replaced, after each run on main.
+#
+# The compiler cache saves a new entry on every run on main, named after its job
+# and the time, and only the newest is ever restored. Left alone, the old ones fill
+# the repository's 10 GB, and GitHub then evicts the least recently used entries,
+# which can be ones still in use. The submodule cache likewise keeps only the
+# newest entry for each runner system.
+name: Prune caches
+on:
+  workflow_run:
+    workflows: [CI, Sanitizers]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete all but the newest cache of each kind
+        run: |
+          # The kind of a compiler cache is its key without the time at the end;
+          # of a submodule cache, its key without the hash of the pinned commits.
+          gh cache list --ref refs/heads/main --limit 1000 \
+              --json id,key,createdAt \
+              --jq '.[] | [.id, .key, .createdAt] | @tsv' |
+            awk -F'\t' '{
+              kind = $2
+              if (kind ~ /^ccache-/) sub(/-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z$/, "", kind)
+              else if (kind ~ /^submodules-/) sub(/-[0-9a-f]+$/, "", kind)
+              else next
+              print kind "\t" $3 "\t" $1 "\t" $2
+            }' |
+            sort -t$'\t' -k1,1 -k2,2r |
+            awk -F'\t' 'seen[$1]++ { print $3 "\t" $4 }' |
+            while IFS=$'\t' read -r id key; do
+              echo "Deleting $key"
+              gh cache delete "$id" || echo "::warning::Could not delete $key"
+            done

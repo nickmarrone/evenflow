@@ -42,8 +42,9 @@ jobs:
       CXX: g++-14
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
 
       # The runner image lists Microsoft's package server too, which nothing here
       # needs and which fails the job whenever it refuses to answer.
@@ -74,7 +75,9 @@ jobs:
         uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
           key: linux-${{ matrix.preset }}
-          max-size: 500M
+          # A sanitizer's objects are large: at 500 MB, ThreadSanitizer's filled
+          # its cache and lost entries.
+          max-size: 1G
           evict-old-files: job
           # Only main's is kept: pull requests start from it, and one of their
           # own would push it out.
@@ -112,8 +115,9 @@ jobs:
       LLVM_VERSION: 21
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
 
       # RealtimeSanitizer arrived in clang 20; the runner's clang is older.
       - name: Install clang and the realtime runtime
