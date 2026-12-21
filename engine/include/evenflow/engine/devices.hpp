@@ -369,15 +369,7 @@ struct StackDevice {
     std::vector<Layer> layers; // no initializer: Layer is complete only below
 
     // An empty one, named by what it is.
-    [[nodiscard]] static StackDevice of(StackRole role)
-    {
-        return {.id = {},
-                .role = role,
-                .name = role == StackRole::instrument ? "Instrument Stack" : "Effect Stack",
-                .colour = {},
-                .enabled = true,
-                .layers = {}};
-    }
+    [[nodiscard]] static StackDevice of(StackRole role);
 
     static constexpr std::string_view kind = "stack";
     template <typename Self, typename Settings>

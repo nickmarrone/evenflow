@@ -125,6 +125,16 @@ StackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) noexcep
     return nullptr;
 }
 
+StackDevice StackDevice::of(StackRole role)
+{
+    return {.id = {},
+            .role = role,
+            .name = role == StackRole::instrument ? "Instrument Stack" : "Effect Stack",
+            .colour = {},
+            .enabled = true,
+            .layers = {}};
+}
+
 DeviceId id_of(const Device& device) noexcept
 {
     return std::visit([](const auto& kind) { return kind.id; }, device);
