@@ -49,26 +49,30 @@ void InstrumentNotes::push(std::uint32_t frame, Key key, std::uint8_t velocity) 
     ++size_;
 }
 
-bool InstrumentNotes::note_on(std::uint8_t channel, std::uint8_t pitch, std::uint8_t velocity,
-                              std::uint32_t frame) noexcept EVENFLOW_REALTIME
+bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                              std::uint8_t velocity, std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
     // With this start, every note held has room to end.
     if (held_ == max_held || size_ + held_ + 2 > capacity) {
         return false;
     }
-    ++held_;
-    push(frame, static_cast<Key>(channel * pitches + pitch), velocity);
+    const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
+    held_notes_[held_++] = note;
+    push(frame, note.key, velocity);
     return true;
 }
 
-void InstrumentNotes::note_off(std::uint8_t channel, std::uint8_t pitch,
+void InstrumentNotes::note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                                std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
-    if (held_ == 0 || size_ == capacity) {
-        return; // its start did not come here: the track was away then
+    const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
+    const auto end = held_notes_.begin() + static_cast<std::ptrdiff_t>(held_);
+    const auto found = std::find(held_notes_.begin(), end, note);
+    if (found == end || size_ == capacity) {
+        return; // its start did not come here
     }
-    --held_;
-    push(frame, static_cast<Key>(channel * pitches + pitch), 0);
+    *found = held_notes_[--held_];
+    push(frame, note.key, 0);
 }
 
 const InstrumentNotes::Event* InstrumentNotes::take(std::uint64_t end) noexcept EVENFLOW_REALTIME

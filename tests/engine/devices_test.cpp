@@ -76,7 +76,7 @@ EffectDevice example(std::type_identity<EffectDevice>)
 
 // Its Layers are in a test of their own (effect_stack_test.cpp): adding one gives
 // what it holds new ids.
-EffectStackDevice example(std::type_identity<EffectStackDevice>)
+StackDevice example(std::type_identity<StackDevice>)
 {
     return {.name = "Spread", .colour = Colour{.red = 0x20, .green = 0x40, .blue = 0x80}, .enabled = false, .layers = {}};
 }

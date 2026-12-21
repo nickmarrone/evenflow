@@ -359,9 +359,8 @@ bool Project::has_loop() const
 
 bool Project::is_plugin_on(TrackId track, DeviceId device) const
 {
-    const std::vector<Device>& devices = devices_on(track);
-    const auto found = std::ranges::find(devices, device, id_of);
-    return found != devices.end() && std::holds_alternative<PluginDevice>(*found);
+    const Device* const found = find_device(devices_on(track), device);
+    return found != nullptr && std::holds_alternative<PluginDevice>(*found);
 }
 
 void Project::drop_loose_routes()
@@ -465,7 +464,7 @@ void Project::take_mixer_from(const Project& other) noexcept
     const auto take_effects = [](std::vector<Device>& devices,
                                  const std::vector<Device>& others) noexcept {
         // A Layer's strip moves as a track's does (STK-10).
-        for_each_layer(devices, [&others](EffectStackDevice&, Layer& layer) noexcept {
+        for_each_layer(devices, [&others](StackDevice&, Layer& layer) noexcept {
             if (const Layer* const its = find_layer(others, layer.id)) {
                 layer.strip = its->strip;
             }
@@ -1254,8 +1253,18 @@ void Project::set_effect_setting(TrackId track, DeviceId device, std::size_t set
 
 namespace {
 
+// Where the Device with this id is among `devices`; throws if it is not there.
+std::size_t place_of(const std::vector<Device>& devices, DeviceId id)
+{
+    const auto found = std::ranges::find(devices, id, id_of);
+    if (found == devices.end()) {
+        throw std::out_of_range("Project: no such device");
+    }
+    return static_cast<std::size_t>(found - devices.begin());
+}
+
 // "Layer n", by the lowest n that none of the Stack's Layers is named with (STK-5).
-std::string new_layer_name(const EffectStackDevice& stack)
+std::string new_layer_name(const StackDevice& stack)
 {
     for (std::size_t n = 1;; ++n) {
         std::string name = "Layer " + std::to_string(n);
@@ -1270,20 +1279,59 @@ std::string new_layer_name(const EffectStackDevice& stack)
 DeviceId Project::add_device_to_layer(LayerId layer, Device device)
 {
     const TrackId track = track_holding(layer).id;
-    check_place(track, device, true);
+    check_place(track, device);
+    if (takes_instrument_position(device) && stack_of(layer)->role == StackRole::effect) {
+        throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+    }
     std::vector<std::pair<DeviceId, DeviceId>> renewed;
     std::vector<std::pair<LayerId, LayerId>> layers;
     renew_ids(device, renewed, layers);
     const DeviceId id = id_of(device);
-    layer_in(layer).devices.push_back(std::move(device));
+    put_in(layer_in(layer).devices, std::move(device));
     return id;
+}
+
+DeviceId Project::stack_devices(TrackId track, DeviceId first, DeviceId last)
+{
+    std::vector<Device>& chain = chain_of(track, first);
+    const std::size_t from = place_of(chain, first);
+    const std::size_t to = place_of(chain, last);
+    if (to < from) {
+        throw std::invalid_argument("Project: the first of the Devices comes before the last");
+    }
+    const auto begin = chain.begin() + static_cast<std::ptrdiff_t>(from);
+    const auto end = chain.begin() + static_cast<std::ptrdiff_t>(to) + 1;
+    StackDevice stack = StackDevice::of(takes_instrument_position(*begin) ? StackRole::instrument
+                                                                          : StackRole::effect);
+    stack.id = DeviceId{new_id()};
+    Layer layer{.id = LayerId{new_id()}, .name = new_layer_name(stack)};
+    layer.devices.assign(std::make_move_iterator(begin), std::make_move_iterator(end));
+    stack.layers.push_back(std::move(layer));
+    const DeviceId id = stack.id;
+    *begin = std::move(stack);
+    chain.erase(begin + 1, end);
+    return id;
+}
+
+void Project::unstack(TrackId track, DeviceId stack)
+{
+    std::vector<Device>& chain = chain_of(track, stack);
+    const auto place = chain.begin() + static_cast<std::ptrdiff_t>(place_of(chain, stack));
+    auto* const found = std::get_if<StackDevice>(&*place);
+    if (found == nullptr || found->layers.size() != 1) {
+        throw std::invalid_argument("Project: only a Stack with one Layer is unstacked");
+    }
+    std::vector<Device> held = std::move(found->layers.front().devices);
+    chain.insert(chain.erase(place), std::make_move_iterator(held.begin()),
+                 std::make_move_iterator(held.end()));
+    drop_loose_amounts(); // of the Layer's strip
 }
 
 LayerId Project::add_layer(TrackId track, DeviceId stack)
 {
     std::vector<Device>& chain = chain_of(track, stack);
     const auto place = std::ranges::find(chain, stack, id_of);
-    auto* const found = std::get_if<EffectStackDevice>(&*place);
+    auto* const found = std::get_if<StackDevice>(&*place);
     if (found == nullptr) {
         throw std::invalid_argument("Project: Layers are a Stack's");
     }
@@ -1295,7 +1343,7 @@ LayerId Project::add_layer(TrackId track, DeviceId stack)
 void Project::remove_layer(LayerId layer)
 {
     Track& track = track_holding(layer);
-    EffectStackDevice& stack = *stack_holding(track.devices, layer);
+    StackDevice& stack = *stack_holding(track.devices, layer);
     std::erase_if(stack.layers, [layer](const Layer& each) { return each.id == layer; });
     drop_loose_routes();
     drop_loose_amounts();
@@ -1304,7 +1352,7 @@ void Project::remove_layer(LayerId layer)
 LayerId Project::duplicate_layer(LayerId layer)
 {
     Track& track = track_holding(layer);
-    EffectStackDevice& stack = *stack_holding(track.devices, layer);
+    StackDevice& stack = *stack_holding(track.devices, layer);
     const auto place = static_cast<std::size_t>(
         std::ranges::find(stack.layers, layer, &Layer::id) - stack.layers.begin());
     Layer copy = stack.layers[place];
@@ -1353,7 +1401,7 @@ LayerId Project::duplicate_layer(LayerId layer)
 
 void Project::move_layer(LayerId layer, std::size_t index)
 {
-    EffectStackDevice& stack = *stack_holding(track_holding(layer).devices, layer);
+    StackDevice& stack = *stack_holding(track_holding(layer).devices, layer);
     const auto from = static_cast<std::size_t>(
         std::ranges::find(stack.layers, layer, &Layer::id) - stack.layers.begin());
     move_within(stack.layers, from, index);
@@ -1374,7 +1422,7 @@ void Project::set_layer_strip(LayerId layer, const MixerStrip& strip)
     Layer& changed = layer_in(layer);
     Layer probe;
     probe.strip = strip;
-    EffectStackDevice check;
+    StackDevice check;
     check.layers.push_back(std::move(probe));
     check_settings(check);
     changed.strip = strip;
@@ -1482,37 +1530,18 @@ void Project::remove_amount(AmountId amount)
     drop_loose_amounts();
 }
 
-namespace {
-
-// Where the Device with this id is among `devices`; throws if it is not there.
-std::size_t place_of(const std::vector<Device>& devices, DeviceId id)
-{
-    const auto found = std::ranges::find(devices, id, id_of);
-    if (found == devices.end()) {
-        throw std::out_of_range("Project: no such device");
-    }
-    return static_cast<std::size_t>(found - devices.begin());
-}
-
-// Whether something is in the Instrument position, which is first.
-bool instrument_position_taken(const std::vector<Device>& devices) noexcept
-{
-    return !devices.empty() && takes_instrument_position(devices.front());
-}
-
-} // namespace
-
 bool is_audio_effect(const Device& device) noexcept
 {
     if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
         return plugin->role == PluginRole::effect;
     }
-    if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
-        return std::ranges::all_of(stack->layers, [](const Layer& layer) {
-            return std::ranges::all_of(layer.devices, [](const Device& each) {
-                return is_audio_effect(each);
-            });
-        });
+    if (const auto* const stack = std::get_if<StackDevice>(&device)) {
+        const auto holds_effects = [](const Layer& layer) {
+            return std::ranges::all_of(layer.devices,
+                                       [](const Device& each) { return is_audio_effect(each); });
+        };
+        return stack->role == StackRole::effect
+               && std::ranges::all_of(stack->layers, holds_effects);
     }
     return std::holds_alternative<EffectDevice>(device);
 }
@@ -1532,6 +1561,17 @@ const PitchGateDevice* Track::pitch_gate() const noexcept
 {
     return instrument_position_taken(devices) ? std::get_if<PitchGateDevice>(&devices.front())
                                               : nullptr;
+}
+
+const StackDevice* Track::instrument_stack() const noexcept
+{
+    return instrument_position_taken(devices) ? std::get_if<StackDevice>(&devices.front())
+                                              : nullptr;
+}
+
+bool Track::has_sound() const noexcept
+{
+    return kind != TrackKind::midi || instrument() != nullptr || instrument_stack() != nullptr;
 }
 
 std::vector<const PluginDevice*> Track::effects() const
@@ -1595,7 +1635,7 @@ const Layer* Project::layer(LayerId layer) const noexcept
     return track != nullptr ? find_layer(track->devices, layer) : nullptr;
 }
 
-const EffectStackDevice* Project::stack_of(LayerId layer) const noexcept
+const StackDevice* Project::stack_of(LayerId layer) const noexcept
 {
     const Track* const track = track_with(layer);
     // Not changed: the same search finds what holds it.
@@ -1615,7 +1655,7 @@ const Track* Project::track_with(LayerId layer) const noexcept
     return found == tracks_.end() ? nullptr : &*found;
 }
 
-void Project::check_place(TrackId track, const Device& device, bool in_layer) const
+void Project::check_place(TrackId track, const Device& device) const
 {
     check_settings(device);
     const bool as_instrument = takes_instrument_position(device);
@@ -1630,9 +1670,6 @@ void Project::check_place(TrackId track, const Device& device, bool in_layer) co
     } else if (as_instrument && find_track(tracks_, track).kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
     }
-    if (as_instrument && in_layer) {
-        throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
-    }
 }
 
 void Project::renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId>>& devices,
@@ -1641,7 +1678,7 @@ void Project::renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId
     const DeviceId original = id_of(device);
     set_id(device, DeviceId{new_id()});
     devices.emplace_back(original, id_of(device));
-    if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+    if (auto* const stack = std::get_if<StackDevice>(&device)) {
         for (Layer& layer : stack->layers) {
             const LayerId was = layer.id;
             layer.id = LayerId{new_id()};
@@ -1665,22 +1702,26 @@ DeviceId Project::add_device(TrackId track, Device device)
             effect->values = type.initial(false);
         }
     }
-    check_place(track, device, false);
-    const bool as_instrument = takes_instrument_position(device);
+    check_place(track, device);
     std::vector<std::pair<DeviceId, DeviceId>> renewed;
     std::vector<std::pair<LayerId, LayerId>> layers;
     renew_ids(device, renewed, layers);
     const DeviceId id = id_of(device);
-    if (!as_instrument) {
-        devices.push_back(std::move(device));
-    } else if (instrument_position_taken(devices)) {
-        devices.front() = std::move(device);
+    put_in(devices, std::move(device));
+    return id;
+}
+
+void Project::put_in(std::vector<Device>& chain, Device device)
+{
+    if (!takes_instrument_position(device)) {
+        chain.push_back(std::move(device));
+    } else if (instrument_position_taken(chain)) {
+        chain.front() = std::move(device);
         drop_loose_routes();
         drop_loose_amounts();
     } else {
-        devices.insert(devices.begin(), std::move(device));
+        chain.insert(chain.begin(), std::move(device));
     }
-    return id;
 }
 
 DeviceId Project::set_instrument(TrackId track, const PluginInfo& plugin)
@@ -1742,10 +1783,10 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
         || takes_instrument_position(changed) != takes_instrument_position(now)) {
         throw std::invalid_argument("Project: a Device keeps its id and its position");
     }
-    check_place(track, changed, &devices != &devices_on(track));
+    check_place(track, changed);
     // A Stack keeps what it holds: that changes through the functions for it.
-    const auto* const stack = std::get_if<EffectStackDevice>(&now);
-    if (stack != nullptr && std::get<EffectStackDevice>(changed).layers != stack->layers) {
+    const auto* const stack = std::get_if<StackDevice>(&now);
+    if (stack != nullptr && std::get<StackDevice>(changed).layers != stack->layers) {
         throw std::invalid_argument("Project: a Stack's Layers change one at a time");
     }
     if (const Sidechain* const sidechain = sidechain_of(changed);

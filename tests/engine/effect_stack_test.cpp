@@ -68,7 +68,7 @@ struct Song {
         const auto file = sources.write("sound.wav", float_wav_file(48000, sound));
         clip = project.import_audio_clip(track, 0, file).id;
     }
-    DeviceId add_stack() { return project.add_device(track, EffectStackDevice{}); }
+    DeviceId add_stack() { return project.add_device(track, StackDevice{}); }
     LayerId add_layer(DeviceId stack) { return project.add_layer(track, stack); }
     void play()
     {
@@ -149,7 +149,7 @@ TEST_CASE("A Stack with no Layers, or Layers left empty, passes the dry signal",
                 song.project.add_device_to_layer(layer, EffectDevice::of(EffectKind::utility));
             song.project.set_effect_setting(song.track, utility, UtilitySetting::gain, -12.0);
             (void)song.add_layer(stack);
-            song.project.set_device(song.track, stack, &EffectStackDevice::enabled, false);
+            song.project.set_device(song.track, stack, &StackDevice::enabled, false);
         });
         CHECK(stacked.first == Approx(dry.first));
         CHECK(stacked.second == Approx(dry.second));
@@ -158,7 +158,7 @@ TEST_CASE("A Stack with no Layers, or Layers left empty, passes the dry signal",
     {
         const auto stacked = heard([](Song& song) {
             const LayerId outer = song.add_layer(song.add_stack());
-            const DeviceId inner = song.project.add_device_to_layer(outer, EffectStackDevice{});
+            const DeviceId inner = song.project.add_device_to_layer(outer, StackDevice{});
             (void)song.add_layer(inner);
             (void)song.add_layer(inner);
             (void)song.add_layer(inner);
@@ -281,7 +281,7 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
     TempFolder folder;
     Project project{folder.path()};
     const TrackId track = project.add_audio_track("Audio");
-    const DeviceId stack = project.add_device(track, EffectStackDevice{});
+    const DeviceId stack = project.add_device(track, StackDevice{});
     const LayerId first = project.add_layer(track, stack);
     const LayerId second = project.add_layer(track, stack);
     CHECK(project.layer(first)->name == "Layer 1");
@@ -349,7 +349,7 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
         CHECK_THROWS_AS(project.add_layer(track, utility), std::invalid_argument);
         CHECK_THROWS_AS(project.rename_layer(LayerId{999}, "x"), std::out_of_range);
         // Main takes audio effects only (MIX-7), and so do its Stacks (STK-1).
-        const DeviceId on_main = project.add_device(main_track, EffectStackDevice{});
+        const DeviceId on_main = project.add_device(main_track, StackDevice{});
         const LayerId main_layer = project.add_layer(main_track, on_main);
         CHECK_THROWS_AS(project.add_device_to_layer(main_layer, CvLevelDevice{}),
                         std::invalid_argument);
@@ -369,7 +369,7 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
         const TrackId copy = project.duplicate_track(track);
         const auto& stacks = project.track(copy).devices;
         REQUIRE(stacks.size() == 1);
-        const auto& layers = std::get<EffectStackDevice>(stacks[0]).layers;
+        const auto& layers = std::get<StackDevice>(stacks[0]).layers;
         REQUIRE(layers.size() == 2);
         CHECK(layers[1].id != second);
         CHECK(project.has(LayerSettingDestination{.layer = layers[1].id}));
@@ -382,7 +382,7 @@ TEST_CASE("A document with an Instrument in a Layer does not open", "[engine][ST
     TempFolder folder;
     Project project{folder.path()};
     const TrackId track = project.add_midi_track("Notes");
-    const DeviceId stack = project.add_device(track, EffectStackDevice{});
+    const DeviceId stack = project.add_device(track, StackDevice{});
     const LayerId layer = project.add_layer(track, stack);
     (void)project.add_device_to_layer(layer, EffectDevice::of(EffectKind::utility));
     std::string document = project_document(project);

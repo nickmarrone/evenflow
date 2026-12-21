@@ -103,6 +103,7 @@ add_executable(evenflow_tests
     engine/parametric_eq_picture_test.cpp
     engine/effect_playback_test.cpp
     engine/effect_stack_test.cpp
+    engine/instrument_stack_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/graphs_in_play_test.cpp
@@ -191,6 +192,7 @@ add_executable(evenflow_tests
     plugins/track_input_latency_test.cpp
     plugins/group_effects_playback_test.cpp
     plugins/instrument_playback_test.cpp
+    plugins/instrument_stack_playback_test.cpp
     plugins/parameter_modulation_test.cpp
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp

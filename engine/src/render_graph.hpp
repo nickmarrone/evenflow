@@ -345,12 +345,14 @@ struct TrackNode {
     MidiMonitor midi_monitor = MidiMonitor::automatic;
     // The notes it sends in a block, if any track takes them.
     NoteTape notes_sent;
-    // A MIDI Track's Instrument, then the effects (TRK-1). A MIDI Track without an
-    // Instrument has none.
+    // A MIDI Track's Instrument, or its Instrument Stack, then the effects (TRK-1). A
+    // MIDI Track without either has none.
     Chain chain;
-    // A MIDI Track's pitch and gate device, in place of an Instrument (CV-10):
-    // null without one. The track then has no chain.
-    std::unique_ptr<PitchGateNode> pitch_gate;
+    // A MIDI Track's pitch and gate device, in place of an Instrument (CV-10): the track
+    // then has no chain. Or those in the Layers of its Instrument Stack. Then the voices of
+    // each.
+    std::vector<std::unique_ptr<PitchGateNode>> pitch_gates;
+    std::vector<PitchGateVoices*> pitch_gate_voices;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
     // The track's volume, pan and mute among the graph's DestinationValues (MIX-6).
@@ -876,7 +878,7 @@ public:
     // Audio thread: the notes of each of its plugin Instruments. Those of the newest
     // graph are where notes go: an Instrument on its way out in an older one fades
     // with its notes held, as ending them would cut off one that has no release.
-    [[nodiscard]] std::span<InstrumentNotes* const> instruments() const noexcept EVENFLOW_REALTIME
+    [[nodiscard]] std::span<const TrackInstrument> instruments() const noexcept EVENFLOW_REALTIME
     {
         return instruments_;
     }
@@ -887,12 +889,12 @@ public:
     // the selected track (MID-40). A stopped transport ends the clips' notes.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                      TrackId selected, std::span<MidiBuffer* const> ports,
-                     std::span<InstrumentNotes* const> instruments) noexcept EVENFLOW_REALTIME;
+                     std::span<const TrackInstrument> instruments) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
     void silence_midi(std::span<MidiBuffer* const> ports,
-                      std::span<InstrumentNotes* const> instruments) noexcept EVENFLOW_REALTIME;
+                      std::span<const TrackInstrument> instruments) noexcept EVENFLOW_REALTIME;
 
     // Audio thread, for each run of `count` frames of a device block from
     // frame `first` on, after run_modulation() for the same: writes the
@@ -930,7 +932,7 @@ public:
 
 private:
     // A Stack's node, with its Layers' strips and empty chains for their devices.
-    [[nodiscard]] StackNode stack_node(const EffectStackDevice& device, double sample_rate);
+    [[nodiscard]] StackNode stack_node(const StackDevice& device, double sample_rate);
     // Its effect of Evenflow's own with that id, in any chain; null if none.
     [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
 
@@ -963,7 +965,7 @@ private:
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
     std::vector<TrackNode*> note_order_; // each after the one whose notes it takes
-    std::vector<InstrumentNotes*> instruments_;
+    std::vector<TrackInstrument> instruments_;
     MainNode main_;
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;

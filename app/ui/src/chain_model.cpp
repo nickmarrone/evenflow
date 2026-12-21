@@ -29,7 +29,7 @@ const char* const layer_gone = "That Layer is no longer in the chain.";
 const char* const stack_gone = "That Effect Stack is no longer in the chain.";
 
 // A Stack and the Layer of it on the way to a chain.
-using PathPart = std::pair<const engine::EffectStackDevice*, const engine::Layer*>;
+using PathPart = std::pair<const engine::StackDevice*, const engine::Layer*>;
 
 // The Stacks and Layers from `devices` down to the Layer `wanted`, outermost
 // first; false if it is not there.
@@ -37,7 +37,7 @@ bool path_to(const std::vector<engine::Device>& devices, engine::LayerId wanted,
              std::vector<PathPart>& path)
 {
     for (const engine::Device& device : devices) {
-        const auto* const stack = std::get_if<engine::EffectStackDevice>(&device);
+        const auto* const stack = std::get_if<engine::StackDevice>(&device);
         if (stack == nullptr) {
             continue;
         }
@@ -369,7 +369,7 @@ ChainModel::View ChainModel::view() const
         for (const auto& [stack, step] : path) {
             view.path.push_back({.name = stack->name + ": " + step->name, .layer = step->id});
         }
-        const engine::EffectStackDevice& stack = *path.back().first;
+        const engine::StackDevice& stack = *path.back().first;
         StackView shown{.id = stack.id, .name = stack.name, .layers = {}};
         for (const engine::Layer& each : stack.layers) {
             const auto modulation = [&](engine::LayerSetting setting) {
@@ -461,7 +461,7 @@ ChainModel::View ChainModel::view() const
     for (const engine::Device& device : chain) {
         if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
             view.effects.push_back(view_of(*own));
-        } else if (const auto* const stack = std::get_if<engine::EffectStackDevice>(&device)) {
+        } else if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
             EffectView shown{.id = stack->id,
                              .status = {.state = InstrumentStatus::State::ready,
                                         .text = stack->name},
@@ -1093,7 +1093,7 @@ std::string ChainModel::add_effect_stack(const Target& target)
         if (std::string refused = effects_refused(track); !refused.empty()) {
             return refused;
         }
-        const engine::DeviceId stack = add_to_chain(target, engine::EffectStackDevice{});
+        const engine::DeviceId stack = add_to_chain(target, engine::StackDevice{});
         shown_layer_ = session_.project().add_layer(target.track, stack);
         return {};
     });
@@ -1102,7 +1102,7 @@ std::string ChainModel::add_effect_stack(const Target& target)
 std::string ChainModel::add_layer(const Target& target, engine::DeviceId stack)
 {
     return edit(target, "Add Layer", [&](const engine::Track& track) -> std::string {
-        if (track.device<engine::EffectStackDevice>(stack) == nullptr) {
+        if (track.device<engine::StackDevice>(stack) == nullptr) {
             return stack_gone;
         }
         shown_layer_ = session_.project().add_layer(target.track, stack);
@@ -1275,8 +1275,8 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
     if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
         return change_device<engine::EffectDevice>(target, device, name, switch_it);
     }
-    if (track != nullptr && track->device<engine::EffectStackDevice>(device) != nullptr) {
-        return change_device<engine::EffectStackDevice>(target, device, name, switch_it);
+    if (track != nullptr && track->device<engine::StackDevice>(device) != nullptr) {
+        return change_device<engine::StackDevice>(target, device, name, switch_it);
     }
     return change_device<engine::PluginDevice>(target, device, name, switch_it);
 }

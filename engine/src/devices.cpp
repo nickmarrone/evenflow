@@ -81,7 +81,7 @@ std::vector<Device>* chain_holding(std::vector<Device>& devices, DeviceId wanted
         if (id_of(device) == wanted) {
             return &devices;
         }
-        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
             for (Layer& layer : stack->layers) {
                 if (std::vector<Device>* const found = chain_holding(layer.devices, wanted)) {
                     return found;
@@ -99,17 +99,17 @@ const Layer* find_layer(const std::vector<Device>& devices, LayerId wanted) noex
 
 Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept
 {
-    EffectStackDevice* const stack = stack_holding(devices, wanted);
+    StackDevice* const stack = stack_holding(devices, wanted);
     if (stack == nullptr) {
         return nullptr;
     }
     return &*std::ranges::find(stack->layers, wanted, &Layer::id);
 }
 
-EffectStackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) noexcept
+StackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) noexcept
 {
     for (Device& device : devices) {
-        auto* const stack = std::get_if<EffectStackDevice>(&device);
+        auto* const stack = std::get_if<StackDevice>(&device);
         if (stack == nullptr) {
             continue;
         }
@@ -117,7 +117,7 @@ EffectStackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) n
             if (layer.id == wanted) {
                 return stack;
             }
-            if (EffectStackDevice* const found = stack_holding(layer.devices, wanted)) {
+            if (StackDevice* const found = stack_holding(layer.devices, wanted)) {
                 return found;
             }
         }
@@ -152,9 +152,18 @@ void set_id(Device& device, DeviceId id) noexcept
 
 bool takes_instrument_position(const Device& device) noexcept
 {
-    const auto* const plugin = std::get_if<PluginDevice>(&device);
-    return plugin != nullptr ? plugin->role == PluginRole::instrument
-                             : std::holds_alternative<PitchGateDevice>(device);
+    if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
+        return plugin->role == PluginRole::instrument;
+    }
+    if (const auto* const stack = std::get_if<StackDevice>(&device)) {
+        return stack->role == StackRole::instrument;
+    }
+    return std::holds_alternative<PitchGateDevice>(device);
+}
+
+bool instrument_position_taken(const std::vector<Device>& devices) noexcept
+{
+    return !devices.empty() && takes_instrument_position(devices.front());
 }
 
 void check_settings(const Device& device)
@@ -173,7 +182,7 @@ void check_settings(const Device& device)
         throw std::invalid_argument("Project: the " + std::string(effect_type(effect->effect).name)
                                     + " has no sidechain");
     }
-    const auto* const stack = std::get_if<EffectStackDevice>(&device);
+    const auto* const stack = std::get_if<StackDevice>(&device);
     if (stack == nullptr) {
         return;
     }
@@ -190,7 +199,13 @@ void check_settings(const Device& device)
         }
         for (const Device& inner : layer.devices) {
             if (takes_instrument_position(inner)) {
-                throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+                if (stack->role == StackRole::effect) {
+                    throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+                }
+                if (&inner != &layer.devices.front()) {
+                    throw std::invalid_argument(
+                        "Project: a Layer has one Instrument, first in its chain");
+                }
             }
             check_settings(inner);
         }
@@ -203,7 +218,7 @@ std::size_t extra_bytes_of(const Device& device) noexcept
     std::visit(
         [&held](const auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, held); },
         device);
-    if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+    if (const auto* const stack = std::get_if<StackDevice>(&device)) {
         held.bytes += stack->layers.capacity() * sizeof(Layer);
         for (const Layer& layer : stack->layers) {
             held.bytes += layer.name.capacity() + 1 + layer.devices.capacity() * sizeof(Device);

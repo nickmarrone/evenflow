@@ -40,7 +40,7 @@ struct EveryKind {
         audio, PluginDevice{.plugin_id = "org.example.effect", .name = "Effect"});
     DeviceId effect = project.add_device(audio, EffectDevice{});
     DeviceId gate = project.add_device(midi, PitchGateDevice{});
-    DeviceId stack = project.add_device(audio, EffectStackDevice{});
+    DeviceId stack = project.add_device(audio, StackDevice{});
     LayerId layer = project.add_layer(audio, stack);
     ModulatorId lfo = project.add_lfo(audio);
     ModulatorId other = project.add_lfo();

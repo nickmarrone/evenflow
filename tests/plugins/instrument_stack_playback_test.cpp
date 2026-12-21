@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Instrument Stacks in what the engine plays (STK-1): every Layer's Instrument gets the
+// track's notes; and turning Devices into a Stack and back, which changes no sound
+// (STK-2). The recorder instrument records what it gets in the Sandbox process (TEST-5).
+
+#include "../engine/wav_writer.hpp"
+#include "playback_support.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
+
+#include "common/plugin_spec.hpp"
+#include "host/recorder_log_reader.hpp"
+#include "host/scoped_log.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+using namespace evenflow::engine;
+namespace tp = evenflow::test_plugins;
+using evenflow::test::found_plugin;
+using evenflow::test::problems_of;
+using evenflow::test::TempFolder;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::size_t block = 64;
+// Main, then the CV outputs "Pitch" and "Gate".
+const AudioFormat format{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 4};
+constexpr Tick quarter = ticks_per_quarter_note; // 24000 frames at 120 BPM
+
+MidiNote note(int pitch, Tick start, Tick length)
+{
+    return MidiNote{.pitch = static_cast<std::uint8_t>(pitch),
+                    .start = start,
+                    .length = length,
+                    .velocity = 100};
+}
+
+PluginDevice plugin(tp::Kind kind)
+{
+    const PluginInfo info = found_plugin(kind);
+    return {.role = is_instrument(info) ? PluginRole::instrument : PluginRole::effect,
+            .format = info.format,
+            .plugin_id = info.id,
+            .name = info.name};
+}
+
+// A note event: its frame, whether it starts, and its pitch.
+using Event = std::tuple<std::int64_t, bool, std::int64_t>;
+
+// A MIDI Track with a clip, played block by block.
+struct Song {
+    tp::ScopedLog log; // before the Sandbox starts
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    TrackId track = project.add_midi_track("Notes");
+    Engine engine;
+    OfflineRenderer renderer{engine, format};
+    RenderedChannels heard = RenderedChannels(4);
+
+    Song()
+    {
+        project.set_launch_quantization(LaunchQuantization::none());
+        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}});
+        engine.plugins().set_hosting(
+            PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                          .plugins = {found_plugin(tp::Kind::recorder_instrument),
+                                      found_plugin(tp::Kind::several_outputs),
+                                      found_plugin(tp::Kind::latent_effect)},
+                          .wait = 10s,
+                          .loading = PluginLoading::blocking});
+        (void)project.create_midi_clip(track, 0);
+    }
+    void add_note(int pitch, Tick start, Tick length)
+    {
+        project.add_midi_note(track, 0, note(pitch, start, length));
+    }
+    DeviceId add_stack()
+    {
+        return project.add_device(track, StackDevice::of(StackRole::instrument));
+    }
+    // A Layer with that Device.
+    LayerId add_layer(DeviceId stack, Device device)
+    {
+        const LayerId layer = project.add_layer(track, stack);
+        (void)project.add_device_to_layer(layer, std::move(device));
+        return layer;
+    }
+    void launch()
+    {
+        engine.update(project);
+        REQUIRE(engine.launch_clip(track, project.track(track).slots.front().midi_clip->id));
+    }
+    void run(std::size_t frames)
+    {
+        const RenderedChannels more = renderer.render(frames);
+        for (std::size_t n = 0; n < heard.size(); ++n) {
+            heard[n].insert(heard[n].end(), more[n].begin(), more[n].end());
+        }
+    }
+    // What each instance of the recorder instrument was told, by the order they were made
+    // in, on frames since it was first given a block.
+    [[nodiscard]] std::map<std::int64_t, std::vector<Event>> told() const
+    {
+        std::map<std::int64_t, std::vector<Event>> events;
+        for (const tp::LoggedEvent& event : tp::read_recorder_log(log.path())) {
+            if (event.kind == "open"
+                && event.text("plugin")
+                       == tp::spec_for(tp::Kind::recorder_instrument).clap_id) {
+                events[event.integer("instance")];
+            }
+            if (event.kind == "note_on" || event.kind == "note_off") {
+                events[event.integer("instance")].emplace_back(
+                    event.integer("block") * static_cast<std::int64_t>(block)
+                        + event.integer("offset"),
+                    event.kind == "note_on", event.integer("key"));
+            }
+        }
+        return events;
+    }
+};
+
+float loudest(const std::vector<float>& samples)
+{
+    float most = 0.0f;
+    for (const float sample : samples) {
+        most = std::max(most, std::abs(sample));
+    }
+    return most;
+}
+
+} // namespace
+
+TEST_CASE("A chord plays the Instruments of every Layer on the same sample",
+          "[engine][STK-1][PLG-24][RT-1][test_plugins][TEST-5]")
+{
+    // At a frame inside a block: 100 frames in.
+    constexpr Tick start = 336;
+    const auto play = [&](Song& song) {
+        for (const int pitch : {60, 64, 67}) {
+            song.add_note(pitch, start, quarter / 4);
+        }
+        song.launch();
+        song.run(9600);
+        CHECK(problems_of(song.engine).empty());
+    };
+    Song one;
+    (void)one.project.add_device(one.track, plugin(tp::Kind::recorder_instrument));
+    play(one);
+    REQUIRE(loudest(one.heard[0]) > 0.01f);
+    REQUIRE(one.told().size() == 1);
+    const std::vector<Event> chord = one.told().begin()->second;
+    REQUIRE(chord.size() == 6);
+    CHECK(std::get<0>(chord[0]) == 100);
+    CHECK(std::get<0>(chord[2]) == 100);
+
+    // Three: one of them in a Stack in a Layer.
+    Song song;
+    const DeviceId stack = song.add_stack();
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId nested = song.add_layer(stack, StackDevice::of(StackRole::instrument));
+    (void)song.add_layer(id_of(song.project.layer(nested)->devices.front()),
+                         plugin(tp::Kind::recorder_instrument));
+    // A Layer without an Instrument is silent (STK-5).
+    (void)song.add_layer(stack, EffectDevice::of(EffectKind::utility));
+    play(song);
+    const auto told = song.told();
+    REQUIRE(told.size() == 3);
+    for (const auto& [instance, events] : told) {
+        CAPTURE(instance);
+        CHECK(events == chord);
+    }
+    bool sums = true;
+    for (std::size_t n = 0; n < song.heard[0].size(); ++n) {
+        sums = sums && std::abs(song.heard[0][n] - 3.0f * one.heard[0][n]) < 1.0e-6f;
+    }
+    CHECK(sums);
+}
+
+TEST_CASE("A pitch and gate device plays in a Layer beside an Instrument",
+          "[engine][STK-1][CV-10][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    PitchGateDevice voltages;
+    voltages.voices.front() = {.pitch = "Pitch", .gate = "Gate"};
+    (void)song.add_layer(stack, voltages);
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    song.add_note(72, 0, quarter);
+    song.launch();
+    song.run(4800);
+
+    CHECK(song.told().begin()->second == std::vector<Event>{{0, true, 72}});
+    CHECK(loudest(song.heard[0]) > 0.01f);
+    CHECK(song.heard[2].back() == 0.1f); // 1 V of 10 V
+    CHECK(song.heard[3].back() == 0.5f);
+}
+
+TEST_CASE("Another track's notes play the Instrument of every Layer",
+          "[engine][STK-1][TRK-26][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const TrackId other = song.project.add_midi_track("Other");
+    song.project.set_track_midi_output(other, MidiOutputTarget::to_track(song.track, 1));
+    const ClipId clip = song.project.create_midi_clip(other, 0).id;
+    song.project.add_midi_note(other, 0, note(60, 0, 2 * quarter));
+    song.add_note(60, 0, quarter);
+    song.launch();
+    REQUIRE(song.engine.launch_clip(other, clip));
+    song.run(48000 + 64);
+
+    // A pitch they share sounds once more for the second, and ends with the last.
+    for (const auto& [instance, events] : song.told()) {
+        CAPTURE(instance);
+        REQUIRE_FALSE(events.empty());
+        CHECK(events.front() == Event{0, true, 60});
+        CHECK(events.back() == Event{48000, false, 60});
+        CHECK(std::ranges::count_if(events, [](const Event& event) { return std::get<1>(event); })
+              == 2);
+    }
+    CHECK(song.told().size() == 2);
+}
+
+TEST_CASE("Turning Devices into a Stack and back changes neither sound nor notes",
+          "[engine][STK-2][RT-2][PLG-60][TRK-24][test_plugins][TEST-5]")
+{
+    enum class Edit { none, with_instrument, instrument_alone, effects };
+    const Edit edit = GENERATE(Edit::with_instrument, Edit::instrument_alone, Edit::effects);
+    CAPTURE(static_cast<int>(edit));
+
+    // Effects stacked with the Instrument are part of the Stack that stands in its place, so
+    // the sound before the effects then has them: that alone is another.
+    const bool takes_dry = edit != Edit::with_instrument;
+    const auto play = [takes_dry](Edit how) {
+        Song song;
+        Project& project = song.project;
+        const DeviceId instrument =
+            project.add_device(song.track, plugin(tp::Kind::several_outputs));
+        // An effect that remembers, one in the Sandbox that is late, and one that moves.
+        const DeviceId delay = project.add_device(song.track, EffectDevice::of(EffectKind::delay));
+        const DeviceId late = project.add_device(song.track, plugin(tp::Kind::latent_effect));
+        const DeviceId last = project.add_device(song.track, EffectDevice::of(EffectKind::utility));
+        const ModulatorId lfo = project.add_lfo();
+        (void)project.add_offset(lfo, EffectSettingDestination{last, UtilitySetting::gain}, 0.25);
+        (void)project.add_offset(lfo, PluginParameterDestination{late, tp::param_gain}, 0.1);
+        // One track takes a further output of the Instrument, one its sound before the
+        // effects.
+        const TrackId further = project.add_audio_track("Further");
+        project.set_track_input(further, song.track,
+                                PluginOutput{.device = instrument, .number = 1});
+        if (takes_dry) {
+            const TrackId dry = project.add_audio_track("Dry");
+            project.set_track_input(dry, song.track, TapPoint::before_effects);
+            project.set_track_volume(dry, -7.0);
+        }
+        song.add_note(60, 0, 4 * quarter);
+        song.launch();
+        song.run(9600);
+        DeviceId stack{};
+        switch (how) {
+        case Edit::none: break;
+        case Edit::with_instrument:
+            stack = project.stack_devices(song.track, instrument, late);
+            break;
+        case Edit::instrument_alone:
+            stack = project.stack_devices(song.track, instrument, instrument);
+            break;
+        case Edit::effects: stack = project.stack_devices(song.track, delay, last); break;
+        }
+        song.engine.update(project);
+        song.run(9600);
+        if (how != Edit::none) {
+            project.unstack(song.track, stack);
+        }
+        song.engine.update(project);
+        song.run(9600);
+        CHECK(problems_of(song.engine).empty());
+        return song.heard;
+    };
+    const RenderedChannels plain = play(Edit::none);
+    REQUIRE(loudest(plain[0]) > 0.01f);
+    const RenderedChannels stacked = play(edit);
+    CHECK(std::ranges::equal(stacked[0], plain[0]));
+    CHECK(std::ranges::equal(stacked[1], plain[1]));
+}
+
+TEST_CASE("A note ends in the Layer it started in, whatever is added or taken away",
+          "[engine][STK-1][STK-5][MID-11][RT-2][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId instrument =
+        song.project.add_device(song.track, plugin(tp::Kind::recorder_instrument));
+    song.add_note(60, 0, quarter);
+    song.add_note(62, 2 * quarter, quarter);
+    song.launch();
+    song.run(6400);
+    const DeviceId stack = song.project.stack_devices(song.track, instrument, instrument);
+    song.engine.update(song.project);
+    song.run(6400);
+    (void)song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    song.engine.update(song.project);
+    song.run(80000 - 12800);
+
+    // The second came while the first note sounded: it plays from the next on. Its frames
+    // count from when it came.
+    const std::map<std::int64_t, std::vector<Event>> told = song.told();
+    REQUIRE(told.size() == 2);
+    CHECK(told.begin()->second
+          == std::vector<Event>{{0, true, 60}, {24000, false, 60}, {48000, true, 62},
+                                {72000, false, 62}});
+    CHECK(told.rbegin()->second
+          == std::vector<Event>{{48000 - 12800, true, 62}, {72000 - 12800, false, 62}});
+}
