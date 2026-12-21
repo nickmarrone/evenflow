@@ -267,7 +267,7 @@ public:
         std::optional<CompressorReadingsView> compressor = std::nullopt;
         // For a parametric EQ: its picture.
         std::optional<ParametricEqPictureView> parametric_eq = std::nullopt;
-        // An Effect Stack (STK-1): `status` is its name, and these are its Layers.
+        // A Stack (STK-1): `status` is its name, and these are its Layers.
         bool stack = false;
         std::vector<engine::LayerId> layers = {};
     };
@@ -336,7 +336,9 @@ public:
         // A Group's chain takes what an Audio Track's does (GRP-3).
         bool is_group = false;
         bool is_return = false;
-        // A MIDI Track has an Instrument position (TRK-1); an Audio Track does not.
+        bool is_midi = false;
+        // The chain has an Instrument position: a MIDI Track's own (TRK-1), and that of a
+        // Layer of an Instrument Stack (STK-1).
         bool takes_instrument = false;
         // The Instrument on the track, if it has one, and its plugin id (the
         // picker ticks it).
@@ -352,6 +354,8 @@ public:
         // The pitch and gate device, which takes the Instrument's place: when
         // it is there, `instrument` is empty (CV-10).
         std::optional<PitchGateView> pitch_gate;
+        // Or an Instrument Stack does (STK-1).
+        std::optional<EffectView> instrument_stack;
 
         MidiInputView midi_input;
         MidiOutputView midi_output;
@@ -368,6 +372,9 @@ public:
         bool takes_cv_devices = false;
         std::vector<CvDeviceView> cv_devices;
         std::vector<ClockView> clock_devices;
+        // The Devices selected, neighbours in the chain, in its order: Stack These takes
+        // them (STK-2).
+        std::vector<engine::DeviceId> selected;
 
         // What the device offers, for the menus.
         std::vector<CvOutputChoice> cv_outputs;
@@ -381,14 +388,15 @@ public:
 
     // ---- Instrument (TRK-1, PLG-4) ------------------------------------------
 
-    // Puts the instrument on the track, replacing the one there.
+    // Each is for the chain shown: the track's, or that of a Layer of an Instrument Stack.
+    // Puts the instrument in it, replacing what is in the Instrument position.
     std::string choose_instrument(const Target& target, const InstrumentChoice& choice);
-    // Takes the track's Instrument away.
+    // Takes its Instrument away.
     std::string remove_instrument(const Target& target);
 
     // ---- Pitch and gate device (CV-10..CV-14) -------------------------------
 
-    // Puts the pitch and gate device in the MIDI Track's Instrument position,
+    // Puts the pitch and gate device in the Instrument position of the chain shown,
     // in place of the Instrument there, pitch to the first CV output there is
     // and the gate to the second; velocity is sent nowhere until it is chosen.
     std::string choose_pitch_gate_device(const Target& target);
@@ -453,11 +461,23 @@ public:
     // an index past the end is the end. Playing audio goes on while it moves.
     std::string move_effect(const Target& target, engine::DeviceId device, std::size_t index);
 
-    // ---- Effect Stacks (STK-1, STK-3, STK-5, STK-10, STK-11, UI-32) ----------
+    // ---- Stacks (STK-1, STK-2, STK-3, STK-5, STK-10, STK-11, UI-32) ----------
 
     // Adds an Effect Stack with one empty Layer at the end of the chain shown, and
     // shows that Layer's chain.
     std::string add_effect_stack(const Target& target);
+    // Puts an Instrument Stack with one empty Layer in the Instrument position of the
+    // chain shown, replacing what is there, and shows that Layer's chain.
+    std::string add_instrument_stack(const Target& target);
+    // Takes away the Instrument Stack in the Instrument position, with its Layers.
+    std::string remove_instrument_stack(const Target& target);
+    // Selects this Device of the chain shown alone, or with `extend` all from the one last
+    // selected alone to this. Selecting the only one selected lets it go. Not an edit.
+    void select_device(engine::DeviceId device, bool extend);
+    // Turns the Devices selected into a Stack with one Layer that holds them (STK-2).
+    std::string stack_selected(const Target& target);
+    // Puts what a Stack with one Layer holds in its place (STK-2).
+    std::string unstack(const Target& target, engine::DeviceId stack);
     // Shows the chain of this Layer of the selected track, or the track's own with
     // none. Not an edit: it is not undone.
     void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }
@@ -662,7 +682,19 @@ private:
     template <class Change>
     std::string change_layer_strip(const Target& target, engine::LayerId layer, std::string name,
                                    Change&& change, Gesture gesture = {});
-    // The track's pitch and gate device, or an id no device has.
+    // The chain the target shows, the track's or a Layer's, and what is in its Instrument
+    // position: null if nothing is.
+    [[nodiscard]] static const std::vector<engine::Device>& chain_of(const engine::Track& track,
+                                                                     engine::LayerId layer);
+    [[nodiscard]] static const engine::Device* instrument_of(const engine::Track& track,
+                                                             engine::LayerId layer);
+    // Why the target's chain takes no Instrument; empty if it does.
+    [[nodiscard]] static std::string instrument_refused(const engine::Track& track,
+                                                        engine::LayerId layer);
+    // Those from one end of the selection to the other, if both are in the chain.
+    [[nodiscard]] std::vector<engine::DeviceId>
+    selected_in(const std::vector<engine::Device>& chain) const;
+    // The pitch and gate device of the chain shown, or an id no device has.
     [[nodiscard]] engine::DeviceId pitch_gate_of(const Target& target) const;
 
     struct ReadingHistory {
@@ -686,6 +718,9 @@ private:
 
     // The Layer whose chain is shown, if it is still in the selected track.
     engine::LayerId shown_layer_{};
+    // The first and the last Device selected, in either order; ids no device has if none.
+    engine::DeviceId selected_from_{};
+    engine::DeviceId selected_to_{};
 
     ProjectSession& session_;
     engine::Engine& engine_;

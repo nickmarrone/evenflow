@@ -1151,3 +1151,55 @@ TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
     app.click(part("Mute"));
     app.wait_until(part("Mute"), "off", [](const Part& shown) { return !shown.on; });
 }
+
+TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack is chosen",
+          "[ui][STK-1][STK-2][UI-32][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true}};
+    add_midi_track(app);
+    widen(app);
+    const Path instrument{"Chain", "component:Instrument"};
+    const auto in = [](Path card, const std::string& part) {
+        card.push_back(part);
+        return card;
+    };
+    choose_instrument(app, test_instrument + " (CLAP)");
+    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    app.wait_for({"Chain", "component:Effect 1"});
+    CHECK_FALSE(app.part({"Chain", "Stack these"}).enabled);
+
+    // A click on a card's text selects its device, and with Shift all from there to it.
+    app.click(in(instrument, "Caption"));
+    app.wait_for(in(instrument, "marker:Selected"));
+    app.click({"Chain", "component:Effect 1", "Caption"}, "shift");
+    app.wait_for({"Chain", "component:Effect 1", "marker:Selected"});
+    app.click({"Chain", "Stack these"});
+    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer)");
+    app.wait_gone({"Chain", "component:Effect 1"});
+
+    app.click(in(instrument, "Open"));
+    app.wait_value({"Chain", "component:Path", "Caption"},
+                   "In: MIDI 1 > Instrument Stack: Layer 1");
+    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
+    app.wait_for({"Chain", "component:Effect 1"});
+    CHECK_FALSE(app.shows({"Chain", "component:MIDI in"}));
+    app.click({"Chain", "component:Path", "Out"});
+    app.click(in(instrument, "Unstack"));
+    app.wait_for({"Chain", "component:Effect 1"});
+    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
+
+    // One chosen from the menu starts with an empty Layer, which takes an Instrument.
+    app.click(in(instrument, "Choose"));
+    app.pick({"Instrument Stack"});
+    app.wait_value({"Chain", "component:Path", "Caption"},
+                   "In: MIDI 1 > Instrument Stack: Layer 1");
+    app.wait_value(in(instrument, "Caption"), "Instrument: none");
+    app.click({"Chain", "component:Path", "Out"});
+    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer)");
+    app.click(in(instrument, "Power"));
+    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer) (off)");
+    app.click(in(instrument, "Remove"));
+    app.wait_value(in(instrument, "Caption"), "Instrument: none");
+}

@@ -135,6 +135,7 @@ private:
     juce::Viewport viewport_;
     std::unique_ptr<Strip> strip_;
     juce::TextButton add_effect_{"+ Effect..."};
+    juce::TextButton stack_these_{"Stack these"};
     juce::TextButton add_cv_{"+ CV level"};
     juce::TextButton add_clock_{"+ Clock"};
 };
