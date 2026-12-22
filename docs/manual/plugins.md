@@ -1,4 +1,4 @@
-# Plugins
+# Plugins and presets
 
 Evenflow plays VST3 and CLAP plugins for Linux: Instruments in MIDI Tracks, and effects in any track and on Main.
 
@@ -18,7 +18,7 @@ Click a track's name, and the detail area shows its chain: the devices that the 
 ![The chain of a MIDI Track](pictures/chain.png)
 
 - On a MIDI Track, click **Choose...** on the card *Instrument*. **Replace...** puts another one in its place.
-- Click **+ Effect...** to add an effect at the end. A MIDI Track needs an Instrument first.
+- Click **+ Effect...** to add an effect at the end: one of [Evenflow's own](effects.md) or a plugin. A MIDI Track needs an Instrument first.
 - **<** and **>** move an effect earlier or later.
 - **On** switches a plugin off without removing it. An effect that is off lets the sound through.
 - **Editor** opens the plugin's own window.
@@ -37,6 +37,29 @@ Plugins' windows stay above the main window. **View > Hide Plugin Windows** (Ctr
 It works for every plugin, also for one without a window of its own. Type a part of a name into the search field to find a parameter. Double-click a slider for the default. **Refresh** reads the values from the plugin again, should the list be out of date.
 
 From here you can also [modulate](modulation.md) any parameter.
+
+Some plugins have hundreds. Tick **In the panel** beside those you use, and only they are listed from then on, in the order you give them with **^** and **v**. While **Add touched** is on, every control you move in the plugin's own window is added. **Show all** brings the whole list back for the moment.
+
+## Compare two settings
+
+Every plugin and effect has two states, **A** and **B**. Change something, click **A** to go to **B**, and change it another way there: each click goes from one to the other. **> B** makes the other state the same as this one. Mappings belong to both.
+
+A plugin has to load the other state, which can take a moment.
+
+## Presets
+
+The button **Presets** on a card has the presets for that device, and:
+
+- **Save...** keeps the present settings under a name
+- **Save as Default** makes a new one start with them, and **Forget the Default** takes that back
+
+Choose a preset to load it. To add a device with a preset at once, choose **+ Effect... > From Preset**, or the same in the Instrument's menu. The presets under **Evenflow** come with the effects.
+
+A preset of a Stack has everything in it, with plugins, Macros and Modulators, but no mappings to or from the outside. Presets are folders in `~/.config/Evenflow/Presets`, one for each, which you can copy, rename and delete.
+
+## Copy devices
+
+Click a device's card, press Ctrl+C, go to another track and press Ctrl+V. Shift+click selects several. A plugin comes with its settings.
 
 ## When a plugin crashes
 

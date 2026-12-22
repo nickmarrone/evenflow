@@ -12,6 +12,8 @@ Each track has a strip under its column of the Grid, and **Main**, the sum of al
 | Lower slider | Pan: negative is left, positive is right |
 | **Mute** | Silences the track |
 | **Solo** | Silences every other track. Solo on another track takes over; Shift+click adds it to the first |
+| Sends, output, input, delay | See [Groups, Returns and routing](routing.md) |
+| Macros | The controls of the track's [Stack](stacks.md#macros) that move something |
 
 Double-click a slider to put it back to 0. To set it exactly, double-click the number beside it, type the value and press Return.
 
@@ -19,4 +21,6 @@ A track that goes over 0 dB does no harm, because Evenflow has room for it. When
 
 Click **Main** to see its chain in the detail area. Effects there work on the whole mix.
 
-A coloured number above a slider is the value that an LFO gives it at the moment. See [Modulation](modulation.md).
+The buttons **Sends**, **Outputs**, **Inputs**, **Delays** and **Macros** in Main's strip hide or show those rows in every strip. If the strips are taller than their place, the wheel scrolls them.
+
+A coloured number above a slider is the value that a Modulator gives it at the moment. See [Modulation](modulation.md).

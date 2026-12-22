@@ -1,0 +1,68 @@
+# Effects
+
+Evenflow has seven effects of its own. Click a track's name, then **+ Effect...** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
+
+Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead*. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
+
+**Mix** blends the effect with the sound as it came in. A delay or reverb on a Return starts at 100 %, since the track itself is heard beside it, and at 30 % anywhere else. When you switch off a delay or a reverb, it rings out.
+
+## Utility
+
+Gain, **Width** from mono to twice as wide, and a **Phase** switch for each side. **Sides** plays one side on both, swaps them, or makes the sound mono.
+
+## EQ
+
+Three bands, as on a DJ mixer. Each has a level and a **Kill** switch that takes the band out. **Low Split** and **High Split** say where one band ends and the next begins, and **Slope** how sharply.
+
+## Parametric EQ
+
+![The parametric EQ](pictures/effect-eq.png)
+
+Eight bands, all off in a new one. Switch a band on under the picture, then drag its handle: sideways for the frequency, up and down for the gain. The wheel over a handle changes its **Q**, which is how narrow the band is.
+
+- The **type** of a band is a bell, a shelf, a cut or a notch. Cuts take away all that lies below or above.
+- **Sides** lets a band work on the left, the right, the middle, or only on what differs between the sides.
+- **Listen** plays, while you hold it, just the part of the sound that the chosen band works on.
+- **Spectrum** shows the sound before or after the EQ.
+
+## Compressor
+
+![The compressor](pictures/effect-compressor.png)
+
+Turns down what is louder than the **Threshold**. With a **Ratio** of 4:1, a sound 4 dB over it comes out 1 dB over. **Ratio inf:1** lets nothing over it, apart from the first moment.
+
+- **Attack** and **Release** say how fast it turns down and up again. **Auto Release** takes longer after a long loud part.
+- **Knee** makes the start of its work gradual.
+- **Make-up** brings the level back up; **Auto Make-up** guesses how much.
+- **Look Ahead** lets it act before a loud sound comes. Everything else is delayed to fit.
+- **Detect** follows the peaks, or the average power (*RMS*).
+
+The graph shows the curve, the level now, and how much was turned down over the last seconds. To let another track drive it, see [Sidechains](routing.md#sidechains).
+
+## Filter
+
+![The filter](pictures/effect-filter.png)
+
+A low pass, high pass, band pass or notch. A new one is a low pass that is fully open: turn down the **Frequency**. **Resonance** stresses what lies at that frequency, up to a long ring. **Drive** distorts the sound ahead of the filter.
+
+It can move by itself. **Envelope** opens or, below 0, closes it by how loud the sound is. **LFO** moves it up and down; with **Stereo Phase** the two sides move apart.
+
+## Delay
+
+![The delay](pictures/effect-delay.png)
+
+- **Sync** gives the time in notes, and off in milliseconds. **Link** keeps both sides the same; without it each has its own.
+- **Offset** moves the right side a little against the left.
+- **Feedback** is how much of each echo comes round again. Above 100 % it builds up, and a limit keeps it from getting out of hand.
+- **Low Cut** and **High Cut** make each echo thinner or duller than the one before.
+- **Ping-pong** throws the echoes from side to side.
+- **Change** says what happens when you change the time: *Glide* bends the pitch, as a tape does, and *Fade* does not.
+- **Freeze** keeps what is in the delay going round, and lets nothing new in.
+
+## Reverb
+
+![The reverb](pictures/effect-reverb.png)
+
+**Decay** is how long it takes to die away, and **Size** how large the space is. **Pre-delay** puts a gap before it, which keeps a voice clear. **Early** is the level of the first reflections, and **Density** how close together they are.
+
+**Damping High** and **Damping Low** let the highs and lows die away faster than the rest: twice as fast in the highs is how a new one starts. **Low Cut** and **High Cut** thin out what goes in. **Freeze** holds the sound for as long as it is on.

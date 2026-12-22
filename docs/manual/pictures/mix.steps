@@ -1,0 +1,115 @@
+# A small mix: Groups, Returns, Evenflow's effects, Stacks, Next Actions and Modulators.
+# with: SOUND PLUGINS
+click Grid > button:Add...
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+click Grid > button:Add...
+pick Add Audio Track
+wait Grid > track:Audio 2
+drop Grid > slot:Audio 1, 1 = Beat.wav
+wait Grid > slot:Audio 1, 1 = Beat
+drop Grid > slot:Audio 1, 2 = Beat fill.wav
+wait Grid > slot:Audio 1, 2 = Beat fill
+drop Grid > slot:Audio 2, 1 = Bass.wav
+wait Grid > slot:Audio 2, 1 = Bass
+drop Grid > slot:MIDI 1, 1 = Chords.mid
+resize Untitled - Evenflow to 2960,1900
+
+# A Next Action
+click Grid > slot:Audio 1, 1
+wait component:Clip > toggle:Next Action
+click component:Clip > toggle:Next Action
+choose component:Clip > Next Action B = Again
+set component:Clip > slider:Chance of A = 75
+picture next-action.png of component:Clip
+
+# Wide, so that the settings of every effect show
+resize Untitled - Evenflow to 4880,1900
+
+# A Return with a reverb, and a Group
+click Grid > button:Add...
+pick Add Return
+wait Grid > track:Return 1
+click Grid > track:Return 1
+click Chain > + Effect...
+pick Reverb
+wait Chain > component:Effect 1 > Caption
+picture effect-reverb.png of Chain > component:Effect 1 settings
+click Chain > component:Effect 1 > Remove
+click Chain > + Effect...
+pick Delay
+wait Chain > component:Effect 1 > Caption
+picture effect-delay.png of Chain > component:Effect 1 settings
+click Chain > component:Effect 1 > Remove
+click Chain > + Effect...
+pick Filter
+wait Chain > component:Effect 1 > Caption
+set Chain > component:Effect 1 settings > slider:Frequency = 900
+set Chain > component:Effect 1 settings > slider:Resonance = 40
+picture effect-filter.png of Chain > component:Effect 1 settings
+click Chain > component:Effect 1 > Remove
+click Chain > + Effect...
+pick Reverb
+wait Chain > component:Effect 1 > Caption
+click Grid > track:Audio 1
+ctrl-click Grid > track:Audio 2
+press ctrl+g
+wait Grid > track:Group 1
+
+# A parametric EQ and a compressor on the bass, which listens to the drums
+click Grid > track:Audio 1
+click Chain > + Effect...
+pick Parametric EQ
+wait Chain > component:Effect 1 > Caption
+click Chain > component:Effect 1 settings > toggle:1 On
+click Chain > component:Effect 1 settings > toggle:4 On
+click Chain > component:Effect 1 settings > toggle:7 On
+move Chain > component:Parametric EQ graph > marker:Band 4 by 10,-40
+move Chain > component:Parametric EQ graph > marker:Band 7 by 0,24
+picture effect-eq.png of Chain > component:Parametric EQ graph
+click Grid > track:Audio 2
+click Chain > + Effect...
+pick Compressor
+wait Chain > component:Effect 1 > Caption
+click Chain > component:Effect 1 sidechain > Source
+pick Audio 1
+set Chain > component:Effect 1 settings > slider:Threshold = -30
+set Mixer > slider:Audio 1 send to Return 1 = -12
+set Mixer > slider:Audio 2 send to Return 1 = -20
+click Grid > scene:1
+press return
+pause 2500
+click Grid > track:Audio 2
+pause 4000
+picture effect-compressor.png of Chain > component:Compressor graph
+resize Untitled - Evenflow to 2960,1900
+pause 500
+picture routing.png of window:Untitled - Evenflow
+click Transport > Stop
+
+# Modulators
+click Grid > track:MIDI 1
+click Modulation > + Track Envelope
+wait Modulation > Envelope name
+picture modulation-envelope.png of Modulation
+click Grid > track:Audio 1
+click Modulation > + Track Follower
+wait Modulation > Follows
+picture modulation-follower.png of Modulation
+click Modulation > + Track Sequencer
+wait Modulation > Steps
+move Modulation > Steps by 300,-40
+picture modulation-sequencer.png of Modulation
+
+# An Instrument Stack with a split keyboard
+resize Untitled - Evenflow to 4880,1900
+click Grid > track:MIDI 1
+click Chain > component:Instrument > Choose
+pick Evenflow Test Recorder Instrument (CLAP)
+wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Recorder Instrument
+click Chain > component:Instrument > Caption
+click Chain > Stack these
+wait Chain > component:Instrument > Caption = Stack: Instrument Stack (1 Layer)
+click Chain > component:Instrument > Open
+click Chain > component:Path > + Layer
+picture stack.png of Chain

@@ -45,5 +45,6 @@ These take effect at once.
 | --- | --- |
 | **Autosave every** | How often the [recovery copy](projects.md#autosave-and-recovery) is written, from 15 seconds to 10 minutes |
 | **Launch quantization of a new Project** | When launches take effect in Projects you make from then on |
+| **Launching the selected Scene** | *Leaves it selected*, or *Selects the next Scene*, to step through them with Return |
 | **Stretch mode of new clips** | What the audio clips you import start with |
 | **Imported files** | *Copy into the Project*, or *Reference in place*: see [Where audio files are kept](projects.md#where-audio-files-are-kept) |
