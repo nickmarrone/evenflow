@@ -367,6 +367,9 @@ struct StackDevice {
     std::optional<Colour> colour{};
     // Switched off, what reaches it goes on unchanged (TRK-3).
     bool enabled = true;
+    // Its Layer Selector (STK-22): a Layer plays while this is in its selector zone.
+    static constexpr int max_selector = 127;
+    int selector = 0;
     std::vector<Layer> layers; // no initializer: Layer is complete only below
 
     // An empty one, named by what it is.
@@ -379,6 +382,7 @@ struct StackDevice {
         settings.word("role", device.role, stack_role_words);
         settings.text("name", device.name);
         settings.flag("enabled", device.enabled, true);
+        settings.whole("selector", device.selector, 0, max_selector);
     }
 
     friend bool operator==(const StackDevice&, const StackDevice&) = default;
@@ -388,16 +392,17 @@ struct StackDevice {
 using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
                             EffectDevice, StackDevice>;
 
-// The keys or the velocities a Layer plays (STK-20): from the lowest to the highest, both
-// included. Over a fade, inside it, the velocity passed on rises from 1, at the zone's
-// end, to the note's own (STK-21).
+// The keys, the velocities (STK-20) or the values of the Layer Selector (STK-22) that a
+// Layer plays: from the lowest to the highest, both included. Over a fade, inside it, the
+// velocity passed on rises from 1, at the zone's end, to the note's own (STK-21); in an
+// Effect Stack the level of the sound that goes in rises from silence (STK-24).
 struct NoteZone {
     std::uint8_t low = 0;
     std::uint8_t high = MidiNote::max_pitch;
     std::uint8_t fade_low = 0;  // how far up from `low`
     std::uint8_t fade_high = 0; // how far down from `high`
 
-    // `lowest` is that of the whole range: 0 for keys and 1 for velocities.
+    // `lowest` is that of the whole range: 1 for velocities, else 0.
     [[nodiscard]] constexpr bool valid(std::uint8_t lowest) const noexcept
     {
         return low >= lowest && low <= high && high <= MidiNote::max_pitch
@@ -431,6 +436,8 @@ struct Layer {
     MixerStrip strip{};
     // In an Effect Stack always all notes: it takes none.
     NoteZones zones{};
+    // It plays while its Stack's Layer Selector is in this, in either kind of Stack.
+    NoteZone selector{};
     // Its chain, in order. Empty, it passes its input through (STK-5): in an Instrument
     // Stack that is silence.
     std::vector<Device> devices{};

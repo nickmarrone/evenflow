@@ -4,6 +4,7 @@
 // Stack and back (STK-2). How they sound is in
 // tests/plugins/instrument_stack_playback_test.cpp.
 
+#include <cmath>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -181,7 +182,8 @@ TEST_CASE("The zones of a Layer are set end by end, and stay zones", "[app][STK-
     const auto set = [&](ZoneKind kind, ZonePart part, double value, Gesture gesture = {}) {
         return rig.chain.set_layer_zone(
             target, target.layer, kind,
-            ChainModel::with_zone_part(ChainModel::zone_of(zones(), kind), kind, part, value),
+            ChainModel::with_zone_part(
+                ChainModel::zone_of(rig.view().stack->layers.at(0), kind), kind, part, value),
             gesture);
     };
     CHECK(rig.view().stack->has_note_zones);
@@ -201,7 +203,7 @@ TEST_CASE("The zones of a Layer are set end by end, and stay zones", "[app][STK-
     CHECK(zones().velocities.low == 1);
 
     // What is set does so for each value the controls give.
-    for (const ZoneKind kind : {ZoneKind::keys, ZoneKind::velocities}) {
+    for (const ZoneKind kind : {ZoneKind::keys, ZoneKind::velocities, ZoneKind::selector}) {
         for (const ZonePart part :
              {ZonePart::low, ZonePart::high, ZonePart::fade_low, ZonePart::fade_high}) {
             const ControlSpec control = ChainModel::zone_control(kind, part);
@@ -231,4 +233,45 @@ TEST_CASE("The zones of a Layer are set end by end, and stay zones", "[app][STK-
     CHECK_FALSE(rig.view().stack->has_note_zones);
     CHECK_FALSE(rig.chain.set_layer_zone(inner, inner.layer, ZoneKind::keys, {}).empty());
     CHECK(zones() == engine::NoteZones{});
+}
+
+TEST_CASE("A Stack's Layer Selector and its zones are set, and the zones spread",
+          "[app][STK-22][STK-26][UI-33][MOD-5]")
+{
+    Rig rig;
+    REQUIRE(rig.chain.add_instrument_stack(rig.view().target).empty());
+    REQUIRE(rig.chain.add_effect_stack(rig.view().target).empty());
+    const auto target = rig.view().target;
+    const engine::DeviceId stack = rig.view().stack->id;
+    REQUIRE(rig.chain.add_layer(target, stack).empty());
+    CHECK(rig.view().stack->selector == 0);
+
+    // A drag is one step, and whole numbers within the range are what is kept.
+    const Gesture drag = Gesture::start();
+    REQUIRE(rig.chain.set_layer_selector(target, stack, 40.4, drag).empty());
+    REQUIRE(rig.chain.set_layer_selector(target, stack, 300.0, drag).empty());
+    CHECK(rig.view().stack->selector == 127);
+    rig.session.history().undo();
+    CHECK(rig.view().stack->selector == 0);
+    CHECK_FALSE(rig.chain.set_layer_selector(target, stack, std::nan("")).empty());
+    CHECK_FALSE(rig.chain.set_layer_selector(target, engine::DeviceId{999}, 1.0).empty());
+
+    // An Effect Stack's Layers have this kind of zone.
+    const engine::NoteZone zone{.low = 10, .high = 20, .fade_low = 5, .fade_high = 5};
+    const auto zone_of = [&](std::size_t n) {
+        return rig.view().stack->layers.at(n).selector_zone;
+    };
+    const engine::LayerId first = rig.view().stack->layers.at(0).id;
+    REQUIRE(rig.chain.set_layer_zone(target, first, ZoneKind::selector, zone).empty());
+    CHECK(zone_of(0) == zone);
+    CHECK_FALSE(rig.chain.set_layer_zone(target, first, ZoneKind::selector,
+                                         {.low = 5, .high = 4}).empty());
+
+    REQUIRE(rig.chain.spread_selector_zones(target, stack).empty());
+    CHECK(zone_of(0) == engine::NoteZone{.low = 0, .high = 63});
+    CHECK(zone_of(1) == engine::NoteZone{.low = 64, .high = 127});
+    rig.session.history().undo();
+    CHECK(zone_of(0) == zone);
+    CHECK(zone_of(1) == engine::NoteZone{});
+    CHECK_FALSE(rig.chain.spread_selector_zones(target, engine::DeviceId{999}).empty());
 }

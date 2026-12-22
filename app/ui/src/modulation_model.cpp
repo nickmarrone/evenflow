@@ -408,6 +408,23 @@ struct Shown<engine::LayerSettingDestination> {
     }
 };
 
+// "Bass: Effect Stack Layer Selector" (STK-22); "?" for what is gone.
+template <>
+struct Shown<engine::LayerSelectorDestination> : AsItIs {
+    static std::string name(const Seen& seen, const engine::LayerSelectorDestination& selector)
+    {
+        const engine::Track* const track = seen.project.track_with(selector.stack);
+        const auto* const stack =
+            track != nullptr ? track->device<engine::StackDevice>(selector.stack) : nullptr;
+        return stack != nullptr ? track->name + ": " + stack->name + " Layer Selector" : "?";
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::LayerSelectorDestination&)
+    {
+        return ChainModel::selector_control();
+    }
+};
+
 template <>
 struct Shown<engine::SendLevelDestination> : AsVolume {
     static std::string name(const Seen& seen, const engine::SendLevelDestination& send)
@@ -1749,6 +1766,11 @@ std::string ModulationModel::click_layer_setting(engine::LayerId layer,
 {
     return map_to(engine::LayerSettingDestination{layer, setting},
                   "That Layer is no longer in the Project.");
+}
+
+std::string ModulationModel::click_layer_selector(engine::DeviceId stack)
+{
+    return map_to(engine::LayerSelectorDestination{stack}, device_gone);
 }
 
 std::string ModulationModel::click_cv_level(engine::DeviceId device)

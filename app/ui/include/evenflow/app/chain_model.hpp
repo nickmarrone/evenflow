@@ -57,9 +57,10 @@ enum class PitchGateSetting : std::uint8_t {
     velocity_max_volts,
 };
 
-// The zones of a Layer of an Instrument Stack (STK-20), and what each is set by: its ends
-// and how long its fades are (STK-21).
-enum class ZoneKind : std::uint8_t { keys, velocities };
+// The zones of a Layer: of keys and of velocities in an Instrument Stack (STK-20), and of
+// its Stack's Layer Selector in either kind (STK-22). And what each is set by: its ends and
+// how long its fades are (STK-21).
+enum class ZoneKind : std::uint8_t { keys, velocities, selector };
 enum class ZonePart : std::uint8_t { low, high, fade_low, fade_high };
 
 // What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
@@ -289,6 +290,7 @@ public:
         // Its chain is the one shown.
         bool shown = false;
         engine::NoteZones zones{};
+        engine::NoteZone selector_zone{};
         ControlModulation volume_modulation;
         ControlModulation pan_modulation;
         ControlModulation mute_modulation;
@@ -299,8 +301,11 @@ public:
         engine::DeviceId id{};
         std::string name;
         std::vector<LayerView> layers;
-        // An Instrument Stack's Layers have zones (STK-20).
+        // An Instrument Stack's Layers have zones of notes (STK-20).
         bool has_note_zones = false;
+        // Its Layer Selector (STK-22).
+        int selector = 0;
+        ControlModulation selector_modulation;
     };
 
     // A step of the path to the chain shown: the track, then each Stack with the
@@ -504,9 +509,14 @@ public:
                               Gesture gesture = {});
     std::string set_layer_mute(const Target& target, engine::LayerId layer, bool mute);
     std::string set_layer_solo(const Target& target, engine::LayerId layer, bool solo);
-    // A zone of notes that a Layer plays (STK-20, STK-21, UI-33).
+    // The Layer Selector of a Stack (STK-22), and Spread selector zones (STK-26).
+    [[nodiscard]] static ControlSpec selector_control();
+    std::string set_layer_selector(const Target& target, engine::DeviceId stack, double value,
+                                   Gesture gesture = {});
+    std::string spread_selector_zones(const Target& target, engine::DeviceId stack);
+    // A zone that a Layer plays (STK-20 to STK-22, UI-33).
     [[nodiscard]] static ControlSpec zone_control(ZoneKind kind, ZonePart part);
-    [[nodiscard]] static const engine::NoteZone& zone_of(const engine::NoteZones& zones,
+    [[nodiscard]] static const engine::NoteZone& zone_of(const LayerView& layer,
                                                          ZoneKind kind) noexcept;
     [[nodiscard]] static double zone_value(const engine::NoteZone& zone, ZonePart part) noexcept;
     // `zone` with this part of it at `value`, or as near as goes: an end stops at the other

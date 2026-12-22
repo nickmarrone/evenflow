@@ -62,6 +62,7 @@
 #include "effect_node.hpp"
 #include "side_input.hpp"
 #include "instrument_notes.hpp"
+#include "note_zones.hpp"
 #include "strip_gains.hpp"
 
 #include <atomic>
@@ -107,6 +108,14 @@ struct StackNode {
     // An Instrument Stack: what it puts out is the sound before the effects (TRK-24).
     bool is_instrument = false;
     std::vector<std::unique_ptr<LayerNode>> layers;
+    // Its Layer Selector (STK-22): the Destination, and the control, which the UI thread
+    // sets at any time (Chain::set()).
+    DestinationValues::Index selector = 0;
+    std::unique_ptr<std::atomic<double>> selector_value;
+    // For how many frames what a Layer with plugins puts out has to be silent before it
+    // rests (STK-25).
+    static constexpr double rest_after_seconds = 5.0;
+    std::size_t rest_after = 0;
     // How many frames make a slot of the Layers' meters (LevelMeter).
     std::size_t meter_slot_frames = 1;
     // Its Layers are in the rounds of the block being played.
@@ -132,6 +141,9 @@ public:
     // Has it keep what one of its plugins puts out on a further output (PLG-60), for
     // further_output(), once the plugin is added, in a Layer or not. Nothing if it has no such plugin.
     void take(PluginOutput output);
+    // The Layers it is in play by these (STK-22), the outermost first: which notes go to
+    // its Instrument.
+    void choose_by(std::vector<LayerChoice> choices) { choices_ = std::move(choices); }
     // Whether something is in its Instrument position, playing or not.
     [[nodiscard]] bool has_instrument() const noexcept;
     // Calls `visit` with the notes on their way to each plugin Instrument that is loaded,
@@ -197,6 +209,13 @@ public:
 
     // Before the values of a block are worked out: gives them the Base Values.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
+    // Then, at the start of the `frames` frames of the device block from `first` on, before
+    // anything below: which of its Layers rest in them. One does whose input the selector
+    // keeps closed, and which has rung out (STK-25).
+    void let_rest(const DestinationValues& values, std::size_t first, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
+    // Whether it has a plugin that plays, in a Layer that rests or not.
+    [[nodiscard]] bool plays_plugins() const noexcept EVENFLOW_REALTIME;
     // Whether a plugin of it has a turn in a block, so that there is more to do
     // between begin() and finish().
     [[nodiscard]] bool needs_rounds() const noexcept EVENFLOW_REALTIME;
@@ -329,6 +348,25 @@ private:
     // entries_.size() if there is none.
     [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static bool needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // Moves a Layer's input on to where the selector has it, and puts the block's sound
+    // through it unless `left` is null.
+    static void open_input(const StackNode& stack, LayerNode& layer,
+                           const DestinationValues& values, double* left, double* right,
+                           std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Moves a Layer on through silence, in which it does nothing.
+    static void skip_layer(const StackNode& stack, LayerNode& layer,
+                           const DestinationValues& values, const ModulationTime& time,
+                           std::size_t frames, std::size_t fade_frames,
+                           bool any_solo) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static bool any_solo(const StackNode& stack) noexcept EVENFLOW_REALTIME;
+    // Whether what it put out in the block, `left` and `right` and on further outputs, is
+    // too soft to hear (FX-5).
+    [[nodiscard]] bool put_out_silence(const double* left, const double* right,
+                                       std::size_t frames) const noexcept EVENFLOW_REALTIME;
+    // Its notes and those of its Layers.
+    void rest_notes() noexcept EVENFLOW_REALTIME;
+    void wake_notes(std::uint32_t first) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool notes_silent() const noexcept EVENFLOW_REALTIME;
     // Begins its Layers on the block's sound; silent if the chain is.
     void begin_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
     // Hands on to the Layers that have more to send. Whether any sent or has more.
@@ -342,7 +380,7 @@ private:
     // or with `running` nothing while it is switched off.
     [[nodiscard]] static std::size_t latency_of(const StackNode& stack, bool running) noexcept;
     // Whether the chain or a Layer in it, at any depth, has this Device.
-    [[nodiscard]] bool holds(DeviceId device) const noexcept;
+    [[nodiscard]] bool holds(DeviceId device) const noexcept EVENFLOW_REALTIME;
     // Its plugins, and those of its Layers, are no longer its to run.
     void retire() noexcept EVENFLOW_REALTIME;
     // Puts the block's sound through our effects from place_ up to entry `end`, which
@@ -364,6 +402,7 @@ private:
     // The notes on their way to its own Instrument: null without one, or if that did not
     // load.
     std::unique_ptr<InstrumentNotes> notes_;
+    std::vector<LayerChoice> choices_;
     // Whether the plugins are this chain's to run: once a newer graph has taken it
     // over they are not, so no instance runs twice in a block.
     bool live_ = true;
@@ -383,7 +422,8 @@ private:
 // A Layer of a Stack (STK-4, STK-10): its chain, and its strip after it.
 struct LayerNode {
     LayerId id{};
-    NoteZones zones; // which notes go to it
+    NoteZones zones;   // which notes go to it
+    NoteZone selector; // where the Layer Selector has it play
     Chain chain;
     DestinationValues::Index volume = 0;
     DestinationValues::Index pan = 0;
@@ -399,6 +439,15 @@ struct LayerNode {
     // What goes through it in a block.
     std::vector<double> left;
     std::vector<double> right;
+    // How far its input is open (STK-24), and whether it was closed in the whole block. In
+    // an Instrument Stack only notes go in, and it is closed out of the selector zone.
+    GainRamp input;
+    bool closed = false;
+    // For how many frames it has put out silence while closed. Then whether it may rest
+    // from the next block on, and whether it does in this one (STK-25).
+    std::size_t silent_frames = 0;
+    bool may_rest = false;
+    bool rests = false;
     // It has more to send in the block's rounds.
     bool more = false;
     // Its level after its strip (STK-10), measured by the audio thread and published for

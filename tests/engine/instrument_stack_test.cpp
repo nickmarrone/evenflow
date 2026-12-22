@@ -13,6 +13,7 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <stdexcept>
@@ -266,4 +267,39 @@ TEST_CASE("The Layers of an Instrument Stack have zones of keys and velocities",
     REQUIRE(at != std::string::npos);
     document.replace(at, 10, "\"high\": 12");
     CHECK_THROWS(read_project_document(document, song.project.folder()));
+}
+
+TEST_CASE("Every Stack has a Layer Selector, and each Layer a zone of it",
+          "[engine][STK-22][STK-26][PRJ-2]")
+{
+    Song song;
+    const StackRole role = GENERATE(StackRole::instrument, StackRole::effect);
+    const DeviceId stack = song.project.add_device(song.track, StackDevice::of(role));
+    const LayerId first = song.project.add_layer(song.track, stack);
+    (void)song.project.add_layer(song.track, stack);
+    (void)song.project.add_layer(song.track, stack);
+    const auto layers = [&] { return song.project.stack_of(first)->layers; };
+    CHECK(song.project.stack_of(first)->selector == 0);
+    CHECK(layers()[0].selector == NoteZone{.low = 0, .high = 127});
+
+    const NoteZone zone{.low = 10, .high = 90, .fade_low = 8, .fade_high = 80};
+    song.project.set_layer_selector_zone(first, zone);
+    song.project.set_device(song.track, stack, &StackDevice::selector, 77);
+    CHECK(layers()[0].selector == zone);
+    song.check_document();
+    CHECK(song.project.layer(song.project.duplicate_layer(first))->selector == zone);
+    song.project.remove_layer(layers()[1].id);
+
+    CHECK_THROWS_AS(song.project.set_layer_selector_zone(first, {.low = 9, .high = 8}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(song.project.set_layer_selector_zone(first, {.high = 128}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(song.project.set_device(song.track, stack, &StackDevice::selector, 128),
+                    std::invalid_argument);
+
+    // Spread, they cover the range in order, each as much as another or one more.
+    song.project.spread_selector_zones(song.track, stack);
+    CHECK(layers()[0].selector == NoteZone{.low = 0, .high = 41});
+    CHECK(layers()[1].selector == NoteZone{.low = 42, .high = 84});
+    CHECK(layers()[2].selector == NoteZone{.low = 85, .high = 127});
 }

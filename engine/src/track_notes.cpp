@@ -39,6 +39,35 @@ void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFL
     }
 }
 
+// ---- TrackVoices --------------------------------------------------------------
+
+void TrackVoices::begin_block() const noexcept EVENFLOW_REALTIME
+{
+    voices->begin_block();
+    if (waiting != nullptr) {
+        waiting->begin_block();
+    }
+}
+
+void TrackVoices::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) const
+    noexcept EVENFLOW_REALTIME
+{
+    if (waiting != nullptr) {
+        waiting->note_on(pitch, velocity, frame);
+    } else {
+        voices->note_on(pitch, velocity, frame);
+    }
+}
+
+void TrackVoices::note_off(std::uint8_t pitch, std::uint32_t frame) const noexcept EVENFLOW_REALTIME
+{
+    if (waiting != nullptr) {
+        waiting->note_off(pitch, frame);
+    } else {
+        voices->note_off(pitch, frame);
+    }
+}
+
 // ---- TrackNotes ---------------------------------------------------------------
 
 void TrackNotes::begin_block(const MidiDestination& to, const NoteOutputs& out) noexcept
@@ -99,7 +128,7 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
         bool refused = false;
         for (const TrackVoices& each : out.pitch_gates) {
             if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
-                each.voices->note_on(pitch, passed, frame);
+                each.note_on(pitch, passed, frame);
                 taken = true;
             }
         }
@@ -140,7 +169,7 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
             }
         }
         for (const TrackVoices& each : out.pitch_gates) {
-            each.voices->note_off(pitch, frame);
+            each.note_off(pitch, frame);
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(

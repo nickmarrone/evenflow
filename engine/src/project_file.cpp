@@ -363,6 +363,9 @@ void fill_device(Value& entry, const Device& device)
             if (layer.zones.velocities != NoteZones{}.velocities) {
                 add_zone(value, "velocities", layer.zones.velocities);
             }
+            if (layer.selector != NoteZone{}) {
+                add_zone(value, "selector", layer.selector);
+            }
             add_chain(value, layer.devices);
         }
     }
@@ -494,6 +497,11 @@ void add_fields(Value& value, const Project&, const LayerSettingDestination& set
             value.add("setting", Value::string(std::string(word)));
         }
     }
+}
+
+void add_fields(Value& value, const Project&, const LayerSelectorDestination& selector)
+{
+    value.add("stack", id_value(selector.stack));
 }
 
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
@@ -1661,15 +1669,23 @@ private:
     }
 
     // A Layer's "keys" or "velocities"; `zone` as it is if there is none.
+    static void read_note_zone(const Value& value, const char* name, std::uint8_t lowest,
+                               const StackDevice& in, NoteZone& zone)
+    {
+        const Value* const entry = value.find(name);
+        if (entry != nullptr && in.role == StackRole::effect) {
+            invalid(*entry, "a Layer of an Effect Stack takes no notes");
+        }
+        read_zone(value, name, lowest, zone);
+    }
+
+    // The same for its "selector", which a Layer of either kind of Stack may have.
     static void read_zone(const Value& value, const char* name, std::uint8_t lowest,
-                          const StackDevice& in, NoteZone& zone)
+                          NoteZone& zone)
     {
         const Value* const entry = value.find(name);
         if (entry == nullptr) {
             return;
-        }
-        if (in.role == StackRole::effect) {
-            invalid(*entry, "a Layer of an Effect Stack takes no notes");
         }
         const auto read = [entry](const char* part) {
             const std::uint64_t number = whole_number(*entry, part);
@@ -1719,9 +1735,10 @@ private:
                     layer.colour = colour(value, "colour");
                 }
                 layer.strip = read_strip(value, false, "a Layer is not solo safe");
-                read_zone(value, "keys", NoteZones::lowest_key, *stack, layer.zones.keys);
-                read_zone(value, "velocities", NoteZones::lowest_velocity, *stack,
-                          layer.zones.velocities);
+                read_note_zone(value, "keys", NoteZones::lowest_key, *stack, layer.zones.keys);
+                read_note_zone(value, "velocities", NoteZones::lowest_velocity, *stack,
+                               layer.zones.velocities);
+                read_zone(value, "selector", 0, layer.selector);
                 if (value.find("chain") != nullptr) {
                     for (const Value& inner : array(value, "chain")) {
                         read_device(inner, blank_device(inner, text(inner, "kind")), track,
@@ -1928,6 +1945,11 @@ private:
             }
         }
         invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
+    }
+    static LayerSelectorDestination read_fields(const Value& value, const Project&,
+                                                std::type_identity<LayerSelectorDestination>)
+    {
+        return {DeviceId{whole_number(value, "stack")}};
     }
     // A setting of a Modulator (MOD-19), by its key in its kind's table.
     static ModulatorSettingDestination read_fields(

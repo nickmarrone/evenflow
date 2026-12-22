@@ -12,6 +12,10 @@
 // knows which track's notes it holds, so an end that comes to one that was not given the
 // start does nothing.
 //
+// Whether a Layer Selector lets a note into the Layer (STK-22) is known only as it is
+// sent, when the selector's value on its frame is: one that it keeps out was never started,
+// so its end does nothing either (STK-23).
+//
 // What tracks share of a channel sounds once: a pitch that one of them starts while it
 // sounds is ended first, and it ends with the last that plays it.
 //
@@ -25,6 +29,8 @@
 //   notes that start in it, whole. The ends it would have carried of notes the
 //   plugin is playing are owed, and go first in the next part it takes.
 
+#include "note_zones.hpp"
+
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/plugin_host.hpp>
@@ -34,6 +40,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -61,11 +68,20 @@ public:
 
     // Sends the notes of the `frames` frames of the device block from `first`
     // on to the plugin in `slot`, which add_to_block() has put in the Sandbox's
-    // block.
-    void send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t first,
-              std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // block. Only those that `choices` let in, by where `values` have the selectors in
+    // these frames.
+    void send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t first, std::uint32_t frames,
+              std::span<const LayerChoice> choices,
+              const DestinationValues& values) noexcept EVENFLOW_REALTIME;
     // The Sandbox does not take that part of the block.
     void skip(std::uint32_t first, std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+
+    // The Layer it is in rests (STK-25): no note gets in until wake(), at `first` of the
+    // device block.
+    void rest() noexcept EVENFLOW_REALTIME { resting_ = true; }
+    void wake(std::uint32_t first) noexcept EVENFLOW_REALTIME;
+    // Whether the plugin plays none of them, and is owed no end.
+    [[nodiscard]] bool silent() const noexcept EVENFLOW_REALTIME;
 
 private:
     static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
@@ -92,6 +108,7 @@ private:
         std::uint16_t order = 0; // in which the tracks wrote them
         Key key = 0;
         std::uint8_t velocity = 0; // 0: it ends
+        TrackId from{};
     };
 
     static constexpr std::array<std::int32_t, keys> make_no_notes() noexcept
@@ -103,7 +120,12 @@ private:
         return notes;
     }
 
-    void push(std::uint32_t frame, Key key, std::uint8_t velocity) noexcept EVENFLOW_REALTIME;
+    void push(std::uint32_t frame, const Held& note, std::uint8_t velocity) noexcept
+        EVENFLOW_REALTIME;
+    // The note that the event starts is kept out; and whether the one it ends was, which is
+    // then forgotten.
+    void keep_out(const Event& event) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool take_kept_out(const Event& event) noexcept EVENFLOW_REALTIME;
     // The next queued event, if it falls before frame `end`.
     [[nodiscard]] const Event* take(std::uint64_t end) noexcept EVENFLOW_REALTIME;
     // The same as skip(), for events before frame `end`.
@@ -120,7 +142,11 @@ private:
     bool in_order_ = true; // of their frames
     std::array<Held, max_held> held_notes_{}; // the first held_ of them
     std::size_t held_ = 0;
-    // As far as the events were taken: how many tracks play each key.
+    // As far as the events were taken: the notes kept out that have yet to end, and how
+    // many tracks play each key.
+    std::array<Held, max_held> kept_out_{}; // the first kept_out_count_ of them
+    std::size_t kept_out_count_ = 0;
+    bool resting_ = false;
     std::array<std::uint16_t, keys> players_{};
     // The notes the plugin plays, and which of them it must still be told to end.
     std::array<std::int32_t, keys> playing_ = make_no_notes();

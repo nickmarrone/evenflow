@@ -1018,6 +1018,11 @@ public:
     // The keys and velocities it plays, in an Instrument Stack (STK-20). A note that sounds
     // plays on where it started (STK-23).
     void set_layer_zones(LayerId layer, const NoteZones& zones);
+    // Where its Stack's Layer Selector has it play (STK-22).
+    void set_layer_selector_zone(LayerId layer, const NoteZone& zone);
+    // Gives each Layer of the Stack an equal part of the selector's range, in order and
+    // without fades (STK-26). With more Layers than values, neighbours share one.
+    void spread_selector_zones(TrackId track, DeviceId stack);
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.

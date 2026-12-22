@@ -1077,7 +1077,7 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     app.wait_value(in_layer(2, "editor:Layer name"), "Layer 2");
     app.wait_value(in_layer(2, "Show"), "Shown");
     app.wait_value(in_layer(3, "editor:Layer name"), "Wet");
-    CHECK(app.shows({"Chain", "component:Effect 1 settings"}));
+    CHECK(app.shows({"Chain", "component:Effect 1"}));
     app.click(in_layer(2, "Layer menu"));
     app.pick({"Move later"});
     app.wait_value(in_layer(3, "editor:Layer name"), "Layer 2");
@@ -1251,13 +1251,17 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.wait_value(in_zones("slider:Fade in"), "0");
     app.set(in_zones("slider:Highest"), "64");
     app.wait_value(in_zones("marker:Highest handle"), "64");
+    app.click(in_zones("Zone")); // the selector's
+    app.wait_value(in_zones("slider:Highest"), "127");
     app.click(in_zones("Zone"));
     app.wait_value(in_zones("slider:Highest"), "C6");
 
-    // The Layers of an Effect Stack have none.
+    // The Layers of an Effect Stack have the selector's zone only.
     app.click({"Chain", "+ Effect..."});
     app.pick({"Effect Stack"});
     app.wait_value({"Chain", "component:Path", "Caption"},
                    "In: MIDI 1 > Instrument Stack: Layer 1 > Effect Stack: Layer 1");
-    CHECK_FALSE(app.shows({"Chain", "component:Layer 1 zones"}));
+    app.wait_value(in_zones("slider:Highest"), "127");
+    app.set(in_zones("slider:Highest"), "20");
+    app.wait_value(in_zones("marker:Highest handle"), "20");
 }

@@ -1439,6 +1439,35 @@ void Project::set_layer_zones(LayerId layer, const NoteZones& zones)
     changed.zones = zones;
 }
 
+void Project::set_layer_selector_zone(LayerId layer, const NoteZone& zone)
+{
+    Layer& changed = layer_in(layer);
+    Layer probe;
+    probe.selector = zone;
+    StackDevice check;
+    check.layers.push_back(std::move(probe));
+    check_settings(check);
+    changed.selector = zone;
+}
+
+void Project::spread_selector_zones(TrackId track, DeviceId stack)
+{
+    Device* const device = find_device(devices_on(track), stack);
+    auto* const spread = device != nullptr ? std::get_if<StackDevice>(device) : nullptr;
+    if (spread == nullptr) {
+        throw std::out_of_range("Project: no such Stack");
+    }
+    constexpr std::size_t values = StackDevice::max_selector + 1;
+    const std::size_t count = spread->layers.size();
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::size_t low = n * values / count;
+        const std::size_t end = (n + 1) * values / count;
+        spread->layers[n].selector = {
+            .low = static_cast<std::uint8_t>(low),
+            .high = static_cast<std::uint8_t>(std::max(end, low + 1) - 1)};
+    }
+}
+
 void Project::drop_loose_amounts()
 {
     const auto loose = [this](const ModulationAmount& amount) {

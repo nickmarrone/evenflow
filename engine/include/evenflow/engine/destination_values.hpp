@@ -59,6 +59,7 @@
 //    as late as its own sound, but never from the future: then it is late, and says
 //    so (FOL-7, lateness_of()).
 
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/envelope_player.hpp>
 #include <evenflow/engine/follower_player.hpp>
 #include <evenflow/engine/step_sequencer_player.hpp>
@@ -137,6 +138,12 @@ struct DestinationRange {
                 .smoothed = false};
     }
 
+    // A Stack's Layer Selector (STK-22): whole numbers.
+    [[nodiscard]] static constexpr DestinationRange layer_selector() noexcept
+    {
+        return stepped(0.0, StackDevice::max_selector, StackDevice::max_selector + 1);
+    }
+
     // An Amount's strength (MOD-7).
     [[nodiscard]] static constexpr DestinationRange strength() noexcept
     {
@@ -188,6 +195,21 @@ struct DestinationBlock {
     }
 };
 
+// What works out the output of Sources that needs the value of a Destination in the same
+// block (DestinationValues::add_source()).
+class SourceFeed {
+public:
+    virtual ~SourceFeed() = default;
+    // Hands it over with set_output(). Called for each Source it has, in each run, once
+    // the Destinations they need have their values.
+    virtual void feed() noexcept EVENFLOW_REALTIME = 0;
+
+protected:
+    SourceFeed() = default;
+    SourceFeed(const SourceFeed&) = default;
+    SourceFeed& operator=(const SourceFeed&) = default;
+};
+
 class DestinationValues {
 public:
     // Which Destination, and which Source, in the order they were added.
@@ -214,6 +236,11 @@ public:
     }
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
+    // One whose output depends on `needs`, Destinations added before: `feed`, which must
+    // outlive this, hands it over when they are known. In a loop it goes by where they were
+    // in the block before.
+    SourceIndex add_source(const ModulationSource& source, std::span<const Index> needs,
+                           SourceFeed& feed);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
     // Another reading of a Destination added before, with a lateness of its own.
     // `reading`, which is not 0, tells it from the others of that Destination: across
@@ -374,6 +401,8 @@ private:
         Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
         // What was handed over for the next run(), if anything.
         const double* given = nullptr;
+        // What hands it over during the run, if it needs `links` for it.
+        SourceFeed* feed = nullptr;
         // How late the latest of the Destinations it moves is, in frames.
         std::size_t lateness = 0;
         // The last of its output, in a ring: the block's, and what came

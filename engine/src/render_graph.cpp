@@ -651,25 +651,60 @@ void for_each_track(const MixBus& bus, std::vector<TrackNode>& tracks, std::size
 
 } // namespace
 
+void PitchGateNode::render(const Part& part) noexcept EVENFLOW_REALTIME
+{
+    const auto retrigger = static_cast<std::uint32_t>(
+        std::llround(settings.retrigger_ms * 1.0e-3 / part.seconds_per_frame));
+    const std::span<PitchGateVoice> all = voices.voices();
+    for (std::size_t v = 0; v < all.size(); ++v) {
+        Rendered& out = rendered[v];
+        all[v].render(static_cast<std::uint32_t>(part.first), part.frames, settings, retrigger,
+                      out.pitch_volts.data(), out.gate.data(), out.velocity.data());
+        for (std::size_t n = 0; n < part.frames; ++n) {
+            out.pitch[n] = std::clamp(out.pitch_volts[n] / VoiceSource::pitch_octaves, -1.0, 1.0);
+        }
+        part.values->set_output(out.pitch_source, out.pitch.data());
+        part.values->set_output(out.gate_source, out.gate.data());
+        part.values->set_output(out.velocity_source, out.velocity.data());
+    }
+}
+
+void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
+{
+    // For the first of its Sources; the others have theirs with it.
+    const std::optional<Part> part = std::exchange(due, std::nullopt);
+    if (!part) {
+        return;
+    }
+    for (const LiveMidiEvent& event : waiting.events()) {
+        if (event.frame < part->first || event.frame >= part->first + part->frames) {
+            continue;
+        }
+        const std::uint8_t pitch = event.message.data1;
+        if (!event.message.is_note_on()) {
+            voices.note_off(pitch, event.frame);
+        } else if (const std::uint8_t velocity =
+                       velocity_chosen(choices, *part->values, event.frame - part->first,
+                                       event.message.data2)) {
+            voices.note_on(pitch, velocity, event.frame);
+        }
+    }
+    render(*part);
+}
+
 void RenderGraph::render_voices(std::size_t first, std::size_t frames,
                                 double seconds_per_frame) noexcept EVENFLOW_REALTIME
 {
+    const PitchGateNode::Part part{.values = &destinations_,
+                                   .first = first,
+                                   .frames = frames,
+                                   .seconds_per_frame = seconds_per_frame};
     for (TrackNode& track : tracks_) {
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
-            PitchGateNode& node = *device;
-            const auto retrigger = static_cast<std::uint32_t>(
-                std::llround(node.settings.retrigger_ms * 1.0e-3 / seconds_per_frame));
-            const std::span<PitchGateVoice> voices = node.voices.voices();
-            for (std::size_t v = 0; v < voices.size(); ++v) {
-                PitchGateNode::Rendered& out = node.rendered[v];
-                voices[v].render(static_cast<std::uint32_t>(first), frames, node.settings, retrigger,
-                                 out.pitch_volts.data(), out.gate.data(), out.velocity.data());
-                for (std::size_t n = 0; n < frames; ++n) {
-                    out.pitch[n] = std::clamp(out.pitch_volts[n] / VoiceSource::pitch_octaves, -1.0, 1.0);
-                }
-                destinations_.set_output(out.pitch_source, out.pitch.data());
-                destinations_.set_output(out.gate_source, out.gate.data());
-                destinations_.set_output(out.velocity_source, out.velocity.data());
+            if (device->choices.empty()) {
+                device->render(part);
+            } else {
+                device->due = part;
             }
         }
     }
@@ -794,7 +829,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
         if (block.sound_ready) {
             return; // by begin_chains()
         }
-        if (!track.chain.needs_rounds() && !track.has_sound() && !track.chain.rings()
+        if (!track.chain.plays_plugins() && !track.has_sound() && !track.chain.rings()
             && track.delay.drained() && !track.sends_wait()) {
             // A track with nothing to play, and nothing held back, adds nothing
             // (SIG-3); its gains still move on with the clock, and its meter falls
@@ -1007,7 +1042,8 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     bool any = false;
-    auto look = [&any](const Chain& chain) noexcept EVENFLOW_REALTIME {
+    auto look = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
+        chain.let_rest(destinations_, first, frames);
         any = any || chain.needs_rounds();
     };
     for_each_chain(stage, look);
@@ -1129,7 +1165,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
     for (TrackNode* const node : note_order_) {
         TrackNode& track = *node;
         for (const TrackVoices& each : track.pitch_gate_voices) {
-            each.voices->begin_block();
+            each.begin_block();
         }
         track.notes_sent.begin_block();
         const NoteOutputs out{.ports = ports,
@@ -1432,10 +1468,17 @@ StackNode RenderGraph::stack_node(const StackDevice& device, double sample_rate)
     stack.enabled = device.enabled;
     stack.is_instrument = device.role == StackRole::instrument;
     stack.meter_slot_frames = LevelMeter::slot_frames_for(sample_rate);
+    stack.rest_after =
+        static_cast<std::size_t>(std::llround(sample_rate * StackNode::rest_after_seconds));
+    stack.selector = destinations_.add(LayerSelectorDestination{device.id},
+                                       DestinationRange::layer_selector());
+    stack.selector_value = std::make_unique<std::atomic<double>>(device.selector);
+    destinations_.set_base(stack.selector, device.selector);
     for (const Layer& layer : device.layers) {
         auto node = std::make_unique<LayerNode>();
         node->id = layer.id;
         node->zones = layer.zones;
+        node->selector = layer.selector;
         const auto setting = [&](LayerSetting which, const DestinationRange& range) {
             return destinations_.add(LayerSettingDestination{layer.id, which}, range);
         };
@@ -1657,6 +1700,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         Chain* into = &node.chain;
         // The zones of the Layers it is in, the outermost first (STK-20).
         std::vector<NoteZones> through;
+        // Those of them that a Layer Selector may keep from playing (STK-22).
+        std::vector<LayerChoice> choices;
         const auto add_plugin = [&](const PluginDevice& device) {
             if (has_audio) {
                 into->add(device, resolved(device), project.amounts(), destinations_);
@@ -1671,15 +1716,28 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         const auto add_pitch_gate = [&](const PitchGateDevice& device) {
             node.pitch_gates.push_back(std::make_unique<PitchGateNode>(device));
             PitchGateNode& pitch_gate = *node.pitch_gates.back();
-            node.pitch_gate_voices.push_back({.voices = &pitch_gate.voices, .through = through});
+            pitch_gate.choices = choices;
+            if (!choices.empty()) {
+                pitch_gate.waiting.prepare();
+            }
+            node.pitch_gate_voices.push_back(
+                {.voices = &pitch_gate.voices,
+                 .through = through,
+                 .waiting = choices.empty() ? nullptr : &pitch_gate.waiting});
+            std::vector<DestinationValues::Index> selectors;
+            for (const LayerChoice& choice : choices) {
+                selectors.push_back(choice.selector);
+            }
             for (const PitchGateVoiceOutputs& voice : device.voices) {
                 pitch_gate.lines.push_back({.pitch = dynamic_line_of(voice.pitch),
                                             .gate = dynamic_line_of(voice.gate),
                                             .velocity = dynamic_line_of(voice.velocity)});
                 const std::size_t v = pitch_gate.rendered.size();
                 const auto source = [&](VoiceOutput output) {
-                    return destinations_.add_source(
-                        VoiceSource{.device = device.id, .voice = v, .output = output});
+                    const VoiceSource from{.device = device.id, .voice = v, .output = output};
+                    return selectors.empty()
+                               ? destinations_.add_source(from)
+                               : destinations_.add_source(from, selectors, pitch_gate);
                 };
                 PitchGateNode::Rendered rendered;
                 rendered.pitch_source = source(VoiceOutput::pitch);
@@ -1720,8 +1778,17 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 for (std::size_t l = 0; l < device.layers.size(); ++l) {
                     into = &stack.layers[l]->chain;
                     through.push_back(device.layers[l].zones);
+                    const bool limited = device.layers[l].selector != NoteZone{};
+                    if (limited) {
+                        choices.push_back(
+                            {.selector = stack.selector, .zone = device.layers[l].selector});
+                    }
+                    into->choose_by(choices);
                     self(self, device.layers[l].devices);
                     through.pop_back();
+                    if (limited) {
+                        choices.pop_back();
+                    }
                 }
                 into = outer;
                 if (has_audio) {

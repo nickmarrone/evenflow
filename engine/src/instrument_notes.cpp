@@ -38,14 +38,15 @@ void InstrumentNotes::begin_block() noexcept EVENFLOW_REALTIME
     in_order_ = true;
 }
 
-void InstrumentNotes::push(std::uint32_t frame, Key key, std::uint8_t velocity) noexcept
+void InstrumentNotes::push(std::uint32_t frame, const Held& note, std::uint8_t velocity) noexcept
     EVENFLOW_REALTIME
 {
     in_order_ = in_order_ && (size_ == 0 || events_[size_ - 1].frame <= frame);
     events_[size_] = Event{.frame = frame,
                            .order = static_cast<std::uint16_t>(size_),
-                           .key = key,
-                           .velocity = velocity};
+                           .key = note.key,
+                           .velocity = velocity,
+                           .from = note.from};
     ++size_;
 }
 
@@ -58,7 +59,7 @@ bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
     }
     const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
     held_notes_[held_++] = note;
-    push(frame, note.key, velocity);
+    push(frame, note, velocity);
     return true;
 }
 
@@ -72,7 +73,40 @@ void InstrumentNotes::note_off(TrackId from, std::uint8_t channel, std::uint8_t 
         return; // its start did not come here
     }
     *found = held_notes_[--held_];
-    push(frame, note.key, 0);
+    push(frame, note, 0);
+}
+
+void InstrumentNotes::keep_out(const Event& event) noexcept EVENFLOW_REALTIME
+{
+    // Never more than the tracks hold at once, which is at most as many.
+    if (kept_out_count_ < max_held) {
+        kept_out_[kept_out_count_++] = {.from = event.from, .key = event.key};
+    }
+}
+
+bool InstrumentNotes::take_kept_out(const Event& event) noexcept EVENFLOW_REALTIME
+{
+    const auto end = kept_out_.begin() + static_cast<std::ptrdiff_t>(kept_out_count_);
+    const auto found =
+        std::find(kept_out_.begin(), end, Held{.from = event.from, .key = event.key});
+    if (found == end) {
+        return false;
+    }
+    *found = kept_out_[--kept_out_count_];
+    return true;
+}
+
+void InstrumentNotes::wake(std::uint32_t first) noexcept EVENFLOW_REALTIME
+{
+    skip_to(first);
+    resting_ = false;
+}
+
+bool InstrumentNotes::silent() const noexcept EVENFLOW_REALTIME
+{
+    return owed_count_ == 0
+           && std::all_of(playing_.begin(), playing_.end(),
+                          [](std::int32_t id) noexcept { return id == no_note; });
 }
 
 const InstrumentNotes::Event* InstrumentNotes::take(std::uint64_t end) noexcept EVENFLOW_REALTIME
@@ -89,7 +123,8 @@ const InstrumentNotes::Event* InstrumentNotes::take(std::uint64_t end) noexcept 
 }
 
 void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t first,
-                           std::uint32_t frames) noexcept EVENFLOW_REALTIME
+                           std::uint32_t frames, std::span<const LayerChoice> choices,
+                           const DestinationValues& values) noexcept EVENFLOW_REALTIME
 {
     // All of it fits (see `capacity`), so no event is refused. A pitch that is started
     // again while it sounds ends once more than it is told to, and that uses the room of
@@ -117,11 +152,19 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
         const std::uint32_t offset = std::max(event->frame, first) - first;
         std::uint16_t& players = players_[event->key];
         if (event->velocity != 0) {
+            const std::uint8_t velocity =
+                velocity_chosen(choices, values, offset, event->velocity);
+            if (velocity == 0) {
+                keep_out(*event);
+                continue;
+            }
             end(event->key, offset);
             ++players;
             playing_[event->key] = next_id_;
             next_id_ = next_id_ == std::numeric_limits<std::int32_t>::max() ? 0 : next_id_ + 1;
-            tell(PluginEvent::Kind::note_on, event->key, offset, event->velocity);
+            tell(PluginEvent::Kind::note_on, event->key, offset, velocity);
+        } else if (take_kept_out(*event)) {
+            continue;
         } else if (players != 0 && --players == 0) {
             end(event->key, offset);
         }
@@ -145,7 +188,11 @@ void InstrumentNotes::skip_to(std::uint64_t end) noexcept EVENFLOW_REALTIME
 {
     while (const Event* event = take(end)) {
         std::uint16_t& players = players_[event->key];
-        if (event->velocity != 0) {
+        if (event->velocity != 0 && resting_) {
+            keep_out(*event);
+        } else if (event->velocity == 0 && take_kept_out(*event)) {
+            continue;
+        } else if (event->velocity != 0) {
             owe_end(event->key); // the note that ends for this one, which is lost
             ++players;
         } else if (players != 0 && --players == 0) {

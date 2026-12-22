@@ -58,6 +58,7 @@ struct EveryKind {
         EffectSettingDestination{.device = effect, .setting = UtilitySetting::width},
         ModulatorSettingDestination{.modulator = other, .setting = LfoSetting::rate},
         LayerSettingDestination{.layer = layer, .setting = LayerSetting::volume},
+        LayerSelectorDestination{stack},
     };
 
     EveryKind()
@@ -75,7 +76,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 11,
+    static_assert(std::variant_size_v<ModulationDestination> == 12,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -111,7 +112,8 @@ TEST_CASE("Every kind of Destination does what each must",
         const std::vector<std::pair<DeviceId, DeviceId>> devices{{every.level, DeviceId{910}},
                                                                  {every.plugin, DeviceId{911}},
                                                                  {every.effect, DeviceId{912}},
-                                                                 {every.gate, DeviceId{913}}};
+                                                                 {every.gate, DeviceId{913}},
+                                                                 {every.stack, DeviceId{914}}};
         const std::vector<std::pair<AmountId, AmountId>> amounts{{every.first, AmountId{920}}};
         const std::vector<std::pair<ModulatorId, ModulatorId>> modulators{
             {every.other, ModulatorId{930}}};

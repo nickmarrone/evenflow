@@ -425,6 +425,8 @@ public:
     std::string click_track_send(engine::TrackId track, engine::TrackId to);
     // The same for a Layer's volume, pan or mute (STK-10).
     std::string click_layer_setting(engine::LayerId layer, engine::LayerSetting setting);
+    // The same for the Layer Selector of a Stack (STK-22).
+    std::string click_layer_selector(engine::DeviceId stack);
     // The same for the level of a CV level device (MOD-13).
     std::string click_cv_level(engine::DeviceId device);
     // The same for the setting at this place of an effect that comes with
