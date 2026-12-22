@@ -231,6 +231,11 @@ public:
     void remove_scene(std::size_t scene);
     // Adds the copy below the Scene and returns its position.
     std::size_t duplicate_scene(std::size_t scene);
+    // Adds a Scene below the selected one, or that of the selected Slot, else at the end,
+    // with a copy of every clip now playing (GRID-44). Returns its position, or nullopt
+    // if nothing plays.
+    std::optional<std::size_t> capture_playing_clips();
+    [[nodiscard]] bool any_clip_plays() const;
     void rename_scene(std::size_t scene, const std::string& name);
     void set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour);
     [[nodiscard]] std::string scene_name(std::size_t scene) const;

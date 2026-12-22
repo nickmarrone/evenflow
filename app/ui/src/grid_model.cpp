@@ -648,6 +648,55 @@ void GridModel::remove_scene(std::size_t scene)
     editor_.edit("Delete Scene", [&] { project_.remove_scene(scene); });
 }
 
+bool GridModel::any_clip_plays() const
+{
+    return std::ranges::any_of(project_.tracks(), [this](const engine::Track& track) {
+        return engine_.playback(track.id).clip.has_value();
+    });
+}
+
+std::optional<std::size_t> GridModel::capture_playing_clips()
+{
+    // As it is now: what plays may change while the Project is edited.
+    struct Playing {
+        engine::TrackId track{};
+        std::size_t scene = 0;
+        bool midi = false;
+    };
+    std::vector<Playing> playing;
+    for (const engine::Track& track : project_.tracks()) {
+        const std::optional<engine::ClipId> clip = engine_.playback(track.id).clip;
+        for (std::size_t scene = 0; clip && scene < track.slots.size(); ++scene) {
+            const engine::Slot& slot = track.slots[scene];
+            if (slot.midi_clip && slot.midi_clip->id == *clip) {
+                playing.push_back({track.id, scene, true});
+            } else if (slot.clip && slot.clip->id == *clip) {
+                playing.push_back({track.id, scene, false});
+            }
+        }
+    }
+    if (playing.empty()) {
+        return std::nullopt;
+    }
+    const Selection selected = selection();
+    const bool below = selected.kind == Selection::Kind::scene
+                       || selected.kind == Selection::Kind::clip
+                       || selected.kind == Selection::Kind::empty_slot;
+    const std::size_t added = below ? selected.scene + 1 : project_.scene_count();
+    editor_.edit("Capture Playing Clips", [&] {
+        (void)project_.add_scene({}, added);
+        for (const Playing& one : playing) {
+            const std::size_t from = one.scene + (one.scene >= added ? 1 : 0);
+            if (one.midi) {
+                (void)project_.copy_midi_clip(one.track, from, one.track, added);
+            } else {
+                (void)project_.copy_clip(one.track, from, one.track, added);
+            }
+        }
+    });
+    return added;
+}
+
 std::size_t GridModel::duplicate_scene(std::size_t scene)
 {
     engine::SceneId copy{};

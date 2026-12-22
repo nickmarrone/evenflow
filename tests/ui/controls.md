@@ -63,6 +63,7 @@ says "None:" and why.
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
+| `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |

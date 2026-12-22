@@ -1287,3 +1287,59 @@ TEST_CASE("A Slot's stop mark is taken away and undone", "[app][GRID-40][PRJ-30]
     REQUIRE(rig.editor->undo());
     CHECK(grid.slot(kick, 0).stop_mark);
 }
+
+TEST_CASE("The clips playing are captured into a Scene that plays them again",
+          "[app][GRID-44][PRJ-30][RT-2]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    // The same ramp twice; the second is what is heard once the first has stopped.
+    std::vector<float> ramp(480'000);
+    for (std::size_t n = 0; n < ramp.size(); ++n) {
+        ramp[n] = static_cast<float>(n) / 1'000'000.0f;
+    }
+    const auto file = rig.app.sources.write("ramp.wav", float_wav_file(48000, {ramp}));
+    const std::size_t kick = rig.at(rig.kick);
+    const std::size_t hat = rig.at(rig.hat);
+    const std::size_t bass = rig.at(rig.bass);
+    REQUIRE(grid.import_file(kick, 2, file).empty());
+    REQUIRE(grid.create_midi_clip(hat, 0).empty());
+    REQUIRE(grid.create_midi_clip(bass, 1).empty());
+    const std::size_t scenes = grid.scene_count();
+    CHECK_FALSE(grid.any_clip_plays());
+    CHECK_FALSE(grid.capture_playing_clips().has_value());
+
+    OfflineRenderer renderer(rig.app.engine, stereo);
+    grid.launch(kick, 2);
+    grid.launch(hat, 0);
+    (void)renderer.render(4'800);
+    REQUIRE(grid.any_clip_plays());
+    grid.select_scene(0);
+    REQUIRE(grid.capture_playing_clips() == 1);
+    CHECK(grid.scene_count() == scenes + 1);
+    CHECK(grid.slot(kick, 1).filled);
+    CHECK(grid.slot(kick, 1).name == grid.slot(kick, 3).name);
+    CHECK(grid.slot(hat, 1).filled);
+    CHECK_FALSE(grid.slot(bass, 1).filled); // it was not playing
+    CHECK(grid.slot(bass, 1).stop_mark);
+    // What plays plays on, without a step in the sound.
+    const auto heard = renderer.render(4'800)[0];
+    CHECK(grid.slot(kick, 3).playing);
+    CHECK(grid.slot(hat, 0).playing);
+    bool smooth = heard[0] > 0.0f;
+    for (std::size_t n = 1; n < heard.size(); ++n) {
+        const float step = heard[n] - heard[n - 1];
+        smooth = smooth && step >= 0.0f && step < 2.0e-6f;
+    }
+    CHECK(smooth);
+
+    grid.launch_scene(1);
+    (void)renderer.render(4'800);
+    CHECK(grid.slot(kick, 1).playing);
+    CHECK(grid.slot(hat, 1).playing);
+
+    (void)rig.editor->undo();
+    CHECK(grid.scene_count() == scenes);
+    CHECK_FALSE(grid.slot(kick, 1).filled);
+    CHECK(grid.slot(kick, 2).filled);
+}

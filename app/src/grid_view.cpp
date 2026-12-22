@@ -1179,6 +1179,15 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
             self->reveal_scene(position);
         }
     });
+    menu.addItem("Capture playing clips", model_.any_clip_plays(), false, [self] {
+        if (self != nullptr) {
+            if (const auto position = self->model_.capture_playing_clips()) {
+                self->model_.select_scene(*position);
+                self->edited();
+                self->reveal_scene(*position);
+            }
+        }
+    });
     // Missing media (AUD-50): link it, or search for it.
     if (add_media_items) {
         add_media_items(menu);
