@@ -167,6 +167,11 @@ public:
                                          const IncomingClock* clock = nullptr) noexcept
         EVENFLOW_REALTIME;
 
+    // Before process(): the block it starts is one in which the transport has stopped, where
+    // it is, whatever was asked of it before (TR-14). A clock source starts it again only
+    // with its next start.
+    void stop_at_once() noexcept EVENFLOW_REALTIME { stops_at_once_ = true; }
+
     // A tempo or a time signature that comes in the middle of a block, as a Scene's does
     // (GRID-45), ends the block there: the rest is a block of its own, which process_rest()
     // plays. `block` is what process() has just returned, and holds `tick`. With no frames
@@ -251,6 +256,7 @@ private:
     TransportBlock::Events events_;
     // A launch waits for the clock source to play.
     bool launch_waits_ = false;
+    bool stops_at_once_ = false;
     // Playing in time with the clock source, `apart_` ticks, a whole number of
     // clocks, ahead of where it is: not 0 only if it did not start the transport.
     bool in_time_ = false;

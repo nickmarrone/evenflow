@@ -158,6 +158,7 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
     CHECK_FALSE(app.part({"menu:", "menu item:Delete"}).enabled);
     CHECK_FALSE(app.part({"menu:", "menu item:Duplicate"}).enabled);
     CHECK_FALSE(app.part({"menu:", "menu item:Launch Selection"}).enabled);
+    CHECK(app.shows({"menu:", "menu item:Stop All Sound"}));
     CHECK(app.shows({"menu:", "menu item:Add Audio Track"}));
     app.press("escape");
     app.wait_gone({"menu:"});

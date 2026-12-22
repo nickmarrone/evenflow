@@ -18,8 +18,15 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace evenflow::engine {
+
+namespace {
+// How many blocks the outputs stay closed once all is emptied (TR-14): a plugin is told
+// with the next block, and may answer a block or two later.
+constexpr int blocks_to_empty = 4;
+} // namespace
 
 Engine::Engine()
     : block_renderer_(std::make_unique<BlockRenderer>(performance_)),
@@ -84,6 +91,9 @@ void Engine::prepare(const AudioFormat& format)
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    silence_ = Silence::none;
+    open_ = {};
+    open_.set_target(1.0, 0);
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
     graphs_.for_each_held([&](RenderGraph& graph) {
@@ -196,6 +206,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     graphs_.take_offered(fade_frames_);
     RenderGraph* const current = graphs_.playing();
+    const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
+    if (silences) {
+        transport_.stop_at_once();
+    }
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
@@ -215,6 +229,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     apply_commands(transport);
+    if (silences) {
+        begin_silence();
+    }
     // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a
     // block is at one tempo, so there it ends, and what is left is another. So it does where a
     // Scene's Next Action happens, that the tracks have one such thing in a block to do.
@@ -268,6 +285,65 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     render();
+    go_on_with_silence();
+}
+
+void Engine::begin_silence() noexcept EVENFLOW_REALTIME
+{
+    // Whatever was asked for before it is not to come after it.
+    deferred_count_ = 0;
+    scenes_->reset();
+    if (RenderGraph* const graph = graphs_.playing()) {
+        graph->cancel(std::nullopt);
+    }
+    notes_end_ = true;
+    silence_ = Silence::fades_out;
+    open_.set_target(0.0, fade_frames_);
+}
+
+void Engine::end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const current = graphs_.playing();
+    const auto instruments =
+        current != nullptr ? current->instruments() : std::span<const TrackInstrument>{};
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.silence_midi(ports, instruments);
+    });
+    // For what a synthesizer still holds, whoever sent it: All Notes Off, All Sound Off.
+    for (MidiBuffer* const port : ports) {
+        for (std::uint8_t channel = 0; channel < 16; ++channel) {
+            const auto status = static_cast<std::uint8_t>(0xB0U | channel);
+            port->push(0, MidiMessage{status, 123, 0});
+            port->push(0, MidiMessage{status, 120, 0});
+        }
+    }
+}
+
+void Engine::silence_outputs(const AudioBlock& block, std::size_t first,
+                             std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (open_.settled() && open_.value() == 1.0) {
+        return;
+    }
+    for (std::size_t n = first; n < first + frames; ++n) {
+        const auto share = static_cast<float>(open_.next());
+        for (float* const output : block.outputs) {
+            output[n] *= share;
+        }
+    }
+}
+
+void Engine::go_on_with_silence() noexcept EVENFLOW_REALTIME
+{
+    if (silence_ == Silence::fades_out && open_.settled()) {
+        graphs_.for_each(
+            [](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.forget_all_sound(); });
+        silence_ = Silence::waits;
+        silent_blocks_ = 0;
+    } else if (silence_ == Silence::waits && ++silent_blocks_ == blocks_to_empty) {
+        silence_ = Silence::none;
+        open_.set_target(1.0, fade_frames_);
+    }
 }
 
 void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
@@ -361,6 +437,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     const auto instruments =
         current != nullptr ? current->instruments() : std::span<const TrackInstrument>{};
     graphs_.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.begin_midi(); });
+    if (std::exchange(notes_end_, false)) {
+        end_notes(block.midi_outputs);
+    }
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
                           instruments);
@@ -435,6 +514,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         if (current != nullptr && capacity != 0) {
             current->add_hardware(block.outputs, done, count);
         }
+        silence_outputs(block, done, count);
         // CV outputs carry only their voltage, whatever else was written there
         // (CV-1, CV-5): the same value on every frame, unfiltered, or on a
         // dynamic line the voltage of each frame.
@@ -586,6 +666,7 @@ void Engine::hold_cv_test_level(const std::string& name, std::optional<double> v
 }
 
 namespace {
+
 // Refuses MIDI ports without a name, or with the same one.
 template <typename Ports, typename NameOf>
 void require_port_names(const Ports& ports, NameOf name_of, const std::string& caller)

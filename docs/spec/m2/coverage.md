@@ -45,6 +45,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | GRID-46 | `engine/scene_tempo_test.cpp`, `app/grid_model_test.cpp`, `ui/main_window_test.cpp` |
 | GRID-47 | `engine/scene_tempo_test.cpp` |
 | TR-13 | `engine/scene_tempo_test.cpp`, `engine/metronome_test.cpp` |
+| TR-14 | `engine/stop_all_sound_test.cpp`, `ui/transport_bar_test.cpp` |
 | GRID-50 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |
 | GRID-51 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |
 | GRID-52 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |

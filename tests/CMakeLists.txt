@@ -125,6 +125,7 @@ add_executable(evenflow_tests
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
     engine/launch_mode_test.cpp
+    engine/stop_all_sound_test.cpp
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp

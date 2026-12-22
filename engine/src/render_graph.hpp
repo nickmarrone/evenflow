@@ -890,6 +890,9 @@ public:
         EVENFLOW_REALTIME;
     void follow_broken_loops() noexcept EVENFLOW_REALTIME;
     void forget_broken_loops() noexcept EVENFLOW_REALTIME;
+    // Audio thread, between two blocks: empties every chain, delay and loop, plugins
+    // included, so that nothing that sounded is heard again (TR-14).
+    void forget_all_sound() noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
     // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their

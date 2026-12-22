@@ -13,6 +13,7 @@
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_ports.hpp>
+#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -426,6 +427,12 @@ public:
     // The same for every track (GRID-42). The transport runs on.
     bool stop_all() noexcept;
 
+    // Silences everything at once (TR-14): the transport stops where it is, clips, notes and
+    // launches end, and once what sounds has faded out, in a few milliseconds, all effects
+    // and plugins are emptied. Gates and clocks go to 0 V and pitches stay. Every MIDI
+    // output is told to end its notes and sounds. Changes nothing in the Project.
+    void stop_all_sound() noexcept { silence_requested_.store(true, std::memory_order_release); }
+
     // Drops the launches and stops that have not happened yet (GRID-41): all of them,
     // those of a track or of a Group's tracks, or those that launching a Scene asked for.
     // What is playing plays on. Each returns false if too many commands are waiting.
@@ -592,6 +599,7 @@ private:
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
+    std::atomic<bool> silence_requested_{false};
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
@@ -661,6 +669,18 @@ private:
     std::vector<MidiBuffer> rest_midi_out_;
     std::vector<MidiBuffer*> rest_midi_outputs_;
     std::size_t fade_frames_ = 1;
+    // Audio thread only: stopping all sound (TR-14). The outputs fade out; all is emptied;
+    // and after some blocks, in which plugins empty themselves, the outputs open again.
+    void begin_silence() noexcept EVENFLOW_REALTIME;
+    void end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    void silence_outputs(const AudioBlock& block, std::size_t first,
+                         std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void go_on_with_silence() noexcept EVENFLOW_REALTIME;
+    enum class Silence : std::uint8_t { none, fades_out, waits };
+    Silence silence_ = Silence::none;
+    GainRamp open_{}; // open once prepared
+    int silent_blocks_ = 0;
+    bool notes_end_ = false; // in the block to come
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;

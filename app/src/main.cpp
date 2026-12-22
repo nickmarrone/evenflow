@@ -357,6 +357,7 @@ enum CommandId : juce::CommandID {
     play_stop_command,
     launch_command,
     stop_all_command,
+    stop_all_sound_command,
     cancel_launches_command,
     nudge_back_command,
     nudge_forward_command,
@@ -401,6 +402,7 @@ public:
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
             menu.addCommandItem(&commands_, stop_all_command);
+            menu.addCommandItem(&commands_, stop_all_sound_command);
             menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, nudge_back_command);
             menu.addCommandItem(&commands_, nudge_forward_command);
@@ -663,7 +665,8 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
-                           launch_command, stop_all_command, cancel_launches_command,
+                           launch_command, stop_all_command, stop_all_sound_command,
+                           cancel_launches_command,
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -753,6 +756,13 @@ public:
                          "Stops every track's clip on the next boundary; the Transport runs on",
                          "Edit", 0);
             info.addDefaultKeypress('.', command);
+            info.setActive(session_ != nullptr);
+            break;
+        case stop_all_sound_command:
+            info.setInfo("Stop All Sound",
+                         "Silences everything at once: clips, notes, effects and plugins", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::spaceKey,
+                                    command | juce::ModifierKeys::shiftModifier);
             info.setActive(session_ != nullptr);
             break;
         case cancel_launches_command:
@@ -876,6 +886,11 @@ public:
         case stop_all_command:
             if (session_ != nullptr) {
                 session_->grid().stop_all();
+            }
+            return true;
+        case stop_all_sound_command:
+            if (session_ != nullptr) {
+                session_->grid().stop_all_sound();
             }
             return true;
         case cancel_launches_command:

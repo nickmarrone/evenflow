@@ -10,6 +10,7 @@
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
 | Ctrl+. | Stop all clips |
+| Ctrl+Shift+Space | [Stop all sound](grid.md#stop-all-sound) at once |
 | Ctrl+Shift+. | Cancel the launches and stops that wait |
 | Ctrl+C, Ctrl+V | Copy and paste tracks, devices, Layers or a Modulator |
 | Ctrl+D | Duplicate what is selected |
