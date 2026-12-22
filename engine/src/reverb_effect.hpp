@@ -55,7 +55,7 @@ private:
     void load(Values& values, Settings settings, std::size_t frame) const noexcept
         EVENFLOW_REALTIME;
     // Aims everything at what `values` says, at once if `at_once`.
-    void aim(const Values& values, bool at_once) noexcept EVENFLOW_REALTIME;
+    void aim(const Values& values, std::size_t frames, bool at_once) noexcept EVENFLOW_REALTIME;
     void forget_sound() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double cut(std::size_t side, double input, double low_mix,
                              double high_mix) noexcept EVENFLOW_REALTIME;

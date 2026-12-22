@@ -255,6 +255,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | RVB-5 | `engine/reverb_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | RVB-6 | `engine/reverb_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | RVB-7 | `engine/reverb_effect_test.cpp` |
+| RVB-9 | `engine/reverb_effect_test.cpp` |
 
 ## Project, window and performance
 

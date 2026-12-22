@@ -75,6 +75,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **RVB-5** *Width*: 0–100 %, default 100 %. A mono input gives a stereo reverb, whose two sides have a correlation of less than 0.2 *(proposed)*.
 - **RVB-6** *Freeze*: the tail goes on without decaying or taking in anything new until it is switched off.
 - **RVB-7** The tail of an impulse has no echo or ring that stands out: after the first 100 ms, no partial of it decays more than one and a half times as slowly as *Decay* and the damping say *(proposed)*.
+- **RVB-9** No partials stand out of the tail however long *Decay* is: at 10 s and at every *Size*, the spectrum of 1.4 s of it is close to that of noise (the mean of its squared energy, in bands of 35 Hz from 200 Hz to 6.4 kHz, is less than 3.5 times the square of the mean, where noise has 2). Frozen, the tail has no rhythm: its level, taken every 10 ms, has a correlation with itself of less than 0.25 at any distance from 60 ms to 3 s *(proposed)*.
 
 ## Decided in review
 

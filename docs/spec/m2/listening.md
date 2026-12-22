@@ -55,3 +55,7 @@ On a Return, with **Mix** at 100 %; send the track to it at −6 dB.
 
 | Date | Version | Who | Checks | What was heard |
 |---|---|---|---|---|
+| 2026-12-22 | c21933a | The maintainer, on headphones | R1, R3, R4, R6, D1 to D4, C1 to C4 | Pass. |
+| 2026-12-22 | c21933a | The maintainer, on headphones | F1 to F3 | Pass, but the resonance was tame, and the LFO's depth went too far as soon as its slider was touched. Both were changed (#350), and sounded better at 7f1df08. |
+| 2026-12-22 | c21933a | The maintainer, on headphones | R2, R5 | Fail. R2 was metallic and came in waves at both ends of **Size**; R5 had a rhythm while frozen. |
+| 2026-12-22 | cb040ef | The maintainer, on headphones | R1, R2, R3, R5, again with the new tail | Pass: the metal and the waves are gone, and the rest sounds good. |
