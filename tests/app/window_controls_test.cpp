@@ -104,7 +104,9 @@ std::string with_shortcuts_spelled(const std::string& key, const std::string& mo
     const std::map<std::string, std::string> special{{"juce::KeyPress::spaceKey", "Space"},
                                                      {"juce::KeyPress::returnKey", "Return"},
                                                      {"juce::KeyPress::deleteKey", "Delete"},
-                                                     {"juce::KeyPress::backspaceKey", "Backspace"}};
+                                                     {"juce::KeyPress::backspaceKey", "Backspace"},
+                                                     {"juce::KeyPress::leftKey", "Left"},
+                                                     {"juce::KeyPress::rightKey", "Right"}};
     std::string name;
     if (modifiers.find("command") != std::string::npos) {
         name += "Ctrl+";

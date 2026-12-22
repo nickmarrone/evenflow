@@ -702,6 +702,13 @@ public:
     // for an id the graph does not have.
     void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
+    // The clip from `place` in it (GRID-51), with the Project's launch quantization; see
+    // TrackPlayer::launch_from().
+    void launch_clip_from(TrackId track, ClipId clip, double place,
+                          std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
+    // Moves what plays on the track, or those in a Group, `steps` steps of the Project's launch
+    // quantization on, or back with a minus (GRID-50).
+    void nudge(TrackId track, int steps) noexcept EVENFLOW_REALTIME;
     // Drops the launch or stop that waits (GRID-41): on every track, on one or those in a
     // Group, or where it is what launching the Scene asked for.
     void cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME;

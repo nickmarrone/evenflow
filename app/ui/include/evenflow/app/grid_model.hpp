@@ -346,6 +346,14 @@ public:
     // A clip of the Scene waits for its boundary.
     [[nodiscard]] bool scene_pending(std::size_t scene) const;
 
+    // Moves the clip that plays on the selected track, or in the selected Slot's, `steps` steps
+    // of the global launch quantization, or 1/16 notes without any, on or with a minus back
+    // (GRID-50). Launching it again undoes that; it is no edit.
+    void nudge_playing(int steps);
+    [[nodiscard]] bool can_nudge() const;
+    // Launches the clip from `place` in it (GRID-51), see Engine::launch_clip_from().
+    void play_clip_from(engine::TrackId track, engine::ClipId clip, double place);
+
     // Stops every track's clip (GRID-42).
     void stop_all();
     // Drops what waits (GRID-41): everywhere, on a track or a Group's, or of a Scene.

@@ -283,6 +283,21 @@ Tick NoteEditorModel::tick_at(int x) const
     return floor_tick(scroll_x_ + x * ticks_per_pixel_);
 }
 
+NoteEditorModel::Result NoteEditorModel::play_from(const Target& target, int x, bool free)
+{
+    const auto place = usable(target);
+    if (!place) {
+        return refused("That clip is no longer in the Project.");
+    }
+    Tick tick = std::max<Tick>(tick_at(x), 0);
+    if (snaps(free)) {
+        const Tick step = grid_step();
+        tick = (tick + step / 2) / step * step;
+    }
+    session_.grid().play_clip_from(place->track, target.clip, static_cast<double>(tick));
+    return {};
+}
+
 int NoteEditorModel::y_of(int pitch) const
 {
     return (pitch_count - 1 - pitch) * row_height - round_to_int(scroll_y_);

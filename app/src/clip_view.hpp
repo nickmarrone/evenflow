@@ -63,7 +63,9 @@ private:
     // beat; Ctrl-Shift-drag is free); double-click between them to add one;
     // right-click for a menu to add or delete one, set the downbeat or fit
     // to bars.
-    class Waveform final : public juce::Component, public PaintsParts {
+    class Waveform final : public juce::Component,
+                           public juce::SettableTooltipClient,
+                           public PaintsParts {
     public:
         explicit Waveform(ClipView& owner) : owner_(owner) {}
         // Shows the clip's, repainting only what differs from before.

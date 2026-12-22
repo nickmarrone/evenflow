@@ -247,3 +247,47 @@ TEST_CASE("Anchors are added, slid, moved and deleted on the waveform",
     app.wait_value(start, "12.6 %");
     CHECK(app.value(in_clip("editor:Start")) == "1.1");
 }
+
+TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID-51][GRID-52][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 64.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    app.choose({"Transport", "Launch quantization"}, "None");
+    const Path played{"Grid", "progress:Audio 1, 1"};
+    const auto between = [&](const Path& path, double from, double to) {
+        app.wait_until("it is between " + std::to_string(from) + " and " + std::to_string(to)
+                           + " percent through",
+                       [&] {
+                           const auto found = app.look().find(path);
+                           const double percent =
+                               found.empty() ? -1.0 : std::stod(found.front().value);
+                           return percent >= from && percent <= to;
+                       });
+    };
+    // Launched there, as nothing plays, and moved while it does.
+    const Path wave{"component:Clip", "Waveform", "wave:Peaks"};
+    const int width = app.part(wave).width;
+    app.click_at(wave, {width / 2, 60}, "ctrl");
+    between(played, 50.0, 60.0);
+    app.click_at(wave, {width / 4, 60}, "ctrl");
+    between(played, 25.0, 35.0);
+
+    // By eight bars, 16 s of the 64.
+    app.choose({"Transport", "Launch quantization"}, "8 bars");
+    app.click({"Grid", "track:Audio 1"});
+    app.press("ctrl+shift+right");
+    between(played, 50.0, 70.0);
+    app.pick_from_menu({"Edit", "Nudge Clip Back"});
+    between(played, 25.0, 49.0);
+
+    // A MIDI clip, on its ruler: a bar is 12 s at 20 BPM.
+    app.set({"Transport", "slider:Tempo"}, "20");
+    app.choose({"Transport", "Launch quantization"}, "None");
+    add_midi_track(app);
+    app.double_click({"Grid", "slot:MIDI 1, 1"});
+    const Path ruler{"component:Clip", "component:Notes", "time:Ruler"};
+    app.wait_for(ruler);
+    app.click_at(ruler, {app.part(ruler).width / 2, 6}, "ctrl");
+    between({"Grid", "progress:MIDI 1, 1"}, 50.0, 80.0);
+}

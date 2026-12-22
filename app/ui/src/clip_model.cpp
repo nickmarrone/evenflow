@@ -747,6 +747,24 @@ std::optional<Tick> ClipModel::tick_at(const Target& target, double position) co
     return static_cast<Tick>(std::llround(anchor_map(*place->audio).tick_at(frame)));
 }
 
+std::string ClipModel::play_from(const Target& target, double position)
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr) {
+        return "That clip is no longer in the Project.";
+    }
+    if (!place->audio->audio) {
+        return {}; // offline: there is nothing to hear in it
+    }
+    const engine::AudioData& audio = *place->audio->audio;
+    const double frame = std::clamp(position, 0.0, 1.0) * static_cast<double>(audio.frames());
+    session_.grid().play_clip_from(place->track, target.clip,
+                                   by_ticks(*place->audio)
+                                       ? anchor_map(*place->audio).tick_at(frame)
+                                       : frame / static_cast<double>(audio.sample_rate()));
+    return {};
+}
+
 std::string ClipModel::add_anchor(const Target& target, Tick tick)
 {
     return edit_anchors(target, "Add Anchor", [&](const Place& place, const engine::AudioClip& clip) {

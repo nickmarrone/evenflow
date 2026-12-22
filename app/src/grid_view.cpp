@@ -452,6 +452,12 @@ public:
                 part.selected =
                     slot_selected && selection.track == track && selection.scene == scene;
                 parts.push_back(part);
+                if (slot.playing) {
+                    parts.push_back({.role = "progress",
+                                     .name = part.name,
+                                     .value = juce::String(100.0 * slot.progress, 1) + " %",
+                                     .bounds = part.bounds});
+                }
                 if (slot.stop_mark) {
                     PaintedPart mark;
                     mark.role = "stop mark";

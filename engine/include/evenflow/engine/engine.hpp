@@ -48,6 +48,8 @@ struct TrackNode;
 struct ClipCommand {
     enum class Kind : std::uint8_t {
         launch,
+        launch_from,
+        nudge,
         press,
         release,
         stop,
@@ -62,6 +64,8 @@ struct ClipCommand {
     TrackId track{};
     ClipId clip{};
     SceneId scene{}; // for the Scene ones and launch_group, whose `track` is the Group
+    double place = 0.0; // for launch_from
+    int steps = 0;      // for nudge
 };
 
 // What a Scene that started has set (GRID-45).
@@ -423,6 +427,14 @@ public:
     bool cancel_launches() noexcept;
     bool cancel_launch(TrackId track) noexcept;
     bool cancel_scene_launch(SceneId scene) noexcept;
+    // Launches the clip from `place` in it rather than from its start marker, on the next
+    // boundary of the Project's launch quantization (GRID-51): a tick of a MIDI clip or a
+    // stretched audio clip, and seconds into the file of another.
+    bool launch_clip_from(TrackId track, ClipId clip, double place) noexcept;
+    // Moves the clip that plays on the track, or in a Group those of its tracks, at once
+    // (GRID-50): `steps` steps of the Project's launch quantization, or 1/16 notes without any,
+    // on, or back with a minus.
+    bool nudge(TrackId track, int steps) noexcept;
     // What the next of the Scenes that started since the last call has set, which is what
     // plays: the Project is to have it too (GRID-46).
     [[nodiscard]] std::optional<SceneChange> take_scene_change() noexcept;

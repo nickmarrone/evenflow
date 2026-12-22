@@ -172,11 +172,13 @@ struct Voice {
     return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
 }
 
-// How long after its start marker a clip starts (Legato, GRID-36): a stretched one in
-// ticks, another in frames.
+// How long after its start marker a clip starts (Legato, GRID-36; a place in it, GRID-50 and
+// 51): a stretched one in ticks, another in frames.
 struct Into {
     double ticks = 0.0;
     std::size_t frames = 0;
+
+    [[nodiscard]] bool part_way() const noexcept { return frames != 0 || ticks != 0.0; }
 };
 
 // The sound of an Audio Track's clips: at most one plays at a time (GRID-2),
@@ -228,6 +230,9 @@ public:
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME;
 
     // The clip playing (not fading out); audio is nullptr if none.
+    // Where in it the clip playing is: a stretched one in ticks, another in frames of the
+    // audio.
+    [[nodiscard]] double place() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const Voice& playing() const noexcept { return playing_; }
     // How far through the part that plays the clip playing, `clip`, is, 0 to 1:
     // in ticks if it is stretched, else in frames.
