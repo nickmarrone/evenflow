@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/window_frame.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace evenflow::app;
+
+namespace {
+
+// Strips with four rows that can go, and a lower area that needs 252.
+constexpr FrameNeeds needs{.strips_least = 112, .strips_whole = 220, .lower_least = 252,
+                           .lower_wanted = 344};
+
+} // namespace
+
+TEST_CASE("The areas of the window fill it from top to bottom", "[app][UI-50]")
+{
+    for (const auto& [width, height] : {std::pair{1280, 720}, {1440, 800}, {1920, 1080}, {2560, 1440}}) {
+        CAPTURE(width, height);
+        const Frame frame = frame_of(width, height, FrameChoices{}, needs);
+        CHECK(frame.transport == FrameArea{0, 0, width, frame_transport_height});
+        CHECK(frame.left.y == frame.transport.bottom());
+        CHECK(frame.left.bottom() == frame.status.y);
+        CHECK(frame.grid.x == frame.left.right());
+        CHECK(frame.grid.right() == width);
+        CHECK(frame.grid.y == frame.transport.bottom());
+        CHECK(frame.strips.y == frame.grid.bottom());
+        CHECK(frame.lower.y == frame.strips.bottom());
+        CHECK(frame.lower.x == frame.left.right());
+        CHECK(frame.lower.bottom() == frame.status.y);
+        CHECK(frame.status == FrameArea{0, height - frame_status_height, width, frame_status_height});
+    }
+}
+
+TEST_CASE("The left panel folds by itself in a narrow window", "[app][UI-53]")
+{
+    CHECK_FALSE(frame_of(1599, 1000, {}, needs).left_open);
+    CHECK(frame_of(1600, 1000, {}, needs).left_open);
+    // The user's word goes at any size.
+    CHECK(frame_of(1280, 720, {.left_open = true}, needs).left_open);
+    CHECK_FALSE(frame_of(2560, 1440, {.left_open = false}, needs).left_open);
+    CHECK(frame_of(1280, 720, {.left_open = false}, needs).left.width == frame_left_folded);
+    CHECK(frame_of(1280, 720, {.left_open = true}, needs).left.width == frame_left_open);
+}
+
+TEST_CASE("In a lower window the strips shrink first, then the lower area, then the Grid",
+          "[app][UI-53]")
+{
+    Frame before = frame_of(1440, 1300, {}, needs);
+    CHECK(before.strips.height == needs.strips_whole);
+    CHECK(before.lower.height == needs.lower_wanted);
+    for (int height = 1299; height >= frame_least_height; --height) {
+        CAPTURE(height);
+        const Frame now = frame_of(1440, height, {}, needs);
+        // No area grows as the window shrinks.
+        CHECK(now.strips.height <= before.strips.height);
+        CHECK(now.lower.height <= before.lower.height);
+        CHECK(now.grid.height <= before.grid.height);
+        if (now.lower.height < needs.lower_wanted) {
+            CHECK(now.strips.height == needs.strips_least);
+        }
+        if (now.grid.height < frame_grid_wanted) {
+            CHECK(now.lower.height == needs.lower_least);
+        }
+        before = now;
+    }
+    CHECK(before.grid.height >= frame_grid_least);
+}
+
+TEST_CASE("The lower area takes the height it is dragged to, within the window", "[app][UI-54]")
+{
+    CHECK(frame_of(1440, 1000, {.lower_height = 400}, needs).lower.height == 400);
+    // Never so tall that the Grid is lost, nor too short for its cards.
+    const Frame tall = frame_of(1440, 800, {.lower_height = 5000}, needs);
+    CHECK(tall.grid.height == frame_grid_least);
+    CHECK(tall.strips.height == needs.strips_least);
+    CHECK(frame_of(1440, 800, {.lower_height = 10}, needs).lower.height == needs.lower_least);
+}
+
+TEST_CASE("The lower area can fill the window under the transport", "[app][UI-54]")
+{
+    const Frame frame = frame_of(1440, 800, {.lower_height = 300, .lower_fills = true}, needs);
+    CHECK(frame.lower.y == frame.transport.bottom());
+    CHECK(frame.lower.bottom() == frame.status.y);
+    CHECK(frame.grid.height == 0);
+    CHECK(frame.strips.height == 0);
+    CHECK(frame.transport.height == frame_transport_height);
+}
+
+TEST_CASE("The sizes of the window are kept as text", "[app][UI-55]")
+{
+    const FrameChoices choices{.left_open = false, .lower_height = 412, .lower_fills = true,
+                               .hidden_rows = {"delays", "sends"}};
+    CHECK(frame_choices_from_text(to_text(choices)) == choices);
+    CHECK(frame_choices_from_text(to_text(FrameChoices{})) == FrameChoices{});
+    // A line of a newer version loses nothing else.
+    CHECK(frame_choices_from_text(to_text(choices) + "cables\t40\n") == choices);
+    CHECK_FALSE(frame_choices_from_text("something else").has_value());
+}

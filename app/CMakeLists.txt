@@ -23,6 +23,7 @@ add_library(evenflow_app_ui
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/look.cpp
+    ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
     ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
