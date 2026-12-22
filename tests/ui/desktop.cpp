@@ -70,7 +70,8 @@ std::string find_xvfb()
 
 struct Desktop::Impl {
     explicit Impl(int scale)
-        : height(scale > 1 ? 1000 * scale : 1100),
+        : width(scale > 1 ? 2500 * scale : 3000),
+          height(scale > 1 ? 1000 * scale : 1100),
           server(find_xvfb(), width, height),
           display(XOpenDisplay(server.display().c_str()))
     {
@@ -154,7 +155,7 @@ struct Desktop::Impl {
     }
 
     // The size of the screen.
-    int width = 3000; // room for a whole chain
+    int width; // room for a whole chain
     int height;
     XTest xtest;
     support::Xvfb server;
