@@ -66,6 +66,7 @@ void ModulationView::OutputTrace::follow(std::optional<engine::ModulatorId> modu
     }
     modulator_ = modulator;
     outputs_.clear();
+    voices_.clear();
     if (modulator_) {
         startTimerHz(trace_refreshes_per_second);
     } else {
@@ -87,7 +88,11 @@ void ModulationView::OutputTrace::timerCallback()
     while (outputs_.size() > trace_length) {
         outputs_.pop_front();
     }
-    setDescription(juce::String(*output, 2));
+    voices_ = model_.voice_outputs(*modulator_);
+    setDescription(juce::String(*output, 2)
+                   + (voices_.empty() ? juce::String{}
+                                      : " (" + juce::String(voices_.size())
+                                            + (voices_.size() == 1 ? " voice)" : " voices)")));
     repaint();
 }
 
@@ -116,6 +121,12 @@ void ModulationView::OutputTrace::paint(juce::Graphics& g)
     }
     g.setColour(colour_);
     g.strokePath(path, juce::PathStrokeType(1.5f));
+    // A mark for each voice, beside that of the one whose line is drawn (UI-34).
+    g.setColour(colour_.withAlpha(0.6f));
+    for (const double voice : voices_) {
+        g.fillEllipse(area.getRight() - 14.0f, y_of(voice) - 2.0f, 4.0f, 4.0f);
+    }
+    g.setColour(colour_);
     // The mark: where it is now.
     const float now = y_of(outputs_.back());
     g.fillEllipse(area.getRight() - 6.0f, now - 3.0f, 6.0f, 6.0f);
@@ -266,6 +277,22 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
         }
         return;
     }
+    if (const auto* note = std::get_if<engine::NoteValueSource>(&source)) {
+        switch (note->value) {
+        case engine::NoteValue::velocity:
+            name.setTooltip("Each note's velocity. Shows its mappings");
+            break;
+        case engine::NoteValue::pitch:
+            name.setTooltip("Each note's pitch, from five octaves below note 60 to five above. "
+                            "Shows its mappings");
+            break;
+        case engine::NoteValue::random:
+            name.setTooltip("A random value for each note, drawn when it starts. Shows its "
+                            "mappings");
+            break;
+        }
+        return;
+    }
     if (std::holds_alternative<engine::MacroId>(source)) {
         name.setTooltip("Shows what this Macro moves");
         value = std::make_unique<ValueSlider>(ModulationModel::macro_control());
@@ -364,6 +391,9 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     polarity.setTooltip("Bipolar moves it both ways from where the control is, unipolar one way");
     remove.setTooltip("Removes this mapping");
     lateness.setColour(juce::Label::textColourId, juce::Colours::orange);
+    voices.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    voices.setTooltip("Its Source has a value for each note, and what it moves has one for all: "
+                      "that of the most recent note, through its release");
     lateness.setTooltip("Its Source's sound comes later than what it moves, so it is this late");
     keep_focus_away(polarity);
     keep_focus_away(mode);
@@ -727,7 +757,13 @@ void ModulationView::make_envelope_settings()
                                               !envelope.settings().legato);
         });
     };
-    for (auto* button : {&press_, &from_zero_, &legato_}) {
+    per_voice_.setTooltip("A copy for each note, which starts with it, rather than one for all");
+    per_voice_.onClick = [this] {
+        edit_modulator([&](const auto& modulator) {
+            return model_.set_per_voice(modulator.target, modulator.id, !view_.per_voice);
+        });
+    };
+    for (auto* button : {&press_, &from_zero_, &legato_, &per_voice_}) {
         button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
     }
@@ -735,6 +771,7 @@ void ModulationView::make_envelope_settings()
     // Beside its name: there is room there.
     modulator_header_.addChildComponent(from_zero_);
     modulator_header_.addChildComponent(legato_);
+    modulator_header_.addChildComponent(per_voice_);
     envelope_settings_.addAndMakeVisible(mode_);
     envelope_settings_.addAndMakeVisible(trigger_);
     for (const auto setting : ModulationModel::envelope_settings) {
@@ -1113,6 +1150,9 @@ void ModulationView::refresh()
                      + std::to_string(static_cast<std::uint64_t>(view_.voices[0].source.device))
                      + "x" + std::to_string(view_.voices.size());
     }
+    if (!view_.notes.empty()) {
+        structure += ",n" + std::to_string(static_cast<std::uint64_t>(view_.notes[0].source.track));
+    }
     for (const auto& macro : view_.macros) {
         structure += ",m" + std::to_string(static_cast<std::uint64_t>(macro.id));
     }
@@ -1208,6 +1248,9 @@ void ModulationView::rebuild()
     for (const auto& voice : view_.voices) {
         add_source(voice.source);
     }
+    for (const auto& note : view_.notes) {
+        add_source(note.source);
+    }
     for (const auto& macro : view_.macros) {
         SourceRow& row = add_source(macro.id);
         row.value->onValueChange = [this, id = macro.id, &slider = *row.value] {
@@ -1257,6 +1300,7 @@ void ModulationView::rebuild()
         row->remove.onClick = [this, id] { done(model_.remove_amount(id)); };
         amount_list_.addAndMakeVisible(row->destination);
         amount_list_.addChildComponent(row->lateness);
+        amount_list_.addChildComponent(row->voices);
         amount_list_.addAndMakeVisible(row->curve);
         if (amount.mode == engine::ModulationMode::offset && !amount.source_unipolar) {
             amount_list_.addAndMakeVisible(row->polarity);
@@ -1398,7 +1442,25 @@ bool ModulationView::show_modulator()
                                                  : juce::Colours::darkcyan.brighter(0.4f);
     colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
     trace_.follow(selected->id, modulator.on ? colour : colour.withSaturation(0.0f));
-    return show_lfo() || show_envelope() || show_sequencer() || show_follower();
+    per_voice_.setToggleState(view_.per_voice, juce::dontSendNotification);
+    bool relaid = per_voice_.isVisible() != view_.can_be_per_voice;
+    per_voice_.setVisible(view_.can_be_per_voice);
+    relaid = show_lfo() || show_envelope() || show_sequencer() || show_follower() || relaid;
+    if (view_.per_voice) {
+        // Its notes start it, and each has its own.
+        for (juce::Component* const control :
+             std::initializer_list<juce::Component*>{&retrigger_, &trigger_, &press_, &legato_,
+                                                     &sequencer_trigger_, &sequencer_press_}) {
+            control->setEnabled(false);
+        }
+    } else {
+        for (juce::Component* const control :
+             std::initializer_list<juce::Component*>{&trigger_, &press_, &legato_,
+                                                     &sequencer_trigger_}) {
+            control->setEnabled(true);
+        }
+    }
+    return relaid;
 }
 
 bool ModulationView::show_follower()
@@ -1846,10 +1908,14 @@ void ModulationView::show_values()
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[modulators + n], view_.voices[n].name);
     }
+    const std::size_t of_devices = modulators + view_.voices.size();
+    for (std::size_t n = 0; n < view_.notes.size(); ++n) {
+        show_source(*sources_[of_devices + n], view_.notes[n].name);
+    }
     // A row or a setting has made or lost room for a value moving.
     bool relaid = show_modulator();
     show_macro();
-    const std::size_t voices = modulators + view_.voices.size();
+    const std::size_t voices = of_devices + view_.notes.size();
     for (std::size_t n = 0; n < view_.macros.size(); ++n) {
         const auto& macro = view_.macros[n];
         SourceRow& row = *sources_[voices + n];
@@ -1888,6 +1954,12 @@ void ModulationView::show_values()
         row.lateness.setText(juce::String(amount.lateness), juce::dontSendNotification);
         if (row.lateness.isVisible() == amount.lateness.empty()) {
             row.lateness.setVisible(!amount.lateness.empty());
+            relaid = true;
+        }
+        row.voices.setTitle(destination + " voices");
+        row.voices.setText(juce::String(amount.voices), juce::dontSendNotification);
+        if (row.voices.isVisible() == amount.voices.empty()) {
+            row.voices.setVisible(!amount.voices.empty());
             relaid = true;
         }
         if (row.strength) {
@@ -1931,6 +2003,9 @@ void ModulationView::show_values()
         }
     } else if (!sources_.empty()) {
         panel += ": pick a Source";
+    }
+    if (view_.mapping_per_voice) {
+        panel += " (mono: one value for all notes)";
     }
     panel_title_.setText(panel, juce::dontSendNotification);
 }
@@ -2014,7 +2089,8 @@ void ModulationView::resized()
         lfo_name_.setBounds(top.removeFromLeft(110));
         for (auto [button, width] :
              {std::pair{&on_, 40}, std::pair{&colour_, 60}, std::pair{&duplicate_, 76},
-              std::pair{&move_, 68}, std::pair{&presets_button_, 64}, std::pair{&from_zero_, 72}, std::pair{&legato_, 60}}) {
+              std::pair{&move_, 68}, std::pair{&presets_button_, 64}, std::pair{&from_zero_, 72}, std::pair{&legato_, 60},
+              std::pair{&per_voice_, 72}}) {
             if (button->isVisible()) {
                 top.removeFromLeft(row_gap);
                 button->setBounds(top.removeFromLeft(width));
@@ -2215,6 +2291,10 @@ void ModulationView::resized()
         area.removeFromTop(row_gap);
         auto line = area.removeFromTop(row_height);
         row->destination.setBounds(line.removeFromLeft(std::max(140, line.getWidth() / 4)));
+        if (row->voices.isVisible()) {
+            row->voices.setBounds(line.removeFromLeft(48));
+            line.removeFromLeft(4);
+        }
         if (row->lateness.isVisible()) {
             row->lateness.setBounds(line.removeFromLeft(90));
             line.removeFromLeft(4);

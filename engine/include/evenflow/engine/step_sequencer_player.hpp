@@ -36,6 +36,9 @@ public:
     // synced stays with the transport.
     void retrigger() noexcept EVENFLOW_REALTIME;
 
+    // As if it had not run before: a voice's copy, as its note starts (VOX-1).
+    void restart() noexcept EVENFLOW_REALTIME { running_ = {}; }
+
     // Goes on from where `previous` is.
     void take_over_from(const StepSequencerPlayer& previous) noexcept EVENFLOW_REALTIME
     {

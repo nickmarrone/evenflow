@@ -49,6 +49,12 @@ static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1
               grid_names.size());
 
 // What a voice puts out, as a Source (CV-17).
+constexpr std::array<std::pair<std::string_view, NoteValue>, 3> note_value_kinds = {{
+    {"note_velocity", NoteValue::velocity},
+    {"note_pitch", NoteValue::pitch},
+    {"note_random", NoteValue::random},
+}};
+
 constexpr std::array<std::pair<std::string_view, VoiceOutput>, 3> voice_source_kinds = {{
     {"voice_pitch", VoiceOutput::pitch},
     {"voice_gate", VoiceOutput::gate},
@@ -553,8 +559,8 @@ void add_destination(Value& amount, const Project& project,
     std::visit([&](const auto& kind) { add_fields(value, project, kind); }, destination);
 }
 
-// Adds an Amount's Source: a Modulator's id, a Macro (MAC-1), or what a voice puts out
-// (CV-17).
+// Adds an Amount's Source: a Modulator's id, a Macro (MAC-1), what a voice puts out
+// (CV-17), or what every note of a track has (VOX-2).
 void add_source(Value& amount, const ModulationSource& source)
 {
     if (const auto* const modulator = std::get_if<ModulatorId>(&source)) {
@@ -565,6 +571,15 @@ void add_source(Value& amount, const ModulationSource& source)
     if (const auto* const macro = std::get_if<MacroId>(&source)) {
         value.add("kind", Value::string("macro"));
         value.add("macro", id_value(*macro));
+        return;
+    }
+    if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+        for (const auto& [name, of_note] : note_value_kinds) {
+            if (of_note == note->value) {
+                value.add("kind", Value::string(std::string(name)));
+            }
+        }
+        value.add("track", id_value(note->track));
         return;
     }
     const VoiceSource& voice = std::get<VoiceSource>(source);
@@ -2111,8 +2126,8 @@ private:
         return *found;
     }
 
-    // A Source: a Modulator's id, or an object for a Macro (MAC-1) or for what a voice puts
-    // out (CV-17).
+    // A Source: a Modulator's id, or an object for a Macro (MAC-1), for what a voice puts
+    // out (CV-17) or for what every note has (VOX-2).
     static ModulationSource read_source(const Value& value)
     {
         const Value& source = member(value, "source");
@@ -2130,9 +2145,15 @@ private:
                                    .output = output};
             }
         }
+        for (const auto& [name, of_note] : note_value_kinds) {
+            if (kind == name) {
+                return NoteValueSource{.track = TrackId{whole_number(source, "track")},
+                                       .value = of_note};
+            }
+        }
         invalid(member(source, "kind"),
-                "a Source's kind is \"macro\", \"voice_pitch\", \"voice_gate\" or "
-                "\"voice_velocity\"");
+                "a Source's kind is \"macro\", \"voice_pitch\", \"voice_gate\", "
+                "\"voice_velocity\", \"note_velocity\", \"note_pitch\" or \"note_random\"");
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)

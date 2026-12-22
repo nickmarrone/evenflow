@@ -34,6 +34,9 @@ public:
     // Once it plays on to its end all the same (ENV-4).
     void let_go() noexcept EVENFLOW_REALTIME;
 
+    // As if it had not run before: a voice's copy, before its note starts it (VOX-1).
+    void restart() noexcept EVENFLOW_REALTIME { running_ = {}; }
+
     // Runs on from the next frame with these settings, which modulation moves
     // (MOD-19). A stage that is now shorter than it has run ends.
     void change(const Envelope& envelope) noexcept EVENFLOW_REALTIME { envelope_ = envelope; }

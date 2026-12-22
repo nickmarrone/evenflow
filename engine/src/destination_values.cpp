@@ -165,6 +165,7 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
         source.sample_rate = sample_rate;
         source.ticks_per_bar = ticks_per_bar;
     }
+    source.ticks_per_bar = ticks_per_bar;
     source.trigger = modulator.trigger;
     if (!source.trigger.track) {
         source.trigger.track = owner;
@@ -191,6 +192,41 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
 {
     sources_.push_back({.id = source, .unipolar = is_unipolar(source)});
     return sources_.size() - 1;
+}
+
+bool DestinationValues::has(const ModulationSource& source) const noexcept
+{
+    return find_from(sources_, source, 0) < sources_.size();
+}
+
+DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source)
+{
+    return add_source(source);
+}
+
+void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
+{
+    Source& source = sources_[index];
+    source.notes = &voices;
+    source.copies = std::vector<VoiceCopy>(NoteVoices::count);
+    const auto* const modulator = std::get_if<ModulatorId>(&source.id);
+    for (std::size_t n = 0; n < NoteVoices::count; ++n) {
+        // Random values of its own for each.
+        const std::uint64_t seed =
+            (modulator != nullptr ? static_cast<std::uint64_t>(*modulator) : 0U) + (n << 48U);
+        VoiceCopy& copy = source.copies[n];
+        if (source.settings) {
+            copy.lfo = LfoPlayer(*source.settings, source.ticks_per_bar, seed);
+        } else if (source.envelope_settings) {
+            copy.envelope = EnvelopePlayer(*source.envelope_settings);
+        } else if (source.sequencer_settings) {
+            copy.sequencer =
+                StepSequencerPlayer(*source.sequencer_settings, source.ticks_per_bar, seed);
+        }
+    }
+    source.lfo.reset();
+    source.envelope.reset();
+    source.sequencer.reset();
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source,
@@ -637,6 +673,10 @@ void DestinationValues::Source::reserve_block(std::size_t frames)
         position = 0;
         known = 0;
     }
+    if (!copies.empty() && voice_room < frames) {
+        voiced.assign(copies.size() * frames, 0.0);
+        voice_room = frames;
+    }
 }
 
 void DestinationValues::Source::reserve_delay(bool synced_may_be, Tick bar)
@@ -702,7 +742,10 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             source.present[n] = source.presence.next();
         }
     }
-    if (source.lfo || source.envelope || source.sequencer || source.follower) {
+    source.leaving.set_target(0.0, ramp_frames);
+    if (source.notes != nullptr) {
+        run_voices(source, frames, time, ramp_frames);
+    } else if (source.lfo || source.envelope || source.sequencer || source.follower) {
         if (source.follower) {
             run_follower(source, raw_.data(), frames);
         } else if (source.sequencer) {
@@ -729,7 +772,8 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             return source.bias ? setting_at(*source.bias, n) : 0.0;
         };
         for (std::size_t n = 0; n < frames; ++n) {
-            source.put(std::clamp(raw_[n] * level_at(n) + bias_at(n), low, 1.0));
+            const double output = std::clamp(raw_[n] * level_at(n) + bias_at(n), low, 1.0);
+            source.put(output + source.leaving.next() * (source.left_at - output));
         }
     } else if (source.macro) {
         const SettingLink& link = source.links.front();
@@ -876,6 +920,267 @@ std::size_t DestinationValues::delay_frames(const Source& source, const Follower
     }
     const double most = static_cast<double>(source.delayed.size() - 1);
     return frames > 0.0 ? static_cast<std::size_t>(std::lround(std::min(frames, most))) : 0;
+}
+
+namespace {
+// The time `frames` frames into the run that `time` is for.
+ModulationTime later(ModulationTime time, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (time.playing) {
+        const double into = time.into_tick + time.ticks_per_frame * static_cast<double>(frames);
+        const double whole = std::floor(into);
+        time.tick += static_cast<Tick>(whole);
+        time.into_tick = into - whole;
+    }
+    time.starts = false;
+    return time;
+}
+
+double value_of(const ModulationSource& source, std::uint8_t pitch, std::uint8_t velocity,
+                double random) noexcept EVENFLOW_REALTIME
+{
+    const auto* const note = std::get_if<NoteValueSource>(&source);
+    if (note == nullptr) {
+        return 0.0;
+    }
+    switch (note->value) {
+    case NoteValue::velocity:
+        return std::clamp((static_cast<double>(velocity) - 1.0) / 126.0, 0.0, 1.0);
+    case NoteValue::pitch:
+        return std::clamp((static_cast<double>(pitch) - NoteValueSource::middle_pitch)
+                              / (12.0 * NoteValueSource::pitch_octaves),
+                          -1.0, 1.0);
+    case NoteValue::random:
+        break;
+    }
+    return random;
+}
+} // namespace
+
+void DestinationValues::Source::leave() noexcept EVENFLOW_REALTIME
+{
+    if (known > 0) {
+        left_at = ago(1);
+        leaving = {};
+        leaving.set_target(1.0, 0);
+    }
+}
+
+void DestinationValues::follow(Source& source, std::optional<std::size_t> voice,
+                               std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    // From nothing it starts at once, with the note. Of several notes on one frame only
+    // the last is ever heard.
+    if (source.followed && source.heard && voice) {
+        source.leave();
+        source.leaving.set_target(0.0, fade_frames);
+    }
+    source.followed = voice;
+    source.heard = false;
+}
+
+void DestinationValues::set_copy(const Source& source, VoiceCopy& copy, std::size_t frame,
+                                 bool moves) const noexcept EVENFLOW_REALTIME
+{
+    if (copy.lfo) {
+        Lfo settings = *source.settings;
+        for (const SettingLink& link : source.links) {
+            if (moves) {
+                set_lfo_setting(settings, link.setting, setting_at(link, frame));
+            }
+        }
+        copy.lfo->change(settings);
+    } else if (copy.envelope) {
+        Envelope settings = *source.envelope_settings;
+        for (const SettingLink& link : source.links) {
+            if (moves) {
+                set_envelope_setting(settings, link.setting, setting_at(link, frame));
+            }
+        }
+        copy.envelope->change(settings);
+    } else if (copy.sequencer) {
+        StepSequencer settings = *source.sequencer_settings;
+        for (const SettingLink& link : source.links) {
+            if (moves) {
+                set_step_sequencer_setting(settings, link.setting, setting_at(link, frame));
+            }
+        }
+        copy.sequencer->change(settings);
+    }
+}
+
+void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t frames,
+                                 const ModulationTime& time, std::size_t ramp_frames,
+                                 bool moves) noexcept EVENFLOW_REALTIME
+{
+    VoiceCopy& copy = source.copies[voice];
+    double* const values = source.voiced.data() + voice * source.voice_room;
+    const auto start_block = [&](const ModulationTime& now) noexcept EVENFLOW_REALTIME {
+        if (copy.lfo) {
+            copy.lfo->start_block(now, ramp_frames);
+        } else if (copy.envelope) {
+            copy.envelope->start_block(now);
+        } else if (copy.sequencer) {
+            copy.sequencer->start_block(now);
+        }
+    };
+    // Its note starts it, never the transport.
+    ModulationTime own = time;
+    own.starts = false;
+    start_block(own);
+    const std::span<const NoteVoices::Event> events = source.notes->events();
+    const auto next_event = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+        while (n < events.size() && events[n].voice != voice) {
+            ++n;
+        }
+        return n;
+    };
+    std::size_t next = next_event(0);
+    while (next < events.size() && events[next].frame < first_) {
+        next = next_event(next + 1); // in the run before
+    }
+    const std::size_t most = moves ? setting_frames : frames;
+    for (std::size_t from = 0; from < frames;) {
+        for (; next < events.size() && events[next].frame <= first_ + from;
+             next = next_event(next + 1)) {
+            const NoteVoices::Event& event = events[next];
+            if (!event.starts) {
+                if (copy.envelope) {
+                    copy.envelope->let_go();
+                }
+                continue;
+            }
+            copy.running = true;
+            copy.value = value_of(source.id, event.pitch, event.velocity, event.random);
+            if (copy.lfo) {
+                copy.lfo->restart();
+            } else if (copy.envelope) {
+                copy.envelope->restart();
+            } else if (copy.sequencer) {
+                copy.sequencer->restart();
+            }
+            start_block(later(time, from));
+            if (copy.envelope) {
+                set_copy(source, copy, from, moves);
+                copy.envelope->start(static_cast<double>(event.velocity) / 127.0);
+            }
+        }
+        std::size_t to = std::min(frames, from + most);
+        if (next < events.size()) {
+            to = std::min<std::size_t>(to, events[next].frame - first_);
+        }
+        if (!copy.running) {
+            std::fill(values + from, values + to, 0.0);
+            from = to;
+            continue;
+        }
+        set_copy(source, copy, from, moves);
+        for (std::size_t n = from; n < to; ++n) {
+            values[n] = copy.lfo         ? copy.lfo->next()
+                        : copy.envelope  ? copy.envelope->next()
+                        : copy.sequencer ? copy.sequencer->next()
+                                         : copy.value;
+        }
+        from = to;
+    }
+    if (source.level && source.bias) {
+        const double low = source.unipolar ? 0.0 : -1.0;
+        for (std::size_t n = 0; n < frames; ++n) {
+            values[n] = std::clamp(values[n] * setting_at(*source.level, n)
+                                       + setting_at(*source.bias, n),
+                                   low, 1.0);
+        }
+    }
+}
+
+void DestinationValues::run_voices(Source& source, std::size_t frames, const ModulationTime& time,
+                                   std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    const NoteVoices& notes = *source.notes;
+    // Another voice is heard "in a few milliseconds" (VOX-4).
+    constexpr double fade_s = 0.005;
+    const std::size_t fade_frames =
+        time.seconds_per_frame > 0.0
+            ? static_cast<std::size_t>(std::lround(fade_s / time.seconds_per_frame))
+            : 0;
+    if (first_ == 0) {
+        for (std::size_t n = 0; n < source.copies.size(); ++n) {
+            VoiceCopy& copy = source.copies[n];
+            if (notes.in_use_before()[n] && !copy.running) {
+                // It was not here when the note started.
+                const NoteVoices::Voice& voice = notes.voice(n);
+                copy.value = value_of(source.id, voice.pitch, voice.velocity, voice.random);
+            }
+            copy.running = notes.in_use_before()[n];
+        }
+        if (source.followed != notes.followed_before()) {
+            follow(source, notes.followed_before(), fade_frames);
+        }
+    }
+    const std::span<const NoteVoices::Event> events = notes.events();
+    std::bitset<NoteVoices::count> touched;
+    std::size_t next = 0;
+    while (next < events.size() && events[next].frame < first_) {
+        ++next;
+    }
+    for (std::size_t n = next; n < events.size() && events[n].frame < first_ + frames; ++n) {
+        touched[events[n].voice] = true;
+    }
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    for (std::size_t n = 0; n < source.copies.size(); ++n) {
+        VoiceCopy& copy = source.copies[n];
+        copy.ran = copy.running || touched[n];
+        if (copy.ran) {
+            run_copy(source, n, frames, time, ramp_frames, moves);
+        }
+        copy.shown.publish(copy.running ? source.voiced[n * source.voice_room + frames - 1]
+                                        : std::numeric_limits<double>::quiet_NaN());
+    }
+    for (std::size_t n = 0; n < frames; ++n) {
+        for (; next < events.size() && events[next].frame <= first_ + n; ++next) {
+            if (events[next].starts) {
+                follow(source, events[next].voice, fade_frames);
+            }
+        }
+        // With no note it stays where it was.
+        const double output = source.followed
+                                  ? source.voiced[*source.followed * source.voice_room + n]
+                              : source.known > 0 || n > 0 ? source.last_put()
+                                                          : 0.0;
+        source.heard = true;
+        source.put(source.followed
+                       ? output + source.leaving.next() * (source.left_at - output)
+                       : output);
+    }
+}
+
+std::bitset<NoteVoices::count> DestinationValues::sounding(const NoteVoices& voices) const noexcept
+    EVENFLOW_REALTIME
+{
+    std::bitset<NoteVoices::count> found;
+    for (const Source& source : sources_) {
+        if (source.notes != &voices || !source.envelope_settings) {
+            continue;
+        }
+        for (std::size_t n = 0; n < source.copies.size(); ++n) {
+            const VoiceCopy& copy = source.copies[n];
+            if (copy.running && copy.envelope->stage() != EnvelopePlayer::Stage::idle) {
+                found[n] = true;
+            }
+        }
+    }
+    return found;
+}
+
+const double* DestinationValues::voice_output(SourceIndex index, std::size_t voice) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Source& source = sources_[index];
+    return voice < source.copies.size() && source.copies[voice].ran
+               ? source.voiced.data() + voice * source.voice_room
+               : nullptr;
 }
 
 void DestinationValues::run_follower(Source& source, double* values, std::size_t frames) noexcept
@@ -1033,6 +1338,25 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     if (sequencer && previous.sequencer) {
         sequencer->take_over_from(*previous.sequencer);
     }
+    if (!copies.empty() && copies.size() == previous.copies.size()) {
+        for (std::size_t n = 0; n < copies.size(); ++n) {
+            VoiceCopy& copy = copies[n];
+            const VoiceCopy& before = previous.copies[n];
+            if (copy.lfo && before.lfo) {
+                copy.lfo->take_over_from(*before.lfo);
+            } else if (copy.envelope && before.envelope) {
+                copy.envelope->take_over_from(*before.envelope);
+            } else if (copy.sequencer && before.sequencer) {
+                copy.sequencer->take_over_from(*before.sequencer);
+            }
+            copy.value = before.value;
+            copy.running = before.running;
+        }
+        followed = previous.followed;
+        heard = previous.heard;
+    }
+    left_at = previous.left_at;
+    leaving = previous.leaving;
     if (follower && previous.follower) {
         follower->take_over_from(*previous.follower);
     }
@@ -1061,6 +1385,9 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     position = known == output.size() ? 0 : known;
     for (std::size_t n = 0; n < known; ++n) {
         output[n] = previous.ago(known - n);
+    }
+    if (copies.empty() != previous.copies.empty()) {
+        leave(); // it is per voice now, or no longer
     }
 }
 
@@ -1093,7 +1420,8 @@ void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVE
 }
 
 void DestinationValues::run(std::size_t frames, const ModulationTime& time,
-                            std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+                            std::size_t ramp_frames, std::size_t first) noexcept
+    EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
@@ -1117,6 +1445,7 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     frames_ = frames;
     time_ = time;
     ramp_frames_ = ramp_frames;
+    first_ = first;
     next_step_ = 0;
     reach(0);
 }
@@ -1418,6 +1747,23 @@ std::optional<double> DestinationValues::output_of(ModulatorId modulator) const 
     const double value =
         found != sources_.end() ? found->shown.read() : std::numeric_limits<double>::quiet_NaN();
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
+}
+
+std::size_t
+DestinationValues::voice_outputs_of(ModulatorId modulator,
+                                    std::span<double, NoteVoices::count> outputs) const noexcept
+{
+    const auto found = std::ranges::find(sources_, ModulationSource{modulator}, &Source::id);
+    std::size_t count = 0;
+    if (found != sources_.end()) {
+        for (const VoiceCopy& copy : found->copies) {
+            const double value = copy.shown.read();
+            if (!std::isnan(value)) {
+                outputs[count++] = value;
+            }
+        }
+    }
+    return count;
 }
 
 } // namespace evenflow::engine

@@ -87,7 +87,8 @@ Preset make_preset(const Project& project, DeviceId device,
         throw std::invalid_argument("Preset: that device has none");
     }
     Preset preset{.content = apart_from(project), .what = device};
-    const TrackId track = goes_on_midi_track(original) ? preset.content.add_midi_track("Preset")
+    // On a track with notes, for what they move (VOX-2), if it was on one.
+    const TrackId track = goes_on_midi_track(original) || holds->kind == TrackKind::midi ? preset.content.add_midi_track("Preset")
                                                        : preset.content.add_audio_track("Preset");
     const DeviceId copy =
         preset.content.paste_devices(project, {device}, track, std::nullopt, std::nullopt).front();
@@ -133,7 +134,11 @@ Preset make_preset(const Project& project, DeviceId device,
 Preset make_preset(const Project& project, ModulatorId modulator)
 {
     Preset preset{.content = apart_from(project), .what = modulator};
-    const TrackId track = preset.content.add_audio_track("Preset");
+    const std::optional<TrackId> holds = project.modulator_owner(modulator).track;
+    const bool notes = holds && *holds != main_track
+                       && project.track(*holds).kind == TrackKind::midi;
+    const TrackId track = notes ? preset.content.add_midi_track("Preset")
+                                : preset.content.add_audio_track("Preset");
     preset.what = preset.content.paste_modulator(project, modulator, track);
     return preset;
 }

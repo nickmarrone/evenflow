@@ -91,7 +91,8 @@ double released_at(std::size_t frames)
 }
 
 // A MIDI Track and an Audio Track with a CV level device at 0 V on "Level", and
-// an envelope on the MIDI Track that moves the level by 8 V for each 1.
+// an envelope on the MIDI Track, one for all notes, that moves the level by 8 V for
+// each 1.
 struct Rig {
     Rig()
         : bass(project.add_midi_track("Bass")), audio(project.add_audio_track("Audio")),
@@ -101,6 +102,7 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         Modulator settings = project.modulator(envelope);
         settings.kind = counted();
+        settings.per_voice = false;
         project.set_modulator(settings);
         (void)project.add_offset(envelope, CvLevelDestination{level}, shown_volts / (2.0 * span));
         engine.set_cv_outputs({{"Level", level_channel, span}});

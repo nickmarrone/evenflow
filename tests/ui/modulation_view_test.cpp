@@ -447,6 +447,10 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.wait_value(in_view("choice:Mode"), "Loop");
     app.click(in_view("From zero"));
     wait_on(app, in_view("From zero"));
+    // One for all notes, which is what a trigger and Legato are for.
+    wait_on(app, in_view("Per voice"));
+    app.click(in_view("Per voice"));
+    app.wait_until(in_view("Legato"), "enabled", [](const Part& part) { return part.enabled; });
     app.click(in_view("Legato"));
     wait_on(app, in_view("Legato"));
 
@@ -464,6 +468,31 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.wait_gone(in_view("button:Envelope 1"));
     app.press("ctrl+z");
     app.wait_for(in_view("button:Envelope 1"));
+}
+
+TEST_CASE("A Modulator is switched to one for each voice, and its mappings say they are mono",
+          "[ui][VOX-1][VOX-2][VOX-5][UI-37]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click(in_view("+ Track LFO"));
+    app.wait_value(in_view("Mappings title"), "LFO 1 mappings: none (press Map)");
+    map(app, "LFO 1", {"Mixer", "Map MIDI 1 volume"}, "MIDI 1: Volume");
+    app.wait_gone(in_view("MIDI 1: Volume voices"));
+    app.click(in_view("Per voice"));
+    wait_on(app, in_view("Per voice"));
+    app.wait_value(in_view("MIDI 1: Volume voices"), "Mono");
+
+    // Every note's own values are Sources too, and a mapping says it is mono before it is
+    // made.
+    app.click(in_view("button:Note velocity"));
+    app.wait_value(in_view("Mappings title"), "Note velocity mappings: none (press Map)");
+    pick_source(app, "Note velocity");
+    app.wait_until(in_view("Mappings title"), "mono", [](const Part& part) {
+        return part.value.ends_with("(mono: one value for all notes)");
+    });
+    app.click(in_view("button:Map Note velocity"));
+    app.wait_value(in_view("button:Map Note velocity"), "Map");
 }
 
 TEST_CASE("Step sequencers are added, drawn and set from their panel",

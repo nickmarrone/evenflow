@@ -52,13 +52,13 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): three more Modula
 
 One *voice* is one note played by an Instrument, from its start until its sound has ended.
 
-- **VOX-1** An envelope, LFO or step sequencer on a MIDI Track, or on a Stack inside one, has a *per voice* switch, off by default, and on by default for an envelope added to a MIDI Track *(proposed)*. When it is on, every voice has its own copy, which starts with its note. A follower is never per voice.
-- **VOX-2** Each note's own *velocity* (unipolar), *pitch* (bipolar: 0 at note 60, ±1 five octaves away) and a *random value* drawn when it starts (bipolar) are per-voice Sources of every MIDI Track *(proposed)*.
+- **VOX-1** An envelope, LFO or step sequencer on a MIDI Track, or on a Stack inside one, has a *per voice* switch, off by default, and on by default for an envelope added to a MIDI Track *(proposed)*. When it is on, every voice has its own copy, which starts with its note, whatever its trigger is; one that is synced stays with the transport *(proposed)*. A follower is never per voice.
+- **VOX-2** Each note's own *velocity* (unipolar), *pitch* (bipolar: 0 at note 60, ±1 five octaves away) and a *random value* drawn when it starts (bipolar) are per-voice Sources of every MIDI Track *(proposed)*. A copy of what they move hears the notes of the MIDI Track it is on *(proposed)*.
 - **VOX-3** Per-voice modulation reaches, voice by voice:
   - parameters that a CLAP plugin marks as able to be modulated per note;
   - the pitch of a voice of the pitch and gate device ([CV-17](../m1/07-cv-and-sync.md));
   - settings of another per-voice Modulator on the same track, and the strength of an Amount from one.
-- **VOX-4** Every other Destination has one value for all notes. A per-voice Source that drives one is heard there through the most recent note, and the mapping is marked *mono* ([ADR 0010](../../adr/0010-modulation-offset-and-range.md)). When that note ends, the modulation follows it to the end of its release and then goes back to the most recent note still held, moving over in a few milliseconds. With no note it stays at its last value *(proposed)*.
+- **VOX-4** Every other Destination has one value for all notes. A per-voice Source that drives one is heard there through the most recent note, and the mapping is marked *mono* ([ADR 0010](../../adr/0010-modulation-offset-and-range.md)). When that note ends, the modulation follows it to the end of its release and then goes back to the most recent note still held, moving over in a few milliseconds. With no note it stays at its last value *(proposed)*. A new note is moved over to in the same few milliseconds where another is heard, and at once where none is *(proposed)*.
 - **VOX-5** A mapping says before and after it is made whether it works per voice or mono.
 - **VOX-6** A Destination may have per-voice and ordinary Offsets at once: each voice's value is the Base Value plus the ordinary Offsets plus its own, clamped ([MOD-1](../m1/09-modulation.md)). A per-voice Range mapping on a per-voice Destination is sent as the distance from the control's value *(proposed)*.
 - **VOX-7** A voice ends when the plugin says it has, if its format can say so; otherwise, when the last per-voice envelope started with it has finished its release, and at the latest 30 s after its note-off *(proposed)*.

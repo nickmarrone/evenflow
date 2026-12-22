@@ -16,6 +16,7 @@
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
@@ -104,6 +105,8 @@ struct NoteOutputs {
     std::span<const TrackInstrument> instruments;
     std::span<const TrackVoices> pitch_gates;
     NoteTape* tape = nullptr;
+    // The track's voices, for the per-voice Sources (VOX-1), if any hears them.
+    NoteVoices* voices = nullptr;
 };
 
 enum class NoteSource : std::uint8_t { clips, preview, input };

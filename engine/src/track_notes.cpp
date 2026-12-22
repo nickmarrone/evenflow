@@ -88,6 +88,11 @@ void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t vel
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] | bit_of(source));
     if (!send_on(pitch, velocity, frame, out)) {
         played_by_[pitch] = 0; // left out whole: its end goes nowhere either
+        if (out.voices != nullptr) {
+            out.voices->end_pitch(pitch, frame);
+        }
+    } else if (out.voices != nullptr) {
+        out.voices->note_on(bit_of(source), pitch, velocity, frame);
     }
 }
 
@@ -98,6 +103,9 @@ void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t f
         return;
     }
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] & ~bit_of(source));
+    if (out.voices != nullptr) {
+        out.voices->note_off(bit_of(source), pitch, frame);
+    }
     if (played_by_[pitch] == 0) {
         send_off(pitch, frame, out);
     }
@@ -117,6 +125,9 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
             played_by_[pitch] = 0;
             send_off(pitch, 0, out);
         }
+    }
+    if (out.voices != nullptr) {
+        out.voices->end_all(0);
     }
 }
 
