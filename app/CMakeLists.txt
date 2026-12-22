@@ -2,7 +2,7 @@
 # (ADR 0004). The app is the only place JUCE may be used, never the engine.
 
 # ---- UI models ------------------------------------------------------------
-# What the widgets present: control conventions and the status area's state.
+# What the widgets present: control conventions and the status bar's state.
 # JUCE-free and GUI-free, so it builds and is tested on every platform.
 add_library(evenflow_app_ui
     ui/src/audio_session.cpp
@@ -176,7 +176,8 @@ if(EVENFLOW_WITH_JACK)
         src/meter_bar.cpp
         src/mixer_view.cpp
         src/modulation_view.cpp
-        src/status_area.cpp
+        src/problem_list.cpp
+        src/status_bar.cpp
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp

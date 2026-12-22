@@ -553,7 +553,7 @@ public:
     }
 
     // Asks the audio thread to post one ProblemKind::test problem, to check the
-    // path from the engine to the status area. Any thread, real-time safe.
+    // path from the engine to the status bar. Any thread, real-time safe.
     void request_test_problem() noexcept
     {
         test_problem_requested_.store(true, std::memory_order_release);

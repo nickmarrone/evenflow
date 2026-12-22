@@ -50,6 +50,18 @@ public:
     }
     [[nodiscard]] const Shown& mark() const noexcept { return mark_; }
 
+    // The size of its value's text, for a number that is shown large. The unit stays small.
+    void set_text_points(float points)
+    {
+        text_points_ = points;
+        lookAndFeelChanged(); // makes the text box again
+    }
+    [[nodiscard]] float text_points() const noexcept { return text_points_; }
+
+    // One notch of the wheel changes the value by this much, a tenth of it with Shift held,
+    // and not by a part of the range.
+    void set_wheel_step(double step) { wheel_step_ = step; }
+
     // The drag going on, made when it started; none when the value comes from
     // a typed value, a reset or the keyboard, each of which is a step of its own.
     [[nodiscard]] Gesture gesture() const noexcept { return gesture_; }
@@ -82,6 +94,8 @@ private:
     Shown mark_;
     Gesture gesture_;
     FineDrag drag_;
+    float text_points_ = look::usual_text;
+    double wheel_step_ = 0.0;
 };
 
 } // namespace evenflow::app

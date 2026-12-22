@@ -46,6 +46,47 @@ void MediaLinkActions::timerCallback()
     }
 }
 
+// A menu can outlive this object (the Project is replaced under it): an item then does
+// nothing.
+std::function<void()> MediaLinkActions::when_here(std::function<void()> action) const
+{
+    return [alive = std::weak_ptr<bool>(alive_), action = std::move(action)] {
+        if (const auto still = alive.lock(); still && *still) {
+            action();
+        }
+    };
+}
+
+void MediaLinkActions::add_candidates(juce::PopupMenu& menu, const MediaRelinkModel::Choice& choice)
+{
+    for (const std::filesystem::path& file : choice.candidates) {
+        // By path, not by place in the list: the list can change while the menu is open.
+        menu.addItem(juce::String(engine::utf8(file)),
+                     when_here([this, missing_file = choice.missing, file] {
+                         say_(model_.link(missing_file, file));
+                         changed_();
+                     }));
+    }
+}
+
+void MediaLinkActions::link(const std::filesystem::path& missing, juce::Component& from)
+{
+    for (const auto& choice : model_.choices()) {
+        if (choice.missing == missing) {
+            juce::PopupMenu menu;
+            add_candidates(menu, choice);
+            menu.addSeparator();
+            menu.addItem("Another file...", when_here([this, missing] { choose_file(missing); }));
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&from));
+            return;
+        }
+    }
+    choose_file(missing);
+}
+
+bool MediaLinkActions::searching() const { return model_.searching(); }
+void MediaLinkActions::stop_searching() { model_.cancel_search(); }
+
 void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
 {
     const auto missing = model_.missing();
@@ -53,37 +94,20 @@ void MediaLinkActions::add_menu_items(juce::PopupMenu& menu)
         return;
     }
     menu.addSeparator();
-    // A menu can outlive this object (the Project is replaced under it): an
-    // item then does nothing.
-    const auto act = [alive = std::weak_ptr<bool>(alive_)](std::function<void()> action) {
-        return [alive, action = std::move(action)] {
-            if (const auto still = alive.lock(); still && *still) {
-                action();
-            }
-        };
-    };
     for (std::size_t n = 0; n < missing.size() && n < most_files_listed; ++n) {
         const std::filesystem::path file = missing[n].file;
         menu.addItem(juce::String("Link \"" + name_of(file) + "\"..."),
-                     act([this, file] { choose_file(file); }));
+                     when_here([this, file] { choose_file(file); }));
     }
     if (model_.searching()) {
-        menu.addItem("Stop searching for missing media", act([this] { model_.cancel_search(); }));
+        menu.addItem("Stop searching for missing media", when_here([this] { model_.cancel_search(); }));
     } else if (!missing.empty()) {
-        menu.addItem("Search a folder for missing media...", act([this] { search_folder(); }));
+        menu.addItem("Search a folder for missing media...", when_here([this] { search_folder(); }));
     }
     for (std::size_t n = 0; n < model_.choices().size(); ++n) {
         const auto& choice = model_.choices()[n];
         juce::PopupMenu candidates;
-        for (std::size_t c = 0; c < choice.candidates.size(); ++c) {
-            // By path, not by place in the list: the list can change while the
-            // menu is open.
-            candidates.addItem(juce::String(engine::utf8(choice.candidates[c])),
-                               act([this, missing_file = choice.missing, file = choice.candidates[c]] {
-                                   say_(model_.link(missing_file, file));
-                                   changed_();
-                               }));
-        }
+        add_candidates(candidates, choice);
         menu.addSubMenu(juce::String("Choose a file for \"" + name_of(choice.missing) + "\" ("
                                 + std::to_string(choice.candidates.size())
                                 + (choice.candidates.size() == 1 ? " match)" : " matches)")),

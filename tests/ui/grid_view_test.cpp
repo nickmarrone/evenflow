@@ -321,7 +321,9 @@ TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui
     app.pick({"Delete Scene"});
     app.wait_for({"Grid", "scene:3"});
 
-    // A new one comes last and is scrolled to.
+    // A new one comes last and is scrolled to, where there is no room for all.
+    app.resize_window("Untitled - Evenflow", {1280, 720});
+    app.wait_until({"Grid"}, "is low", [](const Part& part) { return part.height < 300; });
     app.click({"Grid", "Add..."});
     app.pick({"Add Scene"});
     app.wait_gone({"Grid", "scene:1  Verse"});
@@ -376,7 +378,7 @@ TEST_CASE("Clips are made, renamed, coloured, moved, copied and deleted", "[ui][
     CHECK(clip_in(app, "MIDI 1, 1") == "Low");
     // Not to a track of the other kind, and it says so.
     app.drag_to({"Grid", "slot:MIDI 1, 2"}, {"Grid", "slot:Audio 1, 2"});
-    app.wait_until({"Grid", "label:Message"}, "says why",
+    app.wait_until({"Status bar", "Message"}, "says why",
                    [](const Part& part) { return !part.value.empty(); });
     CHECK(clip_in(app, "MIDI 1, 2") == "Low");
     CHECK(clip_in(app, "Audio 1, 2").empty());
@@ -428,7 +430,7 @@ TEST_CASE("Files are imported into Slots", "[ui][AUD-1][MID-1]")
     // What cannot be read says why, and leaves the Slot as it is.
     evenflow::test::write_file(app.home() / "noise.wav", evenflow::test::Bytes{1, 2, 3});
     app.drop_file(app.home() / "noise.wav", {"Grid", "slot:Audio 1, 4"});
-    app.wait_until({"Grid", "label:Message"}, "says why",
+    app.wait_until({"Status bar", "Message"}, "says why",
                    [](const Part& part) { return !part.value.empty(); });
     CHECK(clip_in(app, "Audio 1, 4").empty());
 }
@@ -681,6 +683,8 @@ TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-1]")
     CHECK_FALSE(app.shows({"Grid", "track:Audio 9"}));
     // The mixer's strips stay under their tracks.
     CHECK(app.shows({"Mixer", "Audio 1 volume"}));
+    app.resize_window("Untitled - Evenflow", {1280, 720});
+    app.wait_until({"Grid"}, "is low", [](const Part& part) { return part.height < 300; });
     app.scroll({"Grid", "slot:Audio 1, 1"}, -20);
     app.wait_gone({"Grid", "scene:1"});
     app.scroll({"Grid", "slot:Audio 1, 8"}, 20);

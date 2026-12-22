@@ -33,7 +33,6 @@ constexpr int fold_width = 20;
 constexpr int name_height = 24;
 constexpr int stop_height = 26;
 constexpr int header_height = header_top + name_height + layout::gap + stop_height + layout::gap;
-constexpr int message_height = 24;
 // A Slot's or Scene's left edge launches it when pressed (GRID-4); the rest of
 // it selects and starts a drag.
 constexpr int launch_zone = 28;
@@ -758,9 +757,6 @@ GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shar
     addChildComponent(hbar_);
     addChildComponent(vbar_);
 
-    message_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
-    message_.setTitle("Message");
-    addAndMakeVisible(message_);
 
     setWantsKeyboardFocus(true);
     shared_.add(*this);
@@ -869,7 +865,7 @@ void GridView::resized()
 void GridView::update_layout()
 {
     const int view_w = view_width();
-    const int body_h = std::max(0, getHeight() - header_height - layout::scrollbar_width - message_height);
+    const int body_h = std::max(0, getHeight() - header_height - layout::scrollbar_width);
     header_clip_.setBounds(0, 0, view_w, header_height);
     body_clip_.setBounds(0, header_height, view_w, body_h);
     scene_clip_.setBounds(view_w + layout::margin, header_height, layout::column_width, body_h);
@@ -878,7 +874,6 @@ void GridView::update_layout()
     hbar_.setBounds(0, header_height + body_h, view_w, layout::scrollbar_width);
     vbar_.setBounds(getWidth() - layout::scrollbar_width - 1, header_height,
                     layout::scrollbar_width, body_h);
-    message_.setBounds(getLocalBounds().reduced(layout::margin, 0).removeFromBottom(message_height));
 
     const int content_w = layout::content_width(tracks_.size());
     const int content_h = layout::content_height(scenes_.size());
@@ -1685,7 +1680,9 @@ void GridView::focusLost(FocusChangeType)
 
 void GridView::show_message(const std::string& message)
 {
-    message_.setText(juce::String(message), juce::dontSendNotification);
+    if (on_message) {
+        on_message(message);
+    }
 }
 
 // ---- Renaming ---------------------------------------------------------------------

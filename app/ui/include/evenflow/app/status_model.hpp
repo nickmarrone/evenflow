@@ -16,9 +16,9 @@
 
 namespace evenflow::app {
 
-// What the status area shows (UI-22): the problems that need the user, in the
+// What the status bar shows (UI-22): the problems that need the user, in the
 // order they first happened, each in words. A problem that happens again is
-// not listed twice but counted. Nothing here opens a dialog: the status area
+// not listed twice but counted. Nothing here opens a dialog: the status bar
 // only displays this list, so nothing interrupts playback. There is one for as
 // long as the app runs: whoever finds a problem reports it here, whether or not
 // anything shows it yet (Upkeep does so for the engine and the Project).
@@ -128,7 +128,7 @@ public:
     // Changes whenever entries() does, so a view knows when to draw it again.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
 
-    // One line for the status area's collapsed state: "No problems", the
+    // One line for the status bar's collapsed state: "No problems", the
     // message of the only problem, or how many there are.
     [[nodiscard]] std::string summary() const;
 

@@ -4,6 +4,7 @@
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
+#include <evenflow/app/status_text.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
 #include <algorithm>
@@ -17,28 +18,16 @@ namespace {
 
 constexpr int refreshes_per_second = 30;
 
-juce::String format_position(engine::Tick tick, const engine::Meter& meter)
-{
-    const auto position = engine::bar_beat_tick(tick, meter);
-    return juce::String(position.bar) + "." + juce::String(position.beat) + "."
-           + juce::String(position.tick).paddedLeft('0', 5);
-}
-
-juce::String format_dropouts(std::uint64_t count)
-{
-    return "Dropouts " + juce::String(static_cast<juce::int64>(count));
-}
-
-juce::String format_cpu_load(double load)
-{
-    return "CPU " + juce::String(juce::roundToInt(load * 100.0)) + "%";
-}
+// The menus' names have this much room (AppLookAndFeel).
+constexpr float menu_name_room = 18.0F;
+constexpr float large_number = 24.0F; // points, for the position and the tempo
 
 } // namespace
 
-TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid)
+TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, GridModel& grid,
+                           juce::MenuBarModel& menu)
     : engine_(engine), session_(session), project_(session.project()), grid_(grid),
-      transport_(engine.transport()), performance_(engine.performance()),
+      transport_(engine.transport()), menus_(&menu),
       tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
               .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
               .default_value = engine::Tempo{}.bpm(),
@@ -60,39 +49,34 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     stop_.onClick = [this] { (void)transport_.stop(); };
     addAndMakeVisible(play_);
     addAndMakeVisible(stop_);
-    // Red, so that nobody takes it for Stop.
-    stop_all_sound_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::stop_all));
     stop_all_sound_.setTooltip("Silences everything at once: clips, notes, effects and plugins");
     stop_all_sound_.onClick = [this] { grid_.stop_all_sound(); };
     addAndMakeVisible(stop_all_sound_);
 
     // The figures of the typeface all have one width.
-    position_.setFont(parts::font(18.0F, parts::Weight::semi_bold));
-    position_.setJustificationType(juce::Justification::centred);
-    position_.setTooltip("Position: bar.beat.tick");
+    position_.setFont(parts::font(large_number, parts::Weight::bold));
+    position_.setJustificationType(juce::Justification::centredLeft);
+    position_.setBorderSize({0, 0, 0, 0});
+    position_.setTooltip("Position: bar.beat.sixteenth");
     position_.setTitle("Position");
     addAndMakeVisible(position_);
 
-    dropouts_.setJustificationType(juce::Justification::centredRight);
-    dropouts_.setTooltip("Buffers that missed their deadline");
-    dropouts_.setTitle("Dropouts");
-    addAndMakeVisible(dropouts_);
-    cpu_.setJustificationType(juce::Justification::centredRight);
-    cpu_.setTooltip("CPU load: time used over time available per buffer");
-    cpu_.setTitle("CPU load");
-    addAndMakeVisible(cpu_);
+    addAndMakeVisible(menus_);
+    for (juce::Label* const caption : {&signature_caption_, &quantization_caption_,
+                                       &metronome_caption_, &next_actions_caption_}) {
+        caption->setFont(parts::font(look::smallest_text));
+        caption->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+        caption->setBorderSize({0, 0, 0, 0});
+        addAndMakeVisible(*caption);
+    }
 
-    tempo_caption_.setText("Tempo", juce::dontSendNotification);
-    tempo_caption_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(tempo_caption_);
-
-    // 20 to 999 BPM in steps of 0.01 (TR-4): type a value, or drag up and
-    // down on the buttons.
-    tempo_.setSliderStyle(juce::Slider::IncDecButtons);
-    tempo_.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
+    // 20 to 999 BPM in steps of 0.01 (TR-4): a click types a value, a drag up or down and
+    // the wheel change it.
+    tempo_.setSliderStyle(juce::Slider::LinearBarVertical);
+    tempo_.set_text_points(large_number);
+    tempo_.set_wheel_step(1.0);
     tempo_.setRange(engine::Tempo::min_hundredths_of_bpm / 100.0,
                     engine::Tempo::max_hundredths_of_bpm / 100.0, 0.01);
-    tempo_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 110, 28);
     // The Project keeps the tempo, to save it; the Transport plays it.
     tempo_.setValue(project_.tempo().bpm(), juce::dontSendNotification);
     tempo_.onValueChange = [this] {
@@ -102,22 +86,24 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     };
     tempo_.setTitle("Tempo");
     addAndMakeVisible(tempo_);
+    clock_.setTitle("Tempo source");
+    clock_.setFont(parts::font(look::smallest_text));
+    clock_.setBorderSize({0, 0, 0, 0});
+    clock_.setInterceptsMouseClicks(false, false);
+    addChildComponent(clock_);
 
     // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
-    signature_caption_.setText("Signature", juce::dontSendNotification);
-    signature_caption_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(signature_caption_);
-    numerator_.setSliderStyle(juce::Slider::IncDecButtons);
-    numerator_.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
+    numerator_.setSliderStyle(juce::Slider::LinearBarVertical);
+    numerator_.set_wheel_step(1.0);
     numerator_.setRange(engine::TimeSignature::min_numerator, engine::TimeSignature::max_numerator,
                         1.0);
-    numerator_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 36, 28);
     numerator_.setValue(project_.time_signature().numerator, juce::dontSendNotification);
     numerator_.onValueChange = [this] { change_time_signature(); };
     numerator_.setTitle("Beats in a bar");
     addAndMakeVisible(numerator_);
     over_.setText("/", juce::dontSendNotification);
     over_.setJustificationType(juce::Justification::centred);
+    over_.setBorderSize({0, 0, 0, 0});
     addAndMakeVisible(over_);
     for (const int denominator : {1, 2, 4, 8, 16}) {
         denominator_.addItem(juce::String(denominator), denominator);
@@ -128,12 +114,12 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     addAndMakeVisible(denominator_);
 
     // Metronome (TR-7): on or off, and its own volume.
-    metronome_.setToggleState(engine_.metronome().enabled(), juce::dontSendNotification);
+    metronome_.show(engine_.metronome().enabled());
     metronome_.onClick = [this] { engine_.metronome().set_enabled(metronome_.getToggleState()); };
     addAndMakeVisible(metronome_);
     metronome_volume_.setSliderStyle(juce::Slider::LinearHorizontal);
     metronome_volume_.setRange(0.0, 100.0, 1.0);
-    metronome_volume_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 28);
+    metronome_volume_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 42, 24);
     metronome_volume_.setValue(engine_.metronome().volume() * 100.0, juce::dontSendNotification);
     metronome_volume_.setTooltip("Metronome volume");
     metronome_volume_.onValueChange = [this] {
@@ -144,9 +130,6 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
 
     // The global launch quantization (TR-10); clips follow it unless given
     // their own (TR-11).
-    quantization_caption_.setText("Launch", juce::dontSendNotification);
-    quantization_caption_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(quantization_caption_);
     quantizations_ = launch_quantization_choices();
     for (std::size_t i = 0; i < quantizations_.size(); ++i) {
         const std::string name = launch_quantization_name(quantizations_[i]);
@@ -162,7 +145,6 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     };
     quantization_.setTitle("Launch quantization");
     addAndMakeVisible(quantization_);
-    next_actions_.setTitle("Next Actions");
     next_actions_.setTooltip("Whether clips do their Next Actions");
     next_actions_.onClick = [this] { grid_.set_next_actions(next_actions_.getToggleState()); };
     addAndMakeVisible(next_actions_);
@@ -183,27 +165,45 @@ void TransportBar::paint(juce::Graphics& g)
 
 void TransportBar::resized()
 {
-    // All of it fits the window at its default width.
-    auto area = getLocalBounds().reduced(8, 6);
-    play_.setBounds(area.removeFromLeft(50));
-    area.removeFromLeft(6);
-    stop_.setBounds(area.removeFromLeft(50));
-    area.removeFromLeft(6);
-    stop_all_sound_.setBounds(area.removeFromLeft(62));
-    position_.setBounds(area.removeFromLeft(114));
-    quantization_caption_.setBounds(area.removeFromLeft(48));
-    quantization_.setBounds(area.removeFromLeft(112).reduced(0, 4));
-    next_actions_.setBounds(area.removeFromLeft(56));
-    cpu_.setBounds(area.removeFromRight(72));
-    dropouts_.setBounds(area.removeFromRight(88));
-    tempo_.setBounds(area.removeFromRight(142));
-    tempo_caption_.setBounds(area.removeFromRight(66));
-    metronome_volume_.setBounds(area.removeFromRight(80));
-    metronome_.setBounds(area.removeFromRight(94));
-    denominator_.setBounds(area.removeFromRight(54));
-    over_.setBounds(area.removeFromRight(14));
-    numerator_.setBounds(area.removeFromRight(86));
-    signature_caption_.setBounds(area.removeFromRight(66));
+    // Fixed widths, from the left: at the least window size there is still room at the
+    // right for the layout, Patch view and Lock (UI-56).
+    auto area = getLocalBounds().withTrimmedLeft(4);
+    const auto place = [&area](juce::Component& part, int width, int space) {
+        part.setBounds(area.removeFromLeft(width).withSizeKeepingCentre(width, 36));
+        area.removeFromLeft(space);
+    };
+    // The menus' names have room on both sides.
+    float names = 0.0F;
+    for (const auto& name : menus_.getModel()->getMenuBarNames()) {
+        names += parts::width_of(name, parts::font()) + menu_name_room;
+    }
+    menus_.setBounds(area.removeFromLeft(juce::roundToInt(names)).withSizeKeepingCentre(
+        juce::roundToInt(names), 28));
+    area.removeFromLeft(4);
+    place(play_, 46, 4);
+    place(stop_, 46, 10);
+    place(stop_all_sound_, 92, 12);
+    place(position_, 104, 8);
+    place(tempo_, 138, 12);
+    clock_.setBounds(tempo_.getRight() - 48, tempo_.getY() + 2, 60, 14);
+
+    // A setting under its caption.
+    const auto settings = [&area](juce::Label& caption, int width) {
+        auto place_of = area.removeFromLeft(width);
+        area.removeFromLeft(8);
+        caption.setBounds(place_of.removeFromTop(20).withTrimmedTop(5));
+        return place_of.withHeight(24);
+    };
+    auto signature = settings(signature_caption_, 84);
+    numerator_.setBounds(signature.removeFromLeft(30));
+    over_.setBounds(signature.removeFromLeft(10));
+    denominator_.setBounds(signature);
+    quantization_.setBounds(settings(quantization_caption_, 92));
+    auto metronome = settings(metronome_caption_, 128);
+    metronome_.setBounds(metronome.removeFromLeft(36));
+    metronome.removeFromLeft(4);
+    metronome_volume_.setBounds(metronome);
+    next_actions_.setBounds(settings(next_actions_caption_, 72).withWidth(58));
 }
 
 void TransportBar::timerCallback()
@@ -215,10 +215,7 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
-    position_.setText(format_position(state.tick, state.meter),
-                      juce::dontSendNotification);
-    dropouts_.setText(format_dropouts(performance_.dropouts()), juce::dontSendNotification);
-    cpu_.setText(format_cpu_load(performance_.cpu_load()), juce::dontSendNotification);
+    position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);
 
     // An undo or a redo can change the tempo and the time signature under the
     // bar: show the Project's, unless the user is changing them.
@@ -232,13 +229,9 @@ void TransportBar::show_state()
     }
     // Where the tempo is, it shows that it is not the clock's any more (SYNC-13).
     const bool lost = follows_clock_ && state.clock_lost;
-    tempo_caption_.setText(lost             ? "Clock lost"
-                           : follows_clock_ ? "Clock"
-                                            : "Tempo",
-                           juce::dontSendNotification);
-    tempo_caption_.setColour(juce::Label::textColourId,
-                             lost ? parts::to_juce(look::warning)
-                                  : getLookAndFeel().findColour(juce::Label::textColourId));
+    clock_.setVisible(follows_clock_);
+    clock_.setText(lost ? "Clock lost" : "Clock", juce::dontSendNotification);
+    clock_.setColour(juce::Label::textColourId, parts::to_juce(lost ? look::warning : look::ink));
     // The clock's tempo is not the Project's (SYNC-10).
     const double bpm = (follows_clock_ ? state.tempo : project_.tempo()).bpm();
     tempo_.follow(bpm);
@@ -247,7 +240,7 @@ void TransportBar::show_state()
     denominator_.follow(signature.denominator);
     const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
     quantization_.follow(static_cast<int>(chosen - quantizations_.begin()) + 1);
-    next_actions_.setToggleState(grid_.next_actions(), juce::dontSendNotification);
+    next_actions_.show(grid_.next_actions());
 }
 
 void TransportBar::change_time_signature()

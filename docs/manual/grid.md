@@ -146,6 +146,6 @@ To make one:
 | Copy it into the next empty Slot below | Select it and press Ctrl+D |
 | Delete it | Select it and press Delete |
 
-The line under the Grid says why something could not be done, such as a file that cannot be read.
+The status bar says why something could not be done, such as a file that cannot be read.
 
 If the Grid is larger than its part of the window, the wheel moves up and down, and Shift with the wheel moves sideways. The mixer moves with it.

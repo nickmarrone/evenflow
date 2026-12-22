@@ -9,7 +9,7 @@
 namespace evenflow::app {
 
 // Something a view draws itself, with no component for it: a Slot, a note, a
-// line of the status area.
+// line of the status bar.
 struct PaintedPart {
     juce::String role; // what it is, such as "slot"
     juce::String name; // what the user would call it

@@ -14,9 +14,9 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-53 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-54 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-55 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
-| UI-56 | Not built yet: #362 |
-| UI-57 | Not built yet: #362 |
-| UI-58 | Not built yet: #362 |
+| UI-56 | `app/status_text_test.cpp`, `ui/main_window_test.cpp`. The layout, *Patch view* and *Lock* come with their tickets |
+| UI-57 | `app/project_session_test.cpp`, `app/status_model_test.cpp`, `app/status_text_test.cpp`, `ui/main_window_test.cpp`, `ui/status_bar_test.cpp` |
+| UI-58 | `app/status_model_test.cpp`, `ui/status_bar_test.cpp` |
 | UI-59 | Not built yet: #369 |
 | UI-60 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; that no text is smaller, and which colours there are: `app/window_look_test.cpp` |
 | UI-61 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; by eye |
@@ -90,6 +90,6 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | TEST-12 | Not built yet: #377 |
 | 24 | Not built yet: #377 |
 | 25 | Not built yet: #377 |
-| 26 | Not built yet: #362 |
+| 26 | `ui/status_bar_test.cpp` |
 | 27 | Not built yet: #374 |
 | 28 | Not built yet: #369 |

@@ -23,7 +23,8 @@
 #include "settings_folder.hpp"
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
-#include "status_area.hpp"
+#include "problem_list.hpp"
+#include "status_bar.hpp"
 #include "transport_bar.hpp"
 #include "typing.hpp"
 #include "look_and_feel.hpp"
@@ -96,59 +97,20 @@ std::string no_screen_message()
            + ". Start Evenflow from a terminal of the desktop, or set both as they are there.";
 }
 
-// One line saying whether audio is running, and the button for the settings.
-class StatusView final : public juce::Component {
-public:
-    explicit StatusView(const juce::String& status)
-    {
-        line_.setTitle("State");
-        line_.setFont(parts::font(look::usual_text));
-        line_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
-        set_status(status);
-        addAndMakeVisible(line_);
-        addAndMakeVisible(settings_);
-    }
-
-    void set_status(const juce::String& status)
-    {
-        line_.setText(status, juce::dontSendNotification);
-    }
-
-    juce::TextButton& settings_button() { return settings_; }
-
-    void resized() override
-    {
-        auto area = getLocalBounds();
-        settings_.setBounds(area.removeFromRight(160).reduced(2));
-        line_.setBounds(area);
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        g.fillAll(parts::to_juce(look::ground));
-    }
-
-private:
-    juce::Label line_;
-    juce::TextButton settings_{"Settings..."};
-};
-
 // The window's content (UI-50): the transport bar at the top, the Grid with the mixer
 // strips under it, the lower area, the left panel beside them, and the status bar with
 // the problems (UI-22) and whether audio runs.
 class MainView final : public juce::Component, private juce::FocusChangeListener {
 public:
-    // Beside the state of the audio in the status bar.
-    static constexpr int audio_status_width = 560;
-
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, PluginEditorsModel& editors, PresetsModel& presets,
              const PluginCatalog& plugins, AudioController& audio,
-             juce::KeyListener& keys, std::function<void()> show_settings, FrameChoices& choices,
+             juce::KeyListener& keys, juce::MenuBarModel& menus,
+             std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices)
         : choices_(choices), keep_choices_(std::move(keep_choices)),
-          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
+          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
@@ -158,7 +120,7 @@ public:
           clip_(clips, notes), scene_(session.grid()),
           detail_(grid, chain_, modulation_, clip_, scene_, modulation_model_),
           left_(modulation_model_),
-          mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
+          mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
@@ -173,8 +135,8 @@ public:
             [&presets](const std::string& kind) { return presets.default_for(kind); });
         modulation_model_.set_open_stacks([&chain] { return chain.open_stacks(); });
         clip_.setTitle("Clip");
-        status_.setTitle("Audio status");
-        problems_.setTitle("Problems");
+        status_.setTitle("Status bar");
+        problems_.setTitle("Problem list");
         detail_.setTitle("Lower area");
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");
@@ -184,11 +146,12 @@ public:
         addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
-        addAndMakeVisible(problems_);
-        status_.settings_button().onClick = std::move(show_settings);
-        audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
+        addChildComponent(problems_);
+        status_.on_settings = show_settings;
+        status_.show_audio(audio_.runs_on());
+        audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
         // Missing media (AUD-50, UI-22): the same actions from the Grid's
-        // menus, the clip area and the status area.
+        // menus, the clip area and the status bar.
         grid_.add_media_items = [this](juce::PopupMenu& menu) { media_.add_menu_items(menu); };
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
@@ -214,14 +177,40 @@ public:
         };
         detail_.on_fill = [this] { fill_or_restore(); };
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
-        problems_.on_media_clicked = [this] {
-            juce::PopupMenu menu;
-            media_.add_menu_items(menu);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&problems_));
+        grid_.on_message = [this](const std::string& message) { status_.show_message(message); };
+        status_.on_problems = [this] {
+            if (problems_.isVisible()) {
+                problems_.close();
+            } else {
+                problems_.open();
+            }
         };
-        // Plugins that crashed (PLG-12): reloaded together here, one by one on
-        // their track's chain.
-        problems_.on_crash_clicked = [&session] { (void)session.reload_crashed_plugins(); };
+        problems_.on_resize = [this] { place_problems(); };
+        problems_.is_searching = [this] { return media_.searching(); };
+        problems_.on_act = [this, &session, show_settings](StatusModel::Action action,
+                                                           const StatusModel::Entry& entry,
+                                                           juce::Component& from) {
+            switch (action) {
+            case StatusModel::Action::reload:
+                // All that crashed (PLG-12); one by one on their track's chain.
+                (void)session.reload_crashed_plugins();
+                break;
+            case StatusModel::Action::search_folder:
+                if (media_.searching()) {
+                    media_.stop_searching();
+                } else {
+                    media_.search_folder();
+                }
+                break;
+            case StatusModel::Action::link_file:
+                if (const auto file = StatusModel::missing_file(entry, session.project())) {
+                    media_.link(*file, from);
+                }
+                break;
+            case StatusModel::Action::settings: show_settings(); break;
+            case StatusModel::Action::reset: break; // the list does that itself
+            }
+        };
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
@@ -321,10 +310,20 @@ public:
         place(grid_, now.grid);
         place(mixer_, now.strips);
         place(detail_, now.lower);
-        auto status = juce::Rectangle<int>(now.status.x, now.status.y, now.status.width,
-                                           now.status.height);
-        status_.setBounds(status.removeFromRight(audio_status_width).withHeight(30));
-        problems_.setBounds(status);
+        place(status_, now.status);
+        place_problems();
+    }
+
+    // Over the lower left, as high as it needs to be, up to the transport bar.
+    void place_problems()
+    {
+        const Frame now = frame();
+        const int margin = 8;
+        const int width = std::min(ProblemList::widest, getWidth() - 2 * margin);
+        problems_.setSize(width, problems_.getHeight()); // which its rows' heights go by
+        const int room = now.status.y - now.transport.bottom() - 2 * margin;
+        const int height = std::min(problems_.wanted_height(), std::max(0, room));
+        problems_.setBounds(margin, now.status.y - 2 - height, width, height);
     }
 
 private:
@@ -403,8 +402,8 @@ private:
     DetailArea detail_; // shows the four above
     LeftPanel left_;
     MixerView mixer_;
-    StatusView status_;
-    StatusArea problems_;
+    StatusBar status_;
+    ProblemList problems_;
     MediaLinkActions media_;
 };
 
@@ -517,12 +516,11 @@ public:
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
-          keys_(*commands.getKeyMappings()),
+          keys_(*commands.getKeyMappings()), menu_(menu),
           show_settings_(std::move(show_settings)), choices_(choices),
           keep_choices_(std::move(keep_choices))
     {
         setUsingNativeTitleBar(true);
-        setMenuBar(&menu);
         addKeyListener(&keys_);
         show_project();
         setResizable(true, true);
@@ -538,7 +536,6 @@ public:
         setVisible(true);
     }
 
-    ~MainWindow() override { setMenuBar(nullptr); }
 
     MainWindow(const MainWindow&) = delete;
     MainWindow& operator=(const MainWindow&) = delete;
@@ -558,7 +555,7 @@ public:
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
                                      presets_,
                                      plugins_, audio_,
-                                     keys_, show_settings_, choices_, keep_choices_),
+                                     keys_, menu_, show_settings_, choices_, keep_choices_),
                         false);
         show_title();
     }
@@ -604,6 +601,7 @@ private:
     const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
+    juce::MenuBarModel& menu_;
     std::function<void()> show_settings_;
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
@@ -1655,7 +1653,7 @@ private:
     bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
-    // What the status area shows, kept for the life of the app (UI-22).
+    // What the status bar shows, kept for the life of the app (UI-22).
     StatusModel status_;
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;

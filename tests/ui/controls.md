@@ -15,7 +15,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Audio status`, `Problems` | The window has its parts where the spec says |
+| `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
 | `Chain`, `Modulation`, `Clip`, `Scene` | The lower area shows what is selected |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
@@ -63,11 +63,11 @@ says "None:" and why.
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
+| `Tempo source` | A MIDI port's switches and offset are set |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
-| `Next Actions` (`Next`) | A clip's Next Action is set and carried out |
+| `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
-| `Dropouts`, `CPU load` | The window has its parts where the spec says |
 
 ## The Grid (`grid_view`)
 
@@ -253,20 +253,30 @@ says "None:" and why.
 | --- | --- |
 | The steps, and `Note` | The history list jumps to any step |
 
-## The status area (`status_area`)
+## The status bar (`status_bar`)
 
 | Control | Test |
 | --- | --- |
-| A click, or a right-click, dismisses a message | A message is dismissed with a click |
-| The wheel, and which messages are shown | The status area scrolls when it lists more than it can show |
-| A click on a plugin's crash | A plugin that crashes is listed and reloaded |
+| `Problems`, `Worst problem` | The list of problems opens when asked, and each is dismissed |
+| `Clock out`, `Dropouts`, `CPU load` (`CPU`), `Saved`, `Audio`, `Settings...` | The status bar says how the app does |
+| `Message` | Missing files are searched for in a folder |
+
+## The list of problems (`problem_list`)
+
+| Control | Test |
+| --- | --- |
+| `Close`, `Dismiss`, `Settings...`, `Heading` | The list of problems opens when asked, and each is dismissed |
+| `Reload` | A plugin that crashes is listed and reloaded |
+| `Search a folder...`, `Link file...` | Missing files are searched for in a folder |
+| `Stop searching` | None: a search of a test's few folders is over before it can be clicked; "A search can be cancelled" tests it without the window |
+| `Reset` | None: a dropout cannot be made to order; "Resetting the dropouts counts them from none again" tests it without the window |
 
 ## Missing media (`media_link_actions`)
 
 | Control | Test |
 | --- | --- |
-| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the status area |
-| `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"` | Missing files are searched for in a folder |
+| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the list of problems |
+| `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"`, `Another file...` | Missing files are searched for in a folder |
 | `Stop searching for missing media` | None: a search of a test's few folders is over before the menu opens; "A search can be cancelled" tests it without the window |
 
 ## Settings: audio (`audio_settings_page`)

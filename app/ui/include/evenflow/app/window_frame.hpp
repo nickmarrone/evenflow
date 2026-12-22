@@ -14,7 +14,7 @@ namespace evenflow::app {
 inline constexpr int frame_least_width = 1280;
 inline constexpr int frame_least_height = 720;
 inline constexpr int frame_transport_height = 52;
-inline constexpr int frame_status_height = 52; // two problems, until #362 lists them
+inline constexpr int frame_status_height = 30;
 inline constexpr int frame_left_open = 244;
 inline constexpr int frame_left_folded = 40;
 inline constexpr int frame_left_folds_below = 1600; // the window's width

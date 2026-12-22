@@ -66,7 +66,7 @@ std::string StatusModel::describe(const engine::Problem& problem)
     const std::string subject = std::to_string(problem.subject);
     switch (problem.kind) {
     case engine::ProblemKind::test:
-        return "Test problem: the status area is working";
+        return "Test problem: the status bar is working";
     case engine::ProblemKind::missing_media:
         return "A clip's file is missing (clip " + subject + ")";
     case engine::ProblemKind::missing_plugin:
