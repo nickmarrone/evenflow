@@ -331,3 +331,72 @@ TEST_CASE("A note ends in the Layer it started in, whatever is added or taken aw
     CHECK(told.rbegin()->second
           == std::vector<Event>{{48000 - 12800, true, 62}, {72000 - 12800, false, 62}});
 }
+
+TEST_CASE("Each note reaches just the Layers whose zones it is in, with the faded velocity",
+          "[engine][STK-20][STK-21][CV-10][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId low = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId high = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    PitchGateDevice voltages;
+    voltages.voices.front() = {.pitch = "Pitch", .gate = "Gate"};
+    const LayerId cv = song.add_layer(stack, voltages);
+    song.project.set_layer_zones(low, {.keys = {.low = 0, .high = 60, .fade_high = 12}});
+    song.project.set_layer_zones(high, {.keys = {.low = 54, .high = 127}});
+    song.project.set_layer_zones(cv, {.keys = {.low = 72, .high = 72}});
+    // Under both, in both, over the first.
+    song.add_note(40, 0, quarter);
+    song.add_note(57, quarter, quarter);
+    song.add_note(72, 2 * quarter, quarter);
+    song.launch();
+    song.run(48000);
+    CHECK(loudest(song.heard[3]) == 0.0f); // the gate
+    song.run(48000);
+    CHECK(loudest(song.heard[3]) == 0.5f);
+    CHECK(problems_of(song.engine).empty());
+
+    const auto told = song.told();
+    REQUIRE(told.size() == 2);
+    CHECK(told.begin()->second
+          == std::vector<Event>{{0, true, 40}, {24000, false, 40}, {24000, true, 57},
+                                {48000, false, 57}});
+    CHECK(told.rbegin()->second
+          == std::vector<Event>{{24000, true, 57}, {48000, false, 57}, {48000, true, 72},
+                                {72000, false, 72}});
+    std::map<std::int64_t, std::vector<long>> velocities;
+    for (const tp::LoggedEvent& event : tp::read_recorder_log(song.log.path())) {
+        if (event.kind == "note_on") {
+            velocities[event.integer("instance")].push_back(
+                std::lround(event.real("velocity") * 127.0));
+        }
+    }
+    CHECK(velocities.begin()->second == std::vector<long>{100, 26}); // 3 of 12 keys up
+    CHECK(velocities.rbegin()->second == std::vector<long>{100, 100});
+}
+
+TEST_CASE("A note ends in the Layer it went to, also after its zones changed",
+          "[engine][STK-23][RT-2][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId first = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId second = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const NoteZones below{.keys = {.low = 0, .high = 63}};
+    const NoteZones above{.keys = {.low = 64, .high = 127}};
+    song.project.set_layer_zones(first, below);
+    song.project.set_layer_zones(second, above);
+    song.add_note(60, 0, quarter);
+    song.add_note(60, 2 * quarter, quarter);
+    song.launch();
+    song.run(6400);
+    song.project.set_layer_zones(first, above);
+    song.project.set_layer_zones(second, below);
+    song.engine.update(song.project);
+    song.run(80000 - 6400);
+
+    const auto told = song.told();
+    REQUIRE(told.size() == 2);
+    CHECK(told.begin()->second == std::vector<Event>{{0, true, 60}, {24000, false, 60}});
+    CHECK(told.rbegin()->second == std::vector<Event>{{48000, true, 60}, {72000, false, 60}});
+}

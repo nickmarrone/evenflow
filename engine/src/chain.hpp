@@ -134,11 +134,12 @@ public:
     void take(PluginOutput output);
     // Whether something is in its Instrument position, playing or not.
     [[nodiscard]] bool has_instrument() const noexcept;
-    // Calls `visit` with the notes on their way to each plugin Instrument that is loaded:
-    // its own, or those in its Layers at any depth (STK-1). Those of one that is switched
+    // Calls `visit` with the notes on their way to each plugin Instrument that is loaded,
+    // its own or those in its Layers at any depth (STK-1), and with the zones of those
+    // Layers, the outermost first (STK-20). Those of one that is switched
     // off are dropped, and the ends owed to it wait.
     template <typename Visit>
-    void for_each_notes(const Visit& visit);
+    void for_each_notes(const Visit& visit, const std::vector<NoteZones>& through = {});
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
@@ -382,6 +383,7 @@ private:
 // A Layer of a Stack (STK-4, STK-10): its chain, and its strip after it.
 struct LayerNode {
     LayerId id{};
+    NoteZones zones; // which notes go to it
     Chain chain;
     DestinationValues::Index volume = 0;
     DestinationValues::Index pan = 0;
@@ -406,15 +408,17 @@ struct LayerNode {
 };
 
 template <typename Visit>
-void Chain::for_each_notes(const Visit& visit)
+void Chain::for_each_notes(const Visit& visit, const std::vector<NoteZones>& through)
 {
     if (notes_ != nullptr) {
-        visit(*notes_);
+        visit(*notes_, through);
     }
     for (Entry& entry : entries_) {
         if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
-                layer->chain.for_each_notes(visit);
+                std::vector<NoteZones> inside = through;
+                inside.push_back(layer->zones);
+                layer->chain.for_each_notes(visit, inside);
             }
         }
     }

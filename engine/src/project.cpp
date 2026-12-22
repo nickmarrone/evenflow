@@ -1428,6 +1428,17 @@ void Project::set_layer_strip(LayerId layer, const MixerStrip& strip)
     changed.strip = strip;
 }
 
+void Project::set_layer_zones(LayerId layer, const NoteZones& zones)
+{
+    Layer& changed = layer_in(layer);
+    Layer probe;
+    probe.zones = zones;
+    StackDevice check = StackDevice::of(stack_of(layer)->role);
+    check.layers.push_back(std::move(probe));
+    check_settings(check);
+    changed.zones = zones;
+}
+
 void Project::drop_loose_amounts()
 {
     const auto loose = [this](const ModulationAmount& amount) {

@@ -219,3 +219,51 @@ TEST_CASE("A document from before there were Instrument Stacks opens", "[engine]
     const Project opened = read_project_document(document, song.project.folder());
     CHECK(opened.track(song.track).devices == song.chain());
 }
+
+TEST_CASE("The Layers of an Instrument Stack have zones of keys and velocities",
+          "[engine][STK-20][STK-21][PRJ-2]")
+{
+    Song song;
+    const DeviceId stack =
+        song.project.add_device(song.track, StackDevice::of(StackRole::instrument));
+    const LayerId low = song.project.add_layer(song.track, stack);
+    const LayerId high = song.project.add_layer(song.track, stack);
+    CHECK(song.project.layer(low)->zones == NoteZones{});
+    CHECK(NoteZones{}.keys == NoteZone{.low = 0, .high = 127});
+    CHECK(NoteZones{}.velocities == NoteZone{.low = 1, .high = 127});
+    // The whole range is not written, so older documents say the same.
+    CHECK(project_document(song.project).find("\"keys\"") == std::string::npos);
+
+    const NoteZones zones{.keys = {.low = 48, .high = 72, .fade_low = 12, .fade_high = 24},
+                          .velocities = {.low = 64, .high = 64}};
+    song.project.set_layer_zones(low, zones);
+    CHECK(song.project.layer(low)->zones == zones);
+    CHECK(song.project.layer(high)->zones == NoteZones{});
+    song.check_document();
+    // A copy of the Layer has them too.
+    CHECK(song.project.layer(song.project.duplicate_layer(low))->zones == zones);
+
+    const auto refused = [&](const NoteZones& wrong) {
+        CHECK_THROWS_AS(song.project.set_layer_zones(low, wrong), std::invalid_argument);
+        CHECK(song.project.layer(low)->zones == zones);
+    };
+    refused({.keys = {.low = 61, .high = 60}});
+    refused({.keys = {.high = 128}});
+    refused({.keys = {.low = 60, .high = 72, .fade_low = 13}});
+    refused({.keys = {.low = 60, .high = 72, .fade_high = 13}});
+    refused({.velocities = {.low = 0}});
+    CHECK_THROWS_AS(song.project.set_layer_zones(LayerId{999}, {}), std::out_of_range);
+
+    // The Layers of an Effect Stack take no notes.
+    const TrackId audio = song.project.add_audio_track("Audio");
+    const DeviceId effects = song.project.add_device(audio, StackDevice{});
+    const LayerId layer = song.project.add_layer(audio, effects);
+    CHECK_THROWS_AS(song.project.set_layer_zones(layer, zones), std::invalid_argument);
+    song.project.set_layer_zones(layer, {});
+
+    std::string document = project_document(song.project);
+    const auto at = document.find("\"high\": 72");
+    REQUIRE(at != std::string::npos);
+    document.replace(at, 10, "\"high\": 12");
+    CHECK_THROWS(read_project_document(document, song.project.folder()));
+}

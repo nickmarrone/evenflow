@@ -370,7 +370,10 @@ ChainModel::View ChainModel::view() const
             view.path.push_back({.name = stack->name + ": " + step->name, .layer = step->id});
         }
         const engine::StackDevice& stack = *path.back().first;
-        StackView shown{.id = stack.id, .name = stack.name, .layers = {}};
+        StackView shown{.id = stack.id,
+                        .name = stack.name,
+                        .layers = {},
+                        .has_note_zones = stack.role == engine::StackRole::instrument};
         for (const engine::Layer& each : stack.layers) {
             const auto modulation = [&](engine::LayerSetting setting) {
                 return control_modulation(session_.project(), engine_,
@@ -384,6 +387,7 @@ ChainModel::View ChainModel::view() const
                                     .mute = each.strip.mute,
                                     .solo = each.strip.solo,
                                     .shown = each.id == layer->id,
+                                    .zones = each.zones,
                                     .volume_modulation = modulation(engine::LayerSetting::volume),
                                     .pan_modulation = modulation(engine::LayerSetting::pan),
                                     .mute_modulation = modulation(engine::LayerSetting::mute)});
@@ -1371,6 +1375,105 @@ std::string ChainModel::set_layer_solo(const Target& target, engine::LayerId lay
 {
     return change_layer_strip(target, layer, solo ? "Solo Layer" : "Unsolo Layer",
                               [solo](engine::MixerStrip& strip) { strip.solo = solo; });
+}
+
+ControlSpec ChainModel::zone_control(ZoneKind kind, ZonePart part)
+{
+    const bool keys = kind == ZoneKind::keys;
+    const double lowest =
+        keys ? engine::NoteZones::lowest_key : engine::NoteZones::lowest_velocity;
+    constexpr double highest = engine::MidiNote::max_pitch;
+    if (part == ZonePart::fade_low || part == ZonePart::fade_high) {
+        return {.min = 0.0,
+                .max = highest - lowest,
+                .default_value = 0.0,
+                .unit = {},
+                .decimals = 0};
+    }
+    return {.min = lowest,
+            .max = highest,
+            .default_value = part == ZonePart::low ? lowest : highest,
+            .unit = {},
+            .decimals = 0,
+            .notes = keys};
+}
+
+const engine::NoteZone& ChainModel::zone_of(const engine::NoteZones& zones, ZoneKind kind) noexcept
+{
+    return kind == ZoneKind::keys ? zones.keys : zones.velocities;
+}
+
+double ChainModel::zone_value(const engine::NoteZone& zone, ZonePart part) noexcept
+{
+    switch (part) {
+    case ZonePart::low:
+        return zone.low;
+    case ZonePart::high:
+        return zone.high;
+    case ZonePart::fade_low:
+        return zone.fade_low;
+    case ZonePart::fade_high:
+        return zone.fade_high;
+    }
+    return 0.0;
+}
+
+engine::NoteZone ChainModel::with_zone_part(engine::NoteZone zone, ZoneKind kind, ZonePart part,
+                                            double value) noexcept
+{
+    if (std::isnan(value)) {
+        return zone;
+    }
+    const double lowest = kind == ZoneKind::keys ? engine::NoteZones::lowest_key
+                                                 : engine::NoteZones::lowest_velocity;
+    const auto within = [value](double from, double to) {
+        return static_cast<std::uint8_t>(std::lround(std::clamp(value, from, to)));
+    };
+    const double length = zone.high - zone.low;
+    switch (part) {
+    case ZonePart::low:
+        zone.low = within(lowest, zone.high);
+        break;
+    case ZonePart::high:
+        zone.high = within(zone.low, engine::MidiNote::max_pitch);
+        break;
+    case ZonePart::fade_low:
+        zone.fade_low = within(0.0, length);
+        break;
+    case ZonePart::fade_high:
+        zone.fade_high = within(0.0, length);
+        break;
+    }
+    const auto room = static_cast<std::uint8_t>(zone.high - zone.low);
+    zone.fade_low = std::min(zone.fade_low, room);
+    zone.fade_high = std::min(zone.fade_high, room);
+    return zone;
+}
+
+std::string ChainModel::set_layer_zone(const Target& target, engine::LayerId layer, ZoneKind kind,
+                                       const engine::NoteZone& zone, Gesture gesture)
+{
+    return edit(
+        target, kind == ZoneKind::keys ? "Change Key Zone" : "Change Velocity Zone",
+        [&](const engine::Track& track) -> std::string {
+            const std::vector<PathPart> path = path_in(track, layer);
+            if (path.empty()) {
+                return layer_gone;
+            }
+            if (path.back().first->role != engine::StackRole::instrument) {
+                return "The Layers of an Effect Stack take no notes.";
+            }
+            engine::NoteZones zones = path.back().second->zones;
+            (kind == ZoneKind::keys ? zones.keys : zones.velocities) = zone;
+            if (!zones.valid()) {
+                return "That is not a zone.";
+            }
+            if (zones != path.back().second->zones) {
+                session_.project().set_layer_zones(layer, zones);
+            }
+            return {};
+        },
+        gesture);
 }
 
 engine::LevelReading ChainModel::layer_level(engine::LayerId layer) const

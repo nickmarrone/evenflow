@@ -286,8 +286,9 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
 void RenderGraph::route_notes(const Project& project)
 {
     for (TrackNode& node : tracks_) {
-        node.chain.for_each_notes([this, &node](InstrumentNotes& notes) {
-            instruments_.push_back({.track = node.id, .notes = &notes});
+        node.chain.for_each_notes([this, &node](InstrumentNotes& notes,
+                                               const std::vector<NoteZones>& through) {
+            instruments_.push_back({.track = node.id, .notes = &notes, .through = through});
         });
     }
     for (std::size_t n = 0; n < tracks_.size(); ++n) {
@@ -1127,8 +1128,8 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
 {
     for (TrackNode* const node : note_order_) {
         TrackNode& track = *node;
-        for (PitchGateVoices* const voices : track.pitch_gate_voices) {
-            voices->begin_block();
+        for (const TrackVoices& each : track.pitch_gate_voices) {
+            each.voices->begin_block();
         }
         track.notes_sent.begin_block();
         const NoteOutputs out{.ports = ports,
@@ -1174,8 +1175,8 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
             track.playing.player = {};
         }
         track.playing.previews = {};
-        for (PitchGateVoices* const voices : track.pitch_gate_voices) {
-            voices->silence();
+        for (const TrackVoices& each : track.pitch_gate_voices) {
+            each.voices->silence();
         }
     }
 }
@@ -1434,6 +1435,7 @@ StackNode RenderGraph::stack_node(const StackDevice& device, double sample_rate)
     for (const Layer& layer : device.layers) {
         auto node = std::make_unique<LayerNode>();
         node->id = layer.id;
+        node->zones = layer.zones;
         const auto setting = [&](LayerSetting which, const DestinationRange& range) {
             return destinations_.add(LayerSettingDestination{layer.id, which}, range);
         };
@@ -1653,6 +1655,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // is missing does not build.
         // The chain that audio devices go in: the track's, or a Layer's (STK-1).
         Chain* into = &node.chain;
+        // The zones of the Layers it is in, the outermost first (STK-20).
+        std::vector<NoteZones> through;
         const auto add_plugin = [&](const PluginDevice& device) {
             if (has_audio) {
                 into->add(device, resolved(device), project.amounts(), destinations_);
@@ -1667,7 +1671,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         const auto add_pitch_gate = [&](const PitchGateDevice& device) {
             node.pitch_gates.push_back(std::make_unique<PitchGateNode>(device));
             PitchGateNode& pitch_gate = *node.pitch_gates.back();
-            node.pitch_gate_voices.push_back(&pitch_gate.voices);
+            node.pitch_gate_voices.push_back({.voices = &pitch_gate.voices, .through = through});
             for (const PitchGateVoiceOutputs& voice : device.voices) {
                 pitch_gate.lines.push_back({.pitch = dynamic_line_of(voice.pitch),
                                             .gate = dynamic_line_of(voice.gate),
@@ -1715,7 +1719,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 StackNode stack = stack_node(device, sample_rate);
                 for (std::size_t l = 0; l < device.layers.size(); ++l) {
                     into = &stack.layers[l]->chain;
+                    through.push_back(device.layers[l].zones);
                     self(self, device.layers[l].devices);
+                    through.pop_back();
                 }
                 into = outer;
                 if (has_audio) {

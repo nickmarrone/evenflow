@@ -73,10 +73,18 @@ private:
     std::size_t size_ = 0;
 };
 
-// The notes of a plugin Instrument, and the track whose chain it is in.
+// The notes of a plugin Instrument, the track whose chain it is in, and the zones of the
+// Layers it is in, the outermost first (STK-20).
 struct TrackInstrument {
     TrackId track{};
     InstrumentNotes* notes = nullptr;
+    std::vector<NoteZones> through{};
+};
+
+// The voices of a pitch and gate device, and the zones of the Layers it is in.
+struct TrackVoices {
+    PitchGateVoices* voices = nullptr;
+    std::vector<NoteZones> through{};
 };
 
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
@@ -86,7 +94,7 @@ struct TrackInstrument {
 struct NoteOutputs {
     std::span<MidiBuffer* const> ports;
     std::span<const TrackInstrument> instruments;
-    std::span<PitchGateVoices* const> pitch_gates;
+    std::span<const TrackVoices> pitch_gates;
     NoteTape* tape = nullptr;
 };
 

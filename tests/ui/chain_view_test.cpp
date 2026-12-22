@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -1202,4 +1203,61 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
     app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer) (off)");
     app.click(in(instrument, "Remove"));
     app.wait_value(in(instrument, "Caption"), "Instrument: none");
+}
+
+TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
+          "[ui][STK-20][STK-21][UI-33][UI-21][serial]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    widen(app);
+    app.click({"Chain", "Instrument", "Choose"});
+    app.pick({"Instrument Stack"});
+    const auto in_zones = [](const std::string& part) {
+        return Path{"Chain", "component:Layer 1 zones", part};
+    };
+    app.wait_value(in_zones("slider:Lowest"), "C-1");
+    app.wait_value(in_zones("slider:Highest"), "G9");
+
+    app.set(in_zones("slider:Lowest"), "C3");
+    app.wait_value(in_zones("marker:Lowest handle"), "C3");
+    app.set(in_zones("slider:Highest"), "84");
+    app.wait_value(in_zones("slider:Highest"), "C6");
+    app.set(in_zones("slider:Fade in"), "12");
+    app.wait_value(in_zones("marker:Fade in handle"), "12");
+
+    // Each handle is dragged, and follows the mouse; one drag is one step.
+    const auto dragged = [&](const std::string& part, int dx, const std::string& before) {
+        const Path handle = in_zones("marker:" + part + " handle");
+        const int from = app.part(handle).x;
+        app.drag(handle, dx, 0);
+        app.wait_until(in_zones("slider:" + part), "is dragged",
+                       [&](const Part& shown) { return shown.value != before; });
+        app.wait_until(handle, "is under the mouse", [&](const Part& shown) {
+            return std::abs(shown.x - from - dx) <= 4; // a key is 3 to 4 wide
+        });
+        app.press("ctrl+z");
+        app.wait_value(in_zones("slider:" + part), before);
+    };
+    dragged("Lowest", -40, "C3");
+    dragged("Highest", 40, "C6");
+    dragged("Fade in", 30, "12");
+    dragged("Fade out", -30, "0");
+    app.wait_value(in_zones("slider:Fade in"), "12");
+
+    // The velocities have a zone of their own.
+    app.click(in_zones("Zone"));
+    app.wait_value(in_zones("slider:Lowest"), "1");
+    app.wait_value(in_zones("slider:Fade in"), "0");
+    app.set(in_zones("slider:Highest"), "64");
+    app.wait_value(in_zones("marker:Highest handle"), "64");
+    app.click(in_zones("Zone"));
+    app.wait_value(in_zones("slider:Highest"), "C6");
+
+    // The Layers of an Effect Stack have none.
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    app.wait_value({"Chain", "component:Path", "Caption"},
+                   "In: MIDI 1 > Instrument Stack: Layer 1 > Effect Stack: Layer 1");
+    CHECK_FALSE(app.shows({"Chain", "component:Layer 1 zones"}));
 }

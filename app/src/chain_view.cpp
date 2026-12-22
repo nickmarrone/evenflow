@@ -63,6 +63,7 @@ constexpr int setting_width = 214;
 constexpr int stack_width = 420;
 constexpr int path_width = 330;
 constexpr int layer_width = 420;
+constexpr int zones_width = 520;
 
 // The plugin is loaded, so it can show its parameters and its editor.
 bool runs(const InstrumentStatus& status)
@@ -2639,6 +2640,328 @@ private:
     bool solo_on_ = false;
 };
 
+// The zones of notes that a Layer of an Instrument Stack plays (STK-20, STK-21, UI-33): one
+// at a time, over a keyboard or a ruler of velocities. Its ends are dragged along the lower
+// half and its fades along the upper, or typed under it.
+class LayerZonesCard final : public Card {
+public:
+    LayerZonesCard(ChainView& owner, const ChainModel::Target& target, engine::LayerId layer)
+        : Card(owner, target), layer_(layer)
+    {
+        add_button(kind_button_, "Shows the Layer's zone of keys or of velocities", "Zone");
+        kind_button_.onClick = [this] {
+            show_kind(kind_ == ZoneKind::keys ? ZoneKind::velocities : ZoneKind::keys);
+        };
+        const std::array<const char*, 4> tooltips{
+            "The lowest that the Layer plays (double-click for all)",
+            "The highest that the Layer plays (double-click for all)",
+            "How far above the lowest notes reach their own velocity",
+            "How far below the highest notes start to lose their velocity"};
+        for (std::size_t n = 0; n < sliders_.size(); ++n) {
+            ValueSlider& slider = sliders_[n];
+            slider.setSliderStyle(juce::Slider::IncDecButtons);
+            slider.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
+            slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 38, row_height);
+            slider.setScrollWheelEnabled(false);
+            slider.setTitle(names[n]);
+            slider.setTooltip(tooltips[n]);
+            keep_focus_away(slider);
+            slider.onDragStart = [this] { pressed_zone_ = zone(); };
+            slider.onValueChange = [this, n] {
+                const Gesture gesture = sliders_[n].gesture();
+                set(gesture == Gesture{} ? zone() : pressed_zone_, parts[n],
+                    sliders_[n].getValue(), gesture);
+            };
+            addAndMakeVisible(slider);
+        }
+        show_kind(ZoneKind::keys);
+    }
+
+    int width() const override { return zones_width; }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.stack) {
+            return;
+        }
+        const auto& layers = view.stack->layers;
+        const auto found = std::ranges::find(layers, layer_, &ChainModel::LayerView::id);
+        if (found == layers.end()) {
+            return;
+        }
+        if (zones_ != found->zones) {
+            zones_ = found->zones;
+            repaint();
+        }
+        follow();
+    }
+
+    void resized() override
+    {
+        auto top = first_row();
+        kind_button_.setBounds(top.removeFromLeft(button_width));
+        auto bottom = second_row();
+        const int each = bottom.getWidth() / static_cast<int>(sliders_.size());
+        for (ValueSlider& slider : sliders_) {
+            slider.setBounds(bottom.removeFromLeft(each).withTrimmedLeft(label_width));
+        }
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        Card::paint(g);
+        paint_ruler(g);
+
+        // The zone, as high as the part of the velocity that it passes on.
+        const auto area = strip_area().toFloat();
+        juce::Path shape;
+        shape.startNewSubPath(x_of(ZonePart::low), area.getBottom());
+        const float rise = x_of(ZonePart::fade_low);
+        const float fall = x_of(ZonePart::fade_high);
+        if (rise <= fall) {
+            shape.lineTo(rise, area.getY());
+            shape.lineTo(fall, area.getY());
+        } else {
+            // They cross, and what each leaves is taken together.
+            constexpr int steps = 24;
+            const float from = x_of(ZonePart::low);
+            const float to = x_of(ZonePart::high);
+            for (int step = 1; step < steps; ++step) {
+                const float x = from + (to - from) * static_cast<float>(step) / steps;
+                const float up = std::min(1.0f, (x - from) / std::max(1.0f, rise - from));
+                const float down = std::min(1.0f, (to - x) / std::max(1.0f, to - fall));
+                shape.lineTo(x, area.getBottom() - up * down * area.getHeight());
+            }
+        }
+        shape.lineTo(x_of(ZonePart::high), area.getBottom());
+        shape.closeSubPath();
+        g.setColour(juce::Colours::dodgerblue.withAlpha(0.45f));
+        g.fillPath(shape);
+        g.setColour(juce::Colours::dodgerblue);
+        g.strokePath(shape, juce::PathStrokeType(1.0f));
+        for (const ZonePart part : parts) {
+            g.setColour(dragged_ == part ? juce::Colours::orange : juce::Colours::dodgerblue);
+            g.fillRect(handle_bounds(part).withSizeKeepingCentre(3, strip_area().getHeight() / 2));
+        }
+
+        g.setFont(juce::FontOptions(12.0f));
+        g.setColour(juce::Colours::lightgrey);
+        for (std::size_t n = 0; n < sliders_.size(); ++n) {
+            const auto beside = sliders_[n].getBounds();
+            g.drawText(names[n], beside.withWidth(label_width - 4).withX(beside.getX() - label_width),
+                       juce::Justification::centredRight, true);
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> drawn;
+        for (std::size_t n = 0; n < parts.size(); ++n) {
+            drawn.push_back({.role = "marker",
+                             .name = juce::String(names[n]) + " handle",
+                             .value = sliders_[n].model().display(
+                                 ChainModel::zone_value(zone(), parts[n])),
+                             .bounds = handle_bounds(parts[n]),
+                             .colour = juce::Colours::dodgerblue,
+                             .on = dragged_ == parts[n]});
+        }
+        return drawn;
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        dragged_ = handle_at(event.getPosition());
+        if (dragged_) {
+            gesture_ = Gesture::start();
+            pressed_zone_ = zone();
+            pressed_x_ = x_of(*dragged_);
+            repaint();
+        }
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (!dragged_) {
+            return;
+        }
+        const float x = pressed_x_ + static_cast<float>(event.getDistanceFromDragStartX());
+        const auto area = strip_area().toFloat();
+        // The line between two values that is nearest: a value lies above the one it begins
+        // at, and below the one it ends at.
+        const double line = lowest() + std::round(static_cast<double>((x - area.getX()) / step()));
+        double value = 0.0;
+        switch (*dragged_) {
+        case ZonePart::low:
+            value = line;
+            break;
+        case ZonePart::high:
+            value = line - 1.0;
+            break;
+        case ZonePart::fade_low:
+            value = line - pressed_zone_.low;
+            break;
+        case ZonePart::fade_high:
+            value = pressed_zone_.high + 1.0 - line;
+            break;
+        }
+        set(pressed_zone_, *dragged_, value, gesture_);
+    }
+
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        dragged_.reset();
+        repaint();
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
+
+private:
+    static constexpr std::array<ZonePart, 4> parts{ZonePart::low, ZonePart::high,
+                                                   ZonePart::fade_low, ZonePart::fade_high};
+    static constexpr std::array<const char*, 4> names{"Lowest", "Highest", "Fade in", "Fade out"};
+    static constexpr int button_width = 72;
+    static constexpr int label_width = 52;
+    static constexpr int handle_width = 10;
+
+    [[nodiscard]] const engine::NoteZone& zone() const
+    {
+        return ChainModel::zone_of(zones_, kind_);
+    }
+
+    void show_kind(ZoneKind kind)
+    {
+        kind_ = kind;
+        kind_button_.setButtonText(kind == ZoneKind::keys ? "Keys" : "Velocity");
+        for (std::size_t n = 0; n < sliders_.size(); ++n) {
+            const ControlSpec control = ChainModel::zone_control(kind, parts[n]);
+            sliders_[n].set_spec(control);
+            sliders_[n].setRange(control.min, control.max, 1.0);
+        }
+        follow();
+        repaint();
+    }
+
+    void follow()
+    {
+        for (std::size_t n = 0; n < sliders_.size(); ++n) {
+            sliders_[n].follow(ChainModel::zone_value(zone(), parts[n]));
+        }
+    }
+
+    // Moves a part of `from`, the zone when the drag began, so that fades cut on the way
+    // come back.
+    void set(const engine::NoteZone& from, ZonePart part, double value, Gesture gesture)
+    {
+        done(model().set_layer_zone(target_, layer_, kind_,
+                                    ChainModel::with_zone_part(from, kind_, part, value),
+                                    gesture));
+    }
+
+    [[nodiscard]] juce::Rectangle<int> strip_area() const
+    {
+        return first_row().withTrimmedLeft(button_width + gap + handle_width / 2)
+            .withTrimmedRight(handle_width / 2);
+    }
+    [[nodiscard]] double lowest() const
+    {
+        return kind_ == ZoneKind::keys ? engine::NoteZones::lowest_key
+                                       : engine::NoteZones::lowest_velocity;
+    }
+    // How wide one value is.
+    [[nodiscard]] float step() const
+    {
+        return static_cast<float>(strip_area().getWidth())
+               / static_cast<float>(engine::MidiNote::max_pitch + 1 - lowest());
+    }
+    // Where `value` begins.
+    [[nodiscard]] float x_of_value(double value) const
+    {
+        return static_cast<float>(strip_area().getX())
+               + static_cast<float>(value - lowest()) * step();
+    }
+    [[nodiscard]] float x_of(ZonePart part) const
+    {
+        switch (part) {
+        case ZonePart::low:
+            return x_of_value(zone().low);
+        case ZonePart::high:
+            return x_of_value(zone().high + 1);
+        case ZonePart::fade_low:
+            return x_of_value(zone().low + zone().fade_low);
+        case ZonePart::fade_high:
+            return x_of_value(zone().high + 1 - zone().fade_high);
+        }
+        return 0.0f;
+    }
+
+    // The fades are taken by the upper half of the strip, the ends by the lower.
+    [[nodiscard]] juce::Rectangle<int> handle_bounds(ZonePart part) const
+    {
+        auto half = strip_area();
+        half = part == ZonePart::low || part == ZonePart::high
+                   ? half.removeFromBottom(half.getHeight() / 2)
+                   : half.removeFromTop(half.getHeight() / 2);
+        return half.withWidth(handle_width)
+            .withX(static_cast<int>(std::lround(x_of(part))) - handle_width / 2);
+    }
+
+    [[nodiscard]] std::optional<ZonePart> handle_at(juce::Point<int> at) const
+    {
+        const bool upper = at.y < strip_area().getCentreY();
+        const ZonePart left = upper ? ZonePart::fade_low : ZonePart::low;
+        const ZonePart right = upper ? ZonePart::fade_high : ZonePart::high;
+        const float to_left = std::abs(static_cast<float>(at.x) - x_of(left));
+        const float to_right = std::abs(static_cast<float>(at.x) - x_of(right));
+        constexpr float reach = handle_width;
+        if (!strip_area().expanded(handle_width / 2, 0).contains(at)
+            || std::min(to_left, to_right) > reach) {
+            return std::nullopt;
+        }
+        return to_left <= to_right ? left : right;
+    }
+
+    // A keyboard, or lines at every 16 velocities.
+    void paint_ruler(juce::Graphics& g) const
+    {
+        const auto area = strip_area().toFloat();
+        if (kind_ == ZoneKind::velocities) {
+            g.setColour(juce::Colours::black.withAlpha(0.35f));
+            g.fillRect(area);
+            g.setColour(juce::Colours::grey.withAlpha(0.6f));
+            for (int velocity = 16; velocity <= engine::MidiNote::max_pitch; velocity += 16) {
+                g.fillRect(x_of_value(velocity), area.getY(), 1.0f, area.getHeight());
+            }
+            return;
+        }
+        g.setColour(juce::Colours::lightgrey.withAlpha(0.8f));
+        g.fillRect(area);
+        for (int key = 0; key <= engine::MidiNote::max_pitch; ++key) {
+            const int in_octave = key % 12;
+            const float x = x_of_value(key);
+            if (in_octave == 0) {
+                g.setColour(juce::Colours::grey);
+                g.fillRect(x, area.getY(), 1.0f, area.getHeight());
+            } else if (in_octave == 1 || in_octave == 3 || in_octave == 6 || in_octave == 8
+                       || in_octave == 10) {
+                g.setColour(juce::Colours::black.withAlpha(0.75f));
+                g.fillRect(x, area.getY(), step(), area.getHeight() * 0.6f);
+            }
+        }
+    }
+
+    engine::LayerId layer_;
+    engine::NoteZones zones_;
+    ZoneKind kind_ = ZoneKind::keys;
+    juce::TextButton kind_button_{"Keys"};
+    std::array<ValueSlider, 4> sliders_{ValueSlider{ControlSpec{}}, ValueSlider{ControlSpec{}},
+                                        ValueSlider{ControlSpec{}}, ValueSlider{ControlSpec{}}};
+    std::optional<ZonePart> dragged_;
+    Gesture gesture_;
+    engine::NoteZone pressed_zone_;
+    float pressed_x_ = 0.0f;
+};
+
 // The cards side by side, as wide as they need, in a viewport.
 class ChainView::Strip final : public juce::Component, public PaintsParts {
 public:
@@ -2652,6 +2975,10 @@ public:
                 for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
                     add<LayerCard>(numbered("Layer", n), owner, view.target,
                                    view.stack->layers[n].id);
+                    if (view.stack->has_note_zones) {
+                        add<LayerZonesCard>(numbered("Layer", n) + " zones", owner, view.target,
+                                            view.stack->layers[n].id);
+                    }
                 }
             }
             if (view.midi_input.shown) {

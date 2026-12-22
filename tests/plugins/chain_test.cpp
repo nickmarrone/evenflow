@@ -299,7 +299,7 @@ TEST_CASE("A chain that is silent drops the notes for its Instrument",
     const auto strike = [](Held& held) {
         REQUIRE(held.chain.plays_notes());
         InstrumentNotes* notes = nullptr;
-        held.chain.for_each_notes([&notes](InstrumentNotes& each) { notes = &each; });
+        held.chain.for_each_notes([&notes](InstrumentNotes& each, const auto&) { notes = &each; });
         notes->begin_block();
         REQUIRE(notes->note_on(TrackId{1}, 0, 60, 100, 5));
         notes->note_off(TrackId{1}, 0, 60, 9);
@@ -334,7 +334,8 @@ TEST_CASE("A chain that is silent drops the notes for its Instrument",
         (void)playing.finish();
         CHECK(note_ons() == 1);
         // What was dropped does not come later.
-        playing.chain.for_each_notes([](InstrumentNotes& notes) { notes.begin_block(); });
+        playing.chain.for_each_notes(
+            [](InstrumentNotes& notes, const auto&) { notes.begin_block(); });
         (void)play(rig, playing, {});
         CHECK(note_ons() == 1);
     }

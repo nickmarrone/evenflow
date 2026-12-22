@@ -207,6 +207,13 @@ void check_settings(const Device& device)
         if (strip.solo_safe) {
             throw std::invalid_argument("Project: a Layer is never solo safe");
         }
+        if (!layer.zones.valid()) {
+            throw std::invalid_argument("Project: a Layer's zones go from a lowest key or "
+                                        "velocity to a highest, and their fades fit in them");
+        }
+        if (stack->role == StackRole::effect && layer.zones != NoteZones{}) {
+            throw std::invalid_argument("Project: a Layer of an Effect Stack takes no notes");
+        }
         for (const Device& inner : layer.devices) {
             if (takes_instrument_position(inner)) {
                 if (stack->role == StackRole::effect) {

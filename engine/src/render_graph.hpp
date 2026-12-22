@@ -352,7 +352,7 @@ struct TrackNode {
     // then has no chain. Or those in the Layers of its Instrument Stack. Then the voices of
     // each.
     std::vector<std::unique_ptr<PitchGateNode>> pitch_gates;
-    std::vector<PitchGateVoices*> pitch_gate_voices;
+    std::vector<TrackVoices> pitch_gate_voices;
     // The track's clock output devices (CV-30), on an Audio or a MIDI Track.
     std::vector<ClockNode> clocks;
     // The track's volume, pan and mute among the graph's DestinationValues (MIX-6).
