@@ -57,6 +57,11 @@ enum class PitchGateSetting : std::uint8_t {
     velocity_max_volts,
 };
 
+// The zones of a Layer of an Instrument Stack (STK-20), and what each is set by: its ends
+// and how long its fades are (STK-21).
+enum class ZoneKind : std::uint8_t { keys, velocities };
+enum class ZonePart : std::uint8_t { low, high, fade_low, fade_high };
+
 // What the chain area of the detail area shows and does (UI-4, TRK-1, TRK-12,
 // PLG-4, CV-10, CV-20): the selected track's chain, or Main's (MIX-7), and the
 // edits that put devices in it. Without widgets.
@@ -283,6 +288,7 @@ public:
         bool solo = false;
         // Its chain is the one shown.
         bool shown = false;
+        engine::NoteZones zones{};
         ControlModulation volume_modulation;
         ControlModulation pan_modulation;
         ControlModulation mute_modulation;
@@ -293,6 +299,8 @@ public:
         engine::DeviceId id{};
         std::string name;
         std::vector<LayerView> layers;
+        // An Instrument Stack's Layers have zones (STK-20).
+        bool has_note_zones = false;
     };
 
     // A step of the path to the chain shown: the track, then each Stack with the
@@ -496,6 +504,17 @@ public:
                               Gesture gesture = {});
     std::string set_layer_mute(const Target& target, engine::LayerId layer, bool mute);
     std::string set_layer_solo(const Target& target, engine::LayerId layer, bool solo);
+    // A zone of notes that a Layer plays (STK-20, STK-21, UI-33).
+    [[nodiscard]] static ControlSpec zone_control(ZoneKind kind, ZonePart part);
+    [[nodiscard]] static const engine::NoteZone& zone_of(const engine::NoteZones& zones,
+                                                         ZoneKind kind) noexcept;
+    [[nodiscard]] static double zone_value(const engine::NoteZone& zone, ZonePart part) noexcept;
+    // `zone` with this part of it at `value`, or as near as goes: an end stops at the other
+    // one, and the fades are cut to what fits between them.
+    [[nodiscard]] static engine::NoteZone with_zone_part(engine::NoteZone zone, ZoneKind kind,
+                                                         ZonePart part, double value) noexcept;
+    std::string set_layer_zone(const Target& target, engine::LayerId layer, ZoneKind kind,
+                               const engine::NoteZone& zone, Gesture gesture = {});
     // What the Layer's meter reads now.
     [[nodiscard]] engine::LevelReading layer_level(engine::LayerId layer) const;
 

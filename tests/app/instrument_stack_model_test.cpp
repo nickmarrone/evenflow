@@ -171,3 +171,64 @@ TEST_CASE("The devices selected are turned into a Stack and back", "[app][STK-2]
     CHECK(rig.track().devices == before);
     CHECK_FALSE(rig.chain.unstack(target, stack).empty()); // it is gone
 }
+
+TEST_CASE("The zones of a Layer are set end by end, and stay zones", "[app][STK-20][STK-21][UI-33]")
+{
+    Rig rig;
+    REQUIRE(rig.chain.add_instrument_stack(rig.view().target).empty());
+    const auto target = rig.view().target;
+    const auto zones = [&] { return rig.view().stack->layers.at(0).zones; };
+    const auto set = [&](ZoneKind kind, ZonePart part, double value, Gesture gesture = {}) {
+        return rig.chain.set_layer_zone(
+            target, target.layer, kind,
+            ChainModel::with_zone_part(ChainModel::zone_of(zones(), kind), kind, part, value),
+            gesture);
+    };
+    CHECK(rig.view().stack->has_note_zones);
+    CHECK(zones() == engine::NoteZones{});
+
+    REQUIRE(set(ZoneKind::keys, ZonePart::low, 48).empty());
+    REQUIRE(set(ZoneKind::keys, ZonePart::high, 72).empty());
+    REQUIRE(set(ZoneKind::keys, ZonePart::fade_low, 12).empty());
+    REQUIRE(set(ZoneKind::keys, ZonePart::fade_high, 99).empty()); // more than there is
+    CHECK(zones().keys == engine::NoteZone{.low = 48, .high = 72, .fade_low = 12, .fade_high = 24});
+    // An end stops at the other, and takes the fades with it.
+    REQUIRE(set(ZoneKind::keys, ZonePart::low, 64).empty());
+    CHECK(zones().keys == engine::NoteZone{.low = 64, .high = 72, .fade_low = 8, .fade_high = 8});
+    REQUIRE(set(ZoneKind::keys, ZonePart::high, 3).empty());
+    CHECK(zones().keys == engine::NoteZone{.low = 64, .high = 64});
+    REQUIRE(set(ZoneKind::velocities, ZonePart::low, 0).empty());
+    CHECK(zones().velocities.low == 1);
+
+    // What is set does so for each value the controls give.
+    for (const ZoneKind kind : {ZoneKind::keys, ZoneKind::velocities}) {
+        for (const ZonePart part :
+             {ZonePart::low, ZonePart::high, ZonePart::fade_low, ZonePart::fade_high}) {
+            const ControlSpec control = ChainModel::zone_control(kind, part);
+            CHECK(control.default_value
+                  == ChainModel::zone_value(ChainModel::zone_of({}, kind), part));
+            for (const double value : {control.min, control.max}) {
+                CHECK(set(kind, part, value).empty());
+            }
+        }
+    }
+
+    // The edits of a drag are one step.
+    REQUIRE(set(ZoneKind::velocities, ZonePart::low, 1).empty());
+    const auto before = zones();
+    const Gesture drag = Gesture::start();
+    REQUIRE(set(ZoneKind::velocities, ZonePart::high, 100, drag).empty());
+    REQUIRE(set(ZoneKind::velocities, ZonePart::high, 90, drag).empty());
+    CHECK(zones().velocities.high == 90);
+    rig.session.history().undo();
+    CHECK(zones() == before);
+
+    CHECK_FALSE(rig.chain.set_layer_zone(target, target.layer, ZoneKind::keys,
+                                         {.low = 5, .high = 4}).empty());
+    CHECK_FALSE(rig.chain.set_layer_zone(target, engine::LayerId{999}, ZoneKind::keys, {}).empty());
+    REQUIRE(rig.chain.add_effect_stack(target).empty());
+    const auto inner = rig.view().target;
+    CHECK_FALSE(rig.view().stack->has_note_zones);
+    CHECK_FALSE(rig.chain.set_layer_zone(inner, inner.layer, ZoneKind::keys, {}).empty());
+    CHECK(zones() == engine::NoteZones{});
+}
