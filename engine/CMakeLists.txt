@@ -79,6 +79,7 @@ add_library(evenflow_engine
     src/stretch.cpp
     src/stretcher.cpp
     src/sha256.cpp
+    src/built_in_presets.cpp
     src/preset.cpp
     src/project.cpp
     src/project_file.cpp

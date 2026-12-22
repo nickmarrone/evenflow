@@ -61,6 +61,17 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
 {
     const Owner safe(&owner);
     juce::PopupMenu menu;
+    juce::PopupMenu built_in;
+    for (const std::string& name : model.built_in_for(subject)) {
+        built_in.addItem(text(name), [safe, &model, subject, done, name] {
+            if (safe != nullptr) {
+                done(model.load_built_in(subject, name));
+            }
+        });
+    }
+    if (built_in.getNumItems() > 0) {
+        menu.addSubMenu("Evenflow", built_in);
+    }
     for (const engine::PresetEntry& entry : model.presets_for(subject)) {
         const bool readable = entry.unreadable.empty();
         menu.addItem(text(readable ? entry.name : entry.name + ": " + entry.unreadable), readable,
@@ -100,6 +111,17 @@ void add_preset_menu(juce::PopupMenu& menu, juce::Component& owner, PresetsModel
     juce::PopupMenu all;
     for (const PresetsModel::Group& group : model.groups(instruments)) {
         juce::PopupMenu names;
+        juce::PopupMenu built_in;
+        for (const std::string& name : group.built_in) {
+            built_in.addItem(text(name), [safe, &model, target, done, kind = group.kind, name] {
+                if (safe != nullptr) {
+                    done(model.add_built_in(target, kind, name));
+                }
+            });
+        }
+        if (built_in.getNumItems() > 0) {
+            names.addSubMenu("Evenflow", built_in);
+        }
         for (const engine::PresetEntry& entry : group.presets) {
             names.addItem(text(entry.name),
                           [safe, &model, target, done, kind = group.kind, name = entry.name] {

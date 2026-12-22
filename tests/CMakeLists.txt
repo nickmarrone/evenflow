@@ -110,6 +110,7 @@ add_executable(evenflow_tests
     engine/effect_stack_test.cpp
     engine/macro_test.cpp
     engine/paste_test.cpp
+    engine/built_in_presets_test.cpp
     engine/preset_test.cpp
     engine/stack_modulator_test.cpp
     engine/instrument_stack_test.cpp

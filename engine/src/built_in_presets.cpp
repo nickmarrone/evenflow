@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/built_in_presets.hpp>
+
+#include <array>
+
+namespace evenflow::engine {
+namespace {
+
+using Value = BuiltInPreset::Value;
+
+// ---- Utility ------------------------------------------------------------------
+
+constexpr std::array make_mono{Value{UtilitySetting::sides, UtilitySides::mono}};
+constexpr std::array widen{Value{UtilitySetting::width, 140.0}};
+constexpr std::array narrow{Value{UtilitySetting::width, 60.0}};
+constexpr std::array swap_sides{Value{UtilitySetting::sides, UtilitySides::swapped}};
+constexpr std::array turn_down{Value{UtilitySetting::gain, -6.0}};
+constexpr std::array utility_presets{
+    BuiltInPreset{"Mono", make_mono},
+    BuiltInPreset{"Wider", widen},
+    BuiltInPreset{"Narrower", narrow},
+    BuiltInPreset{"Sides Swapped", swap_sides},
+    BuiltInPreset{"6 dB Down", turn_down},
+};
+
+// ---- EQ -----------------------------------------------------------------------
+
+constexpr std::array no_bass{Value{EqSetting::low_kill, 1.0}};
+constexpr std::array bass_only{Value{EqSetting::mid_kill, 1.0}, Value{EqSetting::high_kill, 1.0}};
+constexpr std::array warm{Value{EqSetting::low, 2.0}, Value{EqSetting::high, -2.5}};
+constexpr std::array scooped{Value{EqSetting::low, 2.0}, Value{EqSetting::mid, -4.0},
+                             Value{EqSetting::high, 2.0}};
+constexpr std::array eq_presets{
+    BuiltInPreset{"Without Bass", no_bass},
+    BuiltInPreset{"Bass Only", bass_only},
+    BuiltInPreset{"Warm", warm},
+    BuiltInPreset{"Scooped Mids", scooped},
+};
+
+// ---- Parametric EQ ------------------------------------------------------------
+
+using Peq = ParametricEqSetting;
+// Its bands are numbered from 0 here.
+constexpr std::array rumble_out{
+    Value{Peq::band(0, Peq::on), 1.0},
+    Value{Peq::band(0, Peq::type), ParametricEqTypes::low_cut_24},
+    Value{Peq::band(0, Peq::frequency), 35.0},
+};
+constexpr std::array voice_clear{
+    Value{Peq::band(0, Peq::on), 1.0},
+    Value{Peq::band(0, Peq::type), ParametricEqTypes::low_cut_12},
+    Value{Peq::band(0, Peq::frequency), 90.0},
+    Value{Peq::band(2, Peq::on), 1.0},
+    Value{Peq::band(2, Peq::frequency), 300.0},
+    Value{Peq::band(2, Peq::gain), -2.5},
+    Value{Peq::band(2, Peq::q), 1.0},
+    Value{Peq::band(4, Peq::on), 1.0},
+    Value{Peq::band(4, Peq::frequency), 3500.0},
+    Value{Peq::band(4, Peq::gain), 2.5},
+    Value{Peq::band(4, Peq::q), 0.8},
+};
+constexpr std::array air{
+    Value{Peq::band(6, Peq::on), 1.0},
+    Value{Peq::band(6, Peq::frequency), 11000.0},
+    Value{Peq::band(6, Peq::gain), 3.0},
+};
+constexpr std::array mono_bass{
+    Value{Peq::band(0, Peq::on), 1.0},
+    Value{Peq::band(0, Peq::type), ParametricEqTypes::low_cut_24},
+    Value{Peq::band(0, Peq::frequency), 120.0},
+    Value{Peq::band(0, Peq::sides), ParametricEqSides::side},
+};
+constexpr std::array hum_50{
+    Value{Peq::band(2, Peq::on), 1.0},
+    Value{Peq::band(2, Peq::type), ParametricEqTypes::notch},
+    Value{Peq::band(2, Peq::frequency), 50.0},
+    Value{Peq::band(2, Peq::q), 12.0},
+    Value{Peq::band(3, Peq::on), 1.0},
+    Value{Peq::band(3, Peq::type), ParametricEqTypes::notch},
+    Value{Peq::band(3, Peq::frequency), 150.0},
+    Value{Peq::band(3, Peq::q), 12.0},
+};
+constexpr std::array hum_60{
+    Value{Peq::band(2, Peq::on), 1.0},
+    Value{Peq::band(2, Peq::type), ParametricEqTypes::notch},
+    Value{Peq::band(2, Peq::frequency), 60.0},
+    Value{Peq::band(2, Peq::q), 12.0},
+    Value{Peq::band(3, Peq::on), 1.0},
+    Value{Peq::band(3, Peq::type), ParametricEqTypes::notch},
+    Value{Peq::band(3, Peq::frequency), 180.0},
+    Value{Peq::band(3, Peq::q), 12.0},
+};
+constexpr std::array parametric_eq_presets{
+    BuiltInPreset{"Rumble Out", rumble_out},   BuiltInPreset{"Clear Voice", voice_clear},
+    BuiltInPreset{"More Air", air},            BuiltInPreset{"Bass in the Middle", mono_bass},
+    BuiltInPreset{"Hum Out, 50 Hz", hum_50},   BuiltInPreset{"Hum Out, 60 Hz", hum_60},
+};
+
+// ---- Delay --------------------------------------------------------------------
+
+constexpr std::array slapback{
+    Value{DelaySetting::synced, 0.0},      Value{DelaySetting::left_time, 95.0},
+    Value{DelaySetting::right_time, 95.0}, Value{DelaySetting::feedback, 8.0},
+    Value{DelaySetting::high_cut, 1.0},    Value{DelaySetting::high_cut_frequency, 6000.0},
+};
+constexpr std::array quarter_echo{
+    Value{DelaySetting::left_note, DelayNote::quarter},
+    Value{DelaySetting::right_note, DelayNote::quarter},
+    Value{DelaySetting::feedback, 45.0},
+};
+constexpr std::array across{
+    Value{DelaySetting::left_note, DelayNote::eighth},
+    Value{DelaySetting::right_note, DelayNote::eighth},
+    Value{DelaySetting::ping_pong, 1.0},
+    Value{DelaySetting::feedback, 50.0},
+};
+constexpr std::array dark_echo{
+    Value{DelaySetting::left_note, DelayNote::quarter_dotted},
+    Value{DelaySetting::right_note, DelayNote::quarter_dotted},
+    Value{DelaySetting::feedback, 70.0},
+    Value{DelaySetting::low_cut, 1.0},
+    Value{DelaySetting::low_cut_frequency, 180.0},
+    Value{DelaySetting::high_cut, 1.0},
+    Value{DelaySetting::high_cut_frequency, 2200.0},
+};
+constexpr std::array two_times{
+    Value{DelaySetting::linked, 0.0},
+    Value{DelaySetting::left_note, DelayNote::eighth_dotted},
+    Value{DelaySetting::right_note, DelayNote::quarter},
+    Value{DelaySetting::feedback, 40.0},
+};
+constexpr std::array delay_presets{
+    BuiltInPreset{"Slapback", slapback},
+    BuiltInPreset{"Quarter Notes", quarter_echo},
+    BuiltInPreset{"Side to Side", across},
+    BuiltInPreset{"Dark and Long", dark_echo},
+    BuiltInPreset{"Two Times", two_times},
+};
+
+// ---- Filter -------------------------------------------------------------------
+
+constexpr std::array muffled{
+    Value{FilterSetting::frequency, 700.0},
+    Value{FilterSetting::resonance, 10.0},
+};
+constexpr std::array telephone{
+    Value{FilterSetting::type, FilterType::band_pass},
+    Value{FilterSetting::slope, FilterSlope::twelve},
+    Value{FilterSetting::frequency, 1400.0},
+    Value{FilterSetting::resonance, 25.0},
+    Value{FilterSetting::drive, 6.0},
+};
+constexpr std::array follows_playing{
+    Value{FilterSetting::frequency, 350.0}, Value{FilterSetting::resonance, 45.0},
+    Value{FilterSetting::envelope, 3.0},    Value{FilterSetting::attack, 8.0},
+    Value{FilterSetting::release, 180.0},
+};
+constexpr std::array slow_sweep{
+    Value{FilterSetting::frequency, 900.0},
+    Value{FilterSetting::resonance, 30.0},
+    Value{FilterSetting::lfo, 1.5},
+    Value{FilterSetting::lfo_phase, 60.0},
+};
+constexpr std::array filter_presets{
+    BuiltInPreset{"Muffled", muffled},
+    BuiltInPreset{"Telephone", telephone},
+    BuiltInPreset{"Follows the Playing", follows_playing},
+    BuiltInPreset{"Slow Sweep", slow_sweep},
+};
+
+// ---- Compressor ---------------------------------------------------------------
+
+constexpr std::array gentle{
+    Value{CompressorSetting::threshold, -18.0}, Value{CompressorSetting::ratio, 2.0},
+    Value{CompressorSetting::knee, 12.0},       Value{CompressorSetting::attack, 25.0},
+    Value{CompressorSetting::release_auto, 1.0},
+    Value{CompressorSetting::detect, DetectChoice::rms},
+};
+constexpr std::array vocal{
+    Value{CompressorSetting::threshold, -22.0}, Value{CompressorSetting::ratio, 3.0},
+    Value{CompressorSetting::attack, 6.0},      Value{CompressorSetting::release, 90.0},
+    Value{CompressorSetting::makeup, 3.0},
+};
+constexpr std::array punch{
+    Value{CompressorSetting::threshold, -20.0}, Value{CompressorSetting::ratio, 4.0},
+    Value{CompressorSetting::knee, 3.0},        Value{CompressorSetting::attack, 30.0},
+    Value{CompressorSetting::release, 80.0},    Value{CompressorSetting::makeup, 3.0},
+};
+constexpr std::array group_glue{
+    Value{CompressorSetting::threshold, -14.0}, Value{CompressorSetting::ratio, 1.8},
+    Value{CompressorSetting::knee, 10.0},       Value{CompressorSetting::attack, 30.0},
+    Value{CompressorSetting::release, 200.0},   Value{CompressorSetting::makeup, 1.0},
+    Value{CompressorSetting::detect, DetectChoice::rms},
+};
+constexpr std::array peaks_held{
+    Value{CompressorSetting::threshold, -3.0}, Value{CompressorSetting::limit, 1.0},
+    Value{CompressorSetting::knee, 0.0},       Value{CompressorSetting::attack, 0.5},
+    Value{CompressorSetting::release, 60.0},
+    Value{CompressorSetting::look_ahead, LookAheadChoice::one_ms},
+};
+constexpr std::array compressor_presets{
+    BuiltInPreset{"Gentle", gentle},         BuiltInPreset{"Even Vocal", vocal},
+    BuiltInPreset{"Drum Punch", punch},      BuiltInPreset{"Hold a Group Together", group_glue},
+    BuiltInPreset{"Hold the Peaks", peaks_held},
+};
+
+// ---- Reverb -------------------------------------------------------------------
+
+constexpr std::array small_room{
+    Value{ReverbSetting::pre_delay, 2.0}, Value{ReverbSetting::size, 18.0},
+    Value{ReverbSetting::decay, 0.5},     Value{ReverbSetting::early, 2.0},
+    Value{ReverbSetting::density, 70.0},
+};
+constexpr std::array hall{
+    Value{ReverbSetting::pre_delay, 25.0}, Value{ReverbSetting::size, 75.0},
+    Value{ReverbSetting::decay, 3.0},      Value{ReverbSetting::damping_high, 2.5},
+    Value{ReverbSetting::low_cut, 100.0},
+};
+constexpr std::array plate{
+    Value{ReverbSetting::pre_delay, 0.0},     Value{ReverbSetting::size, 35.0},
+    Value{ReverbSetting::decay, 1.8},         Value{ReverbSetting::early, -12.0},
+    Value{ReverbSetting::density, 100.0},     Value{ReverbSetting::damping_high, 1.4},
+    Value{ReverbSetting::damping_low, 1.6},   Value{ReverbSetting::low_cut, 150.0},
+};
+constexpr std::array dark_space{
+    Value{ReverbSetting::pre_delay, 40.0},   Value{ReverbSetting::size, 100.0},
+    Value{ReverbSetting::decay, 9.0},        Value{ReverbSetting::damping_high, 4.0},
+    Value{ReverbSetting::damping_high_frequency, 3000.0},
+    Value{ReverbSetting::high_cut, 5000.0},  Value{ReverbSetting::low_cut, 120.0},
+};
+constexpr std::array reverb_presets{
+    BuiltInPreset{"Small Room", small_room},
+    BuiltInPreset{"Concert Hall", hall},
+    BuiltInPreset{"Plate", plate},
+    BuiltInPreset{"Large and Dark", dark_space},
+};
+
+} // namespace
+
+std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
+{
+    switch (effect) {
+    case EffectKind::utility:
+        return utility_presets;
+    case EffectKind::eq:
+        return eq_presets;
+    case EffectKind::parametric_eq:
+        return parametric_eq_presets;
+    case EffectKind::delay:
+        return delay_presets;
+    case EffectKind::filter:
+        return filter_presets;
+    case EffectKind::compressor:
+        return compressor_presets;
+    case EffectKind::reverb:
+        return reverb_presets;
+    }
+    return {};
+}
+
+std::vector<double> settings_of(EffectKind effect, const BuiltInPreset& preset,
+                                const std::vector<double>& now)
+{
+    const EffectType& type = effect_type(effect);
+    std::vector<double> values = type.initial();
+    for (const BuiltInPreset::Value& each : preset.values) {
+        values.at(each.setting) = each.value;
+    }
+    if (const auto mix = type.setting("mix")) {
+        values[*mix] = now.at(*mix);
+    }
+    return values;
+}
+
+} // namespace evenflow::engine

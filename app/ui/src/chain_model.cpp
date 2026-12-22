@@ -1129,11 +1129,12 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
 
 // ---- Stacks --------------------------------------------------------------------
 
-engine::DeviceId ChainModel::add_to_chain(const Target& target, engine::Device device)
+engine::DeviceId ChainModel::add_to_chain(const Target& target, engine::Device device,
+                                          bool as_given)
 {
     engine::Project& project = session_.project();
     const std::optional<engine::Preset> preset =
-        default_preset_ && engine::has_presets(device)
+        !as_given && default_preset_ && engine::has_presets(device)
             ? default_preset_(engine::preset_kind(device))
             : std::nullopt;
     const engine::DeviceId id = target.layer == engine::LayerId{}
@@ -1164,6 +1165,21 @@ std::string ChainModel::add_preset(const Target& target, const engine::Preset& p
             target, preset.content, {std::get<engine::DeviceId>(preset.what)}, std::nullopt,
             states_in(preset));
         return refused.empty() ? refused : "That preset does not go in this chain.";
+    });
+}
+
+std::string ChainModel::add_built_in_preset(const Target& target, engine::EffectKind kind,
+                                            const engine::BuiltInPreset& preset)
+{
+    return edit(target, "Add From Preset", [&](const engine::Track& track) -> std::string {
+        if (std::string refused = effects_refused(track); !refused.empty()) {
+            return refused;
+        }
+        engine::EffectDevice effect =
+            engine::EffectDevice::of(kind, track.kind == engine::TrackKind::return_track);
+        effect.values = engine::settings_of(kind, preset, effect.values);
+        (void)add_to_chain(target, std::move(effect), true);
+        return {};
     });
 }
 

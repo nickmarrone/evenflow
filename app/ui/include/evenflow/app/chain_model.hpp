@@ -3,6 +3,7 @@
 
 #include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/preset_use.hpp>
+#include <evenflow/engine/built_in_presets.hpp>
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/control_modulation.hpp>
@@ -564,6 +565,9 @@ public:
     // Adds the device of a preset at the end of the chain; an Instrument takes the place of
     // the one there.
     std::string add_preset(const Target& target, const engine::Preset& preset);
+    // Adds an effect as one of the presets that come with it (DEV-7) has it.
+    std::string add_built_in_preset(const Target& target, engine::EffectKind kind,
+                                    const engine::BuiltInPreset& preset);
 
     // ---- States A and B (DEV-1) ---------------------------------------------
 
@@ -743,7 +747,9 @@ private:
     // The audio device's CV output at `index`, or none if it has fewer.
     [[nodiscard]] std::optional<std::string> cv_output(std::size_t index) const;
     // Puts `device` at the end of the chain the target shows; its id.
-    engine::DeviceId add_to_chain(const Target& target, engine::Device device);
+    // It starts with the user's default, if there is one, unless it is `as_given`.
+    engine::DeviceId add_to_chain(const Target& target, engine::Device device,
+                                  bool as_given = false);
     void show_first_layer(engine::TrackId track, engine::DeviceId stack);
     // Changes the Layer's strip, as change_device() does a Device.
     template <class Change>
