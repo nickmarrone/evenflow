@@ -489,3 +489,71 @@ TEST_CASE("A Layer with a plugin rests once the selector has closed it and it is
     CHECK(told.rbegin()->second.front() == Event{96000, true, 60});
     CHECK(told.rbegin()->second.back() == Event{8 * 48000, false, 60});
 }
+
+TEST_CASE("Each Layer's plugin gets a Stack's per-voice modulation of just its own notes",
+          "[engine][VOX-1][VOX-3][VOX-9][STK-20][test_plugins][TEST-5][TEST-8]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId low = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId high = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    song.project.set_layer_zones(low, {.keys = {.low = 0, .high = 60}});
+    song.project.set_layer_zones(high, {.keys = {.low = 54, .high = 127}});
+    // Rises in a straight line for half a second, for each note from its own start.
+    const ModulatorId envelope = song.project.add_envelope(stack);
+    Modulator changed = song.project.modulator(envelope);
+    REQUIRE(changed.per_voice);
+    changed.kind = Envelope{.attack_s = 0.5, .attack_curve = 0.0};
+    song.project.set_modulator(changed);
+    for (const LayerId layer : {low, high}) {
+        const DeviceId device = id_of(song.project.layer(layer)->devices.front());
+        (void)song.project.add_offset(
+            envelope, PluginParameterDestination{device, tp::param_tone}, 0.4);
+    }
+    // Under both zones, in both, and over the first, all held together.
+    song.add_note(40, 0, quarter);
+    song.add_note(57, quarter / 4, quarter);
+    song.add_note(72, quarter / 2, quarter);
+    song.launch();
+    song.run(24000);
+    CHECK(problems_of(song.engine).empty());
+
+    struct Note {
+        std::int64_t start = 0;
+        std::int64_t key = 0;
+        std::size_t sent = 0;
+    };
+    std::map<std::int64_t, std::map<std::int64_t, Note>> instances; // by note id
+    for (const tp::LoggedEvent& event : tp::read_recorder_log(song.log.path())) {
+        if (event.kind != "note_on" && event.kind != "param_mod") {
+            continue;
+        }
+        const std::int64_t frame =
+            event.integer("block") * static_cast<std::int64_t>(block) + event.integer("offset");
+        const std::int64_t id = event.integer("note_id");
+        auto& notes = instances[event.integer("instance")];
+        if (event.kind == "note_on") {
+            notes[id] = {.start = frame, .key = event.integer("key")};
+        } else if (id >= 0) {
+            // Never for a note that this one does not play.
+            REQUIRE(notes.contains(id));
+            Note& note = notes[id];
+            CHECK(note.key == event.integer("key"));
+            const double risen = static_cast<double>(frame - note.start) / 24000.0;
+            CHECK(std::abs(event.real("amount") - 0.4 * risen) < 1.0e-3);
+            ++note.sent;
+        }
+    }
+    REQUIRE(instances.size() == 2);
+    const auto keys = [](const std::map<std::int64_t, Note>& notes) {
+        std::vector<std::int64_t> played;
+        for (const auto& [id, note] : notes) {
+            CHECK(note.sent > 100);
+            played.push_back(note.key);
+        }
+        std::ranges::sort(played);
+        return played;
+    };
+    CHECK(keys(instances.begin()->second) == std::vector<std::int64_t>{40, 57});
+    CHECK(keys(instances.rbegin()->second) == std::vector<std::int64_t>{57, 72});
+}
