@@ -35,7 +35,8 @@ def pictures():
     add('frame-6-perform-large-screen-1920x1080', 1920, 1080, small, perform=True)
     add('frame-7-smallest-1280x720', 1280, 720, small)
     add('frame-8-room-for-later-1920x1080', 1920, 1080, small, later=True)
-    out.append(sheets.typefaces())
+    if sheets.can_compare():
+        out.append(sheets.typefaces())
     out.append(sheets.giving_way())
     return out
 

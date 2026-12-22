@@ -16,7 +16,7 @@
 | [6](frame-6-perform-large-screen-1920x1080.png) | Perform on a desk's screen |
 | [7](frame-7-smallest-1280x720.png) | The smallest window |
 | [8](frame-8-room-for-later-1920x1080.png) | Room for what is not built yet: the Timeline, the record and arm buttons, the browser |
-| [9](frame-9-typefaces.png) | Three typefaces side by side |
+| [9](frame-9-typefaces.png) | The three typefaces that the user chose from |
 | [10](frame-10-what-gives-way.png) | What gives way as the window gets smaller |
 
 The lower area in these pictures is a sketch; #356 draws it. Patch view is still the drawing of 2026-12-15, until #357: [Patch view on](main-window-4-build-patch-view.png) and [a cable being dragged](main-window-5-build-connecting.png).
@@ -33,21 +33,21 @@ The lower area in these pictures is a sketch; #356 draws it. Patch view is still
 | Mixer | Level, Mute and Solo, with the Returns | Also pan, Sends, input and output |
 | Lower area | Two tabs: *Controls* (Macros and chosen controls) and *Devices* | Four tabs: *Chain*, *Clip*, *Scene*, *Source* |
 
-It is played with mouse and keyboard, not touch.
+It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px. On a 13-inch laptop Perform shows 8 Scenes and one row of controls; a second row comes by dragging the lower area taller.
 
 **The frame.**
 
-- *Grid | Timeline* is a switch of its own, apart from *Perform | Build*. In the Timeline tracks are rows, with level, Mute and Solo at the left.
+- *Grid | Timeline* is a switch of its own, apart from *Perform | Build*. It is hidden until there is a Timeline, and its place, above the Scenes, stays free. In the Timeline tracks are rows, with level, Mute and Solo at the left.
 - The left panel has tabs, *Sources* and later *Browser*, and folds to a thin strip.
 - Clock out, dropouts, CPU and saved state are in the status bar.
 - Returns and Main stay in place at the right in both layouts, in at most a third of the width. A thin strip shows all tracks and jumps to one on a click.
-- On a small window the left panel folds first, then the strips shrink to level, Mute and Solo, then the lower area gets shorter. The Grid shrinks last, and the transport and stop buttons never go away.
+- On a small window the left panel folds first, then the strips shrink to level, Mute and Solo, then the lower area gets shorter. The Grid shrinks last, and the transport and stop buttons never go away. That order holds where width runs short: in a wide but low window the strips may shrink while the left panel stays open.
 
 **Stopping sound.** *Stop all sound* (Ctrl+Shift+Space) is a red button beside Stop, clearly different from it, always in sight, and asks nothing. *Clear sound* empties the effects of one track, Group, Return or Main while its clip plays on. It is in the right-click menu, and in Perform also in *Devices* and in *Still sounding*: a list under the countdown of what sounds with no clip playing, which is there only when there is something to list.
 
 **Lower area.** A Device is a card, either open with all its controls or folded to a narrow strip with name, on/off and level. The area can be dragged taller, and a key makes it fill the window.
 
-**Sources.** Three groups that fold: *This track*, *Notes and voices*, *Project*. A tag is a letter and a number, such as L1 or E2, and is shown wherever the Source is mapped.
+**Sources.** Three groups that fold: *This track*, *Notes and voices*, *Project*. A tag is a letter and a number, such as L1 or E2, and is shown wherever the Source is mapped. Tags are unique in the Project, but for the Sources of notes, which are N1 to N3 (velocity, pitch, random) on every track.
 
 **Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
 
@@ -65,7 +65,7 @@ It is played with mouse and keyboard, not touch.
 
 ## Proposed in the drawings
 
-Not agreed yet; for the user to look at in #358.
+The user saw the pictures of the frame on 2026-12-22 and agreed to go on with them. These points were not asked about one by one, and are for #358.
 
 - Sizes: the left panel folds by itself below 1600 px of width, and the user can open or fold it at any size. The smallest window is 1280 × 720.
 - While there is height, the strips keep their rows and scroll; when fewer than four of the rows find room they shrink to level, Mute and Solo.
@@ -76,19 +76,12 @@ Not agreed yet; for the user to look at in #358.
 - A clip that is switched off has a struck-out play sign, in place of the hatching it had.
 - A Send before the fader has a hollow handle.
 - *Settings...* moves to the status bar, beside the audio status.
-- The Sources of notes have the tags N1 to N3, the same on every track.
 
-## Typefaces
+## Typeface
 
-One is to be chosen in #358. The drawings use IBM Plex Sans Condensed. All three have figures of one width without any font feature, and none has ♯ or ♭, which would come from another font.
+IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [SIL Open Font License 1.1](fonts/IBMPlexSansCondensed-OFL.txt), with the Reserved Font Name "Plex"; the files in [fonts/](fonts/) come from `google/fonts`, `ofl/ibmplexsanscondensed`. Its figures have one width without any font feature. It has no ♯ or ♭, so note names are written with "#", such as A#3. Install it from there before opening the FigCraft file, or its text is drawn in another font.
 
-| Typeface | Licence | Taken from |
-| --- | --- | --- |
-| IBM Plex Sans Condensed | [SIL Open Font License 1.1](fonts/IBMPlexSansCondensed-OFL.txt), Reserved Font Name "Plex" | `google/fonts`, `ofl/ibmplexsanscondensed` |
-| Archivo Narrow | [SIL Open Font License 1.1](fonts/ArchivoNarrow-OFL.txt) | `google/fonts`, `ofl/archivonarrow` |
-| Roboto Condensed | [SIL Open Font License 1.1](fonts/RobotoCondensed-OFL.txt) | `google/fonts`, `ofl/robotocondensed` |
-
-The files are in [fonts/](fonts/), for the drawings only. Install IBM Plex Sans Condensed from there before opening the FigCraft file, or its text is drawn in another font.
+[Picture 9](frame-9-typefaces.png) is the comparison it was chosen from, with Archivo Narrow and Roboto Condensed (both also under the SIL Open Font License 1.1). Their files are not kept here, so the script leaves that sheet out unless they are put in `fonts/` as `ArchivoNarrow.ttf` and `RobotoCondensed.ttf`.
 
 ## Drawing and measuring
 
@@ -104,6 +97,6 @@ The check fails when a text has a contrast under 4.5:1, an outline or sign that 
 ## Before it is built
 
 1. The lower area for all of milestone 2 (#356), then Perform, Patch view and every state (#357).
-2. The user approves the drawings and chooses a typeface (#358).
+2. The user approves the drawings (#358).
 3. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
 4. Build first, then Perform from the same parts.

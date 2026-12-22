@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Sheets beside the windows: the typefaces, and what gives way in a small window."""
+import os
+
 from frame import STATUS, TOP, Plan
-from kit import Canvas, contrast, text_width  # noqa: F401
+from kit import FILES, FONTS, Canvas, text_width
 from parts import slot, warn_sign
 from projects import Track, forty
 
@@ -10,6 +12,11 @@ FACES = [
     ('Archivo Narrow', 'B', 'The narrowest: the most of a name fits in a Slot. I and l are alike.'),
     ('Roboto Condensed', 'C', 'Between the two, and the most even. I and l are alike.'),
 ]
+
+
+def can_compare():
+    """The comparison needs all three typefaces; only the chosen one is in the repository."""
+    return all(os.path.exists(os.path.join(FONTS, f)) for fam, _, _ in FACES for f in FILES[fam].values())
 
 
 def typefaces():

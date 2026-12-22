@@ -285,7 +285,9 @@ def grid(c, p, pr, first, later):
     timeline = later
     # the row above: what is shown, and every track
     y = p.y_strip_top
-    segments(c, p.gx, y, ['Grid', 'Timeline'], 'Timeline' if timeline else 'Grid', 28, 14 if big else 13, [p.scene_w * .42, p.scene_w * .58], 'Grid or Timeline')
+    # Grid | Timeline is shown once there is a Timeline; until then its place is free
+    if timeline:
+        segments(c, p.gx, y, ['Grid', 'Timeline'], 'Timeline', 28, 14 if big else 13, [p.scene_w * .42, p.scene_w * .58], 'Grid or Timeline')
     add = 78
     ox, ow = p.tx, p.w - GAP - p.tx - add - 6
     seen = list(range(first, first + count))
