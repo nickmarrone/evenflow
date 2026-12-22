@@ -84,6 +84,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| Sliders dragged with Shift, and long and short ones | Every slider is dragged alike, and finer with Shift |
 | Volume and pan: typed, dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
 | `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
 | A Return's `Solo` with Ctrl | Solo makes a Return solo safe with Ctrl |

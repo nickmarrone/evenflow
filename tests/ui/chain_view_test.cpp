@@ -35,6 +35,35 @@ void pick_for(AppWindow& app, const Path& button, const std::string& item,
 
 } // namespace
 
+TEST_CASE("Every slider is dragged alike, and finer with Shift", "[ui][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    // A short one and a long one, both from 0 to 100 %.
+    const Path click{"Transport", "slider:Metronome volume"};
+    const Path mix{"Chain", "component:Effect 1 settings", "slider:Mix"};
+    app.wait_value(click, "50%");
+    app.wait_value(mix, "30%");
+    REQUIRE(app.part(click).width < app.part(mix).width);
+    // Pressing it beside its thumb moves nothing.
+    app.click_at(click, {4, 14});
+    app.click_at(mix, {4, 10});
+    CHECK(app.value(click) == "50%");
+    CHECK(app.value(mix) == "30%");
+    // 40 pixels of 200 are a fifth of the range.
+    app.drag_at(click, {8, 14}, {48, 14});
+    app.wait_value(click, "70%");
+    app.drag_at(mix, {8, 10}, {48, 10});
+    app.wait_value(mix, "50%");
+    app.drag_at(click, {8, 14}, {-52, 14}, "shift");
+    app.wait_value(click, "67%");
+    app.drag_at(mix, {8, 10}, {108, 10}, "shift");
+    app.wait_value(mix, "55%");
+}
+
 TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
           "[ui][TRK-1][PLG-4][serial]")
 {
