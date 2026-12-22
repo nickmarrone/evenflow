@@ -7,15 +7,13 @@
 // follows the fader's curve sample by sample (MIX-8).
 
 #include "benchmark.hpp"
+#include "cost.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/modulation.hpp>
-#include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
-#include <algorithm>
-#include <chrono>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -24,46 +22,7 @@ namespace evenflow::benchmark {
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 constexpr std::size_t target_count = 256; // PERF-2
-constexpr double sample_rate = 48000.0;
-constexpr std::size_t block_frames = 128;
-
-// An engine playing `project`'s first Scene on one thread.
-struct Player {
-    explicit Player(const engine::Project& project)
-    {
-        engine.set_render_threads(1);
-        engine.update(project);
-        renderer = std::make_unique<engine::OfflineRenderer>(
-            engine, engine::AudioFormat{.sample_rate = sample_rate,
-                                        .max_block_frames = block_frames,
-                                        .output_channels = 2});
-        if (!engine.launch_scene(project.scenes().front().id)) {
-            throw std::runtime_error("the engine took no launch");
-        }
-        (void)renderer->render(64 * block_frames); // the launch's fades
-    }
-
-    // Seconds one block takes.
-    double time_block()
-    {
-        const auto begin = Clock::now();
-        (void)renderer->render(block_frames);
-        return std::chrono::duration<double>(Clock::now() - begin).count();
-    }
-
-    engine::Engine engine;
-    std::unique_ptr<engine::OfflineRenderer> renderer;
-};
-
-double median(std::vector<double> values)
-{
-    const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
-    std::ranges::nth_element(values, middle);
-    return *middle;
-}
 
 } // namespace
 
@@ -92,26 +51,17 @@ Result lfo_destinations(const Options& options, JobProgress& progress)
     }
     Player with(project);
 
-    const std::size_t rounds = options.brief ? 20 : 20000;
-    std::vector<double> seconds_without;
-    std::vector<double> seconds_with;
-    for (std::size_t round = 0; round < rounds; ++round) {
-        seconds_without.push_back(without.time_block());
-        seconds_with.push_back(with.time_block());
-        progress.update(static_cast<double>(round) / static_cast<double>(rounds));
-    }
+    const Cost cost = compare(without, with, options.brief ? 20 : 20000,
+                              [&](double done) { progress.update(done); });
     if (!with.engine.modulated(engine::TrackVolumeDestination{tracks.back()})) {
         throw std::runtime_error("the LFO does not move the volumes");
     }
 
-    const double block_seconds = static_cast<double>(block_frames) / sample_rate;
-    const double base = 100.0 * median(std::move(seconds_without)) / block_seconds;
-    const double cost = 100.0 * median(std::move(seconds_with)) / block_seconds - base;
     std::ostringstream measured;
-    measured << std::fixed << std::setprecision(2) << cost << " % of one core for "
+    measured << std::fixed << std::setprecision(2) << cost.more << " % of one core for "
              << destination_count << " track volumes (target: under 5 %); the tracks alone take "
-             << base << " %";
-    return {.passed = cost < 5.0, .measured = measured.str()};
+             << cost.base << " %";
+    return {.passed = cost.more < 5.0, .measured = measured.str()};
 }
 
 } // namespace evenflow::benchmark
