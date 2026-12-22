@@ -372,6 +372,15 @@ public:
                                    false);
                         g.setFont(juce::FontOptions(14.0f));
                     }
+                    if (slot.next_action) {
+                        // That another follows by itself, and how soon (UI-35).
+                        g.setFont(juce::FontOptions(11.0f));
+                        g.drawText(juce::String::fromUTF8("\xe2\x86\x93")
+                                       + juce::String(slot.next_left),
+                                   text.removeFromRight(slot.playing ? 34.0f : 12.0f),
+                                   juce::Justification::centredRight, false);
+                        g.setFont(juce::FontOptions(14.0f));
+                    }
                     const juce::String marker = slot.playing
                                                     ? juce::String::fromUTF8("\xe2\x96\xb6 ")
                                                     : juce::String::fromUTF8("\xe2\x96\xb7 ");
@@ -443,6 +452,12 @@ public:
                     part.value = text_of(slot.name) + (slot.offline ? " (offline)" : "");
                     if (slot.launch_mode != engine::LaunchMode::trigger) {
                         part.value << ", " << juce::String(launch_mode_name(slot.launch_mode));
+                    }
+                    if (slot.next_action) {
+                        part.value << ", Next Action";
+                    }
+                    if (!slot.next_left.empty()) {
+                        part.value << " in " << juce::String(slot.next_left);
                     }
                     part.colour = colour_of_part(slot.colour);
                 }

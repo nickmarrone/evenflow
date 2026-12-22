@@ -191,10 +191,12 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     if (const auto& midi = holds.midi_clip) {
         view = {.filled = true, .name = midi->name, .colour = midi->colour};
         view.launch_mode = midi->launch_mode;
+        view.next_action = midi->next_action.on;
         id = midi->id;
     } else if (const auto& clip = holds.clip) {
         view = {.filled = true, .name = clip->name, .colour = clip->colour};
         view.launch_mode = clip->launch_mode;
+        view.next_action = clip->next_action.on;
         id = clip->id;
         if (clip->offline()) {
             view.offline = true;
@@ -212,6 +214,14 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     const engine::TrackPlayback playback = engine_.playback(column.id);
     view.pending = playback.pending == id;
     view.playing = playback.clip == id;
+    if (view.playing && playback.next_left) {
+        // A beat that has begun counts, so that it says 0.1 until it is due.
+        const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+        const engine::Tick beat = signature.ticks_per_beat();
+        const engine::Tick beats = (*playback.next_left + beat - 1) / beat;
+        view.next_left = std::to_string(beats / signature.numerator) + "."
+                         + std::to_string(beats % signature.numerator);
+    }
     // An offline clip plays silence, at the start, until the engine stops it.
     view.progress = view.playing && !view.offline ? playback.progress : 0.0;
     return view;
@@ -1280,6 +1290,28 @@ void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
     editor_.edit("Change Launch Quantization",
                  [&] { project_.set_launch_quantization(quantization); });
+}
+
+void GridModel::set_next_actions(bool on)
+{
+    editor_.edit(on ? "Turn Next Actions On" : "Turn Next Actions Off",
+                 [&] { project_.set_next_actions(on); });
+}
+
+std::vector<GridModel::NextChoiceItem> GridModel::next_choices() const
+{
+    using engine::NextChoice;
+    std::vector<NextChoiceItem> items{
+        {"Play on", {.what = NextChoice::play_on}}, {"Stop", {.what = NextChoice::stop}},
+        {"Again", {.what = NextChoice::again}},     {"Previous", {.what = NextChoice::previous}},
+        {"Next", {.what = NextChoice::next}},       {"First", {.what = NextChoice::first}},
+        {"Last", {.what = NextChoice::last}},       {"Any", {.what = NextChoice::any}},
+        {"Other", {.what = NextChoice::other}}};
+    for (std::size_t scene = 0; scene < project_.scenes().size(); ++scene) {
+        items.push_back({"Jump to " + scene_label(scene),
+                         {.what = NextChoice::jump, .scene = scene_id(scene)}});
+    }
+    return items;
 }
 
 void GridModel::set_clip_launch_mode(std::size_t track, std::size_t scene,

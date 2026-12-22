@@ -63,6 +63,9 @@ public:
         bool pending = false;
         double progress = 0.0; // 0 to 1 through the clip while playing
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
+        bool next_action = false; // the clip has one that is on (UI-35)
+        // While it plays, how long until that is due, as bars and beats: "1.2".
+        std::string next_left{};
         // The clip's own colour, else its track's (AUD-45); empty for neither.
         std::optional<engine::Colour> colour;
         // The clip's media is missing or unusable, so it plays silence
@@ -371,6 +374,15 @@ public:
         return project_.launch_quantization();
     }
     void set_launch_quantization(engine::LaunchQuantization quantization);
+    // Whether Next Actions happen in this Project (NEXT-9).
+    [[nodiscard]] bool next_actions() const noexcept { return project_.next_actions(); }
+    void set_next_actions(bool on);
+    // What a Next Action can do (NEXT-3), with a jump to each Scene, as the UI words it.
+    struct NextChoiceItem {
+        std::string name;
+        engine::NextAction::Choice choice;
+    };
+    [[nodiscard]] std::vector<NextChoiceItem> next_choices() const;
 
     // A filled Slot's clip's launch mode (GRID-30).
     void set_clip_launch_mode(std::size_t track, std::size_t scene, engine::LaunchMode mode);

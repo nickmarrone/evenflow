@@ -85,6 +85,7 @@ add_library(evenflow_engine
     src/project.cpp
     src/project_file.cpp
     src/track_notes.cpp
+    src/next_action_node.cpp
     src/track_player.cpp
     src/transport.cpp
     src/utility_effect.cpp

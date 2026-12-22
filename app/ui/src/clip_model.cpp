@@ -324,6 +324,7 @@ ClipModel::View ClipModel::view() const
         view.active = clip.active;
         view.launch_mode = clip.launch_mode;
         view.legato = clip.legato;
+        view.next_action = clip.next_action;
         view.launch_quantization = clip.launch_quantization;
         view.time_signature = clip.time_signature;
         view.loop = clip.loop;
@@ -337,6 +338,8 @@ ClipModel::View ClipModel::view() const
     } else {
         common(*place.audio);
     }
+
+    view.signature = signature_of(place);
 
     if (place.audio != nullptr && place.audio->offline()) {
         // Nothing of the file is known, so no position is shown (AUD-50).
@@ -554,6 +557,22 @@ std::string ClipModel::set_legato(const Target& target, bool legato)
     });
 }
 
+std::string ClipModel::set_next_action(const Target& target, const engine::NextAction& action,
+                                       Gesture gesture)
+{
+    return edit(
+        target, "Change Next Action",
+        [&](const Place& place) -> std::string {
+            if (place.midi != nullptr) {
+                session_.project().set_midi_clip_next_action(place.track, place.scene, action);
+            } else {
+                session_.project().set_clip_next_action(place.track, place.scene, action);
+            }
+            return {};
+        },
+        gesture);
+}
+
 std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode mode)
 {
     return edit(target, "Change Launch Mode", [&](const Place& place) -> std::string {
@@ -745,6 +764,11 @@ std::optional<Tick> ClipModel::tick_at(const Target& target, double position) co
     const auto frame = std::clamp(position, 0.0, 1.0)
                        * static_cast<double>(place->audio->audio->frames());
     return static_cast<Tick>(std::llround(anchor_map(*place->audio).tick_at(frame)));
+}
+
+std::vector<GridModel::NextChoiceItem> ClipModel::next_choices() const
+{
+    return session_.grid().next_choices();
 }
 
 std::string ClipModel::play_from(const Target& target, double position)

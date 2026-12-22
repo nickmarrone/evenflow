@@ -418,6 +418,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
             done(std::move(message));
         }
     };
+    addChildComponent(next_action_);
     addChildComponent(editor_);
 
     refresh();
@@ -493,7 +494,7 @@ void ClipView::refresh()
              &name_.caption, &name_.text, &start_.caption, &start_.text, &end_.caption,
              &end_.text, &loop_, &loop_start_.caption, &loop_start_.text, &loop_length_.caption,
              &loop_length_.text, &colour_, &signature_, &launch_mode_,
-             &quantization_, &legato_, &active_}) {
+             &quantization_, &legato_, &next_action_, &active_}) {
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -534,6 +535,11 @@ void ClipView::refresh()
                                  : juce::String("Project's"));
     launch_mode_.setButtonText(juce::String(launch_mode_name(view_.launch_mode)));
     legato_.setToggleState(view_.legato, juce::dontSendNotification);
+    next_action_.show(view_.next_action, view_.signature, model_.next_choices(),
+                      [this, target = view_.target](const engine::NextAction& action,
+                                                    Gesture gesture) {
+                          done(model_.set_next_action(target, action, gesture));
+                      });
     quantization_.setButtonText(
         "Launch: "
         + (view_.launch_quantization
@@ -583,9 +589,12 @@ void ClipView::resized()
     auto area = getLocalBounds().reduced(margin, margin / 2);
     const bool midi = view_.shown && view_.midi;
     // The message goes at the bottom, and a MIDI clip's editor takes what is
-    // under its two rows of properties, across the whole width.
+    // under its rows of properties, across the whole width: two of them, where the second has
+    // room for the Next Action.
+    constexpr int region_width = 676;
+    const bool two_rows = area.getWidth() >= region_width + NextActionEditor::preferred_width;
     auto editor_area = area.withTrimmedBottom(message_height);
-    editor_area.removeFromTop(2 * (row_height + row_gap));
+    editor_area.removeFromTop((two_rows ? 2 : 3) * (row_height + row_gap));
     editor_.setBounds(midi ? editor_area : juce::Rectangle<int>());
     auto left = midi ? area : area.removeFromLeft(std::min(properties_width, area.getWidth()));
     area.removeFromLeft(item_gap);
@@ -634,6 +643,10 @@ void ClipView::resized()
     place_field(row, loop_start_, 40, 100);
     place_field(row, loop_length_, 32, 110);
 
+    if (midi) {
+        next_action_.setBounds(two_rows ? row : next_row());
+        return;
+    }
     row = next_row();
     row.removeFromLeft(4);
     place(row, stretch_, 84);
@@ -654,9 +667,8 @@ void ClipView::resized()
     place(row, halve_, 36);
     place(row, double_, 36);
     place(row, fit_, 100);
-    if (!midi) {
-        place_launching(row);
-    }
+    place_launching(row);
+    next_action_.setBounds(next_row());
 }
 
 void ClipView::paint(juce::Graphics& g)

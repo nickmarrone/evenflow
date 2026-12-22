@@ -51,6 +51,7 @@ says "None:" and why.
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
+| `Next Actions` (`Next`) | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Dropouts`, `CPU load` | The window has its parts where the spec says |
@@ -173,6 +174,12 @@ says "None:" and why.
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
+
+## A Next Action (`next_action_editor`)
+
+| Control | Test |
+| --- | --- |
+| `Next Action`, `Next Action A`, `Chance of A`, `Next Action B`, `Next Action time` (`Played`, `After`), `Times played`, `Time after launch` | A clip's Next Action is set and carried out |
 
 ## The note editor (`note_editor_view`)
 

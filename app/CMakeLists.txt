@@ -113,6 +113,7 @@ if(EVENFLOW_WITH_JACK)
         src/preset_menu.cpp
         src/clip_view.cpp
         src/detail_area.cpp
+        src/next_action_editor.cpp
         src/scene_view.cpp
         src/note_editor_view.cpp
         src/parameter_panel.cpp

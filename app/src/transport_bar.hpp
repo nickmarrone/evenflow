@@ -75,6 +75,7 @@ private:
     ValueSlider metronome_volume_;
     juce::Label quantization_caption_;
     ChoiceBox quantization_;
+    juce::ToggleButton next_actions_{"Next"};
     std::vector<engine::LaunchQuantization> quantizations_; // as the box lists them
 };
 

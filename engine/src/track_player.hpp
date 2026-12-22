@@ -7,6 +7,7 @@
 
 #include "audio_player.hpp"
 #include "midi_player.hpp"
+#include "next_action_node.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
@@ -36,16 +37,20 @@ struct ClipNode {
     // Starts as far in as the clip it replaces is (GRID-36).
     bool legato = false;
     std::variant<AudioClipNode, MidiClipNode> content;
+    // Set once all of the track's clips are there (compile_next_actions()).
+    NextActionNode next{};
 };
 
 // What one Track plays: at most one clip at a time (GRID-2), and the launch or
 // stop that waits for its boundary (TR-12), of which there is at most one: a
 // newer launch or stop replaces it (GRID-5). It takes effect on the exact sample
 // of its boundary, inside a block; one asked for without quantization, on the
-// first frame of the block.
+// first frame of the block. Beside it there is the Next Action of the clip playing, which
+// happens when it is due and leaves what waits alone (NEXT-8).
 //
 // In each block: follow_transport(), the launches and stops asked for, then
-// begin_block(), then render_midi() for a MIDI Track, then render_audio(), in one call or several.
+// begin_block(), which settles all that starts and stops in the block, then render_midi() for
+// a MIDI Track, then render_audio(), in one call or several.
 // `clips` are always the track's, in the graph being rendered: the player knows a
 // clip by its id, so a newer graph (RT-2) carries it over as it is.
 //
@@ -99,10 +104,10 @@ public:
     // The Track is gone: fades out its sound. Its notes are ended elsewhere.
     void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
-    // Finds where in `block` the boundary waited for falls, if it does. A stopped
-    // transport stops the clip playing and drops what waits (TR-2), unless that
-    // waits for it to play.
-    void begin_block(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // Finds what starts and stops in `block`, and where. A stopped transport stops the
+    // clip playing and drops what waits (TR-2), unless that waits for it to play.
+    void begin_block(const TransportBlock& block, std::span<const ClipNode> clips) noexcept
+        EVENFLOW_REALTIME;
     // A MIDI Track's notes of the whole block.
     void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME;
@@ -121,10 +126,10 @@ public:
     // that it must be got ready: render_audio() would do nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {
-        return now_.kind == Action::Kind::none && due_in_ == not_due && lead_ == not_due
-               && audio_.idle();
+        return next_change_ == change_count_ && lead_ == not_due && audio_.idle();
     }
-    // The clip playing (not one fading out), and the clip waiting to launch.
+    // The clip playing (not one fading out), and the clip waiting to launch, or else the one
+    // that a Next Action launches within a bar (NEXT-7).
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::optional<ClipId> pending() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool stop_waits() const noexcept { return waiting_.kind == Action::Kind::stop; }
@@ -134,14 +139,20 @@ public:
     [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
         EVENFLOW_REALTIME;
 
-    // A clip starting or stopping in the block begun, for what it triggers (MOD-21):
+    // How long after the block begun the Next Action of the clip playing is due, if it has
+    // one (UI-35).
+    [[nodiscard]] std::optional<Tick> next_left() const noexcept { return next_left_; }
+
+    // A clip starting or stopping in the block begun, also for what it triggers (MOD-21):
     // on which frame of the block.
     struct Change {
         std::uint32_t frame = 0;
         bool starts = false; // else it stops
+        Tick tick = 0;       // which that frame plays
+        ClipId clip{};       // the one that starts,
+        Into into{};         // and how far in
     };
-    // Those of the block begun, in their order: at its first frame, and at the
-    // boundary waited for, or all of them for a clip that repeats (GRID-34).
+    // Those of the block begun, in their order.
     [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
     {
         return {changes_.data(), change_count_};
@@ -159,9 +170,36 @@ private:
         std::optional<double> place{}; // and launch_from()
         bool held = false; // which is not known until the transport plays
     };
+    // Where a clip that plays by ticks plays.
+    struct Part {
+        double start = 0.0;
+        double end = 0.0; // of the loop if it loops
+        bool loop = false;
+        double loop_begin = 0.0;
+        friend bool operator==(const Part&, const Part&) noexcept = default;
+    };
+    // The clip playing, and with a Next Action that is due after it has ended, the one that
+    // played last.
+    struct Playing {
+        std::optional<ClipId> clip{};
+        Part part{};            // unless
+        bool by_frames = false; // it is an audio clip that is not stretched
+        Tick started = 0;      // or when the time began again (Play on)
+        int passes = 0;        // since then
+        Tick pass_end = 0;     // the next time it comes to the end of `part`
+        std::int64_t frames_left = 0; // the same for one by frames, from the block's first
+        NextActionNode next{};
+        NextActionNode::Choice drawn{}; // what that comes to
+        bool done = false; // the clip has ended, and what was linked to that has happened
+    };
+    // When, and on which frame of the block, if it is in it.
+    struct Due {
+        Tick tick = 0;
+        std::size_t frame = not_due;
+    };
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
-    // The shortest step there is, a 1/32 triplet at 999 BPM, is 5 ms: more than a
-    // block of 8192 frames at 48 kHz holds. What a longer one has beyond them is late.
+    // Kept in one block at most; what is beyond them is late. The shortest step there is, a 1/32 triplet at 999 BPM, is 5 ms: more than a
+    // block of 8192 frames at 48 kHz holds.
     static constexpr std::size_t max_changes = 48;
 
     // A launch control that is down, for a mode that asks what happens when it goes up.
@@ -180,27 +218,44 @@ private:
         double rate = 0.0;
         std::size_t elapsed = 0;
         std::size_t frames = 0; // in all
-        Tick tick = 0;
+        Tick tick = 0;          // when that was
 
         void advance(std::size_t by, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
         // In `ahead` more frames.
         [[nodiscard]] Into in(std::size_t ahead, double ticks_per_frame) const noexcept
             EVENFLOW_REALTIME;
     };
-    // Whether `clip`, started now, takes over the time of the one playing.
-    [[nodiscard]] bool takes_over(const ClipNode& clip) const noexcept EVENFLOW_REALTIME;
+    // Whether `clip`, started then, takes over the time of the one playing.
+    [[nodiscard]] bool takes_over(const ClipNode& clip, const Due& at) const noexcept
+        EVENFLOW_REALTIME;
 
     // How far in `place` of the clip is, as launch_from() has it.
     [[nodiscard]] Into into_place(const ClipNode& clip, double place) const noexcept
         EVENFLOW_REALTIME;
-    void nudge_audio(std::span<const ClipNode> clips, std::size_t fade_frames,
-                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    void nudge_midi(std::span<const ClipNode> clips, Tick at, BlockNotes& out) noexcept
+    [[nodiscard]] static Part part_of(const ClipNode& clip) noexcept EVENFLOW_REALTIME;
+    // begin_block()'s steps. What an edit or a nudge did to the clip playing.
+    void look_at_clip(const TransportBlock& block, std::span<const ClipNode> clips) noexcept
+        EVENFLOW_REALTIME;
+    void nudge_clip(const ClipNode& clip, const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // `clip` is at `place` at tick `at`: where its end is from there.
+    void find_end(Tick at, double place) noexcept EVENFLOW_REALTIME;
+    // When `tick` is in the block: before it, on its first frame.
+    [[nodiscard]] static Due due_at(const TransportBlock& block, Tick tick) noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Due> next_due(const TransportBlock& block) const noexcept
+        EVENFLOW_REALTIME;
+    // Adds a change to the block's, as it leaves the track.
+    void start_clip(const ClipNode& clip, std::optional<double> place, const Due& at,
+                    std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;
+    void stop_clip(const Due& at) noexcept EVENFLOW_REALTIME;
+    void carry_out(const Action& action, const Due& at, std::span<const ClipNode> clips) noexcept
+        EVENFLOW_REALTIME;
+    void do_next(const Due& at, std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;
+    void draw(const ClipNode& clip, std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;
+    // What to get ready for after the block, and what the UI shows of it.
+    void look_ahead(const TransportBlock& block, std::span<const ClipNode> clips) noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] bool waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME;
-    // After `done` took effect on its boundary: with Repeat held, the same waits for the
-    // next, which may be in this block too.
-    void repeat(const Action& done) noexcept EVENFLOW_REALTIME;
     void ask(Action action, std::optional<Tick> asked,
              const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME;
     // Ticks between its boundaries; 0 for at once.
@@ -208,13 +263,6 @@ private:
     {
         return quantization.step(meter_.signature.ticks_per_bar());
     }
-    // `action`, which this empties, on the frame about to be rendered.
-    void carry_out(Action& action, std::span<const ClipNode> clips, std::size_t fade_frames,
-                   double ticks_per_frame) noexcept EVENFLOW_REALTIME;
-    // `action`, which this empties, on `frame`, which plays tick `at`.
-    void carry_out(Action& action, std::span<const ClipNode> clips, Tick at, std::uint32_t frame,
-                   BlockNotes& out) noexcept EVENFLOW_REALTIME;
-
     AudioPlayer audio_; // idle on a MIDI Track
     MidiPlayer midi_;   // idle on an Audio Track
     // What happens on the first frame of the next block rendered. A launch that
@@ -222,21 +270,27 @@ private:
     Action now_;
     Action waiting_;
     Held held_;
+    Playing playing_;
     Since since_;
     Meter meter_; // of the last block
     double sample_rate_ = 0.0;
-    Tick nudge_ = 0; // yet to be made
-    std::size_t block_left_ = 0; // frames of the block begun yet to render
-    // Frames from here until waiting_ takes effect, or not_due if not in the
-    // block begun.
-    std::size_t due_in_ = not_due;
-    // Frames from the end of the block begun until waiting_ launches its clip, or
-    // not_due if that is further off than it takes to get ready.
+    Tick nudge_ = 0;            // yet to be made
+    std::uint64_t draws_ = 0;   // since the transport started (NEXT-14)
+
+    // What begin_block() settled, for the render calls to do. A nudge comes before all else.
+    std::optional<Into> nudged_{};
+    std::size_t rendered_ = 0; // frames of the block
+    // Frames from the end of the block until the next launch, or not_due if that is further
+    // off than it takes to get ready.
     std::size_t lead_ = not_due;
     double lead_rate_ = 0.0; // ticks per frame there, or 0 for the same as now
+    ClipId ahead_{};         // the clip launched then,
+    Into ahead_into_{};      // and how far in
+    std::optional<ClipId> next_clip_{}; // pending by a Next Action
+    std::optional<Tick> next_left_{};
     std::array<Change, max_changes> changes_{};
     std::size_t change_count_ = 0;
-    std::size_t due_change_ = 0; // which of them is waiting_'s
+    std::size_t next_change_ = 0; // the first of them yet to be made
 };
 
 } // namespace evenflow::engine

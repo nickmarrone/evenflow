@@ -146,6 +146,35 @@ Value tick_value(const std::optional<Tick>& tick)
     return tick ? Value::integer(static_cast<std::uint64_t>(*tick)) : Value{};
 }
 
+// In the order of NextChoice.
+constexpr std::array<std::string_view, 10> next_choice_names{
+    "play_on", "stop", "again", "previous", "next", "first", "last", "any", "other", "jump"};
+
+// Only one that is not as in a new clip (NEXT-1).
+void add_next_action(Value& clip, const NextAction& action)
+{
+    if (action == NextAction{}) {
+        return;
+    }
+    const auto choice = [](const NextAction::Choice& from) {
+        Value value = Value::object(true);
+        value.add("what", Value::string(std::string(
+                              next_choice_names[static_cast<std::size_t>(from.what)])));
+        if (from.what == NextChoice::jump) {
+            value.add("scene", id_value(from.scene));
+        }
+        return value;
+    };
+    Value& value = clip.add("next_action", Value::object());
+    value.add("on", Value::boolean(action.on));
+    value.add("a", choice(action.a));
+    value.add("b", choice(action.b));
+    value.add("chance", Value::integer(static_cast<std::uint64_t>(action.chance)));
+    value.add("fixed", Value::boolean(action.fixed));
+    value.add("times", Value::integer(static_cast<std::uint64_t>(action.times)));
+    value.add("length", tick_value(action.length));
+}
+
 Value clip_value(const AudioClip& clip, SceneId scene)
 {
     Value value = Value::object();
@@ -167,6 +196,7 @@ Value clip_value(const AudioClip& clip, SceneId scene)
     if (clip.legato) {
         value.add("legato", Value::boolean(true));
     }
+    add_next_action(value, clip.next_action);
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
                                                 ? "high_quality"
@@ -215,6 +245,7 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     if (clip.legato) {
         value.add("legato", Value::boolean(true));
     }
+    add_next_action(value, clip.next_action);
     Value& notes = value.add("notes", Value::array());
     for (const MidiNote& note : clip.notes) {
         Value& item = notes.push(Value::object(true));
@@ -926,6 +957,46 @@ std::optional<TimeSignature> time_signature(const Value& object, std::string_vie
     return signature;
 }
 
+NextAction next_action(const Value& clip)
+{
+    NextAction action;
+    if (clip.find("next_action") == nullptr) {
+        return action;
+    }
+    const Value& value = member(clip, "next_action");
+    const auto choice = [&value](std::string_view key) {
+        const Value& from = member(value, key);
+        const std::string& name = text(from, "what");
+        const auto found = std::ranges::find(next_choice_names, name);
+        if (found == next_choice_names.end()) {
+            invalid(member(from, "what"), "\"" + name + "\" is not a choice of a Next Action");
+        }
+        NextAction::Choice made{
+            .what = static_cast<NextChoice>(found - next_choice_names.begin())};
+        if (made.what == NextChoice::jump) {
+            // It may be gone: that Next Action then does nothing.
+            made.scene = SceneId{whole_number(from, "scene")};
+        }
+        return made;
+    };
+    const auto count = [&value](std::string_view key, std::uint64_t most) {
+        // One above the most is refused below, whatever the number was.
+        return static_cast<int>(std::min(whole_number(value, key), most + 1));
+    };
+    action.on = boolean(value, "on");
+    action.a = choice("a");
+    action.b = choice("b");
+    action.chance = count("chance", 100);
+    action.fixed = boolean(value, "fixed");
+    action.times = count("times", NextAction::max_times);
+    action.length = optional_tick(value, "length");
+    if (!valid(action)) {
+        invalid(value, "a Next Action's \"chance\" must be from 0 to 100, its \"times\" from 1 "
+                       "to 999 and its \"length\" above 0");
+    }
+    return action;
+}
+
 LaunchMode launch_mode(const Value& clip)
 {
     if (clip.find("launch_mode") == nullptr) {
@@ -1396,6 +1467,8 @@ struct ProjectFileAccess {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
         project.launch_quantization_ = *quantization(root, "launch_quantization");
+        project.next_actions_ =
+            root.find("next_actions") == nullptr || boolean(root, "next_actions");
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         read_devices(main, project.main_, ids);
@@ -2289,6 +2362,7 @@ private:
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.launch_mode = launch_mode(value);
         clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
+        clip.next_action = next_action(value);
         if (clip.length <= 0) {
             invalid(member(value, "length"), "a clip's \"length\" must be above 0");
         }
@@ -2344,6 +2418,7 @@ private:
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.launch_mode = launch_mode(value);
         clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
+        clip.next_action = next_action(value);
         clip.stretch = boolean(value, "stretch");
         if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
             clip.stretch_mode = StretchMode::repitch;
@@ -2463,6 +2538,9 @@ std::string project_document(const Project& project)
     root.add("tempo", tempo_value(project.tempo()));
     root.add("time_signature", time_signature_value(project.time_signature()));
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
+    if (!project.next_actions()) {
+        root.add("next_actions", Value::boolean(false));
+    }
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));
     main.add("volume_db", decibels_value(project.main_volume_db()));

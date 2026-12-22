@@ -156,6 +156,10 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     };
     quantization_.setTitle("Launch quantization");
     addAndMakeVisible(quantization_);
+    next_actions_.setTitle("Next Actions");
+    next_actions_.setTooltip("Whether clips do their Next Actions");
+    next_actions_.onClick = [this] { grid_.set_next_actions(next_actions_.getToggleState()); };
+    addAndMakeVisible(next_actions_);
 
     show_state();
     startTimerHz(refreshes_per_second);
@@ -179,15 +183,16 @@ void TransportBar::resized()
     area.removeFromLeft(6);
     stop_.setBounds(area.removeFromLeft(62));
     area.removeFromLeft(6);
-    position_.setBounds(area.removeFromLeft(130));
+    position_.setBounds(area.removeFromLeft(114));
     quantization_caption_.setBounds(area.removeFromLeft(54));
     quantization_.setBounds(area.removeFromLeft(112).reduced(0, 4));
+    next_actions_.setBounds(area.removeFromLeft(60));
     cpu_.setBounds(area.removeFromRight(72));
-    dropouts_.setBounds(area.removeFromRight(94));
+    dropouts_.setBounds(area.removeFromRight(88));
     area.removeFromRight(4);
-    tempo_.setBounds(area.removeFromRight(156));
+    tempo_.setBounds(area.removeFromRight(142));
     tempo_caption_.setBounds(area.removeFromRight(70));
-    metronome_volume_.setBounds(area.removeFromRight(104));
+    metronome_volume_.setBounds(area.removeFromRight(80));
     metronome_.setBounds(area.removeFromRight(98));
     area.removeFromRight(4);
     denominator_.setBounds(area.removeFromRight(54));
@@ -237,6 +242,7 @@ void TransportBar::show_state()
     denominator_.follow(signature.denominator);
     const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
     quantization_.follow(static_cast<int>(chosen - quantizations_.begin()) + 1);
+    next_actions_.setToggleState(grid_.next_actions(), juce::dontSendNotification);
 }
 
 void TransportBar::change_time_signature()

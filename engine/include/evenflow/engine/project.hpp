@@ -8,6 +8,7 @@
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -102,6 +103,8 @@ struct AudioClip {
     LaunchMode launch_mode = LaunchMode::trigger;
     // Takes over the time of the clip it replaces (Legato, GRID-36).
     bool legato = false;
+    // What plays after it (NEXT-1).
+    NextAction next_action{};
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -215,6 +218,8 @@ struct MidiClip {
     LaunchMode launch_mode = LaunchMode::trigger;
     // Takes over the time of the clip it replaces (Legato, GRID-36).
     bool legato = false;
+    // What plays after it (NEXT-1).
+    NextAction next_action{};
     // An inactive clip does not play when launched (AUD-46).
     bool active = true;
     // Empty: the track's colour (AUD-45).
@@ -606,6 +611,7 @@ private:
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
+    bool next_actions_ = true;
     Track main_;
     std::uint64_t next_id_ = 1;
 };
@@ -668,6 +674,10 @@ public:
         launch_quantization_ = quantization;
     }
 
+    // Whether Next Actions happen at all (NEXT-9); on until set.
+    [[nodiscard]] bool next_actions() const noexcept { return next_actions_; }
+    void set_next_actions(bool on) noexcept { next_actions_ = on; }
+
     // Sets the launch quantization of the clip in the Slot of `track` in
     // Scene `scene` (TR-11): empty for Global. Throws std::out_of_range if
     // there is no such track or Scene, and std::invalid_argument if the Slot
@@ -681,6 +691,8 @@ public:
     void set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
     // And for Legato (GRID-36).
     void set_clip_legato(TrackId track, std::size_t scene, bool legato);
+    // And for its Next Action (NEXT-1). Throws std::invalid_argument also unless it is valid().
+    void set_clip_next_action(TrackId track, std::size_t scene, const NextAction& action);
 
     // Properties of the clip in the Slot of `track` in Scene `scene`. All
     // throw std::out_of_range if there is no such track or Scene, and
@@ -1003,6 +1015,7 @@ public:
                                            std::optional<LaunchQuantization> quantization);
     void set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
     void set_midi_clip_legato(TrackId track, std::size_t scene, bool legato);
+    void set_midi_clip_next_action(TrackId track, std::size_t scene, const NextAction& action);
 
     // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //
@@ -1450,6 +1463,7 @@ private:
     Tempo tempo_;
     TimeSignature time_signature_;
     LaunchQuantization launch_quantization_;
+    bool next_actions_ = true;
     Track main_;
     // A new id, never made before while the Project has been open.
     std::uint64_t new_id() noexcept;

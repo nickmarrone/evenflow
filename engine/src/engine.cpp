@@ -344,7 +344,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     apply_retriggers();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
-            track.playing.player.begin_block(transport);
+            track.playing.player.begin_block(transport, track.clips);
         }
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
@@ -1001,6 +1001,9 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     }
     if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};
+    }
+    if (const std::uint64_t left = node->playing.next_left.read()) {
+        playback.next_left = static_cast<Tick>(left - 1);
     }
     return playback;
 }
