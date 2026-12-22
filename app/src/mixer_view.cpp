@@ -216,6 +216,35 @@ void MixerView::make_row_button(juce::TextButton& button, const juce::String& ti
     addAndMakeVisible(button);
 }
 
+std::array<std::pair<std::string, juce::TextButton*>, 5> MixerView::row_buttons()
+{
+    return {{{"inputs", &show_inputs_},
+             {"outputs", &show_outputs_},
+             {"sends", &show_sends_},
+             {"delays", &show_delays_},
+             {"macros", &show_macros_}}};
+}
+
+std::set<std::string> MixerView::hidden_rows() const
+{
+    std::set<std::string> hidden;
+    for (const auto& [name, button] : const_cast<MixerView*>(this)->row_buttons()) {
+        if (!button->getToggleState()) {
+            hidden.insert(name);
+        }
+    }
+    return hidden;
+}
+
+void MixerView::hide_rows(const std::set<std::string>& hidden)
+{
+    for (const auto& [name, button] : row_buttons()) {
+        button->setToggleState(!hidden.contains(name), juce::dontSendNotification);
+    }
+    show_state();
+    height_changed();
+}
+
 int MixerView::wanted_height() const
 {
     return min_height

@@ -30,6 +30,13 @@ void make_clip(AppWindow& app)
     app.wait_for(notes);
 }
 
+// Gives the notes the whole window, for keys further from C4 than the few that show.
+void fill_window(AppWindow& app)
+{
+    app.click({"Fill the window"});
+    app.wait_until(notes, "is taller", [](const Part& part) { return part.height > 300; });
+}
+
 // Where a note of `key` at `beat` (from 0) is in the note area.
 Point at(const AppWindow& app, const std::string& key, double beat)
 {
@@ -105,6 +112,7 @@ TEST_CASE("Notes are selected by clicks, a rectangle and the keys", "[ui][MID-22
 {
     AppWindow app;
     make_clip(app);
+    fill_window(app);
     add_note(app, "C4", 0.1);
     add_note(app, "D4", 1.1);
     add_note(app, "E4", 2.1);
@@ -139,6 +147,8 @@ TEST_CASE("Notes are selected by clicks, a rectangle and the keys", "[ui][MID-22
     app.press("backspace");
     wait_notes(app, {});
     app.press("delete");
+    app.click({"Fill the window"}); // the Grid is back
+    app.wait_for({"Grid", "slot:MIDI 1, 1"});
     CHECK(app.value({"Grid", "slot:MIDI 1, 1"}) == "MIDI clip");
 }
 
@@ -146,6 +156,7 @@ TEST_CASE("Notes are moved and copied", "[ui][MID-23][MID-25][MID-26]")
 {
     AppWindow app;
     make_clip(app);
+    fill_window(app);
     add_note(app, "C4", 0.1);
     app.click_at(notes, at(app, "C4", 0.1));
 
@@ -183,9 +194,10 @@ TEST_CASE("Snapping is ignored for one drag, or switched off", "[ui][MID-26]")
     app.click_at(notes, at(app, "C4", 0.1));
 
     const Point from = at(app, "C4", 0.1);
-    drag(app, from, {from.x + 101, from.y}); // a third of a beat
+    const int beat = at(app, "C4", 1.1).x - from.x;
+    drag(app, from, {from.x + beat / 3, from.y});
     wait_notes(app, {"C4 at 0.25: 100 for 0.25 *"});
-    drag(app, {from.x + 76, from.y}, {from.x + 76 + 101, from.y}, "alt");
+    drag(app, {from.x + beat / 4, from.y}, {from.x + beat / 4 + beat / 3, from.y}, "alt");
     wait_notes(app, {"C4 at 0.58: 100 for 0.25 *"});
     // Snapped, it keeps its distance from the grid.
     app.press("right");
@@ -194,7 +206,7 @@ TEST_CASE("Snapping is ignored for one drag, or switched off", "[ui][MID-26]")
     app.click(in_editor("toggle:Snap"));
     wait_off(app, in_editor("toggle:Snap"));
     const Point now = at(app, "C4", 0.93);
-    drag(app, now, {now.x + 30, now.y}); // a tenth of a beat
+    drag(app, now, {now.x + beat / 10, now.y});
     wait_notes(app, {"C4 at 0.93: 100 for 0.25 *"});
 }
 

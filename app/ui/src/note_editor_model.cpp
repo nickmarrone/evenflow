@@ -218,6 +218,10 @@ void NoteEditorModel::set_size(int width, int height)
     if (width == width_ && height == height_) {
         return;
     }
+    // What is in the middle stays there, so that a taller area shows more on both sides.
+    if (height_ > 0 && height > 0) {
+        scroll_y_ += (height_ - height) / 2.0;
+    }
     width_ = width;
     height_ = height;
     centre_on_pitch();

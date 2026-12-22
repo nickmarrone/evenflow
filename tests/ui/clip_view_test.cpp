@@ -27,7 +27,7 @@ void import_tone(AppWindow& app)
     import_file(app, app.home() / "tone.wav", "Audio 1, 1");
     app.wait_value(in_clip("editor:Name"), "tone");
     app.wait_value({"component:Clip", "Waveform", "wave:Peaks"},
-                   "596 of 596"); // the whole file is drawn
+                   "716 of 716"); // the whole file is drawn
 }
 
 void enter_and_wait(AppWindow& app, const std::string& field, const std::string& typed,
@@ -206,6 +206,9 @@ TEST_CASE("Anchors are added, slid, moved and deleted on the waveform",
 {
     AppWindow app;
     import_tone(app);
+    // The places below are points of a waveform 596 wide.
+    app.resize_window("Untitled - Evenflow", {1320, 900});
+    app.wait_value({"component:Clip", "Waveform", "wave:Peaks"}, "596 of 596");
     app.double_click_at(waveform, {150, 150});
     app.wait_for(anchor(3));
     app.wait_value(anchor(2), "25.2 %");
@@ -356,6 +359,7 @@ TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][
     }
     const auto in_scene = [](const std::string& part) { return Path{"component:Scene", part}; };
     app.click({"Grid", "scene:1"});
+    show_scene(app);
     app.wait_value(in_scene("Scene shown"), "1");
     app.click(in_scene("toggle:Next Action"));
     app.wait_value({"Grid", "scene:1"}, "Next Action");

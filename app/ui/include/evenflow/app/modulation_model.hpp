@@ -518,9 +518,13 @@ public:
         return engine_.voice_outputs(modulator);
     }
     // The Source the panel lists the Amounts of.
+    // How often a Source was selected, one selected already included, so that its tab
+    // can show (UI-80).
+    [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
     void select(const engine::ModulationSource& source)
     {
         selected_ = Picked{session_.generation(), source};
+        ++selections_;
     }
 
     // ---- Macros (MAC-1 to MAC-6) ----------------------------------------------
@@ -742,6 +746,7 @@ private:
     engine::Engine& engine_;
     CvSpanSource cv_span_;
     std::optional<Picked> selected_;
+    std::uint64_t selections_ = 0;
     std::optional<Picked> mapping_;
 };
 

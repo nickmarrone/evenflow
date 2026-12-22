@@ -8,12 +8,12 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| UI-50 | Not built yet: #361 |
+| UI-50 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-51 | Not built yet: #374 |
 | UI-52 | Not built yet: #374 |
-| UI-53 | Not built yet: #361 |
-| UI-54 | Not built yet: #361 |
-| UI-55 | Not built yet: #361 |
+| UI-53 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
+| UI-54 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
+| UI-55 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-56 | Not built yet: #362 |
 | UI-57 | Not built yet: #362 |
 | UI-58 | Not built yet: #362 |
@@ -43,7 +43,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| UI-80 | Not built yet: #361 |
+| UI-80 | `ui/main_window_test.cpp` |
 | UI-81 | Not built yet: #366 |
 | UI-82 | Not built yet: #366 |
 | UI-83 | Not built yet: #366 |

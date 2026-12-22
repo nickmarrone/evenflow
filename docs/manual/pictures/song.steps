@@ -91,6 +91,7 @@ close Lead: Evenflow Test Recorder Instrument
 # An LFO that moves the Pad's volume
 click Grid > track:Pad
 set Mixer > slider:Pad volume = -12
+click Show the Source
 click Modulation > + Track LFO
 wait Modulation > button:LFO 1
 click Modulation > button:Map LFO 1
@@ -105,7 +106,7 @@ set Mixer > slider:Drums pan = -20
 click Grid > scene:2  Verse
 press return
 click Grid > track:Pad
-wait Modulation > button:LFO 1
+wait Chain
 pause 2500
 picture window-song.png of window:Untitled - Evenflow
 picture grid.png of Grid

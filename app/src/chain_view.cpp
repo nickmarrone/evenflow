@@ -3238,7 +3238,7 @@ public:
             addAndMakeVisible(*card);
         }
         update(view);
-        layout(getParentWidth());
+        layout(getParentWidth(), getHeight());
     }
 
     void update(const ChainModel::View& view)
@@ -3250,7 +3250,9 @@ public:
     }
 
     // Lays the cards out and sizes the strip to hold them, or `at_least` wide.
-    void layout(int at_least)
+    // At least as large as the room there is, so that the wheel scrolls it from anywhere
+    // in the tab: a viewport lets the mouse through where it has nothing.
+    void layout(int at_least, int at_least_high)
     {
         int x = 1;
         int tallest = card_height;
@@ -3262,7 +3264,7 @@ public:
             x += card_w + (n + 1 < cards_.size() ? gap : 0);
         }
         empty_ = cards_.empty();
-        setSize(std::max(at_least, x), tallest + 2);
+        setSize(std::max(at_least, x), std::max(at_least_high, tallest + 2));
     }
 
     // Where a device's cards are: the one with this title, and those that say more
@@ -3284,7 +3286,7 @@ public:
         if (empty_) {
             g.setFont(parts::font(look::smallest_text));
             g.setColour(parts::to_juce(look::muted));
-            g.drawText(hint_, getLocalBounds().reduced(8, 0), juce::Justification::centredLeft,
+            g.drawText(hint_, getLocalBounds().withHeight(card_height).reduced(8, 0), juce::Justification::centredLeft,
                        true);
         }
     }
@@ -3476,7 +3478,7 @@ void ChainView::resized()
     second.removeFromLeft(gap);
     add_clock_.setBounds(second);
     viewport_.setBounds(area);
-    strip_->layout(viewport_.getMaximumVisibleWidth());
+    strip_->layout(viewport_.getMaximumVisibleWidth(), viewport_.getMaximumVisibleHeight());
 }
 
 void ChainView::paint(juce::Graphics& g)

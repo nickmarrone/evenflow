@@ -155,6 +155,7 @@ if(EVENFLOW_WITH_JACK)
         src/control_cell.cpp
         src/device_card.cpp
         src/detail_area.cpp
+        src/left_panel.cpp
         src/next_action_editor.cpp
         src/scene_view.cpp
         src/note_editor_view.cpp

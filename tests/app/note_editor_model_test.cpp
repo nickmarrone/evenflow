@@ -343,6 +343,18 @@ TEST_CASE("Resizing a fitted editor refits it", "[app][MID-20]")
     CHECK(rig.editor.height() == area_height);
 }
 
+TEST_CASE("A taller editor shows more above and below what was in the middle", "[app][MID-20]")
+{
+    Rig rig;
+    const auto middle = rig.editor.pitch_at(area_height / 2);
+    REQUIRE(middle);
+    rig.editor.set_size(area_width, area_height * 2);
+    CHECK(rig.editor.pitch_at(area_height) == middle);
+    CHECK(rig.editor.pitch_at(0) > *middle);
+    rig.editor.set_size(area_width, area_height / 2);
+    CHECK(rig.editor.pitch_at(area_height / 4) == middle);
+}
+
 TEST_CASE("Double-clicking empty space adds a note of one grid step at velocity 100",
           "[app][MID-21]")
 {

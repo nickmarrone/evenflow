@@ -34,20 +34,31 @@ std::vector<std::string> items_of_the_open_menu(const AppWindow& app)
 
 } // namespace
 
-TEST_CASE("The window has its parts where the spec says", "[ui][UI-1][UI-2]")
+TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50]")
 {
     AppWindow app;
     const Part transport = app.part({"Transport"});
     const Part grid = app.part({"Grid"});
     const Part mixer = app.part({"Mixer"});
     const Part chain = app.part({"Chain"});
-    const Part modulation = app.part({"Modulation"});
+    const Part left = app.part({"Left panel"});
+    const Part lower = app.part({"Lower area"});
+    const Part status = app.part({"Audio status"});
     const Part problems = app.part({"Problems"});
     CHECK(transport.y < grid.y);
     CHECK(grid.y < mixer.y);
     CHECK(mixer.y < chain.y);
-    CHECK(chain.y < modulation.y);
-    CHECK(modulation.y < problems.y);
+    CHECK(lower.y < chain.y);
+    CHECK(lower.y + lower.height == problems.y);
+    CHECK(status.y == problems.y);
+    CHECK(left.x + left.width == grid.x);
+    CHECK(left.x + left.width == lower.x);
+    CHECK(left.y + left.height == problems.y);
+    for (const char* tab : {"Show the chain", "Show the clip", "Show the Scene",
+                            "Show the Source"}) {
+        INFO(tab);
+        CHECK(app.shows({"Lower area", tab}));
+    }
 
     // A mixer strip is under its Grid column.
     const Part column = app.part({"Grid", "track:Audio 1"});
@@ -64,7 +75,7 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-1][UI-2]")
     CHECK(app.shows({"window:Untitled - Evenflow"}));
 }
 
-TEST_CASE("The detail area shows what is selected", "[ui][UI-4]")
+TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
 {
     AppWindow app;
     app.click({"Grid", "Add..."});
@@ -77,14 +88,19 @@ TEST_CASE("The detail area shows what is selected", "[ui][UI-4]")
     app.click({"Grid", "slot:MIDI 1, 1"});
     app.wait_value({"component:Clip", "editor:Name"}, "MIDI clip");
     CHECK_FALSE(app.shows({"Chain"}));
-    // Room for more than an octave of notes.
-    CHECK(app.part({"component:Clip", "notes:Notes"}).height >= 13 * 10);
+    // Room for some notes beside the Grid, and for more than an octave without it.
+    const Path notes{"component:Clip", "notes:Notes"};
+    CHECK(app.part(notes).height >= 8 * 10);
+    app.click({"Fill the window"});
+    app.wait_until(notes, "is taller", [](const Part& part) { return part.height >= 13 * 10; });
+    app.click({"Fill the window"});
+    app.wait_for({"Grid"});
 
     // By hand, and back by selecting the same clip again.
     app.click({"Show the chain"});
     app.wait_value({"Chain", "Track"}, "MIDI 1");
     CHECK(app.part({"Show the chain"}).on);
-    CHECK(app.shows({"Modulation"}));
+    CHECK_FALSE(app.shows({"Modulation"}));
     app.click({"Grid", "slot:MIDI 1, 1"});
     app.wait_for({"component:Clip", "editor:Name"});
     CHECK(app.part({"Show the clip"}).on);
@@ -95,13 +111,100 @@ TEST_CASE("The detail area shows what is selected", "[ui][UI-4]")
     app.wait_value({"Chain", "Track"}, "Audio 1");
 
     app.click({"Grid", "scene:2"});
-    app.wait_value({"component:Scene", "Scene shown"}, "2");
-    CHECK(app.part({"Show the Scene"}).on);
-    CHECK_FALSE(app.shows({"Chain"}));
-    app.click({"Show the chain"});
+    // A Scene leaves the tab as it is.
     app.wait_value({"Chain", "Hint"}, "Select a track, or Main, to see its chain.");
+    CHECK(app.part({"Show the chain"}).on);
     app.click({"Show the Scene"});
     app.wait_value({"component:Scene", "Scene shown"}, "2");
+    CHECK_FALSE(app.shows({"Chain"}));
+
+    // A Source shows its tab, also when it was selected already.
+    app.click({"Show the Source"});
+    app.click({"Modulation", "+ Project LFO"});
+    app.wait_value({"Modulation", "LFO name"}, "Project LFO 1");
+    app.click({"Open left panel"});
+    app.click({"Show the chain"});
+    app.click({"Left panel", "Project LFO 1"});
+    app.wait_value({"Modulation", "LFO name"}, "Project LFO 1");
+    CHECK(app.part({"Show the Source"}).on);
+    CHECK_FALSE(app.shows({"Chain"}));
+}
+
+TEST_CASE("At every allowed size each area can be used", "[ui][UI-53]")
+{
+    AppWindow app;
+    const std::string title = "Untitled - Evenflow";
+    // The least size, a 13-inch MacBook's, and a wide one.
+    for (const auto& [asked, left] : {std::pair{Point{1280, 720}, 40}, {{1440, 800}, 40},
+                                      {{1700, 1000}, 244}}) {
+        INFO(asked.x << " x " << asked.y);
+        app.resize_window(title, asked);
+        const int width = asked.x;
+        app.wait_until({"Transport"}, "is as wide as the window",
+                       [width](const Part& part) { return part.width == width; });
+        const Part transport = app.part({"Transport"});
+        CHECK(app.part({"Left panel"}).width == left);
+        for (const char* control : {"Play", "Stop", "Stop all sound"}) {
+            INFO(control);
+            const Part button = app.part({"Transport", control});
+            CHECK(button.x + button.width <= transport.x + transport.width);
+        }
+        CHECK(app.part({"Grid"}).height >= 180);
+        CHECK(app.part({"Mixer"}).height >= 142);
+        CHECK(app.part({"Lower area"}).height >= 252);
+        const Part status = app.part({"Problems"});
+        const Part window = app.part({"window:" + title});
+        CHECK(status.y + status.height == window.y + window.height);
+    }
+}
+
+TEST_CASE("One tab of the lower area is lit, the one that shows", "[ui][UI-80]")
+{
+    AppWindow app;
+    const std::vector<std::string> tabs{"Show the chain", "Show the clip", "Show the Scene",
+                                        "Show the Source"};
+    for (const std::string& chosen : {tabs[3], tabs[0], tabs[2], tabs[1], tabs[3]}) {
+        INFO(chosen);
+        app.click({chosen});
+        wait_on(app, {chosen});
+        for (const std::string& tab : tabs) {
+            INFO(tab);
+            CHECK(app.part({tab}).on == (tab == chosen));
+        }
+    }
+}
+
+TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI-54][UI-55]")
+{
+    AppWindow app;
+    const int least = app.part({"Lower area"}).height;
+    app.click({"Open left panel"});
+    app.wait_for({"Fold left panel"});
+    CHECK(app.part({"Left panel"}).width == 244);
+    CHECK(app.part({"Grid"}).x - app.part({"Transport"}).x == 244);
+
+    app.drag({"Height of the lower area"}, 0, -60);
+    app.wait_until({"Lower area"}, "is taller",
+                   [least](const Part& part) { return part.height > least + 30; });
+    const int dragged = app.part({"Lower area"}).height;
+
+    // The button and the key fill the window, and bring the Grid back.
+    app.click({"Fill the window"});
+    app.wait_gone({"Mixer"});
+    CHECK_FALSE(app.shows({"Grid"}));
+    CHECK(app.shows({"Transport", "Stop"}));
+    CHECK(app.shows({"Transport", "Stop all sound"}));
+    app.press("ctrl+l");
+    app.wait_for({"Grid"});
+    CHECK(app.part({"Lower area"}).height == dragged);
+
+    app.click({"Mixer", "Outputs"});
+    app.press("ctrl+q");
+    app.restart_after_quit();
+    app.wait_for({"Grid"});
+    CHECK(app.part({"Left panel"}).width == 244);
+    CHECK(app.part({"Lower area"}).height == dragged);
+    CHECK_FALSE(app.part({"Mixer", "Outputs"}).on);
 }
 
 TEST_CASE("A Scene sets the tempo and the time signature as it starts",
@@ -114,6 +217,7 @@ TEST_CASE("A Scene sets the tempo and the time signature as it starts",
     const Path beats{"component:Scene", "slider:Scene beats in a bar"};
     const Path length{"component:Scene", "choice:Scene beat length"};
     app.click({"Grid", "scene:2"});
+    show_scene(app);
     app.wait_for(sets_tempo);
     CHECK_FALSE(app.part(tempo).enabled);
     CHECK_FALSE(app.part(beats).enabled);
@@ -267,10 +371,10 @@ TEST_CASE("A click in the main window leaves the other windows above it", "[ui][
 TEST_CASE("The window can be made smaller and larger", "[ui][UI-1]")
 {
     AppWindow app;
-    app.resize_window("Untitled - Evenflow", {900, 620});
+    app.resize_window("Untitled - Evenflow", {1280, 720});
     app.wait_until({"window:Untitled - Evenflow"}, "is smaller",
-                   [](const Part& part) { return part.width <= 900; });
-    for (const char* view : {"Transport", "Grid", "Mixer", "Chain", "Modulation"}) {
+                   [](const Part& part) { return part.width == 1280; });
+    for (const char* view : {"Transport", "Grid", "Mixer", "Chain"}) {
         INFO(view);
         CHECK(app.part({view}).height >= 40);
     }

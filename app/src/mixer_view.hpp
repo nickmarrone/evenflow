@@ -13,11 +13,14 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -90,6 +93,9 @@ public:
     // changes. The window sets it.
     [[nodiscard]] int wanted_height() const;
     std::function<void()> on_height_changed;
+    // The rows that are hidden, by the names of their buttons in lower case (UI-55).
+    [[nodiscard]] std::set<std::string> hidden_rows() const;
+    void hide_rows(const std::set<std::string>& hidden);
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -180,6 +186,7 @@ private:
     void show_delay(Strip& strip, const engine::TrackDelay& delay);
     // A button in Main's strip that shows a row of all strips.
     void make_row_button(juce::TextButton& button, const juce::String& tip);
+    [[nodiscard]] std::array<std::pair<std::string, juce::TextButton*>, 5> row_buttons();
     void apply_scroll();
     void height_changed();
     [[nodiscard]] int view_width() const;
