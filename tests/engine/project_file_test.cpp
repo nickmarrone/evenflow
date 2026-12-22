@@ -1190,7 +1190,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
-        "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output"};
+        "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output",
+        "launch_mode"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);
