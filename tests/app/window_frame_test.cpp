@@ -88,10 +88,24 @@ TEST_CASE("The lower area can fill the window under the transport", "[app][UI-54
     CHECK(frame.transport.height == frame_transport_height);
 }
 
+TEST_CASE("The strips can be given room for all their rows", "[app][UI-76]")
+{
+    CHECK(frame_of(1440, 800, {}, needs).strips.height == needs.strips_least);
+    const Frame shown = frame_of(1440, 800, {.strips_whole = true}, needs);
+    CHECK(shown.strips.height == needs.strips_whole);
+    CHECK(shown.grid.height >= frame_grid_least);
+    CHECK(shown.lower.height >= needs.lower_least);
+    // What there is, where that is not enough.
+    const Frame low = frame_of(1280, frame_least_height, {.strips_whole = true}, needs);
+    CHECK(low.strips.height >= needs.strips_least);
+    CHECK(low.grid.height >= frame_grid_least);
+    CHECK(low.lower.height >= needs.lower_least);
+}
+
 TEST_CASE("The sizes of the window are kept as text", "[app][UI-55]")
 {
     const FrameChoices choices{.left_open = false, .lower_height = 412, .lower_fills = true,
-                               .hidden_rows = {"delays", "sends"}};
+                               .strips_whole = true, .hidden_rows = {"delays", "sends"}};
     CHECK(frame_choices_from_text(to_text(choices)) == choices);
     CHECK(frame_choices_from_text(to_text(FrameChoices{})) == FrameChoices{});
     // A line of a newer version loses nothing else.

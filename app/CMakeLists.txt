@@ -49,6 +49,7 @@ add_library(evenflow_app_ui
     ui/src/spectrum.cpp
     ui/src/status_model.cpp
     ui/src/status_text.cpp
+    ui/src/strip_layout.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
     ui/src/upkeep.cpp
