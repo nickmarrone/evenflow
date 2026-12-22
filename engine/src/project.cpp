@@ -2661,6 +2661,11 @@ void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
     clip_in(track, scene).launch_quantization = quantization;
 }
 
+void Project::set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
+{
+    clip_in(track, scene).launch_mode = mode;
+}
+
 void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t start,
                               std::optional<std::size_t> end)
 {
@@ -3055,6 +3060,11 @@ void Project::set_midi_clip_launch_quantization(TrackId track, std::size_t scene
                                                 std::optional<LaunchQuantization> quantization)
 {
     midi_clip_in(track, scene).launch_quantization = quantization;
+}
+
+void Project::set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
+{
+    midi_clip_in(track, scene).launch_mode = mode;
 }
 
 Slot& Project::slot(TrackId track, std::size_t scene)

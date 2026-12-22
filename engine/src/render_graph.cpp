@@ -1938,6 +1938,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .id = clip.id,
                     .active = clip.active,
                     .launch_step = quantization.step(ticks_per_bar),
+                    .launch_mode = clip.launch_mode,
                     .content = MidiClipNode{
                         .notes = clip.notes,
                         .start = clip.start,
@@ -1960,6 +1961,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                         .id = clip.id,
                         .active = clip.active,
                         .launch_step = quantization.step(ticks_per_bar),
+                        .launch_mode = clip.launch_mode,
                         .content = AudioClipNode{.audio = silence,
                                                  .settings = {.start = 0,
                                                               .end = silence->frames(),
@@ -2007,6 +2009,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .id = clip.id,
                     .active = clip.active,
                     .launch_step = quantization.step(ticks_per_bar),
+                    .launch_mode = clip.launch_mode,
                     .content =
                         AudioClipNode{.audio = audio,
                                       .settings = {.start = frames_here(clip.start),
@@ -2260,6 +2263,24 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> as
     for (const ClipNode& launched : node->clips) {
         if (launched.id == clip) {
             node->playing.player.launch(launched, asked, launched.launch_step);
+        }
+    }
+}
+
+void RenderGraph::press_clip(TrackId track, ClipId clip, bool down,
+                             std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+{
+    TrackNode* const node = find(track);
+    if (node == nullptr) {
+        return;
+    }
+    for (const ClipNode& pressed : node->clips) {
+        if (pressed.id == clip) {
+            if (down) {
+                node->playing.player.press(pressed, asked);
+            } else {
+                node->playing.player.release(pressed, asked);
+            }
         }
     }
 }

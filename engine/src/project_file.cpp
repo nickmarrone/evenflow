@@ -93,6 +93,19 @@ Value time_signature_value(TimeSignature signature)
     return value;
 }
 
+// In the order of LaunchMode.
+constexpr std::array<std::string_view, 4> launch_mode_names{"trigger", "gate", "toggle",
+                                                            "repeat"};
+
+// Only one that is not the default (GRID-30): older files have none.
+void add_launch_mode(Value& clip, LaunchMode mode)
+{
+    if (mode != LaunchMode::trigger) {
+        clip.add("launch_mode",
+                 Value::string(std::string(launch_mode_names[static_cast<std::size_t>(mode)])));
+    }
+}
+
 Value quantization_value(LaunchQuantization quantization)
 {
     Value value = Value::object(true);
@@ -150,6 +163,7 @@ Value clip_value(const AudioClip& clip, SceneId scene)
               clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
+    add_launch_mode(value, clip.launch_mode);
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
                                                 ? "high_quality"
@@ -194,6 +208,7 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
               clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
+    add_launch_mode(value, clip.launch_mode);
     Value& notes = value.add("notes", Value::array());
     for (const MidiNote& note : clip.notes) {
         Value& item = notes.push(Value::object(true));
@@ -893,6 +908,19 @@ std::optional<TimeSignature> time_signature(const Value& object, std::string_vie
         invalid(value, "a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
     }
     return signature;
+}
+
+LaunchMode launch_mode(const Value& clip)
+{
+    if (clip.find("launch_mode") == nullptr) {
+        return LaunchMode::trigger;
+    }
+    const std::string& name = text(clip, "launch_mode");
+    const auto found = std::ranges::find(launch_mode_names, name);
+    if (found == launch_mode_names.end()) {
+        invalid(member(clip, "launch_mode"), "\"" + name + "\" is not a launch mode");
+    }
+    return static_cast<LaunchMode>(found - launch_mode_names.begin());
 }
 
 std::optional<LaunchQuantization> quantization(const Value& object, std::string_view key)
@@ -2220,6 +2248,7 @@ private:
         clip.colour = colour(value, "colour");
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
+        clip.launch_mode = launch_mode(value);
         if (clip.length <= 0) {
             invalid(member(value, "length"), "a clip's \"length\" must be above 0");
         }
@@ -2273,6 +2302,7 @@ private:
         clip.colour = colour(value, "colour");
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
+        clip.launch_mode = launch_mode(value);
         clip.stretch = boolean(value, "stretch");
         if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
             clip.stretch_mode = StretchMode::repitch;

@@ -6,10 +6,10 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 
 - **GRID-30** Each clip has a *launch mode*: *Trigger* (default), *Gate*, *Toggle* or *Repeat*. The mode says what pressing and releasing the Slot's own launch control does. *Pressing* is a mouse button or a key going down, and *releasing* is the same one coming up.
 - **GRID-31** *Trigger*: pressing launches the clip, releasing does nothing ([GRID-4](../m1/02-transport-and-grid.md)).
-- **GRID-32** *Gate*: pressing launches the clip, and it plays while the control is held. Releasing stops it on the next boundary of its launch quantization. A release before the clip has started cancels the launch *(proposed)*.
+- **GRID-32** *Gate*: pressing launches the clip, and it plays while the control is held. Releasing stops it on the next boundary of its launch quantization. A release before the clip has started cancels the launch *(proposed)*. A later launch or stop from elsewhere takes over from a control that is held, and its release then does nothing; the same goes for Repeat *(proposed)*.
 - **GRID-33** *Toggle*: pressing launches a clip that is not playing, and stops one that is, on the next boundary of its launch quantization. Pressing while either is still pending cancels it *(proposed)*.
 - **GRID-34** *Repeat*: pressing launches the clip, and while the control is held the clip starts again from its start on every boundary of its launch quantization. After the release it plays on from where it is. With a quantization of None, Repeat acts as Trigger *(proposed)*.
-- **GRID-35** A launch that does not come from the Slot's own control (from a Scene, a Group's Slot or a Next Action) is always a Trigger, whatever the clip's mode *(proposed)*.
+- **GRID-35** A launch that does not come from the Slot's own control (from a Scene, a Group's Slot or a Next Action) is always a Trigger, whatever the clip's mode; so is `Launch` from a menu *(proposed)*. The Return key on a selected clip is the Slot's own control: it can be held.
 
 ## Legato
 

@@ -692,6 +692,9 @@ public:
     // for an id the graph does not have.
     void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
+    // The clip's own launch control goes down or up (GRID-30), as launch_clip().
+    void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
     // With the Project's launch quantization (GRID-3). A Group's tracks too
     // (GRP-6).
     void stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;

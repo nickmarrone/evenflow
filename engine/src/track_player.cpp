@@ -53,19 +53,95 @@ void TrackPlayer::launch(const ClipNode& clip, std::optional<Tick> asked, Tick s
     EVENFLOW_REALTIME
 {
     if (clip.active) {
+        held_ = {};
         ask({.kind = Action::Kind::launch, .clip = clip.id}, asked, step);
     }
 }
 
 void TrackPlayer::stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME
 {
+    held_ = {};
     ask({.kind = Action::Kind::stop}, asked, step);
+}
+
+bool TrackPlayer::waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME
+{
+    const auto launches = [clip](const Action& action) noexcept {
+        return action.kind == Action::Kind::launch && action.clip == clip;
+    };
+    return launches(waiting_) || launches(now_);
+}
+
+void TrackPlayer::press(const ClipNode& clip, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!clip.active) {
+        return;
+    }
+    const Tick step = clip.launch_step;
+    if (clip.launch_mode == LaunchMode::toggle) {
+        const bool plays = playing() == clip.id && now_.kind == Action::Kind::none;
+        if (waits_to_launch(clip.id) || (plays && waiting_.kind == Action::Kind::stop)) {
+            // Pressed again before its boundary: as if neither had been.
+            waiting_ = {};
+            now_ = {};
+            held_ = {};
+        } else if (plays) {
+            stop(asked, step);
+        } else {
+            launch(clip, asked, step);
+        }
+        return;
+    }
+    launch(clip, asked, step);
+    if (clip.launch_mode == LaunchMode::gate
+        || (clip.launch_mode == LaunchMode::repeat && step > 0)) {
+        held_ = {.clip = clip.id, .mode = clip.launch_mode};
+    }
+}
+
+void TrackPlayer::release(const ClipNode& clip, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
+{
+    if (held_.mode == LaunchMode::trigger || held_.clip != clip.id) {
+        return;
+    }
+    const Held was = held_;
+    held_ = {};
+    if (was.mode == LaunchMode::repeat) {
+        // It plays on. Before its first start it is a launch like any other.
+        if (was.started) {
+            waiting_ = {};
+        }
+    } else if (playing() == clip.id) {
+        stop(asked, clip.launch_step);
+    } else if (waits_to_launch(clip.id)) {
+        waiting_ = {};
+        now_ = {};
+    }
+}
+
+void TrackPlayer::repeat(const Action& done) noexcept EVENFLOW_REALTIME
+{
+    due_in_ = not_due;
+    if (held_.mode != LaunchMode::repeat || done.kind != Action::Kind::launch
+        || done.clip != held_.clip) {
+        return;
+    }
+    held_.started = true;
+    waiting_ = done;
+    waiting_.tick += done.step;
+    if (due_change_ + 1 < change_count_) {
+        due_in_ = changes_[due_change_ + 1].frame - changes_[due_change_].frame;
+        ++due_change_;
+    }
 }
 
 void TrackPlayer::follow_transport(const TransportBlock& block) noexcept EVENFLOW_REALTIME
 {
     if (block.halts()) {
         waiting_ = {};
+        held_ = {};
         now_ = {.kind = Action::Kind::stop};
     }
     if (block.moved() != 0) {
@@ -81,6 +157,9 @@ void TrackPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frame
 {
     if (waiting_.kind == Action::Kind::launch && find_active(clips, waiting_.clip) == nullptr) {
         waiting_ = {};
+    }
+    if (held_.mode != LaunchMode::trigger && find_active(clips, held_.clip) == nullptr) {
+        held_ = {};
     }
     const ClipId prepared = audio_.prepared().clip;
     const ClipNode* const next =
@@ -113,6 +192,7 @@ void TrackPlayer::fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     audio_.drop_prepared();
     now_ = {};
     waiting_ = {};
+    held_ = {};
     due_in_ = not_due;
     lead_ = not_due;
 }
@@ -122,6 +202,7 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
     if (!block.playing()) {
         if (!waiting_.held || !block.launches_wait()) {
             waiting_ = {};
+            held_ = {};
         }
         now_ = {.kind = Action::Kind::stop};
     } else if (waiting_.held) {
@@ -155,8 +236,17 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
         due_in_ = block.sample_offset(waiting_.tick);
     }
     if (due_in_ != not_due) {
+        due_change_ = change_count_;
         changes_[change_count_++] = {.frame = static_cast<std::uint32_t>(due_in_),
                                      .starts = waiting_.kind == Action::Kind::launch};
+        if (held_.mode == LaunchMode::repeat && waiting_.kind == Action::Kind::launch) {
+            for (Tick tick = waiting_.tick + waiting_.step;
+                 block.contains(tick) && change_count_ < max_changes; tick += waiting_.step) {
+                changes_[change_count_++] = {
+                    .frame = static_cast<std::uint32_t>(block.sample_offset(tick)),
+                    .starts = true};
+            }
+        }
     } else if (waiting_.kind == Action::Kind::launch) {
         const double lead = static_cast<double>(waiting_.tick - block.end_tick())
                             / block.rate().ticks_per_sample();
@@ -210,13 +300,14 @@ void TrackPlayer::render_midi(const TransportBlock& block, std::span<const ClipN
     if (now_.kind != Action::Kind::none) {
         carry_out(now_, clips, from, 0, out);
     }
-    if (due_in_ != not_due) {
+    while (due_in_ != not_due) {
         // Up to the boundary as before, then from its tick on as the action
         // leaves the track (GRID-2).
         const Tick boundary = std::max(from, waiting_.tick);
         play(from, boundary);
-        carry_out(waiting_, clips, boundary, static_cast<std::uint32_t>(due_in_), out);
-        due_in_ = not_due;
+        const Action due = waiting_;
+        carry_out(waiting_, clips, boundary, changes_[due_change_].frame, out);
+        repeat(due);
         from = boundary;
     }
     play(from, block.end_tick());
@@ -230,15 +321,17 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
         carry_out(now_, clips, fade_frames);
     }
     std::size_t before = 0;
-    if (due_in_ < frames) {
+    while (due_in_ < frames - before) { // not_due is more than any
         // Up to the boundary as before, then from its sample on as the action
         // leaves the track (GRID-2).
-        before = due_in_;
-        audio_.render(left, right, before, fade_frames, ticks_per_frame);
+        audio_.render(left + before, right + before, due_in_, fade_frames, ticks_per_frame);
+        before += due_in_;
+        const Action due = waiting_;
         carry_out(waiting_, clips, fade_frames);
-        due_in_ = not_due;
-    } else if (due_in_ != not_due) {
-        due_in_ -= frames;
+        repeat(due);
+    }
+    if (due_in_ != not_due) {
+        due_in_ -= frames - before;
     }
     audio_.render(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
     audio_.feed_ahead(frames, ticks_per_frame);

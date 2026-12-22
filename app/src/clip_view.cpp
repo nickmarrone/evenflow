@@ -300,6 +300,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     halve_.setTitle("Halve the tempo");
     double_.setTitle("Double the tempo");
     signature_.setTitle("Time signature");
+    launch_mode_.setTitle("Launch mode");
     quantization_.setTitle("Launch quantization");
     mode_.setTitle("Stretch mode");
     gain_.setTitle("Gain");
@@ -312,6 +313,8 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     colour_.onClick = [this] { show_colours(); };
     add_button(signature_, "The clip's time signature, for display");
     signature_.onClick = [this] { show_signatures(); };
+    add_button(launch_mode_, "What pressing and releasing the clip's launch control does");
+    launch_mode_.onClick = [this] { show_launch_modes(); };
     add_button(quantization_, "When a launch of this clip takes effect");
     quantization_.onClick = [this] { show_quantizations(); };
     add_button(mode_, "How the clip is stretched to the tempo");
@@ -482,7 +485,8 @@ void ClipView::refresh()
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &name_.caption, &name_.text, &start_.caption, &start_.text, &end_.caption,
              &end_.text, &loop_, &loop_start_.caption, &loop_start_.text, &loop_length_.caption,
-             &loop_length_.text, &colour_, &signature_, &quantization_, &active_}) {
+             &loop_length_.text, &colour_, &signature_, &launch_mode_,
+             &quantization_, &active_}) {
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -521,6 +525,7 @@ void ClipView::refresh()
     signature_.setButtonText(view_.time_signature
                                  ? juce::String(time_signature_name(*view_.time_signature))
                                  : juce::String("Project's"));
+    launch_mode_.setButtonText(juce::String(launch_mode_name(view_.launch_mode)));
     quantization_.setButtonText(
         "Launch: "
         + (view_.launch_quantization
@@ -599,11 +604,12 @@ void ClipView::resized()
     };
 
     auto row = next_row();
-    place_field(row, name_, 48, 190);
+    place_field(row, name_, 48, 130);
     place(row, colour_, 70);
-    place(row, quantization_, 140);
+    place(row, launch_mode_, 76);
+    place(row, quantization_, 130);
     place(row, signature_, 80);
-    place(row, active_, 80);
+    place(row, active_, 70);
 
     row = next_row();
     place_field(row, start_, 48, 100);
@@ -715,6 +721,21 @@ void ClipView::show_signatures()
                      view_.time_signature == signature, choose(signature));
     }
     show_menu(menu, signature_);
+}
+
+void ClipView::show_launch_modes()
+{
+    juce::Component::SafePointer<ClipView> self(this);
+    juce::PopupMenu menu;
+    for (const engine::LaunchMode mode : launch_mode_choices) {
+        menu.addItem(juce::String(launch_mode_name(mode)), true, view_.launch_mode == mode,
+                     [self, mode, target = view_.target] {
+                         if (self != nullptr) {
+                             self->done(self->model_.set_launch_mode(target, mode));
+                         }
+                     });
+    }
+    show_menu(menu, launch_mode_);
 }
 
 void ClipView::show_quantizations()

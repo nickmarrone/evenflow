@@ -6,6 +6,7 @@
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -97,6 +98,8 @@ struct AudioClip {
     // The clip's own launch quantization (TR-11); empty for Global, the
     // default, which follows the Project's.
     std::optional<LaunchQuantization> launch_quantization{};
+    // What its Slot's launch control does (GRID-30).
+    LaunchMode launch_mode = LaunchMode::trigger;
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -206,6 +209,8 @@ struct MidiClip {
     std::optional<Tick> loop_length{};
     // The clip's own launch quantization (TR-11); empty for Global.
     std::optional<LaunchQuantization> launch_quantization{};
+    // What its Slot's launch control does (GRID-30).
+    LaunchMode launch_mode = LaunchMode::trigger;
     // An inactive clip does not play when launched (AUD-46).
     bool active = true;
     // Empty: the track's colour (AUD-45).
@@ -652,6 +657,8 @@ public:
     // is empty.
     void set_clip_launch_quantization(TrackId track, std::size_t scene,
                                       std::optional<LaunchQuantization> quantization);
+    // The same for its launch mode (GRID-30).
+    void set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
 
     // Properties of the clip in the Slot of `track` in Scene `scene`. All
     // throw std::out_of_range if there is no such track or Scene, and
@@ -972,6 +979,7 @@ public:
                                       std::optional<TimeSignature> signature);
     void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
                                            std::optional<LaunchQuantization> quantization);
+    void set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
 
     // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //

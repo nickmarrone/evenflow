@@ -9,7 +9,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace evenflow::test::ui;
@@ -474,6 +476,52 @@ TEST_CASE("Clips and Scenes are launched and stopped",
     app.wait_until(second, "waits", [](const Part& part) { return part.pending; });
     app.click({"Transport", "button:Stop"});
     app.wait_until({"Transport", "button:Play"}, "is off", is_off);
+}
+
+TEST_CASE("A clip's launch mode decides what holding and pressing its launch controls does",
+          "[ui][GRID-30][GRID-32][GRID-33][GRID-35][UI-35][serial]")
+{
+    AppWindow app{{.sound = true}};
+    add_midi_track(app);
+    app.choose({"Transport", "Launch quantization"}, "None");
+    const Path slot{"Grid", "slot:MIDI 1, 1"};
+    const Point launch{10, 15};
+    app.click(slot);
+    app.wait_value(slot, "MIDI clip");
+    app.right_click(slot);
+    app.pick({"Launch mode", "Gate"});
+    app.wait_value(slot, "MIDI clip, Gate");
+
+    // It plays while the button or Return is down.
+    app.press_and_hold_at(slot, launch, [&] {
+        app.wait_until(slot, "plays", is_on);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        CHECK(app.part(slot).on);
+    });
+    app.wait_until(slot, "has stopped", is_off);
+    app.hold_key("return", [&] {
+        app.wait_until(slot, "plays", is_on);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        CHECK(app.part(slot).on);
+    });
+    app.wait_until(slot, "has stopped", is_off);
+    // The menu and the Scene launch it for good.
+    app.right_click(slot);
+    app.pick({"Launch"});
+    app.wait_until(slot, "plays", is_on);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(app.part(slot).on);
+
+    app.right_click(slot);
+    app.pick({"Launch mode", "Toggle"});
+    app.wait_value(slot, "MIDI clip, Toggle");
+    app.click_at(slot, launch);
+    app.wait_until(slot, "has stopped", is_off);
+    app.click_at(slot, launch);
+    app.wait_until(slot, "plays", is_on);
+    app.right_click(slot);
+    app.pick({"Launch mode", "Trigger"});
+    app.wait_value(slot, "MIDI clip");
 }
 
 TEST_CASE("A Group is folded, and launches and stops the clips of its tracks",

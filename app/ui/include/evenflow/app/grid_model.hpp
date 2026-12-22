@@ -5,14 +5,17 @@
 #include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -23,6 +26,11 @@ namespace evenflow::app {
 [[nodiscard]] std::vector<engine::LaunchQuantization> launch_quantization_choices();
 // How a value is shown: "None", "4 bars", "1 bar", "1/16", "1/8 triplet".
 [[nodiscard]] std::string launch_quantization_name(engine::LaunchQuantization quantization);
+// The launch modes (GRID-30), in menu order.
+inline constexpr std::array launch_mode_choices{
+    engine::LaunchMode::trigger, engine::LaunchMode::gate, engine::LaunchMode::toggle,
+    engine::LaunchMode::repeat};
+[[nodiscard]] std::string launch_mode_name(engine::LaunchMode mode);
 
 // A colour the user can pick for a track, a Scene or a clip, with its name
 // for the menu. Choosing none (a null colour) restores the default.
@@ -53,6 +61,7 @@ public:
         // Launched, and waiting for its quantization boundary (GRID-5).
         bool pending = false;
         double progress = 0.0; // 0 to 1 through the clip while playing
+        engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
         // The clip's own colour, else its track's (AUD-45); empty for neither.
         std::optional<engine::Colour> colour;
         // The clip's media is missing or unusable, so it plays silence
@@ -294,7 +303,16 @@ public:
     bool launch_selection();
     [[nodiscard]] bool can_launch_selection() const;
 
-    // A filled Slot's launch control (GRID-3); does nothing for an empty one. A
+    // The launch control of a Slot goes down, and up again wherever the selection is by
+    // then: what that does is up to the clip's launch mode (GRID-30). A Group's launches
+    // when it goes down. Only one is down at a time.
+    void press_launch(std::size_t track, std::size_t scene);
+    void release_launch();
+    [[nodiscard]] bool launch_is_pressed() const noexcept { return pressed_.has_value(); }
+    // The same for what is selected, with a key; a Scene launches when it goes down.
+    bool press_launch_selection();
+
+    // Launches a filled Slot's clip, whatever its mode (GRID-3, GRID-35); does nothing for an empty one. A
     // Group's launches and stops its tracks as the Scene would (GRP-6), empty or
     // not.
     void launch(std::size_t track, std::size_t scene);
@@ -310,6 +328,9 @@ public:
         return project_.launch_quantization();
     }
     void set_launch_quantization(engine::LaunchQuantization quantization);
+
+    // A filled Slot's clip's launch mode (GRID-30).
+    void set_clip_launch_mode(std::size_t track, std::size_t scene, engine::LaunchMode mode);
 
     // A filled Slot's clip's launch quantization (TR-11): empty for Global.
     // Throws std::invalid_argument for an empty Slot.
@@ -350,6 +371,7 @@ private:
     std::vector<engine::TrackId> selected_tracks_; // in no order, with selected_track_
     void select_track_ids(std::vector<engine::TrackId> tracks);
     engine::SceneId selected_scene_{};
+    std::optional<std::pair<engine::TrackId, engine::ClipId>> pressed_; // its launch control
 
     ProjectEditor& editor_;
     engine::Project& project_;

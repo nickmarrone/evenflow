@@ -625,7 +625,31 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held)
 
 void AppWindow::press_and_hold(const Path& path, const std::function<void()>& meanwhile)
 {
-    const Point at = ready(path).centre();
+    hold_point(ready(path).centre(), meanwhile);
+}
+
+void AppWindow::press_and_hold_at(const Path& path, Point offset,
+                                  const std::function<void()>& meanwhile)
+{
+    const Part part = ready(path);
+    hold_point({part.x + offset.x, part.y + offset.y}, meanwhile);
+}
+
+void AppWindow::hold_key(const std::string& keys, const std::function<void()>& meanwhile)
+{
+    wait_for_keyboard();
+    hold(keys, true);
+    try {
+        meanwhile();
+    } catch (...) {
+        hold(keys, false);
+        throw;
+    }
+    hold(keys, false);
+}
+
+void AppWindow::hold_point(Point at, const std::function<void()>& meanwhile)
+{
     if (at == last_click_) {
         std::this_thread::sleep_until(last_click_time_ + 600ms);
     }

@@ -731,7 +731,11 @@ public:
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
-            info.setActive(session_ && session_->grid().can_launch_selection());
+            // While it is down it must be heard going up, whatever is selected by then.
+            info.flags |= juce::ApplicationCommandInfo::wantsKeyUpDownCallbacks;
+            info.setActive(session_
+                           && (session_->grid().can_launch_selection()
+                               || session_->grid().launch_is_pressed()));
             break;
         case duplicate_command:
             info.setInfo("Duplicate",
@@ -1083,6 +1087,10 @@ private:
             main_view()->duplicate_in_detail();
             return true;
         }
+        if (info.commandID == launch_command && !info.isKeyDown) {
+            grid->release_launch();
+            return true;
+        }
         if (info.invocationMethod == InvocationInfo::fromKeyPress) {
             auto* focused = juce::Component::getCurrentlyFocusedComponent();
             if (focused == nullptr || (focused != grid && !grid->isParentOf(focused))) {
@@ -1091,7 +1099,11 @@ private:
         }
         switch (info.commandID) {
         case launch_command:
-            grid->launch_selected();
+            if (info.invocationMethod == InvocationInfo::fromKeyPress) {
+                grid->press_launch_selected();
+            } else {
+                grid->launch_selected();
+            }
             break;
         case duplicate_command:
             grid->duplicate_selected();

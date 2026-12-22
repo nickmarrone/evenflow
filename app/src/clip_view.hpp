@@ -128,6 +128,7 @@ private:
     void show_colour();
     void show_colours();
     void show_signatures();
+    void show_launch_modes();
     void show_quantizations();
     void show_modes();
     void show_fits();
@@ -151,6 +152,7 @@ private:
     juce::TextButton fit_{"Fit to bars"};
     juce::TextButton colour_{"Colour"};
     juce::TextButton signature_;
+    juce::TextButton launch_mode_;
     juce::TextButton quantization_;
     juce::TextButton mode_;
     juce::ToggleButton active_{"Active"};

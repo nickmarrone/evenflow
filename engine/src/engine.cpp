@@ -763,6 +763,21 @@ bool Engine::launch_clip(TrackId track, ClipId clip) noexcept
         ClipCommand{.kind = ClipCommand::Kind::launch, .track = track, .clip = clip});
 }
 
+bool Engine::press_clip(TrackId track, ClipId clip) noexcept
+{
+    if (!transport_.play_for_launch()) {
+        return false;
+    }
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::press, .track = track, .clip = clip});
+}
+
+bool Engine::release_clip(TrackId track, ClipId clip) noexcept
+{
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::release, .track = track, .clip = clip});
+}
+
 bool Engine::launch_scene(SceneId scene) noexcept
 {
     if (!transport_.play_for_launch()) {
@@ -908,6 +923,12 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
         transport.playing() ? std::optional(transport.first_tick()) : std::nullopt;
     switch (command.kind) {
     case ClipCommand::Kind::launch: graph->launch_clip(command.track, command.clip, asked); break;
+    case ClipCommand::Kind::press:
+        graph->press_clip(command.track, command.clip, true, asked);
+        break;
+    case ClipCommand::Kind::release:
+        graph->press_clip(command.track, command.clip, false, asked);
+        break;
     case ClipCommand::Kind::stop: graph->stop_track(command.track, asked); break;
     case ClipCommand::Kind::launch_scene: graph->launch_scene(command.scene, asked); break;
     case ClipCommand::Kind::launch_group:
