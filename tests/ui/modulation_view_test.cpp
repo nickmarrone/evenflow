@@ -320,6 +320,46 @@ TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
     app.wait_gone(window);
 }
 
+TEST_CASE("What a plugin's panel shows is chosen, put in order, and added by touch",
+          "[ui][PLG-70][PLG-71][UI-20][serial]")
+{
+    AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
+    add_midi_track(app);
+    choose_instrument(app, test_instrument + " (CLAP)");
+    app.click({"Chain", "component:Instrument", "Parameters..."});
+    const std::string title = "MIDI 1: " + test_instrument;
+    const auto in_window = [&](const std::string& row, const std::string& part) {
+        return Path{"window:Parameters", "component:" + row, part};
+    };
+    app.wait_for(in_window("Gain", "In the panel"));
+    app.move_window(title, {50, 50}); // beside the main window
+    const Path all{"window:Parameters", "Show all"};
+    CHECK_FALSE(app.part(all).enabled);
+    app.click(in_window("Tone", "In the panel"));
+    app.wait_until(all, "can be clicked", [](const Part& part) { return part.enabled; });
+    CHECK(app.shows(in_window("Gain", "Name")));
+    app.click(all);
+    app.wait_gone(in_window("Gain", "Name"));
+    CHECK(app.shows(in_window("Tone", "Name")));
+
+    // The test plugin's window moves its Gain when it opens, as a hand would.
+    app.click({"window:Parameters", "Add touched"});
+    app.click({"Chain", "component:Instrument", "Editor"});
+    app.wait_for(in_window("Gain", "Move up"));
+    const auto above = [&](const std::string& one, const std::string& other) {
+        return app.part(in_window(one, "Name")).y < app.part(in_window(other, "Name")).y;
+    };
+    CHECK(above("Tone", "Gain"));
+    app.click(in_window("Gain", "Move up"));
+    app.wait_until("Gain is first", [&] { return above("Gain", "Tone"); });
+    app.click(in_window("Gain", "Move down"));
+    app.wait_until("Gain is second", [&] { return above("Tone", "Gain"); });
+    app.click(in_window("Gain", "In the panel"));
+    app.wait_gone(in_window("Gain", "Name"));
+    app.click(all);
+    app.wait_for(in_window("Gain", "Name"));
+}
+
 TEST_CASE("The parameter touched in a plugin's window is mapped", "[ui][PLG-21][MOD-9][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};

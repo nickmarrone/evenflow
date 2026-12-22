@@ -1472,9 +1472,15 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
                                     [&](EffectDevice& kept) { kept = std::move(changed); });
         return;
     }
+    if (const auto* const plugin = std::get_if<PluginDevice>(&copy)) {
+        // The rest of a plugin's are in its state.
+        change_device<PluginDevice>(holds->id, device,
+                                    [&](PluginDevice& kept) { kept.panel = plugin->panel; });
+        return;
+    }
     const auto* const stack = std::get_if<StackDevice>(&now);
     if (stack == nullptr) {
-        return; // a plugin's are in its state
+        return;
     }
     check_place(holds->id, copy);
     const TrackId track = holds->id;

@@ -94,7 +94,13 @@ public:
     // The parameter whose control the user last took hold of in a plugin's own
     // editor, ready to be mapped (MOD-10). None in a Project just opened, nor
     // while its device is not in the Project. Not part of the document.
-    void touch(const engine::PluginParameterDestination& parameter) { touched_ = parameter; }
+    void touch(const engine::PluginParameterDestination& parameter) 
+    {
+        touched_ = parameter;
+        ++touches_;
+    }
+    // How many times one was, to tell a new touch.
+    [[nodiscard]] std::uint64_t touches() const noexcept { return touches_; }
     [[nodiscard]] std::optional<engine::PluginParameterDestination> touched() const;
 
     // ---- The Project's own settings -----------------------------------------
@@ -226,6 +232,7 @@ private:
     bool reference_media_in_place_ = false;
     std::uint64_t generation_ = 0;
     std::optional<engine::PluginParameterDestination> touched_;
+    std::uint64_t touches_ = 0;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.
     std::string saved_document_;

@@ -162,6 +162,35 @@ TEST_CASE("A Stack's preset brings the plugins in it, and undo those that were t
     CHECK(rig.gain(inside(second)) == -9.0);
 }
 
+TEST_CASE("A plugin's preset and its default bring what its panel shows",
+          "[app][plugins][PLG-72][DEV-3]")
+{
+    Rig rig;
+    const ParameterSource source = rig.modulation.parameter_source();
+    const std::vector<std::uint32_t> choice{tp::param_gain};
+    const engine::DeviceId first = rig.add_plugin();
+    REQUIRE(source.set_panel(first, choice) == "");
+    CHECK(source.panel(first) == choice);
+    REQUIRE(rig.session.undo());
+    CHECK(source.panel(first).empty());
+    REQUIRE(rig.session.redo());
+    rig.set_gain(first, -9.0);
+    REQUIRE(rig.presets.save(rig.presets.of(first), "Mine") == "");
+
+    const engine::DeviceId second = rig.add_plugin();
+    const std::size_t steps = rig.session.history().size();
+    REQUIRE(rig.presets.load(rig.presets.of(second), "Mine") == "");
+    CHECK(rig.session.history().size() == steps + 1);
+    CHECK(source.panel(second) == choice);
+    CHECK(rig.gain(second) == -9.0);
+    REQUIRE(rig.session.undo());
+    CHECK(source.panel(second).empty());
+    CHECK(rig.gain(second) == 0.0);
+
+    REQUIRE(rig.presets.save_as_default(rig.presets.of(first)) == "");
+    CHECK(source.panel(rig.add_plugin()) == choice);
+}
+
 TEST_CASE("A preset that cannot be read changes nothing", "[app][DEV-5][DEV-8]")
 {
     Rig rig;

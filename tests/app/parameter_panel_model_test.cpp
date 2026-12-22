@@ -320,3 +320,79 @@ TEST_CASE("Opening again, or refreshing, reads the plugin's values anew and keep
     CHECK(model.view().rows.empty());
     CHECK_FALSE(model.set_value(0, 1.0).empty());
 }
+
+TEST_CASE("The panel lists the parameters chosen, in the user's order, and any that is modulated",
+          "[app][PLG-70][PLG-71]")
+{
+    FakePlugin plugin = synth();
+    std::vector<std::uint32_t> chosen;
+    std::vector<std::uint32_t> modulated;
+    ParameterSource::Touch touch;
+    ParameterSource source = plugin.source();
+    source.panel = [&](DeviceId) { return chosen; };
+    source.set_panel = [&](DeviceId, const std::vector<std::uint32_t>& ids) {
+        chosen = ids;
+        return std::string();
+    };
+    source.touched = [&] { return touch; };
+    source.modulation = [&](DeviceId, std::uint32_t id) {
+        return evenflow::app::ControlModulation{
+            .modulated = std::ranges::find(modulated, id) != modulated.end()};
+    };
+    ParameterPanelModel model(source);
+    using Ids = std::vector<std::uint32_t>;
+    model.open(device, "Synth");
+    CHECK(model.view().shows_all);
+    CHECK_FALSE(model.view().any_chosen);
+
+    // While choosing, the whole list stays.
+    CHECK(model.choose(3, true) == "");
+    CHECK(model.choose(0, true) == "");
+    CHECK(model.choose(0, true) == "");
+    CHECK(chosen == Ids{3, 0});
+    CHECK(ids(model) == Ids{0, 1, 2, 3});
+    CHECK(model.view().rows[0].chosen);
+    CHECK_FALSE(model.view().rows[1].chosen);
+    CHECK_FALSE(model.choose(5, true).empty()); // hidden
+    model.set_show_all(false);
+    CHECK(ids(model) == Ids{3, 0});
+    model.set_search("reverb");
+    CHECK(ids(model) == Ids{3});
+    model.set_search("");
+
+    // One left out is shown once it is modulated, after the others.
+    modulated = {1};
+    CHECK(ids(model) == Ids{3, 0, 1});
+    CHECK_FALSE(model.view().rows[2].chosen);
+    modulated.clear();
+
+    // The order; one that the plugin does not have is passed over.
+    chosen = {3, 77, 0};
+    CHECK(model.move_chosen(0, true) == "");
+    CHECK(ids(model) == Ids{0, 3});
+    CHECK(chosen == Ids{0, 77, 3});
+    CHECK(model.move_chosen(0, true) == ""); // first already
+    CHECK(model.move_chosen(0, false) == "");
+    CHECK(ids(model) == Ids{3, 0});
+
+    // Touched: only from when it was asked for, and only this plugin's.
+    touch = {.count = 1, .parameter = {{device, 1}}};
+    model.set_add_touched(true);
+    CHECK(model.follow() == "");
+    CHECK(ids(model) == Ids{3, 0});
+    touch.count = 2;
+    CHECK(model.follow() == "");
+    CHECK(ids(model) == Ids{3, 0, 1});
+    touch = {.count = 3, .parameter = {{DeviceId{8}, 2}}};
+    CHECK(model.follow() == "");
+    CHECK(ids(model) == Ids{3, 0, 1});
+
+    // Opened again it is as it was left; with none chosen it lists every one.
+    model.open(device, "Synth");
+    CHECK(ids(model) == Ids{3, 0, 1});
+    CHECK_FALSE(model.view().adds_touched);
+    chosen = {77};
+    CHECK(model.view().message == "The plugin has none of the parameters chosen.");
+    chosen.clear();
+    CHECK(ids(model) == Ids{0, 1, 2, 3});
+}

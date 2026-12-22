@@ -35,6 +35,11 @@ public:
         }
     }
 
+    void parameters(std::string_view, const std::vector<std::uint32_t>& ids, std::size_t) noexcept
+    {
+        bytes += ids.capacity() * sizeof(std::uint32_t);
+    }
+
     void effect(std::string_view, EffectKind, const std::vector<double>& values) noexcept
     {
         bytes += values.capacity() * sizeof(double);

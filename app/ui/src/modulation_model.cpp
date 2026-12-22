@@ -2087,6 +2087,27 @@ ParameterSource ModulationModel::parameter_source()
     source.map = [this](engine::DeviceId device, std::uint32_t parameter) {
         return click_plugin_parameter(device, parameter);
     };
+    source.panel = [this](engine::DeviceId device) {
+        const engine::Track* const track = session_.project().track_with(device);
+        const auto* const plugin =
+            track != nullptr ? track->device<engine::PluginDevice>(device) : nullptr;
+        return plugin != nullptr ? plugin->panel : std::vector<std::uint32_t>{};
+    };
+    source.set_panel = [this](engine::DeviceId device, const std::vector<std::uint32_t>& ids) {
+        const engine::Track* const track = session_.project().track_with(device);
+        if (track == nullptr || track->device<engine::PluginDevice>(device) == nullptr) {
+            return std::string("That plugin is no longer in the Project.");
+        }
+        session_.editor().edit("Choose Parameters", [&] {
+            session_.project().change_device<engine::PluginDevice>(
+                track->id, device, [&](engine::PluginDevice& plugin) { plugin.panel = ids; });
+        });
+        return std::string();
+    };
+    source.touched = [this] {
+        return ParameterSource::Touch{.count = session_.touches(),
+                                      .parameter = session_.touched()};
+    };
     return source;
 }
 
