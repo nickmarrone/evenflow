@@ -21,7 +21,6 @@
 // render graph: an edit that replaces the graph sends nothing that the plugin
 // already has.
 
-#include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -34,13 +33,16 @@
 
 namespace evenflow::engine {
 
+class DestinationValues;
+class InstrumentNotes;
+struct DestinationBlock;
+struct DestinationRange;
+
 // Whether Amounts can move the parameter: it is listed for the user, and it has a
 // range to move in.
 [[nodiscard]] bool is_destination(const PluginParameter& parameter) noexcept;
 // The range it moves in, for one that is.
 [[nodiscard]] DestinationRange destination_range(const PluginParameter& parameter) noexcept;
-
-class InstrumentNotes;
 
 struct ParameterValue {
     std::uint32_t parameter = 0;
@@ -58,7 +60,7 @@ public:
     // One of the instance's parameters that is a Destination in a render graph.
     struct Modulated {
         std::size_t parameter = 0;
-        DestinationValues::Index destination = 0;
+        std::size_t destination = 0; // DestinationValues::Index
     };
 
     // Any thread, before the instance plays: what the plugin publishes, with the
@@ -150,7 +152,7 @@ private:
                            std::size_t next) noexcept EVENFLOW_REALTIME;
 
     static void send_to_note(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
-                             DestinationValues::Index destination, const InstrumentNotes& notes,
+                             std::size_t destination, const InstrumentNotes& notes,
                              std::size_t place, const DestinationValues& values,
                              std::size_t frame) noexcept EVENFLOW_REALTIME;
 

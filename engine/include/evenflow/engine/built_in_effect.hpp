@@ -3,13 +3,13 @@
 
 // What an effect that comes with Evenflow does to the sound (FX-1). It runs in the
 // engine itself, not in a Sandbox, in 64 bits; what settings it has is in
-// effects.hpp. The render graph decides when it runs and switches it on and off
+// effect_type.hpp. The render graph decides when it runs and switches it on and off
 // (effect_node.hpp); an effect only turns the sound that goes in into what comes
 // out.
 
-#include <evenflow/engine/destination_values.hpp>
-#include <evenflow/engine/effects.hpp>
-#include <evenflow/engine/lfo_player.hpp>
+#include <evenflow/engine/destination_block.hpp>
+#include <evenflow/engine/effect_type.hpp>
+#include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <atomic>

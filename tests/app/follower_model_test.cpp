@@ -8,6 +8,7 @@
 
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 

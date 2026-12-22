@@ -7,6 +7,7 @@
 // (FX-6) and stops costing CPU once its tail is under -120 dBFS (FX-5).
 
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/mixer.hpp>
 
 #include <array>
 #include <cstddef>

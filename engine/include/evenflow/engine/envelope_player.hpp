@@ -6,7 +6,7 @@
 // lets it go is its trigger's, worked out elsewhere (MOD-21, ENV-7).
 
 #include <evenflow/engine/envelope.hpp>
-#include <evenflow/engine/lfo_player.hpp>
+#include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstdint>

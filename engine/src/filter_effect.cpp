@@ -4,6 +4,8 @@
 
 #include "dry_wet.hpp"
 
+#include <evenflow/engine/effects.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

@@ -59,7 +59,8 @@
 //    as late as its own sound, but never from the future: then it is late, and says
 //    so (FOL-7, lateness_of()).
 
-#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/destination_block.hpp>
+#include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/envelope_player.hpp>
 #include <evenflow/engine/follower_player.hpp>
 #include <evenflow/engine/step_sequencer_player.hpp>
@@ -83,124 +84,12 @@
 
 namespace evenflow::engine {
 
-// The values a Destination can have, and how its travel, from 0 to 1, runs
-// through them.
-struct DestinationRange {
-    enum class Curve : std::uint8_t {
-        linear,
-        volume,      // a gain, along the fader's curve (MIX-8)
-        logarithmic, // frequencies, times and Q, evenly in octaves
-        cubic,       // times from 0: fine at the bottom, the travel cubed
-    };
-
-    double min = 0.0;
-    double max = 1.0;
-    Curve curve = Curve::linear;
-    // Whether a new Base Value is reached over the ramp rather than at once.
-    bool smoothed = true;
-    // How many values there are, evenly apart from `min` to `max`, for a switch or
-    // a list (MOD-8); 0 where every value between them is one.
-    std::size_t steps = 0;
-
-    // A volume, as a linear gain.
-    [[nodiscard]] static constexpr DestinationRange volume() noexcept
-    {
-        return {.min = 0.0, .max = max_volume_gain, .curve = Curve::volume, .smoothed = true};
-    }
-
-    // A Send's level, as a linear gain (SEND-3).
-    [[nodiscard]] static constexpr DestinationRange send_level() noexcept
-    {
-        return {.min = 0.0, .max = 1.0, .curve = Curve::volume, .smoothed = true};
-    }
-
-    // A pan, from -1 to +1.
-    [[nodiscard]] static constexpr DestinationRange pan() noexcept
-    {
-        return {.min = MixerStrip::min_pan, .max = MixerStrip::max_pan};
-    }
-
-    // A mute: 0, or 1 while muted. What follows it fades, so it need not.
-    [[nodiscard]] static constexpr DestinationRange mute() noexcept
-    {
-        return stepped(0.0, 1.0, 2);
-    }
-
-    // A CV level, in volts. CV is not smoothed (CV-5).
-    [[nodiscard]] static constexpr DestinationRange cv_level(double span_volts) noexcept
-    {
-        return {.min = -span_volts, .max = span_volts, .smoothed = false};
-    }
-
-    // What is added to a voice's pitch, in semitones (CV-17). It is CV too.
-    [[nodiscard]] static constexpr DestinationRange voice_pitch() noexcept
-    {
-        return {.min = -VoicePitchDestination::max_semitones,
-                .max = VoicePitchDestination::max_semitones,
-                .smoothed = false};
-    }
-
-    // A Stack's Layer Selector (STK-22): whole numbers.
-    [[nodiscard]] static constexpr DestinationRange layer_selector() noexcept
-    {
-        return stepped(0.0, StackDevice::max_selector, StackDevice::max_selector + 1);
-    }
-
-    // A Macro's value (MAC-4), which moves without steps (MAC-5).
-    [[nodiscard]] static constexpr DestinationRange macro() noexcept
-    {
-        return {.min = 0.0, .max = 1.0};
-    }
-
-    // An Amount's strength (MOD-7).
-    [[nodiscard]] static constexpr DestinationRange strength() noexcept
-    {
-        return {.min = ModulationAmount::min_strength, .max = ModulationAmount::max_strength};
-    }
-
-    // A switch or a list of `count` values, 2 or more (MOD-8).
-    [[nodiscard]] static constexpr DestinationRange stepped(double min, double max,
-                                                            std::size_t count) noexcept
-    {
-        return {.min = min, .max = max, .smoothed = false, .steps = count};
-    }
-
-    // The same two for a value as the document has it, which for a volume is in
-    // decibels rather than a gain. A linear value beyond the range has a travel
-    // beyond [0, 1]. Not for the audio thread.
-    [[nodiscard]] double travel_of_setting(double setting) const noexcept;
-    [[nodiscard]] double setting_at(double travel) const noexcept;
-
-    // The travel of a value, clamped to [0, 1], and the value at a travel in
-    // [0, 1]: the nearest step, where there are steps.
-    [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
-};
-
 // Where in the block a Destination's value is first needed, or where a follower
 // hears its sound: in a pass of a user, which the graph numbers from 1 and puts in
 // stages (DestinationValues::schedule()). User 0 is the block's start.
 struct DestinationUse {
     std::size_t user = 0;
     std::size_t pass = 0;
-};
-
-// A Destination's value over the block.
-struct DestinationBlock {
-    // One value for the whole block, `value`; or else one for each frame, `values`.
-    bool steady = true;
-    double value = 0.0;
-    const double* values = nullptr;
-    // The Amounts asked for more than the range holds, so it was clamped.
-    bool clamped = false;
-    // An Amount moved it in this block, or one that an edit took away was still
-    // fading out; else the value is the control's alone.
-    bool modulated = false;
-
-    [[nodiscard]] double at(std::size_t frame) const noexcept EVENFLOW_REALTIME
-    {
-        return steady ? value : values[frame];
-    }
 };
 
 // What works out the output of Sources that needs the value of a Destination in the same

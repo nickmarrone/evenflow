@@ -5,6 +5,7 @@
 
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>

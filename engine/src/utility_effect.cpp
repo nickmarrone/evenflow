@@ -2,6 +2,8 @@
 
 #include "utility_effect.hpp"
 
+#include <evenflow/engine/effects.hpp>
+
 #include <algorithm>
 #include <cmath>
 

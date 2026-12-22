@@ -8,7 +8,7 @@
 // like these and a place in `Device`.
 
 #include <evenflow/engine/colour.hpp>
-#include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/effect_type.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulator.hpp>

@@ -6,6 +6,7 @@
 
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/mixer.hpp>
