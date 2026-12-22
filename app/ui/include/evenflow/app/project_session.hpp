@@ -148,6 +148,10 @@ public:
     // not every frame.
     [[nodiscard]] bool has_unsaved_changes() const;
 
+    // How long ago the Project was saved (UI-57), also before it was opened; none for one
+    // that never was.
+    [[nodiscard]] std::optional<std::chrono::seconds> saved_ago() const;
+
     // Writes the Project into its folder (save_project()). Throws
     // std::logic_error while untitled, and std::filesystem::filesystem_error
     // if it cannot be written.
@@ -207,6 +211,7 @@ private:
     void show_new(std::filesystem::path scratch_folder,
                   engine::LaunchQuantization launch_quantization);
     void stop_and_rewind();
+    void note_when_saved();
     void install(std::unique_ptr<engine::Project> project, bool recovered);
     // Where the plugins of the Project find their state (PRJ-13): the saved
     // state, and, for a restored recovery copy, its own first (PRJ-22).
@@ -226,6 +231,7 @@ private:
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;
+    std::optional<engine::Autosaver::Time> saved_at_;
     // The Project was restored from its recovery copy and not saved since: its
     // plugins' state is in `autosave/state`, where the saved one may be older.
     bool recovered_ = false;
