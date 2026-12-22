@@ -1,0 +1,43 @@
+name: Documents
+
+# What reads the documents, without building anything. A change to documents alone
+# runs only this: ci.yml and sanitizers.yml leave it out.
+
+on:
+  push:
+    branches: [main]
+    paths: &documents
+      - 'docs/**'
+      - '**/*.md'
+      - '.gitignore'
+      - 'cmake/check_*.cmake'
+      - '.github/workflows/documents.yml'
+  pull_request:
+    paths: *documents
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  documents:
+    name: Documents
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same as the CTests spec.coverage.*.
+      - name: Each requirement names what checks it
+        run: |
+          for coverage in docs/spec/*/coverage.md; do
+            milestone=$(basename "$(dirname "$coverage")")
+            echo "== $milestone"
+            cmake -DSOURCE_DIR="$PWD" -DMILESTONE="$milestone" -P cmake/check_requirement_coverage.cmake
+          done
+
+      # The same as the CTest third-party.notices.
+      - name: Each submodule is in the notices
+        run: cmake -DSOURCE_DIR="$PWD" -P cmake/check_third_party_notices.cmake
