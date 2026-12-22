@@ -42,6 +42,7 @@ public:
     void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override;
 
     juce::Label* createSliderTextBox(juce::Slider& slider) override;
+    juce::Slider::SliderLayout getSliderLayout(juce::Slider& slider) override;
     int getSliderThumbRadius(juce::Slider& slider) override;
     void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float position,
                           float low, float high, juce::Slider::SliderStyle style,

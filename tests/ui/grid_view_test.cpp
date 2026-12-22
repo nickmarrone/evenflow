@@ -63,7 +63,7 @@ TEST_CASE("Tracks are added, renamed, coloured, moved, copied and deleted", "[ui
     app.type("Drums");
     app.press("return");
     wait_tracks(app, {"Audio 1", "MIDI 1", "Drums"});
-    app.wait_value({"Mixer", "Drums name"}, "Drums");
+    app.wait_for({"Mixer", "Drums volume"});
 
     // With a double-click: Escape keeps the name, a click elsewhere takes it.
     app.double_click({"Grid", "track:MIDI 1"});
@@ -136,7 +136,7 @@ TEST_CASE("A Group is added, with a strip and a chain and no clips", "[ui][GRP-1
     app.pick({"Add Group"});
     wait_tracks(app, {"Audio 1", "Group 1"});
     app.wait_value({"Grid", "track:Group 1"}, "Group");
-    app.wait_value({"Mixer", "Group 1 name"}, "Group 1");
+    app.wait_for({"Mixer", "Group 1 volume"});
 
     // Its Slots make no clip and ask for no file.
     app.click({"Grid", "slot:Group 1, 1"});
@@ -164,7 +164,7 @@ TEST_CASE("A Return is added right of the tracks, with a strip and a chain and n
     app.pick({"Add Return"});
     wait_tracks(app, {"Audio 1", "Return 1"});
     app.wait_value({"Grid", "track:Return 1"}, "Return");
-    app.wait_value({"Mixer", "Return 1 name"}, "Return 1");
+    app.wait_for({"Mixer", "Return 1 volume"});
     CHECK(app.look().find({"Grid", "slot:Return 1, 1"}).empty());
     CHECK(app.look().find({"Grid", "button:Stop Return 1"}).empty());
     CHECK(app.look().find({"Grid", "button:Stop Audio 1"}).size() == 1);
@@ -796,7 +796,7 @@ TEST_CASE("The next change is shown, with how the selected clip is launched",
 TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-50]")
 {
     AppWindow app;
-    for (int n = 2; n <= 9; ++n) {
+    for (int n = 2; n <= 14; ++n) {
         app.click({"Grid", "+ Track"});
         app.pick({"Add Audio Track"});
         app.wait_for({"Grid", "track:Audio " + std::to_string(n)});
@@ -804,15 +804,21 @@ TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-50]")
     // The last one was scrolled to.
     CHECK_FALSE(app.shows({"Grid", "track:Audio 1"}));
     CHECK_FALSE(app.part({"All tracks", "block:Audio 1"}).selected);
-    app.scroll({"Grid", "slot:Audio 8, 1"}, 20, "shift");
+    app.scroll({"Grid", "slot:Audio 13, 1"}, 30, "shift");
     app.wait_for({"Grid", "track:Audio 1"});
-    CHECK_FALSE(app.shows({"Grid", "track:Audio 9"}));
+    CHECK_FALSE(app.shows({"Grid", "track:Audio 14"}));
     // The mixer's strips stay under their tracks.
     CHECK(app.shows({"Mixer", "Audio 1 volume"}));
     app.resize_window("Untitled - Evenflow", {1280, 720});
     app.wait_until({"Grid"}, "is low", [](const Part& part) { return part.height < 300; });
+    for (int n = 9; n <= 14; ++n) {
+        app.click({"Grid", "Add Scene"});
+        app.wait_for({"Grid", "scene:" + std::to_string(n)});
+    }
+    app.scroll({"Grid", "slot:Audio 1, 12"}, 20);
+    app.wait_for({"Grid", "scene:1"});
     app.scroll({"Grid", "slot:Audio 1, 1"}, -20);
     app.wait_gone({"Grid", "scene:1"});
-    app.scroll({"Grid", "slot:Audio 1, 8"}, 20);
+    app.scroll({"Grid", "slot:Audio 1, 12"}, 20);
     app.wait_for({"Grid", "scene:1"});
 }

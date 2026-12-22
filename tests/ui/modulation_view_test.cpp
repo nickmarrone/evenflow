@@ -167,7 +167,7 @@ TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][
                    [](const Part& part) { return !part.enabled; });
 
     // Both go when the Sends are hidden.
-    app.click({"Mixer", "button:Sends"});
+    app.click({"Mixer", "Hide sends"});
     app.wait_gone(value);
 }
 
@@ -175,6 +175,7 @@ TEST_CASE("An LFO is mapped to the mixer, and the mappings are set",
           "[ui][MOD-1][MOD-2][MOD-3][MOD-4][MOD-5][MOD-6][MOD-10][MIX-6]")
 {
     AppWindow app;
+    heighten(app);
     app.click({"Grid", "track:Audio 1"});
     add_track_lfo(app);
 
@@ -678,8 +679,8 @@ TEST_CASE("Followers are added and set from their panel",
 
     app.choose(in_view("choice:Follows"), "Main");
     app.wait_value(in_view("Follower 1 trigger"), "Main");
-    app.choose(in_view("choice:Tap point"), "After effects");
-    app.wait_value(in_view("choice:Tap point"), "After effects");
+    app.choose(in_view("choice:Tap point"), "Post fx");
+    app.wait_value(in_view("choice:Tap point"), "Post fx");
     app.set(in_view("slider:Gain"), "12");
     app.wait_until(in_view("slider:Gain"), "12 dB",
                    [](const Part& part) { return part.value.starts_with("12"); });
@@ -723,9 +724,9 @@ TEST_CASE("A mapping that cannot be in time with its follower says how late it i
     map(app, "Follower 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
     // Before the strip it moves, it is in time.
     CHECK_FALSE(app.shows(in_view("Audio 1: Volume lateness")));
-    app.choose(in_view("choice:Tap point"), "After the strip");
+    app.choose(in_view("choice:Tap point"), "Post");
     app.wait_value(in_view("Audio 1: Volume lateness"), "A block late");
-    app.choose(in_view("choice:Tap point"), "Before effects");
+    app.choose(in_view("choice:Tap point"), "Pre fx");
     app.wait_gone(in_view("Audio 1: Volume lateness"));
 }
 
@@ -820,9 +821,9 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     app.wait_value(strip, "25.0%");
     app.set(strip, "50");
     app.wait_value(value, "50.0%");
-    app.click({"Mixer", "button:Macros"});
+    app.click({"Mixer", "Hide macros"});
     app.wait_gone(strip);
-    app.click({"Mixer", "button:Macros"});
+    show_rows(app, "Macros");
     app.wait_for(strip);
 
     // Its default, name and colour.

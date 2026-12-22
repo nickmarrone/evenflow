@@ -60,7 +60,7 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50][UI-
 
     // A mixer strip is under its Grid column.
     const Part column = app.part({"Grid", "track:Audio 1"});
-    const Part name = app.part({"Mixer", "Audio 1 name"});
+    const Part name = app.part({"Mixer", "Audio 1 volume"});
     CHECK(name.centre().x > column.x);
     CHECK(name.centre().x < column.x + column.width);
 
@@ -154,7 +154,7 @@ TEST_CASE("At every allowed size each area can be used", "[ui][UI-53]")
             CHECK(button.x + button.width <= transport.x + transport.width);
         }
         CHECK(app.part({"Grid"}).height >= 180);
-        CHECK(app.part({"Mixer"}).height >= 142);
+        CHECK(app.part({"Mixer"}).height >= 112);
         CHECK(app.part({"Lower area"}).height >= 252);
         const Part status = app.part({"Status bar"});
         const Part window = app.part({"window:" + title});
@@ -202,13 +202,15 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
     app.wait_for({"Grid"});
     CHECK(app.part({"Lower area"}).height == dragged);
 
-    app.click({"Mixer", "Outputs"});
+    app.click({"Mixer", "Show all rows"});
+    app.click({"Mixer", "Hide outputs"});
     app.press("ctrl+q");
     app.restart_after_quit();
     app.wait_for({"Grid"});
     CHECK(app.part({"Left panel"}).width == 244);
     CHECK(app.part({"Lower area"}).height == dragged);
-    CHECK_FALSE(app.part({"Mixer", "Outputs"}).on);
+    CHECK(app.part({"Mixer", "Show all rows"}).on);
+    CHECK_FALSE(app.shows({"Mixer", "Hide outputs"}));
 }
 
 TEST_CASE("A Scene sets the tempo and the time signature as it starts",

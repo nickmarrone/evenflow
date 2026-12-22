@@ -2,6 +2,7 @@
 #pragma once
 
 #include "fine_drag.hpp"
+#include "painted_parts.hpp"
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/look.hpp>
@@ -9,11 +10,15 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <memory>
+#include <vector>
+
 namespace evenflow::app {
 
 // The shared widget for a continuous control (UI-21). Wherever the app has
 // one, it is a ValueSlider, so they all behave alike:
-//   - the user can type a value in the text box, with its unit or an SI prefix;
+//   - the user can type a value in the text box, with its unit or an SI prefix; one that is
+//     too small for a box opens one over itself, from its right-click menu;
 //   - double-clicking resets it to its default;
 //   - while it is dragged, a popup shows its value and unit;
 //   - a drag starts from the value it has, and goes through the whole range in
@@ -22,7 +27,7 @@ namespace evenflow::app {
 //   - the edits of one drag are one undo step (PRJ-30): pass gesture() with them.
 // The parsing, range and wording come from ControlModel, so they are tested
 // without a window.
-class ValueSlider final : public juce::Slider {
+class ValueSlider final : public juce::Slider, public PaintsParts {
 public:
     explicit ValueSlider(ControlSpec spec);
 
@@ -39,6 +44,7 @@ public:
         look::Source source = look::Source::note;
         double from = 0.0;
         double to = 0.0;
+        juce::String now{}; // the value it has now, in words
         friend bool operator==(const Shown&, const Shown&) = default;
     };
     void set_mark(const Shown& mark)
@@ -49,6 +55,10 @@ public:
         }
     }
     [[nodiscard]] const Shown& mark() const noexcept { return mark_; }
+
+    // Says what it has now also where no label beside it does.
+    void set_tells_now(bool tells) { tells_now_ = tells; }
+    [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
 
     // The size of its value's text, for a number that is shown large. The unit stays small.
     void set_text_points(float points)
@@ -68,7 +78,13 @@ public:
 
     static constexpr int full_drag_pixels = 200;
 
+    // Opens a field over the slider, to type a value in. Return takes it, and so does a
+    // click elsewhere; Escape does not.
+    void type_value();
+
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+    void resized() override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
@@ -90,8 +106,14 @@ public:
     double proportionOfLengthToValue(double proportion) override;
 
 private:
+    [[nodiscard]] bool has_number() const { return getTextBoxPosition() != NoTextBox; }
+    void end_typing(bool take);
+
     ControlModel model_;
+    std::unique_ptr<juce::TextEditor> typing_;
+    bool menu_open_ = false; // the press that is going on opened it
     Shown mark_;
+    bool tells_now_ = false;
     Gesture gesture_;
     FineDrag drag_;
     float text_points_ = look::usual_text;

@@ -369,6 +369,19 @@ juce::Label* AppLookAndFeel::createSliderTextBox(juce::Slider& slider)
     return box.release(); // the slider owns it
 }
 
+juce::Slider::SliderLayout AppLookAndFeel::getSliderLayout(juce::Slider& slider)
+{
+    auto layout = LookAndFeel_V4::getSliderLayout(slider);
+    if (slider.getSliderStyle() == juce::Slider::LinearVertical
+        && slider.getTextBoxPosition() == juce::Slider::TextBoxAbove) {
+        // A fader stands at the left, under its number: beside it is room for a meter.
+        constexpr int fader_width = 28;
+        layout.sliderBounds.setX(0);
+        layout.sliderBounds.setWidth(fader_width);
+    }
+    return layout;
+}
+
 int AppLookAndFeel::getSliderThumbRadius(juce::Slider&)
 {
     return static_cast<int>(parts::handle_width / 2.0F);

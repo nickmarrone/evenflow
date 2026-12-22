@@ -104,22 +104,22 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | Sliders dragged with Shift, and long and short ones | Every slider is dragged alike, and finer with Shift |
-| Volume and pan: typed, dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
-| `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
+| Volume and pan: typed (`Type a value...`, `Value`), dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
+| Mute (`M`), Solo (`S`), and Solo with Shift | Mute and Solo work from the strips |
 | A Return's `Solo` with Ctrl | Solo makes a Return solo safe with Ctrl |
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
-| `Main` | Effects are put on Main from the mixer |
+| `Rows`, the names beside the strips | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | `Clear sound` in the menu of `Main` | Clear sound ends what goes round in the effects of a track and of Main |
-| A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
-| A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
-| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| A Send's level, and its `Pre` or `Post`; `Hide ` with the kind of row (`Hide sends`), `Hidden rows` (`Sends`); `Show all rows`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
+| A strip's output (`<track> output`); `Hide outputs`, `Outputs` | A strip's output is chosen and hidden |
+| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Hide inputs`, `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
-| A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Delays` | A strip's delay is set in ms or samples, and hidden |
+| A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Hide delays`, `Delays` | A strip's delay is set in ms or samples, and hidden |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
-| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
+| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)
@@ -338,3 +338,9 @@ It is there for the tests only.
 | --- | --- |
 | `Every state`, `Button, <state>`, `Switch, <state>`, `Tab, <state>`, `Field, <state>`, `Meter, <state>`, `Control, <state>`, `Device, <state>` | Every part says its name, role, value and state |
 | `Field, Typed in` | The control with the keyboard focus has a yellow line around it |
+
+## Any slider (`value_slider`)
+
+| Control | Test |
+| --- | --- |
+| `Type a value...` in the menu of one without a number; the field it opens (`Value`) | A strip's volume and pan are typed, dragged and reset |

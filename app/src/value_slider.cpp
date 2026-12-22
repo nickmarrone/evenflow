@@ -2,6 +2,8 @@
 
 #include "value_slider.hpp"
 
+#include "look_and_feel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -33,12 +35,78 @@ void ValueSlider::set_spec(ControlSpec spec)
 
 void ValueSlider::mouseDown(const juce::MouseEvent& event)
 {
+    menu_open_ = event.mods.isPopupMenu() && !has_number();
+    if (menu_open_) {
+        juce::PopupMenu menu;
+        menu.addItem("Type a value...", isEnabled(), false,
+                     [self = juce::Component::SafePointer<ValueSlider>(this)] {
+                         if (self != nullptr) {
+                             self->type_value();
+                         }
+                     });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+        return;
+    }
     drag_.start(event, event.position);
     juce::Slider::mouseDown(event);
 }
 
+void ValueSlider::mouseUp(const juce::MouseEvent& event)
+{
+    if (!menu_open_) {
+        juce::Slider::mouseUp(event);
+    }
+    menu_open_ = false;
+}
+
+void ValueSlider::resized()
+{
+    juce::Slider::resized();
+    if (typing_ != nullptr) {
+        typing_->setBounds(getLocalBounds());
+    }
+}
+
+void ValueSlider::type_value()
+{
+    if (has_number()) {
+        showTextBox();
+        return;
+    }
+    typing_ = std::make_unique<juce::TextEditor>();
+    typing_->setTitle("Value");
+    dress_field(*typing_, true);
+    typing_->setText(getTextFromValue(getValue()), juce::dontSendNotification);
+    typing_->onReturnKey = [this] { end_typing(true); };
+    typing_->onEscapeKey = [this] { end_typing(false); };
+    typing_->onFocusLost = [this] { end_typing(true); };
+    addAndMakeVisible(*typing_);
+    typing_->setBounds(getLocalBounds());
+    typing_->selectAll();
+    typing_->grabKeyboardFocus();
+}
+
+void ValueSlider::end_typing(bool take)
+{
+    // Letting go of the field takes the focus from it, which comes back here.
+    const std::shared_ptr<juce::TextEditor> field(std::move(typing_));
+    if (field == nullptr) {
+        return;
+    }
+    const auto text = field->getText();
+    field->setVisible(false);
+    if (take) {
+        setValue(getValueFromText(text), juce::sendNotificationSync);
+    }
+    // The field is the one that called: it goes once it has returned.
+    juce::MessageManager::callAsync([field] {});
+}
+
 void ValueSlider::mouseDrag(const juce::MouseEvent& event)
 {
+    if (menu_open_) {
+        return;
+    }
     // The buttons only start to drag some way off, which Shift is not to lengthen.
     const bool begins = getSliderStyle() == IncDecButtons && event.getDistanceFromDragStart() < 10;
     juce::Slider::mouseDrag(event.withNewPosition(drag_.move(event, !begins)));
@@ -47,6 +115,10 @@ void ValueSlider::mouseDrag(const juce::MouseEvent& event)
 void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
                                  const juce::MouseWheelDetails& wheel)
 {
+    if (!isScrollWheelEnabled()) {
+        juce::Component::mouseWheelMove(event, wheel); // it scrolls what the slider is in
+        return;
+    }
     if (wheel_step_ > 0.0) {
         if (isEnabled() && !isMouseButtonDown() && wheel.deltaY != 0.0F) {
             const double step = wheel_step_ * (event.mods.isShiftDown() ? static_cast<double>(FineDrag::fine) : 1.0);
@@ -60,6 +132,15 @@ void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
         turned.deltaY *= FineDrag::fine;
     }
     juce::Slider::mouseWheelMove(event, turned);
+}
+
+std::vector<PaintedPart> ValueSlider::painted_parts() const
+{
+    if (!tells_now_ || mark_.now.isEmpty()) {
+        return {};
+    }
+    return {{.role = "marker", .name = getTitle() + " now", .value = mark_.now,
+             .bounds = getLocalBounds()}};
 }
 
 juce::String ValueSlider::getTextFromValue(double value)
