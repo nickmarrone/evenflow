@@ -265,7 +265,6 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 
 | Requirement | Checked by |
 |---|---|
-| UI-1 | `app/grid_layout_test.cpp`, `app/mixer_model_test.cpp` |
 | UI-2 | `app/grid_model_test.cpp`, `engine/musical_time_test.cpp` |
 | UI-3 | `app/grid_layout_test.cpp`, `app/grid_model_test.cpp`, `engine/track_launch_test.cpp` |
 | UI-4 | `app/chain_devices_test.cpp`, `app/chain_model_test.cpp`, `app/clip_region_test.cpp` |

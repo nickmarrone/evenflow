@@ -18,7 +18,7 @@
 - **UI-35** A Slot shows its clip's launch mode when it is not Trigger, whether it has a Next Action, and its stop mark when it is empty. A playing clip with a Next Action shows how long it is until the action is due.
 - **UI-36** The clip's detail area has a section for launching: mode, quantization, Legato and Next Action. The selected Scene has one for its tempo, time signature and Next Action.
 - **UI-37** The modulation panel shows for each Amount whether it is per voice or mono ([VOX-5](04-modulators.md)), and how late it is, if it is ([FOL-7](04-modulators.md)).
-- **UI-38** As in milestone 1, the window is plain: everything is reachable and legible, and Evenflow's own look comes later. Every action added here can be reached by mouse ([UI-20](../m1/10-ui.md)), and is listed in the [window tests](../../../tests/ui/controls.md).
+- ~~**UI-38** As in milestone 1, the window is plain: everything is reachable and legible, and Evenflow's own look comes later. Every action added here can be reached by mouse ([UI-20](../m1/10-ui.md)), and is listed in the [window tests](../../../tests/ui/controls.md).~~ Dropped for the new look: [UI-66](../look/01-window.md) takes its place.
 
 ## Performance
 
