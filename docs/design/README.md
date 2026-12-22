@@ -137,9 +137,9 @@ The user approved all the drawings on 2026-12-22 (#358), after the patch cables 
 
 ## Typeface
 
-IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [SIL Open Font License 1.1](fonts/IBMPlexSansCondensed-OFL.txt), with the Reserved Font Name "Plex"; the files in [fonts/](fonts/) come from `google/fonts`, `ofl/ibmplexsanscondensed`. Its figures have one width without any font feature. It has no ♯ or ♭, so note names are written with "#", such as A#3. Install it from there before opening the FigCraft file, or its text is drawn in another font.
+IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [SIL Open Font License 1.1](../../app/fonts/IBMPlexSansCondensed-OFL.txt), with the Reserved Font Name "Plex"; the files in [app/fonts/](../../app/fonts/) come from `google/fonts`, `ofl/ibmplexsanscondensed`. Its figures have one width without any font feature. It has no ♯ or ♭, so note names are written with "#", such as A#3. Install it from there before opening the FigCraft file, or its text is drawn in another font.
 
-[Picture 9](frame-9-typefaces.png) is the comparison it was chosen from, with Archivo Narrow and Roboto Condensed (both also under the SIL Open Font License 1.1). Their files are not kept here, so the script leaves that sheet out unless they are put in `fonts/` as `ArchivoNarrow.ttf` and `RobotoCondensed.ttf`.
+[Picture 9](frame-9-typefaces.png) is the comparison it was chosen from, with Archivo Narrow and Roboto Condensed (both also under the SIL Open Font License 1.1). Their files are not kept here, so the script leaves that sheet out unless they are put in `app/fonts/` as `ArchivoNarrow.ttf` and `RobotoCondensed.ttf`.
 
 ## Drawing and measuring
 
