@@ -22,6 +22,7 @@
 // from its frame (CV-13), or not at all with a gap of 0.
 
 #include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -45,9 +46,9 @@ public:
     // A device block begins: what was not rendered of the last one is dropped.
     void begin_block() noexcept EVENFLOW_REALTIME;
     // A note starts or ends on `frame` of the device block; frames come in
-    // order.
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME;
+    // order. `voice` is the note's among those of its track, if it has one.
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                 NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     // Holds the last note pressed and no other: the others' ends do nothing,
     // and none of them comes back when it ends.
@@ -60,10 +61,11 @@ public:
 
     // Writes frames [first, first + count) of the device block (which
     // begin_block() began), with the retrigger gap in frames: the pitch in volts,
-    // the gate as 1 while it is high and 0 while it is low, and the velocity_level().
+    // the gate as 1 while it is high and 0 while it is low, and the velocity_level(). And
+    // whose note it plays, or played last: with a `began` of 0 for none.
     void render(std::uint32_t first, std::size_t count, const PitchGateDevice& settings,
                 std::uint32_t retrigger_frames, double* pitch, double* gate,
-                double* velocity) noexcept EVENFLOW_REALTIME;
+                double* velocity, NoteVoices::Place* played) noexcept EVENFLOW_REALTIME;
 
     // How many notes the voice holds, and whether `pitch` is one of them.
     [[nodiscard]] std::size_t held_count() const noexcept EVENFLOW_REALTIME
@@ -82,6 +84,7 @@ private:
     struct Held {
         std::uint8_t pitch = 0;
         std::uint8_t velocity = 0;
+        NoteVoices::Place voice{};
     };
     struct Segment {
         std::uint32_t frame = 0;
@@ -89,6 +92,7 @@ private:
         std::uint8_t velocity = 0;
         bool gate = false;
         bool retrigger = false;
+        NoteVoices::Place voice{};
     };
 
     void add_segment(std::uint32_t frame, bool retrigger) noexcept EVENFLOW_REALTIME;
@@ -100,6 +104,7 @@ private:
     // is, the last that was (the pitch and velocity hold).
     std::uint8_t note_ = 0;
     std::uint8_t velocity_ = 1;
+    NoteVoices::Place voice_{};
     // The frame of this device block on which the held notes last became none,
     // or no_frame.
     std::int32_t emptied_at_ = no_frame;
@@ -112,6 +117,7 @@ private:
     // frames left of the retrigger gap, in which the gate is low.
     std::uint8_t out_note_ = 0;
     std::uint8_t out_velocity_ = 1;
+    NoteVoices::Place out_voice_{};
     bool out_has_note_ = false;
     bool out_gate_ = false;
     std::uint32_t gap_left_ = 0;

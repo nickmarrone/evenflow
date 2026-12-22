@@ -41,8 +41,8 @@ public:
 
     // As PitchGateVoice's, for the track's notes as a whole.
     void begin_block() noexcept EVENFLOW_REALTIME;
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME;
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                 NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void set_bend(double bend) noexcept EVENFLOW_REALTIME;
     void silence() noexcept EVENFLOW_REALTIME;

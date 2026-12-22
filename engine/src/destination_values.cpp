@@ -1670,8 +1670,12 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
         // One that has ended stays where it was.
         return copy.ran ? source.voiced[voice * source.voice_room + frame] : copy.last;
     };
+    const auto left_out = [&](std::size_t from) noexcept EVENFLOW_REALTIME {
+        const NoteVoices* const notes = sources_[from].notes;
+        return voice == NoteVoices::count && notes != nullptr && notes->track() == track;
+    };
     double travel = destination.travels[frame];
-    if (destination.mapping) {
+    if (destination.mapping && !left_out(destination.mapping->source)) {
         const RangeMapping& mapping = *destination.mapping;
         const double low = mapping.low_ramp.value();
         const double part = mapping.shape.now(output_of(mapping.source, mapping.shift));
@@ -1680,6 +1684,9 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
         travel += share * (low + part * (mapping.high_ramp.value() - low) - travel);
     }
     for (const Offset& offset : destination.offsets) {
+        if (left_out(offset.source)) {
+            continue;
+        }
         const bool late = offset.closes_loop || offset.strength_cut;
         const double by = late ? destinations_[offset.strength].last
                                : voice_at(offset.strength, track, voice, frame);

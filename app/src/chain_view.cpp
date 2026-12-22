@@ -828,6 +828,7 @@ public:
         // Over the pitch's button while a Source is picked to map (MOD-10).
         add_button(map_, "Modulates this voice's pitch with the Source picked");
         map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map_.setTitle("Map pitch");
         map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
         map_.setVisible(false);
     }
@@ -856,6 +857,10 @@ public:
                            juce::dontSendNotification);
         }
         map_.setVisible(modulation().mapping());
+        // VOX-5: said before it is mapped.
+        const std::string voices =
+            modulation().mapped_voices(engine::VoicePitchDestination{device_, voice_});
+        map_.setButtonText("Map pitch" + juce::String(voices.empty() ? "" : ": " + voices));
     }
 
     void resized() override

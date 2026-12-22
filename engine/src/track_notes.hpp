@@ -55,22 +55,33 @@ struct MidiDestination {
 class NoteTape {
 public:
     // Off the audio thread: without it, there is room for nothing.
-    void prepare() { events_.resize(capacity); }
+    void prepare()
+    {
+        events_.resize(capacity);
+        voices_.resize(capacity);
+    }
 
     void begin_block() noexcept EVENFLOW_REALTIME { size_ = 0; }
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME;
+    // `voice` is the note's among those of the track, if it has one.
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                 NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] std::span<const LiveMidiEvent> events() const noexcept EVENFLOW_REALTIME
     {
         return std::span<const LiveMidiEvent>(events_.data(), size_);
     }
+    // The voice of the note that events()[n] starts.
+    [[nodiscard]] NoteVoices::Place voice(std::size_t n) const noexcept EVENFLOW_REALTIME
+    {
+        return voices_[n];
+    }
 
 private:
     static constexpr std::size_t capacity = 2048;
 
     std::vector<LiveMidiEvent> events_;
+    std::vector<NoteVoices::Place> voices_;
     std::size_t size_ = 0;
 };
 
@@ -91,8 +102,8 @@ struct TrackVoices {
     NoteTape* waiting = nullptr;
 
     void begin_block() const noexcept EVENFLOW_REALTIME;
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) const noexcept
-        EVENFLOW_REALTIME;
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                 NoteVoices::Place voice) const noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
 };
 

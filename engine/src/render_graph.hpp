@@ -165,6 +165,10 @@ struct PitchGateNode final : SourceFeed {
         std::vector<double> pitch; // as a Source
         std::vector<double> gate;
         std::vector<double> velocity;
+        std::vector<NoteVoices::Place> played;
+        // What the note's own modulation added when its voice was last its own, in
+        // semitones: the pitch stays, and so does that (VOX-3).
+        double kept = 0.0;
         DestinationValues::SourceIndex pitch_source = 0;
         DestinationValues::SourceIndex gate_source = 0;
         DestinationValues::SourceIndex velocity_source = 0;
@@ -964,6 +968,10 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    // Adds a voice's pitch to `volts` where a per-voice Source moves it (VOX-3): by the value
+    // of the note it plays, among `voices`, which are its track's.
+    void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, double* volts,
+                         std::size_t count) noexcept EVENFLOW_REALTIME;
     // A Stack's node, with its Layers' strips and empty chains for their devices.
     [[nodiscard]] StackNode stack_node(const StackDevice& device, double sample_rate);
     // Its effect of Evenflow's own with that id, in any chain; null if none.

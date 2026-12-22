@@ -20,12 +20,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -333,4 +335,109 @@ TEST_CASE("A voice's Source changes on the note's frame, whatever block that is 
     CHECK(rig.error(level_channel, 0, 2000,
                     [](std::size_t n) { return n >= 50 && n < 1025 ? 5.0 : 0.0; })
           < near);
+}
+
+namespace {
+
+// Four voices on CV outputs of their own, played by a track whose LFO has a copy for each
+// note.
+struct FourVoices {
+    static constexpr std::size_t first_channel = 2;
+
+    FourVoices()
+    {
+        PitchGateDevice four;
+        four.voices.clear();
+        std::vector<CvOutput> outputs;
+        for (std::size_t v = 0; v < 4; ++v) {
+            const std::string name = "Pitch " + std::to_string(v + 1);
+            four.voices.push_back({.pitch = name});
+            outputs.push_back({name, static_cast<std::uint32_t>(first_channel + v), span});
+        }
+        device = project.add_device(keys, four);
+        lfo = project.add_lfo(keys);
+        project.set_lfo_rate(lfo, 5.0);
+        Modulator changed = project.modulator(lfo);
+        changed.per_voice = true;
+        project.set_modulator(changed);
+        project.set_launch_quantization(LaunchQuantization::none());
+        engine.set_cv_outputs(outputs);
+    }
+    ~FourVoices() { loopback.stop(); }
+
+    void map(const ModulationSource& source, double semitones)
+    {
+        for (std::size_t v = 0; v < 4; ++v) {
+            (void)project.add_offset(source, VoicePitchDestination{device, v}, semitones / 24.0);
+        }
+    }
+    void play(const std::vector<MidiNote>& notes, std::size_t frames)
+    {
+        const ClipId clip = project.create_midi_clip(keys, 0).id;
+        for (const MidiNote& each : notes) {
+            project.add_midi_note(keys, 0, each);
+        }
+        engine.update(project);
+        REQUIRE(engine.launch_clip(keys, clip));
+        loopback.step(frames + block_frames);
+    }
+    [[nodiscard]] double volts(std::size_t voice, std::size_t frame) const
+    {
+        return static_cast<double>(tap.output(first_channel + voice, frame)) * span;
+    }
+
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    TrackId keys = project.add_midi_track("Keys");
+    DeviceId device{};
+    ModulatorId lfo{};
+    Engine engine;
+    Tap tap{engine};
+    LoopbackDevice loopback{tap, format};
+};
+
+} // namespace
+
+TEST_CASE("Four voices each follow their own LFO", "[engine][VOX-1][VOX-3][CV-17]")
+{
+    FourVoices rig;
+    rig.map(rig.lfo, 12.0);
+    const std::array<std::size_t, 4> starts{0, 1000, 2500, 4125};
+    rig.play({note(60, 0, 19000), note(62, 1000, 19000), note(64, 2500, 19000),
+              note(65, 4125, 19000)},
+             19000);
+    const std::array<double, 4> pitches{0.0, 2.0 / 12.0, 4.0 / 12.0, 5.0 / 12.0};
+    for (std::size_t v = 0; v < 4; ++v) {
+        CAPTURE(v);
+        double largest = 0.0;
+        // From the note's first sample on.
+        for (std::size_t n = starts[v]; n < 19000; ++n) {
+            largest = std::max(largest, std::abs(rig.volts(v, n) - pitches[v]
+                                                 - sine(5.0, n - starts[v])));
+        }
+        CHECK(largest < 0.001 * span);
+    }
+}
+
+TEST_CASE("A CV voice keeps its own modulation after its note, whoever has the voice next",
+          "[engine][VOX-3][VOX-6][CV-17]")
+{
+    FourVoices rig;
+    // By velocity, from nothing to a semitone; and a wide one for all of them.
+    rig.map(NoteValueSource{.track = rig.keys, .value = NoteValue::velocity}, 1.0);
+    const ModulatorId wide = rig.project.add_lfo(rig.keys);
+    rig.project.set_lfo_rate(wide, 5.0);
+    rig.map(wide, 6.0);
+    // The second starts long after the first has ended, on the next CV voice.
+    rig.play({note(60, 0, 2400, 127), note(60, 9600, 12000, 1)}, 14400);
+    const auto largest = [&rig](std::size_t voice, std::size_t from, std::size_t to, double own) {
+        double error = 0.0;
+        for (std::size_t n = from; n < to; ++n) {
+            error = std::max(error, std::abs(rig.volts(voice, n)
+                                             - (6.0 * sine(5.0, n) + own) / 12.0));
+        }
+        return error;
+    };
+    CHECK(largest(0, 0, 14400, 1.0) < 0.001 * span);
+    CHECK(largest(1, 9600, 14400, 0.0) < 0.001 * span);
 }

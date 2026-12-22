@@ -63,7 +63,8 @@ public:
     explicit NoteVoices(std::uint64_t track = 0) noexcept : track_(track), random_(track) {}
     [[nodiscard]] std::uint64_t track() const noexcept EVENFLOW_REALTIME { return track_; }
 
-    // The voice a note got, and which of the notes it has had that is (Voice::began).
+    // The voice a note got, and which of the notes it has had that is (Voice::began, which is
+    // never 0 for one).
     struct Place {
         std::uint8_t voice = 0;
         std::uint64_t began = 0;

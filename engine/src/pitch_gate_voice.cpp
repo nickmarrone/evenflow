@@ -36,15 +36,16 @@ void PitchGateVoice::add_segment(std::uint32_t frame, bool retrigger) noexcept E
                           .note = note_,
                           .velocity = velocity_,
                           .gate = held_count_ > 0,
-                          .retrigger = retrigger};
+                          .retrigger = retrigger,
+                          .voice = voice_};
     // Full: the last takes the newest state, which is the one that counts.
     const std::size_t at = segment_count_ < segment_capacity ? segment_count_++
                                                              : segment_capacity - 1;
     segments_[at] = segment;
 }
 
-void PitchGateVoice::note_on(std::uint8_t pitch, std::uint8_t velocity,
-                             std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void PitchGateVoice::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                             NoteVoices::Place voice) noexcept EVENFLOW_REALTIME
 {
     if (pitch > MidiNote::max_pitch) {
         return;
@@ -61,9 +62,10 @@ void PitchGateVoice::note_on(std::uint8_t pitch, std::uint8_t velocity,
         }
         --held_count_;
     }
-    held_[held_count_++] = Held{.pitch = pitch, .velocity = velocity};
+    held_[held_count_++] = Held{.pitch = pitch, .velocity = velocity, .voice = voice};
     note_ = pitch;
     velocity_ = velocity;
+    voice_ = voice;
     // Moving straight from a note to this one: one was held, or one ended on
     // this very frame.
     const bool retrigger = was_held || emptied_at_ == static_cast<std::int32_t>(frame);
@@ -90,6 +92,7 @@ void PitchGateVoice::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept 
         // Back to the note before: the gate stays as it is (CV-16).
         note_ = held_[held_count_ - 1].pitch;
         velocity_ = held_[held_count_ - 1].velocity;
+        voice_ = held_[held_count_ - 1].voice;
     }
     add_segment(frame, false);
 }
@@ -129,8 +132,8 @@ void PitchGateVoice::silence() noexcept EVENFLOW_REALTIME
 
 void PitchGateVoice::render(std::uint32_t first, std::size_t count,
                             const PitchGateDevice& settings, std::uint32_t retrigger_frames,
-                            double* pitch, double* gate, double* velocity) noexcept
-    EVENFLOW_REALTIME
+                            double* pitch, double* gate, double* velocity,
+                            NoteVoices::Place* played) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < count; ++n) {
         const std::uint64_t frame = std::uint64_t{first} + n;
@@ -138,6 +141,7 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
             const Segment& segment = segments_[next_segment_++];
             out_note_ = segment.note;
             out_velocity_ = segment.velocity;
+            out_voice_ = segment.voice;
             out_has_note_ = true;
             out_gate_ = segment.gate;
             if (!segment.gate) {
@@ -155,6 +159,7 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
             pitch_volts(out_has_note_ ? out_note_ : settings.reference_note, settings, bend_);
         gate[n] = high ? 1.0 : 0.0;
         velocity[n] = velocity_level(out_velocity_);
+        played[n] = out_voice_;
     }
 }
 

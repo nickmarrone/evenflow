@@ -62,14 +62,14 @@ std::size_t PitchGateVoices::voice_for(std::uint8_t pitch) const noexcept EVENFL
     return static_cast<std::size_t>(std::ranges::min_element(began_) - began_.begin());
 }
 
-void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity,
-                              std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                              NoteVoices::Place voice) noexcept EVENFLOW_REALTIME
 {
     if (pitch > MidiNote::max_pitch) {
         return;
     }
     const std::size_t to = voice_for(pitch);
-    voices_[to].note_on(pitch, velocity, frame);
+    voices_[to].note_on(pitch, velocity, frame, voice);
     if (voices_.size() > 1) {
         voices_[to].forget_others();
     }

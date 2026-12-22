@@ -261,8 +261,8 @@ std::optional<engine::TrackId> track_of_voices(const engine::Project& project,
 }
 
 // Whether the Destination has a value for each voice of the track (VOX-3): a parameter of
-// the Instrument it plays that takes modulation of each note, or what moves something else
-// per voice.
+// the Instrument it plays that takes modulation of each note, the pitch of a voice of its own
+// pitch and gate device, or what moves something else per voice.
 bool takes_voices(const engine::Project& project, engine::Engine& engine, engine::TrackId from,
                   const engine::ModulationDestination& destination)
 {
@@ -277,6 +277,10 @@ bool takes_voices(const engine::Project& project, engine::Engine& engine, engine
         return plugin != nullptr && plugin->role == engine::PluginRole::instrument
                && (track->id == from || (sent && sent->track == track->id)) && parameter
                && parameter->per_note;
+    }
+    if (const auto* const to = std::get_if<engine::VoicePitchDestination>(&destination)) {
+        const engine::Track* const track = project.track_with(to->device);
+        return track != nullptr && track->id == from;
     }
     if (const auto* const to = std::get_if<engine::ModulatorSettingDestination>(&destination)) {
         return track_of_voices(project, to->modulator) == from;

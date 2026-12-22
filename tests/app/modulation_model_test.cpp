@@ -1330,6 +1330,15 @@ TEST_CASE("Clicking a voice's pitch maps an LFO to it", "[app][CV-17][MOD-10]")
     REQUIRE(view.amounts.size() == 1);
     CHECK(view.amounts[0].destination == "Lead: Voice 1 pitch");
     CHECK_FALSE(view.amounts[0].source_unipolar);
+    CHECK(view.amounts[0].voices.empty());
+
+    // Every note has its own there (VOX-3), of a Source of the same track only.
+    const auto pitch = evenflow::engine::VoicePitchDestination{rig.device, 0};
+    CHECK(rig.modulation.mapped_voices(pitch).empty()); // nothing is picked
+    rig.modulation.start_mapping(view.notes.at(0).source);
+    CHECK(rig.modulation.mapped_voices(pitch) == "Per voice");
+    rig.modulation.cancel_mapping();
+    rig.modulation.select(lfo);
 
     // A Range mapping is in semitones.
     REQUIRE(rig.modulation.set_mode(view.amounts[0].id, ModulationMode::range).empty());
