@@ -27,6 +27,13 @@
 namespace evenflow::engine {
 namespace {
 
+void check_next_action(const NextAction& action)
+{
+    if (!valid(action)) {
+        throw std::invalid_argument("a Next Action's chance, times or length is out of range");
+    }
+}
+
 // The track with this id in `tracks`, const or not.
 template <typename Tracks>
 auto& find_track(Tracks& tracks, TrackId id)
@@ -2685,6 +2692,13 @@ void Project::set_clip_legato(TrackId track, std::size_t scene, bool legato)
     clip_in(track, scene).legato = legato;
 }
 
+void Project::set_clip_next_action(TrackId track, std::size_t scene, const NextAction& action)
+{
+    AudioClip& clip = clip_in(track, scene);
+    check_next_action(action);
+    clip.next_action = action;
+}
+
 void Project::set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
 {
     clip_in(track, scene).launch_mode = mode;
@@ -3091,6 +3105,13 @@ void Project::set_midi_clip_legato(TrackId track, std::size_t scene, bool legato
     midi_clip_in(track, scene).legato = legato;
 }
 
+void Project::set_midi_clip_next_action(TrackId track, std::size_t scene, const NextAction& action)
+{
+    MidiClip& clip = midi_clip_in(track, scene);
+    check_next_action(action);
+    clip.next_action = action;
+}
+
 void Project::set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
 {
     midi_clip_in(track, scene).launch_mode = mode;
@@ -3245,6 +3266,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.tempo_ = tempo_;
     shot.time_signature_ = time_signature_;
     shot.launch_quantization_ = launch_quantization_;
+    shot.next_actions_ = next_actions_;
     shot.main_ = main_;
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
@@ -3323,6 +3345,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     tempo_ = snapshot.tempo_;
     time_signature_ = snapshot.time_signature_;
     launch_quantization_ = snapshot.launch_quantization_;
+    next_actions_ = snapshot.next_actions_;
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
@@ -3334,6 +3357,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
         || a.launch_quantization_ != b.launch_quantization_
+        || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
         || a.amounts_ != b.amounts_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {

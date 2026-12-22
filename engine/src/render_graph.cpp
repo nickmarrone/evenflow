@@ -2035,6 +2035,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                       .plan = plan}});
             }
         }
+        compile_next_actions(project, track, node.clips);
     }
     const auto add_main = [&](const auto& self, const std::vector<Device>& devices,
                               Chain& into) -> void {
@@ -2571,6 +2572,8 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
     playing.clip.publish(published(playing.player.playing()));
     playing.progress.publish(playing.player.progress(clips));
     playing.pending.publish(published(playing.player.pending()));
+    const std::optional<Tick> left = playing.player.next_left();
+    playing.next_left.publish(left ? static_cast<std::uint64_t>(*left) + 1 : 0);
 }
 
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "next_action_editor.hpp"
 #include "note_editor_view.hpp"
 #include "painted_parts.hpp"
 #include "typing.hpp"
@@ -35,7 +36,7 @@ namespace evenflow::app {
 class ClipView final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
     // The least height that shows every property.
-    static constexpr int preferred_height = 194;
+    static constexpr int preferred_height = 224;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;
@@ -159,6 +160,7 @@ private:
     juce::TextButton mode_;
     juce::ToggleButton active_{"Active"};
     juce::ToggleButton legato_{"Legato"};
+    NextActionEditor next_action_;
     juce::ToggleButton loop_{"Loop"};
     juce::ToggleButton stretch_{"Stretch"};
     juce::ToggleButton declick_{"Declick"};

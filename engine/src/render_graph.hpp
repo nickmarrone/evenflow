@@ -298,6 +298,8 @@ struct TrackPlaying {
     Published<std::uint64_t> clip;
     Published<double> progress;
     Published<std::uint64_t> pending;
+    // One more than the ticks left until its Next Action is due, or 0 if it has none.
+    Published<std::uint64_t> next_left;
 };
 
 // A track's part of the block being rendered, each buffer at least as long as

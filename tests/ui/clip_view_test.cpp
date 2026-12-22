@@ -291,3 +291,55 @@ TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID
     app.click_at(ruler, {app.part(ruler).width / 2, 6}, "ctrl");
     between({"Grid", "progress:MIDI 1, 1"}, 50.0, 80.0);
 }
+
+TEST_CASE("A clip's Next Action is set and carried out",
+          "[ui][UI-35][UI-36][NEXT-1][NEXT-7][NEXT-9][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.choose({"Transport", "Launch quantization"}, "None");
+    add_midi_track(app);
+    app.double_click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_until({"Grid", "slot:MIDI 1, 2"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+    app.double_click({"Grid", "slot:MIDI 1, 1"});
+    app.wait_until({"Grid", "slot:MIDI 1, 1"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+
+    CHECK_FALSE(app.part(in_clip("Next Action A")).enabled);
+    app.click(in_clip("toggle:Next Action"));
+    app.wait_value({"Grid", "slot:MIDI 1, 1"}, "MIDI clip, Next Action");
+    app.wait_value(in_clip("Next Action A"), "Next");
+    app.wait_value(in_clip("Next Action B"), "Play on");
+    app.wait_value(in_clip("Times played"), "1 time");
+    app.choose(in_clip("Next Action B"), "Jump to 3");
+    app.wait_value(in_clip("Next Action B"), "Jump to 3");
+    app.set(in_clip("slider:Chance of A"), "40");
+    app.wait_value(in_clip("slider:Chance of A"), "40%");
+    app.set(in_clip("slider:Chance of A"), "100");
+    app.enter(in_clip("Times played"), "3");
+    app.wait_value(in_clip("Times played"), "3 times");
+    app.choose(in_clip("Next Action time"), "After");
+    app.wait_value(in_clip("Time after launch"), "1 bar");
+    app.enter(in_clip("Time after launch"), "3 beats");
+    app.wait_value(in_clip("Time after launch"), "3 beats");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("Time after launch"), "1 bar");
+    app.choose(in_clip("Next Action time"), "Played");
+    app.wait_value(in_clip("Times played"), "3 times");
+    app.enter(in_clip("Times played"), "1");
+    app.wait_value(in_clip("Times played"), "1 time");
+
+    // Turned off for the Project, and on again.
+    app.click({"Transport", "Next Actions"});
+    wait_off(app, {"Transport", "Next Actions"});
+    app.click({"Transport", "Next Actions"});
+    wait_on(app, {"Transport", "Next Actions"});
+
+    // The clip is a bar long: the other is pending all along, and follows it.
+    launch(app, {"Grid", "slot:MIDI 1, 1"});
+    app.wait_until({"Grid", "slot:MIDI 1, 1"}, "says how soon", [](const Part& part) {
+        return part.value.starts_with("MIDI clip, Next Action in 0.");
+    });
+    app.wait_until({"Grid", "slot:MIDI 1, 2"}, "plays", [](const Part& part) { return part.on; });
+    CHECK_FALSE(app.part({"Grid", "slot:MIDI 1, 1"}).on);
+}

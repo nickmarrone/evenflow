@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -87,6 +88,9 @@ public:
         bool active = true;
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger;
         bool legato = false;
+        engine::NextAction next_action;
+        // Its bars: the clip's, or else the Project's.
+        engine::TimeSignature signature;
         std::optional<engine::LaunchQuantization> launch_quantization; // the clip's own
         std::optional<engine::TimeSignature> time_signature;           // the clip's own
 
@@ -151,6 +155,8 @@ public:
     std::string set_active(const Target& target, bool active);
     std::string set_launch_mode(const Target& target, engine::LaunchMode mode);
     std::string set_legato(const Target& target, bool legato);
+    std::string set_next_action(const Target& target, const engine::NextAction& action,
+                                Gesture gesture = {});
     // Empty: the Project's, Global.
     std::string set_launch_quantization(const Target& target,
                                         std::optional<engine::LaunchQuantization> quantization);
@@ -193,6 +199,8 @@ public:
     // Adds an Anchor at `tick` that pins the audio playing there, so nothing
     // is heard to change.
     std::string add_anchor(const Target& target, engine::Tick tick);
+    // What a Next Action can do.
+    [[nodiscard]] std::vector<GridModel::NextChoiceItem> next_choices() const;
     // Plays an audio clip from this place in its waveform (0 to 1), on the next boundary of the
     // global launch quantization (GRID-51).
     std::string play_from(const Target& target, double position);

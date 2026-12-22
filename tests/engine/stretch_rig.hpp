@@ -156,7 +156,7 @@ struct Rig {
             if (b == 0) {
                 ask(block.first_tick());
             }
-            player.begin_block(block);
+            player.begin_block(block, clips);
             std::array<double, block_frames> left{};
             std::array<double, block_frames> right{};
             const int before = pushes;

@@ -41,7 +41,7 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 
 A Next Action says what a track does after a clip has played for a while, without anyone touching the Grid.
 
-- **NEXT-1** Each clip, and each Scene, has a Next Action that is on or off; off by default. It is made of two *choices*, A and B, a *chance* and a *time*.
+- **NEXT-1** Each clip, and each Scene, has a Next Action that is on or off; off by default. It is made of two *choices*, A and B, a *chance* and a *time*. A is *Next* and B *Play on* until the user says otherwise *(proposed)*.
 - **NEXT-2** The chance is one number from 0 to 100 %: how often A is taken. Otherwise B is. The default is 100 %, so that B counts only once the user wants it *(proposed)*.
 - **NEXT-3** Each choice is one of:
   - *Play on*: nothing changes, and the time starts again.
@@ -54,7 +54,7 @@ A Next Action says what a track does after a clip has played for a while, withou
   - *Jump*: the clip in the Scene the user names. If that Slot is empty, the track stops if the Slot has a stop mark (GRID-40), and otherwise plays on *(proposed)*.
 - **NEXT-4** A *run* is the unbroken group of filled Slots on one track that the clip is in: an empty Slot above or below ends it. In a run of one clip, *Previous*, *Next*, *First*, *Last*, *Any* and *Other* all mean *Again* *(proposed)*. Clips that are not active ([AUD-46](../m1/03-audio-clips.md)) stay part of the run but are passed over *(proposed)*.
 - **NEXT-5** The time is either *linked* (default) or *fixed*.
-  - Linked: the action is due when the clip has played through a chosen number of times, 1 by default. A looped clip has played through once when it first reaches the end of its loop, and again at each further pass. A clip without a loop has played through when it ends.
+  - Linked: the action is due when the clip has played through a chosen number of times, 1 by default. A looped clip has played through once when it first reaches the end of its loop, and again at each further pass. A clip without a loop has played through when it ends, whatever the number chosen *(proposed)*.
   - Fixed: the action is due a chosen length of bars, beats and sixteenths after the launch; default one bar.
 - **NEXT-6** A Next Action happens exactly when it is due, on the sample, and does not wait for a launch boundary *(proposed)*. The clip it launches follows on without a gap.
 - **NEXT-7** What plays next is known ahead of time: choices that use chance are drawn when the clip starts, and the clip about to be launched is shown as pending for the last bar before it starts *(proposed)*. If the user changes the Next Action meanwhile, it is drawn again.

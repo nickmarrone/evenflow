@@ -44,6 +44,8 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
 using evenflow::engine::MidiClip;
 using evenflow::engine::MidiNote;
+using evenflow::engine::NextAction;
+using evenflow::engine::NextChoice;
 using evenflow::engine::MidiInputSource;
 using evenflow::engine::MidiMonitor;
 using evenflow::engine::MidiOutputTarget;
@@ -220,6 +222,14 @@ struct FullProject {
             keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
         project.set_midi_clip_launch_mode(keys, 1, LaunchMode::toggle);
         project.set_midi_clip_legato(keys, 1, true);
+        project.set_midi_clip_next_action(
+            keys, 1,
+            {.on = true,
+             .a = {.what = NextChoice::jump, .scene = project.scenes().at(2).id},
+             .b = {.what = NextChoice::other},
+             .chance = 35,
+             .times = 4});
+        project.set_next_actions(false);
         (void)project.create_midi_clip(keys, 3);
         project.set_midi_clip_active(keys, 3, false);
         project.set_midi_clip_loop(keys, 3, false);
@@ -238,6 +248,8 @@ struct FullProject {
         project.set_clip_launch_quantization(drums, 2, LaunchQuantization::none());
         project.set_clip_launch_mode(drums, 2, LaunchMode::gate);
         project.set_clip_legato(drums, 2, true);
+        project.set_clip_next_action(
+            drums, 2, {.a = {.what = NextChoice::stop}, .fixed = true, .length = 12'345});
         project.set_clip_launch_mode(drums, 0, LaunchMode::repeat);
         (void)project.import_audio_clip(pads, 3, pad);
         project.set_clip_gain_db(pads, 3, 1.5);
@@ -275,6 +287,7 @@ void check_same_midi_clip(const MidiClip& a, const MidiClip& b)
     CHECK(a.loop_length == b.loop_length);
     CHECK(a.launch_mode == b.launch_mode);
     CHECK(a.legato == b.legato);
+    CHECK(a.next_action == b.next_action);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
@@ -291,6 +304,7 @@ void check_same_clip(const AudioClip& a, const AudioClip& b)
     CHECK(a.file == b.file);
     CHECK(a.launch_mode == b.launch_mode);
     CHECK(a.legato == b.legato);
+    CHECK(a.next_action == b.next_action);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
@@ -337,6 +351,7 @@ void check_same(const Project& a, const Project& b)
     CHECK(a.time_signature().numerator == b.time_signature().numerator);
     CHECK(a.time_signature().denominator == b.time_signature().denominator);
     CHECK(a.launch_quantization() == b.launch_quantization());
+    CHECK(a.next_actions() == b.next_actions());
     CHECK(a.launch_quantization().triplet == b.launch_quantization().triplet);
     CHECK(a.main_volume_db() == b.main_volume_db());
 
@@ -1201,7 +1216,8 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
         "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output",
-        "launch_mode", "legato", "no_stop_marks"};
+        "launch_mode", "legato", "no_stop_marks", "next_action", "on", "a", "b", "what", "chance",
+        "fixed", "times", "next_actions"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

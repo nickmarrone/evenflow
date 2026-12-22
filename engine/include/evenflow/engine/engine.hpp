@@ -97,8 +97,11 @@ struct TrackPlayback {
     // end, or with a loop to the loop's end: 0 to 1.
     double progress = 0.0;
     // The clip launched to play from the next quantization boundary, if any
-    // (GRID-5).
+    // (GRID-5), or by a Next Action within the next bar (NEXT-7).
     std::optional<ClipId> pending;
+    // How long it is until the Next Action of the clip playing is due, if it has one
+    // (UI-35).
+    std::optional<Tick> next_left;
 };
 
 // The Retrigger control, pressed or let go (Engine::retrigger()).

@@ -124,6 +124,7 @@ add_executable(evenflow_tests
     engine/ipc_test.cpp
     engine/launch_mode_test.cpp
     engine/legato_test.cpp
+    engine/next_action_test.cpp
     engine/nudge_test.cpp
     engine/scene_tempo_test.cpp
     engine/launch_preparation_test.cpp
