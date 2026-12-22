@@ -588,6 +588,61 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
     app.wait_for(in_view("button:Sequencer 1"));
 }
 
+TEST_CASE("Random Modulators are added, set and reseeded from their panel",
+          "[ui][RND-1][RND-2][RND-3][RND-4][RND-8][MOD-21][UI-5]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click(in_view("+ Track Random"));
+    app.wait_value(in_view("Mappings title"), "Random 1 mappings: none (press Map)");
+    app.wait_value(in_view("Random 1 trigger"), "Synced");
+    app.wait_value(in_view("Random name"), "Random 1");
+    app.wait_value(in_view("choice:Character"), "Drift");
+    app.wait_value(in_view("Length"), "1/2");
+    // Neither does anything for Drift.
+    CHECK_FALSE(app.part(in_view("slider:Glide")).enabled);
+    CHECK_FALSE(app.part(in_view("slider:Step Size")).enabled);
+    app.choose(in_view("choice:Character"), "Wander");
+    app.wait_until(in_view("slider:Step Size"), "enabled",
+                   [](const Part& part) { return part.enabled; });
+    app.set(in_view("slider:Step Size"), "40");
+    app.wait_value(in_view("slider:Step Size"), "40%");
+    app.choose(in_view("choice:Character"), "Hold");
+    app.wait_until(in_view("slider:Glide"), "enabled",
+                   [](const Part& part) { return part.enabled; });
+    app.set(in_view("slider:Glide"), "25");
+    app.wait_value(in_view("slider:Glide"), "25%");
+    app.choose(in_view("Length"), "1/8");
+    app.wait_value(in_view("Length"), "1/8");
+    app.set(in_view("slider:Level"), "80");
+    app.wait_value(in_view("slider:Level"), "80%");
+
+    // Reseeded, it keeps its settings, and it is one undo step.
+    app.click(in_view("Reseed"));
+    app.wait_value(in_view("slider:Glide"), "25%");
+    app.press("ctrl+z");
+    app.wait_value(in_view("slider:Level"), "80%");
+    app.press("ctrl+z");
+    app.wait_value(in_view("slider:Level"), "100%");
+
+    // Free, it has a rate, and a trigger that starts it.
+    app.click(in_view("Sync"));
+    app.wait_for(in_view("slider:Rate"));
+    app.wait_value(in_view("Random 1 trigger"), "Transport");
+    app.set(in_view("slider:Rate"), "2");
+    app.wait_value(in_view("slider:Rate"), "2.00 Hz");
+    app.choose(in_view("choice:Trigger"), "By hand");
+    app.wait_value(in_view("Random 1 trigger"), "By hand");
+    app.press_and_hold(in_view("Retrigger"), [&app] { app.wait_for(in_view("Retrigger")); });
+
+    app.click(in_view("+ Project Random"));
+    app.wait_value(in_view("Mappings title"), "Project Random 1 mappings: none (press Map)");
+    app.click(in_view("Remove Random 1"));
+    app.wait_gone(in_view("button:Random 1"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("button:Random 1"));
+}
+
 TEST_CASE("Followers are added and set from their panel",
           "[ui][FOL-1][FOL-2][FOL-3][FOL-4][FOL-5][FOL-6][UI-5]")
 {

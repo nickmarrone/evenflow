@@ -207,6 +207,7 @@ private:
     [[nodiscard]] const ModulationModel::LfoView* selected_lfo() const;
     [[nodiscard]] const ModulationModel::EnvelopeView* selected_envelope() const;
     [[nodiscard]] const ModulationModel::SequencerView* selected_sequencer() const;
+    [[nodiscard]] const ModulationModel::RandomView* selected_random() const;
     [[nodiscard]] const ModulationModel::FollowerView* selected_follower() const;
     struct SelectedModulator {
         ModulationModel::Target target;
@@ -222,12 +223,15 @@ private:
     template <class Edit>
     void edit_sequencer(Edit&& edit);
     template <class Edit>
+    void edit_random(Edit&& edit);
+    template <class Edit>
     void edit_follower(Edit&& edit);
     template <class Edit>
     void edit_modulator(Edit&& edit);
     // Makes the envelope's panel, and the step sequencer's, once.
     void make_envelope_settings();
     void make_sequencer_settings();
+    void make_random_settings();
     void make_follower_settings();
     // Holds the selected envelope or step sequencer while the button is down.
     void make_press_button(juce::TextButton& button);
@@ -236,6 +240,7 @@ private:
     bool show_lfo();
     bool show_envelope();
     bool show_sequencer();
+    bool show_random();
     bool show_follower();
     // The trigger box of either, offering what can start it.
     static void show_triggers(ChoiceBox& box, const std::vector<ModulationModel::TriggerView>& triggers,
@@ -269,6 +274,8 @@ private:
     juce::TextButton add_track_sequencer_{"+ Track Sequencer"};
     juce::TextButton add_project_follower_{"+ Project Follower"};
     juce::TextButton add_track_follower_{"+ Track Follower"};
+    juce::TextButton add_project_random_{"+ Project Random"};
+    juce::TextButton add_track_random_{"+ Track Random"};
     juce::Label panel_title_;
     juce::TextButton cancel_{"Cancel"};
     juce::TextButton touched_;
@@ -352,6 +359,25 @@ private:
         ModulatedControl modulated;
     };
     std::vector<std::unique_ptr<SequencerControl>> sequencer_controls_;
+    // The selected random Modulator's settings.
+    juce::Component random_settings_;
+    ChoiceBox character_;
+    ChoiceBox random_length_;
+    juce::TextButton random_sync_{"Sync"};
+    ChoiceBox random_trigger_;
+    juce::TextButton random_press_{"Retrigger"};
+    juce::TextButton reseed_{"Reseed"};
+    struct RandomControl {
+        explicit RandomControl(ModulationModel::RandomSetting shown)
+            : setting(shown), slider(ModulationModel::random_control(shown))
+        {
+        }
+        ModulationModel::RandomSetting setting;
+        juce::Label label;
+        ValueSlider slider;
+        ModulatedControl modulated;
+    };
+    std::vector<std::unique_ptr<RandomControl>> random_controls_;
     // The selected follower's settings.
     juce::Component follower_settings_;
     ChoiceBox follower_source_;
@@ -386,7 +412,8 @@ private:
     juce::Component amount_list_;
     juce::Viewport source_view_;
     juce::Viewport amount_view_;
-    // The LFOs, the envelopes, the step sequencers, the followers, then the voices.
+    // The LFOs, the envelopes, the step sequencers, the followers, the random
+    // Modulators, then the voices.
     std::vector<std::unique_ptr<SourceRow>> sources_;
     std::vector<std::unique_ptr<AmountRow>> amounts_;
 };
