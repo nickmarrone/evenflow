@@ -38,10 +38,12 @@ namespace evenflow::engine {
 
 class RenderGraph;
 class LiveMidi;
+class ScenePlayer;
 class BlockRenderer;
 class StretcherPool;
 struct PitchSetting;
 struct TrackNode;
+struct SceneNode;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
@@ -560,14 +562,11 @@ private:
     // signature begins or ends.
     void render_block(const AudioBlock& block, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
-    // The rest of `block` from frame `from` on, whose transport is `transport`.
-    void render_rest(const AudioBlock& block, std::uint32_t from,
+    // The part of `block` from frame `from` on, whose transport is `transport`.
+    void render_part(const AudioBlock& block, std::uint32_t from,
                      const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
-    // The tick of `block` on which the Scene launched sets a tempo or a time signature that is
-    // not the one there is (GRID-45).
-    [[nodiscard]] std::optional<Tick> scene_change_in(const TransportBlock& block) noexcept
-        EVENFLOW_REALTIME;
-    void change_to_scene() noexcept EVENFLOW_REALTIME;
+    // The transport takes up the Scene's tempo and time signature (GRID-45).
+    void change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME;
     // Once for each block: the clock source `graph` has, after it took in the block,
     // or null (SYNC-10).
     [[nodiscard]] const IncomingClock* follow_clock(const AudioBlock& block,
@@ -653,14 +652,9 @@ private:
     // later (see launch_clip()).
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
-    // The Scene that waits to start, whose tempo and time signature come with it, and the
-    // launch quantization it was launched with.
-    struct SceneStart {
-        SceneId scene{};
-        LaunchQuantization quantization{};
-    };
-    std::optional<SceneStart> scene_start_;
-    // The rest of a block that is split in two, for as many outputs and ports as there are.
+    // The Scene that plays and the one to come, by hand or by itself.
+    std::unique_ptr<ScenePlayer> scenes_;
+    // A part of a block that is split, for as many outputs and ports as there are.
     std::vector<float*> rest_outputs_;
     std::vector<MidiBuffer> rest_midi_in_;
     std::vector<const MidiBuffer*> rest_midi_inputs_;

@@ -71,6 +71,7 @@ add_library(evenflow_engine
     src/send_node.cpp
     src/strip_gains.cpp
     src/render_graph.cpp
+    src/scene_player.cpp
     src/resample.cpp
     src/rubber_band_engine.cpp
     src/plugin_host.cpp

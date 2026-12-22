@@ -30,7 +30,9 @@ public:
 
     // Shows `action`, whose lengths are in bars of `signature`. A change goes to `apply`, one
     // that began before to that of the time it began, so that it cannot reach another clip.
+    // Without a length of its own it is due after `default_bars`.
     void show(const engine::NextAction& action, const engine::TimeSignature& signature,
+              int default_bars,
               std::vector<GridModel::NextChoiceItem> items, Apply apply);
 
     void resized() override;
@@ -44,6 +46,7 @@ private:
 
     engine::NextAction action_;
     engine::TimeSignature signature_{};
+    int default_bars_ = 1;
     std::vector<GridModel::NextChoiceItem> items_;
     Apply apply_;
     Apply typed_apply_; // of when the text began to be typed

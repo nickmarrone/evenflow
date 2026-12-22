@@ -251,6 +251,9 @@ public:
     [[nodiscard]] std::optional<engine::Tempo> scene_tempo(std::size_t scene) const;
     [[nodiscard]] std::optional<engine::TimeSignature>
     scene_time_signature(std::size_t scene) const;
+    [[nodiscard]] engine::NextAction scene_next_action(std::size_t scene) const;
+    void set_scene_next_action(std::size_t scene, const engine::NextAction& action,
+                               Gesture gesture = {});
     [[nodiscard]] std::string scene_time_label(std::size_t scene) const;
     [[nodiscard]] bool ignores_scene_tempos() const;
     // The Project's, which a Scene that is to set one starts from.

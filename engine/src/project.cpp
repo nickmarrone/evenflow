@@ -2333,6 +2333,13 @@ void Project::set_scene_tempo(std::size_t scene, std::optional<Tempo> tempo)
     scene_at(scene).tempo = tempo;
 }
 
+void Project::set_scene_next_action(std::size_t scene, const NextAction& action)
+{
+    Scene& changed = scene_at(scene);
+    check_next_action(action);
+    changed.next_action = action;
+}
+
 void Project::set_scene_time_signature(std::size_t scene, std::optional<TimeSignature> signature)
 {
     Scene& changed = scene_at(scene);

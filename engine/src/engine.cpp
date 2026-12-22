@@ -6,6 +6,7 @@
 
 #include "block_renderer.hpp"
 #include "render_graph.hpp"
+#include "scene_player.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
@@ -22,6 +23,7 @@ namespace evenflow::engine {
 
 Engine::Engine()
     : block_renderer_(std::make_unique<BlockRenderer>(performance_)),
+      scenes_(std::make_unique<ScenePlayer>()),
       live_midi_(std::make_unique<LiveMidi>())
 {
 }
@@ -29,6 +31,7 @@ Engine::Engine()
 Engine::Engine(PerformanceMonitor::Clock clock)
     : performance_(clock),
       block_renderer_(std::make_unique<BlockRenderer>(performance_)),
+      scenes_(std::make_unique<ScenePlayer>()),
       live_midi_(std::make_unique<LiveMidi>())
 {
 }
@@ -204,7 +207,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 
     if (transport.halts()) {
-        scene_start_.reset();
+        scenes_->reset();
     }
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
@@ -213,78 +216,64 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     apply_commands(transport);
     // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a
-    // block is at one tempo, so there it ends, and what is left is another.
-    std::uint32_t left = 0;
-    if (const std::optional<Tick> change = scene_change_in(transport)) {
-        const std::uint32_t before = transport.sample_offset(*change);
-        transport = transport_.end_before(transport, *change);
-        if (before == 0) {
-            change_to_scene();
-            transport = transport_.process_rest(block.frames);
-            if (current != nullptr) {
-                for (TrackNode& track : current->tracks()) {
-                    track.playing.player.follow_meter(transport);
-                }
-            }
+    // block is at one tempo, so there it ends, and what is left is another. So it does where a
+    // Scene's Next Action happens, that the tracks have one such thing in a block to do.
+    const std::span<const SceneNode> scenes =
+        current != nullptr ? current->scenes() : std::span<const SceneNode>{};
+    scenes_->follow(transport, scenes);
+    std::uint32_t from = 0;
+    std::optional<ScenePlayer::Turn> begun; // by itself, as the part began
+    const auto render = [&]() noexcept EVENFLOW_REALTIME {
+        if (const auto turn = begun ? begun : scenes_->next_turn(transport, scenes);
+            current != nullptr && turn && turn->by_itself
+            && turn->kind != ScenePlayer::Turn::Kind::play_on) {
+            current->come(turn->scene, turn->tick);
         }
-        left = block.frames - transport.frames();
-    }
-    render_block({.inputs = block.inputs,
-                  .outputs = block.outputs,
-                  .frames = transport.frames(),
-                  .midi_outputs = block.midi_outputs,
-                  .midi_inputs = block.midi_inputs},
-                 transport);
-    if (left > 0) {
-        change_to_scene();
-        const TransportBlock rest = transport_.process_rest(left);
+        begun.reset();
+        render_part(block, from, transport);
+        scenes_->passed(transport.frames());
+        from += transport.frames();
+    };
+    // More than there can be, but for Scenes of a few samples, which are late then.
+    constexpr int max_turns = 8;
+    for (int n = 0; n < max_turns; ++n) {
+        const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
+        if (!turn) {
+            break;
+        }
+        const std::uint32_t before = transport.sample_offset(turn->tick);
+        const bool sets = turn->scene != nullptr
+                          && (turn->scene->tempo || turn->scene->time_signature);
+        const bool tells = turn->by_itself && turn->kind != ScenePlayer::Turn::Kind::play_on;
+        if (!sets && !tells) {
+            scenes_->take(*turn, before, scenes);
+            continue;
+        }
+        transport = transport_.end_before(transport, turn->tick);
+        if (before > 0) {
+            render();
+        }
+        if (sets) {
+            change_to_scene(*turn->scene);
+        }
+        scenes_->take(*turn, 0, scenes);
+        transport = transport_.process_rest(block.frames - from);
         if (current != nullptr) {
             for (TrackNode& track : current->tracks()) {
-                track.playing.player.follow_meter(rest);
+                track.playing.player.follow_meter(transport);
             }
         }
-        render_rest(block, block.frames - left, rest);
-    }
-}
-
-std::optional<Tick> Engine::scene_change_in(const TransportBlock& block) noexcept
-    EVENFLOW_REALTIME
-{
-    if (!block.playing()) {
-        if (!block.launches_wait()) {
-            scene_start_.reset();
+        if (tells) {
+            begun = turn;
         }
-        return std::nullopt;
     }
-    if (!scene_start_) {
-        return std::nullopt;
-    }
-    const Tick tick =
-        next_launch_boundary(block.first_tick(), scene_start_->quantization, block.meter());
-    if (!block.contains(tick)) {
-        return std::nullopt;
-    }
-    const RenderGraph* const graph = graphs_.playing();
-    const SceneNode* const scene =
-        graph != nullptr ? graph->find_scene(scene_start_->scene) : nullptr;
-    if (scene == nullptr || (!scene->tempo && !scene->time_signature)) {
-        scene_start_.reset();
-        return std::nullopt;
-    }
-    return tick;
+    render();
 }
 
-void Engine::change_to_scene() noexcept EVENFLOW_REALTIME
+void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
 {
-    const RenderGraph* const graph = graphs_.playing();
-    const SceneNode* const scene =
-        graph != nullptr && scene_start_ ? graph->find_scene(scene_start_->scene) : nullptr;
-    scene_start_.reset();
-    if (scene == nullptr) {
-        return;
-    }
     // While a clock is followed, a Scene's tempo is ignored (GRID-47).
-    SceneChange made{.tempo = scene->tempo, .time_signature = scene->time_signature};
+    SceneChange made{.tempo = scene.tempo, .time_signature = scene.time_signature};
     if (!transport_.change(made.tempo, made.time_signature)) {
         made.tempo.reset();
     }
@@ -302,9 +291,18 @@ std::optional<SceneChange> Engine::take_scene_change() noexcept
     return change;
 }
 
-void Engine::render_rest(const AudioBlock& block, std::uint32_t from,
+void Engine::render_part(const AudioBlock& block, std::uint32_t from,
                          const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
+    if (from == 0) {
+        render_block({.inputs = block.inputs,
+                      .outputs = block.outputs,
+                      .frames = transport.frames(),
+                      .midi_outputs = block.midi_outputs,
+                      .midi_inputs = block.midi_inputs},
+                     transport);
+        return;
+    }
     const std::size_t outputs = std::min(rest_outputs_.size(), block.outputs.size());
     for (std::size_t n = 0; n < outputs; ++n) {
         rest_outputs_[n] = block.outputs[n] + from;
@@ -1112,18 +1110,16 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
         break;
     case ClipCommand::Kind::nudge: graph->nudge(command.track, command.steps); break;
     case ClipCommand::Kind::cancel_all:
-        scene_start_.reset();
+        scenes_->cancel();
         graph->cancel(std::nullopt);
         break;
     case ClipCommand::Kind::cancel: graph->cancel(command.track); break;
     case ClipCommand::Kind::cancel_scene:
-        if (scene_start_ && scene_start_->scene == command.scene) {
-            scene_start_.reset();
-        }
+        scenes_->cancel(command.scene);
         graph->cancel_scene(command.scene);
         break;
     case ClipCommand::Kind::stop_all:
-        scene_start_.reset();
+        scenes_->stop_all(graph->launch_quantization());
         graph->stop_all(asked);
         break;
     case ClipCommand::Kind::press:
@@ -1134,8 +1130,7 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
         break;
     case ClipCommand::Kind::stop: graph->stop_track(command.track, asked); break;
     case ClipCommand::Kind::launch_scene:
-        scene_start_ =
-            SceneStart{.scene = command.scene, .quantization = graph->launch_quantization()};
+        scenes_->launch(command.scene, graph->launch_quantization());
         graph->launch_scene(command.scene, asked);
         break;
     case ClipCommand::Kind::launch_group:

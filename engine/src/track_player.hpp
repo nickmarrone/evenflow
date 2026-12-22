@@ -41,6 +41,15 @@ struct ClipNode {
     NextActionNode next{};
 };
 
+// How long a clip plays until it has played through so many times: in ticks, or for an audio
+// clip that is not stretched in frames.
+struct PlayLength {
+    Tick ticks = 0;
+    std::int64_t frames = 0;
+    friend bool operator==(const PlayLength&, const PlayLength&) noexcept = default;
+};
+[[nodiscard]] PlayLength play_length(const ClipNode& clip, int times) noexcept;
+
 // What one Track plays: at most one clip at a time (GRID-2), and the launch or
 // stop that waits for its boundary (TR-12), of which there is at most one: a
 // newer launch or stop replaces it (GRID-5). It takes effect on the exact sample
@@ -76,6 +85,12 @@ public:
     void nudge(int steps, const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME;
     // The same for stopping the clip playing.
     void stop(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
+        EVENFLOW_REALTIME;
+
+    // What the Scene playing leads to by itself at `tick`: `clip` starts, or without one the
+    // track stops (NEXT-10). For the next block begun only. At the same moment, it goes before
+    // the Next Action of the clip playing (NEXT-12) and after the user's.
+    void come(const ClipNode* clip, Tick tick, std::optional<Tempo> tempo) noexcept
         EVENFLOW_REALTIME;
 
     // Drops the launch or stop that waits, so that what plays plays on (GRID-41).
@@ -159,6 +174,7 @@ public:
     }
 
 private:
+    friend PlayLength play_length(const ClipNode& clip, int times) noexcept;
     struct Action {
         enum class Kind : std::uint8_t { none, launch, stop };
         Kind kind = Kind::none;
@@ -269,6 +285,7 @@ private:
     // waits may be asked for after it, so it is apart from that.
     Action now_;
     Action waiting_;
+    Action coming_; // see come()
     Held held_;
     Playing playing_;
     Since since_;

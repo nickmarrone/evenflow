@@ -562,6 +562,9 @@ struct Scene {
     // Those it sets as its clips start (GRID-45); without one, it leaves that as it is.
     std::optional<Tempo> tempo{};
     std::optional<TimeSignature> time_signature{};
+    // A new Scene's, off: four bars after it starts (NEXT-11).
+    static constexpr NextAction default_next_action{.fixed = true};
+    NextAction next_action = default_next_action;
 
     friend bool operator==(const Scene&, const Scene&) = default;
 };
@@ -1166,6 +1169,8 @@ public:
     // signature that is not valid.
     void set_scene_tempo(std::size_t scene, std::optional<Tempo> tempo);
     void set_scene_time_signature(std::size_t scene, std::optional<TimeSignature> signature);
+    // Throws std::invalid_argument if it is not valid().
+    void set_scene_next_action(std::size_t scene, const NextAction& action);
     // Moves the Scene to position `index` (clamped to the last), with its row.
     void move_scene(std::size_t scene, std::size_t index);
 

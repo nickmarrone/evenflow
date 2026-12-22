@@ -179,7 +179,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Next Action`, `Next Action A`, `Chance of A`, `Next Action B`, `Next Action time` (`Played`, `After`), `Times played`, `Time after launch` | A clip's Next Action is set and carried out |
+| `Next Action`, `Next Action A`, `Chance of A`, `Next Action B`, `Next Action time` (`Played`, `After`), `Times played`, `Time after launch` | A clip's Next Action is set and carried out; A Scene's Next Action is set and carried out |
 
 ## The note editor (`note_editor_view`)
 

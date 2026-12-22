@@ -74,6 +74,11 @@ struct Song {
     {
         project.set_midi_clip_next_action(track, scene, action);
     }
+    void launch_scene(std::size_t scene)
+    {
+        engine.update(project);
+        REQUIRE(engine.launch_scene(project.scenes()[scene].id));
+    }
     void launch(std::size_t scene)
     {
         engine.update(project);
@@ -441,4 +446,205 @@ TEST_CASE("A Next Action's numbers are held to their ranges", "[engine][NEXT-2][
     CHECK_THROWS_AS(song.project.set_midi_clip_next_action(song.track, 1, {}),
                     std::invalid_argument);
     CHECK(song.project.track(song.track).slots[0].midi_clip->next_action == NextAction{});
+}
+
+// ---- Scenes ------------------------------------------------------------------------
+
+TEST_CASE("Four Scenes play by themselves for ten minutes without a late start",
+          "[engine][NEXT-6][NEXT-10][NEXT-11]")
+{
+    Song song({}, 6);
+    for (std::size_t scene = 0; scene < 4; ++scene) {
+        song.add_clip(scene, bar);
+        NextAction next = next_to(NextChoice::next);
+        next.fixed = scene % 2 == 1; // half of them by the time, half by their clips
+        next.length = bar;
+        song.project.set_scene_next_action(scene, next);
+    }
+    LoopbackDevice device(song.engine, {.sample_rate = 48000.0,
+                                        .max_block_frames = 1'000, // no part of a bar
+                                        .input_channels = 0,
+                                        .output_channels = 2,
+                                        .midi_output_ports = 1});
+    song.launch_scene(0);
+    constexpr std::size_t bars = 300; // ten minutes at 120 BPM
+    device.step(bars * 4 * beat_frames - 6'400);
+    std::size_t played = 0;
+    std::size_t late = 0;
+    for (const auto& event : device.midi_events(0)) {
+        if (event.message.is_note_on()) {
+            const auto pitch = static_cast<int>(60 + played % 4);
+            late += event.frame != played * 4 * beat_frames || event.message.data1 != pitch ? 1 : 0;
+            ++played;
+        }
+    }
+    CHECK(played == bars);
+    CHECK(late == 0);
+    device.stop();
+}
+
+TEST_CASE("Each choice of a Scene leads to a Scene of its run", "[engine][NEXT-10]")
+{
+    // The Scenes 1 to 3 hold clips; 4 is empty; 5 is a run of its own.
+    Song song({0, 1, 2, 4});
+    NextAction next;
+    int then = 0; // the note that begins after a beat, or none
+    SECTION("Previous") { next = next_to(NextChoice::previous), then = 60; }
+    SECTION("Next") { next = next_to(NextChoice::next), then = 62; }
+    SECTION("First") { next = next_to(NextChoice::first), then = 60; }
+    SECTION("Last") { next = next_to(NextChoice::last), then = 62; }
+    SECTION("Again") { next = next_to(NextChoice::again), then = 61; }
+    SECTION("Play on") { next = next_to(NextChoice::play_on), then = 61; }
+    SECTION("Stop") { next = next_to(NextChoice::stop), then = 0; }
+    SECTION("Jump")
+    {
+        next = next_to(NextChoice::jump), then = 64;
+        next.a.scene = song.project.scenes()[4].id;
+    }
+    song.project.set_scene_next_action(1, next);
+    song.launch_scene(1);
+    const std::vector<int> played = song.play(2);
+    CHECK(played == (then != 0 ? std::vector<int>{61, then} : std::vector<int>{61}));
+}
+
+TEST_CASE("A Scene's linked time goes by its longest clip, or it is four bars",
+          "[engine][NEXT-11]")
+{
+    Song song({0, 1});
+    const TrackId other = song.project.add_midi_track("Longer");
+    song.project.create_midi_clip(other, 0);
+    song.project.set_midi_clip_length(other, 0, 3 * beat);
+    NextAction next = next_to(NextChoice::next);
+    std::uint64_t due = 0;
+    SECTION("once") { due = 3; }
+    SECTION("twice") { next.times = 2, due = 6; }
+    SECTION("fixed") { next.fixed = true, due = 16; }
+    song.project.set_scene_next_action(0, next);
+    song.launch_scene(0);
+    song.device.step((due + 1) * beat_frames);
+    const Begun begun = song.begun();
+    REQUIRE(begun.size() > due);
+    CHECK(begun[due - 1].second == 60);
+    CHECK(begun[due] == std::pair<std::uint64_t, int>{due * beat_frames, 61});
+}
+
+TEST_CASE("The clips' own Next Actions go on in a Scene, but give way to its own",
+          "[engine][NEXT-12]")
+{
+    Song song({0, 1, 2});
+    // Each clip leads to the next after a beat, and the first Scene to the third after four:
+    // the clip playing then, the first again, would have led to the second.
+    for (std::size_t scene = 0; scene < 3; ++scene) {
+        song.set(scene, next_to(NextChoice::next));
+    }
+    NextAction next = next_to(NextChoice::last);
+    next.fixed = true;
+    next.length = 4 * beat;
+    song.project.set_scene_next_action(0, next);
+    song.launch_scene(0);
+    CHECK(song.play(6) == std::vector<int>{60, 61, 62, 60, 62, 60});
+}
+
+TEST_CASE("Audio that is not stretched gives way to its Scene's Next Action too",
+          "[engine][NEXT-12]")
+{
+    // A number of frames that is no number of ticks.
+    constexpr std::size_t length = 10'007;
+    Song song({1, 2}, 4);
+    const auto file = song.folder.write(
+        "tone.wav", float_wav_file(48'000, {std::vector<float>(length, 0.5F)}));
+    const TrackId audio = song.project.add_audio_track("Audio");
+    song.project.import_audio_clip(audio, 0, file);
+    song.project.import_audio_clip(audio, 3, file);
+    song.project.set_clip_stretch(audio, 0, false);
+    NextAction clips = next_to(NextChoice::jump);
+    clips.a.scene = song.project.scenes()[3].id;
+    song.project.set_clip_next_action(audio, 0, clips);
+    song.project.set_scene_next_action(0, next_to(NextChoice::next));
+    song.launch_scene(0);
+    song.device.step(length + 640);
+    CHECK(song.begun() == Begun{{length, 61}});
+    // Its Slot in the second Scene is empty and has a stop mark.
+    CHECK_FALSE(song.engine.playback(audio).clip.has_value());
+}
+
+TEST_CASE("What drops a Scene's Next Action, and what does not", "[engine][NEXT-13]")
+{
+    Song song({0, 1, 2});
+    NextAction next = next_to(NextChoice::next);
+    next.fixed = true;
+    next.length = 2 * beat;
+    song.project.set_scene_next_action(0, next);
+    song.launch_scene(0);
+    song.device.step(beat_frames);
+    std::vector<int> then;
+    SECTION("a clip launched by hand does not")
+    {
+        REQUIRE(song.engine.launch_clip(song.track, song.clip(2)));
+        then = {60, 62, 61, 61};
+    }
+    SECTION("another Scene does")
+    {
+        REQUIRE(song.engine.launch_scene(song.project.scenes()[2].id));
+        then = {60, 62, 62, 62};
+    }
+    SECTION("stopping all clips does")
+    {
+        REQUIRE(song.engine.stop_all());
+        then = {60};
+    }
+    SECTION("stopping the transport does")
+    {
+        song.engine.transport().stop();
+        song.device.step(64);
+        REQUIRE(song.engine.launch_clip(song.track, song.clip(2)));
+        then = {60, 62, 62, 62};
+    }
+    song.device.step(3 * beat_frames - 6'400);
+    std::vector<int> played;
+    for (const auto& note : song.begun()) {
+        played.push_back(note.second);
+    }
+    CHECK(played == then);
+}
+
+TEST_CASE("A Scene that comes by itself sets its tempo on the sample",
+          "[engine][NEXT-6][GRID-45]")
+{
+    Song song({0, 1});
+    song.project.set_scene_tempo(0, Tempo::from_bpm(120.0));
+    song.project.set_scene_tempo(1, Tempo::from_bpm(90.0)); // a beat is 32 000 frames
+    song.project.set_scene_next_action(0, next_to(NextChoice::next));
+    song.project.set_scene_next_action(1, next_to(NextChoice::next));
+    song.launch_scene(0);
+    song.device.step(120'000);
+    CHECK(song.begun()
+          == Begun{{0, 60}, {24'000, 61}, {56'000, 60}, {80'000, 61}, {112'000, 60}});
+}
+
+TEST_CASE("A Scene's choices at random come out the same from the start, and off means off",
+          "[engine][NEXT-9][NEXT-14]")
+{
+    Song song({0, 1, 2});
+    for (std::size_t scene = 0; scene < 3; ++scene) {
+        song.project.set_scene_next_action(scene, next_to(NextChoice::other));
+    }
+    song.launch_scene(0);
+    const std::vector<int> first = song.play(12);
+    REQUIRE(first.size() == 12);
+    for (std::size_t n = 1; n < first.size(); ++n) {
+        CHECK(first[n] != first[n - 1]);
+    }
+    song.engine.transport().stop();
+    song.device.step(64);
+    song.device.clear_midi_events();
+    REQUIRE(song.engine.launch_scene(song.project.scenes()[0].id));
+    CHECK(song.play(12) == first);
+
+    song.engine.transport().stop();
+    song.device.step(64);
+    song.device.clear_midi_events();
+    song.project.set_next_actions(false);
+    song.launch_scene(0);
+    CHECK(song.play(3) == std::vector<int>{60, 60, 60});
 }

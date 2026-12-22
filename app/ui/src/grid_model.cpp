@@ -1202,6 +1202,18 @@ std::optional<engine::TimeSignature> GridModel::scene_time_signature(std::size_t
     return project_.scenes().at(scene).time_signature;
 }
 
+engine::NextAction GridModel::scene_next_action(std::size_t scene) const
+{
+    return project_.scenes().at(scene).next_action;
+}
+
+void GridModel::set_scene_next_action(std::size_t scene, const engine::NextAction& action,
+                                      Gesture gesture)
+{
+    editor_.edit("Change Next Action", [&] { project_.set_scene_next_action(scene, action); },
+                 gesture);
+}
+
 std::string GridModel::scene_time_label(std::size_t scene) const
 {
     std::string label;
@@ -1219,6 +1231,9 @@ std::string GridModel::scene_time_label(std::size_t scene) const
     if (const auto signature = scene_time_signature(scene)) {
         label += (label.empty() ? "" : ", ") + std::to_string(signature->numerator) + "/"
                  + std::to_string(signature->denominator);
+    }
+    if (scene_next_action(scene).on) {
+        label += std::string(label.empty() ? "" : ", ") + "Next Action";
     }
     return label;
 }

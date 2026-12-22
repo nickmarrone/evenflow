@@ -2,6 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
+#include "next_action_editor.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_model.hpp>
@@ -47,6 +48,7 @@ private:
     ValueSlider numerator_;
     juce::Label over_;
     ChoiceBox denominator_;
+    NextActionEditor next_action_;
 };
 
 } // namespace evenflow::app

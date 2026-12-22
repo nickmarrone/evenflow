@@ -343,3 +343,33 @@ TEST_CASE("A clip's Next Action is set and carried out",
     app.wait_until({"Grid", "slot:MIDI 1, 2"}, "plays", [](const Part& part) { return part.on; });
     CHECK_FALSE(app.part({"Grid", "slot:MIDI 1, 1"}).on);
 }
+
+TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][NEXT-11][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.choose({"Transport", "Launch quantization"}, "None");
+    add_midi_track(app);
+    for (const char* slot : {"slot:MIDI 1, 1", "slot:MIDI 1, 2"}) {
+        app.double_click({"Grid", slot});
+        app.wait_until({"Grid", slot}, "is selected",
+                       [](const Part& part) { return part.selected; });
+    }
+    const auto in_scene = [](const std::string& part) { return Path{"component:Scene", part}; };
+    app.click({"Grid", "scene:1"});
+    app.wait_value(in_scene("Scene shown"), "1");
+    app.click(in_scene("toggle:Next Action"));
+    app.wait_value({"Grid", "scene:1"}, "Next Action");
+    app.wait_value(in_scene("Next Action time"), "After");
+    app.wait_value(in_scene("Time after launch"), "4 bars");
+    app.choose(in_scene("Next Action time"), "Played");
+    app.wait_value(in_scene("Times played"), "1 time");
+    app.press("ctrl+z");
+    app.wait_value(in_scene("Time after launch"), "4 bars");
+    app.enter(in_scene("Time after launch"), "1 bar");
+    app.wait_value(in_scene("Time after launch"), "1 bar");
+
+    app.click({"Grid", "scene:1"}); // as Return in a field is the field's
+    app.press("return");
+    app.wait_until({"Grid", "slot:MIDI 1, 1"}, "plays", [](const Part& part) { return part.on; });
+    app.wait_until({"Grid", "slot:MIDI 1, 2"}, "plays", [](const Part& part) { return part.on; });
+}

@@ -145,6 +145,8 @@ struct FullProject {
         project.set_scene_tempo(1, Tempo::from_hundredths_of_bpm(9'050));
         project.set_scene_time_signature(1, TimeSignature{.numerator = 5, .denominator = 8});
         project.set_scene_tempo(2, Tempo::from_bpm(140.0));
+        project.set_scene_next_action(
+            1, {.on = true, .a = {.what = NextChoice::other}, .chance = 60, .times = 2});
         (void)project.add_scene("Outro", 1);
         project.move_scene(0, 3);
 
@@ -360,6 +362,7 @@ void check_same(const Project& a, const Project& b)
         CHECK(a.scenes()[n].id == b.scenes()[n].id);
         CHECK(a.scenes()[n].name == b.scenes()[n].name);
         CHECK(a.scenes()[n].colour == b.scenes()[n].colour);
+        CHECK(a.scenes()[n].next_action == b.scenes()[n].next_action);
     }
 
     REQUIRE(a.tracks().size() == b.tracks().size());
