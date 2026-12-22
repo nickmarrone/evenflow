@@ -66,21 +66,12 @@ struct Rig {
     }
     void set_active(std::size_t scene, bool active)
     {
-        if (kind == TrackKind::midi) {
-            project.set_midi_clip_active(track, scene, active);
-        } else {
-            project.set_clip_active(track, scene, active);
-        }
+        project.set_clip_active(track, scene, active);
         engine.update(project);
     }
     void set_quantization(std::size_t scene, QuantizationGrid grid)
     {
-        if (kind == TrackKind::midi) {
-            project.set_midi_clip_launch_quantization(track, scene,
-                                                      LaunchQuantization{.grid = grid});
-        } else {
-            project.set_clip_launch_quantization(track, scene, LaunchQuantization{.grid = grid});
-        }
+        project.set_clip_launch_quantization(track, scene, LaunchQuantization{.grid = grid});
         engine.update(project);
     }
     void run_to(std::size_t frame)

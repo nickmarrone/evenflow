@@ -540,7 +540,7 @@ TEST_CASE("Whatever ends a clip ends its notes in the Instrument",
     }
     SECTION("making the clip inactive")
     {
-        rig.project.set_midi_clip_active(rig.track, 0, false);
+        rig.project.set_clip_active(rig.track, 0, false);
         rig.update();
         rig.run(64);
     }

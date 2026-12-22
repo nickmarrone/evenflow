@@ -242,7 +242,7 @@ TEST_CASE("The time axis has the clip's bars, beats and steps, in its own time s
     CHECK(lines.front().label == "1");
 
     // 3/4 of its own, on a clip of two bars of that.
-    rig.session.project().set_midi_clip_time_signature(rig.track, 0, TimeSignature{3, 4});
+    rig.session.project().set_clip_time_signature(rig.track, 0, TimeSignature{3, 4});
     rig.session.project().set_midi_clip_length(rig.track, 0, 6 * quarter);
     CHECK(rig.editor.refresh());
     CHECK(rig.editor.view().signature == TimeSignature{3, 4});
@@ -255,7 +255,7 @@ TEST_CASE("The time axis has the clip's bars, beats and steps, in its own time s
     CHECK(count(lines, Kind::beat) == 4);
 
     // In 6/8 a beat is an eighth note.
-    rig.session.project().set_midi_clip_time_signature(rig.track, 0, TimeSignature{6, 8});
+    rig.session.project().set_clip_time_signature(rig.track, 0, TimeSignature{6, 8});
     rig.editor.refresh();
     lines = rig.editor.grid_lines();
     CHECK(count(lines, Kind::bar) == 2);

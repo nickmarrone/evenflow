@@ -737,11 +737,7 @@ void GridModel::move_scene(std::size_t scene, std::size_t to)
 void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
 {
     editor_.edit("Rename Clip", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_name(track_id(track), scene, name);
-        } else {
-            project_.set_clip_name(track_id(track), scene, name);
-        }
+        project_.set_clip_name(track_id(track), scene, name);
     });
 }
 
@@ -749,11 +745,7 @@ void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
                                 std::optional<engine::Colour> colour)
 {
     editor_.edit("Change Clip Colour", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_colour(track_id(track), scene, colour);
-        } else {
-            project_.set_clip_colour(track_id(track), scene, colour);
-        }
+        project_.set_clip_colour(track_id(track), scene, colour);
     });
 }
 
@@ -1333,11 +1325,7 @@ void GridModel::set_clip_launch_mode(std::size_t track, std::size_t scene,
                                      engine::LaunchMode mode)
 {
     editor_.edit("Change Launch Mode", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_launch_mode(track_id(track), scene, mode);
-        } else {
-            project_.set_clip_launch_mode(track_id(track), scene, mode);
-        }
+        project_.set_clip_launch_mode(track_id(track), scene, mode);
     });
 }
 
@@ -1358,11 +1346,7 @@ void GridModel::set_clip_launch_quantization(
     std::size_t track, std::size_t scene, std::optional<engine::LaunchQuantization> quantization)
 {
     editor_.edit("Change Clip Launch Quantization", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_launch_quantization(track_id(track), scene, quantization);
-        } else {
-            project_.set_clip_launch_quantization(track_id(track), scene, quantization);
-        }
+        project_.set_clip_launch_quantization(track_id(track), scene, quantization);
     });
 }
 

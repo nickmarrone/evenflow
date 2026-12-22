@@ -512,11 +512,7 @@ std::string ClipModel::set_name(const Target& target, const std::string& name)
         return {};
     }
     return edit(target, "Rename Clip", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_name(place.track, place.scene, name);
-        } else {
-            session_.project().set_clip_name(place.track, place.scene, name);
-        }
+        session_.project().set_clip_name(place.track, place.scene, name);
         return {};
     });
 }
@@ -524,11 +520,7 @@ std::string ClipModel::set_name(const Target& target, const std::string& name)
 std::string ClipModel::set_colour(const Target& target, std::optional<engine::Colour> colour)
 {
     return edit(target, "Change Clip Colour", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_colour(place.track, place.scene, colour);
-        } else {
-            session_.project().set_clip_colour(place.track, place.scene, colour);
-        }
+        session_.project().set_clip_colour(place.track, place.scene, colour);
         return {};
     });
 }
@@ -536,11 +528,7 @@ std::string ClipModel::set_colour(const Target& target, std::optional<engine::Co
 std::string ClipModel::set_active(const Target& target, bool active)
 {
     return edit(target, active ? "Activate Clip" : "Deactivate Clip", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_active(place.track, place.scene, active);
-        } else {
-            session_.project().set_clip_active(place.track, place.scene, active);
-        }
+        session_.project().set_clip_active(place.track, place.scene, active);
         return {};
     });
 }
@@ -548,11 +536,7 @@ std::string ClipModel::set_active(const Target& target, bool active)
 std::string ClipModel::set_legato(const Target& target, bool legato)
 {
     return edit(target, "Change Legato", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_legato(place.track, place.scene, legato);
-        } else {
-            session_.project().set_clip_legato(place.track, place.scene, legato);
-        }
+        session_.project().set_clip_legato(place.track, place.scene, legato);
         return {};
     });
 }
@@ -563,11 +547,7 @@ std::string ClipModel::set_next_action(const Target& target, const engine::NextA
     return edit(
         target, "Change Next Action",
         [&](const Place& place) -> std::string {
-            if (place.midi != nullptr) {
-                session_.project().set_midi_clip_next_action(place.track, place.scene, action);
-            } else {
-                session_.project().set_clip_next_action(place.track, place.scene, action);
-            }
+            session_.project().set_clip_next_action(place.track, place.scene, action);
             return {};
         },
         gesture);
@@ -576,11 +556,7 @@ std::string ClipModel::set_next_action(const Target& target, const engine::NextA
 std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode mode)
 {
     return edit(target, "Change Launch Mode", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_launch_mode(place.track, place.scene, mode);
-        } else {
-            session_.project().set_clip_launch_mode(place.track, place.scene, mode);
-        }
+        session_.project().set_clip_launch_mode(place.track, place.scene, mode);
         return {};
     });
 }
@@ -589,13 +565,8 @@ std::string ClipModel::set_launch_quantization(
     const Target& target, std::optional<engine::LaunchQuantization> quantization)
 {
     return edit(target, "Change Clip Launch Quantization", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_launch_quantization(place.track, place.scene,
-                                                                 quantization);
-        } else {
-            session_.project().set_clip_launch_quantization(place.track, place.scene,
-                                                            quantization);
-        }
+        session_.project().set_clip_launch_quantization(place.track, place.scene,
+                                                        quantization);
         return {};
     });
 }
@@ -604,11 +575,7 @@ std::string ClipModel::set_time_signature(const Target& target,
                                           std::optional<engine::TimeSignature> signature)
 {
     return edit(target, "Change Clip Time Signature", [&](const Place& place) -> std::string {
-        if (place.midi != nullptr) {
-            session_.project().set_midi_clip_time_signature(place.track, place.scene, signature);
-        } else {
-            session_.project().set_clip_time_signature(place.track, place.scene, signature);
-        }
+        session_.project().set_clip_time_signature(place.track, place.scene, signature);
         return {};
     });
 }

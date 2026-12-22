@@ -614,21 +614,21 @@ TEST_CASE("A MIDI clip's start, end and loop have the rules of an audio clip's",
     project.set_midi_clip_region(midi, 0, 0, std::nullopt);
     CHECK(clip().region_end() == 8 * quarter);
 
-    project.set_midi_clip_name(midi, 0, "Bass line");
-    project.set_midi_clip_colour(midi, 0, evenflow::engine::Colour{1, 2, 3});
-    project.set_midi_clip_active(midi, 0, false);
-    project.set_midi_clip_time_signature(midi, 0, TimeSignature{.numerator = 6, .denominator = 8});
-    project.set_midi_clip_launch_quantization(midi, 0, evenflow::engine::LaunchQuantization::none());
+    project.set_clip_name(midi, 0, "Bass line");
+    project.set_clip_colour(midi, 0, evenflow::engine::Colour{1, 2, 3});
+    project.set_clip_active(midi, 0, false);
+    project.set_clip_time_signature(midi, 0, TimeSignature{.numerator = 6, .denominator = 8});
+    project.set_clip_launch_quantization(midi, 0, evenflow::engine::LaunchQuantization::none());
     CHECK(clip().name == "Bass line");
     CHECK(clip().colour == evenflow::engine::Colour{1, 2, 3});
     CHECK_FALSE(clip().active);
     CHECK(clip().time_signature == TimeSignature{.numerator = 6, .denominator = 8});
     CHECK(clip().launch_quantization == evenflow::engine::LaunchQuantization::none());
-    CHECK_THROWS_AS(project.set_midi_clip_time_signature(midi, 0, TimeSignature{.numerator = 0, .denominator = 4}),
+    CHECK_THROWS_AS(project.set_clip_time_signature(midi, 0, TimeSignature{.numerator = 0, .denominator = 4}),
                     std::invalid_argument);
 
     // An empty Slot has no clip to change.
-    CHECK_THROWS_AS(project.set_midi_clip_name(midi, 1, "x"), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_clip_name(midi, 1, "x"), std::invalid_argument);
 }
 
 TEST_CASE("MIDI clips move, copy and duplicate like audio clips", "[engine][GRID-6]")

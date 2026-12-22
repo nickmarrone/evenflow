@@ -682,7 +682,7 @@ public:
     void set_next_actions(bool on) noexcept { next_actions_ = on; }
 
     // Sets the launch quantization of the clip in the Slot of `track` in
-    // Scene `scene` (TR-11): empty for Global. Throws std::out_of_range if
+    // Scene `scene`, audio or MIDI (TR-11): empty for Global. Throws std::out_of_range if
     // there is no such track or Scene, and std::invalid_argument if the Slot
     // is empty.
     void set_clip_launch_quantization(TrackId track, std::size_t scene,
@@ -741,6 +741,7 @@ public:
     // -infinity up to AudioClip::max_gain_db (AUD-42).
     void set_clip_gain_db(TrackId track, std::size_t scene, double gain_db);
     void set_clip_declick(TrackId track, std::size_t scene, bool declick);
+    // This and the three after it are for a clip of either kind.
     void set_clip_active(TrackId track, std::size_t scene, bool active);
     // Never renames the file (AUD-45).
     void set_clip_name(TrackId track, std::size_t scene, std::string name);
@@ -1009,16 +1010,6 @@ public:
     void set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
                             std::optional<Tick> loop_start = std::nullopt,
                             std::optional<Tick> loop_length = std::nullopt);
-    void set_midi_clip_active(TrackId track, std::size_t scene, bool active);
-    void set_midi_clip_name(TrackId track, std::size_t scene, std::string name);
-    void set_midi_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
-    void set_midi_clip_time_signature(TrackId track, std::size_t scene,
-                                      std::optional<TimeSignature> signature);
-    void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
-                                           std::optional<LaunchQuantization> quantization);
-    void set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
-    void set_midi_clip_legato(TrackId track, std::size_t scene, bool legato);
-    void set_midi_clip_next_action(TrackId track, std::size_t scene, const NextAction& action);
 
     // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //
@@ -1454,6 +1445,10 @@ private:
     // states, if `metadata` has one, otherwise to the Project's tempo.
     void fit(AudioClip& clip, const FileTempo& metadata) const;
     AudioClip& clip_in(TrackId track, std::size_t scene);
+    // Changes the clip in the Slot, whichever kind it is, by a call of `change`
+    // with it. Throws as slot() does, and std::invalid_argument if the Slot is empty.
+    template <typename Change>
+    void change_clip(TrackId track, std::size_t scene, Change change);
     const AudioClip* loaded(const std::filesystem::path& file) const;
     // Gives a clip read from a document the audio of its file (relative to
     // the folder, or absolute), as an import does: shared with a clip that

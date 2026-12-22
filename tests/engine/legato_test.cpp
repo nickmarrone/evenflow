@@ -174,9 +174,9 @@ TEST_CASE("Note loops swapped with Legato stay in phase, on the launch's own bou
     const ClipId first = song.add_notes(0, 40, bar, true);
     const ClipId second = song.add_notes(1, 60, bar, true);
     const ClipId third = song.add_notes(2, 80, 2 * bar, true);
-    song.project.set_midi_clip_legato(song.notes, 1, true);
-    song.project.set_midi_clip_legato(song.notes, 2, true);
-    song.project.set_midi_clip_launch_quantization(
+    song.project.set_clip_legato(song.notes, 1, true);
+    song.project.set_clip_legato(song.notes, 2, true);
+    song.project.set_clip_launch_quantization(
         song.notes, 2, LaunchQuantization{.grid = QuantizationGrid::quarter_note});
     song.engine.update(song.project);
     REQUIRE(song.engine.launch_clip(song.notes, first));
@@ -198,7 +198,7 @@ TEST_CASE("A Legato clip starts from its start where nothing plays, and after it
 {
     Song song;
     const ClipId clip = song.add_notes(0, 40, bar, true);
-    song.project.set_midi_clip_legato(song.notes, 0, true);
+    song.project.set_clip_legato(song.notes, 0, true);
     song.engine.update(song.project);
     REQUIRE(song.engine.transport().play());
     song.device.step(9'984);
@@ -218,7 +218,7 @@ TEST_CASE("A Legato clip that would be over is silent, and the track with it", "
     Song song;
     const ClipId loop = song.add_notes(0, 40, bar, true);
     const ClipId once = song.add_notes(1, 60, ticks_per_quarter_note, false);
-    song.project.set_midi_clip_legato(song.notes, 1, true);
+    song.project.set_clip_legato(song.notes, 1, true);
     const TrackId audio = evenflow::test::add_unity_track(song.project, "Audio");
     const auto file = [&](const std::string& name, std::size_t frames) {
         return song.folder.write(name, float_wav_file(48000, {std::vector<float>(frames, 0.5f)}));

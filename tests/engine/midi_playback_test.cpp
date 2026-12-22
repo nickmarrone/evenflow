@@ -473,7 +473,7 @@ TEST_CASE("An inactive clip does not play when launched", "[engine][AUD-46][MID-
 {
     Rig rig;
     const ClipId clip = rig.clip(0, {note(60, 0, quarter)});
-    rig.project.set_midi_clip_active(rig.track, 0, false);
+    rig.project.set_clip_active(rig.track, 0, false);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(20'000);

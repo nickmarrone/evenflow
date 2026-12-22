@@ -2688,10 +2688,23 @@ AudioClip& Project::clip_in(TrackId track, std::size_t scene)
     return *clip;
 }
 
+template <typename Change>
+void Project::change_clip(TrackId track, std::size_t scene, Change change)
+{
+    Slot& target = slot(track, scene);
+    if (target.midi_clip) {
+        change(*target.midi_clip);
+    } else if (target.clip) {
+        change(*target.clip);
+    } else {
+        throw std::invalid_argument("Project: the Slot holds no clip");
+    }
+}
+
 void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
                                            std::optional<LaunchQuantization> quantization)
 {
-    clip_in(track, scene).launch_quantization = quantization;
+    change_clip(track, scene, [&](auto& clip) { clip.launch_quantization = quantization; });
 }
 
 void Project::set_stop_mark(TrackId track, std::size_t scene, bool on)
@@ -2701,19 +2714,20 @@ void Project::set_stop_mark(TrackId track, std::size_t scene, bool on)
 
 void Project::set_clip_legato(TrackId track, std::size_t scene, bool legato)
 {
-    clip_in(track, scene).legato = legato;
+    change_clip(track, scene, [&](auto& clip) { clip.legato = legato; });
 }
 
 void Project::set_clip_next_action(TrackId track, std::size_t scene, const NextAction& action)
 {
-    AudioClip& clip = clip_in(track, scene);
-    check_next_action(action);
-    clip.next_action = action;
+    change_clip(track, scene, [&](auto& clip) {
+        check_next_action(action);
+        clip.next_action = action;
+    });
 }
 
 void Project::set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
 {
-    clip_in(track, scene).launch_mode = mode;
+    change_clip(track, scene, [&](auto& clip) { clip.launch_mode = mode; });
 }
 
 void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t start,
@@ -2857,17 +2871,17 @@ void Project::set_clip_declick(TrackId track, std::size_t scene, bool declick)
 
 void Project::set_clip_active(TrackId track, std::size_t scene, bool active)
 {
-    clip_in(track, scene).active = active;
+    change_clip(track, scene, [&](auto& clip) { clip.active = active; });
 }
 
 void Project::set_clip_name(TrackId track, std::size_t scene, std::string name)
 {
-    clip_in(track, scene).name = std::move(name);
+    change_clip(track, scene, [&](auto& clip) { clip.name = std::move(name); });
 }
 
 void Project::set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
 {
-    clip_in(track, scene).colour = colour;
+    change_clip(track, scene, [&](auto& clip) { clip.colour = colour; });
 }
 
 void Project::set_clip_time_signature(TrackId track, std::size_t scene,
@@ -2876,7 +2890,7 @@ void Project::set_clip_time_signature(TrackId track, std::size_t scene,
     if (signature && !signature->valid()) {
         throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
     }
-    clip_in(track, scene).time_signature = signature;
+    change_clip(track, scene, [&](auto& clip) { clip.time_signature = signature; });
 }
 
 void Project::remove_clip(TrackId track, std::size_t scene)
@@ -3080,53 +3094,6 @@ void Project::set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
     clip.loop = loop;
     clip.loop_start = loop_start;
     clip.loop_length = loop_length;
-}
-
-void Project::set_midi_clip_active(TrackId track, std::size_t scene, bool active)
-{
-    midi_clip_in(track, scene).active = active;
-}
-
-void Project::set_midi_clip_name(TrackId track, std::size_t scene, std::string name)
-{
-    midi_clip_in(track, scene).name = std::move(name);
-}
-
-void Project::set_midi_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
-{
-    midi_clip_in(track, scene).colour = colour;
-}
-
-void Project::set_midi_clip_time_signature(TrackId track, std::size_t scene,
-                                           std::optional<TimeSignature> signature)
-{
-    if (signature && !signature->valid()) {
-        throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
-    }
-    midi_clip_in(track, scene).time_signature = signature;
-}
-
-void Project::set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
-                                                std::optional<LaunchQuantization> quantization)
-{
-    midi_clip_in(track, scene).launch_quantization = quantization;
-}
-
-void Project::set_midi_clip_legato(TrackId track, std::size_t scene, bool legato)
-{
-    midi_clip_in(track, scene).legato = legato;
-}
-
-void Project::set_midi_clip_next_action(TrackId track, std::size_t scene, const NextAction& action)
-{
-    MidiClip& clip = midi_clip_in(track, scene);
-    check_next_action(action);
-    clip.next_action = action;
-}
-
-void Project::set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
-{
-    midi_clip_in(track, scene).launch_mode = mode;
 }
 
 Slot& Project::slot(TrackId track, std::size_t scene)

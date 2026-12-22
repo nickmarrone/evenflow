@@ -307,7 +307,7 @@ TEST_CASE("Four Scenes play by themselves for ten minutes, and the same again",
                                    .length = beat / 4,
                                    .velocity = 100});
             // On to the next clip, or this one again.
-            project.set_midi_clip_next_action(
+            project.set_clip_next_action(
                 track, scene,
                 {.on = true,
                  .a = {.what = NextChoice::next},

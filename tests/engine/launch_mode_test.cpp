@@ -267,9 +267,9 @@ TEST_CASE("A MIDI clip repeats with its notes ended and begun on each boundary",
     const ClipId clip = project.create_midi_clip(track, 0).id;
     project.add_midi_note(
         track, 0, {.pitch = 60, .start = 0, .length = ticks_per_quarter_note, .velocity = 100});
-    project.set_midi_clip_launch_quantization(
+    project.set_clip_launch_quantization(
         track, 0, LaunchQuantization{.grid = QuantizationGrid::thirty_second_note});
-    project.set_midi_clip_launch_mode(track, 0, LaunchMode::repeat);
+    project.set_clip_launch_mode(track, 0, LaunchMode::repeat);
     Engine engine;
     engine.set_midi_outputs({{"Synth"}});
     LoopbackDevice device(engine, {.sample_rate = 48000.0,

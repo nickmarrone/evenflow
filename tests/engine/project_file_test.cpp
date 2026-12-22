@@ -217,14 +217,14 @@ struct FullProject {
         project.set_midi_clip_length(keys, 1, 2 * 4 * ticks_per_quarter_note);
         project.set_midi_clip_region(keys, 1, 10, 300'000);
         project.set_midi_clip_loop(keys, 1, true, 5'000, 160'000);
-        project.set_midi_clip_name(keys, 1, "riff \"x\"");
-        project.set_midi_clip_colour(keys, 1, Colour{.red = 9, .green = 8, .blue = 7});
-        project.set_midi_clip_time_signature(keys, 1, TimeSignature{.numerator = 5, .denominator = 4});
-        project.set_midi_clip_launch_quantization(
+        project.set_clip_name(keys, 1, "riff \"x\"");
+        project.set_clip_colour(keys, 1, Colour{.red = 9, .green = 8, .blue = 7});
+        project.set_clip_time_signature(keys, 1, TimeSignature{.numerator = 5, .denominator = 4});
+        project.set_clip_launch_quantization(
             keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
-        project.set_midi_clip_launch_mode(keys, 1, LaunchMode::toggle);
-        project.set_midi_clip_legato(keys, 1, true);
-        project.set_midi_clip_next_action(
+        project.set_clip_launch_mode(keys, 1, LaunchMode::toggle);
+        project.set_clip_legato(keys, 1, true);
+        project.set_clip_next_action(
             keys, 1,
             {.on = true,
              .a = {.what = NextChoice::jump, .scene = project.scenes().at(2).id},
@@ -233,7 +233,7 @@ struct FullProject {
              .times = 4});
         project.set_next_actions(false);
         (void)project.create_midi_clip(keys, 3);
-        project.set_midi_clip_active(keys, 3, false);
+        project.set_clip_active(keys, 3, false);
         project.set_midi_clip_loop(keys, 3, false);
 
         project.set_stop_mark(drums, 1, false);

@@ -72,7 +72,7 @@ struct Song {
     }
     void set(std::size_t scene, const NextAction& action)
     {
-        project.set_midi_clip_next_action(track, scene, action);
+        project.set_clip_next_action(track, scene, action);
     }
     void launch_scene(std::size_t scene)
     {
@@ -161,8 +161,8 @@ TEST_CASE("In a run of one, and with no other that is active, a choice means Aga
     CHECK(alone.play(3) == std::vector{62, 62, 62});
 
     Song passed({0, 1, 2});
-    passed.project.set_midi_clip_active(passed.track, 0, false);
-    passed.project.set_midi_clip_active(passed.track, 2, false);
+    passed.project.set_clip_active(passed.track, 0, false);
+    passed.project.set_clip_active(passed.track, 2, false);
     passed.set(1, next_to(what));
     passed.launch(1);
     CHECK(passed.play(3) == std::vector{61, 61, 61});
@@ -171,7 +171,7 @@ TEST_CASE("In a run of one, and with no other that is active, a choice means Aga
 TEST_CASE("Clips that are not active are passed over", "[engine][NEXT-4]")
 {
     Song song({0, 1, 2});
-    song.project.set_midi_clip_active(song.track, 1, false);
+    song.project.set_clip_active(song.track, 1, false);
     song.set(0, next_to(NextChoice::next));
     song.set(2, next_to(NextChoice::previous));
     song.launch(0);
@@ -443,7 +443,7 @@ TEST_CASE("A Next Action's numbers are held to their ranges", "[engine][NEXT-2][
     CHECK_THROWS_AS(song.set(0, {.chance = -1}), std::invalid_argument);
     CHECK_THROWS_AS(song.set(0, {.times = 0}), std::invalid_argument);
     CHECK_THROWS_AS(song.set(0, {.length = 0}), std::invalid_argument);
-    CHECK_THROWS_AS(song.project.set_midi_clip_next_action(song.track, 1, {}),
+    CHECK_THROWS_AS(song.project.set_clip_next_action(song.track, 1, {}),
                     std::invalid_argument);
     CHECK(song.project.track(song.track).slots[0].midi_clip->next_action == NextAction{});
 }
