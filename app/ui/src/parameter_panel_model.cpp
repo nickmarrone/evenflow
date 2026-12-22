@@ -113,7 +113,7 @@ ParameterPanelModel::Parameter* ParameterPanelModel::find(std::uint32_t id)
     return found == parameters_.end() ? nullptr : &*found;
 }
 
-std::string ParameterPanelModel::set_value(std::uint32_t id, double value)
+std::string ParameterPanelModel::set_value(std::uint32_t id, double value, Gesture gesture)
 {
     Parameter* const found = open_ ? find(id) : nullptr;
     if (found == nullptr) {
@@ -132,7 +132,9 @@ std::string ParameterPanelModel::set_value(std::uint32_t id, double value)
     }
     bool sent = false;
     try {
-        sent = source_.set && source_.set(device_, id, clamped);
+        sent = source_.edit  ? source_.edit(device_, id, clamped, gesture)
+               : source_.set ? source_.set(device_, id, clamped)
+                             : false;
     } catch (const std::exception&) {
         sent = false;
     }

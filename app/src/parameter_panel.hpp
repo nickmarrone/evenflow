@@ -52,7 +52,7 @@ private:
     juce::Component* refreshComponentForRow(int row, bool selected,
                                             juce::Component* existing) override;
     // Sends a value, and shows why it could not be.
-    void edited(std::uint32_t id, double value);
+    void edited(std::uint32_t id, double value, Gesture gesture);
     void mapped(std::uint32_t id);
 
     ParameterPanelModel& model_;

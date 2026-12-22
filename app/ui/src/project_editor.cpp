@@ -14,7 +14,8 @@ ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, C
       engine_(engine),
       history_(project),
       hand_over_([this] { engine_.update(project_); },
-                 clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); }))
+                 clock ? clock : Clock([] { return std::chrono::steady_clock::now(); })),
+      clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); }))
 {
 }
 
@@ -89,7 +90,123 @@ void ProjectEditor::restored()
     // One new render graph, as for any edit: what both documents hold keeps
     // its ids, so it plays on; plugins load and unload as the graph says.
     engine_.transport().set_tempo(project_.tempo());
+    engine::PluginHost& plugins = engine_.plugins();
+    // A state is best put back while the plugin is in the other one, which may be before
+    // the document is back, or after. Otherwise the plugin loads it once more.
+    std::vector<const PluginChange*> states;
+    for (const PluginChange& change : history_.plugins_to_restore()) {
+        if (!change.parameter
+            && !plugins.restore_state(change.device, change.in_b, change.state_after, false)) {
+            states.push_back(&change);
+        }
+    }
     hand_over_.now();
+    for (const PluginChange* const change : states) {
+        (void)plugins.restore_state(change->device, change->in_b, change->state_after, true);
+    }
+    if (!states.empty()) {
+        hand_over_.now();
+    }
+    for (const PluginChange& change : history_.plugins_to_restore()) {
+        if (change.parameter) {
+            plugins.restore_parameter(change.device, change.in_b, *change.parameter, change.after);
+        }
+        hands_[change.device].sent = clock_();
+    }
+}
+
+namespace {
+
+// Values that come without a hold belong together if they are no further apart than this,
+// and may be the plugin's answer to what it was sent this long before.
+constexpr std::chrono::milliseconds together{1000};
+
+} // namespace
+
+std::optional<bool> ProjectEditor::plugin_in_b(engine::DeviceId device) const
+{
+    const engine::Track* const track = project_.track_with(device);
+    const auto* const plugin =
+        track != nullptr ? track->device<engine::PluginDevice>(device) : nullptr;
+    return plugin != nullptr ? std::optional(plugin->in_b) : std::nullopt;
+}
+
+void ProjectEditor::record_parameter(engine::DeviceId device, std::uint32_t parameter,
+                                     double before, double after, Gesture gesture)
+{
+    const std::optional<bool> in_b = plugin_in_b(device);
+    const auto info = engine_.plugins().parameter(device, parameter);
+    if (!in_b || !info) {
+        return;
+    }
+    history_.record_plugin("Change " + info->name,
+                           {.device = device,
+                            .in_b = *in_b,
+                            .parameter = parameter,
+                            .before = before,
+                            .after = after},
+                           gesture, "Change Plugin Settings");
+}
+
+bool ProjectEditor::set_plugin_parameter(engine::DeviceId device, std::uint32_t parameter,
+                                         double value, Gesture gesture)
+{
+    const auto before = engine_.plugins().parameter(device, parameter);
+    if (!before || !engine_.plugins().set_parameter(device, parameter, value)) {
+        return false;
+    }
+    hands_[device].sent = clock_();
+    record_parameter(device, parameter, before->value, value, gesture);
+    return true;
+}
+
+bool ProjectEditor::copy_plugin_state(engine::DeviceId device)
+{
+    engine::PluginHost& plugins = engine_.plugins();
+    const std::optional<bool> in_b = plugin_in_b(device);
+    const engine::PluginStates before = plugins.states_to_copy(device);
+    if (!in_b || !plugins.copy_to_other_state(device)) {
+        return false;
+    }
+    history_.record_plugin("Copy to the Other State",
+                           {.device = device,
+                            .in_b = !*in_b,
+                            // One it was never in is the same.
+                            .state_before = before.other ? before.other : before.present,
+                            .state_after = plugins.other_state(device)});
+    return true;
+}
+
+void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
+{
+    using Kind = engine::PluginEdit::Kind;
+    PluginHand& hand = hands_[made.device];
+    const std::uint32_t parameter = made.edit.parameter;
+    if (made.edit.kind == Kind::begin) {
+        // Several at once, as of a pad with two axes, are one gesture.
+        if (hand.held.empty() || hand.held.contains(parameter)) {
+            hand.gesture = Gesture::start();
+        }
+        hand.held.insert(parameter);
+        return;
+    }
+    if (made.edit.kind == Kind::end) {
+        hand.held.erase(parameter);
+        return;
+    }
+    if (!hand.held.contains(parameter)) {
+        const auto now = clock_();
+        if (engine_.plugins().editor_state(made.device) == engine::PluginEditorState::closed
+            || (hand.sent && now - *hand.sent < together)) {
+            return;
+        }
+        if (hand.held.empty()
+            && (!hand.last_loose || now - *hand.last_loose >= together || !hand.gesture)) {
+            hand.gesture = Gesture::start();
+        }
+        hand.last_loose = now;
+    }
+    record_parameter(made.device, parameter, made.before, made.edit.value, hand.gesture);
 }
 
 } // namespace evenflow::app

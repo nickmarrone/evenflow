@@ -60,7 +60,8 @@ std::string ProjectSession::title() const
 
 bool ProjectSession::has_unsaved_changes() const
 {
-    return engine::project_document(*project_) != saved_document_;
+    return recovered_ || engine::project_document(*project_) != saved_document_
+           || editor_->history().plugins_unsaved();
 }
 
 void ProjectSession::save()
@@ -76,7 +77,7 @@ void ProjectSession::save()
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
-    autosaver_.saved(saved_document_, clock_());
+    autosaver_.saved(saved_document_, clock_(), history().plugin_revision());
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
@@ -216,13 +217,15 @@ bool ProjectSession::reload_plugins(const std::vector<engine::DeviceId>& devices
 
 void ProjectSession::watch_for_autosave()
 {
-    autosaver_.watch(project_->folder(), engine::project_document(*project_), clock_());
+    autosaver_.watch(project_->folder(), engine::project_document(*project_), clock_(),
+                     history().plugin_revision());
 }
 
 void ProjectSession::poll_autosave()
 {
     if (!untitled_) {
-        (void)autosaver_.poll(*project_, clock_(), plugin_states());
+        (void)autosaver_.poll(*project_, clock_(), plugin_states(),
+                              history().plugin_revision());
     }
 }
 

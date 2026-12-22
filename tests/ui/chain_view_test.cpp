@@ -692,6 +692,8 @@ TEST_CASE("Effects are put on Main from the mixer",
     app.move_window(title, {50, 50});
     app.set({"window:Parameters", "component:Gain", "slider:Value"}, "-60");
     app.close_window(title);
+    app.pick_from_menu({"Edit", "Undo Change Gain"});
+    app.pick_from_menu({"Edit", "Redo Change Gain"});
     app.wait_until(main_level, "is 60 dB quieter", [](const Part& part) {
         return part.value == "silent" || std::stod(part.value) < -60.0;
     });

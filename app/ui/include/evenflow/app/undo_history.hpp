@@ -33,6 +33,30 @@ private:
     std::uint64_t id_ = 0;
 };
 
+// A change of a plugin's own settings, which are not in the document (PRJ-13), so that a
+// step tells of it beside the document: of one parameter, or of the whole of the state A or
+// B that the plugin was not in (DEV-1).
+struct PluginChange {
+    engine::DeviceId device{};
+    // The state that changed.
+    bool in_b = false;
+    // Nothing for the whole state.
+    std::optional<std::uint32_t> parameter{};
+    double before = 0.0;
+    double after = 0.0;
+    std::optional<std::string> state_before{};
+    std::optional<std::string> state_after{};
+
+    [[nodiscard]] bool same_thing(const PluginChange& other) const noexcept
+    {
+        return device == other.device && in_b == other.in_b && parameter == other.parameter;
+    }
+    [[nodiscard]] bool changes_nothing() const noexcept
+    {
+        return before == after && state_before == state_after;
+    }
+};
+
 // The undo history of the open Project (PRJ-30, PRJ-31): the steps the user
 // has taken, each with a name for the menus ("Move Clip"), and how many of
 // them are done. It lives in memory only, starts empty for each Project, and
@@ -66,6 +90,22 @@ public:
     // since the current step, and the step it makes.
     [[nodiscard]] std::optional<engine::ProjectSnapshot> unrecorded() const;
     void add(std::string name, Gesture gesture, engine::ProjectSnapshot after);
+    // The plugin has just made `change`: a step like the others, or a part of the last one
+    // by `gesture`. A gesture that changes several things is named `several`.
+    void record_plugin(std::string name, const PluginChange& change, Gesture gesture = {},
+                       const std::string& several = {});
+    // What the last undo(), redo() or go_to() changes of the plugins' settings, in order:
+    // the `after` of each is to be set. The caller does that.
+    [[nodiscard]] const std::vector<PluginChange>& plugins_to_restore() const noexcept
+    {
+        return to_restore_;
+    }
+    // Whether the plugins' settings, as far as steps tell, differ from the last
+    // mark_saved(), or else from the start.
+    [[nodiscard]] bool plugins_unsaved() const;
+    // Another number after each change of them.
+    [[nodiscard]] std::uint64_t plugin_revision() const noexcept { return plugin_revision_; }
+
     // Puts the document back as it was at the current step. Returns false,
     // touching nothing, if it has not changed since.
     bool revert();
@@ -105,6 +145,7 @@ private:
         std::string name;
         Gesture gesture;
         engine::ProjectSnapshot after;
+        std::vector<PluginChange> plugins{};
     };
 
     // The document after `position` steps.
@@ -117,6 +158,19 @@ private:
     // Whether the last step may take more of its gesture's edits.
     bool open_ = false;
     std::optional<std::size_t> saved_;
+
+    // What going from one position to another changes of the plugins' settings.
+    [[nodiscard]] std::vector<PluginChange> plugins_between(std::size_t from,
+                                                            std::size_t to) const;
+    // The steps after the current one go.
+    void discard_undone();
+
+    std::vector<PluginChange> to_restore_;
+    std::uint64_t plugin_revision_ = 0;
+    // The position the plugins' settings were saved at; if that is gone, the one before it
+    // that is left, and whether they were others there.
+    std::size_t plugins_saved_ = 0;
+    bool plugins_saved_gone_ = false;
 };
 
 } // namespace evenflow::app

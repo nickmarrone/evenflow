@@ -2063,6 +2063,10 @@ std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
 ParameterSource ModulationModel::parameter_source()
 {
     ParameterSource source = parameters_of(engine_.plugins());
+    source.edit = [this](engine::DeviceId device, std::uint32_t parameter, double value,
+                         Gesture gesture) {
+        return session_.editor().set_plugin_parameter(device, parameter, value, gesture);
+    };
     source.modulation = [this](engine::DeviceId device, std::uint32_t parameter) {
         return control_modulation(session_.project(), engine_,
                                   engine::PluginParameterDestination{device, parameter});

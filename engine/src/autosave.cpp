@@ -80,10 +80,12 @@ Autosaver::~Autosaver()
     wait_idle();
 }
 
-void Autosaver::watch(fs::path folder, std::string saved_document, Time now)
+void Autosaver::watch(fs::path folder, std::string saved_document, Time now,
+                      std::uint64_t revision)
 {
     wait_idle(); // a write for the previous folder must not land after this
     folder_ = std::move(folder);
+    last_revision_ = revision;
     last_document_ = std::move(saved_document);
     states_held_.clear();
     next_ = now + interval_;
@@ -98,8 +100,9 @@ void Autosaver::unwatch()
     states_held_.clear();
 }
 
-void Autosaver::saved(std::string saved_document, Time now)
+void Autosaver::saved(std::string saved_document, Time now, std::uint64_t revision)
 {
+    last_revision_ = revision;
     last_document_ = std::move(saved_document);
     states_held_.clear();
     next_ = now + interval_;
@@ -112,18 +115,20 @@ void Autosaver::saved(std::string saved_document, Time now)
     }
 }
 
-bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& states)
+bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& states,
+                     std::uint64_t revision)
 {
     if (!folder_ || now < next_) {
         return false;
     }
     next_ = now + interval_;
     std::string document = project_document(project);
-    if (document == last_document_ && !failed_) {
+    if (document == last_document_ && revision == last_revision_ && !failed_) {
         return false;
     }
     failed_ = false;
     last_document_ = document;
+    last_revision_ = revision;
     // The plugins' state is asked for here, where the Sandbox may be spoken
     // to; the worker only writes it.
     std::vector<std::pair<std::string, std::string>> state_files;

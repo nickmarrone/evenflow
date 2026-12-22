@@ -1703,7 +1703,7 @@ std::string ChainModel::copy_to_other_state(const Target& target, engine::Device
 {
     const engine::Track* const track = find(target);
     if (track != nullptr && track->device<engine::PluginDevice>(device) != nullptr) {
-        return engine_.plugins().copy_to_other_state(device)
+        return session_.editor().copy_plugin_state(device)
                    ? std::string{}
                    : "That plugin gives no state to copy.";
     }

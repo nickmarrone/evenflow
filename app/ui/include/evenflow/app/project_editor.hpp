@@ -3,10 +3,15 @@
 
 #include <evenflow/app/engine_hand_over.hpp>
 #include <evenflow/app/undo_history.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -103,6 +108,22 @@ public:
         }
     }
 
+    // ---- The plugins' own settings, which are not in the document ------------
+    //
+    // Each change is a step too, and undone in the plugin, in the state A or B in which it
+    // was made (PRJ-30, DEV-1).
+
+    // Sets a parameter of a plugin. False if it could not be sent.
+    bool set_plugin_parameter(engine::DeviceId device, std::uint32_t parameter, double value,
+                              Gesture gesture = {});
+    // Makes the plugin's other state the same as the one it is in. False if it has none.
+    bool copy_plugin_state(engine::DeviceId device);
+    // What PluginHost::take_edits() tells, in order: what the user does in the plugin's own
+    // editor (PLG-22) is a step from taking hold of a control to letting go. A value that
+    // comes without that is one with those soon before it, if the editor is open; else the
+    // plugin changed it of itself, or in answer to what it was sent, which is no step.
+    void follow_plugin_edit(const engine::DevicePluginEdit& made);
+
     // Undo, redo and a jump to the document after `position` steps
     // (UndoHistory), handed to the engine with its tempo. Return false, changing
     // nothing, if there is no such step.
@@ -117,13 +138,29 @@ private:
     std::string commit(std::string name, const std::function<std::string()>& make,
                        Gesture gesture, Delivery delivery);
     void deliver(Delivery delivery);
-    // Hands over the document the history has put back.
+    // For the step of a change of the plugin of `device`.
+    [[nodiscard]] std::optional<bool> plugin_in_b(engine::DeviceId device) const;
+    void record_parameter(engine::DeviceId device, std::uint32_t parameter, double before,
+                          double after, Gesture gesture);
+    // Hands over the document the history has put back, and the plugins' settings.
     void restored();
 
     engine::Project& project_;
     engine::Engine& engine_;
     UndoHistory history_;
     EngineHandOver hand_over_;
+
+    // The controls held in the editor of a plugin, and the gesture that they, or the values
+    // that come without a hold, are.
+    struct PluginHand {
+        std::set<std::uint32_t> held{};
+        Gesture gesture{};
+        std::optional<std::chrono::steady_clock::time_point> last_loose{};
+        // When it was last sent something from here.
+        std::optional<std::chrono::steady_clock::time_point> sent{};
+    };
+    std::map<engine::DeviceId, PluginHand> hands_;
+    Clock clock_;
 };
 
 } // namespace evenflow::app

@@ -183,3 +183,88 @@ TEST_CASE("The document can be put back as it was at the current step", "[app][P
     CHECK(f.history.size() == 1);
     CHECK_FALSE(f.history.revert());
 }
+
+TEST_CASE("Changes of a plugin's settings are steps, and tell what to put back",
+          "[app][PRJ-30][PRJ-20]")
+{
+    namespace engine = evenflow::engine;
+    engine::Project project(std::filesystem::temp_directory_path(), 1);
+    evenflow::app::UndoHistory history(project);
+    using evenflow::app::Gesture;
+    using evenflow::app::PluginChange;
+    const engine::DeviceId device{7};
+    const auto change = [&](std::uint32_t parameter, double before, double after,
+                            bool in_b = false) {
+        return PluginChange{.device = device, .in_b = in_b, .parameter = parameter,
+                            .before = before, .after = after};
+    };
+    history.mark_saved();
+    CHECK_FALSE(history.plugins_unsaved());
+
+    // One gesture, one step; of several parameters too.
+    const Gesture drag = Gesture::start();
+    history.record_plugin("Change Gain", change(1, 0.0, 0.2), drag, "Several");
+    history.record_plugin("Change Gain", change(1, 0.2, 0.5), drag, "Several");
+    REQUIRE(history.size() == 1);
+    CHECK(history.undo_name() == "Change Gain");
+    history.record_plugin("Change Tone", change(2, 1.0, 0.0), drag, "Several");
+    REQUIRE(history.size() == 1);
+    CHECK(history.undo_name() == "Several");
+    CHECK(history.plugins_unsaved());
+    const auto revision = history.plugin_revision();
+
+    REQUIRE(history.undo());
+    REQUIRE(history.plugins_to_restore().size() == 2);
+    for (const PluginChange& each : history.plugins_to_restore()) {
+        CHECK(each.after == (each.parameter == 1U ? 0.0 : 1.0));
+    }
+    CHECK_FALSE(history.plugins_unsaved());
+    CHECK(history.plugin_revision() != revision);
+
+    // Over several steps the last value counts, for each state on its own.
+    REQUIRE(history.redo());
+    history.record_plugin("Change Gain", change(1, 0.5, 0.9));
+    history.record_plugin("Change Gain", change(1, 0.5, 0.7, true));
+    REQUIRE(history.size() == 3);
+    REQUIRE(history.go_to(0));
+    REQUIRE(history.plugins_to_restore().size() == 3);
+    REQUIRE(history.go_to(3));
+    for (const PluginChange& each : history.plugins_to_restore()) {
+        if (each.parameter == 1U) {
+            CHECK(each.after == (each.in_b ? 0.7 : 0.9));
+        }
+    }
+
+    // Saved at a step that is then undone and discarded: unsaved, wherever it goes.
+    history.mark_saved();
+    REQUIRE(history.go_to(1));
+    CHECK(history.plugins_unsaved());
+    (void)project.add_audio_track("New");
+    history.record("Add Track");
+    CHECK(history.plugins_to_restore().size() == 2);
+    CHECK(history.plugins_unsaved());
+    REQUIRE(history.undo());
+    CHECK(history.plugins_to_restore().empty());
+    CHECK(history.plugins_unsaved());
+
+    // Back where it started, a drag is no step; a saved one is not changed any more.
+    history.mark_saved();
+    const Gesture back = Gesture::start();
+    history.record_plugin("Change Gain", change(1, 0.5, 0.6), back);
+    CHECK(history.size() == 2);
+    history.record_plugin("Change Gain", change(1, 0.6, 0.5), back);
+    CHECK(history.size() == 1);
+    CHECK_FALSE(history.plugins_unsaved());
+
+    // A whole state takes the place of the parameters changed in it before.
+    history.record_plugin("Change Gain", change(1, 0.5, 0.6, true));
+    history.record_plugin("Copy", {.device = device, .in_b = true, .state_before = "old",
+                                   .state_after = "new"});
+    REQUIRE(history.go_to(1));
+    REQUIRE(history.plugins_to_restore().size() == 2);
+    CHECK(history.plugins_to_restore()[0].state_after == "old");
+    CHECK(history.plugins_to_restore()[1].after == 0.5);
+    REQUIRE(history.go_to(3));
+    REQUIRE(history.plugins_to_restore().size() == 1);
+    CHECK(history.plugins_to_restore()[0].state_after == "new");
+}

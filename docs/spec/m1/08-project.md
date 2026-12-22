@@ -31,5 +31,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 ## Undo
 
 - **PRJ-30** Every change to the document is undoable, including parameter moves; one drag or one continuous gesture is one undo step. Selection changes, view changes, transport and clip launches are not undoable.
+  - *Clarification (proposed).* This holds for a plugin's own settings too, though they are in its state and not in the document (PRJ-13): a parameter changed in Evenflow's panel or in the plugin's window is a step and an unsaved change, and is put back in the plugin. From the plugin's window, a step is what is done from taking hold of a control to letting go; values that come without that are one step if they follow each other within a second.
+  - *Clarification (proposed).* What a plugin changes of itself while its window is closed, or in answer to what it was just sent, is neither a step nor an unsaved change. Nor is what it does not report as a parameter: the next Save has it, but nothing asks for one.
 - **PRJ-31** The history lives in memory only, starts empty when a Project opens, and has no fixed limit.
 - **PRJ-32** A history list lets the user jump to any earlier or later step.
