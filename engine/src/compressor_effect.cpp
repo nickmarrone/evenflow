@@ -172,21 +172,25 @@ double CompressorEffect::window_max(double value) noexcept EVENFLOW_REALTIME
 {
     const std::size_t capacity = window_values_.size();
     const std::uint64_t now = sample_index_++;
+    // Of a place less than twice round the ring.
+    const auto round = [capacity](std::size_t place) noexcept EVENFLOW_REALTIME {
+        return place >= capacity ? place - capacity : place;
+    };
     while (window_count_ > 0) {
-        const std::size_t back = (window_head_ + window_count_ - 1) % capacity;
+        const std::size_t back = round(window_head_ + window_count_ - 1);
         if (window_values_[back] <= value) {
             --window_count_;
         } else {
             break;
         }
     }
-    const std::size_t tail = (window_head_ + window_count_) % capacity;
+    const std::size_t tail = round(window_head_ + window_count_);
     window_values_[tail] = value;
     window_indices_[tail] = now;
     ++window_count_;
     const std::uint64_t window = static_cast<std::uint64_t>(longest_latency() + 1);
     while (window_count_ > 0 && window_indices_[window_head_] + window <= now) {
-        window_head_ = (window_head_ + 1) % capacity;
+        window_head_ = round(window_head_ + 1);
         --window_count_;
     }
     return window_values_[window_head_];
@@ -278,26 +282,31 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
 
         rms_left_ = rms_alpha_ * rms_left_ + (1.0 - rms_alpha_) * key_left * key_left;
         rms_right_ = rms_alpha_ * rms_right_ + (1.0 - rms_alpha_) * key_right * key_right;
-        const double peak_level =
-            amplitude_to_db(std::max(std::abs(key_left), std::abs(key_right)));
-        const double rms_level =
-            amplitude_to_db(std::sqrt(std::max(rms_left_, rms_right_)));
 
         const double threshold = settings[CompressorSetting::threshold].at(n);
         const double ratio = settings[CompressorSetting::ratio].at(n);
         const double knee = settings[CompressorSetting::knee].at(n);
         const double knee_clamped = std::max(knee, 0.0);
 
-        const double peak_finite =
-            compressor_gain_reduction_db(peak_level, threshold, ratio, knee_clamped);
-        const double peak_limit =
-            compressor_gain_reduction_db(peak_level, threshold, infinity, knee_clamped);
-        const double rms_finite =
-            compressor_gain_reduction_db(rms_level, threshold, ratio, knee_clamped);
-        const double rms_limit =
-            compressor_gain_reduction_db(rms_level, threshold, infinity, knee_clamped);
-        const double target_peak = -(peak_finite + limit * (peak_limit - peak_finite));
-        const double target_rms = -(rms_finite + limit * (rms_limit - rms_finite));
+        const auto target_for = [&](double level) noexcept EVENFLOW_REALTIME {
+            const double finite =
+                compressor_gain_reduction_db(level, threshold, ratio, knee_clamped);
+            if (limit == 0.0) {
+                return -finite;
+            }
+            const double limited =
+                compressor_gain_reduction_db(level, threshold, infinity, knee_clamped);
+            return -(finite + limit * (limited - finite));
+        };
+        // Only what Detect listens to: both while it goes over from one to the other.
+        const double target_peak =
+            detect == 1.0 ? 0.0
+                          : target_for(amplitude_to_db(
+                                std::max(std::abs(key_left), std::abs(key_right))));
+        const double target_rms =
+            detect == 0.0
+                ? target_peak
+                : target_for(amplitude_to_db(std::sqrt(std::max(rms_left_, rms_right_))));
         double target = target_peak + detect * (target_rms - target_peak);
         if (!(target > 0.0)) {
             target = 0.0;
@@ -307,9 +316,11 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
         const double attack_ms = settings[CompressorSetting::attack].at(n);
         const double release_ms = settings[CompressorSetting::release].at(n);
         const double release_factor = 1.0 + 9.0 * auto_work_ * auto_release;
-        const double attack_alpha = reduction_time_alpha(attack_ms, sample_rate_);
-        const double release_alpha =
-            reduction_time_alpha(release_ms * release_factor, sample_rate_);
+        const auto alpha_of = [this](double milliseconds) noexcept EVENFLOW_REALTIME {
+            return reduction_time_alpha(milliseconds, sample_rate_);
+        };
+        const double attack_alpha = attack_alpha_.of(attack_ms, alpha_of);
+        const double release_alpha = release_alpha_.of(release_ms * release_factor, alpha_of);
         released_ = std::max(windowed,
                              release_alpha * released_ + (1.0 - release_alpha) * windowed);
         if (!(released_ > 1.0e-11)) {
@@ -325,19 +336,20 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
             auto_work_ = 0.0;
         }
 
-        const double g0_finite =
-            compressor_gain_reduction_db(0.0, threshold, ratio, knee_clamped);
-        const double g0_limit =
-            compressor_gain_reduction_db(0.0, threshold, infinity, knee_clamped);
-        const double auto_makeup_db =
-            -0.5 * (g0_finite + limit * (g0_limit - g0_finite));
-        const double manual_gain = db_to_gain(settings[CompressorSetting::makeup].at(n));
-        const double auto_gain = db_to_gain(auto_makeup_db);
+        // Half of what a level of 0 dB loses (CMP-4).
+        const double auto_makeup_db = makeup_auto > 0.0 ? 0.5 * target_for(0.0) : 0.0;
+        // As db_to_gain(), at half its cost.
+        const auto gain_of = [](double db) noexcept EVENFLOW_REALTIME {
+            return std::exp(db * (ln10 / 20.0));
+        };
+        const double manual_gain =
+            manual_makeup_.of(settings[CompressorSetting::makeup].at(n), gain_of);
+        const double auto_gain = auto_makeup_.of(auto_makeup_db, gain_of);
         const double makeup_gain =
             makeup_auto <= 0.0   ? manual_gain
             : makeup_auto >= 1.0 ? auto_gain
                                  : manual_gain + makeup_auto * (auto_gain - manual_gain);
-        const double gain = db_to_gain(-reduction_);
+        const double gain = reduction_gain_.of(-reduction_, gain_of);
 
         const auto [dry_left, dry_right] = delayed({x_left, x_right});
 

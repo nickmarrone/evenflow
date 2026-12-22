@@ -316,6 +316,11 @@ struct ParametricEqData {
         int sides = 0;
         int sections = 0;
         std::array<SectionCoef, 4> coef{};
+        // What `coef` was worked out for.
+        bool built = false;
+        double frequency = 0.0;
+        double q = 0.0;
+        double gain_db = 0.0;
         std::array<std::array<State, 4>, 2> state{};
 
         void reset() noexcept EVENFLOW_REALTIME
@@ -513,6 +518,48 @@ void advance_fade_by(Data& d, Data::Band& b, std::size_t frames) noexcept EVENFL
     return {in_l, in_r};
 }
 
+// Runs a voice's sections over a block, one after the other, on `Count` channels at once.
+template <std::size_t Count>
+void run_sections(Data::Voice& v, const std::array<double*, Count>& channels,
+                  const std::array<std::size_t, Count>& states, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (std::size_t i = 0; i < static_cast<std::size_t>(v.sections); ++i) {
+        // Copies, which the compiler knows that no sample is written into.
+        const SectionCoef coef = v.coef[i];
+        std::array<State, Count> state;
+        for (std::size_t c = 0; c < Count; ++c) {
+            state[c] = v.state[states[c]][i];
+        }
+        for (std::size_t n = 0; n < frames; ++n) {
+            for (std::size_t c = 0; c < Count; ++c) {
+                channels[c][n] = svf_step(coef, state[c], channels[c][n]);
+            }
+        }
+        for (std::size_t c = 0; c < Count; ++c) {
+            v.state[states[c]][i] = state[c];
+        }
+    }
+}
+
+// apply_voice() over a block, in place.
+void run_voice(Data::Voice& v, double* left, double* right, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    switch (static_cast<ParametricEqSides::Value>(v.sides)) {
+    case ParametricEqSides::both: run_sections<2>(v, {left, right}, {0, 1}, frames); return;
+    case ParametricEqSides::left: run_sections<1>(v, {left}, {0}, frames); return;
+    case ParametricEqSides::right: run_sections<1>(v, {right}, {1}, frames); return;
+    case ParametricEqSides::mid:
+    case ParametricEqSides::side: break;
+    }
+    for (std::size_t n = 0; n < frames; ++n) {
+        const auto [out_l, out_r] = apply_voice(v, left[n], right[n]);
+        left[n] = out_l;
+        right[n] = out_r;
+    }
+}
+
 // The sections a band is made of, from the lowest Q up, as the analogue curves
 // each follows: shared by the filters and the panel's curve (PEQ-7).
 struct SectionPlan {
@@ -591,6 +638,13 @@ struct BandPlan {
 void build_voice(Data::Voice& v, double f0, double q, double gain_db, double rate) noexcept
     EVENFLOW_REALTIME
 {
+    if (v.built && v.frequency == f0 && v.q == q && v.gain_db == gain_db) {
+        return;
+    }
+    v.built = true;
+    v.frequency = f0;
+    v.q = q;
+    v.gain_db = gain_db;
     const BandPlan plan = plan_band(v.type, f0, q, gain_db, rate);
     v.sections = plan.count;
     for (int i = 0; i < plan.count; ++i) {
@@ -742,11 +796,7 @@ void equalize(Data& data, BuiltInEffect::Settings settings, double* left, double
                     continue;
                 }
                 build_voice(front, freq, q, gain, data.rate);
-                for (std::size_t n = 0; n < frames; ++n) {
-                    const auto [out_l, out_r] = apply_voice(front, left[n], right[n]);
-                    left[n] = out_l;
-                    right[n] = out_r;
-                }
+                run_voice(front, left, right, frames);
                 continue;
             }
             if (front.working) {
