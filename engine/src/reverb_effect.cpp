@@ -102,7 +102,8 @@ void ReverbEffect::load(Values& v, Settings settings, std::size_t frame) const n
     v.freeze = settings[ReverbSetting::freeze].at(frame);
 }
 
-void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
+void ReverbEffect::aim(const Values& v, std::size_t frames, bool at_once) noexcept
+    EVENFLOW_REALTIME
 {
     const std::size_t fade = at_once ? 0 : control_fade_frames_;
     const double nyquist_safe = 0.45 * sample_rate_;
@@ -142,7 +143,7 @@ void ReverbEffect::aim(const Values& v, bool at_once) noexcept EVENFLOW_REALTIME
         .high_corner = std::max(v.damping_high_frequency, 1.0),
         .frozen = freeze_share_.value(),
     };
-    tank_.set(tank_settings_, at_once);
+    tank_.set(tank_settings_, frames, at_once);
 }
 
 double ReverbEffect::cut(std::size_t side, double input, double low_mix,
@@ -188,7 +189,7 @@ void ReverbEffect::process(Settings settings, const ModulationTime& /*time*/, do
         const std::size_t end = std::min(frames, start + chunk);
         Values values{};
         load(values, settings, start);
-        aim(values, !initialized_);
+        aim(values, end - start, !initialized_);
         initialized_ = true;
         for (std::size_t n = start; n < end; ++n) {
             const double dry_left = left[n];
@@ -234,7 +235,6 @@ void ReverbEffect::process(Settings settings, const ModulationTime& /*time*/, do
             right[n] = dry_wet_blend(dry_right, middle - sides, mix);
         }
     }
-    tank_.settle(frames);
     loudest = std::max(loudest, tank_.take_loudest());
     now_ += frames;
     if (loudest > loud_write) {
@@ -252,10 +252,9 @@ void ReverbEffect::skip(Settings settings, const ModulationTime& /*time*/,
     Values values{};
     load(values, settings, frames - 1);
     // Nothing is heard: it all moves to where it is going at once.
-    aim(values, true);
+    aim(values, frames, true);
     initialized_ = true;
     forget_sound(); // what is left is below -120 dBFS
-    tank_.settle(frames);
     now_ += frames;
 }
 

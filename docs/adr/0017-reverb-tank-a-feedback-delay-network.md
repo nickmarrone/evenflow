@@ -15,6 +15,12 @@ Both met the measured requirements before the choice. Each one's 1 kHz decay tim
 
 The Loop tail, the *Candidate* setting that crossed between the two (proposed RVB-8), and the per-candidate tests were removed. The renders for listening stay, now of the Network alone, for the listening checks (TEST-9).
 
+## Changed after the listening checks
+
+At a *Decay* of 10 s the Network sounded metallic and came in waves, and frozen it had a rhythm (TEST-9). Its eight lines hold too few partials for so long a tail: they were heard one by one, and frozen, with the wobble off, the lines repeated themselves. RVB-7 did not catch it, since it asks how long partials ring and not how many there are; RVB-9 does.
+
+It is still a feedback delay network, with three changes. There are sixteen lines, each has an allpass after it, and pairs of lines are turned into each other by slowly swinging angles. A turn loses nothing, so it goes on while frozen. Swinging further or faster makes the tail smoother still, but puts held low notes out of tune, so it swings no further than it needs to.
+
 ## Rejected
 
 - **Keep both, as a setting.** That would double the tests and the CPU budget, and add a setting with no clear meaning to a person who has not heard both.

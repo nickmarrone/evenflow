@@ -225,6 +225,70 @@ struct PartialDecay {
     return decays;
 }
 
+// How far the partials of a tail stand out: the spectrum of 1.4 s of it at a
+// time, with its decay taken out, and in each narrow band of it the mean of the
+// squared energy over the square of the mean energy. Noise, in which none stands
+// out, has 2; the fewer partials carry the sound, the more (RVB-9).
+[[nodiscard]] double standing_out(const std::vector<double>& tail, double rate, double decay,
+                                  double from, double until, double low, double high)
+{
+    constexpr std::size_t window = 65536;
+    constexpr std::size_t band = 48;
+    const auto bin_of = [&](double hz) { return static_cast<std::size_t>(hz * window / rate); };
+    double sum = 0.0;
+    std::size_t count = 0;
+    for (std::size_t start = seconds(rate, from); start + window <= seconds(rate, until);
+         start += window / 2) {
+        std::vector<std::complex<double>> values(window);
+        for (std::size_t n = 0; n < window; ++n) {
+            const auto at = static_cast<double>(n);
+            values[n] = tail[start + n] * std::pow(10.0, 3.0 * at / (rate * decay))
+                        * (0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * at / window));
+        }
+        fft(values);
+        for (std::size_t bin = bin_of(low); bin + band <= bin_of(high); bin += band) {
+            double energy = 0.0;
+            double squared = 0.0;
+            for (std::size_t n = bin; n < bin + band; ++n) {
+                const double e = std::norm(values[n]);
+                energy += e;
+                squared += e * e;
+            }
+            sum += squared * static_cast<double>(band) / (energy * energy);
+            ++count;
+        }
+    }
+    return sum / static_cast<double>(count);
+}
+
+// How strongly the level of `signal`, taken every 10 ms, repeats after some time
+// between 60 ms and 3 s: 1 is exactly, and noise comes to about 0.1.
+[[nodiscard]] double rhythm(const std::vector<double>& signal, double rate, double from)
+{
+    const std::size_t hop = seconds(rate, 0.01);
+    std::vector<double> level;
+    double mean = 0.0;
+    for (std::size_t n = seconds(rate, from); n + hop <= signal.size(); n += hop) {
+        level.push_back(std::log(rms(signal, n, n + hop)));
+        mean += level.back();
+    }
+    mean /= static_cast<double>(level.size());
+    double whole = 0.0;
+    for (double& value : level) {
+        value -= mean;
+        whole += value * value;
+    }
+    double most = 0.0;
+    for (std::size_t lag = 6; lag < 300; ++lag) {
+        double sum = 0.0;
+        for (std::size_t n = 0; n + lag < level.size(); ++n) {
+            sum += level[n] * level[n + lag];
+        }
+        most = std::max(most, sum / whole);
+    }
+    return most;
+}
+
 } // namespace
 
 TEST_CASE("The reverb comes with Evenflow, rings out and comes 30 % wet on a Return",
@@ -340,6 +404,46 @@ TEST_CASE("No partial of the reverb's tail rings on longer than Decay says",
         CAPTURE(longest, at);
         CHECK(longest <= 1.5 * 2.0);
     }
+}
+
+TEST_CASE("No partials stand out of the reverb's tail, however long it is",
+          "[engine][RVB-9][TEST-6]")
+{
+    const double rate = 48000.0;
+    const double size = GENERATE(0.0, 50.0, 100.0);
+    CAPTURE(size);
+    MeasuredEffect reverb = tail_only(rate);
+    reverb.set(Setting::size, size);
+    reverb.set(Setting::decay, 10.0);
+    reverb.set(Setting::damping_high, 1.0); // so that Decay is the same everywhere
+    const StereoSignal out = reverb.run(impulse(seconds(rate, 7.0)));
+    for (const double low : {200.0, 400.0, 800.0, 1600.0, 3200.0}) {
+        CAPTURE(low);
+        CHECK(standing_out(out.left, rate, 10.0, 0.5, 7.0, low, 2.0 * low) < 3.5);
+    }
+}
+
+TEST_CASE("A frozen reverb has no rhythm, and keeps its level", "[engine][RVB-9][RVB-6][TEST-6]")
+{
+    const double rate = 48000.0;
+    const double size = GENERATE(0.0, 50.0, 100.0);
+    CAPTURE(size);
+    MeasuredEffect reverb = tail_only(rate);
+    reverb.set(Setting::size, size);
+    const std::size_t frozen_at = seconds(rate, 1.0);
+    reverb.move(Setting::freeze,
+                [frozen_at](std::size_t frame) { return frame >= frozen_at ? 1.0 : 0.0; });
+    std::vector<double> saw(seconds(rate, 16.0), 0.0);
+    double phase = 0.0;
+    for (std::size_t n = 0; n < frozen_at; ++n) {
+        phase = std::fmod(phase + 110.0 / rate, 1.0);
+        saw[n] = phase - 0.5;
+    }
+    const StereoSignal out = reverb.run({saw, saw});
+    CHECK(rhythm(out.left, rate, 2.0) < 0.25);
+    const double early = rms(out.left, seconds(rate, 2.0), seconds(rate, 6.0));
+    const double late = rms(out.left, seconds(rate, 12.0), seconds(rate, 16.0));
+    CHECK(20.0 * std::log10(late / early) == Approx(0.0).margin(0.5));
 }
 
 TEST_CASE("The reverb's pre-delay holds everything back", "[engine][RVB-1][TEST-6]")
