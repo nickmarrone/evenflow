@@ -54,6 +54,9 @@ double ValueSlider::valueToProportionOfLength(double value)
     if (spec.curve == ControlSpec::Curve::cubic) {
         return std::cbrt((held - spec.min) / (spec.max - spec.min));
     }
+    if (spec.curve == ControlSpec::Curve::centred_cubic) {
+        return 0.5 + 0.5 * std::cbrt(2.0 * (held - spec.min) / (spec.max - spec.min) - 1.0);
+    }
     return juce::Slider::valueToProportionOfLength(value);
 }
 
@@ -66,6 +69,10 @@ double ValueSlider::proportionOfLengthToValue(double proportion)
     }
     if (spec.curve == ControlSpec::Curve::cubic) {
         return spec.min + (spec.max - spec.min) * travel * travel * travel;
+    }
+    if (spec.curve == ControlSpec::Curve::centred_cubic) {
+        const double out = 2.0 * travel - 1.0;
+        return spec.min + (spec.max - spec.min) * (0.5 + 0.5 * out * out * out);
     }
     return juce::Slider::proportionOfLengthToValue(proportion);
 }

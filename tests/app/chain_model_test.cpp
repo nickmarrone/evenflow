@@ -612,6 +612,8 @@ TEST_CASE("The filter's settings are shown with their choices and curves",
     CHECK(effect.settings[Setting::frequency].control.curve
           == ControlSpec::Curve::logarithmic);
     CHECK(effect.settings[Setting::attack].control.curve == ControlSpec::Curve::cubic);
+    CHECK(effect.settings[Setting::lfo].control.curve == ControlSpec::Curve::cubic);
+    CHECK(effect.settings[Setting::envelope].control.curve == ControlSpec::Curve::centred_cubic);
     CHECK(effect.settings[Setting::lfo_rate].control.curve
           == ControlSpec::Curve::logarithmic);
     CHECK(effect.settings[Setting::lfo_waveform].choices.size() == 6);

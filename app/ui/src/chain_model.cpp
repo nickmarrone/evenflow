@@ -1063,6 +1063,9 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
     case engine::EffectSetting::Curve::cubic:
         spec.curve = ControlSpec::Curve::cubic;
         break;
+    case engine::EffectSetting::Curve::centred_cubic:
+        spec.curve = ControlSpec::Curve::centred_cubic;
+        break;
     }
     return spec;
 }

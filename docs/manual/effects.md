@@ -43,7 +43,7 @@ The graph shows the curve, the level now, and how much was turned down over the 
 
 ![The filter](pictures/effect-filter.png)
 
-A low pass, high pass, band pass or notch. A new one is a low pass that is fully open: turn down the **Frequency**. **Resonance** stresses what lies at that frequency, up to a long ring. **Drive** distorts the sound ahead of the filter.
+A low pass, high pass, band pass or notch. A new one is a low pass that is fully open: turn down the **Frequency**. **Resonance** stresses what lies at that frequency, up to a long ring. Above 90 % a low or high pass begins to whistle by itself, at the **Frequency**, for as long as something plays into it. **Drive** distorts the sound ahead of the filter.
 
 It can move by itself. **Envelope** opens or, below 0, closes it by how loud the sound is. **LFO** moves it up and down; with **Stereo Phase** the two sides move apart.
 

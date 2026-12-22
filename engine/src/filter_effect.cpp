@@ -33,6 +33,18 @@ constexpr std::array<double, 5> halfband_a1{
 
 constexpr double fade_time_seconds = 0.01;
 constexpr double resonance_q_max = 45.0;
+// A low or high pass has that Q at this resonance, in percent. From there on its
+// damping goes on down past nothing, to where it sounds by itself.
+constexpr double sounding_from = 90.0;
+constexpr double least_damping = -0.03;
+// What holds it: damping that grows with what goes round in the section that
+// resonates, from this level on.
+constexpr double held_from = 0.5;
+constexpr double hold_strength = 0.25;
+// It sounds by itself only while it hears more than this, and for the time its
+// memory of it takes to fade by 60 dB.
+constexpr double heard_from = 1.0e-5;
+constexpr double heard_seconds = 0.5;
 constexpr double butterworth_q = 0.7071067811865476;
 constexpr double butterworth_q1_24 = 0.541196100146197;
 constexpr double butterworth_q2_24 = 1.3065629648763766;
@@ -42,6 +54,19 @@ constexpr double butterworth_q2_24 = 1.3065629648763766;
 {
     const double fraction = std::clamp(resonance, 0.0, 100.0) * 0.01;
     return base * std::exp(fraction * std::log(resonance_q_max / base));
+}
+
+// The damping, 1 / Q, of a low or high pass's resonant section.
+[[nodiscard]] double damping_from_resonance(double base, double resonance,
+                                            double alive) noexcept EVENFLOW_REALTIME
+{
+    constexpr double at_most_q = 1.0 / resonance_q_max;
+    if (!(resonance > sounding_from)) {
+        return 1.0 / q_from_resonance(base, resonance * (100.0 / sounding_from));
+    }
+    const double past =
+        (std::min(resonance, 100.0) - sounding_from) / (100.0 - sounding_from);
+    return at_most_q + past * alive * (least_damping - at_most_q);
 }
 
 [[nodiscard]] double clamp_index(double value, double high) noexcept
@@ -93,6 +118,7 @@ void FilterEffect::initialize(Settings settings, const ModulationTime& time) noe
     reset_cores();
     reset_halfbands();
     envelope_ = 0.0;
+    heard_ = 0.0;
 
     lfo_current_ = {};
     lfo_current_.config = {at.lfo_waveform, at.lfo_synced, at.lfo_cycle};
@@ -346,22 +372,23 @@ void FilterEffect::step_lfo(const SettingsAt& at, const ModulationTime& time, do
 }
 
 FilterEffect::CoreCoeffs FilterEffect::coefficients(const Config& config, double resonance,
-                                                    double g) noexcept EVENFLOW_REALTIME
+                                                    double alive) noexcept EVENFLOW_REALTIME
 {
     CoreCoeffs coeffs;
     coeffs.type = config.type;
     coeffs.twenty_four = config.twenty_four;
-    coeffs.g = g;
-    if (!config.twenty_four) {
-        coeffs.k1 = 1.0 / q_from_resonance(butterworth_q, resonance);
-        coeffs.k2 = 1.0;
-        return coeffs;
-    }
     if (config.type == Type::low_pass || config.type == Type::high_pass) {
-        coeffs.k1 = 1.0 / butterworth_q1_24;
-        coeffs.k2 = 1.0 / q_from_resonance(butterworth_q2_24, resonance);
+        coeffs.hold = hold_strength * std::clamp(resonance * 0.01, 0.0, 1.0);
+        if (config.twenty_four) {
+            coeffs.k1 = 1.0 / butterworth_q1_24;
+            coeffs.k2 = damping_from_resonance(butterworth_q2_24, resonance, alive);
+        } else {
+            coeffs.k1 = damping_from_resonance(butterworth_q, resonance, alive);
+        }
         return coeffs;
     }
+    // At their frequency these are as loud whatever the resonance, so they have
+    // nothing to hold, and nothing to sound with.
     const double k = 1.0 / q_from_resonance(butterworth_q, resonance);
     coeffs.k1 = k;
     coeffs.k2 = k;
@@ -391,13 +418,17 @@ double FilterEffect::process_core(double x, const CoreCoeffs& coeffs,
         }
         return out.low + out.high;
     };
-    const SvfOut first = svf(x, coeffs.k1, state.section[0]);
+    const auto held = [&coeffs](double k, const SvfState& s) noexcept EVENFLOW_REALTIME {
+        return k + coeffs.hold * std::max(0.0, std::abs(s.ic1) - held_from);
+    };
     if (!coeffs.twenty_four) {
-        return select(first, coeffs.k1);
+        const double k = held(coeffs.k1, state.section[0]);
+        return select(svf(x, k, state.section[0]), k);
     }
+    const SvfOut first = svf(x, coeffs.k1, state.section[0]);
     const double middle = select(first, coeffs.k1);
-    const SvfOut second = svf(middle, coeffs.k2, state.section[1]);
-    return select(second, coeffs.k2);
+    const double k = held(coeffs.k2, state.section[1]);
+    return select(svf(middle, k, state.section[1]), k);
 }
 
 double FilterEffect::allpass_chain(double x, double* states, std::size_t count,
@@ -437,10 +468,14 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
     const double steady_release =
         release_steady ? smoothing_value(settings[FilterSetting::release].value) : 0.0;
 
+    const double forget = std::pow(10.0, -3.0 / (heard_seconds * sample_rate_));
+
     for (std::size_t n = 0; n < frames; ++n) {
         const SettingsAt at = read_settings(settings, n);
         const double dry_left = left[n];
         const double dry_right = right[n];
+        heard_ = std::max({std::abs(dry_left), std::abs(dry_right), heard_ * forget});
+        const double alive = std::min(1.0, heard_ / heard_from);
 
         const Config wanted{at.type, at.twenty_four};
         if (!config_fading_ && !(wanted == core_config_[core_to_])) {
@@ -519,9 +554,9 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
         const double inverse_drive_gain = 1.0 / drive_gain;
 
         const CoreCoeffs to_base =
-            coefficients(core_config_[core_to_], at.resonance, 1.0);
+            coefficients(core_config_[core_to_], at.resonance, alive);
         const CoreCoeffs from_base =
-            config_fading_ ? coefficients(core_config_[core_from_], at.resonance, 1.0)
+            config_fading_ ? coefficients(core_config_[core_from_], at.resonance, alive)
                            : to_base;
         const auto run_core = [&](CoreState* slots, double input,
                                   const CoreCoeffs& to) noexcept EVENFLOW_REALTIME {
@@ -568,14 +603,16 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
                                                   halfband_a0.data());
                 const double odd = allpass_chain(dry, halfband.up_a1.data(), halfband_a1.size(),
                                                  halfband_a1.data());
-                const double saturated_even = std::tanh(drive_gain * even);
-                const double saturated_odd = std::tanh(drive_gain * odd);
+                // The gain comes off ahead of the filter, whose resonance is held at a
+                // level of its own.
+                const double saturated_even = inverse_drive_gain * std::tanh(drive_gain * even);
+                const double saturated_odd = inverse_drive_gain * std::tanh(drive_gain * odd);
                 CoreCoeffs coeffs = to_base;
                 coeffs.g = g;
                 const double filtered_even =
-                    inverse_drive_gain * run_core(path2_[channel], saturated_even, coeffs);
+                    run_core(path2_[channel], saturated_even, coeffs);
                 const double filtered_odd =
-                    inverse_drive_gain * run_core(path2_[channel], saturated_odd, coeffs);
+                    run_core(path2_[channel], saturated_odd, coeffs);
                 const double down_even =
                     allpass_chain(filtered_even, halfband.down_a0.data(),
                                   halfband_a0.size(), halfband_a0.data());
@@ -673,6 +710,7 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     drive_ramp_ = {};
     drive_ramp_.set_target(drive_target_ ? 1.0 : 0.0, 0);
     envelope_ = 0.0;
+    heard_ = 0.0;
     reset_cores();
     reset_halfbands();
 }
@@ -739,6 +777,7 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     drive_ramp_ = {};
     last_positive_drive_gain_ = 1.0;
     envelope_ = 0.0;
+    heard_ = 0.0;
     key_.reset();
     lfo_template_ = {};
     lfo_current_ = {};
