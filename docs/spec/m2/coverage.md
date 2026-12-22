@@ -83,6 +83,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | SEND-6 | `engine/return_playback_test.cpp`, `engine/solo_playback_test.cpp`, `engine/track_input_playback_test.cpp` |
 | SEND-7 | `engine/return_playback_test.cpp`, `plugins/send_latency_test.cpp` |
 | SIG-5 | `engine/effect_node_test.cpp`, `engine/return_playback_test.cpp`, `plugins/chain_test.cpp` |
+| SIG-6 | `engine/clear_sound_test.cpp`, `plugins/instrument_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | MIX-10 | `engine/solo_playback_test.cpp`, `engine/track_input_playback_test.cpp`, `engine/track_output_playback_test.cpp` |
 | MIX-11 | `engine/solo_playback_test.cpp` |
 | MIX-12 | `plugins/plugin_sidechain_test.cpp` |

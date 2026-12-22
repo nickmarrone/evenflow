@@ -363,6 +363,26 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
     CHECK(problems_of(rig.engine).empty());
 }
 
+TEST_CASE("Clear sound ends an instrument's held note, and the clip's next one is heard",
+          "[engine][SIG-6][test_plugins][TEST-5]")
+{
+    Rig rig; // 240 BPM: 12 000 frames to the quarter note
+    const ClipId clip = rig.clip(0, {{.pitch = 60, .start = 0, .length = 80'640},
+                                     {.pitch = 64, .start = 2 * 80'640, .length = 80'640}});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run(6'400);
+    REQUIRE_FALSE(silent(rig.left, 3'200, 6'400));
+    REQUIRE(rig.engine.clear_sound(rig.track));
+    rig.run(960); // 20 ms
+    const std::uint64_t quiet = rig.frames_run;
+    rig.run_to(23'000);
+    CHECK(silent(rig.left, quiet, 23'000));
+    rig.run_to(30'000);
+    CHECK_FALSE(silent(rig.left, 25'000, 30'000));
+    CHECK(rig.engine.playback(rig.track).clip == clip);
+}
+
 TEST_CASE("Stop all sound ends an instrument's held note, and it stays silent",
           "[engine][TR-14][test_plugins][TEST-5]")
 {

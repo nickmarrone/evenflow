@@ -1297,7 +1297,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
 
     switch (selected.kind) {
     case Kind::none:
+        break;
     case Kind::main:
+        menu.addItem("Clear sound", [self] {
+            if (self != nullptr) {
+                self->clear_sound_of_selected();
+            }
+        });
         break;
     case Kind::track: {
         const auto with_selection = [self](void (GridView::*action)()) {
@@ -1307,6 +1313,8 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                 }
             };
         };
+        menu.addItem("Clear sound", with_selection(&GridView::clear_sound_of_selected));
+        menu.addSeparator();
         menu.addItem("Group tracks", model_.can_group(), false,
                      with_selection(&GridView::group_selected));
         menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
@@ -1554,6 +1562,11 @@ void GridView::duplicate_selected()
         show_message("There is no empty Slot below this clip to copy it into.");
     }
     edited();
+}
+
+void GridView::clear_sound_of_selected()
+{
+    model_.clear_sound_of_selection();
 }
 
 void GridView::group_selected()

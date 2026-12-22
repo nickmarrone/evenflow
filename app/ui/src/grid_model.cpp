@@ -1301,6 +1301,17 @@ void GridModel::stop_all_sound()
     }
 }
 
+void GridModel::clear_sound_of_selection()
+{
+    if (selection().kind == Selection::Kind::main) {
+        (void)engine_.clear_sound(engine::main_track);
+        return;
+    }
+    for (const std::size_t track : selected_tracks()) {
+        (void)engine_.clear_sound(track_id(track));
+    }
+}
+
 void GridModel::cancel_launches()
 {
     (void)engine_.cancel_launches();

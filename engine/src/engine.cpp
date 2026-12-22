@@ -91,9 +91,7 @@ void Engine::prepare(const AudioFormat& format)
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
-    silence_ = Silence::none;
-    open_ = {};
-    open_.set_target(1.0, 0);
+    silence_ = {};
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
     graphs_.for_each_held([&](RenderGraph& graph) {
@@ -232,6 +230,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (silences) {
         begin_silence();
     }
+    while (const auto track = clears_.try_pop()) {
+        if (current != nullptr) {
+            current->clear_sound(*track, fade_frames_);
+        }
+    }
     // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a
     // block is at one tempo, so there it ends, and what is left is another. So it does where a
     // Scene's Next Action happens, that the tracks have one such thing in a block to do.
@@ -285,7 +288,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     render();
-    go_on_with_silence();
+    go_on_clearing();
 }
 
 void Engine::begin_silence() noexcept EVENFLOW_REALTIME
@@ -297,8 +300,7 @@ void Engine::begin_silence() noexcept EVENFLOW_REALTIME
         graph->cancel(std::nullopt);
     }
     notes_end_ = true;
-    silence_ = Silence::fades_out;
-    open_.set_target(0.0, fade_frames_);
+    silence_.begin(fade_frames_);
 }
 
 void Engine::end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
@@ -322,27 +324,25 @@ void Engine::end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REA
 void Engine::silence_outputs(const AudioBlock& block, std::size_t first,
                              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
-    if (open_.settled() && open_.value() == 1.0) {
+    if (silence_.open()) {
         return;
     }
     for (std::size_t n = first; n < first + frames; ++n) {
-        const auto share = static_cast<float>(open_.next());
+        const auto share = static_cast<float>(silence_.next());
         for (float* const output : block.outputs) {
             output[n] *= share;
         }
     }
 }
 
-void Engine::go_on_with_silence() noexcept EVENFLOW_REALTIME
+void Engine::go_on_clearing() noexcept EVENFLOW_REALTIME
 {
-    if (silence_ == Silence::fades_out && open_.settled()) {
+    if (silence_.end_block(blocks_to_empty, fade_frames_)) {
         graphs_.for_each(
             [](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.forget_all_sound(); });
-        silence_ = Silence::waits;
-        silent_blocks_ = 0;
-    } else if (silence_ == Silence::waits && ++silent_blocks_ == blocks_to_empty) {
-        silence_ = Silence::none;
-        open_.set_target(1.0, fade_frames_);
+    }
+    if (RenderGraph* const graph = graphs_.playing()) {
+        graph->go_on_clearing(fade_frames_);
     }
 }
 
